@@ -1,0 +1,13 @@
+{
+  "name": "ba-spec-browser-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/ui-core",
+    "packages/ide-ext"
+  ],
+  "scripts": {
+    "test": "npm test --workspace=packages/ui-core",
+    "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext"
+  }
+}
