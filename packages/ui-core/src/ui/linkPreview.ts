@@ -35,7 +35,7 @@ async function loadRenderedPreviewHtml(
     return callbacks.renderMarkdown(sliced.slicedMarkdown);
   }
 
-  const notice = `<div class="sb-link-missing" style="padding:6px 10px;margin-bottom:8px;border:1px solid var(--sb-border,#e5e7eb);border-radius:4px;font-size:12px;color:var(--sb-muted,#6b7280);">Section <code>#${escapeHtml(parsed.headingSlug)}</code> not found. Showing full file.</div>`;
+  const notice = `<div class="sb-link-missing" style="padding:6px 10px;margin-bottom:8px;border:1px solid var(--sb-border);border-radius:4px;font-size:12px;color:var(--sb-muted);background:var(--sb-surface);">Section <code>#${escapeHtml(parsed.headingSlug)}</code> not found. Showing full file.</div>`;
   return `${notice}${callbacks.renderMarkdown(rawMd)}`;
 }
 
@@ -49,94 +49,126 @@ export function createLinkActionController(
   callbacks: LinkPreviewCallbacks
 ): LinkActionController {
   const doc = docEl.ownerDocument ?? document;
+  const getOverlayHost = (): HTMLElement =>
+    (typeof docEl.closest === 'function' ? (docEl.closest('.sb-root') as HTMLElement | null) : null) ??
+    doc.body;
 
   let activePopover: HTMLElement | null = null;
   let activeModalBackdrop: HTMLElement | null = null;
   let popoverCleanup: (() => void) | null = null;
   let modalCleanup: (() => void) | null = null;
+  let popoverPrevFocus: HTMLElement | null = null;
+  let modalPrevFocus: HTMLElement | null = null;
   let modalReqId = 0;
 
-  function closePopover(): void {
+  function restoreFocusTarget(target: HTMLElement | null): void {
+    if (!target || target.isConnected === false) return;
+    target.focus?.();
+  }
+
+  function closePopover(restoreFocus = false): void {
+    const prevFocus = popoverPrevFocus;
+    popoverPrevFocus = null;
     popoverCleanup?.();
     popoverCleanup = null;
     activePopover?.remove();
     activePopover = null;
+    if (restoreFocus) {
+      restoreFocusTarget(prevFocus);
+    }
   }
 
-  function closeModal(): void {
+  function closeModal(restoreFocus = true): void {
     modalReqId++;
+    const prevFocus = modalPrevFocus;
+    if (restoreFocus) {
+      modalPrevFocus = null;
+    }
     modalCleanup?.();
     modalCleanup = null;
     activeModalBackdrop?.remove();
     activeModalBackdrop = null;
+    if (restoreFocus) {
+      restoreFocusTarget(prevFocus);
+    }
   }
 
   function closeAll(): void {
-    closePopover();
-    closeModal();
+    closePopover(false);
+    modalPrevFocus = null;
+    closeModal(false);
     docEl.querySelectorAll('.sb-link-accordion').forEach((el) => el.remove());
   }
 
-  async function openModal(parsed: ParsedLocalLink): Promise<void> {
-    closeModal();
+  async function openModal(
+    parsed: ParsedLocalLink,
+    explicitPrevFocus?: HTMLElement | null
+  ): Promise<void> {
+    if (!activeModalBackdrop) {
+      modalPrevFocus = explicitPrevFocus ?? (doc.activeElement as HTMLElement | null);
+    }
+    closeModal(false);
     const reqId = ++modalReqId;
     const targetLabel = formatLinkTargetLabel(parsed);
 
     const backdrop = doc.createElement('div');
     backdrop.className = 'sb-link-modal-backdrop';
     backdrop.style.cssText =
-      'position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:24px;';
+      'position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:24px;';
 
     const modal = doc.createElement('div');
     modal.className = 'sb-link-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', targetLabel);
     modal.setAttribute('data-read-only', 'true');
     modal.style.cssText =
-      'width:min(820px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--sb-bg,#fff);color:var(--sb-fg,#1f2937);border:1px solid var(--sb-border,#e5e7eb);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.35);overflow:hidden;';
+      'width:min(820px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--sb-bg);color:var(--sb-fg);border:1px solid var(--sb-border);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.35);overflow:hidden;';
 
     const editBtnHtml = callbacks.onEditInModal
       ? `<button class="sb-btn" type="button" data-link-act="edit-modal">Edit in Modal</button>`
       : '';
 
     modal.innerHTML = `
-      <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface,#f8fafc);border-bottom:1px solid var(--sb-border,#e5e7eb);">
+      <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
         <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(targetLabel)}</span>
-        <button class="sb-btn" type="button" data-link-act="close" aria-label="Close">×</button>
+        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">×</button>
       </div>
-      <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;">
-        <div style="color:var(--sb-muted,#6b7280);font-size:12px;">Loading preview...</div>
+      <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);">
+        <div class="sb-link-loading" style="color:var(--sb-muted);font-size:12px;">Loading preview...</div>
       </div>
-      <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface,#f8fafc);border-top:1px solid var(--sb-border,#e5e7eb);">
+      <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface);border-top:1px solid var(--sb-border);">
         ${editBtnHtml}
         <button class="sb-btn primary" type="button" data-link-act="open-tab">Open in Tab</button>
-        <button class="sb-btn" type="button" data-link-act="close">Close</button>
       </div>
     `;
 
     backdrop.appendChild(modal);
-    doc.body.appendChild(backdrop);
+    getOverlayHost().appendChild(backdrop);
     activeModalBackdrop = backdrop;
 
+    const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
+    closeBtn?.focus?.();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Escape') closeModal(true);
     };
     doc.addEventListener('keydown', onKeyDown);
     modalCleanup = () => doc.removeEventListener('keydown', onKeyDown);
 
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal();
+      if (e.target === backdrop) closeModal(true);
     });
 
-    modal.querySelectorAll('[data-link-act="close"]').forEach((btn) => {
-      btn.addEventListener('click', () => closeModal());
-    });
+    closeBtn?.addEventListener('click', () => closeModal(true));
     modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
-      closeModal();
+      modalPrevFocus = null;
+      closeModal(false);
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
     });
     modal.querySelector('[data-link-act="edit-modal"]')?.addEventListener('click', () => {
-      closeModal();
+      modalPrevFocus = null;
+      closeModal(false);
       callbacks.onEditInModal?.(parsed.targetPath, parsed.headingSlug);
     });
 
@@ -158,7 +190,7 @@ export function createLinkActionController(
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
-      bodyEl.innerHTML = `<div class="sb-link-error" style="color:#dc2626;font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
+      bodyEl.innerHTML = `<div class="sb-link-error" style="color:var(--vscode-errorForeground,#ef4444);font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
     }
   }
 
@@ -181,19 +213,18 @@ export function createLinkActionController(
     accordion.className = 'sb-link-accordion';
     accordion.setAttribute('data-link-key', linkKey);
     accordion.setAttribute('data-read-only', 'true');
-    accordion.style.cssText =
-      'margin:4px 0 10px 16px;border:1px solid var(--sb-border,#e5e7eb);border-left:3px solid var(--sb-accent,#2563eb);border-radius:6px;background:var(--sb-surface,#f8fafc);overflow:hidden;';
+    accordion.style.cssText = 'border-left:3px solid var(--sb-accent);';
 
     accordion.innerHTML = `
-      <div class="sb-link-accordion-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--sb-border,#e5e7eb);font-size:12px;">
+      <div class="sb-link-accordion-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--sb-border);font-size:12px;">
         <span class="sb-link-accordion-title" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(linkKey)}</span>
         <span style="display:flex;gap:6px;flex-shrink:0;">
           <button class="sb-btn" type="button" data-link-act="open-tab">Open in Tab</button>
           <button class="sb-btn" type="button" data-link-act="collapse">Collapse</button>
         </span>
       </div>
-      <div class="sb-link-accordion-body" style="padding:10px 14px;background:var(--sb-bg,#fff);">
-        <div style="color:var(--sb-muted,#6b7280);font-size:12px;">Loading preview...</div>
+      <div class="sb-link-accordion-body" style="padding:10px 14px;background:var(--sb-bg);color:var(--sb-fg);">
+        <div class="sb-link-loading" style="color:var(--sb-muted);font-size:12px;">Loading preview...</div>
       </div>
     `;
 
@@ -214,7 +245,7 @@ export function createLinkActionController(
     } catch (err) {
       if (!accordion.isConnected) return;
       const msg = err instanceof Error ? err.message : String(err);
-      bodyEl.innerHTML = `<div class="sb-link-error" style="color:#dc2626;font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
+      bodyEl.innerHTML = `<div class="sb-link-error" style="color:var(--vscode-errorForeground,#ef4444);font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
     }
   }
 
@@ -223,13 +254,13 @@ export function createLinkActionController(
     parsed: ParsedLocalLink,
     insideAccordion: boolean
   ): void {
-    closePopover();
+    const prevFocus = doc.activeElement as HTMLElement | null;
+    closePopover(false);
+    popoverPrevFocus = prevFocus ?? anchor;
 
     const popover = doc.createElement('div');
     popover.className = 'sb-link-action-popover';
     popover.setAttribute('role', 'menu');
-    popover.style.cssText =
-      'position:fixed;z-index:950;display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--sb-surface,#f8fafc);border:1px solid var(--sb-border,#e5e7eb);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,0.24);';
 
     const openBtn = doc.createElement('button');
     openBtn.className = 'sb-btn primary';
@@ -254,7 +285,7 @@ export function createLinkActionController(
     }
 
     popover.append(openBtn, popupBtn, expandBtn);
-    doc.body.appendChild(popover);
+    getOverlayHost().appendChild(popover);
     activePopover = popover;
 
     const rect = anchor.getBoundingClientRect();
@@ -266,27 +297,30 @@ export function createLinkActionController(
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
 
+    openBtn.focus?.();
+
     openBtn.addEventListener('click', () => {
-      closePopover();
+      closePopover(false);
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
     });
     popupBtn.addEventListener('click', () => {
-      closePopover();
-      void openModal(parsed);
+      const returnFocusTarget = popoverPrevFocus ?? anchor;
+      closePopover(false);
+      void openModal(parsed, returnFocusTarget);
     });
     expandBtn.addEventListener('click', () => {
       if (insideAccordion) return;
-      closePopover();
+      closePopover(false);
       void toggleAccordion(anchor, parsed);
     });
 
     const onDocPointerDown = (e: Event) => {
       const target = e.target as Node | null;
       if (target && (popover.contains(target) || anchor.contains(target))) return;
-      closePopover();
+      closePopover(false);
     };
     const onDocKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closePopover();
+      if (e.key === 'Escape') closePopover(true);
     };
 
     doc.addEventListener('pointerdown', onDocPointerDown);

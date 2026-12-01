@@ -30,6 +30,7 @@ import {
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import { mountVisualBlockEditor, type EditorHandle } from './blockEditor.ts';
+import { iconSvg } from './icons.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
@@ -45,7 +46,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let ideTheme: 'light' | 'dark' = 'light';
   let editingBlockId: string | null = null;
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
+  let activeEditorDirty = false;
   let isDirty = false;
+  let suppressNextClickBlockId: string | null = null;
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
   let pendingQuoteBlock: SpecBlock | null = null;
@@ -57,19 +60,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   container.innerHTML = `
     <div class="sb-root" data-font-size="medium">
       <div class="sb-toolbar">
-        <button class="sb-btn" id="sb-drawer-btn" type="button" title="Toggle Folder Drawer (Ctrl+B)">Files</button>
+        <button class="sb-btn" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" title="Toggle Folder Drawer (Ctrl+B)">${iconSvg('files', 15)}<span>Files</span></button>
         <span class="sb-filepath" id="sb-filepath">Select a spec...</span>
-        <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>Save</button>
+        <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>${iconSvg('save', 15)}<span>Save</span></button>
         <span class="sb-save-status" id="sb-save-status"></span>
         <span class="sb-spacer"></span>
-        <button class="sb-btn" id="sb-new-table-btn" type="button" title="Insert a new table at the end">+ New Table</button>
-        <span class="sb-drag-chip" id="sb-drag-table-chip" draggable="true" title="Drag and drop between sections">⠿ Drag Table</span>
-        <button class="sb-btn" id="sb-quote-file-btn" type="button" title="Copy @file reference to clipboard">Quote File</button>
-        <span class="sb-hint">Ctrl+Shift+Q / Right-Click → Quote</span>
-        <button class="sb-btn" id="sb-settings-btn" type="button">Settings</button>
+        <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
+          <button class="sb-btn" id="sb-new-table-btn" type="button" draggable="true" title="Click to append a table or drag between sections">${iconSvg('table', 15)}<span>+ Table</span></button>
+          <button class="sb-btn" id="sb-quote-file-btn" type="button" title="Copy @file reference (Ctrl+Shift+Q / Right-Click)">${iconSvg('quote', 15)}<span>Quote</span></button>
+        </div>
+        <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
+        <button class="sb-btn" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" title="Settings">${iconSvg('settings', 15)}<span>Settings</span></button>
       </div>
-      <div class="sb-drawer" id="sb-drawer">
-        <input class="sb-drawer-search" id="sb-drawer-search" type="text" placeholder="Filter workspace files..." />
+      <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
+        <div class="sb-drawer-header">
+          <span>Workspace Files</span>
+          <button class="sb-btn" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>
+        </div>
+        <input class="sb-drawer-search" id="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
         <div class="sb-tree" id="sb-tree"></div>
       </div>
       <div class="sb-settings-pop" id="sb-settings-pop">
@@ -96,16 +104,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-ctx-menu" id="sb-ctx-menu">
         <button class="sb-ctx-item" id="sb-ctx-quote" type="button">
           <span>Quote to Chat</span>
-          <span style="opacity:0.7;font-size:11px;">Ctrl+Shift+Q</span>
+          <kbd class="sb-kbd">Ctrl+Shift+Q</kbd>
         </button>
       </div>
     </div>
   `;
 
   const rootEl = container.querySelector('.sb-root') as HTMLElement;
+  const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
+  const drawerBtnEl = container.querySelector('#sb-drawer-btn') as HTMLButtonElement;
   const saveBtnEl = container.querySelector('#sb-save-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
+  const viewToolsEl = container.querySelector('#sb-toolbar-view-tools') as HTMLElement;
+  const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
+  const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerSearchEl = container.querySelector('#sb-drawer-search') as HTMLInputElement;
   const treeEl = container.querySelector('#sb-tree') as HTMLElement;
@@ -114,15 +127,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const newTableBtnEl = container.querySelector('#sb-new-table-btn') as HTMLElement;
-  const dragTableChip = container.querySelector('#sb-drag-table-chip') as HTMLElement;
-  const hintEl = container.querySelector('.sb-hint') as HTMLElement | null;
+
+  function setEditingToolbar(editing: boolean) {
+    toolbarEl.classList.toggle('is-editing', editing);
+    viewToolsEl.hidden = editing;
+    editHostEl.hidden = !editing;
+    if (!editing) {
+      editHostEl.innerHTML = '';
+    }
+  }
 
   function setReadOnlyBinaryToolbar(isBinary: boolean) {
     saveBtnEl.hidden = isBinary;
     saveStatusEl.hidden = isBinary;
     newTableBtnEl.hidden = isBinary;
-    dragTableChip.hidden = isBinary;
-    if (hintEl) hintEl.hidden = isBinary;
+    if (isBinary) {
+      setEditingToolbar(false);
+    }
   }
 
   let cachedTree: FileTreeNode[] = [];
@@ -241,13 +262,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void loadFile(relPath, headingSlug);
       }
     },
-    onEditInModal: (relPath, headingSlug) => {
-      if (relPath === activePath) {
-        scrollToHeadingSlug(headingSlug);
-      } else {
-        void loadFile(relPath, headingSlug);
-      }
-    },
   });
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
@@ -260,15 +274,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           return `<div class="sb-tree-item sb-tree-dir" style="padding-left:${8 + depth * 12}px">${escapeHtml(n.name)}</div>${childrenHtml}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
-        return `<div class="sb-tree-item" data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${escapeHtml(n.name)}</div>`;
+        const isActive = n.path === activePath;
+        const activeCls = isActive ? ' active' : '';
+        const ariaCurrent = isActive ? ' aria-current="page"' : '';
+        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${escapeHtml(n.name)}</div>`;
       })
       .join('');
+  }
+
+  function setSettingsOpen(open: boolean) {
+    settingsPopEl.classList.toggle('open', open);
+    settingsBtnEl.classList.toggle('active', open);
+    settingsBtnEl.setAttribute('aria-expanded', String(open));
+    if (open && drawerEl.classList.contains('open')) {
+      void toggleDrawer(false);
+    }
   }
 
   async function toggleDrawer(forceOpen?: boolean) {
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
     drawerEl.classList.toggle('open', opening);
+    drawerBtnEl.classList.toggle('active', opening);
+    drawerBtnEl.setAttribute('aria-expanded', String(opening));
     if (opening) {
+      setSettingsOpen(false);
       cachedTree = await adapter.listTree();
       treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
     }
@@ -285,6 +314,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activePath = relPath;
     editingBlockId = null;
     activeEditor = null;
+    activeEditorDirty = false;
+    setEditingToolbar(false);
     isDirty = false;
     collapsedHeadings.clear();
     if (!relPath) {
@@ -391,10 +422,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateSaveUi() {
-    const canSave = Boolean(activePath) && (isDirty || activeEditor !== null);
+    const effectiveDirty = isDirty || activeEditorDirty;
+    const canSave = Boolean(activePath) && effectiveDirty;
     saveBtnEl.disabled = !canSave;
     saveBtnEl.classList.toggle('primary', canSave);
-    if (isDirty) {
+    if (effectiveDirty) {
       saveStatusEl.textContent = 'Unsaved';
       saveStatusEl.classList.add('dirty');
     } else if (saveStatusEl.textContent === 'Unsaved') {
@@ -421,6 +453,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = [];
     jumpPill.update(diffEntries, diffMode);
     isDirty = false;
+    activeEditorDirty = false;
+    setEditingToolbar(false);
     updateSaveUi();
     flashSaved();
     renderDocument();
@@ -537,19 +571,35 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor.handle.commit();
     }
     editingBlockId = block.id;
+    activeEditorDirty = false;
+    setEditingToolbar(true);
     if (block.type === 'table') {
       const handle = mountTableEditor(
         blockEl,
         block,
         {
-          onSave: (md, colWidths) => saveTableReplacement(blocks, blockIdx, md, colWidths),
+          toolbarHost: editHostEl,
+          onDirtyChange: (dirty) => {
+            activeEditorDirty = dirty;
+            updateSaveUi();
+          },
+          onSave: (md, colWidths) => {
+            activeEditorDirty = false;
+            setEditingToolbar(false);
+            saveTableReplacement(blocks, blockIdx, md, colWidths);
+          },
           onCancel: () => {
             editingBlockId = null;
             activeEditor = null;
+            activeEditorDirty = false;
+            setEditingToolbar(false);
+            updateSaveUi();
             renderDocument();
           },
           onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
           onDelete: () => {
+            activeEditorDirty = false;
+            setEditingToolbar(false);
             const r = tableRange ?? { startLine: block.startLine, endLine: block.endLine };
             void deleteRange(r.startLine, r.endLine);
           },
@@ -563,10 +613,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const handle = mountVisualBlockEditor(blockEl, block, {
-      onSave: (md) => saveBlockReplacement(block, md),
+      toolbarHost: editHostEl,
+      onDirtyChange: (dirty) => {
+        activeEditorDirty = dirty;
+        updateSaveUi();
+      },
+      onSave: (md) => {
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        saveBlockReplacement(block, md);
+      },
       onCancel: () => {
         editingBlockId = null;
         activeEditor = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
         updateSaveUi();
         renderDocument();
       },
@@ -754,6 +815,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               title ? `@${relPath} (${title})` : `@${relPath}`,
               relPath
             ),
+          onEditSource:
+            block.type === 'diagram' && block.diagram.source === 'fence'
+              ? () => openBlockEditor(wrapper, blocks, i)
+              : undefined,
         });
         diagramHandles.push(handle);
         const iframe = handle.getIframe();
@@ -792,17 +857,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const prevBlock = i > 0 ? blocks[i - 1] : null;
           const nextBlock = i < blocks.length - 1 ? blocks[i + 1] : null;
           const bar = document.createElement('div');
-          bar.className = 'sb-table-bar';
+          bar.className = 'sb-table-overlay-bar';
           bar.innerHTML = `
-            <span class="sb-drag-chip sb-move-table-chip" draggable="true" title="Drag table to another section">⠿ Move Table</span>
-            <button class="sb-btn sb-tbl-up" type="button" title="Move Table Up" ${prevBlock ? '' : 'disabled'}>↑</button>
-            <button class="sb-btn sb-tbl-down" type="button" title="Move Table Down" ${nextBlock ? '' : 'disabled'}>↓</button>
-            <span class="sb-spacer"></span>
-            <button class="sb-btn sb-btn-danger sb-tbl-del" type="button" title="Delete Table">🗑 Delete</button>
+            <button class="sb-btn sb-tbl-up" type="button" aria-label="Move table up" title="Move Table Up" ${prevBlock ? '' : 'disabled'}>${iconSvg('arrow-up', 14)}</button>
+            <button class="sb-btn sb-tbl-down" type="button" aria-label="Move table down" title="Move Table Down" ${nextBlock ? '' : 'disabled'}>${iconSvg('arrow-down', 14)}</button>
+            <button class="sb-btn sb-btn-danger sb-tbl-del" type="button" aria-label="Delete table" title="Delete Table">${iconSvg('trash', 14)}</button>
           `;
-          bar.querySelector('.sb-move-table-chip')?.addEventListener('dragstart', (e) => {
-            (e as DragEvent).dataTransfer?.setData('application/x-sb-move-block', JSON.stringify(range));
-          });
           bar.querySelector('.sb-tbl-up')?.addEventListener('click', (e) => {
             e.stopPropagation();
             if (prevBlock) void moveRangeAfter(range.startLine, range.endLine, prevBlock.startLine - 1);
@@ -817,9 +877,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           });
           wrapper.prepend(bar);
           wrapper.addEventListener('click', (e) => {
+            if (suppressNextClickBlockId === block.id) {
+              suppressNextClickBlockId = null;
+              return;
+            }
             const target = e.target as HTMLElement;
             if (
-              target.closest('.sb-table-bar') ||
+              target.closest('.sb-table-overlay-bar') ||
               target.closest('a[data-spec-link="true"]') ||
               activeEditor?.el === wrapper
             ) {
@@ -841,21 +905,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
             if (collapseBtn) {
               const isCollapsed = collapsedHeadings.has(block.id);
-              collapseBtn.textContent = isCollapsed ? '▸' : '▾';
+              collapseBtn.innerHTML = iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 14);
               collapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
               collapseBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (collapsedHeadings.has(block.id)) collapsedHeadings.delete(block.id);
                 else collapsedHeadings.add(block.id);
                 const nowCollapsed = collapsedHeadings.has(block.id);
-                collapseBtn.textContent = nowCollapsed ? '▸' : '▾';
+                collapseBtn.innerHTML = iconSvg(nowCollapsed ? 'chevron-right' : 'chevron-down', 14);
                 collapseBtn.setAttribute('aria-expanded', String(!nowCollapsed));
                 applyHeadingCollapse();
               });
             }
           }
-          if (block.type !== 'thematicBreak') {
+          if (block.type !== 'thematicBreak' && block.type !== 'htmlComment') {
             wrapper.addEventListener('click', (e) => {
+              if (suppressNextClickBlockId === block.id) {
+                suppressNextClickBlockId = null;
+                return;
+              }
               const target = e.target as HTMLElement;
               if (
                 target.closest('.sb-collapse-btn') ||
@@ -929,10 +997,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             // Keep original src if resolution fails
           });
       }
+      img.addEventListener('error', () => {
+        if (!img.isConnected) return;
+        const figure = img.closest('.spec-image-figure');
+        if (figure && !figure.querySelector('.sb-image-missing-card')) {
+          img.style.display = 'none';
+          const card = document.createElement('div');
+          card.className = 'sb-image-missing-card';
+          card.innerHTML = `
+            <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+              ${iconSvg('image', 16)}
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Missing image: <code>${escapeHtml(rawSrc || '(no path)')}</code></span>
+            </span>
+            <button type="button" class="sb-btn sb-img-edit-trigger">Edit Image</button>
+          `;
+          figure.prepend(card);
+        }
+      });
       img.style.cursor = 'zoom-in';
       img.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!img.src) return;
+        if (!img.src || img.style.display === 'none') return;
         void openImageLightboxLazy(document, {
           src: img.src,
           alt: img.alt,
@@ -1001,16 +1086,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   saveBtnEl.addEventListener('click', () => void saveToDisk());
-  container.querySelector('#sb-drawer-btn')?.addEventListener('click', () => void toggleDrawer());
+  drawerBtnEl.addEventListener('click', () => void toggleDrawer());
+  container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
+    void toggleDrawer(false);
+    drawerBtnEl.focus();
+  });
   container.querySelector('#sb-quote-file-btn')?.addEventListener('click', () => {
     if (activePath) void adapter.copyToClipboard(`@${activePath}`, activePath);
   });
-  container.querySelector('#sb-new-table-btn')?.addEventListener('click', () => {
+  newTableBtnEl.addEventListener('click', () => {
     const lineCount = currentText ? currentText.split(/\r?\n/).length : 0;
     void insertTableAfterLine(lineCount);
   });
-  dragTableChip?.addEventListener('dragstart', (e) => {
-    e.dataTransfer?.setData('application/x-sb-new-table', '1');
+  newTableBtnEl.addEventListener('dragstart', (e) => {
+    (e as DragEvent).dataTransfer?.setData('application/x-sb-new-table', '1');
   });
 
   drawerSearchEl.addEventListener('input', () => {
@@ -1019,7 +1108,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   treeEl.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
-      drawerEl.classList.remove('open');
+      void toggleDrawer(false);
+      void loadFile(target.dataset.openPath);
+    }
+  });
+  treeEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const target = (e.target as HTMLElement).closest('[data-open-path]') as HTMLElement | null;
+    if (target?.dataset.openPath) {
+      e.preventDefault();
+      void toggleDrawer(false);
       void loadFile(target.dataset.openPath);
     }
   });
@@ -1038,15 +1136,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void linkController.handleLinkClick(anchor, e);
   });
 
-  container.querySelector('#sb-settings-btn')?.addEventListener('click', () => {
-    settingsPopEl.classList.toggle('open');
+  settingsBtnEl.addEventListener('click', () => {
+    setSettingsOpen(!settingsPopEl.classList.contains('open'));
   });
   settingsPopEl.querySelectorAll('[data-fs]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const fs = (btn as HTMLElement).dataset.fs as UserSettings['fontSize'];
       applySettings({ ...settings, fontSize: fs });
       void adapter.saveSettings(settings);
-      settingsPopEl.classList.remove('open');
+      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((btn) => {
@@ -1055,7 +1153,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySettings({ ...settings, theme });
       void adapter.saveSettings(settings);
       renderDocument();
-      settingsPopEl.classList.remove('open');
+      setSettingsOpen(false);
     });
   });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
@@ -1064,16 +1162,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySettings({ ...settings, diffMode: nextDiffMode });
       void adapter.saveSettings(settings);
       jumpPill.update(diffEntries, diffMode);
-      settingsPopEl.classList.remove('open');
+      setSettingsOpen(false);
     });
   });
 
   docEl.addEventListener('contextmenu', (e) => {
     if (!activePath) return;
     e.preventDefault();
-    ctxMenuEl.style.left = `${e.clientX}px`;
-    ctxMenuEl.style.top = `${e.clientY}px`;
     ctxMenuEl.style.display = 'block';
+    const menuW = ctxMenuEl.offsetWidth || 190;
+    const menuH = ctxMenuEl.offsetHeight || 40;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, e.clientX));
+    const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, e.clientY));
+    ctxMenuEl.style.left = `${left}px`;
+    ctxMenuEl.style.top = `${top}px`;
   });
 
   container.querySelector('#sb-ctx-quote')?.addEventListener('click', () => {
@@ -1084,12 +1186,70 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
     if (
+      drawerEl.classList.contains('open') &&
+      !drawerEl.contains(target) &&
+      !drawerBtnEl.contains(target)
+    ) {
+      void toggleDrawer(false);
+    }
+    if (
+      settingsPopEl.classList.contains('open') &&
+      !settingsPopEl.contains(target) &&
+      !settingsBtnEl.contains(target)
+    ) {
+      setSettingsOpen(false);
+    }
+
+    if (
       activeEditor &&
       !activeEditor.el.contains(target) &&
+      !editHostEl.contains(target) &&
+      !saveBtnEl.contains(target) &&
       !target.closest('.sb-floating-bar') &&
-      !target.closest('.sb-link-popover')
+      !target.closest('.sb-link-popover') &&
+      !target.closest('.sb-table-ctx-menu')
     ) {
+      const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      const isInteractiveSkip = Boolean(
+        target.closest('.sb-collapse-btn, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
+      );
+      const nextBlockId = clickedBlock && !isInteractiveSkip ? clickedBlock.dataset.blockId ?? null : null;
+      let nextInitialCell: { row: number; col: number } | undefined;
+      if (clickedBlock?.dataset.blockType === 'table' && nextBlockId) {
+        const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+        const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
+        if (cellEl && trEl) {
+          const isHeader = Boolean(trEl.closest('thead'));
+          const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
+          nextInitialCell = { row: rowIdx, col: cellEl.cellIndex };
+        }
+      }
+
       activeEditor.handle.commit();
+
+      if (nextBlockId) {
+        const refreshedEl = docEl.querySelector(
+          `[data-block-id="${CSS.escape(nextBlockId)}"]`
+        ) as HTMLElement | null;
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedIdx = refreshedBlocks.findIndex((b) => b.id === nextBlockId);
+        const refreshedBlock = refreshedIdx >= 0 ? refreshedBlocks[refreshedIdx] : null;
+        if (
+          refreshedEl &&
+          refreshedBlock &&
+          refreshedBlock.type !== 'thematicBreak' &&
+          refreshedBlock.type !== 'htmlComment' &&
+          refreshedBlock.type !== 'htmlDiagram' &&
+          refreshedBlock.type !== 'diagram'
+        ) {
+          suppressNextClickBlockId = nextBlockId;
+          const range =
+            refreshedBlock.type === 'table'
+              ? getTableLineRange(refreshedBlocks, refreshedIdx)
+              : undefined;
+          openBlockEditor(refreshedEl, refreshedBlocks, refreshedIdx, range, nextInitialCell);
+        }
+      }
     }
   });
 
@@ -1109,9 +1269,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       e.preventDefault();
       performQuote(null);
     } else if (e.key === 'Escape') {
-      ctxMenuEl.style.display = 'none';
-      settingsPopEl.classList.remove('open');
-      linkController.closeAll();
+      if (ctxMenuEl.style.display === 'block') {
+        ctxMenuEl.style.display = 'none';
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (settingsPopEl.classList.contains('open')) {
+        setSettingsOpen(false);
+        settingsBtnEl.focus();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (drawerEl.classList.contains('open')) {
+        void toggleDrawer(false);
+        drawerBtnEl.focus();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (rootEl.querySelector('.sb-link-modal-backdrop, .sb-link-action-popover')) {
+        linkController.closeAll();
+        e.preventDefault();
+        e.stopPropagation();
+      }
     }
   }, true);
 
