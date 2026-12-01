@@ -138,7 +138,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 ---
 
 ## 5. Critical Technical Guardrails
-* **Cursor Compatibility:** Explicitly set `webview.options = { enableScripts: true }` on the `WebviewPanel` (required by Cursor).
-* **Offline-First & Lazy Loading:** Bundle all JS/CSS/fonts locally (`webview.asWebviewUri()`) and dynamically import heavy parsers (`mermaid`, `bpmn-js`, `pdfjs-dist`, `xlsx`, `mammoth`) only when needed.
-* **Serializer Benchmark (Go/No-Go):** Test the Markdown AST serializer on a real 200-line spec with complex tables and HTML comments in Phase 0; if diffs are noisy, switch to read-first view with section/table click-to-edit.
-* **Webview & Iframe Security:** Initialize Mermaid with `securityLevel: 'strict'`, sandbox `.html` iframes with `sandbox="allow-scripts"` (omit `allow-same-origin`; wire `postMessage` for self-saving HTML diagrams). **Phase 0 VS Code CSP Finding:** Parent webview CSP must allow `script-src 'unsafe-inline'` (or avoid nonce-only `script-src`) so inline scripts inside `srcdoc` iframes can execute while remaining isolated without `allow-same-origin`. Sandbox `.drawio` iframes and disable `mxStencilRegistry.allowEval` for Draw.io.
+- **Cursor Compatibility:** Explicitly set `webview.options = { enableScripts: true }` on the `WebviewPanel` (required by Cursor).
+- **Offline-First & Lazy Loading:** Bundle all JS/CSS/fonts locally (`webview.asWebviewUri()`) and dynamically import heavy parsers (`mermaid`, `bpmn-js`, `pdfjs-dist`, `xlsx`, `mammoth`) only when needed.
+- **Serializer Benchmark (Go/No-Go):** Test the Markdown AST serializer on a real 200-line spec with complex tables and HTML comments in Phase 0; if diffs are noisy, switch to read-first view with section/table click-to-edit.
+- **Webview & Iframe Security:** Initialize Mermaid with `securityLevel: 'strict'`, sandbox `.html` iframes with `sandbox="allow-scripts"` (omit `allow-same-origin`; wire `postMessage` for self-saving HTML diagrams). **Phase 0 VS Code CSP Finding:** Parent webview CSP must allow `script-src 'unsafe-inline'` (or avoid nonce-only `script-src`) so inline scripts inside `srcdoc` iframes can execute while remaining isolated without `allow-same-origin`. Sandbox `.drawio` iframes and disable `mxStencilRegistry.allowEval` for Draw.io.
