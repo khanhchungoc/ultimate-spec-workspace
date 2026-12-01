@@ -1,0 +1,699 @@
+import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
+
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test']);
+const SPEC_FILE_EXTENSIONS = [
+  '.md',
+  '.mmd',
+  '.mermaid',
+  '.html',
+  '.drawio',
+  '.dio',
+  '.drawio.svg',
+  '.bpmn',
+  '.dmn',
+];
+const PREVIEWABLE_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
+const DEFAULT_SETTINGS = {
+  fontSize: 'medium',
+  theme: 'auto',
+  diffMode: 'sticky',
+};
+
+interface FileTreeNode {
+  name: string;
+  path: string;
+  kind: 'file' | 'dir';
+  children?: FileTreeNode[];
+}
+
+interface ResolvedWorkspacePath {
+  rootDir: string;
+  resolved: string;
+}
+
+function normalizeSlashes(p: string): string {
+  return p.replace(/\\/g, '/');
+}
+
+function isSpecFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return SPEC_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+function isPreviewableSpecFile(fileName: string): boolean {
+  return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
+}
+
+function isInsideRoot(targetPath: string, rootDir: string): boolean {
+  let normalizedRoot = path.resolve(rootDir);
+  let normalizedTarget = path.resolve(targetPath);
+  if (process.platform === 'win32') {
+    normalizedRoot = normalizedRoot.toLowerCase();
+    normalizedTarget = normalizedTarget.toLowerCase();
+  }
+  const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
+  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
+}
+
+function getIdeThemeKind(): 'light' | 'dark' {
+  const kind = vscode.window.activeColorTheme.kind;
+  return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight
+    ? 'light'
+    : 'dark';
+}
+
+function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeNode[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const dirs: FileTreeNode[] = [];
+  const files: FileTreeNode[] = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+    const fullPath = path.join(dirPath, entry.name);
+    const rel = normalizeSlashes(path.relative(rootPath, fullPath));
+    const nodePath = prefix ? `${prefix}/${rel}` : rel;
+
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const children = walkSpecTree(fullPath, rootPath, prefix);
+      if (children.length > 0) {
+        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
+      }
+    } else if (entry.isFile() && isSpecFile(entry.name)) {
+      files.push({ name: entry.name, path: nodePath, kind: 'file' });
+    }
+  }
+
+  dirs.sort((a, b) => a.name.localeCompare(b.name));
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  return [...dirs, ...files];
+}
+
+function listWorkspaceTree(fallbackRootDir: string): FileTreeNode[] {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    return walkSpecTree(fallbackRootDir, fallbackRootDir);
+  }
+  if (folders.length === 1) {
+    return walkSpecTree(folders[0].uri.fsPath, folders[0].uri.fsPath);
+  }
+
+  const roots: FileTreeNode[] = [];
+  for (const folder of folders) {
+    const children = walkSpecTree(folder.uri.fsPath, folder.uri.fsPath, folder.name);
+    if (children.length > 0) {
+      roots.push({
+        name: folder.name,
+        path: folder.name,
+        kind: 'dir',
+        children,
+      });
+    }
+  }
+  return roots;
+}
+
+function toWorkspaceRelPath(uri: vscode.Uri, fallbackRootDir: string): string {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    if (!isInsideRoot(uri.fsPath, fallbackRootDir)) return '';
+    return normalizeSlashes(path.relative(fallbackRootDir, uri.fsPath));
+  }
+  if (folders.length === 1) {
+    const rootDir = folders[0].uri.fsPath;
+    if (!isInsideRoot(uri.fsPath, rootDir)) return '';
+    return normalizeSlashes(path.relative(rootDir, uri.fsPath));
+  }
+
+  const matched =
+    vscode.workspace.getWorkspaceFolder(uri) ??
+    folders.find((f) => isInsideRoot(uri.fsPath, f.uri.fsPath));
+  if (!matched) return '';
+  const rel = normalizeSlashes(path.relative(matched.uri.fsPath, uri.fsPath));
+  return rel ? `${matched.name}/${rel}` : matched.name;
+}
+
+function resolveWorkspacePath(relPath: string, fallbackRootDir: string): ResolvedWorkspacePath | null {
+  if (!relPath || path.isAbsolute(relPath)) return null;
+  const folders = vscode.workspace.workspaceFolders;
+
+  if (!folders || folders.length <= 1) {
+    const rootDir = folders?.[0]?.uri.fsPath ?? fallbackRootDir;
+    const resolved = path.resolve(rootDir, relPath);
+    return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
+  }
+
+  const normalized = normalizeSlashes(relPath);
+  const slashIdx = normalized.indexOf('/');
+  if (slashIdx <= 0) return null;
+
+  const folderName = normalized.slice(0, slashIdx);
+  const innerRel = normalized.slice(slashIdx + 1);
+  if (!innerRel || path.isAbsolute(innerRel)) return null;
+
+  const folder = folders.find((f) => f.name === folderName);
+  if (!folder) return null;
+
+  const rootDir = folder.uri.fsPath;
+  const resolved = path.resolve(rootDir, innerRel);
+  return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
+}
+
+function resolveReadablePath(
+  relPath: string,
+  docRelativePath: string | undefined,
+  fallbackRootDir: string,
+  currentRelPath: string
+): ResolvedWorkspacePath | null {
+  if (!relPath) return null;
+
+  if (docRelativePath) {
+    const docTarget = resolveWorkspacePath(docRelativePath, fallbackRootDir);
+    if (!docTarget) return null;
+    const resolved = path.resolve(path.dirname(docTarget.resolved), relPath);
+    return isInsideRoot(resolved, docTarget.rootDir)
+      ? { rootDir: docTarget.rootDir, resolved }
+      : null;
+  }
+
+  const direct = resolveWorkspacePath(relPath, fallbackRootDir);
+  if (direct && fs.existsSync(direct.resolved)) {
+    return direct;
+  }
+
+  if (currentRelPath) {
+    const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
+    if (docTarget) {
+      const resolved = path.resolve(path.dirname(docTarget.resolved), relPath);
+      if (isInsideRoot(resolved, docTarget.rootDir)) {
+        return { rootDir: docTarget.rootDir, resolved };
+      }
+    }
+  }
+
+  return direct;
+}
+
+function readHtmlDiagramsFromDisk(
+  docAbsPath: string,
+  rootDir: string,
+  paths: string[]
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const docDir = path.dirname(docAbsPath);
+  for (const rel of paths) {
+    const resolved = path.resolve(docDir, rel);
+    if (isInsideRoot(resolved, rootDir) && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+      out[rel] = fs.readFileSync(resolved, 'utf8');
+    }
+  }
+  return out;
+}
+
+function hasSkippedDirSegment(relPath: string): boolean {
+  return normalizeSlashes(relPath)
+    .split('/')
+    .some((seg) => SKIP_DIRS.has(seg));
+}
+
+function bindSpecBrowserWebview(
+  context: vscode.ExtensionContext,
+  webviewPanel: vscode.WebviewPanel,
+  fallbackRootDir: string,
+  initialRelPath: string,
+  onDispose?: () => void
+): void {
+  let currentRelPath = initialRelPath;
+  let lastHtmlDiagramDoc = '';
+  let lastHtmlDiagramPaths: string[] = [];
+  const recentlySaved = new Map<string, number>();
+
+  const markRecentlySaved = (resolvedPath: string) => {
+    const key = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
+    recentlySaved.set(key, Date.now());
+  };
+
+  const wasRecentlySaved = (resolvedPath: string): boolean => {
+    const key = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
+    const ts = recentlySaved.get(key);
+    if (ts === undefined) return false;
+    if (Date.now() - ts < 1000) return true;
+    recentlySaved.delete(key);
+    return false;
+  };
+
+  const localResourceRoots = [vscode.Uri.joinPath(context.extensionUri, 'media')];
+  for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    localResourceRoots.push(folder.uri);
+  }
+  if (localResourceRoots.length === 1) {
+    localResourceRoots.push(vscode.Uri.file(fallbackRootDir));
+  }
+
+  // Required by Cursor & VS Code
+  webviewPanel.webview.options = {
+    enableScripts: true,
+    localResourceRoots,
+  };
+
+  webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{md,html,mmd,mermaid}');
+  const watcherSub = watcher.onDidChange((uri) => {
+    if (wasRecentlySaved(uri.fsPath)) return;
+    const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
+    if (!changedRel || hasSkippedDirSegment(changedRel)) return;
+
+    const ext = path.extname(uri.fsPath).toLowerCase();
+    try {
+      if (currentRelPath && changedRel === currentRelPath) {
+        const content = fs.readFileSync(uri.fsPath, 'utf8');
+        let htmlDiagrams: Record<string, string> | undefined;
+        if (ext === '.md' && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+          const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
+          if (docTarget) {
+            htmlDiagrams = readHtmlDiagramsFromDisk(
+              docTarget.resolved,
+              docTarget.rootDir,
+              lastHtmlDiagramPaths
+            );
+          }
+        }
+        webviewPanel.webview.postMessage({
+          type: 'externalChange',
+          path: currentRelPath,
+          content,
+          ...(htmlDiagrams ? { htmlDiagrams } : {}),
+        });
+        return;
+      }
+
+      if (ext === '.html' && currentRelPath && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+        const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
+        if (docTarget && fs.existsSync(docTarget.resolved)) {
+          const docDir = path.dirname(docTarget.resolved);
+          const changedAbs = path.resolve(uri.fsPath);
+          const matchesActiveDiagram = lastHtmlDiagramPaths.some((diagRel) => {
+            const candidate = path.resolve(docDir, diagRel);
+            return process.platform === 'win32'
+              ? candidate.toLowerCase() === changedAbs.toLowerCase()
+              : candidate === changedAbs;
+          });
+          if (matchesActiveDiagram) {
+            const content = fs.readFileSync(docTarget.resolved, 'utf8');
+            const htmlDiagrams = readHtmlDiagramsFromDisk(
+              docTarget.resolved,
+              docTarget.rootDir,
+              lastHtmlDiagramPaths
+            );
+            webviewPanel.webview.postMessage({
+              type: 'externalChange',
+              path: currentRelPath,
+              content,
+              htmlDiagrams,
+            });
+            return;
+          }
+        }
+      }
+
+      if (ext === '.mmd' || ext === '.mermaid' || ext === '.html') {
+        const content = fs.readFileSync(uri.fsPath, 'utf8');
+        webviewPanel.webview.postMessage({
+          type: 'externalChange',
+          path: changedRel,
+          content,
+        });
+      }
+    } catch {
+      // Ignore transient read errors during external writes
+    }
+  });
+
+  const themeSub = vscode.window.onDidChangeActiveColorTheme(() => {
+    webviewPanel.webview.postMessage({
+      type: 'themeChanged',
+      theme: getIdeThemeKind(),
+    });
+  });
+
+  const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
+    const id = msg.id;
+    const reply = (ok: boolean, data?: unknown, error?: string) => {
+      webviewPanel.webview.postMessage({ type: 'response', id, ok, data, error });
+    };
+
+    try {
+      switch (msg.type) {
+        case 'getActivePath': {
+          if (currentRelPath) {
+            reply(true, currentRelPath);
+            break;
+          }
+          const activeDoc = vscode.window.activeTextEditor?.document;
+          if (activeDoc && activeDoc.fileName.toLowerCase().endsWith('.md')) {
+            const rel = toWorkspaceRelPath(activeDoc.uri, fallbackRootDir);
+            if (rel && resolveWorkspacePath(rel, fallbackRootDir)) {
+              currentRelPath = rel;
+              webviewPanel.title = path.basename(rel);
+              reply(true, rel);
+              break;
+            }
+          }
+          reply(true, '');
+          break;
+        }
+        case 'listTree':
+          reply(true, listWorkspaceTree(fallbackRootDir));
+          break;
+        case 'readFile': {
+          const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
+          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          reply(true, fs.readFileSync(target.resolved, 'utf8'));
+          break;
+        }
+        case 'readTextFile': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          reply(true, fs.readFileSync(target.resolved, 'utf8'));
+          break;
+        }
+        case 'saveFile': {
+          const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
+          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          if (!target) {
+            reply(false, undefined, `Blocked save outside workspace: ${rel}`);
+            break;
+          }
+          markRecentlySaved(target.resolved);
+          fs.writeFileSync(target.resolved, String(msg.content ?? ''), 'utf8');
+          reply(true);
+          break;
+        }
+        case 'openFile': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          if (!rel) {
+            currentRelPath = '';
+            lastHtmlDiagramDoc = '';
+            lastHtmlDiagramPaths = [];
+            webviewPanel.title = 'BA Spec Browser';
+            reply(true);
+            break;
+          }
+          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          if (!target) {
+            reply(false, undefined, 'Path outside workspace');
+            break;
+          }
+          currentRelPath = normalizeSlashes(rel);
+          lastHtmlDiagramDoc = '';
+          lastHtmlDiagramPaths = [];
+          webviewPanel.title = path.basename(currentRelPath);
+          reply(true);
+          break;
+        }
+        case 'openSourceFile': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved)) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(target.resolved));
+          reply(true);
+          break;
+        }
+        case 'readHtmlDiagrams': {
+          const docRel = String(msg.docRelativePath ?? currentRelPath);
+          const docTarget = resolveWorkspacePath(docRel, fallbackRootDir);
+          if (!docTarget) {
+            reply(true, {});
+            break;
+          }
+          const paths: string[] = Array.isArray(msg.paths) ? msg.paths.map(String) : [];
+          lastHtmlDiagramDoc = normalizeSlashes(docRel);
+          lastHtmlDiagramPaths = paths;
+          reply(true, readHtmlDiagramsFromDisk(docTarget.resolved, docTarget.rootDir, paths));
+          break;
+        }
+        case 'saveHtmlDiagram': {
+          const docRel = String(msg.docRelativePath ?? currentRelPath);
+          const docTarget = resolveWorkspacePath(docRel, fallbackRootDir);
+          const rel = String(msg.relativePath ?? '');
+          if (!docTarget || !rel) {
+            vscode.window.showErrorMessage(`Blocked save outside workspace: ${rel}`);
+            reply(false, undefined, 'Blocked save outside workspace');
+            break;
+          }
+          const docDir = path.dirname(docTarget.resolved);
+          const resolved = path.resolve(docDir, rel);
+          if (!isInsideRoot(resolved, docTarget.rootDir)) {
+            vscode.window.showErrorMessage(`Blocked save outside workspace: ${rel}`);
+            reply(false, undefined, 'Blocked save outside workspace');
+            break;
+          }
+          markRecentlySaved(resolved);
+          fs.writeFileSync(resolved, String(msg.html ?? ''), 'utf8');
+          vscode.window.showInformationMessage(`Saved HTML diagram: ${rel}`);
+          webviewPanel.webview.postMessage({ type: 'diagramSaved', relativePath: rel });
+          reply(true);
+          break;
+        }
+        case 'copyToClipboard': {
+          await vscode.env.clipboard.writeText(String(msg.text ?? ''));
+          if (msg.label) {
+            vscode.window.showInformationMessage(`Copied quote @${msg.label}`);
+          }
+          reply(true);
+          break;
+        }
+        case 'openMergeEditor': {
+          const rel = String(msg.relativePath ?? currentRelPath);
+          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          if (target && fs.existsSync(target.resolved)) {
+            await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target.resolved), 'default');
+          }
+          reply(true);
+          break;
+        }
+        case 'getSettings': {
+          const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
+          reply(true, {
+            ...DEFAULT_SETTINGS,
+            ...(stored && typeof stored === 'object' ? stored : {}),
+            ideTheme: getIdeThemeKind(),
+          });
+          break;
+        }
+        case 'saveSettings':
+          await context.globalState.update('baSpecBrowser.settings', msg.settings);
+          reply(true);
+          break;
+        case 'getTheme':
+          reply(true, getIdeThemeKind());
+          break;
+        default:
+          reply(false, undefined, `Unknown message type: ${msg.type}`);
+      }
+    } catch (err) {
+      reply(false, undefined, err instanceof Error ? err.message : String(err));
+    }
+  });
+
+  webviewPanel.onDidDispose(() => {
+    watcherSub.dispose();
+    watcher.dispose();
+    themeSub.dispose();
+    msgSub.dispose();
+    onDispose?.();
+  });
+}
+
+let standalonePanel: vscode.WebviewPanel | undefined;
+
+export function activate(context: vscode.ExtensionContext) {
+  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  statusBarItem.text = '$(book) Spec Browser';
+  statusBarItem.command = 'baSpecBrowser.open';
+  statusBarItem.tooltip = 'Open BA Spec Browser';
+  statusBarItem.show();
+  context.subscriptions.push(statusBarItem);
+
+  context.subscriptions.push(
+    vscode.window.registerCustomEditorProvider(
+      'baSpecBrowser.editor',
+      {
+        resolveCustomTextEditor(document, webviewPanel) {
+          const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+          const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
+          const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
+          bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath);
+        },
+      },
+      {
+        webviewOptions: { retainContextWhenHidden: true },
+        supportsMultipleEditorsPerDocument: false,
+      }
+    )
+  );
+
+  const openOrRevealPanel = (targetUri?: vscode.Uri) => {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    const fallbackRoot = workspaceFolder
+      ? workspaceFolder.uri.fsPath
+      : targetUri
+        ? path.dirname(targetUri.fsPath)
+        : process.cwd();
+    const initialRel =
+      targetUri && isPreviewableSpecFile(targetUri.fsPath)
+        ? toWorkspaceRelPath(targetUri, fallbackRoot)
+        : '';
+
+    if (standalonePanel) {
+      standalonePanel.reveal(vscode.ViewColumn.One);
+      if (initialRel) {
+        standalonePanel.title = path.basename(initialRel);
+        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel });
+      }
+      return;
+    }
+
+    standalonePanel = vscode.window.createWebviewPanel(
+      'baSpecBrowser.panel',
+      initialRel ? path.basename(initialRel) : 'BA Spec Browser',
+      vscode.ViewColumn.One,
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+
+    bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, () => {
+      standalonePanel = undefined;
+    });
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('baSpecBrowser.open', (uri?: vscode.Uri) => {
+      openOrRevealPanel(uri);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('baSpecBrowser.focusMode', async (uri?: vscode.Uri) => {
+      await vscode.commands.executeCommand('workbench.action.closeSidebar');
+      openOrRevealPanel(uri);
+    })
+  );
+}
+
+export function deactivate() {}
+
+function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
+  const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'));
+  const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'));
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BA Spec Browser</title>
+  <link rel="stylesheet" href="${cssUri}" />
+</head>
+<body>
+  <div id="app"></div>
+  <script src="${jsUri}"></script>
+  <script>
+    (function () {
+      const vscode = acquireVsCodeApi();
+      let reqId = 0;
+      const pending = new Map();
+      const externalListeners = new Set();
+      const switchFileListeners = new Set();
+      const diagramSavedListeners = new Set();
+      const themeChangedListeners = new Set();
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg) return;
+        if (msg.type === 'response' && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id);
+          pending.delete(msg.id);
+          if (msg.ok) resolve(msg.data);
+          else reject(new Error(msg.error || 'Request failed'));
+        } else if (msg.type === 'externalChange') {
+          externalListeners.forEach((cb) => cb(msg));
+        } else if (msg.type === 'switchFile') {
+          switchFileListeners.forEach((cb) => cb(msg.path));
+        } else if (msg.type === 'diagramSaved') {
+          diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
+        } else if (msg.type === 'themeChanged') {
+          themeChangedListeners.forEach((cb) => cb(msg.theme));
+        }
+      });
+
+      function callHost(type, payload) {
+        return new Promise((resolve, reject) => {
+          const id = ++reqId;
+          pending.set(id, { resolve, reject });
+          vscode.postMessage({ type, id, ...(payload || {}) });
+        });
+      }
+
+      const adapter = {
+        capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
+        getActivePath: () => callHost('getActivePath'),
+        listTree: (rootPath) => callHost('listTree', { rootPath }),
+        readFile: (relativePath) => callHost('readFile', { relativePath }),
+        readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
+        saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
+        openFile: (relativePath) => callHost('openFile', { relativePath }),
+        openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
+        readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
+        saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
+        copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
+        openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
+        getSettings: () => callHost('getSettings'),
+        saveSettings: (settings) => callHost('saveSettings', { settings }),
+        getTheme: () => callHost('getTheme'),
+        onExternalChange: (cb) => {
+          externalListeners.add(cb);
+          return () => externalListeners.delete(cb);
+        },
+        onSwitchFile: (cb) => {
+          switchFileListeners.add(cb);
+          return () => switchFileListeners.delete(cb);
+        },
+        onDiagramSaved: (cb) => {
+          diagramSavedListeners.add(cb);
+          return () => diagramSavedListeners.delete(cb);
+        },
+        onThemeChanged: (cb) => {
+          themeChangedListeners.add(cb);
+          return () => themeChangedListeners.delete(cb);
+        }
+      };
+
+      window.BaSpecBrowser.mountSpecBrowser(document.getElementById('app'), adapter);
+    })();
+  </script>
+</body>
+</html>`;
+}

@@ -1,0 +1,727 @@
+import {
+  deleteBlockLines,
+  parseSpecBlocks,
+  serializeTableMarkdown,
+  spliceBlockLines,
+  type SpecBlock,
+  type TableData,
+} from '../markdown/parser.ts';
+
+export type DiffDisplayMode = 'sticky' | 'flash';
+
+export interface WordDiffToken {
+  kind: 'equal' | 'add' | 'del';
+  text: string;
+}
+
+export interface TableRowDiff {
+  rowIndex: number;
+  kind: 'unchanged' | 'modified' | 'added' | 'removed';
+  key: string;
+  oldRow?: string[];
+  newRow?: string[];
+  changedCols?: number[];
+}
+
+export interface BlockDiffEntry {
+  id: string;
+  status: 'added' | 'modified' | 'removed';
+  oldBlock?: SpecBlock;
+  newBlock?: SpecBlock;
+  wordTokens?: WordDiffToken[];
+  tableDiff?: { headers: string[]; rows: TableRowDiff[] };
+  isDiagram?: boolean;
+}
+
+type AlignedStep =
+  | { kind: 'pair'; oldIdx: number; newIdx: number }
+  | { kind: 'removed'; oldIdx: number }
+  | { kind: 'added'; newIdx: number };
+
+function isDiagramBlock(block: SpecBlock | undefined): boolean {
+  if (!block) return false;
+  if (block.type === 'htmlDiagram' || block.type === 'diagram') return true;
+  return block.type === 'code' && (block.lang ?? '').trim().toLowerCase() === 'mermaid';
+}
+
+function lcsPairs<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): Array<[number, number]> {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0 || n === 0) return [];
+  const stride = n + 1;
+  const dp = new Int32Array((m + 1) * stride);
+
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (eq(a[i], b[j])) {
+        dp[i * stride + j] = 1 + dp[(i + 1) * stride + (j + 1)];
+      } else {
+        const down = dp[(i + 1) * stride + j];
+        const right = dp[i * stride + (j + 1)];
+        dp[i * stride + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  const pairs: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (eq(a[i], b[j])) {
+      pairs.push([i, j]);
+      i++;
+      j++;
+    } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return pairs;
+}
+
+function tokenizeWords(text: string): string[] {
+  return text.split(/(\s+)/).filter((t) => t.length > 0);
+}
+
+function nonSpaceWords(text: string): string[] {
+  return text.trim().split(/\s+/).filter((t) => t.length > 0);
+}
+
+function wordSimilarity(a: string, b: string): number {
+  const wa = nonSpaceWords(a);
+  const wb = nonSpaceWords(b);
+  if (wa.length === 0 && wb.length === 0) return 1;
+  if (wa.length === 0 || wb.length === 0) return 0;
+  const matched = lcsPairs(wa, wb, (x, y) => x === y).length;
+  return (2 * matched) / (wa.length + wb.length);
+}
+
+function pushWordToken(out: WordDiffToken[], kind: WordDiffToken['kind'], text: string): void {
+  if (!text) return;
+  const prev = out[out.length - 1];
+  if (prev && prev.kind === kind) {
+    prev.text += text;
+  } else {
+    out.push({ kind, text });
+  }
+}
+
+export function computeWordDiff(oldText: string, newText: string): WordDiffToken[] {
+  const oldTokens = tokenizeWords(oldText);
+  const newTokens = tokenizeWords(newText);
+  const matches = lcsPairs(oldTokens, newTokens, (x, y) => x === y);
+  const out: WordDiffToken[] = [];
+
+  let oi = 0;
+  let ni = 0;
+  for (const [mo, mn] of matches) {
+    while (oi < mo) pushWordToken(out, 'del', oldTokens[oi++]);
+    while (ni < mn) pushWordToken(out, 'add', newTokens[ni++]);
+    pushWordToken(out, 'equal', oldTokens[oi]);
+    oi++;
+    ni++;
+  }
+  while (oi < oldTokens.length) pushWordToken(out, 'del', oldTokens[oi++]);
+  while (ni < newTokens.length) pushWordToken(out, 'add', newTokens[ni++]);
+
+  return out;
+}
+
+function extractTextForWordDiff(block: SpecBlock): string {
+  if (block.type === 'heading') {
+    return block.raw.replace(/^#{1,6}\s+/, '');
+  }
+  if (block.type === 'blockquote') {
+    return block.raw
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^>\s?/, ''))
+      .join('\n');
+  }
+  if (block.type === 'code') {
+    return block.value ?? block.raw;
+  }
+  return block.raw;
+}
+
+function headersEqual(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((h, i) => h === b[i]);
+}
+
+function rowsEqual(a: string[], b: string[], colCount: number): boolean {
+  for (let c = 0; c < colCount; c++) {
+    if ((a[c] ?? '') !== (b[c] ?? '')) return false;
+  }
+  return true;
+}
+
+function hasUniqueNonEmptyKeys(keys: string[]): boolean {
+  if (keys.some((k) => k.length === 0)) return false;
+  return new Set(keys).size === keys.length;
+}
+
+function tableOverlapRatio(a: TableData, b: TableData): number {
+  if (a.rows.length === 0 && b.rows.length === 0) return 1;
+  if (a.rows.length === 0 || b.rows.length === 0) return 0;
+  const aKeys = a.rows.map((r) => (r[0] ?? '').trim());
+  const bKeys = b.rows.map((r) => (r[0] ?? '').trim());
+  if (hasUniqueNonEmptyKeys(aKeys) && hasUniqueNonEmptyKeys(bKeys)) {
+    const bSet = new Set(bKeys);
+    const shared = aKeys.filter((k) => bSet.has(k)).length;
+    return (2 * shared) / (aKeys.length + bKeys.length);
+  }
+  const matched = lcsPairs(a.rows, b.rows, (r1, r2) => rowsEqual(r1, r2, a.headers.length)).length;
+  return (2 * matched) / (a.rows.length + b.rows.length);
+}
+
+function diffTableRows(oldTable: TableData, newTable: TableData): { headers: string[]; rows: TableRowDiff[] } {
+  const headers = newTable.headers;
+  const colCount = headers.length;
+  const oldRows = oldTable.rows;
+  const newRows = newTable.rows;
+
+  const oldKeys = oldRows.map((r) => (r[0] ?? '').trim());
+  const newKeys = newRows.map((r) => (r[0] ?? '').trim());
+  const canMatchByKey = hasUniqueNonEmptyKeys(oldKeys) && hasUniqueNonEmptyKeys(newKeys);
+
+  const rawDiffs: Array<Omit<TableRowDiff, 'rowIndex'>> = [];
+
+  if (canMatchByKey) {
+    const oldKeyToIdx = new Map<string, number>();
+    oldKeys.forEach((k, idx) => oldKeyToIdx.set(k, idx));
+    const newKeySet = new Set(newKeys);
+    const emittedOld = new Set<number>();
+
+    const emitRemovedBefore = (limitOldIdx: number) => {
+      for (let oi = 0; oi < limitOldIdx; oi++) {
+        if (!emittedOld.has(oi) && !newKeySet.has(oldKeys[oi])) {
+          emittedOld.add(oi);
+          rawDiffs.push({
+            kind: 'removed',
+            key: oldKeys[oi],
+            oldRow: [...oldRows[oi]],
+          });
+        }
+      }
+    };
+
+    for (let j = 0; j < newRows.length; j++) {
+      const key = newKeys[j];
+      const oldIdx = oldKeyToIdx.get(key);
+      if (oldIdx !== undefined) {
+        emitRemovedBefore(oldIdx);
+        emittedOld.add(oldIdx);
+        const oldRow = oldRows[oldIdx];
+        const newRow = newRows[j];
+        const changedCols: number[] = [];
+        for (let c = 0; c < colCount; c++) {
+          if ((oldRow[c] ?? '') !== (newRow[c] ?? '')) {
+            changedCols.push(c);
+          }
+        }
+        rawDiffs.push({
+          kind: changedCols.length === 0 ? 'unchanged' : 'modified',
+          key,
+          oldRow: [...oldRow],
+          newRow: [...newRow],
+          ...(changedCols.length > 0 ? { changedCols } : {}),
+        });
+      } else {
+        // Emit removed old rows preceding the next matched row before this added row
+        let nextMatchedOldIdx = oldRows.length;
+        for (let j2 = j + 1; j2 < newRows.length; j2++) {
+          const lookIdx = oldKeyToIdx.get(newKeys[j2]);
+          if (lookIdx !== undefined) {
+            nextMatchedOldIdx = lookIdx;
+            break;
+          }
+        }
+        emitRemovedBefore(nextMatchedOldIdx);
+        rawDiffs.push({
+          kind: 'added',
+          key,
+          newRow: [...newRows[j]],
+        });
+      }
+    }
+    emitRemovedBefore(oldRows.length);
+  } else {
+    // Fallback when Column 1 keys are blank or duplicate: exact-row LCS for unchanged,
+    // and removed + added for any differing rows (no cell-level modified pairing).
+    const matches = lcsPairs(oldRows, newRows, (a, b) => rowsEqual(a, b, colCount));
+    let oi = 0;
+    let ni = 0;
+    for (const [mo, mn] of matches) {
+      while (oi < mo) {
+        rawDiffs.push({ kind: 'removed', key: oldKeys[oi], oldRow: [...oldRows[oi]] });
+        oi++;
+      }
+      while (ni < mn) {
+        rawDiffs.push({ kind: 'added', key: newKeys[ni], newRow: [...newRows[ni]] });
+        ni++;
+      }
+      rawDiffs.push({
+        kind: 'unchanged',
+        key: newKeys[ni],
+        oldRow: [...oldRows[oi]],
+        newRow: [...newRows[ni]],
+      });
+      oi++;
+      ni++;
+    }
+    while (oi < oldRows.length) {
+      rawDiffs.push({ kind: 'removed', key: oldKeys[oi], oldRow: [...oldRows[oi]] });
+      oi++;
+    }
+    while (ni < newRows.length) {
+      rawDiffs.push({ kind: 'added', key: newKeys[ni], newRow: [...newRows[ni]] });
+      ni++;
+    }
+  }
+
+  return {
+    headers: [...headers],
+    rows: rawDiffs.map((r, rowIndex) => ({ ...r, rowIndex })),
+  };
+}
+
+function blockPairScore(a: SpecBlock, b: SpecBlock): number {
+  if (a.type !== b.type) return -1;
+  if (a.raw.trim() === b.raw.trim()) return 10;
+
+  if (a.type === 'table') {
+    if (!a.table || !b.table) return -1;
+    if (!headersEqual(a.table.headers, b.table.headers)) return -1;
+    return 2 + 4 * tableOverlapRatio(a.table, b.table);
+  }
+
+  if (a.type === 'htmlDiagram') {
+    if (a.diagramPath && a.diagramPath === b.diagramPath) return 5;
+    if (a.diagramTitle && a.diagramTitle === b.diagramTitle) return 3;
+    return 0.5;
+  }
+
+  if (a.type === 'code') {
+    if (isDiagramBlock(a) !== isDiagramBlock(b)) return -1;
+    if ((a.lang ?? '').toLowerCase() !== (b.lang ?? '').toLowerCase()) return -1;
+    const sim = wordSimilarity(a.value ?? '', b.value ?? '');
+    if (isDiagramBlock(a)) return 1 + 4 * sim;
+    return sim >= 0.2 ? 0.5 + 4 * sim : -1;
+  }
+
+  if (a.type === 'heading') {
+    const sim = wordSimilarity(extractTextForWordDiff(a), extractTextForWordDiff(b));
+    if (a.depth === b.depth) return 0.5 + 4 * sim;
+    return sim >= 0.3 ? 0.5 + 3 * sim : -1;
+  }
+
+  if (a.type === 'thematicBreak') return 5;
+
+  const sim = wordSimilarity(extractTextForWordDiff(a), extractTextForWordDiff(b));
+  return sim >= 0.2 ? 0.5 + 4 * sim : -1;
+}
+
+function alignBlocks(oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): AlignedStep[] {
+  const m = oldBlocks.length;
+  const n = newBlocks.length;
+  const stride = n + 1;
+  const dp = new Float64Array((m + 1) * stride);
+  const choice = new Uint8Array((m + 1) * stride); // 0 = pair, 1 = removed, 2 = added
+
+  for (let j = 0; j < n; j++) {
+    choice[m * stride + j] = 2;
+  }
+  for (let i = 0; i < m; i++) {
+    choice[i * stride + n] = 1;
+  }
+
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      const skipOld = dp[(i + 1) * stride + j];
+      const skipNew = dp[i * stride + (j + 1)];
+      const score = blockPairScore(oldBlocks[i], newBlocks[j]);
+      const pairVal = score > 0 ? score + dp[(i + 1) * stride + (j + 1)] : -Infinity;
+
+      if (pairVal >= skipOld && pairVal >= skipNew) {
+        dp[i * stride + j] = pairVal;
+        choice[i * stride + j] = 0;
+      } else if (skipOld >= skipNew) {
+        dp[i * stride + j] = skipOld;
+        choice[i * stride + j] = 1;
+      } else {
+        dp[i * stride + j] = skipNew;
+        choice[i * stride + j] = 2;
+      }
+    }
+  }
+
+  const steps: AlignedStep[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m || j < n) {
+    const c = choice[i * stride + j];
+    if (i < m && j < n && c === 0) {
+      steps.push({ kind: 'pair', oldIdx: i, newIdx: j });
+      i++;
+      j++;
+    } else if (i < m && (j >= n || c === 1)) {
+      steps.push({ kind: 'removed', oldIdx: i });
+      i++;
+    } else {
+      steps.push({ kind: 'added', newIdx: j });
+      j++;
+    }
+  }
+  return steps;
+}
+
+function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): BlockDiffEntry | null {
+  if (step.kind === 'removed') {
+    const oldBlock = oldBlocks[step.oldIdx];
+    return {
+      id: `diff-rem-${oldBlock.id}`,
+      status: 'removed',
+      oldBlock,
+      ...(oldBlock.type === 'table' && oldBlock.table
+        ? {
+            tableDiff: {
+              headers: [...oldBlock.table.headers],
+              rows: oldBlock.table.rows.map((r, rowIndex) => ({
+                rowIndex,
+                kind: 'removed' as const,
+                key: (r[0] ?? '').trim(),
+                oldRow: [...r],
+              })),
+            },
+          }
+        : {}),
+      ...(isDiagramBlock(oldBlock) ? { isDiagram: true } : {}),
+    };
+  }
+
+  if (step.kind === 'added') {
+    const newBlock = newBlocks[step.newIdx];
+    return {
+      id: `diff-add-${newBlock.id}`,
+      status: 'added',
+      newBlock,
+      ...(newBlock.type === 'table' && newBlock.table
+        ? {
+            tableDiff: {
+              headers: [...newBlock.table.headers],
+              rows: newBlock.table.rows.map((r, rowIndex) => ({
+                rowIndex,
+                kind: 'added' as const,
+                key: (r[0] ?? '').trim(),
+                newRow: [...r],
+              })),
+            },
+          }
+        : {}),
+      ...(isDiagramBlock(newBlock) ? { isDiagram: true } : {}),
+    };
+  }
+
+  const oldBlock = oldBlocks[step.oldIdx];
+  const newBlock = newBlocks[step.newIdx];
+  if (oldBlock.raw.trim() === newBlock.raw.trim()) return null;
+
+  const id = `diff-mod-${oldBlock.id}-${newBlock.id}`;
+
+  if (oldBlock.type === 'table' && newBlock.type === 'table' && oldBlock.table && newBlock.table) {
+    const tableDiff = diffTableRows(oldBlock.table, newBlock.table);
+    if (tableDiff.rows.every((r) => r.kind === 'unchanged')) {
+      return null;
+    }
+    return { id, status: 'modified', oldBlock, newBlock, tableDiff };
+  }
+
+  if (isDiagramBlock(oldBlock) || isDiagramBlock(newBlock)) {
+    return { id, status: 'modified', oldBlock, newBlock, isDiagram: true };
+  }
+
+  if (
+    oldBlock.type === 'paragraph' ||
+    oldBlock.type === 'heading' ||
+    oldBlock.type === 'list' ||
+    oldBlock.type === 'blockquote' ||
+    oldBlock.type === 'code'
+  ) {
+    const wordTokens = computeWordDiff(extractTextForWordDiff(oldBlock), extractTextForWordDiff(newBlock));
+    return { id, status: 'modified', oldBlock, newBlock, wordTokens };
+  }
+
+  return { id, status: 'modified', oldBlock, newBlock };
+}
+
+function analyzeSpecDiff(lastReviewedMd: string, currentMd: string) {
+  const oldBlocks = parseSpecBlocks(lastReviewedMd);
+  const newBlocks = parseSpecBlocks(currentMd);
+  const steps = alignBlocks(oldBlocks, newBlocks);
+  const entries: BlockDiffEntry[] = [];
+  const stepToEntryId = new Map<number, string>();
+
+  steps.forEach((step, stepIdx) => {
+    const entry = buildEntryFromStep(step, oldBlocks, newBlocks);
+    if (entry) {
+      entries.push(entry);
+      stepToEntryId.set(stepIdx, entry.id);
+    }
+  });
+
+  return { oldBlocks, newBlocks, steps, entries, stepToEntryId };
+}
+
+export function computeSpecDiff(lastReviewedMd: string, currentMd: string): BlockDiffEntry[] {
+  return analyzeSpecDiff(lastReviewedMd, currentMd).entries;
+}
+
+function findInsertionAnchors(
+  steps: AlignedStep[],
+  targetStepIdx: number,
+  side: 'old' | 'new',
+  oldBlocks: SpecBlock[],
+  newBlocks: SpecBlock[]
+): { prev?: SpecBlock; next?: SpecBlock } {
+  const pick = (s: AlignedStep): SpecBlock | undefined => {
+    if (s.kind !== 'pair') return undefined;
+    return side === 'old' ? oldBlocks[s.oldIdx] : newBlocks[s.newIdx];
+  };
+
+  let prev: SpecBlock | undefined;
+  for (let i = targetStepIdx - 1; i >= 0; i--) {
+    const blk = pick(steps[i]);
+    if (blk) {
+      prev = blk;
+      break;
+    }
+  }
+  let next: SpecBlock | undefined;
+  for (let i = targetStepIdx + 1; i < steps.length; i++) {
+    const blk = pick(steps[i]);
+    if (blk) {
+      next = blk;
+      break;
+    }
+  }
+  return { prev, next };
+}
+
+function insertBlockRelative(
+  targetMd: string,
+  anchorPrev: SpecBlock | undefined,
+  anchorNext: SpecBlock | undefined,
+  rawToInsert: string
+): string {
+  const eol = targetMd.includes('\r\n') ? '\r\n' : '\n';
+  const repLines = rawToInsert.replace(/\r\n/g, '\n').split('\n');
+  if (targetMd.trim() === '') {
+    const trailing = targetMd.endsWith('\n') ? eol : '';
+    return repLines.join(eol) + trailing;
+  }
+
+  const lines = targetMd.split(/\r?\n/);
+  if (anchorPrev) {
+    const insertIdx = Math.min(lines.length, anchorPrev.endLine);
+    const needLeadingBlank = insertIdx > 0 && lines[insertIdx - 1]?.trim() !== '';
+    const needTrailingBlank = insertIdx < lines.length && lines[insertIdx]?.trim() !== '';
+    const toInsert = [
+      ...(needLeadingBlank ? [''] : []),
+      ...repLines,
+      ...(needTrailingBlank ? [''] : []),
+    ];
+    return [...lines.slice(0, insertIdx), ...toInsert, ...lines.slice(insertIdx)].join(eol);
+  }
+
+  if (anchorNext) {
+    const insertIdx = Math.max(0, anchorNext.startLine - 1);
+    const needTrailingBlank = insertIdx < lines.length && lines[insertIdx]?.trim() !== '';
+    const toInsert = [...repLines, ...(needTrailingBlank ? [''] : [])];
+    return [...lines.slice(0, insertIdx), ...toInsert, ...lines.slice(insertIdx)].join(eol);
+  }
+
+  const needLeadingBlank = lines.length > 0 && lines[lines.length - 1]?.trim() !== '';
+  return [...lines, ...(needLeadingBlank ? [''] : []), ...repLines].join(eol);
+}
+
+export function acceptBlockDiff(lastReviewedMd: string, currentMd: string, entryId: string): string {
+  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const entry = entries.find((e) => e.id === entryId);
+  if (!entry) return lastReviewedMd;
+
+  if (entry.status === 'modified' && entry.oldBlock && entry.newBlock) {
+    return spliceBlockLines(lastReviewedMd, entry.oldBlock.startLine, entry.oldBlock.endLine, entry.newBlock.raw);
+  }
+  if (entry.status === 'removed' && entry.oldBlock) {
+    return deleteBlockLines(lastReviewedMd, entry.oldBlock.startLine, entry.oldBlock.endLine);
+  }
+  if (entry.status === 'added' && entry.newBlock) {
+    let targetStepIdx = -1;
+    for (const [sIdx, id] of stepToEntryId.entries()) {
+      if (id === entryId) {
+        targetStepIdx = sIdx;
+        break;
+      }
+    }
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'old', oldBlocks, newBlocks);
+    return insertBlockRelative(lastReviewedMd, prev, next, entry.newBlock.raw);
+  }
+  return lastReviewedMd;
+}
+
+export function rejectBlockDiff(lastReviewedMd: string, currentMd: string, entryId: string): string {
+  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const entry = entries.find((e) => e.id === entryId);
+  if (!entry) return currentMd;
+
+  if (entry.status === 'modified' && entry.oldBlock && entry.newBlock) {
+    return spliceBlockLines(currentMd, entry.newBlock.startLine, entry.newBlock.endLine, entry.oldBlock.raw);
+  }
+  if (entry.status === 'added' && entry.newBlock) {
+    return deleteBlockLines(currentMd, entry.newBlock.startLine, entry.newBlock.endLine);
+  }
+  if (entry.status === 'removed' && entry.oldBlock) {
+    let targetStepIdx = -1;
+    for (const [sIdx, id] of stepToEntryId.entries()) {
+      if (id === entryId) {
+        targetStepIdx = sIdx;
+        break;
+      }
+    }
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, 'new', oldBlocks, newBlocks);
+    return insertBlockRelative(currentMd, prev, next, entry.oldBlock.raw);
+  }
+  return currentMd;
+}
+
+function findTargetRowIndexInTable(
+  tableRows: string[][],
+  diffRows: TableRowDiff[],
+  targetDiffIdx: number,
+  side: 'old' | 'new'
+): number {
+  const target = diffRows[targetDiffIdx];
+  const keys = tableRows.map((r) => (r[0] ?? '').trim());
+  if (hasUniqueNonEmptyKeys(keys) && target.key) {
+    const byKey = keys.indexOf(target.key);
+    if (byKey !== -1) return byKey;
+  }
+
+  // Fallback for duplicate/blank keys: count preceding rows belonging to this side
+  let count = 0;
+  for (let i = 0; i < targetDiffIdx; i++) {
+    const k = diffRows[i].kind;
+    if (side === 'old' && (k === 'unchanged' || k === 'modified' || k === 'removed')) count++;
+    if (side === 'new' && (k === 'unchanged' || k === 'modified' || k === 'added')) count++;
+  }
+  return count;
+}
+
+function findInsertionIndexInTable(
+  tableRows: string[][],
+  diffRows: TableRowDiff[],
+  targetDiffIdx: number,
+  side: 'old' | 'new'
+): number {
+  for (let i = targetDiffIdx - 1; i >= 0; i--) {
+    const r = diffRows[i];
+    if (side === 'old' && (r.kind === 'unchanged' || r.kind === 'modified' || r.kind === 'removed')) {
+      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'old');
+      if (idx >= 0) return idx + 1;
+    }
+    if (side === 'new' && (r.kind === 'unchanged' || r.kind === 'modified' || r.kind === 'added')) {
+      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'new');
+      if (idx >= 0) return idx + 1;
+    }
+  }
+  return 0;
+}
+
+function mutateTableRow(
+  lastReviewedMd: string,
+  currentMd: string,
+  entryId: string,
+  rowIndex: number,
+  mode: 'accept' | 'reject'
+): string {
+  const { oldBlocks, newBlocks, steps, entries, stepToEntryId } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  const entry = entries.find((e) => e.id === entryId);
+  const targetMd = mode === 'accept' ? lastReviewedMd : currentMd;
+  if (!entry || !entry.tableDiff) return targetMd;
+
+  const diffRows = entry.tableDiff.rows;
+  const targetDiffIdx = diffRows.findIndex((r) => r.rowIndex === rowIndex);
+  if (targetDiffIdx === -1) return targetMd;
+
+  const rowDiff = diffRows[targetDiffIdx];
+  if (rowDiff.kind === 'unchanged') return targetMd;
+
+  const targetBlock = mode === 'accept' ? entry.oldBlock : entry.newBlock;
+  const otherBlock = mode === 'accept' ? entry.newBlock : entry.oldBlock;
+
+  if (!targetBlock?.table) {
+    // Accepting a row of a brand new table, or rejecting a row of a completely removed table
+    const rowToInsert = mode === 'accept' ? rowDiff.newRow : rowDiff.oldRow;
+    if (!rowToInsert || !otherBlock?.table) return targetMd;
+    const tableMd = serializeTableMarkdown(otherBlock.table.headers, otherBlock.table.alignments, [rowToInsert]);
+    let targetStepIdx = -1;
+    for (const [sIdx, id] of stepToEntryId.entries()) {
+      if (id === entryId) {
+        targetStepIdx = sIdx;
+        break;
+      }
+    }
+    const side = mode === 'accept' ? 'old' : 'new';
+    const { prev, next } = findInsertionAnchors(steps, targetStepIdx, side, oldBlocks, newBlocks);
+    return insertBlockRelative(targetMd, prev, next, tableMd);
+  }
+
+  const side = mode === 'accept' ? 'old' : 'new';
+  const nextRows = targetBlock.table.rows.map((r) => [...r]);
+
+  if (rowDiff.kind === 'modified') {
+    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
+    const replacement = mode === 'accept' ? rowDiff.newRow : rowDiff.oldRow;
+    if (idx >= 0 && idx < nextRows.length && replacement) {
+      nextRows[idx] = [...replacement];
+    }
+  } else if (
+    (mode === 'accept' && rowDiff.kind === 'removed') ||
+    (mode === 'reject' && rowDiff.kind === 'added')
+  ) {
+    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
+    if (idx >= 0 && idx < nextRows.length) {
+      nextRows.splice(idx, 1);
+    }
+    if (nextRows.length === 0 && !otherBlock) {
+      return deleteBlockLines(targetMd, targetBlock.startLine, targetBlock.endLine);
+    }
+  } else {
+    const rowToInsert = mode === 'accept' ? rowDiff.newRow : rowDiff.oldRow;
+    if (rowToInsert) {
+      const insertAt = findInsertionIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
+      nextRows.splice(Math.min(insertAt, nextRows.length), 0, [...rowToInsert]);
+    }
+  }
+
+  const serialized = serializeTableMarkdown(targetBlock.table.headers, targetBlock.table.alignments, nextRows);
+  return spliceBlockLines(targetMd, targetBlock.startLine, targetBlock.endLine, serialized);
+}
+
+export function acceptTableRowDiff(
+  lastReviewedMd: string,
+  currentMd: string,
+  entryId: string,
+  rowIndex: number
+): string {
+  return mutateTableRow(lastReviewedMd, currentMd, entryId, rowIndex, 'accept');
+}
+
+export function rejectTableRowDiff(
+  lastReviewedMd: string,
+  currentMd: string,
+  entryId: string,
+  rowIndex: number
+): string {
+  return mutateTableRow(lastReviewedMd, currentMd, entryId, rowIndex, 'reject');
+}
