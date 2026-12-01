@@ -8,8 +8,7 @@ export default defineConfig({
   build: {
     lib: {
       entry: path.resolve(__dirname, 'src/index.ts'),
-      name: 'BaSpecBrowser',
-      formats: ['iife'],
+      formats: ['es'],
       fileName: () => 'ui-core.js',
     },
     outDir: 'dist',

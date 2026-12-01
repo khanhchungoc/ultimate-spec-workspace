@@ -1,0 +1,437 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mountImagePreview, openImageLightbox } from '../src/previews/imagePreview.ts';
+import { REPO_BLOAT_BYTES, type PreviewContext } from '../src/previews/previewTypes.ts';
+
+class MockClassList {
+  private set = new Set<string>();
+  syncFromClassName(className: string): void {
+    this.set = new Set(className.split(/\s+/).filter(Boolean));
+  }
+  add(...tokens: string[]): void {
+    for (const t of tokens) this.set.add(t);
+  }
+  remove(...tokens: string[]): void {
+    for (const t of tokens) this.set.delete(t);
+  }
+  contains(token: string): boolean {
+    return this.set.has(token);
+  }
+}
+
+class MockElement {
+  tagName: string;
+  ownerDocument: MockDocument;
+  children: MockElement[] = [];
+  parentNode: MockElement | null = null;
+  attributes = new Map<string, string>();
+  listeners = new Map<string, Array<(ev: unknown) => void>>();
+  style: Record<string, string> = {};
+  classList = new MockClassList();
+  type = '';
+  src = '';
+  alt = '';
+  draggable = true;
+  naturalWidth = 0;
+  naturalHeight = 0;
+  private _className = '';
+  private _textContent = '';
+  private _innerHTML = '';
+
+  constructor(tagName: string, doc: MockDocument) {
+    this.tagName = tagName.toUpperCase();
+    this.ownerDocument = doc;
+  }
+
+  get className(): string {
+    return this._className;
+  }
+  set className(val: string) {
+    this._className = val;
+    this.classList.syncFromClassName(val);
+  }
+
+  get textContent(): string {
+    return this._textContent + this.children.map((c) => c.textContent).join('');
+  }
+  set textContent(val: string) {
+    this._textContent = val;
+    this.children = [];
+  }
+
+  get innerHTML(): string {
+    return this._innerHTML;
+  }
+  set innerHTML(val: string) {
+    this._innerHTML = val;
+    this.children = [];
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  appendChild(child: MockElement): MockElement {
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  remove(): void {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+    this.parentNode = null;
+  }
+
+  addEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    this.listeners.set(
+      type,
+      list.filter((l) => l !== listener)
+    );
+  }
+
+  dispatchEvent(type: string, event: Record<string, unknown> = {}): void {
+    const list = [...(this.listeners.get(type) ?? [])];
+    for (const fn of list) fn({ preventDefault: () => {}, ...event });
+  }
+
+  click(): void {
+    this.dispatchEvent('click');
+  }
+
+  findAll(predicate: (el: MockElement) => boolean): MockElement[] {
+    const out: MockElement[] = [];
+    if (predicate(this)) out.push(this);
+    for (const child of this.children) {
+      out.push(...child.findAll(predicate));
+    }
+    return out;
+  }
+}
+
+class MockDocument {
+  body: MockElement;
+  listeners = new Map<string, Array<(ev: unknown) => void>>();
+
+  constructor() {
+    this.body = new MockElement('body', this);
+  }
+
+  createElement(tag: string): MockElement {
+    return new MockElement(tag, this);
+  }
+
+  addEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    this.listeners.set(
+      type,
+      list.filter((l) => l !== listener)
+    );
+  }
+
+  dispatchEvent(type: string, event: Record<string, unknown> = {}): void {
+    const list = [...(this.listeners.get(type) ?? [])];
+    for (const fn of list) fn({ preventDefault: () => {}, ...event });
+  }
+}
+
+function makeCtx(overrides: Partial<PreviewContext> = {}): PreviewContext {
+  return {
+    relativePath: 'assets/architecture.png',
+    readBinary: async () => new Uint8Array(),
+    readText: async () => '',
+    getAssetUrl: async () => 'blob:mock-asset-url',
+    getFileInfo: async () => ({
+      name: 'architecture.png',
+      size: 2048,
+      modifiedAt: '2026-01-01T00:00:00Z',
+    }),
+    onOpenExternal: () => {},
+    ...overrides,
+  };
+}
+
+test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <iframe>) and wires header actions', async () => {
+  for (const [relativePath, assetUrl, expectedBadge] of [
+    ['diagrams/logo.svg', 'https://asset.local/logo.svg', 'SVG'],
+    ['assets/screen.png', 'https://asset.local/screen.png', 'PNG'],
+  ] as const) {
+    const doc = new MockDocument();
+    const container = doc.createElement('div');
+    let externalCalls = 0;
+    let quoteCalls = 0;
+
+    const handle = await mountImagePreview(
+      container as unknown as HTMLElement,
+      makeCtx({
+        relativePath,
+        getAssetUrl: async () => assetUrl,
+        onOpenExternal: () => {
+          externalCalls += 1;
+        },
+        onQuoteFile: () => {
+          quoteCalls += 1;
+        },
+      })
+    );
+
+    const imgs = container.findAll((el) => el.tagName === 'IMG');
+    assert.equal(imgs.length, 1);
+    assert.equal(imgs[0].className, 'sb-image-preview-img');
+    assert.equal(imgs[0].src, assetUrl);
+
+    assert.equal(container.findAll((el) => el.tagName === 'SVG').length, 0);
+    assert.equal(container.findAll((el) => el.tagName === 'IFRAME').length, 0);
+    assert.equal(container.innerHTML.includes('<svg'), false);
+    assert.equal(container.innerHTML.includes('<iframe'), false);
+
+    const badge = container.findAll((el) => el.classList.contains('sb-preview-badge'))[0];
+    assert.equal(badge.textContent, expectedBadge);
+
+    const openExtBtn = container.findAll((el) => el.classList.contains('sb-open-external-btn'))[0];
+    assert.ok(openExtBtn);
+    assert.equal(openExtBtn.textContent, 'Open in Native App');
+    openExtBtn.click();
+    assert.equal(externalCalls, 1);
+
+    const quoteBtn = container.findAll((el) => el.classList.contains('sb-preview-quote-btn'))[0];
+    assert.ok(quoteBtn);
+    quoteBtn.click();
+    assert.equal(quoteCalls, 1);
+
+    // Simulate image load updating dimensions alongside formatted file size
+    imgs[0].naturalWidth = 1280;
+    imgs[0].naturalHeight = 720;
+    imgs[0].dispatchEvent('load');
+
+    const meta = container.findAll((el) => el.classList.contains('sb-preview-meta-text'))[0];
+    assert.ok(meta);
+    assert.ok(meta.textContent.includes('1280 × 720'));
+    assert.ok(meta.textContent.includes('2.0 KB'));
+
+    handle.destroy();
+    assert.equal(container.children.length, 0);
+    assert.equal(container.innerHTML, '');
+  }
+});
+
+test('mountImagePreview displays bloat warning only when size > 10 MB', async () => {
+  const doc = new MockDocument();
+  const largeContainer = doc.createElement('div');
+  const handleLarge = await mountImagePreview(
+    largeContainer as unknown as HTMLElement,
+    makeCtx({
+      getFileInfo: async () => ({
+        name: 'huge.png',
+        size: REPO_BLOAT_BYTES + 1024,
+        modifiedAt: '2026-01-01T00:00:00Z',
+      }),
+    })
+  );
+
+  const bloatWraps = largeContainer.findAll((el) => el.classList.contains('sb-bloat-banner-wrap'));
+  assert.equal(bloatWraps.length, 1);
+  assert.ok(bloatWraps[0].innerHTML.includes('sb-bloat-banner'));
+  assert.ok(bloatWraps[0].innerHTML.includes('Large Binary'));
+  handleLarge.destroy();
+
+  const normalContainer = doc.createElement('div');
+  const handleNormal = await mountImagePreview(
+    normalContainer as unknown as HTMLElement,
+    makeCtx({
+      getFileInfo: async () => ({
+        name: 'exact.png',
+        size: REPO_BLOAT_BYTES,
+        modifiedAt: '2026-01-01T00:00:00Z',
+      }),
+    })
+  );
+  assert.equal(normalContainer.findAll((el) => el.classList.contains('sb-bloat-banner-wrap')).length, 0);
+  handleNormal.destroy();
+});
+
+test('mountImagePreview handles getFileInfo failure and empty/failing getAssetUrl gracefully', async () => {
+  const doc = new MockDocument();
+
+  // getFileInfo fails, getAssetUrl succeeds
+  const c1 = doc.createElement('div');
+  const h1 = await mountImagePreview(
+    c1 as unknown as HTMLElement,
+    makeCtx({
+      getFileInfo: async () => {
+        throw new Error('stat failed');
+      },
+    })
+  );
+  const imgs1 = c1.findAll((el) => el.tagName === 'IMG');
+  assert.equal(imgs1.length, 1);
+  imgs1[0].naturalWidth = 640;
+  imgs1[0].naturalHeight = 480;
+  imgs1[0].dispatchEvent('load');
+  const meta1 = c1.findAll((el) => el.classList.contains('sb-preview-meta-text'))[0];
+  assert.ok(meta1);
+  assert.equal(meta1.textContent, '640 × 480');
+  h1.destroy();
+
+  // getAssetUrl throws
+  const c2 = doc.createElement('div');
+  const h2 = await mountImagePreview(
+    c2 as unknown as HTMLElement,
+    makeCtx({
+      getAssetUrl: async () => {
+        throw new Error('asset missing');
+      },
+    })
+  );
+  assert.equal(c2.findAll((el) => el.tagName === 'IMG').length, 0);
+  assert.equal(c2.findAll((el) => el.classList.contains('sb-preview-error')).length, 1);
+  h2.destroy();
+});
+
+test('clicking preview image opens lightbox with zoom/pan/reset, Escape cleanup, and destroy() cleanup', async () => {
+  const doc = new MockDocument();
+  const container = doc.createElement('div');
+  let externalCalls = 0;
+
+  const handle = await mountImagePreview(
+    container as unknown as HTMLElement,
+    makeCtx({
+      relativePath: 'diagrams/flow.svg',
+      getAssetUrl: async () => 'blob:flow-svg',
+      onOpenExternal: () => {
+        externalCalls += 1;
+      },
+    })
+  );
+
+  const previewImg = container.findAll((el) => el.classList.contains('sb-image-preview-img'))[0];
+  assert.ok(previewImg);
+  previewImg.click();
+
+  let backdrops = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'));
+  assert.equal(backdrops.length, 1);
+  const backdrop = backdrops[0];
+  assert.equal(backdrop.getAttribute('role'), 'dialog');
+  assert.equal(backdrop.getAttribute('aria-modal'), 'true');
+
+  const lightboxImg = backdrop.findAll((el) => el.classList.contains('sb-lightbox-img'))[0];
+  assert.ok(lightboxImg);
+  assert.equal(lightboxImg.tagName, 'IMG');
+  assert.equal(lightboxImg.src, 'blob:flow-svg');
+  assert.equal(lightboxImg.draggable, false);
+  assert.equal(lightboxImg.getAttribute('draggable'), 'false');
+  assert.equal(backdrop.findAll((el) => el.tagName === 'SVG').length, 0);
+
+  const zoomLabel = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-label'))[0];
+  assert.equal(zoomLabel.textContent, '100%');
+  assert.equal(lightboxImg.style.transform, 'translate(0px, 0px) scale(1)');
+
+  const zoomInBtn = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-in'))[0];
+  const zoomOutBtn = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-out'))[0];
+  const resetBtn = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-reset'))[0];
+
+  zoomInBtn.click();
+  assert.equal(zoomLabel.textContent, '125%');
+  assert.equal(lightboxImg.style.transform, 'translate(0px, 0px) scale(1.25)');
+
+  zoomOutBtn.click();
+  assert.equal(zoomLabel.textContent, '100%');
+  assert.equal(lightboxImg.style.transform, 'translate(0px, 0px) scale(1)');
+
+  zoomOutBtn.click();
+  assert.equal(zoomLabel.textContent, '75%');
+  assert.equal(lightboxImg.style.transform, 'translate(0px, 0px) scale(0.75)');
+
+  // Pan via pointer events on stage
+  const stage = backdrop.findAll((el) => el.classList.contains('sb-lightbox-stage'))[0];
+  stage.dispatchEvent('pointerdown', { button: 0, clientX: 100, clientY: 100 });
+  stage.dispatchEvent('pointermove', { clientX: 140, clientY: 125 });
+  stage.dispatchEvent('pointerup', {});
+  assert.equal(lightboxImg.style.transform, 'translate(40px, 25px) scale(0.75)');
+
+  // Wheel zoom in
+  stage.dispatchEvent('wheel', { deltaY: -100 });
+  assert.equal(zoomLabel.textContent, '94%');
+
+  // Reset restores zoom=1 and pan=(0,0)
+  resetBtn.click();
+  assert.equal(zoomLabel.textContent, '100%');
+  assert.equal(lightboxImg.style.transform, 'translate(0px, 0px) scale(1)');
+
+  // Open external inside lightbox
+  const lbExternal = backdrop.findAll((el) => el.classList.contains('sb-open-external-btn'))[0];
+  lbExternal.click();
+  assert.equal(externalCalls, 1);
+
+  // Escape closes and cleans up document listeners
+  doc.dispatchEvent('keydown', { key: 'Escape' });
+  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
+  assert.equal(doc.listeners.get('keydown')?.length ?? 0, 0);
+
+  // Reopen via Lightbox button, then verify mount handle.destroy() closes the lightbox too
+  const lbBtn = container.findAll((el) => el.classList.contains('sb-lightbox-open-btn'))[0];
+  lbBtn.click();
+  backdrops = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'));
+  assert.equal(backdrops.length, 1);
+
+  handle.destroy();
+  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
+  assert.equal(container.innerHTML, '');
+});
+
+test('openImageLightbox clamps zoom to [0.25, 8] and closes on close button or backdrop click', () => {
+  const doc = new MockDocument();
+  const close = openImageLightbox(doc as unknown as Document, {
+    src: 'blob:test',
+    title: 'Sample',
+  });
+
+  const backdrop = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'))[0];
+  const zoomInBtn = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-in'))[0];
+  const zoomOutBtn = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-out'))[0];
+  const zoomLabel = backdrop.findAll((el) => el.classList.contains('sb-lightbox-zoom-label'))[0];
+
+  for (let i = 0; i < 40; i++) zoomInBtn.click();
+  assert.equal(zoomLabel.textContent, '800%');
+
+  for (let i = 0; i < 50; i++) zoomOutBtn.click();
+  assert.equal(zoomLabel.textContent, '25%');
+
+  // Clicking inner stage should NOT dismiss backdrop
+  const stage = backdrop.findAll((el) => el.classList.contains('sb-lightbox-stage'))[0];
+  backdrop.dispatchEvent('click', { target: stage });
+  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 1);
+
+  // Clicking backdrop directly dismisses it
+  backdrop.dispatchEvent('click', { target: backdrop });
+  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
+
+  // Reopen and close via Close button
+  const close2 = openImageLightbox(doc as unknown as Document, { src: 'blob:test2' });
+  const backdrop2 = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'))[0];
+  const closeBtn = backdrop2.findAll((el) => el.classList.contains('sb-lightbox-close'))[0];
+  closeBtn.click();
+  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
+
+  // Calling returned close functions again is safe and idempotent
+  close();
+  close2();
+});
