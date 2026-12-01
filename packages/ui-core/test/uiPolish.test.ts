@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { renderBlockHtml } from '../src/markdown/renderer.ts';
+import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
+import { iconSvg } from '../src/ui/icons.ts';
+
+test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as styled alerts', () => {
+  const impHtml = renderBlockHtml({
+    id: 'b-imp',
+    type: 'blockquote',
+    startLine: 3,
+    endLine: 3,
+    raw: '> IMPORTANT<br>All **MUST** requirements apply.',
+  });
+  assert.ok(impHtml.includes('class="spec-alert spec-alert-important"'));
+  assert.ok(impHtml.includes('<div class="spec-alert-title">IMPORTANT</div>'));
+  assert.ok(impHtml.includes('<strong>MUST</strong>'));
+
+  const warnHtml = renderBlockHtml({
+    id: 'b-warn',
+    type: 'blockquote',
+    startLine: 39,
+    endLine: 39,
+    raw: '> WARNING<br>Dual control required.',
+  });
+  assert.ok(warnHtml.includes('class="spec-alert spec-alert-warning"'));
+  assert.ok(warnHtml.includes('<div class="spec-alert-title">WARNING</div>'));
+});
+
+test('renderBlockHtml formats table-config HTML comments with readable label', () => {
+  const html = renderBlockHtml({
+    id: 'b-cfg',
+    type: 'htmlComment',
+    startLine: 49,
+    endLine: 49,
+    raw: '<!-- table-config: freeze=2 -->',
+  });
+  assert.ok(html.includes('Table config: freeze=2'));
+  assert.ok(html.includes('class="spec-comment-pill"'));
+});
+
+test('renderBlockHtml renders standalone image paragraph as figure and omits empty caption', () => {
+  const withAlt = renderBlockHtml({
+    id: 'b-img-1',
+    type: 'paragraph',
+    startLine: 12,
+    endLine: 12,
+    raw: '![Flow](./assets/flow.png)',
+  });
+  assert.ok(withAlt.includes('<figure class="spec-image-figure">'));
+  assert.ok(withAlt.includes('<figcaption class="spec-image-caption">Flow</figcaption>'));
+
+  const noAlt = renderBlockHtml({
+    id: 'b-img-2',
+    type: 'paragraph',
+    startLine: 13,
+    endLine: 13,
+    raw: '![](./assets/flow.png)',
+  });
+  assert.ok(noAlt.includes('<figure class="spec-image-figure">'));
+  assert.ok(!noAlt.includes('<figcaption'));
+});
+
+test('renderBlockHtml renders table wrapper with keyboard-scrollable region attributes', () => {
+  const html = renderBlockHtml({
+    id: 'b-tbl',
+    type: 'table',
+    startLine: 50,
+    endLine: 52,
+    raw: '| ID | Name |\n| :--- | :--- |\n| 1 | A |',
+    table: {
+      headers: ['ID', 'Name'],
+      alignments: ['left', 'left'],
+      rows: [['1', 'A']],
+      freezeCols: 1,
+    },
+  });
+  assert.ok(html.includes('tabindex="0"'));
+  assert.ok(html.includes('role="region"'));
+  assert.ok(html.includes('aria-label="Specification table"'));
+});
+
+test('iconSvg emits accessible SVG without emojis', () => {
+  const svg = iconSvg('trash', 16);
+  assert.ok(svg.startsWith('<svg '));
+  assert.ok(svg.includes('aria-hidden="true"'));
+  assert.ok(svg.includes('class="sb-icon"'));
+  assert.ok(!svg.includes('🗑'));
+});
+
+test('mountDiagramCard adds Edit Source action for offline mermaid fallback when onEditSource provided', () => {
+  const listeners = new Map<string, Array<(evt?: unknown) => void>>();
+  const makeEl = (tag: string): any => {
+    const classes = new Set<string>();
+    const attrs = new Map<string, string>();
+    const children: any[] = [];
+    let text = '';
+    const el: any = {
+      tagName: tag.toUpperCase(),
+      children,
+      style: {},
+      classList: {
+        add: (...c: string[]) => c.forEach((x) => classes.add(x)),
+        remove: (...c: string[]) => c.forEach((x) => classes.delete(x)),
+        toggle: (c: string, force?: boolean) => {
+          const next = force ?? !classes.has(c);
+          if (next) classes.add(c);
+          else classes.delete(c);
+          return next;
+        },
+        contains: (c: string) => classes.has(c),
+      },
+      set className(v: string) {
+        classes.clear();
+        v.split(/\s+/).filter(Boolean).forEach((x) => classes.add(x));
+      },
+      get className() {
+        return Array.from(classes).join(' ');
+      },
+      set textContent(v: string) {
+        text = v;
+      },
+      get textContent() {
+        return text || children.map((c) => c.textContent).join('');
+      },
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      appendChild: (c: any) => {
+        children.push(c);
+        return c;
+      },
+      addEventListener: (ev: string, fn: (evt?: unknown) => void) => {
+        const list = listeners.get(ev) ?? [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+      removeEventListener: () => {},
+      remove: () => {},
+      querySelectorAll: () => [],
+      _children: children,
+      _attrs: attrs,
+    };
+    return el;
+  };
+
+  const docMock: any = {
+    createElement: (tag: string) => makeEl(tag),
+    body: makeEl('body'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    fullscreenElement: null,
+  };
+  const host = makeEl('div');
+  host.ownerDocument = docMock;
+
+  let edited = 0;
+  const handle = mountDiagramCard(
+    host as unknown as HTMLElement,
+    { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'sequenceDiagram\nA->>B: Hi' },
+    'sequenceDiagram\nA->>B: Hi',
+    {
+      onEditSource: () => {
+        edited += 1;
+      },
+    }
+  );
+
+  const findButtons = (node: any): any[] => {
+    const out: any[] = [];
+    if (node.tagName === 'BUTTON') out.push(node);
+    for (const c of node.children ?? []) out.push(...findButtons(c));
+    return out;
+  };
+
+  const buttons = findButtons(host);
+  const labels = buttons.map((b) => b.textContent);
+  assert.ok(labels.includes('Edit Source'));
+  assert.equal(edited, 0);
+  handle.destroy();
+});
