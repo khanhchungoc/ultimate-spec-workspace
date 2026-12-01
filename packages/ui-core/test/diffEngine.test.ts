@@ -1,0 +1,454 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  acceptBlockDiff,
+  acceptTableRowDiff,
+  computeSpecDiff,
+  rejectBlockDiff,
+  rejectTableRowDiff,
+} from '../src/diff/diffEngine.ts';
+import { createJumpPillController, renderDiffBlockHtml } from '../src/diff/diffUi.ts';
+import { renderInlineMarkdown } from '../src/markdown/renderer.ts';
+
+test('prose word-level diff captures additions and deletions while preserving whitespace', () => {
+  const oldMd = '# Auth Spec\n\nThe system MUST validate tokens on every request.';
+  const newMd = '# Auth Spec\n\nThe system SHOULD validate JWT tokens cleanly on every API request.';
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'modified');
+  assert.ok(diff[0].wordTokens);
+
+  const tokens = diff[0].wordTokens;
+  assert.ok(tokens.some((t) => t.kind === 'del' && t.text === 'MUST'));
+  assert.ok(tokens.some((t) => t.kind === 'add' && t.text === 'SHOULD'));
+  assert.ok(tokens.some((t) => t.kind === 'add' && t.text.includes('JWT')));
+  assert.ok(tokens.some((t) => t.kind === 'add' && t.text.includes('API')));
+
+  // Reconstructing old and new text from tokens must be exact
+  const reconstructedOld = tokens
+    .filter((t) => t.kind !== 'add')
+    .map((t) => t.text)
+    .join('');
+  const reconstructedNew = tokens
+    .filter((t) => t.kind !== 'del')
+    .map((t) => t.text)
+    .join('');
+  assert.equal(reconstructedOld, 'The system MUST validate tokens on every request.');
+  assert.equal(reconstructedNew, 'The system SHOULD validate JWT tokens cleanly on every API request.');
+});
+
+test('block alignment keeps untouched blocks aligned when a section is inserted or deleted', () => {
+  const oldMd = [
+    '# Spec',
+    '',
+    'First paragraph stays identical.',
+    '',
+    'Second paragraph stays identical.',
+  ].join('\n');
+
+  const newMd = [
+    '# Spec',
+    '',
+    'Newly inserted paragraph here.',
+    '',
+    'First paragraph stays identical.',
+    '',
+    'Second paragraph stays identical.',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'added');
+  assert.equal(diff[0].newBlock?.raw, 'Newly inserted paragraph here.');
+});
+
+test('Column-1-keyed table diff highlights changed cells, added rows, and removed rows', () => {
+  const oldMd = [
+    '| ID | Rule | Status |',
+    '| :--- | :--- | :--- |',
+    '| FR-1 | Login via email | Draft |',
+    '| FR-2 | Reset password | Draft |',
+    '| FR-3 | Legacy export | Deprecated |',
+  ].join('\n');
+
+  const newMd = [
+    '| ID | Rule | Status |',
+    '| :--- | :--- | :--- |',
+    '| FR-1 | Login via email | Approved |',
+    '| FR-2 | Reset password | Draft |',
+    '| FR-4 | OAuth2 login | Draft |',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'modified');
+  assert.ok(diff[0].tableDiff);
+
+  const rows = diff[0].tableDiff.rows;
+  const fr1 = rows.find((r) => r.key === 'FR-1');
+  assert.equal(fr1?.kind, 'modified');
+  assert.deepEqual(fr1?.changedCols, [2]);
+
+  const fr2 = rows.find((r) => r.key === 'FR-2');
+  assert.equal(fr2?.kind, 'unchanged');
+
+  const fr3 = rows.find((r) => r.key === 'FR-3');
+  assert.equal(fr3?.kind, 'removed');
+
+  const fr4 = rows.find((r) => r.key === 'FR-4');
+  assert.equal(fr4?.kind, 'added');
+});
+
+test('table diff falls back to removed + added on duplicate or blank Column 1 keys', () => {
+  const oldBlank = [
+    '| Group | Value |',
+    '| :--- | :--- |',
+    '|  | Alpha |',
+    '|  | Beta |',
+  ].join('\n');
+  const newBlank = [
+    '| Group | Value |',
+    '| :--- | :--- |',
+    '|  | Alpha |',
+    '|  | Gamma |',
+  ].join('\n');
+
+  const blankDiff = computeSpecDiff(oldBlank, newBlank);
+  assert.equal(blankDiff.length, 1);
+  const blankRows = blankDiff[0].tableDiff!.rows;
+  assert.equal(blankRows.some((r) => r.kind === 'modified'), false);
+  assert.equal(blankRows[0].kind, 'unchanged');
+  assert.equal(blankRows[1].kind, 'removed');
+  assert.equal(blankRows[2].kind, 'added');
+
+  const oldDup = [
+    '| Group | Value |',
+    '| :--- | :--- |',
+    '| Auth | One |',
+    '| Auth | Two |',
+  ].join('\n');
+  const newDup = [
+    '| Group | Value |',
+    '| :--- | :--- |',
+    '| Auth | One |',
+    '| Auth | Two Updated |',
+  ].join('\n');
+
+  const dupDiff = computeSpecDiff(oldDup, newDup);
+  const dupRows = dupDiff[0].tableDiff!.rows;
+  assert.equal(dupRows.some((r) => r.kind === 'modified'), false);
+  assert.equal(dupRows.filter((r) => r.kind === 'removed').length, 1);
+  assert.equal(dupRows.filter((r) => r.kind === 'added').length, 1);
+});
+
+test('completely new and completely removed tables are detected with tableDiff', () => {
+  const base = '# Doc\n\nIntro.';
+  const withTable = '# Doc\n\nIntro.\n\n| A | B |\n| :--- | :--- |\n| 1 | 2 |';
+
+  const added = computeSpecDiff(base, withTable);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].status, 'added');
+  assert.equal(added[0].tableDiff?.rows[0].kind, 'added');
+
+  const removed = computeSpecDiff(withTable, base);
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].status, 'removed');
+  assert.equal(removed[0].tableDiff?.rows[0].kind, 'removed');
+});
+
+test('acceptBlockDiff and rejectBlockDiff update target markdown cleanly for modified, added, and removed blocks', () => {
+  const oldMd = '# Title\n\nOld paragraph one.\n\nOld paragraph two.';
+  const newMd = '# Title\n\nNew paragraph one.\n\nInserted paragraph.';
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  const modEntry = diff.find((d) => d.status === 'modified')!;
+  const remEntry = diff.find((d) => d.status === 'removed')!;
+  const addEntry = diff.find((d) => d.status === 'added')!;
+  assert.ok(modEntry && remEntry && addEntry);
+
+  // Accept all changes one by one into oldMd
+  let reviewed = acceptBlockDiff(oldMd, newMd, modEntry.id);
+  const afterMod = computeSpecDiff(reviewed, newMd);
+  assert.equal(afterMod.some((d) => d.status === 'modified'), false);
+
+  const rem2 = afterMod.find((d) => d.status === 'removed')!;
+  reviewed = acceptBlockDiff(reviewed, newMd, rem2.id);
+
+  const add2 = computeSpecDiff(reviewed, newMd).find((d) => d.status === 'added')!;
+  reviewed = acceptBlockDiff(reviewed, newMd, add2.id);
+  assert.deepEqual(computeSpecDiff(reviewed, newMd), []);
+
+  // Reject all changes one by one from newMd
+  let current = rejectBlockDiff(oldMd, newMd, modEntry.id);
+  const remAfterRejectMod = computeSpecDiff(oldMd, current).find((d) => d.status === 'removed')!;
+  current = rejectBlockDiff(oldMd, current, remAfterRejectMod.id);
+  const addAfterRejectRem = computeSpecDiff(oldMd, current).find((d) => d.status === 'added')!;
+  current = rejectBlockDiff(oldMd, current, addAfterRejectRem.id);
+  assert.deepEqual(computeSpecDiff(oldMd, current), []);
+});
+
+test('acceptTableRowDiff and rejectTableRowDiff apply per-row accept/reject accurately', () => {
+  const oldMd = [
+    '| ID | Rule | Status |',
+    '| :--- | :--- | :--- |',
+    '| R1 | Old 1 | Draft |',
+    '| R2 | Old 2 | Draft |',
+    '| R3 | Old 3 | Draft |',
+  ].join('\n');
+
+  const newMd = [
+    '| ID | Rule | Status |',
+    '| :--- | :--- | :--- |',
+    '| R1 | New 1 | Approved |',
+    '| R2 | Old 2 | Draft |',
+    '| R4 | Added 4 | Draft |',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  const entry = diff[0];
+  const r1 = entry.tableDiff!.rows.find((r) => r.key === 'R1')!;
+  const r3 = entry.tableDiff!.rows.find((r) => r.key === 'R3')!;
+  const r4 = entry.tableDiff!.rows.find((r) => r.key === 'R4')!;
+
+  // Accept only R1 modification
+  const acceptedR1 = acceptTableRowDiff(oldMd, newMd, entry.id, r1.rowIndex);
+  const afterAcceptR1 = computeSpecDiff(acceptedR1, newMd)[0].tableDiff!.rows;
+  assert.equal(afterAcceptR1.find((r) => r.key === 'R1')?.kind, 'unchanged');
+  assert.equal(afterAcceptR1.find((r) => r.key === 'R3')?.kind, 'removed');
+  assert.equal(afterAcceptR1.find((r) => r.key === 'R4')?.kind, 'added');
+
+  // Accept R3 removal and R4 addition -> converges to zero diff
+  const r3b = computeSpecDiff(acceptedR1, newMd)[0].tableDiff!.rows.find((r) => r.key === 'R3')!;
+  const acceptedR3 = acceptTableRowDiff(acceptedR1, newMd, computeSpecDiff(acceptedR1, newMd)[0].id, r3b.rowIndex);
+  const entryAfterR3 = computeSpecDiff(acceptedR3, newMd)[0];
+  const r4b = entryAfterR3.tableDiff!.rows.find((r) => r.key === 'R4')!;
+  const acceptedAll = acceptTableRowDiff(acceptedR3, newMd, entryAfterR3.id, r4b.rowIndex);
+  assert.deepEqual(computeSpecDiff(acceptedAll, newMd), []);
+
+  // Reject R4 addition and R3 removal from newMd
+  const rejectedR4 = rejectTableRowDiff(oldMd, newMd, entry.id, r4.rowIndex);
+  const entryAfterRejR4 = computeSpecDiff(oldMd, rejectedR4)[0];
+  assert.equal(entryAfterRejR4.tableDiff!.rows.some((r) => r.key === 'R4'), false);
+
+  const r3c = entryAfterRejR4.tableDiff!.rows.find((r) => r.key === 'R3')!;
+  const rejectedR3 = rejectTableRowDiff(oldMd, rejectedR4, entryAfterRejR4.id, r3c.rowIndex);
+  const entryAfterRejR3 = computeSpecDiff(oldMd, rejectedR3)[0];
+  assert.equal(entryAfterRejR3.tableDiff!.rows.find((r) => r.key === 'R3')?.kind, 'unchanged');
+
+  const r1c = entryAfterRejR3.tableDiff!.rows.find((r) => r.key === 'R1')!;
+  const rejectedAll = rejectTableRowDiff(oldMd, rejectedR3, entryAfterRejR3.id, r1c.rowIndex);
+  assert.deepEqual(computeSpecDiff(oldMd, rejectedAll), []);
+});
+
+test('diagram update detection flags htmlDiagram and mermaid code blocks with isDiagram', () => {
+  const oldMd = [
+    '# Architecture',
+    '',
+    '![Sequence v1](./diagrams/seq-v1.html)',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A --> B',
+    '```',
+  ].join('\n');
+
+  const newMd = [
+    '# Architecture',
+    '',
+    '![Sequence v2](./diagrams/seq-v1.html)',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A --> B --> C',
+    '```',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 2);
+  assert.equal(diff[0].isDiagram, true);
+  assert.equal(diff[1].isDiagram, true);
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('<span class="sb-diff-badge">Updated externally</span>'));
+  assert.ok(html.includes('data-diff-act="accept"'));
+  assert.ok(html.includes('data-diff-act="reject"'));
+});
+
+test('renderDiffBlockHtml renders prose tokens and table row diff markup with controls', () => {
+  const oldMd = 'The system MUST log.\n\n| ID | Rule |\n| :--- | :--- |\n| R1 | Old |';
+  const newMd = 'The system SHOULD log.\n\n| ID | Rule |\n| :--- | :--- |\n| R1 | New |\n| R2 | Extra |';
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  const proseHtml = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(proseHtml.includes('<del class="sb-diff-del">MUST</del>'));
+  assert.ok(proseHtml.includes('<ins class="sb-diff-add">SHOULD</ins>'));
+
+  const tableHtml = renderDiffBlockHtml(diff[1], renderInlineMarkdown);
+  assert.ok(tableHtml.includes('sb-diff-row-modified'));
+  assert.ok(tableHtml.includes('sb-diff-row-added'));
+  assert.ok(tableHtml.includes('<del class="sb-diff-del">Old</del> → <ins class="sb-diff-add">New</ins>'));
+  assert.ok(tableHtml.includes('data-diff-row-act="accept"'));
+  assert.ok(tableHtml.includes('data-diff-row-act="reject"'));
+});
+
+test('acceptTableRowDiff and rejectTableRowDiff work on duplicate-key tables', () => {
+  const oldMd = '| Group | Val |\n| :--- | :--- |\n| Auth | A |\n| Auth | B |';
+  const newMd = '| Group | Val |\n| :--- | :--- |\n| Auth | A |\n| Auth | C |';
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  const remRow = diff[0].tableDiff!.rows.find((r) => r.kind === 'removed')!;
+  const addRow = diff[0].tableDiff!.rows.find((r) => r.kind === 'added')!;
+
+  const afterAcceptRem = acceptTableRowDiff(oldMd, newMd, diff[0].id, remRow.rowIndex);
+  const diff2 = computeSpecDiff(afterAcceptRem, newMd);
+  assert.equal(diff2[0].tableDiff!.rows.some((r) => r.kind === 'removed'), false);
+  const addRow2 = diff2[0].tableDiff!.rows.find((r) => r.kind === 'added')!;
+  const afterAcceptAdd = acceptTableRowDiff(afterAcceptRem, newMd, diff2[0].id, addRow2.rowIndex);
+  assert.deepEqual(computeSpecDiff(afterAcceptAdd, newMd), []);
+
+  const afterRejectAdd = rejectTableRowDiff(oldMd, newMd, diff[0].id, addRow.rowIndex);
+  const diff3 = computeSpecDiff(oldMd, afterRejectAdd);
+  const remRow3 = diff3[0].tableDiff!.rows.find((r) => r.kind === 'removed')!;
+  const afterRejectRem = rejectTableRowDiff(oldMd, afterRejectAdd, diff3[0].id, remRow3.rowIndex);
+  assert.deepEqual(computeSpecDiff(oldMd, afterRejectRem), []);
+});
+
+test('createJumpPillController manages visibility, jump navigation, mode toggle, and accept/reject all', () => {
+  class StubElement {
+    tagName: string;
+    className = '';
+    hidden = false;
+    style: Record<string, string> = {};
+    textContent = '';
+    attrs = new Map<string, string>();
+    children: StubElement[] = [];
+    listeners = new Map<string, Array<(ev: any) => void>>();
+    ownerDocument: any;
+    private _innerHTML = '';
+
+    constructor(tag: string, ownerDocument: any) {
+      this.tagName = tag.toUpperCase();
+      this.ownerDocument = ownerDocument;
+    }
+
+    set innerHTML(html: string) {
+      this._innerHTML = html;
+      this.children = [];
+      const countEl = new StubElement('span', this.ownerDocument);
+      countEl.className = 'sb-jump-count';
+      const prevBtn = new StubElement('button', this.ownerDocument);
+      prevBtn.attrs.set('data-jump-act', 'prev');
+      const nextBtn = new StubElement('button', this.ownerDocument);
+      nextBtn.attrs.set('data-jump-act', 'next');
+      const modeBtn = new StubElement('button', this.ownerDocument);
+      modeBtn.attrs.set('data-jump-act', 'mode');
+      const accBtn = new StubElement('button', this.ownerDocument);
+      accBtn.attrs.set('data-jump-act', 'accept-all');
+      const rejBtn = new StubElement('button', this.ownerDocument);
+      rejBtn.attrs.set('data-jump-act', 'reject-all');
+      this.children.push(countEl, prevBtn, nextBtn, modeBtn, accBtn, rejBtn);
+    }
+
+    get innerHTML() {
+      return this._innerHTML;
+    }
+
+    appendChild(child: StubElement) {
+      this.children.push(child);
+      return child;
+    }
+
+    setAttribute(k: string, v: string) {
+      this.attrs.set(k, v);
+    }
+
+    getAttribute(k: string) {
+      return this.attrs.get(k) ?? null;
+    }
+
+    closest(selector: string) {
+      if (selector === '[data-jump-act]' && this.attrs.has('data-jump-act')) return this;
+      return null;
+    }
+
+    querySelector(selector: string): StubElement | null {
+      if (selector.startsWith('.')) {
+        const cls = selector.slice(1);
+        return this.children.find((c) => c.className.split(/\s+/).includes(cls)) ?? null;
+      }
+      const m = selector.match(/^\[([^=]+)="([^"]+)"\]$/);
+      if (m) {
+        return this.children.find((c) => c.attrs.get(m[1]) === m[2]) ?? null;
+      }
+      return null;
+    }
+
+    addEventListener(type: string, fn: (ev: any) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+
+    removeEventListener(type: string, fn: (ev: any) => void) {
+      const list = this.listeners.get(type) ?? [];
+      this.listeners.set(type, list.filter((f) => f !== fn));
+    }
+
+    dispatchClick(target: StubElement) {
+      for (const fn of this.listeners.get('click') ?? []) {
+        fn({ target });
+      }
+    }
+
+    remove() {}
+  }
+
+  const fakeDoc: any = {
+    createElement(tag: string) {
+      return new StubElement(tag, fakeDoc);
+    },
+  };
+  const container = new StubElement('div', fakeDoc) as unknown as HTMLElement;
+
+  const jumped: string[] = [];
+  const modes: string[] = [];
+  let acceptedAll = 0;
+  let rejectedAll = 0;
+
+  const ctrl = createJumpPillController(container, {
+    onJump: (id) => jumped.push(id),
+    onAcceptAll: () => acceptedAll++,
+    onRejectAll: () => rejectedAll++,
+    onToggleMode: (m) => modes.push(m),
+  });
+
+  const pill = (container as unknown as StubElement).children[0];
+  assert.equal(pill.hidden, true);
+  assert.equal(pill.style.display, 'none');
+
+  const entries = computeSpecDiff('Para 1\n\nPara 2', 'Para 1 edit\n\nPara 2 edit');
+  ctrl.update(entries);
+  assert.equal(pill.hidden, false);
+  assert.equal(pill.style.display, '');
+  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 sections updated');
+
+  pill.dispatchClick(pill.querySelector('[data-jump-act="next"]')!);
+  pill.dispatchClick(pill.querySelector('[data-jump-act="next"]')!);
+  pill.dispatchClick(pill.querySelector('[data-jump-act="prev"]')!);
+  assert.deepEqual(jumped, [entries[0].id, entries[1].id, entries[0].id]);
+
+  pill.dispatchClick(pill.querySelector('[data-jump-act="mode"]')!);
+  assert.deepEqual(modes, ['flash']);
+  assert.equal(ctrl.getMode(), 'flash');
+
+  pill.dispatchClick(pill.querySelector('[data-jump-act="accept-all"]')!);
+  pill.dispatchClick(pill.querySelector('[data-jump-act="reject-all"]')!);
+  assert.equal(acceptedAll, 1);
+  assert.equal(rejectedAll, 1);
+
+  ctrl.update([]);
+  assert.equal(pill.hidden, true);
+  assert.equal(pill.style.display, 'none');
+  ctrl.destroy();
+});

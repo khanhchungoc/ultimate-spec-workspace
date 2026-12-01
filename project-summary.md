@@ -15,7 +15,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Target Environment | Runtime | File System Adapter | Git & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **VS Code / Cursor / Kiro / Antigravity** | Single `.vsix` Webview (`CustomTextEditorProvider`) | `vscode.workspace` via `postMessage()` | `gitHistory: true`, `gitFetch: true`, `gitPush: true` (`vscode.git`) |
+| **VS Code / Cursor / Kiro / Antigravity** | Single `.vsix` (Standalone Webview Panel + `CustomTextEditorProvider` **Open With...**) | `vscode.workspace` via `postMessage()` | `gitHistory: true`, `gitFetch: true`, `gitPush: true` (`vscode.git`) |
 | **Claude Code / Codex CLI** | Local/hosted Web App (Chrome / Edge) — *optional local companion server later if Git/watching needed* | File System Access API (`showDirectoryPicker`, folder handle cached in IndexedDB for 1-click reconnect) + 1s `lastModified` polling | `gitHistory: false`, `gitFetch: false`, `gitPush: false` *(no `isomorphic-git` in browser)* |
 
 *(Dropped single-file Claude Artifact target: conflicts with lazy-loading heavy viewers and lacks disk/Git access.)*
@@ -36,46 +36,50 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Companion Design** | Sit cleanly side-by-side (60–65% width) with the user's native IDE Chat or CLI terminal (35–40%). |
-| **Must** | Planned | **BA Focus Mode (IDE Command)** | 1-click command that closes the native IDE file explorer, opens the Spec Browser in the main pane, and keeps AI Chat open. |
-| **Must** | Planned | **Overlay Folder Drawer** | Collapsible left rail (`Ctrl+B`) to preserve 100% width for wide tables and diagrams. |
-| **Must** | Planned | **Quote to Chat — Text & Tables (Copy Only)** | Floating action on selection to **copy to clipboard**: `@relative/path.md:L12-L20` + quoted snippet (`> ...`) for text/headings; `@relative/path.md:L34-L36` + header row & selected row(s) as a Markdown table for column context. Multi-repo rule: prefix `@<folder-name>/relative/path` when 2+ folders are open. |
+| **Must** | Completed | **Companion Design** | Sit cleanly side-by-side (60–65% width) with the user's native IDE Chat or CLI terminal (35–40%). |
+| **Must** | Completed | **BA Focus Mode (IDE Command & Status Bar)** | 1-click launch (status-bar button or command) that closes the native IDE file explorer, opens **BA Spec Browser** in a single standalone IDE tab showing all workspace folders in its drawer (loading clicked files inside the same tab), and keeps AI Chat open. |
+| **Must** | Completed | **Overlay Folder Drawer** | Collapsible left rail (`Ctrl+B`) to preserve 100% width for wide tables and diagrams. |
+| **Must** | Completed | **Quote to Chat — Text & Tables (Copy Only)** | `Ctrl+Shift+Q` shortcut or right-click context menu on selection to **copy to clipboard**: `@relative/path.md:L12-L20` + quoted snippet (`> ...`) for text/headings; `@relative/path.md:L34-L36` + header row & selected row(s) as a Markdown table for column context. Multi-repo rule: prefix `@<folder-name>/relative/path` when 2+ folders are open. |
 | **Should** | Planned | **Quote to Chat — Diagrams, Images & Binaries** | Toolbar button copying `@relative/path/to/file` (plus active sheet name for `.xlsx`, page number for `.pdf`, or optional PNG snapshot to clipboard for images/diagrams). |
 | **Should** | Planned | **Drag-and-Drop File Import** | Drag files from OS File Explorer into any folder in the drawer, checking name collisions (**Overwrite / Keep Both / Skip**) and triggering the >10 MB repo-bloat warning if oversized. |
-| **Should** | Planned | **Settings Panel (Core)** | Toolbar gear button opening a compact preferences panel saved as JSON (`getSettings` / `saveSettings`): font size (S / M / L or `px` slider) and theme auto-following IDE theme. |
-| **Could** | Planned | **Settings Panel (Extended)** | Explicit Light / Dark override and view/layout options (e.g., table density, default diff mode). |
+| **Should** | Completed | **Settings Panel (Core)** | Toolbar gear button opening a compact preferences panel saved as JSON (`getSettings` / `saveSettings`): font size (S / M / L or `px` slider) and theme auto-following IDE theme. |
+| **Could** | Completed | **Settings Panel (Extended)** | Explicit Light / Dark override and view/layout options (e.g., table density, default diff mode). |
 | **Won't** | Planned | **Built-in AI Chat / Direct Chat Injection** | Do not rebuild AI chat or inject directly into IDE chat boxes (copy-only quote avoids cross-IDE API breakage). |
 
 ### B. WYSIWYG Markdown & Frozen-Column Tables
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Direct Edit & Save** | Full inline editing with `Ctrl+S` direct save to disk. |
-| **Must** | Planned | **Clean Git Diffs (Critical Risk & Fallback)** | Use an AST-based Markdown serializer (e.g., TipTap / Milkdown) so untouched sections stay byte-for-byte identical. **Fallback:** Benchmark on a real 200-line spec in Week 1—if diffs are noisy on tables/bullets/comments, pivot to a **read-first rendered view with per-section / per-table click-to-edit**. |
-| **Must** | Planned | **Frozen Columns** | Horizontal scroll wrapper on all tables with Column 1 frozen by default (`position: sticky; left: 0;`). |
-| **Should** | Planned | **Resizable Table Columns** | Drag column borders to resize table column widths, optionally persisted in `<!-- table-config: ... -->` so GitHub/Jira rendering stays clean. |
-| **Should** | Planned | **Lists in Table Cells** | Allow bulleted (`-`, `*`) and numbered (`1.`) lists inside table cells, rendered as structured lists in the editor and serialized cleanly to GFM-compatible Markdown. |
+| **Must** | Completed | **Direct Edit & Save** | Seamless single-click Confluence-style live editing (no visible container box, floating formatting bar above the active line/block, manual top-bar **Save** button / `Ctrl+S` to write to disk, optional Raw MD toggle). |
+| **Must** | Completed | **Clean Git Diffs (Phase 0 Locked Decision)** | **Phase 0 Benchmark Result:** TipTap (`+13/-18` no-op, dropped comments/alerts/HTML links) and Milkdown (`+44/-37` no-op, broke alerts/task lists) failed the clean-diff gate. **Locked Architecture:** Read-first rendered view with click-to-edit per section or table, using surgical line-range splice (`+0/-0` no-op, `+1/-1` single edit) so untouched lines stay byte-for-byte identical. |
+| **Must** | Completed | **Frozen Columns** | Horizontal scroll wrapper on all tables with Column 1 frozen by default (`position: sticky; left: 0;`). |
+| **Should** | Completed | **Resizable Table Columns** | Drag column borders to resize table column widths, optionally persisted in `<!-- table-config: ... -->` so GitHub/Jira rendering stays clean. |
+| **Should** | Completed | **Lists in Table Cells** | Allow bulleted (`-`, `*`) and numbered (`1.`) lists inside table cells, rendered as structured lists in the editor and serialized cleanly to GFM-compatible Markdown. |
+| **Must** | Completed | **Color-Coded Headings & Collapsible Sections** | Distinct color coding by heading level (`H1`–`H6`) in Markdown preview, plus click-to-collapse/expand chevrons on headings to fold long specs. |
+| **Must** | Completed | **Excel-Like Table Manipulation** | Move/reorder table rows and columns, and copy/paste rows, columns, and cell ranges (Excel/TSV clipboard compatible). |
+| **Must** | Completed | **Insert / Drag-and-Drop New Tables** | Insert a new table via toolbar/block action or drag-and-drop between sections. |
+| **Must** | Completed | **Quick Formatting & Hyperlink Toolbar** | Inline editor toolbar buttons for **Bold**, *Italic*, Underline (`<u>...</u>`), line break (`<br>` in tables / line break in prose), and add/edit hyperlinks (`[text](url)`). |
 | **Should** | Planned | **Image Drop / Paste to `./assets/`** | Dropping or pasting an image onto the editor copies it into `./assets/` (auto-suffixing on collision so existing images are never silently overwritten) and inserts `![alt](./assets/...)`. |
-| **Should** | Planned | **Invisible Table Config** | Support optional HTML comments above tables (e.g., `<!-- table-config: freeze=2 -->`) so GitHub/Jira rendering stays clean. |
+| **Should** | Completed | **Invisible Table Config** | Support optional HTML comments above tables (e.g., `<!-- table-config: freeze=2 -->`) so GitHub/Jira rendering stays clean. |
 
 ### C. Live Auto-Reload & Visual Diffs
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Zero Scroll Jump Auto-Reload** | Hot-reload `.md` files immediately on any external write (AI agent, `git pull`, or another editor) while preserving scroll position. |
-| **Must** | Planned | **Google Docs-Style Inline Diffs** | Diff new content against an in-memory `lastReviewed` snapshot: **Prose** (green additions, red strikethroughs); **Tables** (match rows by Column 1 key and highlight changed cells `old` → **new**, falling back to old row removed + new row added on blank/duplicate/renamed keys); **Diagrams** (amber border + `"Updated externally"` badge). |
-| **Must** | Planned | **Accept / Reject Diffs & Jump Pill** | Inline **Accept** (updates `lastReviewed`, clears highlight) and **Reject** (reverts block/row and saves to disk) per change, plus floating Jump-to-Change pill (`4 sections updated [ ↑ ] [ ↓ ] [ Accept All ] [ Reject All ]`). |
-| **Must** | Planned | **Safe Editing During Active Diffs** | Keep diff review and typing separate so you never type inside red/green markup. Clicking to edit a changed block auto-accepts that block into normal edit mode while untouched blocks keep Accept/Reject controls. Warn before rejecting if a block has unsaved local edits. |
-| **Should** | Planned | **Diff Display Mode Toggle** | Toggle between **Sticky Diff** and **5-second Flash**. |
+| **Must** | Completed | **Zero Scroll Jump Auto-Reload** | Hot-reload `.md` files immediately on any external write (AI agent, `git pull`, or another editor) while preserving scroll position. |
+| **Must** | Completed | **Google Docs-Style Inline Diffs** | Diff new content against an in-memory `lastReviewed` snapshot: **Prose** (green additions, red strikethroughs); **Tables** (match rows by Column 1 key and highlight changed cells `old` → **new**, falling back to old row removed + new row added on blank/duplicate/renamed keys); **Diagrams** (amber border + `"Updated externally"` badge). |
+| **Must** | Completed | **Accept / Reject Diffs & Jump Pill** | Inline **Accept** (updates `lastReviewed`, clears highlight) and **Reject** (reverts block/row and saves to disk) per change, plus floating Jump-to-Change pill (`4 sections updated [ ↑ ] [ ↓ ] [ Accept All ] [ Reject All ]`). |
+| **Must** | Completed | **Safe Editing During Active Diffs** | Keep diff review and typing separate so you never type inside red/green markup. Clicking to edit a changed block auto-accepts that block into normal edit mode while untouched blocks keep Accept/Reject controls. Warn before rejecting if a block has unsaved local edits. |
+| **Should** | Completed | **Diff Display Mode Toggle** | Toggle between **Sticky Diff** and **5-second Flash**. |
 
 ### D. Diagrams & Embedded Visuals
 **UX Pattern:** *Preview Inline (read-only pan/zoom to prevent accidental drags); delegate heavy editing to the file itself or existing libraries/extensions.*
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Unified Diagram Embed Router** | Intercepts fenced blocks and standard Markdown syntax `![Title](./path/to/file)`. |
+| **Must** | Completed | **Unified Diagram Embed Router** | Intercepts fenced blocks and standard Markdown syntax `![Title](./path/to/file)`. |
 | **Must** | Planned | **Native Mermaid (Read-Only Preview)** | Fenced ```` ```mermaid ```` blocks & `.mmd`/`.mermaid` files via lazy-loaded `mermaid.js` (`securityLevel: 'strict'`, synced to IDE light/dark theme) with pan/zoom and Export SVG/PNG. |
-| **Must** | Planned | **Standalone HTML Diagrams (`.html`)** | Self-editable files from `ultimate-diagraming-skill` / `ultimate-wireframing-skill` rendered inline via `<iframe srcdoc={html} sandbox="allow-scripts" />` (omit `allow-same-origin`), with **Fullscreen**, **Open Source**, **Export PNG**, targeted hot-reload, and a save bridge (`postMessage` to disk or `allow-downloads`). |
+| **Must** | Completed | **Standalone HTML Diagrams (`.html`)** | Self-editable files from `ultimate-diagraming-skill` / `ultimate-wireframing-skill` rendered inline via `<iframe srcdoc={html} sandbox="allow-scripts" />` (omit `allow-same-origin`), with **Fullscreen**, **Open Source**, **Export PNG**, targeted hot-reload, and a save bridge (`postMessage` to disk or `allow-downloads`). |
 | **Should** | Planned | **BPMN 2.0 (`.bpmn`) & DMN (`.dmn`) Viewer** | Lazy-loaded `bpmn-js` (`NavigatedViewer`) for offline inline pan/zoom preview. |
 | **Should** | Planned | **Draw.io Offline Preview & Edit Handoff** | Vendored `viewer-static.min.js` in a sandboxed iframe (`mxStencilRegistry.allowEval = false`) for `.drawio`/`.dio`/`.drawio.svg`. Hand off editing to the installed Draw.io IDE extension (`vscode.open`). |
 | **Could** | Planned | **BPMN / DMN Offline Modal Editor** | Lazy-loaded `bpmn-js` `Modeler` in a modal for 100% offline drag-and-drop editing + direct XML save. |
@@ -85,7 +89,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Merge Conflict Guard (Phase 1)** | Intercept `<<<<<<<` markers before WYSIWYG parsing so tables never corrupt; show a banner to open in the VS Code Merge Editor. |
+| **Must** | Completed | **Merge Conflict Guard (Phase 1)** | Intercept `<<<<<<<` markers before WYSIWYG parsing so tables never corrupt; show a banner to open in the VS Code Merge Editor. |
 | **Should** | Planned | **Version History Drawer** | Auto-detected on Git folders. Lists commits for the active file; clicking any commit loads it into the **visual diff engine** against the current working file. |
 | **Should** | Planned | **Fetch from Remote (IDE Only)** | Calls `repo.fetch()` via `vscode.git` using existing SSH/GitHub/ADO credentials; shows status pill (`↓ 2 updates`) with 1-click Pull. |
 | **Should** | Planned | **Commit & Push / Pull Modal (IDE Only)** | Toolbar button opening a confirmation modal with a **changed-files checklist** and pre-filled **commit message** (`"docs: update specs"`), staging/committing/pushing via `vscode.git`; prompts **Pull & Push** if remote is ahead and hands conflicts to the IDE Merge Conflict Editor. |
@@ -113,10 +117,10 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
-| **Must** | Planned | **Open in Tab** | Opens the target file in a Spec Browser tab with full editing, `Ctrl+S`, and AI diffs (auto-scrolls to `#heading` if present). |
-| **Should** | Planned | **Quick Popup Modal** | Fast preview modal without leaving the current file, with 1-click **Edit in Modal** or **Open in Tab**. |
-| **Should** | Planned | **Expand Below (Inline Accordion)** | Renders the referenced file **read-only** directly below the link (max depth 1 to prevent cycles) so `Ctrl+S` always applies unambiguously to the main file; includes **Edit in Modal** / **Open in Tab**. |
-| **Should** | Planned | **Heading-Sliced Preview (`#heading`)** | Inline accordion and quick preview slice and render only the target section (from matched heading down to next same/higher heading). Editing loads the full file at that heading so whole-file saves stay safe. |
+| **Must** | Completed | **Open in Tab** | Opens the target file in a Spec Browser tab with full editing, `Ctrl+S`, and AI diffs (auto-scrolls to `#heading` if present). |
+| **Should** | Completed | **Quick Popup Modal** | Fast preview modal without leaving the current file, with 1-click **Edit in Modal** or **Open in Tab**. |
+| **Should** | Completed | **Expand Below (Inline Accordion)** | Renders the referenced file **read-only** directly below the link (max depth 1 to prevent cycles) so `Ctrl+S` always applies unambiguously to the main file; includes **Edit in Modal** / **Open in Tab**. |
+| **Should** | Completed | **Heading-Sliced Preview (`#heading`)** | Inline accordion and quick preview slice and render only the target section (from matched heading down to next same/higher heading). Editing loads the full file at that heading so whole-file saves stay safe. |
 | **Could** | Planned | **Side-by-Side Split** | Optional split pane when AI Chat is collapsed (Backlog). |
 
 ---
@@ -125,16 +129,16 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Phase | Scope | Key Deliverables |
 | :--- | :--- | :--- |
-| **Phase 0: Risk Spikes** *(Week 1)* | Validate make-or-break risks | Benchmark Markdown AST serializer on a real 200-line spec (confirm clean Git diffs or trigger read-first + section-edit fallback); verify minimal `.vsix` webview + sandboxed `.html` diagram iframe + Quote-to-Chat copy across VS Code / Cursor / Antigravity |
-| **Phase 1: Core & IDE MVP** | Universal `.vsix` (VS Code, Cursor, Kiro, Antigravity) | Monorepo (`ui-core`, `ide-ext`, `web-app`), `StorageAdapter`, collapsible folder drawer, `.md` editor (per Phase 0 decision), frozen Column 1 tables, direct save, BA Focus Mode, conflict-detection banner |
-| **Phase 2: AI-Native UX & Diagrams** | Live visual diffs & embedded visuals | External file watcher, block & row-keyed table diff engine (with remove+add fallback and edit-auto-accepts-block behavior), Jump-to-Change pill, Quote-to-Chat (copy only), unified Diagram Embed Router (read-only `mermaid.js`, self-editable `.html` diagrams with save bridge, `bpmn-js`, offline `.drawio` viewer + IDE extension edit handoff), local linked-file previews (Tab / Modal / read-only Accordion + `#heading` slicing) |
+| **Phase 0: Risk Spikes** *(Done)* | Validate make-or-break risks | Benchmarked TipTap & Milkdown on a 132-line spec (both failed; locked **read-first + click-to-edit surgical splice**); verified `.vsix` webview + sandboxed `.html` diagram `postMessage` save bridge + `Ctrl+Shift+Q`/right-click Quote-to-Chat in VS Code |
+| **Phase 1: Core & IDE MVP** *(Completed)* | Universal `.vsix` (VS Code, Cursor, Kiro, Antigravity) | Monorepo (`ui-core`, `ide-ext`), `StorageAdapter`, collapsible folder drawer (`Ctrl+B`), `.md` editor (surgical click-to-edit), frozen Column 1 & resizable/list-cell tables, `Ctrl+S` direct save, BA Focus Mode, conflict-detection banner |
+| **Phase 2: AI-Native UX & Diagrams** *(In Progress)* | Live visual diffs & embedded visuals | External file watcher, block & row-keyed table diff engine (with remove+add fallback and edit-auto-accepts-block behavior), Jump-to-Change pill, Quote-to-Chat (copy only), unified Diagram Embed Router (`.html` diagrams with save bridge + Mermaid/Draw.io/BPMN routing awaiting offline parser bundles), local linked-file previews (Tab / Modal / read-only Accordion + `#heading` slicing) |
 | **Phase 3: Git, Comments, Browser & Binaries** | Full ecosystem & Claude Code support | `vscode.git` history, fetch & Commit/Push/Pull modal (with IDE conflict-resolver handoff), async tamper-resistant Git comments, Chrome File System Access API adapter (no `isomorphic-git`), drag-and-drop file import from OS Explorer (+ image drop to `./assets/`), lazy-loaded PDF/XLSX/DOCX/PPTX/Image previews + "Open in Native App" (metadata card for `.eml`/`.msg`) |
 | **Backlog (Low Priority)** | Advanced collaboration & exports | Visual Merge Conflict Cards (prose/tables/diagrams), side-by-side linked-file split view, optional local companion server for CLI Git/watching, inline `.eml`/`.msg` email parser, Word/Excel export, optional `.xlsx` inline cell editing |
 
 ---
 
 ## 5. Critical Technical Guardrails
-* **Cursor Compatibility:** Explicitly set `webview.options = { enableScripts: true }` in `CustomTextEditorProvider` (required by Cursor).
+* **Cursor Compatibility:** Explicitly set `webview.options = { enableScripts: true }` on the `WebviewPanel` (required by Cursor).
 * **Offline-First & Lazy Loading:** Bundle all JS/CSS/fonts locally (`webview.asWebviewUri()`) and dynamically import heavy parsers (`mermaid`, `bpmn-js`, `pdfjs-dist`, `xlsx`, `mammoth`) only when needed.
 * **Serializer Benchmark (Go/No-Go):** Test the Markdown AST serializer on a real 200-line spec with complex tables and HTML comments in Phase 0; if diffs are noisy, switch to read-first view with section/table click-to-edit.
-* **Webview & Iframe Security:** Initialize Mermaid with `securityLevel: 'strict'`, sandbox `.html` iframes with `sandbox="allow-scripts"` (omit `allow-same-origin` unless required; wire `postMessage` or `allow-downloads` for self-saving HTML diagrams), sandbox `.drawio` iframes, and disable `mxStencilRegistry.allowEval` for Draw.io.
+* **Webview & Iframe Security:** Initialize Mermaid with `securityLevel: 'strict'`, sandbox `.html` iframes with `sandbox="allow-scripts"` (omit `allow-same-origin`; wire `postMessage` for self-saving HTML diagrams). **Phase 0 VS Code CSP Finding:** Parent webview CSP must allow `script-src 'unsafe-inline'` (or avoid nonce-only `script-src`) so inline scripts inside `srcdoc` iframes can execute while remaining isolated without `allow-same-origin`. Sandbox `.drawio` iframes and disable `mxStencilRegistry.allowEval` for Draw.io.

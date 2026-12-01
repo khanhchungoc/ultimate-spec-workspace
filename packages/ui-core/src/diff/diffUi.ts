@@ -1,0 +1,293 @@
+import { escapeHtml } from '../markdown/renderer.ts';
+import type { SpecBlock } from '../markdown/parser.ts';
+import type { BlockDiffEntry, DiffDisplayMode, TableRowDiff, WordDiffToken } from './diffEngine.ts';
+
+export interface JumpPillCallbacks {
+  onJump: (entryId: string) => void;
+  onAcceptAll: () => void;
+  onRejectAll: () => void;
+  onToggleMode: (mode: DiffDisplayMode) => void;
+}
+
+export interface JumpPillController {
+  update: (entries: BlockDiffEntry[], mode?: DiffDisplayMode) => void;
+  getMode: () => DiffDisplayMode;
+  getActiveIndex: () => number;
+  destroy: () => void;
+}
+
+function renderInlineMultiline(text: string, renderInline: (t: string, allowBr?: boolean) => string): string {
+  return text
+    .split('\n')
+    .map((line) => renderInline(line, true))
+    .join('<br>');
+}
+
+function extractProseText(block: SpecBlock): string {
+  if (block.type === 'heading') {
+    return block.raw.replace(/^#{1,6}\s+/, '');
+  }
+  if (block.type === 'blockquote') {
+    return block.raw
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^>\s?/, ''))
+      .join('\n');
+  }
+  if (block.type === 'code') {
+    return block.value ?? block.raw;
+  }
+  return block.raw;
+}
+
+function renderTokensHtml(
+  tokens: WordDiffToken[],
+  isCode: boolean,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  return tokens
+    .map((tok) => {
+      const html = isCode ? escapeHtml(tok.text) : renderInlineMultiline(tok.text, renderInline);
+      if (tok.kind === 'add') return `<ins class="sb-diff-add">${html}</ins>`;
+      if (tok.kind === 'del') return `<del class="sb-diff-del">${html}</del>`;
+      return html;
+    })
+    .join('');
+}
+
+function wrapProseContainer(block: SpecBlock, innerHtml: string): string {
+  switch (block.type) {
+    case 'heading': {
+      const depth = Math.min(6, Math.max(1, block.depth ?? 1));
+      return `<h${depth} class="spec-h${depth}">${innerHtml}</h${depth}>`;
+    }
+    case 'blockquote':
+      return `<blockquote>${innerHtml}</blockquote>`;
+    case 'list':
+      return `<div class="sb-diff-list">${innerHtml}</div>`;
+    case 'code':
+      return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? '')}"><code>${innerHtml}</code></pre>`;
+    default:
+      return `<p>${innerHtml}</p>`;
+  }
+}
+
+function renderTableRowCells(
+  row: TableRowDiff,
+  colCount: number,
+  entryId: string,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  const rowCls =
+    row.kind === 'added'
+      ? 'sb-diff-row-added'
+      : row.kind === 'removed'
+        ? 'sb-diff-row-removed'
+        : row.kind === 'modified'
+          ? 'sb-diff-row-modified'
+          : 'sb-diff-row-unchanged';
+
+  const changed = new Set(row.changedCols ?? []);
+  const cells: string[] = [];
+
+  for (let i = 0; i < colCount; i++) {
+    const oldVal = row.oldRow?.[i] ?? '';
+    const newVal = row.newRow?.[i] ?? '';
+
+    if (row.kind === 'added') {
+      cells.push(`<td><ins class="sb-diff-add">${renderInline(newVal, true)}</ins></td>`);
+    } else if (row.kind === 'removed') {
+      cells.push(`<td><del class="sb-diff-del">${renderInline(oldVal, true)}</del></td>`);
+    } else if (row.kind === 'modified' && changed.has(i)) {
+      cells.push(
+        `<td><del class="sb-diff-del">${renderInline(oldVal, true)}</del> → <ins class="sb-diff-add">${renderInline(newVal, true)}</ins></td>`
+      );
+    } else {
+      const val = row.newRow ? newVal : oldVal;
+      cells.push(`<td>${renderInline(val, true)}</td>`);
+    }
+  }
+
+  const actionsHtml =
+    row.kind === 'unchanged'
+      ? '<td class="sb-diff-row-actions"></td>'
+      : `<td class="sb-diff-row-actions">` +
+        `<button type="button" class="sb-diff-mini-btn sb-diff-accept" data-diff-row-act="accept" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Accept row">✓</button>` +
+        `<button type="button" class="sb-diff-mini-btn sb-diff-reject" data-diff-row-act="reject" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Reject row">✕</button>` +
+        `</td>`;
+
+  return `<tr class="${rowCls}" data-diff-row="${row.rowIndex}">${cells.join('')}${actionsHtml}</tr>`;
+}
+
+function renderTableDiffHtml(
+  entry: BlockDiffEntry,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  const tableDiff = entry.tableDiff;
+  if (!tableDiff) return '';
+  const ths = tableDiff.headers.map((h) => `<th>${renderInline(h, true)}</th>`).join('');
+  const trs = tableDiff.rows
+    .map((row) => renderTableRowCells(row, tableDiff.headers.length, entry.id, renderInline))
+    .join('');
+
+  return (
+    `<div class="spec-table-wrap sb-diff-table-wrap">` +
+    `<table><thead><tr>${ths}<th class="sb-diff-row-actions-col"></th></tr></thead>` +
+    `<tbody>${trs}</tbody></table></div>`
+  );
+}
+
+function renderDiagramBody(entry: BlockDiffEntry): string {
+  const block = entry.newBlock ?? entry.oldBlock;
+  if (!block) return '';
+  if (block.type === 'htmlDiagram' || block.type === 'diagram') {
+    const title = escapeHtml(
+      block.diagram?.title ?? block.diagramTitle ?? block.diagram?.path ?? block.diagramPath ?? 'Diagram'
+    );
+    const path = escapeHtml(block.diagram?.path ?? block.diagramPath ?? '');
+    if (block.diagram?.source === 'fence' && block.diagram.code) {
+      return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? 'mermaid')}"><code>${escapeHtml(block.diagram.code)}</code></pre>`;
+    }
+    return `<div class="sb-diff-diagram-preview"><strong>${title}</strong>${path ? ` <code>${path}</code>` : ''}</div>`;
+  }
+  return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? 'mermaid')}"><code>${escapeHtml(block.value ?? '')}</code></pre>`;
+}
+
+export function renderDiffBlockHtml(
+  entry: BlockDiffEntry,
+  renderInline: (text: string, allowBr?: boolean) => string
+): string {
+  const escapedId = escapeHtml(entry.id);
+  const statusLabel =
+    entry.status === 'added' ? 'Added' : entry.status === 'removed' ? 'Removed' : 'Modified';
+  const diagramBadge = entry.isDiagram ? '<span class="sb-diff-badge">Updated externally</span>' : '';
+
+  const headerHtml =
+    `<div class="sb-diff-header">` +
+    `<span class="sb-diff-status">${statusLabel}</span>` +
+    diagramBadge +
+    `<div class="sb-diff-actions">` +
+    `<button type="button" class="sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}">Accept</button>` +
+    `<button type="button" class="sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}">Reject</button>` +
+    `</div>` +
+    `</div>`;
+
+  let bodyHtml = '';
+  const refBlock = entry.newBlock ?? entry.oldBlock;
+
+  if (entry.tableDiff) {
+    bodyHtml = renderTableDiffHtml(entry, renderInline);
+  } else if (entry.isDiagram) {
+    bodyHtml = renderDiagramBody(entry);
+  } else if (entry.wordTokens && refBlock) {
+    const isCode = refBlock.type === 'code';
+    bodyHtml = wrapProseContainer(refBlock, renderTokensHtml(entry.wordTokens, isCode, renderInline));
+  } else if (entry.status === 'added' && entry.newBlock) {
+    const isCode = entry.newBlock.type === 'code';
+    const content = isCode
+      ? escapeHtml(extractProseText(entry.newBlock))
+      : renderInlineMultiline(extractProseText(entry.newBlock), renderInline);
+    bodyHtml = wrapProseContainer(entry.newBlock, `<ins class="sb-diff-add">${content}</ins>`);
+  } else if (entry.status === 'removed' && entry.oldBlock) {
+    const isCode = entry.oldBlock.type === 'code';
+    const content = isCode
+      ? escapeHtml(extractProseText(entry.oldBlock))
+      : renderInlineMultiline(extractProseText(entry.oldBlock), renderInline);
+    bodyHtml = wrapProseContainer(entry.oldBlock, `<del class="sb-diff-del">${content}</del>`);
+  } else if (refBlock) {
+    bodyHtml = `<div class="sb-diff-raw">${escapeHtml(refBlock.raw)}</div>`;
+  }
+
+  return `<div class="sb-diff-block sb-diff-${entry.status}" data-diff-entry="${escapedId}">${headerHtml}<div class="sb-diff-body">${bodyHtml}</div></div>`;
+}
+
+export function createJumpPillController(
+  container: HTMLElement,
+  callbacks: JumpPillCallbacks
+): JumpPillController {
+  const doc = container.ownerDocument;
+  const pillEl = doc.createElement('div');
+  pillEl.className = 'sb-jump-pill';
+  pillEl.hidden = true;
+  pillEl.style.display = 'none';
+
+  pillEl.innerHTML =
+    `<span class="sb-jump-count"></span>` +
+    `<button type="button" class="sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">↑</button>` +
+    `<button type="button" class="sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">↓</button>` +
+    `<button type="button" class="sb-jump-mode" data-jump-act="mode" title="Toggle diff display mode">Sticky</button>` +
+    `<button type="button" class="sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
+    `<button type="button" class="sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
+
+  container.appendChild(pillEl);
+
+  const countEl = pillEl.querySelector('.sb-jump-count') as HTMLElement;
+  const modeBtnEl = pillEl.querySelector('[data-jump-act="mode"]') as HTMLElement;
+
+  let currentEntries: BlockDiffEntry[] = [];
+  let currentMode: DiffDisplayMode = 'sticky';
+  let activeIndex = -1;
+
+  function renderState() {
+    if (currentEntries.length === 0) {
+      pillEl.hidden = true;
+      pillEl.style.display = 'none';
+      countEl.textContent = '0 sections updated';
+      return;
+    }
+    pillEl.hidden = false;
+    pillEl.style.display = '';
+    const n = currentEntries.length;
+    countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
+    modeBtnEl.textContent = currentMode === 'sticky' ? 'Sticky' : '5s Flash';
+    pillEl.setAttribute('data-diff-mode', currentMode);
+  }
+
+  function stepJump(delta: number) {
+    if (currentEntries.length === 0) return;
+    if (activeIndex < 0 || activeIndex >= currentEntries.length) {
+      activeIndex = delta >= 0 ? 0 : currentEntries.length - 1;
+    } else {
+      activeIndex = (activeIndex + delta + currentEntries.length) % currentEntries.length;
+    }
+    callbacks.onJump(currentEntries[activeIndex].id);
+  }
+
+  const onClick = (ev: Event) => {
+    const target = ev.target as HTMLElement | null;
+    const btn = target?.closest?.('[data-jump-act]') as HTMLElement | null;
+    if (!btn) return;
+    const act = btn.getAttribute('data-jump-act');
+    if (act === 'prev') {
+      stepJump(-1);
+    } else if (act === 'next') {
+      stepJump(1);
+    } else if (act === 'mode') {
+      currentMode = currentMode === 'sticky' ? 'flash' : 'sticky';
+      renderState();
+      callbacks.onToggleMode(currentMode);
+    } else if (act === 'accept-all') {
+      callbacks.onAcceptAll();
+    } else if (act === 'reject-all') {
+      callbacks.onRejectAll();
+    }
+  };
+
+  pillEl.addEventListener('click', onClick);
+
+  return {
+    update(entries: BlockDiffEntry[], mode?: DiffDisplayMode) {
+      currentEntries = [...entries];
+      if (mode) currentMode = mode;
+      if (currentEntries.length === 0 || activeIndex >= currentEntries.length) {
+        activeIndex = -1;
+      }
+      renderState();
+    },
+    getMode: () => currentMode,
+    getActiveIndex: () => activeIndex,
+    destroy() {
+      pillEl.removeEventListener('click', onClick);
+      pillEl.remove();
+    },
+  };
+}
