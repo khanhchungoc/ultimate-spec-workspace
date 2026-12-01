@@ -452,3 +452,88 @@ test('createJumpPillController manages visibility, jump navigation, mode toggle,
   assert.equal(pill.style.display, 'none');
   ctrl.destroy();
 });
+
+test('table diff detects an inserted column in the middle even with duplicate Column 1 keys', () => {
+  const oldMd = [
+    '| Priority | Feature | Specification |',
+    '| :--- | :--- | :--- |',
+    '| **Must** | Companion Design | Side-by-side layout |',
+    '| **Must** | Overlay Drawer | Collapsible left rail |',
+    '| **Should** | Settings Panel | Font size and theme |',
+  ].join('\n');
+
+  const newMd = [
+    '| Priority | Status | Feature | Specification |',
+    '| :--- | :--- | :--- | :--- |',
+    '| **Must** | Completed | Companion Design | Side-by-side layout |',
+    '| **Must** | Completed | Overlay Drawer | Collapsible left rail |',
+    '| **Should** | Planned | Settings Panel | Font size and theme |',
+  ].join('\n');
+
+  const entries = computeSpecDiff(oldMd, newMd);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].status, 'modified');
+  const td = entries[0].tableDiff!;
+  assert.deepEqual(
+    td.columns?.map((c) => ({ header: c.header, kind: c.kind })),
+    [
+      { header: 'Priority', kind: 'unchanged' },
+      { header: 'Status', kind: 'added' },
+      { header: 'Feature', kind: 'unchanged' },
+      { header: 'Specification', kind: 'unchanged' },
+    ]
+  );
+  assert.equal(td.rows.length, 3);
+  assert.ok(td.rows.every((r) => r.kind === 'modified'));
+  assert.deepEqual(td.rows[0].changedCols, [1]);
+  assert.equal(td.rows[2].newRow?.[1], 'Planned');
+
+  const html = renderDiffBlockHtml(entries[0], renderInlineMarkdown);
+  assert.ok(html.includes('<th class="sb-diff-col-added"><ins class="sb-diff-add">Status</ins></th>'));
+  assert.ok(html.includes('<td class="sb-diff-col-added"><ins class="sb-diff-add">Completed</ins></td>'));
+  assert.ok(!html.includes('→'));
+});
+
+test('table diff detects a prepended column and removed column while keeping row alignment', () => {
+  const oldMd = [
+    '| ID | Rule | Legacy |',
+    '| :--- | :--- | :--- |',
+    '| R-1 | Validate | old1 |',
+    '| R-2 | Persist | old2 |',
+  ].join('\n');
+
+  const newMd = [
+    '| Phase | ID | Rule |',
+    '| :--- | :--- | :--- |',
+    '| P1 | R-1 | Validate strictly |',
+    '| P2 | R-2 | Persist |',
+    '| P3 | R-3 | Audit |',
+  ].join('\n');
+
+  const entries = computeSpecDiff(oldMd, newMd);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].status, 'modified');
+  const td = entries[0].tableDiff!;
+  assert.deepEqual(
+    td.columns?.map((c) => ({ header: c.header, kind: c.kind })),
+    [
+      { header: 'Phase', kind: 'added' },
+      { header: 'ID', kind: 'unchanged' },
+      { header: 'Rule', kind: 'unchanged' },
+      { header: 'Legacy', kind: 'removed' },
+    ]
+  );
+  assert.equal(td.rows[0].kind, 'modified');
+  assert.equal(td.rows[0].key, 'R-1');
+  assert.deepEqual(td.rows[0].changedCols, [0, 2, 3]);
+  assert.equal(td.rows[2].kind, 'added');
+  assert.equal(td.rows[2].key, 'R-3');
+
+  const html = renderDiffBlockHtml(entries[0], renderInlineMarkdown);
+  assert.ok(html.includes('<th class="sb-diff-col-added"><ins class="sb-diff-add">Phase</ins></th>'));
+  assert.ok(html.includes('<th class="sb-diff-col-removed"><del class="sb-diff-del">Legacy</del></th>'));
+  assert.ok(html.includes('<del class="sb-diff-del">Validate</del> → <ins class="sb-diff-add">Validate strictly</ins>'));
+
+  assert.equal(acceptBlockDiff(oldMd, newMd, entries[0].id), newMd);
+  assert.equal(rejectBlockDiff(oldMd, newMd, entries[0].id), oldMd);
+});
