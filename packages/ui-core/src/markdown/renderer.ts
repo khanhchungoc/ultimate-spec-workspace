@@ -11,17 +11,22 @@ export function escapeHtml(input: string): string {
 }
 
 export function renderInlineMarkdown(text: string, allowLineBreakTag = false): string {
+  const codeSpans: string[] = [];
   let out = escapeHtml(text);
+  out = out.replace(/`([^`]+)`/g, (_, inner: string) => {
+    const idx = codeSpans.push(`<code>${inner}</code>`) - 1;
+    return `\u0000CODE${idx}\u0000`;
+  });
   if (allowLineBreakTag) {
     out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
   }
   out = out.replace(/&lt;u&gt;/gi, '<u>').replace(/&lt;\/u&gt;/gi, '</u>');
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" data-spec-link="true">$1</a>');
   out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" class="spec-inline-img" />');
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" data-spec-link="true">$1</a>');
+  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx: string) => codeSpans[Number(idx)] ?? '');
   return out;
 }
 

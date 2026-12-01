@@ -90,3 +90,27 @@ test('moveBlockLines moves a table upward and downward cleanly', () => {
   const movedDown = moveBlockLines(md, 5, 7, 9);
   assert.ok(movedDown.indexOf('Para 2') < movedDown.indexOf('| A | B |'));
 });
+
+test('parseSpecBlocks preserves inline markdown, escaped pipes, links, and <br> inside table cells', () => {
+  const md = [
+    '| **Priority** | Feature | Notes |',
+    '| :--- | :--- | :--- |',
+    '| **Must** | `Ctrl+S` Save | See [Guide](./guide.md) & `a \\| b` \\| literal<br>- item 1<br>- item 2 |',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  const table = blocks.find((b) => b.type === 'table');
+  assert.ok(table?.table);
+  assert.deepEqual(table.table.headers, ['**Priority**', 'Feature', 'Notes']);
+  assert.deepEqual(table.table.rows[0], [
+    '**Must**',
+    '`Ctrl+S` Save',
+    'See [Guide](./guide.md) & `a | b` | literal<br>- item 1<br>- item 2',
+  ]);
+  const roundTrip = serializeTableMarkdown(
+    table.table.headers,
+    table.table.alignments,
+    table.table.rows
+  );
+  assert.equal(roundTrip, md);
+});
