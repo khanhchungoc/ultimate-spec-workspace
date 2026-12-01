@@ -52,10 +52,10 @@ Comment
 | STL-001 | Core Ledger | tx.id | transaction_id | UUID | No | Direct 1:1 copy; MUST be unique | 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d |
 | STL-002 | Core Ledger | tx.merchant.id | merchant_id | VARCHAR(32) | No | Uppercase trim | MERCH_88412 |
 | STL-003 | Payment Gateway | capture.amount_minor | gross_amount | BIGINT | No | Minor units (cents); MUST be > 0 | 15000 |
-| STL-004 | Payment Gateway | capture.currency | currency_code | CHAR(3) | No | ISO-4217 uppercase | USD |
+| STL-004 | *Payment *Gateway | capture.currency | currency_code | CHAR(3) | No | ISO-4217 uppercase | USD |
 | STL-005 | Fee Engine | fee.total_minor | fee_amount | BIGINT | No | round(gross * 0.029) + 30 | 465 |
 | STL-006 | Settlement Engine | (computed) | net_amount | BIGINT | No | gross_amount - fee_amount | 14535 |
-| STL-007 | Partner Bank | bank.routing_num | routing_code | VARCHAR(16) | Yes | Blank for CARD_NETWORK<br>Required for ACH_WIRE | 021000021 |
+| STL-007 | Partner Bank | **bank.routing_num** | routing_code | VARCHAR(16) | Yes | Blank for CARD_NETWORK<br>Required for ACH_WIRE | 021000021 |
 | STL-008 | Core Ledger | tx.fx.rate | fx_rate_applied | DECIMAL(12,6) | Yes | 1.000000 when same currency | 1.084500 |
 | STL-009 | Settlement Engine | (computed) | batch_id | VARCHAR(64) | No | {YYYYMMDD}-{partner}-{seq} | 20261201-CHASE-001 |
 | STL-010 | Core Ledger | tx.captured_at | captured_utc | TIMESTAMP | No | ISO-8601 UTC<br>Truncated to seconds | 2026-12-01T16:55:12Z |
@@ -63,6 +63,19 @@ Comment
 | STL-012 | Settlement Engine | (system) | status | ENUM | No | PENDING, SENT, SETTLED, HOLD | SETTLED |
 
 ## 4. Validation Matrix
+
+<!-- table-config: widths=76,146,322,120,179,140 -->
+| Rule ID | Field / Scope | Condition | Severity | Error Code | Col 6 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `VAL-01` | `gross_amount` | Value **MUST** be `> 0` and `<= 100000000` | **MUST** | `ERR_INVALID_AMOUNT` |  |
+| `VAL-02` | `currency_code` | **MUST** exist in active `supported_currencies` table | **MUST** | `ERR_UNSUPPORTED_CCY` |  |
+| `VAL-03` | `routing_code` | **MUST NOT** be blank when `rail = 'ACH_WIRE'` | **MUST** | `ERR_MISSING_ROUTING` |  |
+| `VAL-04` | `net_amount` | If `net_amount <= 0`, batch **MUST** move to `HOLD` | **MUST** | `ERR_NEGATIVE_NET` |  |
+| `VAL-05` | `fx_rate_applied` | **SHOULD** warn if `abs(spot - locked) > 2%` | **SHOULD** | `WARN_FX_DRIFT` |  |
+| `VAL-06` | `batch_id` | **MUST** match regex `^\d{8}-[A-Z0-9]+-\d{3}$` | **MUST** | `ERR_BAD_BATCH_ID` |  |
+| `VAL-07` | `manual_note` | **SHOULD** strip HTML tags before persistence | **SHOULD** | `WARN_NOTE_SANITIZED` |  |
+| `VAL-08` | `captured_utc` | **MUST NOT** be in the future (`> now() + 60s`) | **MUST** | `ERR_FUTURE_TIMESTAMP` |  |
+|  | aa |  |  |  |  |
 
 | Rule ID | Field / Scope | Condition | Severity | Error Code |
 | :--- | :--- | :--- | :--- | :--- |
@@ -134,6 +147,6 @@ ORDER BY batch_id ASC;
 - **Product Owner:** Pending review of `VAL-05` FX drift threshold.
 - **Finance Operations:** Approved `17:00 UTC` cutoff and `HOLD_FOR_REVIEW` escalation.
 - Sub-note: Weekend batches **MAY** run on Sunday `22:00 UTC` if volume exceeds `10,000` items.
-- Escalation contact: `oncall-treasury@example.com`.
+- Escalation contact: `oncall-treasury@example.com`. asd fad f
 
 > "Every settlement batch must be auditable end-to-end without manual spreadsheet reconciliation." — *Architecture Principle #4*
