@@ -9,12 +9,18 @@ import {
   positionFloatingToolbar,
   type EditorHandle,
 } from './blockEditor.ts';
+import {
+  attachLeftTabInteraction,
+  closeActiveMoveMenu,
+  createLeftTabButton,
+} from './leftMoveTab.ts';
 
 export interface TableEditorCallbacks {
   onSave: (md: string, colWidths?: number[]) => void;
   onCancel: () => void;
   onCopyTsv: (tsv: string, label: string) => void;
   onDelete?: () => void;
+  onWidthsChange?: (colWidths: number[]) => void;
 }
 
 export function mountTableEditor(
@@ -77,6 +83,88 @@ export function mountTableEditor(
   rawTextarea.style.display = 'none';
 
   wrap.append(gridWrap, rawTextarea);
+
+  const rowTab = createLeftTabButton('Move row', 'sb-row-hover-tab sb-edit-row-tab');
+  wrap.appendChild(rowTab);
+
+  let hoveredRowIdx: number | null = null;
+  let rowTabMenuOrDrag = false;
+
+  const showRowTab = (tr: HTMLTableRowElement, rowIdx: number) => {
+    hoveredRowIdx = rowIdx;
+    const wrapRect = wrap.getBoundingClientRect();
+    const trRect = tr.getBoundingClientRect();
+    const top = trRect.top - wrapRect.top + Math.max(0, (trRect.height - 24) / 2);
+    rowTab.style.top = `${top}px`;
+    rowTab.classList.add('is-visible');
+  };
+
+  const hideRowTab = () => {
+    if (rowTabMenuOrDrag) return;
+    hoveredRowIdx = null;
+    rowTab.classList.remove('is-visible');
+  };
+
+  const moveEditRow = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= rows.length || toIdx >= rows.length) {
+      return;
+    }
+    syncStateFromDom();
+    const [moved] = rows.splice(fromIdx, 1);
+    rows.splice(toIdx, 0, moved);
+    hoveredRowIdx = toIdx;
+    renderGrid();
+    const nextTr = gridWrap.querySelector(`tbody tr[data-row-idx="${toIdx}"]`) as HTMLTableRowElement | null;
+    if (nextTr) showRowTab(nextTr, toIdx);
+  };
+
+  wrap.addEventListener('mousemove', (e) => {
+    if (isRawMode || rowTabMenuOrDrag) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('.sb-row-hover-tab')) return;
+    const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
+    if (tr && gridWrap.contains(tr)) {
+      const idx = Number(tr.dataset.rowIdx ?? '-1');
+      if (idx >= 0) showRowTab(tr, idx);
+    } else {
+      hideRowTab();
+    }
+  });
+  wrap.addEventListener('mouseleave', () => hideRowTab());
+
+  const detachRowTab = attachLeftTabInteraction({
+    tabEl: rowTab,
+    rootEl: (blockEl.closest('.sb-root') as HTMLElement | null) ?? document.body,
+    canMoveUp: () => hoveredRowIdx !== null && hoveredRowIdx > 0,
+    canMoveDown: () => hoveredRowIdx !== null && hoveredRowIdx < rows.length - 1,
+    onMoveUp: () => {
+      if (hoveredRowIdx !== null && hoveredRowIdx > 0) moveEditRow(hoveredRowIdx, hoveredRowIdx - 1);
+    },
+    onMoveDown: () => {
+      if (hoveredRowIdx !== null && hoveredRowIdx < rows.length - 1) {
+        moveEditRow(hoveredRowIdx, hoveredRowIdx + 1);
+      }
+    },
+    onMenuOpenChange: (open) => {
+      rowTabMenuOrDrag = open;
+      if (!open && !wrap.matches(':hover')) hideRowTab();
+    },
+    getDragPlan: () => {
+      const trs = Array.from(gridWrap.querySelectorAll('tbody tr')) as HTMLElement[];
+      const src = hoveredRowIdx;
+      if (src === null || src < 0 || src >= trs.length) return null;
+      return {
+        candidates: trs,
+        sourceElements: [trs[src]],
+        isValidSlot: (slotIdx) => slotIdx !== src && slotIdx !== src + 1,
+        onDropSlot: (slotIdx) => {
+          const toIdx = slotIdx > src ? slotIdx - 1 : slotIdx;
+          moveEditRow(src, toIdx);
+        },
+      };
+    },
+  });
+
   blockEl.appendChild(wrap);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
 
@@ -171,6 +259,9 @@ export function mountTableEditor(
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
           activeResizeCleanup = null;
+          if (hasColWidths && colWidths.length > 0) {
+            callbacks.onWidthsChange?.([...colWidths]);
+          }
         };
 
         activeResizeCleanup?.();
@@ -379,6 +470,8 @@ export function mountTableEditor(
     }
     if (btn.classList.contains('sb-delete-table')) {
       activeResizeCleanup?.();
+      detachRowTab();
+      closeActiveMoveMenu();
       toolbar.remove();
       callbacks.onDelete?.();
       return;
@@ -443,6 +536,8 @@ export function mountTableEditor(
 
   const commit = () => {
     activeResizeCleanup?.();
+    detachRowTab();
+    closeActiveMoveMenu();
     toolbar.remove();
     const md = isRawMode
       ? rawTextarea.value
@@ -450,8 +545,11 @@ export function mountTableEditor(
           syncStateFromDom();
           return serializeTableMarkdown(headers, alignments, rows);
         })();
-    if (md !== block.raw || haveWidthsChanged()) {
-      callbacks.onSave(md, hasColWidths ? colWidths : undefined);
+    if (hasColWidths && haveWidthsChanged()) {
+      callbacks.onWidthsChange?.([...colWidths]);
+    }
+    if (md !== block.raw) {
+      callbacks.onSave(md);
     } else {
       callbacks.onCancel();
     }
@@ -459,6 +557,8 @@ export function mountTableEditor(
 
   const cancel = () => {
     activeResizeCleanup?.();
+    detachRowTab();
+    closeActiveMoveMenu();
     toolbar.remove();
     callbacks.onCancel();
   };
