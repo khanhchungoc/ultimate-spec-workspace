@@ -13,8 +13,42 @@ const SPEC_FILE_EXTENSIONS = [
   '.drawio.svg',
   '.bpmn',
   '.dmn',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.svg',
+  '.avif',
+  '.bmp',
+  '.ico',
+  '.xlsx',
+  '.csv',
+  '.tsv',
+  '.eml',
+  '.msg',
 ];
-const PREVIEWABLE_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
+const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
+const PREVIEWABLE_EXTENSIONS = new Set([
+  '.md',
+  '.mmd',
+  '.mermaid',
+  '.html',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.svg',
+  '.avif',
+  '.bmp',
+  '.ico',
+  '.xlsx',
+  '.csv',
+  '.tsv',
+  '.eml',
+  '.msg',
+]);
 const DEFAULT_SETTINGS = {
   fontSize: 'medium',
   theme: 'auto',
@@ -266,7 +300,9 @@ function bindSpecBrowserWebview(
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
 
-  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{md,html,mmd,mermaid}');
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    '**/*.{md,html,mmd,mermaid,xlsx,csv,tsv,eml,msg,png,jpg,jpeg,webp,gif,svg,avif,bmp,ico}'
+  );
   const watcherSub = watcher.onDidChange((uri) => {
     if (wasRecentlySaved(uri.fsPath)) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
@@ -275,6 +311,14 @@ function bindSpecBrowserWebview(
     const ext = path.extname(uri.fsPath).toLowerCase();
     try {
       if (currentRelPath && changedRel === currentRelPath) {
+        if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
+          webviewPanel.webview.postMessage({
+            type: 'externalChange',
+            path: currentRelPath,
+            content: '',
+          });
+          return;
+        }
         const content = fs.readFileSync(uri.fsPath, 'utf8');
         let htmlDiagrams: Record<string, string> | undefined;
         if (ext === '.md' && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
@@ -393,6 +437,56 @@ function bindSpecBrowserWebview(
             break;
           }
           reply(true, fs.readFileSync(target.resolved, 'utf8'));
+          break;
+        }
+        case 'readBinary': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          reply(true, fs.readFileSync(target.resolved).toString('base64'));
+          break;
+        }
+        case 'getAssetUrl': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          reply(true, webviewPanel.webview.asWebviewUri(vscode.Uri.file(target.resolved)).toString());
+          break;
+        }
+        case 'getFileInfo': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          const stat = fs.statSync(target.resolved);
+          reply(true, {
+            name: path.basename(target.resolved),
+            size: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+          });
+          break;
+        }
+        case 'openExternal': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved)) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          await vscode.env.openExternal(vscode.Uri.file(target.resolved));
+          reply(true);
           break;
         }
         case 'saveFile': {
@@ -619,80 +713,93 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 </head>
 <body>
   <div id="app"></div>
-  <script src="${jsUri}"></script>
-  <script>
-    (function () {
-      const vscode = acquireVsCodeApi();
-      let reqId = 0;
-      const pending = new Map();
-      const externalListeners = new Set();
-      const switchFileListeners = new Set();
-      const diagramSavedListeners = new Set();
-      const themeChangedListeners = new Set();
+  <script type="module">
+    import { mountSpecBrowser } from '${jsUri}';
 
-      window.addEventListener('message', (event) => {
-        const msg = event.data;
-        if (!msg) return;
-        if (msg.type === 'response' && pending.has(msg.id)) {
-          const { resolve, reject } = pending.get(msg.id);
-          pending.delete(msg.id);
-          if (msg.ok) resolve(msg.data);
-          else reject(new Error(msg.error || 'Request failed'));
-        } else if (msg.type === 'externalChange') {
-          externalListeners.forEach((cb) => cb(msg));
-        } else if (msg.type === 'switchFile') {
-          switchFileListeners.forEach((cb) => cb(msg.path));
-        } else if (msg.type === 'diagramSaved') {
-          diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
-        } else if (msg.type === 'themeChanged') {
-          themeChangedListeners.forEach((cb) => cb(msg.theme));
-        }
-      });
+    const vscode = acquireVsCodeApi();
+    let reqId = 0;
+    const pending = new Map();
+    const externalListeners = new Set();
+    const switchFileListeners = new Set();
+    const diagramSavedListeners = new Set();
+    const themeChangedListeners = new Set();
 
-      function callHost(type, payload) {
-        return new Promise((resolve, reject) => {
-          const id = ++reqId;
-          pending.set(id, { resolve, reject });
-          vscode.postMessage({ type, id, ...(payload || {}) });
-        });
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === 'response' && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.ok) resolve(msg.data);
+        else reject(new Error(msg.error || 'Request failed'));
+      } else if (msg.type === 'externalChange') {
+        externalListeners.forEach((cb) => cb(msg));
+      } else if (msg.type === 'switchFile') {
+        switchFileListeners.forEach((cb) => cb(msg.path));
+      } else if (msg.type === 'diagramSaved') {
+        diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
+      } else if (msg.type === 'themeChanged') {
+        themeChangedListeners.forEach((cb) => cb(msg.theme));
       }
+    });
 
-      const adapter = {
-        capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
-        getActivePath: () => callHost('getActivePath'),
-        listTree: (rootPath) => callHost('listTree', { rootPath }),
-        readFile: (relativePath) => callHost('readFile', { relativePath }),
-        readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
-        saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
-        openFile: (relativePath) => callHost('openFile', { relativePath }),
-        openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
-        readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
-        saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
-        copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
-        openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
-        getSettings: () => callHost('getSettings'),
-        saveSettings: (settings) => callHost('saveSettings', { settings }),
-        getTheme: () => callHost('getTheme'),
-        onExternalChange: (cb) => {
-          externalListeners.add(cb);
-          return () => externalListeners.delete(cb);
-        },
-        onSwitchFile: (cb) => {
-          switchFileListeners.add(cb);
-          return () => switchFileListeners.delete(cb);
-        },
-        onDiagramSaved: (cb) => {
-          diagramSavedListeners.add(cb);
-          return () => diagramSavedListeners.delete(cb);
-        },
-        onThemeChanged: (cb) => {
-          themeChangedListeners.add(cb);
-          return () => themeChangedListeners.delete(cb);
-        }
-      };
+    function callHost(type, payload) {
+      return new Promise((resolve, reject) => {
+        const id = ++reqId;
+        pending.set(id, { resolve, reject });
+        vscode.postMessage({ type, id, ...(payload || {}) });
+      });
+    }
 
-      window.BaSpecBrowser.mountSpecBrowser(document.getElementById('app'), adapter);
-    })();
+    function decodeBase64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    const adapter = {
+      capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
+      getActivePath: () => callHost('getActivePath'),
+      listTree: (rootPath) => callHost('listTree', { rootPath }),
+      readFile: (relativePath) => callHost('readFile', { relativePath }),
+      readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
+      readBinary: (relativePath, docRelativePath) =>
+        callHost('readBinary', { relativePath, docRelativePath }).then(decodeBase64ToBytes),
+      getAssetUrl: (relativePath, docRelativePath) => callHost('getAssetUrl', { relativePath, docRelativePath }),
+      getFileInfo: (relativePath, docRelativePath) => callHost('getFileInfo', { relativePath, docRelativePath }),
+      openExternal: (relativePath, docRelativePath) => callHost('openExternal', { relativePath, docRelativePath }),
+      saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
+      openFile: (relativePath) => callHost('openFile', { relativePath }),
+      openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
+      readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
+      saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
+      copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
+      openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
+      getSettings: () => callHost('getSettings'),
+      saveSettings: (settings) => callHost('saveSettings', { settings }),
+      getTheme: () => callHost('getTheme'),
+      onExternalChange: (cb) => {
+        externalListeners.add(cb);
+        return () => externalListeners.delete(cb);
+      },
+      onSwitchFile: (cb) => {
+        switchFileListeners.add(cb);
+        return () => switchFileListeners.delete(cb);
+      },
+      onDiagramSaved: (cb) => {
+        diagramSavedListeners.add(cb);
+        return () => diagramSavedListeners.delete(cb);
+      },
+      onThemeChanged: (cb) => {
+        themeChangedListeners.add(cb);
+        return () => themeChangedListeners.delete(cb);
+      }
+    };
+
+    mountSpecBrowser(document.getElementById('app'), adapter);
   </script>
 </body>
 </html>`;

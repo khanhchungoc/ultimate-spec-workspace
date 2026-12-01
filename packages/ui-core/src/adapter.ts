@@ -5,6 +5,12 @@ export interface FileTreeNode {
   children?: FileTreeNode[];
 }
 
+export interface FileMetadata {
+  name: string;
+  size: number;
+  modifiedAt: string;
+}
+
 export interface UserSettings {
   fontSize: 'small' | 'medium' | 'large';
   theme?: 'auto' | 'light' | 'dark';
@@ -30,6 +36,10 @@ export interface StorageAdapter {
   listTree(rootPath?: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;
+  readBinary?(relativePath: string, docRelativePath?: string): Promise<Uint8Array>;
+  getAssetUrl?(relativePath: string, docRelativePath?: string): Promise<string>;
+  getFileInfo?(relativePath: string, docRelativePath?: string): Promise<FileMetadata>;
+  openExternal?(relativePath: string, docRelativePath?: string): Promise<void>;
   saveFile(relativePath: string, content: string): Promise<void>;
   openFile(relativePath: string): Promise<void>;
   openSourceFile?(relativePath: string, docRelativePath?: string): Promise<void>;

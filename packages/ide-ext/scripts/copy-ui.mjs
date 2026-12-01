@@ -6,8 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(__dirname, '../../ui-core/dist');
 const destDir = path.resolve(__dirname, '../media');
 
+fs.rmSync(destDir, { recursive: true, force: true });
 fs.mkdirSync(destDir, { recursive: true });
-for (const file of ['ui-core.js', 'ui-core.css']) {
-  fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
-}
+fs.cpSync(srcDir, destDir, { recursive: true });
 console.log('Copied ui-core bundle to packages/ide-ext/media/');
