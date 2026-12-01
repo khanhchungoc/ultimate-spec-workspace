@@ -4,7 +4,10 @@ import {
   deleteBlockLines,
   detectMergeConflict,
   formatQuoteForChat,
+  getSectionLineRange,
+  getSectionMoveTargets,
   moveBlockLines,
+  moveTableRowLines,
   parseSpecBlocks,
   serializeTableMarkdown,
   spliceBlockLines,
@@ -113,4 +116,113 @@ test('parseSpecBlocks preserves inline markdown, escaped pipes, links, and <br> 
     table.table.rows
   );
   assert.equal(roundTrip, md);
+});
+
+test('moveTableRowLines reorders body rows byte-for-byte in LF and CRLF tables', () => {
+  const md = [
+    '# Spec',
+    '',
+    '| ID | Rule |',
+    '| :--- | :--- |',
+    '| R1 | Keep **bold** |',
+    '| R2 | Keep `a \\| b` |',
+    '| R3 | Last row |',
+  ].join('\n');
+
+  const movedDown = moveTableRowLines(md, 3, 7, 0, 2);
+  assert.equal(
+    movedDown,
+    [
+      '# Spec',
+      '',
+      '| ID | Rule |',
+      '| :--- | :--- |',
+      '| R2 | Keep `a \\| b` |',
+      '| R3 | Last row |',
+      '| R1 | Keep **bold** |',
+    ].join('\n')
+  );
+
+  const crlf = md.replace(/\n/g, '\r\n');
+  const movedUpCrlf = moveTableRowLines(crlf, 3, 7, 2, 0);
+  assert.equal(
+    movedUpCrlf,
+    [
+      '# Spec',
+      '',
+      '| ID | Rule |',
+      '| :--- | :--- |',
+      '| R3 | Last row |',
+      '| R1 | Keep **bold** |',
+      '| R2 | Keep `a \\| b` |',
+    ].join('\r\n')
+  );
+
+  assert.equal(moveTableRowLines(md, 3, 7, 1, 1), md);
+  assert.equal(moveTableRowLines(md, 3, 7, 0, 9), md);
+});
+
+test('getSectionLineRange and getSectionMoveTargets group heading sections and table-config comments', () => {
+  const md = [
+    '# Title',
+    '',
+    '## Section 1',
+    '',
+    'Para 1',
+    '',
+    '### Sub 1.1',
+    '',
+    'Sub para',
+    '',
+    '## Section 2',
+    '',
+    '<!-- table-config: freeze=2 -->',
+    '| A | B |',
+    '| :--- | :--- |',
+    '| 1 | 2 |',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  const sec1Idx = blocks.findIndex((b) => b.type === 'heading' && b.raw === '## Section 1');
+  const sec2Idx = blocks.findIndex((b) => b.type === 'heading' && b.raw === '## Section 2');
+  const tableIdx = blocks.findIndex((b) => b.type === 'table');
+
+  const sec1Range = getSectionLineRange(blocks, sec1Idx);
+  assert.equal(sec1Range.startLine, 3);
+  assert.equal(sec1Range.endLine, 9);
+
+  const tableRange = getSectionLineRange(blocks, tableIdx);
+  assert.equal(tableRange.startLine, 13);
+  assert.equal(tableRange.endLine, 16);
+
+  const sec1Targets = getSectionMoveTargets(blocks, sec1Idx);
+  assert.equal(sec1Targets.upAfterLine, 0);
+  assert.equal(sec1Targets.downAfterLine, 16);
+
+  const sec2Targets = getSectionMoveTargets(blocks, sec2Idx);
+  assert.equal(sec2Targets.upAfterLine, 2);
+  assert.equal(sec2Targets.downAfterLine, null);
+
+  const swapped = moveBlockLines(md, 11, 16, sec2Targets.upAfterLine!);
+  assert.equal(
+    swapped,
+    [
+      '# Title',
+      '',
+      '## Section 2',
+      '',
+      '<!-- table-config: freeze=2 -->',
+      '| A | B |',
+      '| :--- | :--- |',
+      '| 1 | 2 |',
+      '',
+      '## Section 1',
+      '',
+      'Para 1',
+      '',
+      '### Sub 1.1',
+      '',
+      'Sub para',
+    ].join('\n')
+  );
 });
