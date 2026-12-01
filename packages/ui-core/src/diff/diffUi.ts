@@ -1,6 +1,12 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
-import type { BlockDiffEntry, DiffDisplayMode, TableRowDiff, WordDiffToken } from './diffEngine.ts';
+import type {
+  BlockDiffEntry,
+  DiffDisplayMode,
+  TableColumnDiff,
+  TableRowDiff,
+  WordDiffToken,
+} from './diffEngine.ts';
 
 export interface JumpPillCallbacks {
   onJump: (entryId: string) => void;
@@ -75,7 +81,8 @@ function renderTableRowCells(
   row: TableRowDiff,
   colCount: number,
   entryId: string,
-  renderInline: (t: string, allowBr?: boolean) => string
+  renderInline: (t: string, allowBr?: boolean) => string,
+  columns?: TableColumnDiff[]
 ): string {
   const rowCls =
     row.kind === 'added'
@@ -90,10 +97,23 @@ function renderTableRowCells(
   const cells: string[] = [];
 
   for (let i = 0; i < colCount; i++) {
+    const colKind = columns?.[i]?.kind ?? 'unchanged';
     const oldVal = row.oldRow?.[i] ?? '';
     const newVal = row.newRow?.[i] ?? '';
 
-    if (row.kind === 'added') {
+    if (colKind === 'added') {
+      if (row.kind === 'removed') {
+        cells.push('<td class="sb-diff-col-added"></td>');
+      } else {
+        cells.push(`<td class="sb-diff-col-added"><ins class="sb-diff-add">${renderInline(newVal, true)}</ins></td>`);
+      }
+    } else if (colKind === 'removed') {
+      if (row.kind === 'added') {
+        cells.push('<td class="sb-diff-col-removed"></td>');
+      } else {
+        cells.push(`<td class="sb-diff-col-removed"><del class="sb-diff-del">${renderInline(oldVal, true)}</del></td>`);
+      }
+    } else if (row.kind === 'added') {
       cells.push(`<td><ins class="sb-diff-add">${renderInline(newVal, true)}</ins></td>`);
     } else if (row.kind === 'removed') {
       cells.push(`<td><del class="sb-diff-del">${renderInline(oldVal, true)}</del></td>`);
@@ -124,9 +144,21 @@ function renderTableDiffHtml(
 ): string {
   const tableDiff = entry.tableDiff;
   if (!tableDiff) return '';
-  const ths = tableDiff.headers.map((h) => `<th>${renderInline(h, true)}</th>`).join('');
+  const columns = tableDiff.columns;
+  const colCount = columns ? columns.length : tableDiff.headers.length;
+  const ths = (columns ?? tableDiff.headers.map((header, colIndex) => ({ colIndex, kind: 'unchanged' as const, header })))
+    .map((col) => {
+      if (col.kind === 'added') {
+        return `<th class="sb-diff-col-added"><ins class="sb-diff-add">${renderInline(col.header, true)}</ins></th>`;
+      }
+      if (col.kind === 'removed') {
+        return `<th class="sb-diff-col-removed"><del class="sb-diff-del">${renderInline(col.header, true)}</del></th>`;
+      }
+      return `<th>${renderInline(col.header, true)}</th>`;
+    })
+    .join('');
   const trs = tableDiff.rows
-    .map((row) => renderTableRowCells(row, tableDiff.headers.length, entry.id, renderInline))
+    .map((row) => renderTableRowCells(row, colCount, entry.id, renderInline, columns))
     .join('');
 
   return (

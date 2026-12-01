@@ -14,6 +14,14 @@ export interface WordDiffToken {
   text: string;
 }
 
+export interface TableColumnDiff {
+  colIndex: number;
+  kind: 'unchanged' | 'added' | 'removed';
+  header: string;
+  oldColIdx?: number;
+  newColIdx?: number;
+}
+
 export interface TableRowDiff {
   rowIndex: number;
   kind: 'unchanged' | 'modified' | 'added' | 'removed';
@@ -29,7 +37,7 @@ export interface BlockDiffEntry {
   oldBlock?: SpecBlock;
   newBlock?: SpecBlock;
   wordTokens?: WordDiffToken[];
-  tableDiff?: { headers: string[]; rows: TableRowDiff[] };
+  tableDiff?: { headers: string[]; columns?: TableColumnDiff[]; rows: TableRowDiff[] };
   isDiagram?: boolean;
 }
 
@@ -144,15 +152,55 @@ function extractTextForWordDiff(block: SpecBlock): string {
   return block.raw;
 }
 
-function headersEqual(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((h, i) => h === b[i]);
+function normalizeHeader(header: string): string {
+  return header.trim().toLowerCase();
 }
 
-function rowsEqual(a: string[], b: string[], colCount: number): boolean {
-  for (let c = 0; c < colCount; c++) {
-    if ((a[c] ?? '') !== (b[c] ?? '')) return false;
+function alignTableColumns(oldHeaders: string[], newHeaders: string[]): TableColumnDiff[] {
+  const normOld = oldHeaders.map(normalizeHeader);
+  const normNew = newHeaders.map(normalizeHeader);
+  const matches = lcsPairs(normOld, normNew, (a, b) => a === b);
+
+  const raw: Array<Omit<TableColumnDiff, 'colIndex'>> = [];
+  let oi = 0;
+  let ni = 0;
+  for (const [mo, mn] of matches) {
+    while (oi < mo) {
+      raw.push({ kind: 'removed', header: oldHeaders[oi], oldColIdx: oi });
+      oi++;
+    }
+    while (ni < mn) {
+      raw.push({ kind: 'added', header: newHeaders[ni], newColIdx: ni });
+      ni++;
+    }
+    raw.push({ kind: 'unchanged', header: newHeaders[mn], oldColIdx: mo, newColIdx: mn });
+    oi++;
+    ni++;
   }
-  return true;
+  while (oi < oldHeaders.length) {
+    raw.push({ kind: 'removed', header: oldHeaders[oi], oldColIdx: oi });
+    oi++;
+  }
+  while (ni < newHeaders.length) {
+    raw.push({ kind: 'added', header: newHeaders[ni], newColIdx: ni });
+    ni++;
+  }
+  return raw.map((c, colIndex) => ({ ...c, colIndex }));
+}
+
+function projectRowToColumns(
+  row: string[],
+  columns: TableColumnDiff[],
+  side: 'old' | 'new'
+): string[] {
+  return columns.map((col) => {
+    const idx = side === 'old' ? col.oldColIdx : col.newColIdx;
+    return idx !== undefined ? (row[idx] ?? '') : '';
+  });
+}
+
+function sharedColsEqual(a: string[], b: string[], sharedCols: TableColumnDiff[]): boolean {
+  return sharedCols.every((col) => (a[col.oldColIdx!] ?? '') === (b[col.newColIdx!] ?? ''));
 }
 
 function hasUniqueNonEmptyKeys(keys: string[]): boolean {
@@ -160,31 +208,67 @@ function hasUniqueNonEmptyKeys(keys: string[]): boolean {
   return new Set(keys).size === keys.length;
 }
 
-function tableOverlapRatio(a: TableData, b: TableData): number {
+function tableOverlapRatio(a: TableData, b: TableData, columns: TableColumnDiff[]): number {
+  const sharedCols = columns.filter((c) => c.kind === 'unchanged');
+  if (sharedCols.length === 0) return 0;
   if (a.rows.length === 0 && b.rows.length === 0) return 1;
   if (a.rows.length === 0 || b.rows.length === 0) return 0;
-  const aKeys = a.rows.map((r) => (r[0] ?? '').trim());
-  const bKeys = b.rows.map((r) => (r[0] ?? '').trim());
+
+  const oldKeyCol = sharedCols[0].oldColIdx!;
+  const newKeyCol = sharedCols[0].newColIdx!;
+  const aKeys = a.rows.map((r) => (r[oldKeyCol] ?? '').trim());
+  const bKeys = b.rows.map((r) => (r[newKeyCol] ?? '').trim());
   if (hasUniqueNonEmptyKeys(aKeys) && hasUniqueNonEmptyKeys(bKeys)) {
     const bSet = new Set(bKeys);
     const shared = aKeys.filter((k) => bSet.has(k)).length;
     return (2 * shared) / (aKeys.length + bKeys.length);
   }
-  const matched = lcsPairs(a.rows, b.rows, (r1, r2) => rowsEqual(r1, r2, a.headers.length)).length;
+  const matched = lcsPairs(a.rows, b.rows, (r1, r2) => sharedColsEqual(r1, r2, sharedCols)).length;
   return (2 * matched) / (a.rows.length + b.rows.length);
 }
 
-function diffTableRows(oldTable: TableData, newTable: TableData): { headers: string[]; rows: TableRowDiff[] } {
-  const headers = newTable.headers;
-  const colCount = headers.length;
+function diffTableRows(
+  oldTable: TableData,
+  newTable: TableData
+): { headers: string[]; columns: TableColumnDiff[]; rows: TableRowDiff[] } {
+  const columns = alignTableColumns(oldTable.headers, newTable.headers);
+  const headers = columns.map((c) => c.header);
+  const sharedCols = columns.filter((c) => c.kind === 'unchanged');
+  const hasSchemaChanges = columns.some((c) => c.kind !== 'unchanged');
+
+  const oldKeyIdx = sharedCols[0]?.oldColIdx ?? 0;
+  const newKeyIdx = sharedCols[0]?.newColIdx ?? 0;
+
   const oldRows = oldTable.rows;
   const newRows = newTable.rows;
-
-  const oldKeys = oldRows.map((r) => (r[0] ?? '').trim());
-  const newKeys = newRows.map((r) => (r[0] ?? '').trim());
-  const canMatchByKey = hasUniqueNonEmptyKeys(oldKeys) && hasUniqueNonEmptyKeys(newKeys);
+  const oldKeys = oldRows.map((r) => (r[oldKeyIdx] ?? '').trim());
+  const newKeys = newRows.map((r) => (r[newKeyIdx] ?? '').trim());
+  const canMatchByKey =
+    sharedCols.length > 0 && hasUniqueNonEmptyKeys(oldKeys) && hasUniqueNonEmptyKeys(newKeys);
 
   const rawDiffs: Array<Omit<TableRowDiff, 'rowIndex'>> = [];
+
+  const buildMatchedRow = (
+    key: string,
+    oldRow: string[],
+    newRow: string[]
+  ): Omit<TableRowDiff, 'rowIndex'> => {
+    const projOld = projectRowToColumns(oldRow, columns, 'old');
+    const projNew = projectRowToColumns(newRow, columns, 'new');
+    const changedCols: number[] = [];
+    for (let c = 0; c < columns.length; c++) {
+      if (columns[c].kind !== 'unchanged' || projOld[c] !== projNew[c]) {
+        changedCols.push(c);
+      }
+    }
+    return {
+      kind: changedCols.length === 0 ? 'unchanged' : 'modified',
+      key,
+      oldRow: projOld,
+      newRow: projNew,
+      ...(changedCols.length > 0 ? { changedCols } : {}),
+    };
+  };
 
   if (canMatchByKey) {
     const oldKeyToIdx = new Map<string, number>();
@@ -199,7 +283,7 @@ function diffTableRows(oldTable: TableData, newTable: TableData): { headers: str
           rawDiffs.push({
             kind: 'removed',
             key: oldKeys[oi],
-            oldRow: [...oldRows[oi]],
+            oldRow: projectRowToColumns(oldRows[oi], columns, 'old'),
           });
         }
       }
@@ -211,23 +295,8 @@ function diffTableRows(oldTable: TableData, newTable: TableData): { headers: str
       if (oldIdx !== undefined) {
         emitRemovedBefore(oldIdx);
         emittedOld.add(oldIdx);
-        const oldRow = oldRows[oldIdx];
-        const newRow = newRows[j];
-        const changedCols: number[] = [];
-        for (let c = 0; c < colCount; c++) {
-          if ((oldRow[c] ?? '') !== (newRow[c] ?? '')) {
-            changedCols.push(c);
-          }
-        }
-        rawDiffs.push({
-          kind: changedCols.length === 0 ? 'unchanged' : 'modified',
-          key,
-          oldRow: [...oldRow],
-          newRow: [...newRow],
-          ...(changedCols.length > 0 ? { changedCols } : {}),
-        });
+        rawDiffs.push(buildMatchedRow(key, oldRows[oldIdx], newRows[j]));
       } else {
-        // Emit removed old rows preceding the next matched row before this added row
         let nextMatchedOldIdx = oldRows.length;
         for (let j2 = j + 1; j2 < newRows.length; j2++) {
           const lookIdx = oldKeyToIdx.get(newKeys[j2]);
@@ -240,47 +309,67 @@ function diffTableRows(oldTable: TableData, newTable: TableData): { headers: str
         rawDiffs.push({
           kind: 'added',
           key,
-          newRow: [...newRows[j]],
+          newRow: projectRowToColumns(newRows[j], columns, 'new'),
         });
       }
     }
     emitRemovedBefore(oldRows.length);
   } else {
-    // Fallback when Column 1 keys are blank or duplicate: exact-row LCS for unchanged,
-    // and removed + added for any differing rows (no cell-level modified pairing).
-    const matches = lcsPairs(oldRows, newRows, (a, b) => rowsEqual(a, b, colCount));
+    // Fallback when key column has blank/duplicate values: match rows by shared columns via LCS.
+    const matches = lcsPairs(oldRows, newRows, (a, b) => sharedColsEqual(a, b, sharedCols));
     let oi = 0;
     let ni = 0;
     for (const [mo, mn] of matches) {
       while (oi < mo) {
-        rawDiffs.push({ kind: 'removed', key: oldKeys[oi], oldRow: [...oldRows[oi]] });
+        rawDiffs.push({
+          kind: 'removed',
+          key: oldKeys[oi],
+          oldRow: projectRowToColumns(oldRows[oi], columns, 'old'),
+        });
         oi++;
       }
       while (ni < mn) {
-        rawDiffs.push({ kind: 'added', key: newKeys[ni], newRow: [...newRows[ni]] });
+        rawDiffs.push({
+          kind: 'added',
+          key: newKeys[ni],
+          newRow: projectRowToColumns(newRows[ni], columns, 'new'),
+        });
         ni++;
       }
-      rawDiffs.push({
-        kind: 'unchanged',
-        key: newKeys[ni],
-        oldRow: [...oldRows[oi]],
-        newRow: [...newRows[ni]],
-      });
+      if (hasSchemaChanges) {
+        rawDiffs.push(buildMatchedRow(newKeys[ni], oldRows[oi], newRows[ni]));
+      } else {
+        rawDiffs.push({
+          kind: 'unchanged',
+          key: newKeys[ni],
+          oldRow: projectRowToColumns(oldRows[oi], columns, 'old'),
+          newRow: projectRowToColumns(newRows[ni], columns, 'new'),
+        });
+      }
       oi++;
       ni++;
     }
     while (oi < oldRows.length) {
-      rawDiffs.push({ kind: 'removed', key: oldKeys[oi], oldRow: [...oldRows[oi]] });
+      rawDiffs.push({
+        kind: 'removed',
+        key: oldKeys[oi],
+        oldRow: projectRowToColumns(oldRows[oi], columns, 'old'),
+      });
       oi++;
     }
     while (ni < newRows.length) {
-      rawDiffs.push({ kind: 'added', key: newKeys[ni], newRow: [...newRows[ni]] });
+      rawDiffs.push({
+        kind: 'added',
+        key: newKeys[ni],
+        newRow: projectRowToColumns(newRows[ni], columns, 'new'),
+      });
       ni++;
     }
   }
 
   return {
-    headers: [...headers],
+    headers,
+    columns,
     rows: rawDiffs.map((r, rowIndex) => ({ ...r, rowIndex })),
   };
 }
@@ -291,8 +380,12 @@ function blockPairScore(a: SpecBlock, b: SpecBlock): number {
 
   if (a.type === 'table') {
     if (!a.table || !b.table) return -1;
-    if (!headersEqual(a.table.headers, b.table.headers)) return -1;
-    return 2 + 4 * tableOverlapRatio(a.table, b.table);
+    const cols = alignTableColumns(a.table.headers, b.table.headers);
+    const sharedCount = cols.filter((c) => c.kind === 'unchanged').length;
+    if (sharedCount === 0) return -1;
+    const headerScore = (2 * sharedCount) / (a.table.headers.length + b.table.headers.length);
+    if (headerScore < 0.4) return -1;
+    return 2 * headerScore + 4 * tableOverlapRatio(a.table, b.table, cols);
   }
 
   if (a.type === 'htmlDiagram') {
@@ -430,7 +523,8 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
 
   if (oldBlock.type === 'table' && newBlock.type === 'table' && oldBlock.table && newBlock.table) {
     const tableDiff = diffTableRows(oldBlock.table, newBlock.table);
-    if (tableDiff.rows.every((r) => r.kind === 'unchanged')) {
+    const hasSchemaChanges = tableDiff.columns.some((c) => c.kind !== 'unchanged');
+    if (!hasSchemaChanges && tableDiff.rows.every((r) => r.kind === 'unchanged')) {
       return null;
     }
     return { id, status: 'modified', oldBlock, newBlock, tableDiff };
@@ -598,10 +692,11 @@ function findTargetRowIndexInTable(
   tableRows: string[][],
   diffRows: TableRowDiff[],
   targetDiffIdx: number,
-  side: 'old' | 'new'
+  side: 'old' | 'new',
+  keyColIdx = 0
 ): number {
   const target = diffRows[targetDiffIdx];
-  const keys = tableRows.map((r) => (r[0] ?? '').trim());
+  const keys = tableRows.map((r) => (r[keyColIdx] ?? '').trim());
   if (hasUniqueNonEmptyKeys(keys) && target.key) {
     const byKey = keys.indexOf(target.key);
     if (byKey !== -1) return byKey;
@@ -621,20 +716,38 @@ function findInsertionIndexInTable(
   tableRows: string[][],
   diffRows: TableRowDiff[],
   targetDiffIdx: number,
-  side: 'old' | 'new'
+  side: 'old' | 'new',
+  keyColIdx = 0
 ): number {
   for (let i = targetDiffIdx - 1; i >= 0; i--) {
     const r = diffRows[i];
     if (side === 'old' && (r.kind === 'unchanged' || r.kind === 'modified' || r.kind === 'removed')) {
-      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'old');
+      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'old', keyColIdx);
       if (idx >= 0) return idx + 1;
     }
     if (side === 'new' && (r.kind === 'unchanged' || r.kind === 'modified' || r.kind === 'added')) {
-      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'new');
+      const idx = findTargetRowIndexInTable(tableRows, diffRows, i, 'new', keyColIdx);
       if (idx >= 0) return idx + 1;
     }
   }
   return 0;
+}
+
+function projectAlignedRowToSide(
+  alignedRow: string[],
+  columns: TableColumnDiff[] | undefined,
+  side: 'old' | 'new',
+  colCount: number
+): string[] {
+  if (!columns) return [...alignedRow];
+  const out = Array.from({ length: colCount }, () => '');
+  for (let c = 0; c < columns.length && c < alignedRow.length; c++) {
+    const idx = side === 'old' ? columns[c].oldColIdx : columns[c].newColIdx;
+    if (idx !== undefined && idx >= 0 && idx < colCount) {
+      out[idx] = alignedRow[c] ?? '';
+    }
+  }
+  return out;
 }
 
 function mutateTableRow(
@@ -650,6 +763,7 @@ function mutateTableRow(
   if (!entry || !entry.tableDiff) return targetMd;
 
   const diffRows = entry.tableDiff.rows;
+  const columns = entry.tableDiff.columns;
   const targetDiffIdx = diffRows.findIndex((r) => r.rowIndex === rowIndex);
   if (targetDiffIdx === -1) return targetMd;
 
@@ -677,19 +791,22 @@ function mutateTableRow(
   }
 
   const side = mode === 'accept' ? 'old' : 'new';
+  const firstShared = columns?.find((c) => c.kind === 'unchanged');
+  const keyColIdx = side === 'old' ? (firstShared?.oldColIdx ?? 0) : (firstShared?.newColIdx ?? 0);
+  const targetColCount = targetBlock.table.headers.length;
   const nextRows = targetBlock.table.rows.map((r) => [...r]);
 
   if (rowDiff.kind === 'modified') {
-    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
+    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side, keyColIdx);
     const replacement = mode === 'accept' ? rowDiff.newRow : rowDiff.oldRow;
     if (idx >= 0 && idx < nextRows.length && replacement) {
-      nextRows[idx] = [...replacement];
+      nextRows[idx] = projectAlignedRowToSide(replacement, columns, side, targetColCount);
     }
   } else if (
     (mode === 'accept' && rowDiff.kind === 'removed') ||
     (mode === 'reject' && rowDiff.kind === 'added')
   ) {
-    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
+    const idx = findTargetRowIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side, keyColIdx);
     if (idx >= 0 && idx < nextRows.length) {
       nextRows.splice(idx, 1);
     }
@@ -699,8 +816,12 @@ function mutateTableRow(
   } else {
     const rowToInsert = mode === 'accept' ? rowDiff.newRow : rowDiff.oldRow;
     if (rowToInsert) {
-      const insertAt = findInsertionIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side);
-      nextRows.splice(Math.min(insertAt, nextRows.length), 0, [...rowToInsert]);
+      const insertAt = findInsertionIndexInTable(targetBlock.table.rows, diffRows, targetDiffIdx, side, keyColIdx);
+      nextRows.splice(
+        Math.min(insertAt, nextRows.length),
+        0,
+        projectAlignedRowToSide(rowToInsert, columns, side, targetColCount)
+      );
     }
   }
 
