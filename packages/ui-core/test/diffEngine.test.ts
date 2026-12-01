@@ -537,3 +537,27 @@ test('table diff detects a prepended column and removed column while keeping row
   assert.equal(acceptBlockDiff(oldMd, newMd, entries[0].id), newMd);
   assert.equal(rejectBlockDiff(oldMd, newMd, entries[0].id), oldMd);
 });
+
+test('computeSpecDiff ignores table column width changes in table-config comments', () => {
+  const baseTable = [
+    '| ID | Rule |',
+    '| :--- | :--- |',
+    '| R-1 | Must keep |',
+  ].join('\n');
+
+  const withWidths = `<!-- table-config: widths=180,260 -->\n${baseTable}`;
+  const withDifferentWidths = `<!-- table-config: widths=240,320 -->\n${baseTable}`;
+  assert.deepEqual(computeSpecDiff(baseTable, withWidths), []);
+  assert.deepEqual(computeSpecDiff(withWidths, baseTable), []);
+  assert.deepEqual(computeSpecDiff(withWidths, withDifferentWidths), []);
+
+  const freezeOnly = `<!-- table-config: freeze=2 -->\n${baseTable}`;
+  const freezeAndWidths = `<!-- table-config: freeze=2 widths=200,300 -->\n${baseTable}`;
+  assert.deepEqual(computeSpecDiff(freezeOnly, freezeAndWidths), []);
+
+  // Real freeze-column changes are still tracked
+  const freezeChanged = `<!-- table-config: freeze=3 widths=200,300 -->\n${baseTable}`;
+  const freezeDiffs = computeSpecDiff(freezeOnly, freezeChanged);
+  assert.equal(freezeDiffs.length, 1);
+  assert.equal(freezeDiffs[0].status, 'modified');
+});

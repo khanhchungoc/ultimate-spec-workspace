@@ -9,6 +9,7 @@ import {
   positionFloatingToolbar,
   type EditorHandle,
 } from './blockEditor.ts';
+import { closeActiveMoveMenu } from './leftMoveTab.ts';
 
 export interface TableEditorCallbacks {
   onSave: (md: string, colWidths?: number[]) => void;
@@ -17,6 +18,7 @@ export interface TableEditorCallbacks {
   onDelete?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
+  onWidthsChange?: (colWidths: number[]) => void;
 }
 
 const SVG_ATTRS =
@@ -170,7 +172,7 @@ export function mountTableEditor(
     }
     syncStateFromDom();
     const md = serializeTableMarkdown(headers, alignments, rows);
-    notifyDirty(md !== initialSerializedMd || haveWidthsChanged());
+    notifyDirty(md !== initialSerializedMd);
   };
 
   const toTsv = (data: string[][]) =>
@@ -360,6 +362,9 @@ export function mountTableEditor(
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
           activeResizeCleanup = null;
+          if (hasColWidths && colWidths.length > 0) {
+            callbacks.onWidthsChange?.([...colWidths]);
+          }
           checkDirty();
         };
 
@@ -704,6 +709,7 @@ export function mountTableEditor(
     if (cleanedUp) return;
     cleanedUp = true;
     activeResizeCleanup?.();
+    closeActiveMoveMenu();
     window.removeEventListener('resize', onWindowResize);
     document.removeEventListener('mousedown', onDocMouseDown);
     document.removeEventListener('keydown', onDocKeyDown, true);
@@ -722,7 +728,10 @@ export function mountTableEditor(
           syncStateFromDom();
           return serializeTableMarkdown(headers, alignments, rows);
         })();
-    const changed = isRawMode ? md !== block.raw : md !== initialSerializedMd || haveWidthsChanged();
+    if (hasColWidths && haveWidthsChanged()) {
+      callbacks.onWidthsChange?.([...colWidths]);
+    }
+    const changed = isRawMode ? md !== block.raw : md !== initialSerializedMd;
     cleanup();
     if (changed) {
       callbacks.onSave(md, hasColWidths ? colWidths : undefined);

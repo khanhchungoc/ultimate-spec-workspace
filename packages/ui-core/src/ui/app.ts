@@ -15,7 +15,10 @@ import {
   deleteBlockLines,
   detectMergeConflict,
   formatQuoteForChat,
+  getSectionLineRange,
+  getSectionMoveTargets,
   moveBlockLines,
+  moveTableRowLines,
   parseSpecBlocks,
   spliceBlockLines,
   type SpecBlock,
@@ -31,12 +34,19 @@ import {
 } from '../previews/previewTypes.ts';
 import { mountVisualBlockEditor, type EditorHandle } from './blockEditor.ts';
 import { iconSvg } from './icons.ts';
+import {
+  attachLeftTabInteraction,
+  closeActiveMoveMenu,
+  createLeftTabButton,
+} from './leftMoveTab.ts';
 import { createLinkActionController } from './linkPreview.ts';
+import { createNavigationHistory } from './navigationHistory.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   let activePath = '';
   let currentText = '';
+  let savedText = '';
   let lastReviewedText = '';
   let diffEntries: BlockDiffEntry[] = [];
   let diffMode: DiffDisplayMode = 'sticky';
@@ -56,14 +66,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
   const collapsedHeadings = new Set<string>();
+  const navHistory = createNavigationHistory();
 
   container.innerHTML = `
     <div class="sb-root" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" title="Toggle Folder Drawer (Ctrl+B)">${iconSvg('files', 15)}<span>Files</span></button>
+        <div class="sb-nav-group" role="group" aria-label="File navigation history">
+          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 14)}</button>
+          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 14)}</button>
+        </div>
         <span class="sb-filepath" id="sb-filepath">Select a spec...</span>
         <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>${iconSvg('save', 15)}<span>Save</span></button>
-        <span class="sb-save-status" id="sb-save-status"></span>
+        <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled>Cancel</button>
+        <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-new-table-btn" type="button" draggable="true" title="Click to append a table or drag between sections">${iconSvg('table', 15)}<span>+ Table</span></button>
@@ -112,9 +128,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   const rootEl = container.querySelector('.sb-root') as HTMLElement;
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
+  const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
+  const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
   const drawerBtnEl = container.querySelector('#sb-drawer-btn') as HTMLButtonElement;
   const saveBtnEl = container.querySelector('#sb-save-btn') as HTMLButtonElement;
+  const cancelBtnEl = container.querySelector('#sb-cancel-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
   const viewToolsEl = container.querySelector('#sb-toolbar-view-tools') as HTMLElement;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
@@ -139,11 +158,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setReadOnlyBinaryToolbar(isBinary: boolean) {
     saveBtnEl.hidden = isBinary;
+    cancelBtnEl.hidden = isBinary;
     saveStatusEl.hidden = isBinary;
     newTableBtnEl.hidden = isBinary;
     if (isBinary) {
       setEditingToolbar(false);
     }
+  }
+
+  function updateNavUi() {
+    const backEntry = navHistory.peekBack();
+    const forwardEntry = navHistory.peekForward();
+    navBackBtnEl.disabled = !backEntry;
+    navForwardBtnEl.disabled = !forwardEntry;
+    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path} (Alt+Left)` : 'Back (Alt+Left)';
+    navForwardBtnEl.title = forwardEntry
+      ? `Forward to ${forwardEntry.path} (Alt+Right)`
+      : 'Forward (Alt+Right)';
   }
 
   let cachedTree: FileTreeNode[] = [];
@@ -159,6 +190,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       ideTheme: s.ideTheme ?? ideTheme,
+      tableColWidths: s.tableColWidths ?? settings.tableColWidths,
     };
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
@@ -199,6 +231,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffEntries = [];
       isDirty = false;
       void adapter.saveFile(activePath, currentText).then(() => {
+        savedText = currentText;
         updateSaveUi();
         renderDocument();
       });
@@ -303,10 +336,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  async function loadFile(relPath: string, headingSlug?: string | null) {
+  async function loadFile(
+    relPath: string,
+    headingSlug?: string | null,
+    options?: { recordHistory?: boolean }
+  ) {
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
     linkController.closeAll();
+    document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     activePreviewHandle?.destroy();
     activePreviewHandle = null;
     closeInlineLightbox?.();
@@ -321,14 +359,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!relPath) {
       setReadOnlyBinaryToolbar(false);
       currentText = '';
+      savedText = '';
       lastReviewedText = '';
       diffEntries = [];
       htmlDiagrams = {};
       jumpPill.update(diffEntries, diffMode);
       updateSaveUi();
+      updateNavUi();
       renderDocument();
       return;
     }
+
+    if (options?.recordHistory !== false) {
+      navHistory.push(relPath, headingSlug);
+    }
+    updateNavUi();
 
     await adapter.openFile(relPath);
     if (loadSeq !== activeLoadSeq) return;
@@ -336,6 +381,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isBinaryOrReferencePreview(relPath)) {
       setReadOnlyBinaryToolbar(true);
       currentText = '';
+      savedText = '';
       lastReviewedText = '';
       diffEntries = [];
       htmlDiagrams = {};
@@ -385,6 +431,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setReadOnlyBinaryToolbar(false);
     currentText = await adapter.readFile(relPath);
     if (loadSeq !== activeLoadSeq) return;
+    savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
     const blocks = parseSpecBlocks(currentText);
@@ -424,8 +471,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateSaveUi() {
     const effectiveDirty = isDirty || activeEditorDirty;
     const canSave = Boolean(activePath) && effectiveDirty;
+    const canCancel = Boolean(activePath) && (effectiveDirty || activeEditor !== null);
     saveBtnEl.disabled = !canSave;
     saveBtnEl.classList.toggle('primary', canSave);
+    cancelBtnEl.disabled = !canCancel;
     if (effectiveDirty) {
       saveStatusEl.textContent = 'Unsaved';
       saveStatusEl.classList.add('dirty');
@@ -435,12 +484,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function flashSaved() {
+  function flashStatus(text: string) {
     saveStatusEl.classList.remove('dirty');
-    saveStatusEl.textContent = 'Saved';
+    saveStatusEl.textContent = text;
     setTimeout(() => {
-      if (saveStatusEl.textContent === 'Saved') saveStatusEl.textContent = '';
+      if (saveStatusEl.textContent === text) saveStatusEl.textContent = '';
     }, 1500);
+  }
+
+  function flashSaved() {
+    flashStatus('Saved');
   }
 
   async function saveToDisk() {
@@ -449,6 +502,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor.handle.commit();
     }
     await adapter.saveFile(activePath, currentText);
+    savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
     jumpPill.update(diffEntries, diffMode);
@@ -457,6 +511,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar(false);
     updateSaveUi();
     flashSaved();
+    renderDocument();
+  }
+
+  function cancelWholeFile() {
+    if (!activePath || (!isDirty && !activeEditor && !activeEditorDirty)) return;
+    if (activeEditor) {
+      const editorToCancel = activeEditor;
+      activeEditor = null;
+      editingBlockId = null;
+      editorToCancel.handle.cancel();
+    }
+    activeEditorDirty = false;
+    setEditingToolbar(false);
+    document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
+    currentText = savedText;
+    isDirty = false;
+    recomputeDiffs();
+    updateSaveUi();
+    flashStatus('Cancelled');
     renderDocument();
   }
 
@@ -473,11 +546,36 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
   }
 
+  function getTableWidthKey(filePath: string, tableOrdinal: number): string {
+    return `${filePath}::${tableOrdinal}`;
+  }
+
+  function getTableOrdinal(blocks: SpecBlock[], blockIdx: number): number {
+    let count = 0;
+    for (let i = 0; i < blockIdx; i++) {
+      if (blocks[i]?.type === 'table') count += 1;
+    }
+    return count;
+  }
+
+  function saveTableColumnWidths(filePath: string, tableOrdinal: number, colWidths: number[]) {
+    if (!filePath || colWidths.length === 0) return;
+    const key = getTableWidthKey(filePath, tableOrdinal);
+    const nextWidths = colWidths.map((w) => Math.max(60, Math.round(w)));
+    settings = {
+      ...settings,
+      tableColWidths: {
+        ...(settings.tableColWidths ?? {}),
+        [key]: nextWidths,
+      },
+    };
+    void adapter.saveSettings(settings);
+  }
+
   function saveTableReplacement(
     blocks: SpecBlock[],
     blockIdx: number,
-    md: string,
-    colWidths?: number[]
+    md: string
   ) {
     const block = blocks[blockIdx];
     const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
@@ -488,8 +586,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       /table-config:/i.test(prev!.raw);
 
     const freezeCols = block.table?.freezeCols ?? 1;
-    const effectiveWidths = colWidths ?? block.table?.colWidths;
-    const configLine = serializeTableConfigComment({ freezeCols, colWidths: effectiveWidths });
+    const configLine = serializeTableConfigComment({ freezeCols, colWidths: block.table?.colWidths });
     const startLine = hasPrevConfig ? prev!.startLine : block.startLine;
     const replacement = configLine ? `${configLine}\n${md}` : md;
 
@@ -528,6 +625,168 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
+  }
+
+  function moveTableRowInDoc(block: SpecBlock, fromRowIdx: number, toRowIdx: number) {
+    const nextText = moveTableRowLines(currentText, block.startLine, block.endLine, fromRowIdx, toRowIdx);
+    if (nextText === currentText) return;
+    editingBlockId = null;
+    activeEditor = null;
+    currentText = nextText;
+    isDirty = true;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+  }
+
+  function attachSectionLeftTab(wrapper: HTMLElement, blocks: SpecBlock[], blockIdx: number) {
+    const block = blocks[blockIdx];
+    const sectionRange = getSectionLineRange(blocks, blockIdx);
+    const targets = getSectionMoveTargets(blocks, blockIdx);
+    const label = block.type === 'heading' ? 'Move section' : block.type === 'table' ? 'Move table' : 'Move block';
+    const tabBtn = createLeftTabButton(label, 'sb-section-tab');
+    wrapper.appendChild(tabBtn);
+
+    const resolveCandidates = () =>
+      Array.from(
+        docEl.querySelectorAll('.sb-block:not(.sb-diff-block):not(.sb-section-hidden)')
+      ) as HTMLElement[];
+
+    const slotTargetAfterLine = (candidates: HTMLElement[], slotIdx: number): number => {
+      if (slotIdx <= 0) return 0;
+      const prevEl = candidates[slotIdx - 1];
+      const prevIdx = Number(prevEl?.dataset.blockIdx ?? '-1');
+      const prevBlock = blocks[prevIdx];
+      if (!prevBlock) return 0;
+      if (prevBlock.type === 'heading' && collapsedHeadings.has(prevBlock.id)) {
+        return getSectionLineRange(blocks, prevIdx).endLine;
+      }
+      if (slotIdx < candidates.length) {
+        const nextIdx = Number(candidates[slotIdx]?.dataset.blockIdx ?? '-1');
+        if (nextIdx >= 0) {
+          return getSectionLineRange(blocks, nextIdx).startLine - 1;
+        }
+      }
+      return getSectionLineRange(blocks, prevIdx).endLine;
+    };
+
+    attachLeftTabInteraction({
+      tabEl: tabBtn,
+      rootEl,
+      canMoveUp: () => targets.upAfterLine !== null,
+      canMoveDown: () => targets.downAfterLine !== null,
+      onMoveUp: () => {
+        if (targets.upAfterLine !== null) {
+          moveRangeAfter(sectionRange.startLine, sectionRange.endLine, targets.upAfterLine);
+        }
+      },
+      onMoveDown: () => {
+        if (targets.downAfterLine !== null) {
+          moveRangeAfter(sectionRange.startLine, sectionRange.endLine, targets.downAfterLine);
+        }
+      },
+      getDragPlan: () => {
+        const candidates = resolveCandidates();
+        const sourceElements = candidates.filter((el) => {
+          const idx = Number(el.dataset.blockIdx ?? '-1');
+          return idx >= sectionRange.firstBlockIdx && idx <= sectionRange.lastBlockIdx;
+        });
+        return {
+          candidates,
+          sourceElements,
+          isValidSlot: (slotIdx) => {
+            const afterLine = slotTargetAfterLine(candidates, slotIdx);
+            return afterLine < sectionRange.startLine - 1 || afterLine > sectionRange.endLine;
+          },
+          onDropSlot: (slotIdx) => {
+            const afterLine = slotTargetAfterLine(candidates, slotIdx);
+            moveRangeAfter(sectionRange.startLine, sectionRange.endLine, afterLine);
+          },
+        };
+      },
+    });
+  }
+
+  function attachTableRowHoverTab(wrapper: HTMLElement, block: SpecBlock) {
+    const rowCount = block.table?.rows.length ?? 0;
+    if (rowCount === 0) return;
+
+    const rowTab = createLeftTabButton('Move row', 'sb-row-hover-tab');
+    wrapper.appendChild(rowTab);
+
+    let hoveredRowIdx: number | null = null;
+    let menuOrDragOpen = false;
+
+    const showRowTab = (tr: HTMLTableRowElement, rowIdx: number) => {
+      hoveredRowIdx = rowIdx;
+      const wrapRect = wrapper.getBoundingClientRect();
+      const trRect = tr.getBoundingClientRect();
+      const top = trRect.top - wrapRect.top + Math.max(0, (trRect.height - 24) / 2);
+      rowTab.style.top = `${top}px`;
+      rowTab.classList.add('is-visible');
+      wrapper.classList.add('sb-row-hover-active');
+    };
+
+    const hideRowTab = () => {
+      if (menuOrDragOpen) return;
+      hoveredRowIdx = null;
+      rowTab.classList.remove('is-visible');
+      wrapper.classList.remove('sb-row-hover-active');
+    };
+
+    wrapper.addEventListener('mousemove', (e) => {
+      if (activeEditor?.el === wrapper || menuOrDragOpen) return;
+      const target = e.target as HTMLElement;
+      if (target.closest('.sb-row-hover-tab')) return;
+      const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
+      if (tr && wrapper.contains(tr)) {
+        const rowIdx = Array.from(tr.parentElement?.children ?? []).indexOf(tr);
+        if (rowIdx >= 0) showRowTab(tr, rowIdx);
+      } else {
+        hideRowTab();
+      }
+    });
+
+    wrapper.addEventListener('mouseleave', () => {
+      hideRowTab();
+    });
+
+    attachLeftTabInteraction({
+      tabEl: rowTab,
+      rootEl,
+      canMoveUp: () => hoveredRowIdx !== null && hoveredRowIdx > 0,
+      canMoveDown: () => hoveredRowIdx !== null && hoveredRowIdx < rowCount - 1,
+      onMoveUp: () => {
+        if (hoveredRowIdx !== null && hoveredRowIdx > 0) {
+          moveTableRowInDoc(block, hoveredRowIdx, hoveredRowIdx - 1);
+        }
+      },
+      onMoveDown: () => {
+        if (hoveredRowIdx !== null && hoveredRowIdx < rowCount - 1) {
+          moveTableRowInDoc(block, hoveredRowIdx, hoveredRowIdx + 1);
+        }
+      },
+      onMenuOpenChange: (open) => {
+        menuOrDragOpen = open;
+        if (!open && !wrapper.matches(':hover')) {
+          hideRowTab();
+        }
+      },
+      getDragPlan: () => {
+        const trs = Array.from(wrapper.querySelectorAll('.spec-table-wrap tbody tr')) as HTMLElement[];
+        const src = hoveredRowIdx;
+        if (src === null || src < 0 || src >= trs.length) return null;
+        return {
+          candidates: trs,
+          sourceElements: [trs[src]],
+          isValidSlot: (slotIdx) => slotIdx !== src && slotIdx !== src + 1,
+          onDropSlot: (slotIdx) => {
+            const toIdx = slotIdx > src ? slotIdx - 1 : slotIdx;
+            moveTableRowInDoc(block, src, toIdx);
+          },
+        };
+      },
+    });
   }
 
   function getTableLineRange(blocks: SpecBlock[], idx: number): { startLine: number; endLine: number } {
@@ -574,6 +833,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditorDirty = false;
     setEditingToolbar(true);
     if (block.type === 'table') {
+      const tableOrdinal = getTableOrdinal(blocks, blockIdx);
+      const widthKey = getTableWidthKey(activePath, tableOrdinal);
+      const initialWidths = settings.tableColWidths?.[widthKey] ?? block.table?.colWidths;
       const handle = mountTableEditor(
         blockEl,
         block,
@@ -583,10 +845,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             activeEditorDirty = dirty;
             updateSaveUi();
           },
-          onSave: (md, colWidths) => {
+          onSave: (md) => {
             activeEditorDirty = false;
             setEditingToolbar(false);
-            saveTableReplacement(blocks, blockIdx, md, colWidths);
+            saveTableReplacement(blocks, blockIdx, md);
           },
           onCancel: () => {
             editingBlockId = null;
@@ -603,9 +865,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const r = tableRange ?? { startLine: block.startLine, endLine: block.endLine };
             void deleteRange(r.startLine, r.endLine);
           },
+          onWidthsChange: (nextWidths) => {
+            saveTableColumnWidths(activePath, tableOrdinal, nextWidths);
+          },
         },
         initialCell,
-        block.table?.colWidths
+        initialWidths
       );
       activeEditor = { el: blockEl, handle };
       updateSaveUi();
@@ -681,6 +946,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         currentText = rejectBlockDiff(lastReviewedText, currentText, entry.id);
         recomputeDiffs();
         void adapter.saveFile(activePath, currentText).then(() => {
+          savedText = currentText;
           isDirty = false;
           updateSaveUi();
           renderDocument();
@@ -696,6 +962,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           currentText = rejectTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex);
           recomputeDiffs();
           void adapter.saveFile(activePath, currentText).then(() => {
+            savedText = currentText;
             isDirty = false;
             updateSaveUi();
             renderDocument();
@@ -736,6 +1003,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
+    closeActiveMoveMenu();
     conflictHostEl.innerHTML = '';
     const blocks = parseSpecBlocks(currentText);
     docEl.innerHTML = '';
@@ -763,6 +1031,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const wrapper = document.createElement('div');
       wrapper.className = 'sb-block';
       wrapper.setAttribute('data-block-id', block.id);
+      wrapper.setAttribute('data-block-idx', String(i));
       wrapper.setAttribute('data-block-type', block.type);
       wrapper.setAttribute('data-start-line', String(block.startLine));
       wrapper.setAttribute('data-end-line', String(block.endLine));
@@ -851,7 +1120,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           wireDiffActions(wrapper, activeDiff);
         }
       } else {
-        wrapper.innerHTML = renderBlockHtml(block);
+        let renderBlock = block;
+        if (block.type === 'table' && block.table) {
+          const tableOrdinal = getTableOrdinal(blocks, i);
+          const localWidths = settings.tableColWidths?.[getTableWidthKey(activePath, tableOrdinal)];
+          if (localWidths?.length) {
+            renderBlock = { ...block, table: { ...block.table, colWidths: localWidths } };
+          }
+        }
+        wrapper.innerHTML = renderBlockHtml(renderBlock);
         if (block.type === 'table') {
           const range = getTableLineRange(blocks, i);
           const prevBlock = i > 0 ? blocks[i - 1] : null;
@@ -884,6 +1161,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const target = e.target as HTMLElement;
             if (
               target.closest('.sb-table-overlay-bar') ||
+              target.closest('.sb-left-tab') ||
               target.closest('a[data-spec-link="true"]') ||
               activeEditor?.el === wrapper
             ) {
@@ -900,6 +1178,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
             openBlockEditor(wrapper, blocks, i, range, initialCell);
           });
+          attachTableRowHoverTab(wrapper, block);
         } else {
           if (block.type === 'heading') {
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
@@ -927,6 +1206,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               const target = e.target as HTMLElement;
               if (
                 target.closest('.sb-collapse-btn') ||
+                target.closest('.sb-left-tab') ||
                 target.closest('a[data-spec-link="true"]') ||
                 activeEditor?.el === wrapper
               ) {
@@ -937,6 +1217,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             });
           }
         }
+      }
+
+      if (!activeDiff) {
+        attachSectionLeftTab(wrapper, blocks, i);
       }
 
       wrapper.addEventListener('dragover', (e) => {
@@ -1085,7 +1369,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  function navigateBack() {
+    const entry = navHistory.back();
+    if (!entry) return;
+    updateNavUi();
+    void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+  }
+
+  function navigateForward() {
+    const entry = navHistory.forward();
+    if (!entry) return;
+    updateNavUi();
+    void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+  }
+
   saveBtnEl.addEventListener('click', () => void saveToDisk());
+  cancelBtnEl.addEventListener('click', () => cancelWholeFile());
+  navBackBtnEl.addEventListener('click', () => navigateBack());
+  navForwardBtnEl.addEventListener('click', () => navigateForward());
   drawerBtnEl.addEventListener('click', () => void toggleDrawer());
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
     void toggleDrawer(false);
@@ -1207,11 +1508,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !saveBtnEl.contains(target) &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
-      !target.closest('.sb-table-ctx-menu')
+      !target.closest('.sb-table-ctx-menu') &&
+      !target.closest('#sb-cancel-btn') &&
+      !target.closest('.sb-row-hover-tab') &&
+      !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
       );
       const nextBlockId = clickedBlock && !isInteractiveSkip ? clickedBlock.dataset.blockId ?? null : null;
       let nextInitialCell: { row: number; col: number } | undefined;
@@ -1268,6 +1572,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
       e.preventDefault();
       performQuote(null);
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      const target = e.target as HTMLElement | null;
+      const isEditingText = Boolean(
+        target?.closest('input, textarea, [contenteditable="true"]')
+      );
+      if (!isEditingText) {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') navigateBack();
+        else navigateForward();
+      }
     } else if (e.key === 'Escape') {
       if (ctxMenuEl.style.display === 'block') {
         ctxMenuEl.style.display = 'none';
@@ -1327,12 +1641,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   adapter.onExternalChange((evt) => {
     if (evt.path !== activePath) return;
     if (isBinaryOrReferencePreview(activePath)) {
-      void loadFile(activePath);
+      void loadFile(activePath, undefined, { recordHistory: false });
       return;
     }
     if (!editingBlockId && !isDirty) {
       const scrollY = window.scrollY;
       const docScroll = docEl.scrollTop;
+      savedText = evt.content;
       currentText = evt.content;
       if (evt.htmlDiagrams) htmlDiagrams = evt.htmlDiagrams;
       recomputeDiffs();
