@@ -73,6 +73,14 @@ test('renderInlineMarkdown allows <u> while escaping <script> XSS', () => {
   );
 });
 
+test('renderInlineMarkdown protects code spans from formatting and renders inline images before links', () => {
+  const rendered = renderInlineMarkdown('Use `*bold*` and ![icon](./a.png) plus [doc](./b.md)');
+  assert.equal(
+    rendered,
+    'Use <code>*bold*</code> and <img src="./a.png" alt="icon" class="spec-inline-img" /> plus <a href="./b.md" data-spec-link="true">doc</a>',
+  );
+});
+
 test('renderBlockHtml adds spec-h{depth} class and collapse button to headings', () => {
   const html = renderBlockHtml({
     id: 'b1',

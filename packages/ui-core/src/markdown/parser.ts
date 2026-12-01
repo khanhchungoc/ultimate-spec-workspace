@@ -148,6 +148,52 @@ export function formatQuoteForChat(
   return `${loc}\n${quoted}`;
 }
 
+export function extractRawTableRowCells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  // Strip trailing unescaped pipe
+  if (s.endsWith('|') && !/(^|[^\\])(\\\\)*\\\|$/.test(s)) {
+    s = s.slice(0, -1);
+  }
+
+  const cells: string[] = [];
+  let cur = '';
+  let inCode = false;
+  let codeFenceLen = 0;
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\' && i + 1 < s.length) {
+      cur += ch + s[i + 1];
+      i++;
+      continue;
+    }
+    if (ch === '`') {
+      let run = 1;
+      while (i + run < s.length && s[i + run] === '`') run++;
+      if (!inCode) {
+        inCode = true;
+        codeFenceLen = run;
+      } else if (run === codeFenceLen) {
+        inCode = false;
+        codeFenceLen = 0;
+      }
+      cur += s.slice(i, i + run);
+      i += run - 1;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(cur.trim().replace(/\\\|/g, '|'));
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+
+  cells.push(cur.trim().replace(/\\\|/g, '|'));
+  return cells;
+}
+
 export function parseSpecBlocks(text: string): SpecBlock[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -209,9 +255,21 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
 
     if (node.type === 'table') {
       const align = (node.align ?? []) as Array<'left' | 'center' | 'right' | null>;
-      const allRows: string[][] = (node.children ?? []).map((row: any) =>
-        (row.children ?? []).map((cell: any) => toString(cell))
+      const colCount = Math.max(
+        align.length,
+        (node.children?.[0]?.children ?? []).length
       );
+      const allRows: string[][] = (node.children ?? []).map((row: any) => {
+        const rowLineIdx = row.position?.start?.line ? row.position.start.line - 1 : -1;
+        if (rowLineIdx >= 0 && rowLineIdx < lines.length) {
+          const rawCells = extractRawTableRowCells(lines[rowLineIdx]);
+          if (colCount > 0) {
+            return Array.from({ length: colCount }, (_, idx) => rawCells[idx] ?? '');
+          }
+          return rawCells;
+        }
+        return (row.children ?? []).map((cell: any) => toString(cell));
+      });
       const headers = allRows[0] ?? [];
       const rows = allRows.slice(1);
       const freezeCols = pendingFreezeCols ?? 1;
