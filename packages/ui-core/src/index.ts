@@ -1,6 +1,7 @@
 import './styles/spec-browser.css';
 export type {
   ExternalChangeEvent,
+  FileMetadata,
   FileTreeNode,
   StorageAdapter,
   StorageCapabilities,
