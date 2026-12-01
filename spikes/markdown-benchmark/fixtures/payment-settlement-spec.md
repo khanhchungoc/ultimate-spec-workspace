@@ -4,7 +4,7 @@
 
 ## 1. Overview & Scope
 
-The Settlement Engine **MUST** process all captured transactions within 15 minutes of the daily cutoff window (`17:00 UTC`). Any transaction received after cutoff **MUST** be queued for the next business day (`T+1`) unless marked as `PRIORITY_SAME_DAY`.
+The Settlement Engine **MUST** process all captured *transactions *within 15 minutes of the daily cutoff window (`17:00 UTC`). Any transaction received after cutoff **MUST** be queued for the next business day (`T+1`) unless marked as `PRIORITY_SAME_DAY`.
 
 For related validation rules, see [Validation Rules](./other-spec.md#validation-rules).
 
