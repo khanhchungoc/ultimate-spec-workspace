@@ -10,7 +10,7 @@ import {
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
 import { createJumpPillController, renderDiffBlockHtml } from '../diff/diffUi.ts';
-import { slugifyHeading } from '../markdown/linkSlicer.ts';
+import { parseLocalMarkdownLink, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   deleteBlockLines,
   detectMergeConflict,
@@ -23,6 +23,12 @@ import {
 import { escapeHtml, renderBlockHtml, renderInlineMarkdown, renderMarkdownDocument } from '../markdown/renderer.ts';
 import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
 import { serializeTableConfigComment } from '../markdown/tableCells.ts';
+import { mountBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
+import {
+  getFileBasename,
+  isBinaryOrReferencePreview,
+  type PreviewMountHandle,
+} from '../previews/previewTypes.ts';
 import { mountVisualBlockEditor, type EditorHandle } from './blockEditor.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { mountTableEditor } from './tableEditor.ts';
@@ -43,6 +49,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
   let pendingQuoteBlock: SpecBlock | null = null;
+  let activePreviewHandle: PreviewMountHandle | null = null;
+  let activeLoadSeq = 0;
+  let closeInlineLightbox: (() => void) | null = null;
   const collapsedHeadings = new Set<string>();
 
   container.innerHTML = `
@@ -104,7 +113,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
+  const newTableBtnEl = container.querySelector('#sb-new-table-btn') as HTMLElement;
   const dragTableChip = container.querySelector('#sb-drag-table-chip') as HTMLElement;
+  const hintEl = container.querySelector('.sb-hint') as HTMLElement | null;
+
+  function setReadOnlyBinaryToolbar(isBinary: boolean) {
+    saveBtnEl.hidden = isBinary;
+    saveStatusEl.hidden = isBinary;
+    newTableBtnEl.hidden = isBinary;
+    dragTableChip.hidden = isBinary;
+    if (hintEl) hintEl.hidden = isBinary;
+  }
 
   let cachedTree: FileTreeNode[] = [];
 
@@ -256,14 +275,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function loadFile(relPath: string, headingSlug?: string | null) {
+    const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
     linkController.closeAll();
+    activePreviewHandle?.destroy();
+    activePreviewHandle = null;
+    closeInlineLightbox?.();
+    closeInlineLightbox = null;
     activePath = relPath;
     editingBlockId = null;
     activeEditor = null;
     isDirty = false;
     collapsedHeadings.clear();
     if (!relPath) {
+      setReadOnlyBinaryToolbar(false);
       currentText = '';
       lastReviewedText = '';
       diffEntries = [];
@@ -273,8 +298,62 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderDocument();
       return;
     }
+
     await adapter.openFile(relPath);
+    if (loadSeq !== activeLoadSeq) return;
+
+    if (isBinaryOrReferencePreview(relPath)) {
+      setReadOnlyBinaryToolbar(true);
+      currentText = '';
+      lastReviewedText = '';
+      diffEntries = [];
+      htmlDiagrams = {};
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      jumpPill.update(diffEntries, diffMode);
+      updateSaveUi();
+      conflictHostEl.innerHTML = '';
+      filepathEl.textContent = relPath;
+
+      const handle = await mountBinaryPreview(docEl, {
+        relativePath: relPath,
+        readBinary: () =>
+          adapter.readBinary
+            ? adapter.readBinary(relPath)
+            : Promise.reject(new Error('Binary file reading is not supported by this adapter.')),
+        readText: () =>
+          adapter.readTextFile ? adapter.readTextFile(relPath) : adapter.readFile(relPath),
+        getAssetUrl: () =>
+          adapter.getAssetUrl ? adapter.getAssetUrl(relPath) : Promise.resolve(''),
+        getFileInfo: () =>
+          adapter.getFileInfo
+            ? adapter.getFileInfo(relPath)
+            : Promise.resolve({ name: getFileBasename(relPath), size: 0, modifiedAt: '' }),
+        onOpenExternal: () => {
+          if (adapter.openExternal) {
+            void adapter.openExternal(relPath);
+          } else {
+            void adapter.openSourceFile?.(relPath);
+          }
+        },
+        onQuoteFile: (suffix) => {
+          const ref = suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, suffix ? `${relPath} [${suffix}]` : relPath);
+        },
+        onTableRendered: () => requestAnimationFrame(applyStickyOffsets),
+      });
+      if (loadSeq !== activeLoadSeq) {
+        handle.destroy();
+        return;
+      }
+      activePreviewHandle = handle;
+      return;
+    }
+
+    setReadOnlyBinaryToolbar(false);
     currentText = await adapter.readFile(relPath);
+    if (loadSeq !== activeLoadSeq) return;
     lastReviewedText = currentText;
     diffEntries = [];
     const blocks = parseSpecBlocks(currentText);
@@ -282,6 +361,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
       .map((b) => b.diagramPath as string);
     htmlDiagrams = diagramPaths.length > 0 ? await adapter.readHtmlDiagrams(relPath, diagramPaths) : {};
+    if (loadSeq !== activeLoadSeq) return;
     jumpPill.update(diffEntries, diffMode);
     updateSaveUi();
     renderDocument();
@@ -828,7 +908,45 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     applyHeadingCollapse();
+    enhanceInlineImages();
     requestAnimationFrame(applyStickyOffsets);
+  }
+
+  function enhanceInlineImages() {
+    docEl.querySelectorAll('img.spec-inline-img').forEach((node) => {
+      const img = node as HTMLImageElement;
+      const rawSrc = img.getAttribute('src') ?? '';
+      const isRemoteOrData = /^(https?:|data:|blob:|vscode-webview-resource:)/i.test(rawSrc);
+      if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && activePath) {
+        void adapter
+          .getAssetUrl(rawSrc, activePath)
+          .then((resolvedUrl) => {
+            if (resolvedUrl && img.isConnected) {
+              img.src = resolvedUrl;
+            }
+          })
+          .catch(() => {
+            // Keep original src if resolution fails
+          });
+      }
+      img.style.cursor = 'zoom-in';
+      img.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!img.src) return;
+        void openImageLightboxLazy(document, {
+          src: img.src,
+          alt: img.alt,
+          title: rawSrc || img.alt,
+          onOpenExternal:
+            adapter.openExternal && rawSrc && !isRemoteOrData
+              ? () => void adapter.openExternal?.(rawSrc, activePath)
+              : undefined,
+        }).then((close) => {
+          closeInlineLightbox?.();
+          closeInlineLightbox = close;
+        });
+      });
+    });
   }
 
   function performQuote(fallbackBlock: SpecBlock | null) {
@@ -909,6 +1027,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener('click', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"]') as HTMLAnchorElement | null;
     if (!anchor || anchor.closest('.sb-editing')) return;
+    const rawHref = anchor.getAttribute('href') ?? '';
+    const parsed = parseLocalMarkdownLink(rawHref, activePath);
+    if (!parsed.isExternal && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void loadFile(parsed.targetPath);
+      return;
+    }
     void linkController.handleLinkClick(anchor, e);
   });
 
@@ -1017,7 +1143,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   adapter.onExternalChange((evt) => {
-    if (evt.path === activePath && !editingBlockId && !isDirty) {
+    if (evt.path !== activePath) return;
+    if (isBinaryOrReferencePreview(activePath)) {
+      void loadFile(activePath);
+      return;
+    }
+    if (!editingBlockId && !isDirty) {
       const scrollY = window.scrollY;
       const docScroll = docEl.scrollTop;
       currentText = evt.content;

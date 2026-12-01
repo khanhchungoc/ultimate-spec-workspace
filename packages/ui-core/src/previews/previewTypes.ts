@@ -1,0 +1,149 @@
+import type { FileMetadata } from '../adapter.ts';
+import { escapeHtml } from '../markdown/renderer.ts';
+
+export type PreviewFileKind = 'markdown' | 'image' | 'spreadsheet' | 'delimited' | 'email';
+
+export const REPO_BLOAT_BYTES = 10 * 1024 * 1024;
+
+export const IMAGE_EXTENSIONS = [
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.svg',
+  '.avif',
+  '.bmp',
+  '.ico',
+] as const;
+
+export const SPREADSHEET_EXTENSIONS = ['.xlsx'] as const;
+export const DELIMITED_EXTENSIONS = ['.csv', '.tsv'] as const;
+export const EMAIL_EXTENSIONS = ['.eml', '.msg'] as const;
+
+export interface PreviewContext {
+  relativePath: string;
+  readBinary: () => Promise<Uint8Array>;
+  readText: () => Promise<string>;
+  getAssetUrl: () => Promise<string>;
+  getFileInfo: () => Promise<FileMetadata>;
+  onOpenExternal: () => void;
+  onQuoteFile?: (suffix?: string) => void;
+  onTableRendered?: () => void;
+}
+
+export interface PreviewMountHandle {
+  destroy: () => void;
+}
+
+export function getFileExtension(relativePath: string): string {
+  const clean = relativePath.split(/[?#]/)[0].toLowerCase();
+  const base = clean.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  return dotIdx > 0 ? base.slice(dotIdx) : '';
+}
+
+export function classifyPreviewFile(relativePath: string): PreviewFileKind {
+  const ext = getFileExtension(relativePath);
+  if ((IMAGE_EXTENSIONS as readonly string[]).includes(ext)) return 'image';
+  if ((SPREADSHEET_EXTENSIONS as readonly string[]).includes(ext)) return 'spreadsheet';
+  if ((DELIMITED_EXTENSIONS as readonly string[]).includes(ext)) return 'delimited';
+  if ((EMAIL_EXTENSIONS as readonly string[]).includes(ext)) return 'email';
+  return 'markdown';
+}
+
+export function isBinaryOrReferencePreview(relativePath: string): boolean {
+  return classifyPreviewFile(relativePath) !== 'markdown';
+}
+
+export function getFileBasename(relativePath: string): string {
+  return relativePath.split(/[\\/]/).pop() || relativePath;
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(2)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+export function formatModifiedDate(isoDate: string): string {
+  if (!isoDate) return 'Unknown';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+}
+
+export function renderBloatGuardrailHtml(sizeBytes: number | undefined): string {
+  if (sizeBytes === undefined || sizeBytes <= REPO_BLOAT_BYTES) return '';
+  return `<div class="sb-bloat-banner" role="alert"><strong>Large Binary (${escapeHtml(formatByteSize(sizeBytes))}):</strong> Files over 10 MB can bloat Git history. Consider Git LFS or a <code>.gitignore</code>d reference folder.</div>`;
+}
+
+export interface PreviewHeaderOptions {
+  badge: string;
+  title: string;
+  metaText?: string;
+  onOpenExternal: () => void;
+  onQuoteFile?: () => void;
+  extraButtons?: Array<{ label: string; className?: string; onClick: () => void }>;
+}
+
+export function createPreviewHeader(doc: Document, opts: PreviewHeaderOptions): HTMLElement {
+  const bar = doc.createElement('div');
+  bar.className = 'sb-preview-header';
+
+  const left = doc.createElement('div');
+  left.className = 'sb-preview-header-meta';
+
+  const badge = doc.createElement('span');
+  badge.className = 'sb-preview-badge';
+  badge.textContent = opts.badge;
+  left.appendChild(badge);
+
+  const title = doc.createElement('span');
+  title.className = 'sb-preview-title';
+  title.textContent = opts.title;
+  left.appendChild(title);
+
+  if (opts.metaText) {
+    const meta = doc.createElement('span');
+    meta.className = 'sb-preview-meta-text';
+    meta.textContent = opts.metaText;
+    left.appendChild(meta);
+  }
+
+  const actions = doc.createElement('div');
+  actions.className = 'sb-preview-header-actions';
+
+  for (const extra of opts.extraButtons ?? []) {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = extra.className ? `sb-btn ${extra.className}` : 'sb-btn';
+    btn.textContent = extra.label;
+    btn.addEventListener('click', extra.onClick);
+    actions.appendChild(btn);
+  }
+
+  if (opts.onQuoteFile) {
+    const quoteBtn = doc.createElement('button');
+    quoteBtn.type = 'button';
+    quoteBtn.className = 'sb-btn sb-preview-quote-btn';
+    quoteBtn.textContent = 'Quote File';
+    quoteBtn.addEventListener('click', () => opts.onQuoteFile?.());
+    actions.appendChild(quoteBtn);
+  }
+
+  const openExtBtn = doc.createElement('button');
+  openExtBtn.type = 'button';
+  openExtBtn.className = 'sb-btn primary sb-open-external-btn';
+  openExtBtn.textContent = 'Open in Native App';
+  openExtBtn.addEventListener('click', opts.onOpenExternal);
+  actions.appendChild(openExtBtn);
+
+  bar.appendChild(left);
+  bar.appendChild(actions);
+  return bar;
+}
