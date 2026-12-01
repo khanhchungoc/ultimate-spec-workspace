@@ -81,7 +81,7 @@ test('renderInlineMarkdown protects code spans from formatting and renders inlin
   );
 });
 
-test('renderBlockHtml adds spec-h{depth} class and collapse button to headings', () => {
+test('renderBlockHtml adds spec-h{depth} class and keeps collapse button outside heading text', () => {
   const html = renderBlockHtml({
     id: 'b1',
     type: 'heading',
@@ -90,6 +90,7 @@ test('renderBlockHtml adds spec-h{depth} class and collapse button to headings',
     endLine: 0,
     raw: '## Overview',
   });
-  assert.ok(html.includes('<h2 class="spec-h2">'));
-  assert.ok(html.includes('<button class="sb-collapse-btn" type="button" aria-expanded="true" title="Collapse/Expand section">▾</button>'));
+  assert.ok(html.includes('<div class="sb-heading-row">'));
+  assert.ok(html.includes('<h2 class="spec-h2">Overview</h2>'));
+  assert.ok(html.includes('<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">'));
 });
