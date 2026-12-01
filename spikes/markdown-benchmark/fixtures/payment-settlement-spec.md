@@ -1,6 +1,6 @@
 # Payment Settlement & Reconciliation Specification sdfg
 
-> IMPORTANT<br>This specification defines the end-of-dayasdf asd f (EOD) settlement flow between the Core Ledger, Payment Gateway, and Partner Clearing Banks. All **MUST** requirements are mandatory for Phase 1 go-live.
+> IMPORTANT<br>This specification defines the end-of-dayasdf asd f (EOD) settlement flow between the Core Ledger, Payment Gateway, and Partner Clearing Banks. All **MUST** requirements are mandatory for Pha<u>se 1 go-live.</u>
 
 ## 1. Overview & Scope
 
@@ -9,17 +9,7 @@ The Settlement Engine **MUST** process all captured *transactions *within 15 min
 For related validation rules, see [Validation Rules](./other-spec.md#validation-rules).
 
 
-| Column 1 | Column 2 | Column 3 |
-| --- | --- | --- |
-|  |  |  |
-|  |  |  |
-
 ![Flow](./assets/flow.png)
-
-| Column 1 | Column 2 | Column 3 |
-| --- | --- | --- |
-|  |  |  |
-|  |  |  |
 
 ![Settlement Sequence](./diagrams/settlement-sequence.html)
 
@@ -28,48 +18,49 @@ For related validation rules, see [Validation Rules](./other-spec.md#validation-
 ## 2. Business Rules & Requirements
 
 1. **Batch Aggregation**
-   - The engine **MUST** group transactions by `currency`, `merchant_id`, and `clearing_partner`.
-   - Net settlement amount **MUST NOT** be negative after fee deduction; negative batches **MUST** trigger a `HOLD_FOR_REVIEW` status.
-   - Multi-currency conversions **SHOULD** use the locked FX rate from authorization time, **MAY** fall back to EOD spot rate if `fx_lock_expired = true`.
-2. **Idempotency & Retries**
-   - Every settlement batch **MUST** carry a deterministic `batch_id` (`YYYYMMDD-{partner}-{seq}`).
-   - Duplicate submissions with the same `batch_id` **MUST** return `200 OK` with the original receipt, **MUST NOT** re-debit the clearing account.
-3. **Fee & Tax Handling**
-   - Platform fees are calculated as `2.9% + \$0.30` per captured transaction.
-   - ~~Legacy flat-fee overrides~~ are deprecated and **MUST NOT** be applied to new merchants.
+2. The engine **MUST** group transactions by `currency`, `merchant_id`, and `clearing_partner`.
+3. Net settlement amount **MUST NOT** be negative after fee deduction; negative batches **MUST** trigger a `HOLD_FOR_REVIEW` status.
+4. Multi-currency conversions **SHOULD** use the locked FX rate from authorization time, **MAY**
+5. fall back to EOD spot rate if `fx_lock_expired = true`.
+6. **Idempotency & Retries**
+7. Every settlement batch **MUST** carry a deterministic `batch_id` (`YYYYMMDD-{partner}-{seq}`).
+8. Duplicate submissions with the same `batch_id` **MUST** return `200 OK` with the original receipt, **MUST NOT** re-debit the clearing account.
+9. **Fee & Tax Handling**
+10. Platform fees are calculated as `2.9% + \$0.30` per captured transaction.
+11. ~~Legacy flat-fee overrides~~ are deprecated and **MUST NOT** be applied to new merchants.
 
 ### 2.1 Operational Checklist
 
-- [x] Confirm daily cutoff schedule with Treasury Operations
-- [x] Define `HOLD_FOR_REVIEW` alert routing to Slack `#ops-settlement`
-- [ ] Verify Partner Bank SFTP PGP key rotation procedure
-- [ ] Sign off on `T+1` holiday calendar fallback
+- Confirm daily cutoff schedule with Treasury Operations
+- Define `HOLD_FOR_REVIEW` alert routing to Slack `#ops-settlement`
+- Verify Partner Bank SFTP PGP key rotation procedure
+- Sign off on `T+1` holiday calendar fallback
 
-> [!WARNING]
-> Changing the cutoff window after `16:45 UTC` **MUST** require dual-control approval from both Finance Ops and On-Call Engineering.
+> WARNING<br>Changing the cutoff window after `16:45 UTC` **MUST** require dual-control approval from both Finance Ops and On-Call Engineering.
 
 ---
 
 ## 3. Data Mapping Specification
 
-<!-- @comment[open]: id=c-101 Confirm cutoff time with Ops -->
+Comment
+
+---
+
 <!-- table-config: freeze=2 -->
 | Field ID | Source System | Source Path | Target Column | Data Type | Nullable | Transformation / Rule | Example |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `STL-001` | Core Ledger | `tx.id` | `transaction_id` | `UUID` | No | Direct 1:1 copy; **MUST** be unique | `9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d` |
-| `STL-002` | Core Ledger | `tx.merchant.id` | `merchant_id` | `VARCHAR(32)` | No | Uppercase trim | `MERCH_88412` |
-| `STL-003` | Payment Gateway | `capture.amount_minor` | `gross_amount` | `BIGINT` | No | Minor units (cents); **MUST** be `> 0` | `15000` |
-| `STL-004` | Payment Gateway | `capture.currency` | `currency_code` | `CHAR(3)` | No | ISO-4217 uppercase | `USD` |
-| `STL-005` | Fee Engine | `fee.total_minor` | `fee_amount` | `BIGINT` | No | `round(gross * 0.029) + 30` | `465` |
-| `STL-006` | Settlement Engine | *(computed)* | `net_amount` | `BIGINT` | No | `gross_amount - fee_amount` | `14535` |
-| `STL-007` | Partner Bank | `bank.routing_num` | `routing_code` | `VARCHAR(16)` | Yes | Blank for `CARD_NETWORK`<br>Required for `ACH_WIRE` | `021000021` |
-| `STL-008` | Core Ledger | `tx.fx.rate` | `fx_rate_applied` | `DECIMAL(12,6)` | Yes | `1.000000` when same currency | `1.084500` |
-| `STL-009` | Settlement Engine | *(computed)* | `batch_id` | `VARCHAR(64)` | No | `{YYYYMMDD}-{partner}-{seq}` | `20261201-CHASE-001` |
-| `STL-010` | Core Ledger | `tx.captured_at` | `captured_utc` | `TIMESTAMP` | No | ISO-8601 UTC<br>Truncated to seconds | `2026-12-01T16:55:12Z` |
-| `STL-011` | Ops Portal | `override.reason` | `manual_note` | `TEXT` | Yes | Sanitized plain text; max 500 chars | |
-| `STL-012` | Settlement Engine | *(system)* | `status` | `ENUM` | No | `PENDING`, `SENT`, `SETTLED`, `HOLD` | `SETTLED` |
-
----
+| STL-001 | Core Ledger | tx.id | transaction_id | UUID | No | Direct 1:1 copy; MUST be unique | 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d |
+| STL-002 | Core Ledger | tx.merchant.id | merchant_id | VARCHAR(32) | No | Uppercase trim | MERCH_88412 |
+| STL-003 | Payment Gateway | capture.amount_minor | gross_amount | BIGINT | No | Minor units (cents); MUST be > 0 | 15000 |
+| STL-004 | Payment Gateway | capture.currency | currency_code | CHAR(3) | No | ISO-4217 uppercase | USD |
+| STL-005 | Fee Engine | fee.total_minor | fee_amount | BIGINT | No | round(gross * 0.029) + 30 | 465 |
+| STL-006 | Settlement Engine | (computed) | net_amount | BIGINT | No | gross_amount - fee_amount | 14535 |
+| STL-007 | Partner Bank | bank.routing_num | routing_code | VARCHAR(16) | Yes | Blank for CARD_NETWORK<br>Required for ACH_WIRE | 021000021 |
+| STL-008 | Core Ledger | tx.fx.rate | fx_rate_applied | DECIMAL(12,6) | Yes | 1.000000 when same currency | 1.084500 |
+| STL-009 | Settlement Engine | (computed) | batch_id | VARCHAR(64) | No | {YYYYMMDD}-{partner}-{seq} | 20261201-CHASE-001 |
+| STL-010 | Core Ledger | tx.captured_at | captured_utc | TIMESTAMP | No | ISO-8601 UTC<br>Truncated to seconds | 2026-12-01T16:55:12Z |
+| STL-011 | Ops Portal | override.reason | manual_note | TEXT | Yes | Sanitized plain text; max 500 chars |  |
+| STL-012 | Settlement Engine | (system) | status | ENUM | No | PENDING, SENT, SETTLED, HOLD | SETTLED |
 
 ## 4. Validation Matrix
 
@@ -140,9 +131,9 @@ ORDER BY batch_id ASC;
 
 #### 6.1 Stakeholder Approval
 
-* **Product Owner:** Pending review of `VAL-05` FX drift threshold.
-* **Finance Operations:** Approved `17:00 UTC` cutoff and `HOLD_FOR_REVIEW` escalation.
-  * Sub-note: Weekend batches **MAY** run on Sunday `22:00 UTC` if volume exceeds `10,000` items.
-    * Escalation contact: `oncall-treasury@example.com`.
+- **Product Owner:** Pending review of `VAL-05` FX drift threshold.
+- **Finance Operations:** Approved `17:00 UTC` cutoff and `HOLD_FOR_REVIEW` escalation.
+- Sub-note: Weekend batches **MAY** run on Sunday `22:00 UTC` if volume exceeds `10,000` items.
+- Escalation contact: `oncall-treasury@example.com`.
 
 > "Every settlement batch must be auditable end-to-end without manual spreadsheet reconciliation." — *Architecture Principle #4*
