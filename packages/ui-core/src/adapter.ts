@@ -16,6 +16,7 @@ export interface UserSettings {
   theme?: 'auto' | 'light' | 'dark';
   diffMode?: 'sticky' | 'flash';
   ideTheme?: 'light' | 'dark';
+  tableColWidths?: Record<string, number[]>;
 }
 
 export interface StorageCapabilities {

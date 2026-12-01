@@ -102,11 +102,183 @@ export function moveBlockLines(
 
   const remaining = [...lines.slice(0, startIdx), ...lines.slice(startIdx + count)];
   let insertIdx = targetAfterLine > endLine ? targetAfterLine - count : targetAfterLine;
+
+  if (startIdx === 0 && remaining.length > 0 && remaining[0]?.trim() === '') {
+    remaining.shift();
+    if (targetAfterLine > endLine) {
+      insertIdx -= 1;
+    }
+  } else if (
+    startIdx > 0 &&
+    startIdx < remaining.length &&
+    remaining[startIdx - 1]?.trim() === '' &&
+    remaining[startIdx]?.trim() === ''
+  ) {
+    remaining.splice(startIdx, 1);
+    if (targetAfterLine > endLine) {
+      insertIdx -= 1;
+    }
+  } else if (
+    startIdx >= remaining.length &&
+    remaining.length > 0 &&
+    remaining[remaining.length - 1]?.trim() === '' &&
+    lines[lines.length - 1]?.trim() !== ''
+  ) {
+    remaining.pop();
+  }
+
   insertIdx = Math.max(0, Math.min(remaining.length, insertIdx));
 
-  const toInsert = insertIdx > 0 && remaining[insertIdx - 1]?.trim() !== '' ? ['', ...moved] : [...moved];
+  const needsLeadingBlank = insertIdx > 0 && remaining[insertIdx - 1]?.trim() !== '';
+  const needsTrailingBlank =
+    insertIdx < remaining.length &&
+    remaining[insertIdx]?.trim() !== '' &&
+    moved[moved.length - 1]?.trim() !== '';
+
+  const toInsert = [
+    ...(needsLeadingBlank ? [''] : []),
+    ...moved,
+    ...(needsTrailingBlank ? [''] : []),
+  ];
   const next = [...remaining.slice(0, insertIdx), ...toInsert, ...remaining.slice(insertIdx)];
   return next.join(eol);
+}
+
+/**
+ * Moves a single body row inside a Markdown table while keeping untouched lines byte-for-byte identical.
+ */
+export function moveTableRowLines(
+  originalText: string,
+  tableStartLine: number,
+  tableEndLine: number,
+  fromRowIdx: number,
+  toRowIdx: number
+): string {
+  if (fromRowIdx === toRowIdx || fromRowIdx < 0 || toRowIdx < 0) {
+    return originalText;
+  }
+  const eol = originalText.includes('\r\n') ? '\r\n' : '\n';
+  const lines = originalText.split(/\r?\n/);
+  const bodyStartIdx = tableStartLine + 1; // 0-based index of first body row (after header + separator)
+  const bodyEndExclusive = Math.min(lines.length, tableEndLine);
+  const bodyCount = bodyEndExclusive - bodyStartIdx;
+  if (bodyCount <= 1 || fromRowIdx >= bodyCount || toRowIdx >= bodyCount) {
+    return originalText;
+  }
+  const bodyLines = lines.slice(bodyStartIdx, bodyEndExclusive);
+  const [moved] = bodyLines.splice(fromRowIdx, 1);
+  bodyLines.splice(toRowIdx, 0, moved);
+  const next = [...lines.slice(0, bodyStartIdx), ...bodyLines, ...lines.slice(bodyEndExclusive)];
+  return next.join(eol);
+}
+
+function isTableConfigForNextBlock(blocks: SpecBlock[], idx: number): boolean {
+  const block = blocks[idx];
+  const next = blocks[idx + 1];
+  return Boolean(
+    block &&
+      next &&
+      block.type === 'htmlComment' &&
+      next.type === 'table' &&
+      block.endLine === next.startLine - 1 &&
+      /table-config:/i.test(block.raw)
+  );
+}
+
+/**
+ * Returns the full 1-based line range for a block, or for a heading's entire section
+ * (the heading plus all subordinate blocks until the next heading of same or shallower depth).
+ */
+export function getSectionLineRange(
+  blocks: SpecBlock[],
+  idx: number
+): { startLine: number; endLine: number; firstBlockIdx: number; lastBlockIdx: number } {
+  const block = blocks[idx];
+  if (!block) {
+    return { startLine: 1, endLine: 1, firstBlockIdx: idx, lastBlockIdx: idx };
+  }
+  if (block.type === 'table') {
+    const hasPrevConfig = idx > 0 && isTableConfigForNextBlock(blocks, idx - 1);
+    const firstBlockIdx = hasPrevConfig ? idx - 1 : idx;
+    return {
+      startLine: blocks[firstBlockIdx].startLine,
+      endLine: block.endLine,
+      firstBlockIdx,
+      lastBlockIdx: idx,
+    };
+  }
+  if (block.type === 'heading') {
+    const depth = block.depth ?? 1;
+    let lastIdx = idx;
+    for (let j = idx + 1; j < blocks.length; j++) {
+      const candidate = blocks[j];
+      if (candidate.type === 'heading' && (candidate.depth ?? 1) <= depth) {
+        break;
+      }
+      lastIdx = j;
+    }
+    return {
+      startLine: block.startLine,
+      endLine: blocks[lastIdx].endLine,
+      firstBlockIdx: idx,
+      lastBlockIdx: lastIdx,
+    };
+  }
+  return {
+    startLine: block.startLine,
+    endLine: block.endLine,
+    firstBlockIdx: idx,
+    lastBlockIdx: idx,
+  };
+}
+
+/**
+ * Computes valid targetAfterLine values for moving a block or heading section one step up or down.
+ */
+export function getSectionMoveTargets(
+  blocks: SpecBlock[],
+  idx: number
+): { upAfterLine: number | null; downAfterLine: number | null } {
+  const block = blocks[idx];
+  if (!block) return { upAfterLine: null, downAfterLine: null };
+
+  const range = getSectionLineRange(blocks, idx);
+  let upAfterLine: number | null = null;
+  if (range.firstBlockIdx > 0) {
+    const prevIdx = range.firstBlockIdx - 1;
+    let targetIdx = prevIdx;
+    if (block.type === 'heading') {
+      const myDepth = block.depth ?? 1;
+      for (let k = prevIdx; k >= 0; k--) {
+        if (blocks[k].type === 'heading') {
+          const kDepth = blocks[k].depth ?? 1;
+          if (kDepth === myDepth) {
+            targetIdx = k;
+          }
+          if (kDepth <= myDepth) break;
+        }
+      }
+    }
+    if (targetIdx > 0 && blocks[targetIdx].type === 'table' && isTableConfigForNextBlock(blocks, targetIdx - 1)) {
+      targetIdx -= 1;
+    }
+    upAfterLine = targetIdx === 0 ? 0 : blocks[targetIdx].startLine - 1;
+  }
+
+  let downAfterLine: number | null = null;
+  const nextIdx = range.lastBlockIdx + 1;
+  if (nextIdx < blocks.length) {
+    const nextBlock = blocks[nextIdx];
+    if (block.type === 'heading' && nextBlock.type === 'heading' && (nextBlock.depth ?? 1) === (block.depth ?? 1)) {
+      downAfterLine = getSectionLineRange(blocks, nextIdx).endLine;
+    } else if (isTableConfigForNextBlock(blocks, nextIdx)) {
+      downAfterLine = blocks[nextIdx + 1].endLine;
+    } else {
+      downAfterLine = nextBlock.endLine;
+    }
+  }
+
+  return { upAfterLine, downAfterLine };
 }
 
 export function serializeTableMarkdown(

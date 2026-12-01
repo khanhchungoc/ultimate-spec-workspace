@@ -6,6 +6,7 @@ import {
   type SpecBlock,
   type TableData,
 } from '../markdown/parser.ts';
+import { parseTableConfigComment } from '../markdown/tableCells.ts';
 
 export type DiffDisplayMode = 'sticky' | 'flash';
 
@@ -374,9 +375,24 @@ function diffTableRows(
   };
 }
 
+function isWidthsOnlyTableConfigBlock(block: SpecBlock | undefined): boolean {
+  if (!block || block.type !== 'htmlComment') return false;
+  const cfg = parseTableConfigComment(block.raw);
+  return Boolean(cfg && (cfg.freezeCols === undefined || cfg.freezeCols === 1));
+}
+
+function areTableConfigsEquivalentIgnoringWidths(a: SpecBlock, b: SpecBlock): boolean {
+  if (a.type !== 'htmlComment' || b.type !== 'htmlComment') return false;
+  const cfgA = parseTableConfigComment(a.raw);
+  const cfgB = parseTableConfigComment(b.raw);
+  if (!cfgA || !cfgB) return false;
+  return (cfgA.freezeCols ?? 1) === (cfgB.freezeCols ?? 1);
+}
+
 function blockPairScore(a: SpecBlock, b: SpecBlock): number {
   if (a.type !== b.type) return -1;
   if (a.raw.trim() === b.raw.trim()) return 10;
+  if (areTableConfigsEquivalentIgnoringWidths(a, b)) return 10;
 
   if (a.type === 'table') {
     if (!a.table || !b.table) return -1;
@@ -471,6 +487,7 @@ function alignBlocks(oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): AlignedSte
 function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): BlockDiffEntry | null {
   if (step.kind === 'removed') {
     const oldBlock = oldBlocks[step.oldIdx];
+    if (isWidthsOnlyTableConfigBlock(oldBlock)) return null;
     return {
       id: `diff-rem-${oldBlock.id}`,
       status: 'removed',
@@ -494,6 +511,7 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
 
   if (step.kind === 'added') {
     const newBlock = newBlocks[step.newIdx];
+    if (isWidthsOnlyTableConfigBlock(newBlock)) return null;
     return {
       id: `diff-add-${newBlock.id}`,
       status: 'added',
@@ -518,6 +536,7 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
   const oldBlock = oldBlocks[step.oldIdx];
   const newBlock = newBlocks[step.newIdx];
   if (oldBlock.raw.trim() === newBlock.raw.trim()) return null;
+  if (areTableConfigsEquivalentIgnoringWidths(oldBlock, newBlock)) return null;
 
   const id = `diff-mod-${oldBlock.id}-${newBlock.id}`;
 

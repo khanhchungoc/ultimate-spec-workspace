@@ -1,0 +1,74 @@
+export interface NavigationEntry {
+  path: string;
+  headingSlug?: string | null;
+}
+
+export interface NavigationHistory {
+  push: (path: string, headingSlug?: string | null) => void;
+  canGoBack: () => boolean;
+  canGoForward: () => boolean;
+  back: () => NavigationEntry | null;
+  forward: () => NavigationEntry | null;
+  peekBack: () => NavigationEntry | null;
+  peekForward: () => NavigationEntry | null;
+  current: () => NavigationEntry | null;
+  clear: () => void;
+}
+
+/**
+ * Maintains browser-style back/forward navigation history across opened spec files.
+ */
+export function createNavigationHistory(maxEntries = 100): NavigationHistory {
+  const entries: NavigationEntry[] = [];
+  let index = -1;
+
+  return {
+    push(path: string, headingSlug?: string | null) {
+      if (!path) return;
+      const currentEntry = index >= 0 ? entries[index] : null;
+      if (currentEntry && currentEntry.path === path) {
+        if (headingSlug !== undefined) {
+          currentEntry.headingSlug = headingSlug ?? null;
+        }
+        return;
+      }
+      if (index < entries.length - 1) {
+        entries.splice(index + 1);
+      }
+      entries.push({ path, headingSlug: headingSlug ?? null });
+      if (entries.length > maxEntries) {
+        entries.shift();
+      }
+      index = entries.length - 1;
+    },
+    canGoBack() {
+      return index > 0;
+    },
+    canGoForward() {
+      return index >= 0 && index < entries.length - 1;
+    },
+    back() {
+      if (index <= 0) return null;
+      index -= 1;
+      return entries[index] ?? null;
+    },
+    forward() {
+      if (index < 0 || index >= entries.length - 1) return null;
+      index += 1;
+      return entries[index] ?? null;
+    },
+    peekBack() {
+      return index > 0 ? entries[index - 1] : null;
+    },
+    peekForward() {
+      return index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
+    },
+    current() {
+      return index >= 0 ? entries[index] : null;
+    },
+    clear() {
+      entries.length = 0;
+      index = -1;
+    },
+  };
+}
