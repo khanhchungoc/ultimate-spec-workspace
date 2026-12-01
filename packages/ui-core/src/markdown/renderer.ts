@@ -1,5 +1,6 @@
 import { parseSpecBlocks, type SpecBlock } from './parser.ts';
-import { renderTableCellHtml } from './tableCells.ts';
+import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
+import { iconSvg } from '../ui/icons.ts';
 
 export function escapeHtml(input: string): string {
   return input
@@ -33,17 +34,35 @@ export function renderInlineMarkdown(text: string, allowLineBreakTag = false): s
 function renderHeading(block: SpecBlock): string {
   const depth = Math.min(6, Math.max(1, block.depth ?? 1));
   const text = block.raw.replace(/^#{1,6}\s+/, '');
-  return `<h${depth} class="spec-h${depth}"><button class="sb-collapse-btn" type="button" aria-expanded="true" title="Collapse/Expand section">▾</button>${renderInlineMarkdown(text)}</h${depth}>`;
+  const collapseBtn = `<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">${iconSvg('chevron-down', 14)}</button>`;
+  return `<div class="sb-heading-row">${collapseBtn}<h${depth} class="spec-h${depth}">${renderInlineMarkdown(text)}</h${depth}></div>`;
 }
 
 function renderBlockquote(block: SpecBlock): string {
   const lines = block.raw.split(/\r?\n/).map((l) => l.replace(/^>\s?/, ''));
-  const alertMatch = lines[0]?.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i);
-  if (alertMatch) {
-    const kind = alertMatch[1].toUpperCase();
-    const body = lines.slice(1).map((l) => renderInlineMarkdown(l)).join('<br>');
+  const firstLine = lines[0] ?? '';
+
+  let kind: string | null = null;
+  let bodyLines: string[] = [];
+
+  const ghAlertMatch = firstLine.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s*<br\s*\/?>\s*(.*))?$/i);
+  const inlineAlertMatch = firstLine.match(/^(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\s*<br\s*\/?>\s*(.*)$/i);
+
+  if (ghAlertMatch) {
+    kind = ghAlertMatch[1].toUpperCase();
+    const rest = ghAlertMatch[2]?.trim();
+    bodyLines = rest ? [rest, ...lines.slice(1)] : lines.slice(1);
+  } else if (inlineAlertMatch) {
+    kind = inlineAlertMatch[1].toUpperCase();
+    const rest = inlineAlertMatch[2]?.trim();
+    bodyLines = rest ? [rest, ...lines.slice(1)] : lines.slice(1);
+  }
+
+  if (kind) {
+    const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
     return `<div class="spec-alert spec-alert-${kind.toLowerCase()}"><div class="spec-alert-title">${kind}</div><div>${body}</div></div>`;
   }
+
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
 }
 
@@ -98,7 +117,34 @@ function renderTable(block: SpecBlock): string {
     .join('');
 
   const tableStyle = hasWidths ? ' style="table-layout:fixed;"' : '';
-  return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+  return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+}
+
+function renderParagraph(block: SpecBlock): string {
+  const trimmed = block.raw.trim();
+  const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\r\n]+)\)$/);
+  if (imgMatch) {
+    const alt = imgMatch[1].trim();
+    const src = escapeHtml(imgMatch[2].trim());
+    const escapedAlt = escapeHtml(alt);
+    const caption = alt ? `<figcaption class="spec-image-caption">${escapedAlt}</figcaption>` : '';
+    return `<figure class="spec-image-figure"><img src="${src}" alt="${escapedAlt}" class="spec-inline-img" loading="lazy" />${caption}</figure>`;
+  }
+  return `<p>${renderInlineMarkdown(block.raw)}</p>`;
+}
+
+function formatCommentPillLabel(raw: string): string {
+  const tableCfg = parseTableConfigComment(raw);
+  if (tableCfg) {
+    const parts: string[] = [];
+    if (tableCfg.freezeCols !== undefined) parts.push(`freeze=${tableCfg.freezeCols}`);
+    if (tableCfg.colWidths?.length) parts.push(`widths=${tableCfg.colWidths.join(',')}`);
+    return parts.length > 0 ? `Table config: ${parts.join(' ')}` : 'Table config';
+  }
+  if (/table-config:/i.test(raw)) {
+    return 'Table config';
+  }
+  return 'Comment';
 }
 
 export function renderBlockHtml(block: SpecBlock): string {
@@ -106,7 +152,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'heading':
       return renderHeading(block);
     case 'paragraph':
-      return `<p>${renderInlineMarkdown(block.raw)}</p>`;
+      return renderParagraph(block);
     case 'blockquote':
       return renderBlockquote(block);
     case 'list':
@@ -116,7 +162,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':
-      return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">Comment</div>`;
+      return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
     case 'table':
       return renderTable(block);
     case 'htmlDiagram':
