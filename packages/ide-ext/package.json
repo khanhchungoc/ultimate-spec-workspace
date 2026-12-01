@@ -1,0 +1,66 @@
+{
+  "name": "ba-spec-browser",
+  "displayName": "BA Spec Browser",
+  "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
+  "version": "0.1.0",
+  "publisher": "ba-spec-browser",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onCustomEditor:baSpecBrowser.editor",
+    "onCommand:baSpecBrowser.open",
+    "onCommand:baSpecBrowser.focusMode"
+  ],
+  "main": "./out/extension.js",
+  "files": [
+    "package.json",
+    "out/**",
+    "media/**"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "baSpecBrowser.editor",
+        "displayName": "BA Spec Browser",
+        "selector": [
+          {
+            "filenamePattern": "*.md"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "baSpecBrowser.open",
+        "title": "BA Spec Browser: Open"
+      },
+      {
+        "command": "baSpecBrowser.focusMode",
+        "title": "BA Spec Browser: Focus Mode"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "baSpecBrowser.open",
+          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/copy-ui.mjs && tsc -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.0"
+  }
+}

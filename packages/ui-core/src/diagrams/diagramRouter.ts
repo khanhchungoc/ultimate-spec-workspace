@@ -1,0 +1,665 @@
+import { escapeHtml } from '../markdown/renderer.ts';
+
+export type DiagramKind = 'html' | 'mermaid' | 'drawio' | 'bpmn' | 'dmn';
+
+export interface DiagramDescriptor {
+  kind: DiagramKind;
+  source: 'fence' | 'embed';
+  title: string;
+  path?: string;
+  code?: string;
+}
+
+export interface DiagramMountCallbacks {
+  onOpenSource?: (relPath: string) => void;
+  onSaveHtmlDiagram?: (relPath: string, html: string) => void;
+  onQuoteDiagram?: (relPath: string, title: string) => void;
+  theme?: 'light' | 'dark';
+}
+
+export interface DiagramMountHandle {
+  updateContent: (nextContent: string) => void;
+  getIframe: () => HTMLIFrameElement | null;
+  destroy: () => void;
+}
+
+interface MermaidRuntime {
+  initialize?: (config: {
+    startOnLoad: boolean;
+    securityLevel: 'strict';
+    theme: 'light' | 'dark' | 'default';
+  }) => void;
+  render: (
+    id: string,
+    code: string
+  ) => Promise<{ svg: string; bindFunctions?: (el: Element) => void }> | { svg: string };
+}
+
+// Match compound extensions like .drawio.svg before shorter suffixes.
+const EMBED_EXTENSIONS: ReadonlyArray<readonly [string, DiagramKind]> = [
+  ['.drawio.svg', 'drawio'],
+  ['.drawio', 'drawio'],
+  ['.dio', 'drawio'],
+  ['.html', 'html'],
+  ['.mermaid', 'mermaid'],
+  ['.mmd', 'mermaid'],
+  ['.bpmn', 'bpmn'],
+  ['.dmn', 'dmn'],
+];
+
+const KIND_LABELS: Record<DiagramKind, string> = {
+  html: 'HTML',
+  mermaid: 'Mermaid',
+  drawio: 'Draw.io',
+  bpmn: 'BPMN',
+  dmn: 'DMN',
+};
+
+let mermaidRenderSeq = 0;
+
+function stripTargetDecorators(rawTarget: string): string {
+  let target = rawTarget.trim();
+  if (target.startsWith('<') && target.endsWith('>')) {
+    target = target.slice(1, -1).trim();
+  }
+  const titleMatch = target.match(/^(.*?)\s+(?:"[^"]*"|'[^']*')$/);
+  if (titleMatch) {
+    target = titleMatch[1].trim();
+  }
+  return target;
+}
+
+/** Classifies a single-line Markdown image embed into a supported diagram descriptor. */
+export function classifyDiagramEmbed(rawParagraph: string): DiagramDescriptor | null {
+  const trimmed = rawParagraph.trim();
+  const match = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+  if (!match) return null;
+
+  const title = match[1].trim();
+  const path = stripTargetDecorators(match[2]);
+  if (!path) return null;
+
+  const cleanPath = path.split(/[?#]/)[0].toLowerCase();
+  for (const [ext, kind] of EMBED_EXTENSIONS) {
+    if (cleanPath.endsWith(ext)) {
+      return {
+        kind,
+        source: 'embed',
+        title,
+        path,
+      };
+    }
+  }
+
+  return null;
+}
+
+/** Classifies a fenced code block language into a diagram descriptor when supported. */
+export function classifyDiagramFence(lang: string | undefined, value: string): DiagramDescriptor | null {
+  const normalized = (lang ?? '').trim().toLowerCase();
+  if (normalized === 'mermaid' || normalized === 'mmd') {
+    return {
+      kind: 'mermaid',
+      source: 'fence',
+      title: 'Mermaid Diagram',
+      code: value,
+    };
+  }
+  return null;
+}
+
+function getMermaidRuntime(): MermaidRuntime | null {
+  const candidate = (globalThis as Record<string, unknown>).mermaid;
+  if (
+    candidate &&
+    typeof candidate === 'object' &&
+    typeof (candidate as MermaidRuntime).render === 'function'
+  ) {
+    return candidate as MermaidRuntime;
+  }
+  return null;
+}
+
+function createActionButton(
+  doc: Document,
+  label: string,
+  extraClass: string,
+  onClick: () => void
+): HTMLButtonElement {
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = extraClass ? `sb-diagram-btn ${extraClass}` : 'sb-diagram-btn';
+  btn.textContent = label;
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function triggerBlobDownload(doc: Document, blob: Blob, filename: string): void {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+  const url = URL.createObjectURL(blob);
+  const anchor = doc.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  doc.body?.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportSvgToPng(doc: Document, svgMarkup: string, filename: string): void {
+  try {
+    if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return;
+    }
+    const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = doc.createElement('canvas');
+        const width = img.naturalWidth || img.width || 800;
+        const height = img.naturalHeight || img.height || 600;
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob((pngBlob) => {
+              if (pngBlob) triggerBlobDownload(doc, pngBlob, filename);
+              URL.revokeObjectURL(url);
+            }, 'image/png');
+            return;
+          }
+        }
+      } catch {
+        // Ignore export failures in restricted environments.
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  } catch {
+    // Fallback cleanly in non-browser environments.
+  }
+}
+
+function buildDiagramCardShell(
+  doc: Document,
+  descriptor: DiagramDescriptor
+): { card: HTMLElement; actionsEl: HTMLElement } {
+  const card = doc.createElement('div');
+  card.className = `sb-diagram-card sb-diagram-kind-${descriptor.kind}`;
+  card.setAttribute('data-diagram-kind', descriptor.kind);
+  if (descriptor.path) {
+    card.setAttribute('data-diagram-path', descriptor.path);
+  }
+
+  const bar = doc.createElement('div');
+  bar.className = 'sb-diagram-bar';
+
+  const meta = doc.createElement('div');
+  meta.className = 'sb-diagram-meta';
+
+  const badge = doc.createElement('span');
+  badge.className = 'sb-diagram-badge';
+  badge.textContent = KIND_LABELS[descriptor.kind];
+
+  const titleEl = doc.createElement('span');
+  titleEl.className = 'sb-diagram-title';
+  titleEl.textContent = descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`;
+
+  meta.appendChild(badge);
+  meta.appendChild(titleEl);
+
+  if (descriptor.path && descriptor.title && descriptor.title !== descriptor.path) {
+    const pathEl = doc.createElement('span');
+    pathEl.className = 'sb-diagram-path';
+    pathEl.textContent = descriptor.path;
+    meta.appendChild(pathEl);
+  }
+
+  const actionsEl = doc.createElement('div');
+  actionsEl.className = 'sb-diagram-actions';
+
+  bar.appendChild(meta);
+  bar.appendChild(actionsEl);
+  card.appendChild(bar);
+
+  return { card, actionsEl };
+}
+
+function deriveDownloadName(descriptor: DiagramDescriptor, ext: 'svg' | 'png'): string {
+  const base = (descriptor.path ?? descriptor.title ?? 'diagram')
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-');
+  return `${base || 'diagram'}.${ext}`;
+}
+
+function mountHtmlDiagram(
+  doc: Document,
+  card: HTMLElement,
+  actionsEl: HTMLElement,
+  descriptor: DiagramDescriptor,
+  initialContent: string | undefined,
+  callbacks: DiagramMountCallbacks
+): DiagramMountHandle {
+  const iframe = doc.createElement('iframe');
+  iframe.className = 'sb-diagram-iframe';
+  // Enforce opaque origin sandbox; never include allow-same-origin.
+  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.srcdoc = initialContent ?? '';
+
+  const toggleFullscreen = () => {
+    const isNativeFs = doc.fullscreenElement === card;
+    if (isNativeFs && typeof doc.exitFullscreen === 'function') {
+      void Promise.resolve(doc.exitFullscreen()).catch(() => {
+        card.classList.remove('sb-diagram-fullscreen');
+      });
+      card.classList.remove('sb-diagram-fullscreen');
+      return;
+    }
+    const willEnter = !card.classList.contains('sb-diagram-fullscreen');
+    card.classList.toggle('sb-diagram-fullscreen', willEnter);
+    if (willEnter && typeof card.requestFullscreen === 'function') {
+      void Promise.resolve(card.requestFullscreen()).catch(() => {
+        // Keep CSS fullscreen class fallback active.
+      });
+    }
+  };
+
+  actionsEl.appendChild(createActionButton(doc, 'Fullscreen', 'sb-diagram-fullscreen-btn', toggleFullscreen));
+
+  if (descriptor.path) {
+    const relPath = descriptor.path;
+    actionsEl.appendChild(
+      createActionButton(doc, 'Open Source', 'sb-diagram-open-btn', () => {
+        callbacks.onOpenSource?.(relPath);
+      })
+    );
+  }
+
+  actionsEl.appendChild(
+    createActionButton(doc, 'Export PNG', 'sb-diagram-export-png-btn', () => {
+      try {
+        iframe.contentWindow?.postMessage({ type: 'export-png' }, '*');
+      } catch {
+        // Clean no-op fallback if cross-frame messaging is unavailable.
+      }
+    })
+  );
+
+  actionsEl.appendChild(
+    createActionButton(doc, 'Quote', 'sb-diagram-quote-btn', () => {
+      callbacks.onQuoteDiagram?.(
+        descriptor.path ?? '',
+        descriptor.title || descriptor.path || 'HTML Diagram'
+      );
+    })
+  );
+
+  card.appendChild(iframe);
+
+  const onMessage = (event: MessageEvent) => {
+    const msg = event.data as { type?: string; html?: unknown } | null;
+    if (
+      msg &&
+      msg.type === 'save-html-diagram' &&
+      descriptor.path &&
+      event.source === iframe.contentWindow
+    ) {
+      callbacks.onSaveHtmlDiagram?.(descriptor.path, String(msg.html ?? ''));
+    }
+  };
+
+  const win = typeof window !== 'undefined' ? window : null;
+  if (win && callbacks.onSaveHtmlDiagram && descriptor.path) {
+    win.addEventListener('message', onMessage);
+  }
+
+  return {
+    updateContent(nextContent: string) {
+      iframe.srcdoc = nextContent;
+    },
+    getIframe() {
+      return iframe;
+    },
+    destroy() {
+      if (win && callbacks.onSaveHtmlDiagram && descriptor.path) {
+        win.removeEventListener('message', onMessage);
+      }
+      card.remove();
+    },
+  };
+}
+
+function copyTextWithFallback(doc: Document, text: string): void {
+  const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+  if (clip && typeof clip.writeText === 'function') {
+    void clip.writeText(text).catch(() => {
+      // Ignore clipboard permission errors.
+    });
+    return;
+  }
+  try {
+    const ta = doc.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    doc.body?.appendChild(ta);
+    ta.select();
+    doc.execCommand?.('copy');
+    ta.remove();
+  } catch {
+    // Ignore fallback copy errors in headless environments.
+  }
+}
+
+function mountMermaidDiagram(
+  doc: Document,
+  card: HTMLElement,
+  actionsEl: HTMLElement,
+  descriptor: DiagramDescriptor,
+  initialContent: string | undefined,
+  callbacks: DiagramMountCallbacks
+): DiagramMountHandle {
+  let sourceCode = initialContent ?? descriptor.code ?? '';
+  let renderedSvg = '';
+  let destroyed = false;
+  let renderSeq = 0;
+
+  let scale = 1;
+  let tx = 0;
+  let ty = 0;
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let originTx = 0;
+  let originTy = 0;
+
+  const viewport = doc.createElement('div');
+  viewport.className = 'sb-diagram-viewport';
+
+  const stage = doc.createElement('div');
+  stage.className = 'sb-diagram-stage';
+  viewport.appendChild(stage);
+  card.appendChild(viewport);
+
+  const applyTransform = () => {
+    stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    stage.style.transformOrigin = '0 0';
+  };
+
+  const setZoom = (nextScale: number) => {
+    scale = Math.min(4, Math.max(0.25, Number(nextScale.toFixed(2))));
+    applyTransform();
+  };
+
+  const resetView = () => {
+    scale = 1;
+    tx = 0;
+    ty = 0;
+    applyTransform();
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.1 : 0.9;
+    setZoom(scale * factor);
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    isDragging = true;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    originTx = tx;
+    originTy = ty;
+    viewport.classList.add('is-dragging');
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (!isDragging) return;
+    tx = originTx + (event.clientX - dragStartX);
+    ty = originTy + (event.clientY - dragStartY);
+    applyTransform();
+  };
+
+  const onPointerUp = () => {
+    if (!isDragging) return;
+    isDragging = false;
+    viewport.classList.remove('is-dragging');
+  };
+
+  viewport.addEventListener('wheel', onWheel, { passive: false });
+  viewport.addEventListener('pointerdown', onPointerDown);
+  viewport.addEventListener('pointermove', onPointerMove);
+  viewport.addEventListener('pointerup', onPointerUp);
+  viewport.addEventListener('pointercancel', onPointerUp);
+
+  const renderActions = (hasSvg: boolean) => {
+    actionsEl.innerHTML = '';
+
+    if (hasSvg) {
+      actionsEl.appendChild(createActionButton(doc, 'Zoom +', 'sb-diagram-zoom-in-btn', () => setZoom(scale + 0.2)));
+      actionsEl.appendChild(createActionButton(doc, 'Zoom -', 'sb-diagram-zoom-out-btn', () => setZoom(scale - 0.2)));
+      actionsEl.appendChild(createActionButton(doc, 'Reset', 'sb-diagram-zoom-reset-btn', resetView));
+      actionsEl.appendChild(
+        createActionButton(doc, 'Export SVG', 'sb-diagram-export-svg-btn', () => {
+          if (!renderedSvg || typeof Blob === 'undefined') return;
+          const blob = new Blob([renderedSvg], { type: 'image/svg+xml;charset=utf-8' });
+          triggerBlobDownload(doc, blob, deriveDownloadName(descriptor, 'svg'));
+        })
+      );
+      actionsEl.appendChild(
+        createActionButton(doc, 'Export PNG', 'sb-diagram-export-png-btn', () => {
+          if (!renderedSvg) return;
+          exportSvgToPng(doc, renderedSvg, deriveDownloadName(descriptor, 'png'));
+        })
+      );
+    } else {
+      actionsEl.appendChild(
+        createActionButton(doc, 'Copy Mermaid', 'sb-diagram-copy-btn', () => {
+          copyTextWithFallback(doc, sourceCode);
+        })
+      );
+    }
+
+    if (descriptor.path) {
+      const relPath = descriptor.path;
+      actionsEl.appendChild(
+        createActionButton(doc, 'Open Source', 'sb-diagram-open-btn', () => {
+          callbacks.onOpenSource?.(relPath);
+        })
+      );
+    }
+
+    if (callbacks.onQuoteDiagram) {
+      actionsEl.appendChild(
+        createActionButton(doc, 'Quote', 'sb-diagram-quote-btn', () => {
+          callbacks.onQuoteDiagram?.(
+            descriptor.path ?? '',
+            descriptor.title || descriptor.path || 'Mermaid Diagram'
+          );
+        })
+      );
+    }
+  };
+
+  const renderOfflineFallback = (reason: string) => {
+    renderedSvg = '';
+    resetView();
+    stage.innerHTML = `<div class="sb-diagram-offline sb-diagram-mermaid-offline"><div class="sb-diagram-offline-note">${escapeHtml(reason)}</div><pre class="sb-diagram-source"><code>${escapeHtml(sourceCode)}</code></pre></div>`;
+    renderActions(false);
+  };
+
+  const renderCurrent = () => {
+    const seq = ++renderSeq;
+    const mermaidApi = getMermaidRuntime();
+    if (!mermaidApi) {
+      renderOfflineFallback('Mermaid runtime unavailable — showing source');
+      return;
+    }
+
+    try {
+      mermaidApi.initialize?.({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: callbacks.theme === 'dark' ? 'dark' : 'default',
+      });
+      const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
+      Promise.resolve(mermaidApi.render(renderId, sourceCode))
+        .then((res) => {
+          if (destroyed || seq !== renderSeq) return;
+          renderedSvg = res?.svg ?? '';
+          if (!renderedSvg) {
+            renderOfflineFallback('Mermaid returned empty diagram — showing source');
+            return;
+          }
+          stage.innerHTML = renderedSvg;
+          if (res && 'bindFunctions' in res && typeof res.bindFunctions === 'function') {
+            res.bindFunctions(stage);
+          }
+          applyTransform();
+          renderActions(true);
+        })
+        .catch(() => {
+          if (destroyed || seq !== renderSeq) return;
+          renderOfflineFallback('Mermaid render failed — showing source');
+        });
+    } catch {
+      renderOfflineFallback('Mermaid render failed — showing source');
+    }
+  };
+
+  renderCurrent();
+
+  return {
+    updateContent(nextContent: string) {
+      sourceCode = nextContent;
+      renderCurrent();
+    },
+    getIframe() {
+      return null;
+    },
+    destroy() {
+      destroyed = true;
+      viewport.removeEventListener('wheel', onWheel);
+      viewport.removeEventListener('pointerdown', onPointerDown);
+      viewport.removeEventListener('pointermove', onPointerMove);
+      viewport.removeEventListener('pointerup', onPointerUp);
+      viewport.removeEventListener('pointercancel', onPointerUp);
+      card.remove();
+    },
+  };
+}
+
+function renderOfflineCardHtml(
+  descriptor: DiagramDescriptor,
+  content: string | undefined
+): string {
+  const kindLabel = KIND_LABELS[descriptor.kind];
+  const pathText = descriptor.path ?? 'Embedded file';
+  const isDrawioSvg =
+    descriptor.kind === 'drawio' &&
+    Boolean(descriptor.path?.toLowerCase().split(/[?#]/)[0].endsWith('.drawio.svg')) &&
+    Boolean(content && /<svg[\s>]/i.test(content));
+
+  const previewHtml = isDrawioSvg && content
+    ? `<div class="sb-diagram-offline-preview"><img class="sb-diagram-preview-img" alt="${escapeHtml(
+        descriptor.title || kindLabel
+      )}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}" /></div>`
+    : '';
+
+  const statsText =
+    content === undefined
+      ? 'File preview unavailable offline'
+      : `${content.length} chars · ${content.split(/\r?\n/).length} lines`;
+
+  return [
+    '<div class="sb-diagram-offline">',
+    `<div class="sb-diagram-offline-header">${escapeHtml(kindLabel)} Diagram</div>`,
+    `<div class="sb-diagram-offline-meta"><span>File: ${escapeHtml(pathText)}</span><span>${escapeHtml(
+      statsText
+    )}</span></div>`,
+    previewHtml,
+    '<div class="sb-diagram-offline-note">Open in the IDE extension to view and edit this diagram interactively.</div>',
+    '</div>',
+  ].join('');
+}
+
+function mountOfflineDiagram(
+  doc: Document,
+  card: HTMLElement,
+  actionsEl: HTMLElement,
+  descriptor: DiagramDescriptor,
+  initialContent: string | undefined,
+  callbacks: DiagramMountCallbacks
+): DiagramMountHandle {
+  const body = doc.createElement('div');
+  body.className = 'sb-diagram-offline-wrap';
+  body.innerHTML = renderOfflineCardHtml(descriptor, initialContent);
+
+  if (descriptor.path) {
+    const relPath = descriptor.path;
+    actionsEl.appendChild(
+      createActionButton(doc, 'Open in IDE Extension', 'sb-diagram-open-ide-btn', () => {
+        callbacks.onOpenSource?.(relPath);
+      })
+    );
+  }
+
+  actionsEl.appendChild(
+    createActionButton(doc, 'Quote', 'sb-diagram-quote-btn', () => {
+      callbacks.onQuoteDiagram?.(
+        descriptor.path ?? '',
+        descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`
+      );
+    })
+  );
+
+  card.appendChild(body);
+
+  return {
+    updateContent(nextContent: string) {
+      body.innerHTML = renderOfflineCardHtml(descriptor, nextContent);
+    },
+    getIframe() {
+      return null;
+    },
+    destroy() {
+      card.remove();
+    },
+  };
+}
+
+/** Mounts a diagram card into `hostEl` according to its `DiagramDescriptor` kind. */
+export function mountDiagramCard(
+  hostEl: HTMLElement,
+  descriptor: DiagramDescriptor,
+  content: string | undefined,
+  callbacks: DiagramMountCallbacks = {}
+): DiagramMountHandle {
+  const doc = hostEl.ownerDocument ?? document;
+  const { card, actionsEl } = buildDiagramCardShell(doc, descriptor);
+
+  if (typeof hostEl.replaceChildren === 'function') {
+    hostEl.replaceChildren(card);
+  } else {
+    hostEl.innerHTML = '';
+    hostEl.appendChild(card);
+  }
+
+  switch (descriptor.kind) {
+    case 'html':
+      return mountHtmlDiagram(doc, card, actionsEl, descriptor, content, callbacks);
+    case 'mermaid':
+      return mountMermaidDiagram(doc, card, actionsEl, descriptor, content, callbacks);
+    case 'drawio':
+    case 'bpmn':
+    case 'dmn':
+      return mountOfflineDiagram(doc, card, actionsEl, descriptor, content, callbacks);
+  }
+}
