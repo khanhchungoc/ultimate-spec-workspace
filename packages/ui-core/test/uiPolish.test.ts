@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderBlockHtml } from '../src/markdown/renderer.ts';
+import { parseYamlFrontmatter, renderBlockHtml } from '../src/markdown/renderer.ts';
 import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
 import {
   getSectionLineRange,
@@ -187,7 +187,7 @@ test('mountDiagramCard adds Edit Source action for offline mermaid fallback when
   handle.destroy();
 });
 
-test('renderBlockHtml renders YAML frontmatter as collapsible metadata card and escapes XSS', () => {
+test('renderBlockHtml renders YAML frontmatter without heading row and escapes XSS', () => {
   const html = renderBlockHtml({
     id: 'block-1-6',
     type: 'frontmatter',
@@ -197,13 +197,25 @@ test('renderBlockHtml renders YAML frontmatter as collapsible metadata card and 
     value: 'title: "<script>alert(1)</script>"\ntags: [auth, v2]\nowners:\n  - alice\n  - bob',
   });
 
-  assert.ok(html.includes('<details class="spec-frontmatter" open>'));
-  assert.ok(html.includes('YAML Front Matter'));
-  assert.ok(html.includes('3 fields'));
+  assert.ok(html.includes('<div class="spec-frontmatter">'));
+  assert.ok(!html.includes('YAML Front Matter'));
+  assert.ok(!html.includes('spec-frontmatter-summary'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('<span class="spec-frontmatter-tag">auth</span>'));
   assert.ok(html.includes('<span class="spec-frontmatter-tag">bob</span>'));
+});
+
+test('parseYamlFrontmatter distinguishes pure key-value pairs from nested or non-pair YAML', () => {
+  const pure = parseYamlFrontmatter('status: Approved\nowner: Alice\ntags: [api, v2]');
+  assert.equal(pure.isPurePairs, true);
+  assert.equal(pure.entries.length, 3);
+
+  const nested = parseYamlFrontmatter('title: Spec\nmeta:\n  team: Core\n  tier: 1');
+  assert.equal(nested.isPurePairs, false);
+
+  const bareList = parseYamlFrontmatter('- item one\n- item two');
+  assert.equal(bareList.isPurePairs, false);
 });
 
 test('iconSvg supports pin and folder collapse-all icons', () => {

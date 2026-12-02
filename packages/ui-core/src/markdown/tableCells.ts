@@ -4,7 +4,7 @@ export interface TableConfig {
 }
 
 const TABLE_CONFIG_COMMENT_RE = /^\s*<!--\s*table-config:\s*([\s\S]*?)\s*-->\s*$/i;
-const BULLET_LINE_RE = /^\s*[-*]\s+(.*)$/;
+const BULLET_LINE_RE = /^\s*([-*+])\s+(.*)$/;
 const ORDERED_LINE_RE = /^\s*\d+\.\s+(.*)$/;
 
 /**
@@ -85,8 +85,10 @@ export function renderTableCellHtml(
   if (!cellMd) return '';
 
   const segments = cellMd.split(/<br\s*\/?>|\r?\n/gi);
+  type BulletMarker = '-' | '*' | '+';
+  type ListItem = { text: string; bullet?: BulletMarker };
   type Chunk =
-    | { kind: 'ul' | 'ol'; items: string[] }
+    | { kind: 'ul' | 'ol'; items: ListItem[] }
     | { kind: 'prose'; lines: string[] };
 
   const chunks: Chunk[] = [];
@@ -98,19 +100,19 @@ export function renderTableCellHtml(
       chunks.push({ kind: 'prose', lines: [line] });
     }
   };
-  const pushListItem = (kind: 'ul' | 'ol', itemText: string) => {
+  const pushListItem = (kind: 'ul' | 'ol', itemText: string, bullet?: BulletMarker) => {
     const last = chunks[chunks.length - 1];
     if (last && last.kind === kind) {
-      last.items.push(itemText);
+      last.items.push({ text: itemText, bullet });
     } else {
-      chunks.push({ kind, items: [itemText] });
+      chunks.push({ kind, items: [{ text: itemText, bullet }] });
     }
   };
 
   for (const seg of segments) {
     const bulletMatch = seg.match(BULLET_LINE_RE);
     if (bulletMatch) {
-      pushListItem('ul', bulletMatch[1]);
+      pushListItem('ul', bulletMatch[2], bulletMatch[1] as BulletMarker);
       continue;
     }
     const orderedMatch = seg.match(ORDERED_LINE_RE);
@@ -132,8 +134,20 @@ export function renderTableCellHtml(
         }
         return chunk.lines.map((line) => renderInline(line, false)).join('<br>');
       }
-      const lis = chunk.items.map((item) => `<li>${renderInline(item, false)}</li>`).join('');
-      return `<${chunk.kind}>${lis}</${chunk.kind}>`;
+      const firstBullet = chunk.items[0]?.bullet;
+      const listBullet: BulletMarker =
+        chunk.kind === 'ul' && (firstBullet === '*' || firstBullet === '+') ? firstBullet : '-';
+      const ulAttr = chunk.kind === 'ul' && listBullet !== '-' ? ` data-bullet="${listBullet}"` : '';
+      const lis = chunk.items
+        .map((item) => {
+          const itemAttr =
+            chunk.kind === 'ul' && item.bullet && item.bullet !== listBullet
+              ? ` data-bullet="${item.bullet}"`
+              : '';
+          return `<li${itemAttr}>${renderInline(item.text, false)}</li>`;
+        })
+        .join('');
+      return `<${chunk.kind}${ulAttr}>${lis}</${chunk.kind}>`;
     })
     .join('');
 }
@@ -179,6 +193,8 @@ function serializeChildSegments(
     if (tag === 'ul' || tag === 'ol') {
       flushInline(true);
       const isOrdered = tag === 'ol';
+      const rawListBullet = el.getAttribute?.('data-bullet');
+      const listBullet = rawListBullet === '*' || rawListBullet === '+' ? rawListBullet : '-';
       const liNodes = Array.from(el.childNodes ?? []).filter(
         (n): n is HTMLElement => n.nodeType === 1 && ((n as HTMLElement).tagName ?? '').toLowerCase() === 'li'
       );
@@ -211,7 +227,10 @@ function serializeChildSegments(
           liParts.pop();
         }
         const liText = liParts.join('').replace(/<br>$/i, '');
-        const prefix = isOrdered ? `${idx + 1}. ` : '- ';
+        const liBulletAttr = li.getAttribute?.('data-bullet');
+        const bullet =
+          liBulletAttr === '*' || liBulletAttr === '+' || liBulletAttr === '-' ? liBulletAttr : listBullet;
+        const prefix = isOrdered ? `${idx + 1}. ` : `${bullet} `;
         segments.push(`${prefix}${liText}`);
         for (const nested of nestedSegs) {
           segments.push(nested);
