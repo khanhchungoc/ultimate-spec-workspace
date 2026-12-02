@@ -669,16 +669,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
     onAcceptAll: () => {
-      clearFlashTimer();
       lastReviewedText = currentText;
-      diffEntries = [];
+      recomputeDiffs(); // also hides the review bar and stops the fade timer
       renderDocument();
     },
     onRejectAll: () => {
       clearFlashTimer();
       currentText = lastReviewedText;
       docHistory.push(currentText);
-      diffEntries = [];
+      recomputeDiffs();
       isDirty = true;
       void guardedSave(activePath, currentText).then((ok) => {
         if (!ok) {
@@ -692,17 +691,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void refreshActiveFileMetadata(activePath);
       });
     },
-    onToggleMode: (nextMode) => {
-      diffMode = nextMode;
-      applySettings({ ...settings, diffMode });
-      void adapter.saveSettings(settings);
-      if (diffMode === 'flash' && diffEntries.length > 0) {
-        scheduleFlashClear();
-      } else {
-        clearFlashTimer();
-      }
-      jumpPill.update(diffEntries, diffMode);
-    },
   });
 
   function scheduleFlashClear() {
@@ -710,7 +698,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (diffMode !== 'flash' || diffEntries.length === 0) return;
     flashTimer = setTimeout(() => {
       lastReviewedText = currentText;
-      diffEntries = [];
+      recomputeDiffs();
       renderDocument();
     }, 5000);
   }
@@ -719,7 +707,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = lastReviewedText && currentText !== lastReviewedText
       ? computeSpecDiff(lastReviewedText, currentText)
       : [];
-    jumpPill.update(diffEntries, diffMode);
+    jumpPill.update(diffEntries);
     if (diffMode === 'flash' && diffEntries.length > 0) {
       scheduleFlashClear();
     } else if (diffEntries.length === 0) {
@@ -1101,7 +1089,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffEntries = [];
       htmlDiagrams = {};
       docHistory.reset('');
-      jumpPill.update(diffEntries, diffMode);
+      jumpPill.update(diffEntries);
       updateSaveUi();
       updateNavUi();
       renderDocument();
@@ -1127,7 +1115,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
-      jumpPill.update(diffEntries, diffMode);
+      jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
@@ -1184,7 +1172,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
-      jumpPill.update(diffEntries, diffMode);
+      jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
@@ -1240,7 +1228,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
-      jumpPill.update(diffEntries, diffMode);
+      jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
@@ -1279,7 +1267,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     htmlDiagrams = diagramPaths.length > 0 ? await adapter.readHtmlDiagrams(relPath, diagramPaths) : {};
     if (loadSeq !== activeLoadSeq) return;
     docHistory.reset(currentText);
-    jumpPill.update(diffEntries, diffMode);
+    jumpPill.update(diffEntries);
     updateSaveUi();
     renderDocument();
     scrollToHeadingSlug(headingSlug);
@@ -1806,7 +1794,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
-    jumpPill.update(diffEntries, diffMode);
+    jumpPill.update(diffEntries);
     isDirty = false;
     activeEditorDirty = false;
     setEditingToolbar(false);
@@ -4497,7 +4485,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
       applySettings({ ...settings, diffMode: nextDiffMode });
       void adapter.saveSettings(settings);
-      jumpPill.update(diffEntries, diffMode);
+      if (diffMode === 'flash' && diffEntries.length > 0) scheduleFlashClear();
+      else clearFlashTimer();
       setSettingsOpen(false);
     });
   });
