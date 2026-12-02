@@ -580,6 +580,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffMode = settings.diffMode ?? 'sticky';
     rootEl.setAttribute('data-font-size', settings.fontSize);
     rootEl.setAttribute('data-theme', resolveEffectiveTheme());
+    rootEl.setAttribute('data-theme-source', settings.theme === 'light' || settings.theme === 'dark' ? 'user' : 'auto');
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
     );
@@ -3803,7 +3804,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-table-overlay-bar, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
       )
     ) {
       return;
@@ -3937,12 +3938,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('#sb-cancel-btn') &&
       !target.closest('#sb-undo-btn') &&
       !target.closest('#sb-redo-btn') &&
-      !target.closest('.sb-row-hover-tab') &&
       !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, .sb-comment-body-badge, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-bar')
       );
       const nextBlockId = clickedBlock && !isInteractiveSkip ? clickedBlock.dataset.blockId ?? null : null;
       let nextInitialCell: { row: number; col: number } | undefined;

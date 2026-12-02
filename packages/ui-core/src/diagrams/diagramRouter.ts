@@ -147,7 +147,7 @@ function createActionButton(
 ): HTMLButtonElement {
   const btn = doc.createElement('button');
   btn.type = 'button';
-  btn.className = extraClass ? `sb-diagram-btn ${extraClass}` : 'sb-diagram-btn';
+  btn.className = extraClass ? `sb-btn sb-btn-compact ${extraClass}` : 'sb-btn sb-btn-compact';
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel ?? label);
   btn.addEventListener('click', onClick);

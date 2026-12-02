@@ -7,7 +7,7 @@ import { iconSvg } from './icons.ts';
 import { pulseElement } from './motion.ts';
 
 const IGNORE_TEXT_SELECTOR =
-  '.sb-block-gutter, .sb-collapse-btn, .sb-comment-body-badge, .sb-table-overlay-bar, .sb-left-tab, .sb-row-hover-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu';
+  '.sb-block-gutter, .sb-collapse-btn, .sb-comment-body-badge, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu';
 
 export interface CommentTargetRectItem {
   id: string;

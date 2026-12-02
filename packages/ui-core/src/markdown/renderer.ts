@@ -67,7 +67,7 @@ function renderBlockquote(block: SpecBlock): string {
 
   if (kind) {
     const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
-    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind}</div><div>${body}</div></div>`;
+    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind.charAt(0)}${kind.slice(1).toLowerCase()}</div><div>${body}</div></div>`;
   }
 
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
