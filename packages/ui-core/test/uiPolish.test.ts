@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderBlockHtml } from '../src/markdown/renderer.ts';
 import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
+import {
+  getSectionLineRange,
+  getSectionMoveTargets,
+  moveBlockLines,
+  moveTableRowLines,
+  parseSpecBlocks,
+} from '../src/markdown/parser.ts';
+import { computeSpecDiff } from '../src/diff/diffEngine.ts';
 import { iconSvg } from '../src/ui/icons.ts';
 
 test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as styled alerts', () => {
@@ -196,4 +204,57 @@ test('renderBlockHtml renders YAML frontmatter as collapsible metadata card and 
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('<span class="spec-frontmatter-tag">auth</span>'));
   assert.ok(html.includes('<span class="spec-frontmatter-tag">bob</span>'));
+});
+
+test('iconSvg supports pin and folder collapse-all icons', () => {
+  for (const name of ['pin', 'chevrons-down-up', 'chevrons-up-down'] as const) {
+    const svg = iconSvg(name, 14);
+    assert.ok(svg.startsWith('<svg '));
+    assert.ok(svg.includes('aria-hidden="true"'));
+  }
+});
+
+test('moving a section or table row and moving it back produces zero diff', () => {
+  const md = [
+    '# Title',
+    '',
+    '## Section A',
+    '',
+    'Body A',
+    '',
+    '## Section B',
+    '',
+    '| Key | Val |',
+    '| --- | --- |',
+    '| R1 | One |',
+    '| R2 | Two |',
+    '',
+  ].join('\n');
+
+  const b1 = parseSpecBlocks(md);
+  const secAIdx = b1.findIndex((b) => b.type === 'heading' && b.raw.includes('Section A'));
+  const secARange = getSectionLineRange(b1, secAIdx);
+  const secATargets = getSectionMoveTargets(b1, secAIdx);
+  assert.ok(secATargets.downAfterLine !== null);
+
+  const movedSec = moveBlockLines(md, secARange.startLine, secARange.endLine, secATargets.downAfterLine!);
+  assert.ok(computeSpecDiff(md, movedSec).length > 0);
+
+  const b2 = parseSpecBlocks(movedSec);
+  const secAIdx2 = b2.findIndex((b) => b.type === 'heading' && b.raw.includes('Section A'));
+  const secARange2 = getSectionLineRange(b2, secAIdx2);
+  const secATargets2 = getSectionMoveTargets(b2, secAIdx2);
+  assert.ok(secATargets2.upAfterLine !== null);
+
+  const movedSecBack = moveBlockLines(movedSec, secARange2.startLine, secARange2.endLine, secATargets2.upAfterLine!);
+  assert.equal(movedSecBack, md);
+  assert.equal(computeSpecDiff(md, movedSecBack).length, 0);
+
+  const tbl = b1.find((b) => b.type === 'table')!;
+  const movedRow = moveTableRowLines(md, tbl.startLine, tbl.endLine, 0, 1);
+  assert.notEqual(movedRow, md);
+
+  const movedRowBack = moveTableRowLines(movedRow, tbl.startLine, tbl.endLine, 1, 0);
+  assert.equal(movedRowBack, md);
+  assert.equal(computeSpecDiff(md, movedRowBack).length, 0);
 });
