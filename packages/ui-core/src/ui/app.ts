@@ -669,16 +669,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
     onAcceptAll: () => {
-      clearFlashTimer();
       lastReviewedText = currentText;
-      diffEntries = [];
+      recomputeDiffs(); // also hides the review bar and stops the fade timer
       renderDocument();
     },
     onRejectAll: () => {
       clearFlashTimer();
       currentText = lastReviewedText;
       docHistory.push(currentText);
-      diffEntries = [];
+      recomputeDiffs();
       isDirty = true;
       void guardedSave(activePath, currentText).then((ok) => {
         if (!ok) {
@@ -710,7 +709,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (diffMode !== 'flash' || diffEntries.length === 0) return;
     flashTimer = setTimeout(() => {
       lastReviewedText = currentText;
-      diffEntries = [];
+      recomputeDiffs();
       renderDocument();
     }, 5000);
   }

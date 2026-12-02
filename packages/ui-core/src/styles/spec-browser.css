@@ -880,8 +880,37 @@ body {
   background: var(--sb-accent);
 }
 
-.sb-tree-item.has-unseen-change .sb-tree-change-dot {
+.sb-tree-item.has-unseen-change .sb-tree-change-dot,
+.sb-tree-item.is-updating .sb-tree-change-dot {
   display: inline-block;
+}
+
+/* While updating, the dot pulses a halo so the row reads as "in progress"
+   even where the icon is already accent-coloured (the open file). */
+.sb-tree-item.is-updating .sb-tree-change-dot {
+  animation: sbActivityHalo 1.2s ease-out infinite;
+}
+
+@keyframes sbActivityHalo {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sb-accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sb-accent) 0%, transparent); }
+}
+
+/* Reduced motion: keep a gentle fade (no movement) so activity stays visible. */
+@media (prefers-reduced-motion: reduce) {
+  .sb-root .sb-tree-item.is-updating .sb-tree-type-icon,
+  .sb-root .sb-tree-item.is-updating .sb-tree-change-dot,
+  .sb-root .sb-file-activity-dots span {
+    animation-name: sbActivityFade !important;
+    animation-duration: 1.6s !important;
+    animation-timing-function: ease-in-out !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+@keyframes sbActivityFade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 
 .sb-tree-folder-icon {
