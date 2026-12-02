@@ -16,11 +16,23 @@ export type ActionBarTarget =
   | 'divider'
   | 'empty';
 
+export interface ActiveInlineFormats {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
+  code?: boolean;
+  ul?: boolean;
+  ol?: boolean;
+}
+
 export interface ActionBarContext {
   mode: ActionBarMode;
   target: ActionBarTarget;
   headingDepth?: number;
   listKind?: 'ul' | 'ol' | 'task';
+  alertKind?: string;
+  activeFormats?: ActiveInlineFormats;
   freezeCols?: number;
   freezeRows?: number;
   maxCols?: number;
@@ -44,11 +56,15 @@ export interface ActionBarItem {
   id: string;
   label: string;
   ariaLabel: string;
+  shortcut?: string;
   icon?: IconName;
   textBadge?: string;
+  iconOnly?: boolean;
+  isDropdown?: boolean;
   pressed?: boolean;
   danger?: boolean;
   hasSubmenu?: boolean;
+  hasPopupMenu?: boolean;
 }
 
 export interface ActionBarGroup {
@@ -59,6 +75,7 @@ export interface ActionBarGroup {
 
 export interface ActionBarCallbacks {
   onInlineFormat: (cmd: InlineFormatCommand, triggerBtn: HTMLElement) => void;
+  onClearFormatting?: () => void;
   onInsertSyntax: (kind: InsertSyntaxKind) => void;
   onConvertSyntax: (kind: ConvertSyntaxKind) => void;
   onTableAction: (action: TableQuickAction) => void;
@@ -79,6 +96,114 @@ export interface ActionBarController {
   getMode: () => ActionBarMode | null;
   contains: (node: Node | null) => boolean;
   destroy: () => void;
+}
+
+export function formatShortcutHint(keyCombo: string, isMac?: boolean): string {
+  const mac =
+    isMac ??
+    (typeof navigator !== 'undefined' &&
+      /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || ''));
+  if (mac) return keyCombo;
+  return keyCombo.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+');
+}
+
+export function getBlockTypeLabel(ctx: ActionBarContext): string {
+  switch (ctx.target) {
+    case 'heading':
+      return `H${ctx.headingDepth ?? 1}`;
+    case 'list':
+      if (ctx.listKind === 'ol') return 'Numbered';
+      if (ctx.listKind === 'task') return 'Task';
+      return 'Bullet';
+    case 'blockquote':
+      return ctx.alertKind ? 'Callout' : 'Quote';
+    case 'code':
+      return 'Code';
+    case 'diagram':
+      return 'Mermaid';
+    default:
+      return 'Text';
+  }
+}
+
+function getInlineFormatItems(active?: ActiveInlineFormats): ActionBarItem[] {
+  return [
+    {
+      id: 'fmt:bold',
+      label: 'Bold',
+      ariaLabel: 'Bold',
+      shortcut: '⌘B',
+      icon: 'bold',
+      iconOnly: true,
+      pressed: Boolean(active?.bold),
+    },
+    {
+      id: 'fmt:italic',
+      label: 'Italic',
+      ariaLabel: 'Italic',
+      shortcut: '⌘I',
+      icon: 'italic',
+      iconOnly: true,
+      pressed: Boolean(active?.italic),
+    },
+    {
+      id: 'fmt:underline',
+      label: 'Underline',
+      ariaLabel: 'Underline',
+      shortcut: '⌘U',
+      icon: 'underline',
+      iconOnly: true,
+      pressed: Boolean(active?.underline),
+    },
+    {
+      id: 'fmt:strikethrough',
+      label: 'Strikethrough',
+      ariaLabel: 'Strikethrough',
+      shortcut: '⌘⇧X',
+      icon: 'strikethrough',
+      iconOnly: true,
+      pressed: Boolean(active?.strikethrough),
+    },
+    {
+      id: 'fmt:code',
+      label: 'Inline code',
+      ariaLabel: 'Inline code',
+      shortcut: '⌘E',
+      icon: 'code',
+      iconOnly: true,
+      pressed: Boolean(active?.code),
+    },
+    {
+      id: 'fmt:link',
+      label: 'Link',
+      ariaLabel: 'Insert link',
+      shortcut: '⌘K',
+      icon: 'link',
+      iconOnly: true,
+    },
+    {
+      id: 'fmt:ul',
+      label: 'Bullet list',
+      ariaLabel: 'Bullet list',
+      shortcut: '⌘⇧8',
+      icon: 'list-ul',
+      iconOnly: true,
+      pressed: Boolean(active?.ul),
+    },
+    {
+      id: 'fmt:ol',
+      label: 'Numbered list',
+      ariaLabel: 'Numbered list',
+      shortcut: '⌘⇧7',
+      icon: 'list-ol',
+      iconOnly: true,
+      pressed: Boolean(active?.ol),
+    },
+  ];
+}
+
+function isConvertibleTextTarget(target: ActionBarTarget): boolean {
+  return target === 'prose' || target === 'heading' || target === 'list' || target === 'blockquote';
 }
 
 /**
@@ -110,6 +235,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           ariaLabel: 'Insert heading level 1 to 6',
           textBadge: 'H▾',
           hasSubmenu: true,
+          hasPopupMenu: true,
         },
       ],
     });
@@ -136,6 +262,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           ariaLabel: 'Insert callout alert',
           textBadge: '!▾',
           hasSubmenu: true,
+          hasPopupMenu: true,
         },
         { id: 'insert:divider', label: 'Divider', ariaLabel: 'Insert horizontal divider', icon: 'minus' },
       ],
@@ -157,122 +284,22 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   }
 
   if (ctx.mode === 'selection') {
-    const isTextEditable =
-      ctx.target === 'prose' ||
-      ctx.target === 'heading' ||
-      ctx.target === 'list' ||
-      ctx.target === 'blockquote' ||
-      ctx.target === 'tableCell';
+    const convertible = isConvertibleTextTarget(ctx.target);
+    const isTextEditable = convertible || ctx.target === 'tableCell';
 
-    if (isTextEditable) {
+    if (convertible) {
+      const typeLabel = getBlockTypeLabel(ctx);
       groups.push({
-        id: 'text-style',
-        ariaLabel: 'Text styles',
+        id: 'block-type',
+        ariaLabel: 'Block type',
         items: [
-          { id: 'fmt:bold', label: 'Bold', ariaLabel: 'Bold', icon: 'bold' },
-          { id: 'fmt:italic', label: 'Italic', ariaLabel: 'Italic', icon: 'italic' },
-          { id: 'fmt:underline', label: 'Underline', ariaLabel: 'Underline', icon: 'underline' },
-          { id: 'fmt:strikethrough', label: 'Strike', ariaLabel: 'Strikethrough', icon: 'strikethrough' },
-          { id: 'fmt:code', label: 'Code', ariaLabel: 'Inline code', icon: 'code' },
-          { id: 'fmt:link', label: 'Link', ariaLabel: 'Insert link', icon: 'link' },
-        ],
-      });
-    }
-
-    if (ctx.target === 'tableCell') {
-      groups.push({
-        id: 'cell-lists',
-        ariaLabel: 'Cell lists',
-        items: [
-          { id: 'fmt:ul', label: 'Bullet', ariaLabel: 'Bulleted list in cell', icon: 'list-ul' },
-          { id: 'fmt:ol', label: 'Numbered', ariaLabel: 'Numbered list in cell', icon: 'list-ol' },
-        ],
-      });
-      groups.push({
-        id: 'table-ops',
-        ariaLabel: 'Table actions',
-        items: [
-          { id: 'table:add-row-below', label: '+ Row', ariaLabel: 'Add table row below' },
-          { id: 'table:add-col-right', label: '+ Col', ariaLabel: 'Add table column right' },
           {
-            id: 'submenu:freeze',
-            label: 'Freeze',
-            ariaLabel: 'Freeze custom columns and rows',
-            icon: 'pin',
+            id: 'submenu:block-type',
+            label: typeLabel,
+            ariaLabel: `Block type: ${typeLabel}`,
+            isDropdown: true,
             hasSubmenu: true,
-          },
-        ],
-      });
-    } else if (
-      ctx.target === 'prose' ||
-      ctx.target === 'heading' ||
-      ctx.target === 'list' ||
-      ctx.target === 'blockquote'
-    ) {
-      groups.push({
-        id: 'heading-level',
-        ariaLabel: 'Heading level',
-        items: [
-          {
-            id: 'submenu:convert-heading',
-            label: ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}▾` : 'H▾',
-            ariaLabel: 'Change heading level',
-            textBadge: ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}▾` : 'H▾',
-            pressed: ctx.target === 'heading',
-            hasSubmenu: true,
-          },
-        ],
-      });
-      groups.push({
-        id: 'block-syntax',
-        ariaLabel: 'Block syntax',
-        items: [
-          {
-            id: 'convert:bulletList',
-            label: 'Bullet',
-            ariaLabel: 'Convert to bulleted list',
-            icon: 'list-ul',
-            pressed: ctx.target === 'list' && ctx.listKind === 'ul',
-          },
-          {
-            id: 'convert:orderedList',
-            label: 'Numbered',
-            ariaLabel: 'Convert to numbered list',
-            icon: 'list-ol',
-            pressed: ctx.target === 'list' && ctx.listKind === 'ol',
-          },
-          {
-            id: 'convert:taskList',
-            label: 'Task',
-            ariaLabel: 'Convert to task list',
-            icon: 'task',
-            pressed: ctx.target === 'list' && ctx.listKind === 'task',
-          },
-          {
-            id: 'convert:blockquote',
-            label: 'Quote',
-            ariaLabel: 'Convert to blockquote',
-            icon: 'quote',
-            pressed: ctx.target === 'blockquote',
-          },
-          {
-            id: 'submenu:convert-alert',
-            label: 'Alert',
-            ariaLabel: 'Convert to callout alert',
-            textBadge: '!▾',
-            hasSubmenu: true,
-          },
-          {
-            id: 'convert:code',
-            label: 'Code Block',
-            ariaLabel: 'Convert to code block',
-            icon: 'code',
-          },
-          {
-            id: 'convert:mermaid',
-            label: 'Mermaid',
-            ariaLabel: 'Convert to Mermaid diagram',
-            icon: 'diagram',
+            hasPopupMenu: true,
           },
         ],
       });
@@ -287,9 +314,17 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       });
     }
 
+    if (isTextEditable) {
+      groups.push({
+        id: 'text-style',
+        ariaLabel: 'Inline formatting',
+        items: getInlineFormatItems(ctx.activeFormats),
+      });
+    }
+
     groups.push({
       id: 'review',
-      ariaLabel: 'Comments and quote',
+      ariaLabel: 'Contextual actions',
       items: [
         {
           id: 'submenu:comment',
@@ -298,9 +333,28 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           icon: 'comment',
           hasSubmenu: true,
         },
-        { id: 'action:quote', label: 'Quote', ariaLabel: 'Quote to Chat', icon: 'copy' },
+        { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
       ],
     });
+
+    if (isTextEditable) {
+      groups.push({
+        id: 'overflow',
+        ariaLabel: 'More actions',
+        items: [
+          {
+            id: 'submenu:overflow',
+            label: 'More actions',
+            ariaLabel: 'More actions',
+            icon: 'more',
+            iconOnly: true,
+            hasSubmenu: true,
+            hasPopupMenu: true,
+          },
+        ],
+      });
+    }
+
     return groups;
   }
 
@@ -327,46 +381,28 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       ariaLabel: 'Diagram and code actions',
       items: [{ id: 'block:edit', label: 'Edit', ariaLabel: 'Edit source', icon: 'edit' }],
     });
-  } else if (
-    ctx.target === 'prose' ||
-    ctx.target === 'heading' ||
-    ctx.target === 'list' ||
-    ctx.target === 'blockquote'
-  ) {
+  } else if (isConvertibleTextTarget(ctx.target)) {
+    const typeLabel = getBlockTypeLabel(ctx);
     groups.push({
-      id: 'block-convert',
-      ariaLabel: 'Change syntax',
+      id: 'block-type',
+      ariaLabel: 'Block type',
       items: [
         {
-          id: 'submenu:convert-heading',
-          label: ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}▾` : 'H▾',
-          ariaLabel: 'Change heading level',
-          textBadge: ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}▾` : 'H▾',
-          pressed: ctx.target === 'heading',
+          id: 'submenu:block-type',
+          label: typeLabel,
+          ariaLabel: `Block type: ${typeLabel}`,
+          isDropdown: true,
           hasSubmenu: true,
+          hasPopupMenu: true,
         },
-        { id: 'convert:bulletList', label: 'Bullet', ariaLabel: 'Convert to bulleted list', icon: 'list-ul' },
-        { id: 'convert:orderedList', label: 'Numbered', ariaLabel: 'Convert to numbered list', icon: 'list-ol' },
-        { id: 'convert:taskList', label: 'Task', ariaLabel: 'Convert to task list', icon: 'task' },
-        { id: 'convert:blockquote', label: 'Quote', ariaLabel: 'Convert to blockquote', icon: 'quote' },
-        {
-          id: 'submenu:convert-alert',
-          label: 'Alert',
-          ariaLabel: 'Convert to callout alert',
-          textBadge: '!▾',
-          hasSubmenu: true,
-        },
-        { id: 'convert:code', label: 'Code', ariaLabel: 'Convert to code block', icon: 'code' },
-        { id: 'convert:mermaid', label: 'Mermaid', ariaLabel: 'Convert to Mermaid diagram', icon: 'diagram' },
       ],
     });
   }
 
   groups.push({
-    id: 'block-crud',
-    ariaLabel: 'Block actions',
+    id: 'review',
+    ariaLabel: 'Contextual actions',
     items: [
-      { id: 'block:add-below', label: 'Add', ariaLabel: 'Add new content below', icon: 'plus' },
       {
         id: 'submenu:comment',
         label: 'Comment',
@@ -374,23 +410,63 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         icon: 'comment',
         hasSubmenu: true,
       },
-      { id: 'action:quote', label: 'Quote', ariaLabel: 'Quote to Chat', icon: 'copy' },
-      { id: 'block:delete', label: 'Delete', ariaLabel: 'Delete block', icon: 'trash', danger: true },
+      { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
+    ],
+  });
+
+  groups.push({
+    id: 'overflow',
+    ariaLabel: 'More actions',
+    items: [
+      {
+        id: 'submenu:overflow',
+        label: 'More actions',
+        ariaLabel: 'More actions',
+        icon: 'more',
+        iconOnly: true,
+        hasSubmenu: true,
+        hasPopupMenu: true,
+      },
     ],
   });
 
   return groups;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function renderItemHtml(item: ActionBarItem): string {
   const classes = ['sb-btn', 'sb-btn-compact', 'sb-actionbar-btn'];
+  if (item.iconOnly) classes.push('sb-actionbar-icon-btn');
+  if (item.isDropdown) classes.push('sb-actionbar-dropdown-btn');
   if (item.danger) classes.push('sb-btn-danger');
   const pressedAttr = item.pressed !== undefined ? ` aria-pressed="${String(item.pressed)}"` : '';
-  const hasPopupAttr = item.hasSubmenu ? ' aria-expanded="false"' : '';
-  const content = item.icon
-    ? `${iconSvg(item.icon, 14)}<span class="sb-actionbar-label">${item.label}</span>`
-    : `<span class="sb-actionbar-badge">${item.textBadge ?? item.label}</span>`;
-  return `<button type="button" class="${classes.join(' ')}" data-act-id="${item.id}" aria-label="${item.ariaLabel}" title="${item.ariaLabel}"${pressedAttr}${hasPopupAttr}>${content}</button>`;
+  const hasPopupAttr = item.hasSubmenu
+    ? ` aria-expanded="false"${item.hasPopupMenu ? ' aria-haspopup="menu"' : ''}`
+    : '';
+  const formattedShortcut = item.shortcut ? formatShortcutHint(item.shortcut) : '';
+  const tooltipText = formattedShortcut ? `${item.label}  ${formattedShortcut}` : item.ariaLabel;
+  const shortcutAttr = formattedShortcut ? ` data-shortcut="${escapeHtmlAttr(formattedShortcut)}"` : '';
+  const tipLabelAttr = ` data-tip-label="${escapeHtmlAttr(item.label)}"`;
+
+  let content: string;
+  if (item.isDropdown) {
+    content = `<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span><span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
+  } else if (item.iconOnly && item.icon) {
+    content = iconSvg(item.icon, 14);
+  } else if (item.icon) {
+    content = `${iconSvg(item.icon, 14)}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
+  } else {
+    content = `<span class="sb-actionbar-badge">${escapeHtmlAttr(item.textBadge ?? item.label)}</span>`;
+  }
+
+  return `<button type="button" class="${classes.join(' ')}" data-act-id="${escapeHtmlAttr(item.id)}" aria-label="${escapeHtmlAttr(item.ariaLabel)}" title="${escapeHtmlAttr(tooltipText)}"${tipLabelAttr}${shortcutAttr}${pressedAttr}${hasPopupAttr}>${content}</button>`;
 }
 
 export function createActionBar(
@@ -408,24 +484,82 @@ export function createActionBar(
   subPop.className = 'sb-actionbar-popover';
   subPop.hidden = true;
 
-  container.append(bar, subPop);
+  const statusEl = document.createElement('p');
+  statusEl.className = 'sb-sr-only';
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+
+  container.append(bar, subPop, statusEl);
 
   let currentCtx: ActionBarContext | null = null;
   let openSubmenuId: string | null = null;
+  let lastTriggerBtn: HTMLElement | null = null;
+  const hintPopovers: HTMLElement[] = [];
+  let hintSeq = 0;
+
   const supportsFocusGroup =
     typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
+  const supportsHintTooltip =
+    typeof HTMLButtonElement !== 'undefined' &&
+    'interestForElement' in HTMLButtonElement.prototype &&
+    typeof CSS !== 'undefined' &&
+    CSS.supports?.('position-area', 'block-end');
 
-  const closeSubmenu = () => {
+  const clearHintPopovers = () => {
+    hintPopovers.forEach((tip) => tip.remove());
+    hintPopovers.length = 0;
+  };
+
+  const wireHintTooltips = () => {
+    clearHintPopovers();
+    if (!supportsHintTooltip) return;
+    bar.querySelectorAll<HTMLButtonElement>('button[data-act-id][title]').forEach((btn) => {
+      if (!btn.classList.contains('sb-actionbar-icon-btn')) return;
+      const tipLabel = btn.dataset.tipLabel ?? btn.getAttribute('aria-label') ?? '';
+      const shortcut = btn.dataset.shortcut ?? '';
+      if (!tipLabel) return;
+      const tip = document.createElement('div');
+      tip.id = `sb-actionbar-tip-${++hintSeq}`;
+      tip.className = 'sb-actionbar-hint';
+      tip.setAttribute('popover', 'hint');
+      tip.setAttribute('role', 'tooltip');
+      if (shortcut) {
+        tip.innerHTML = `<span>${escapeHtmlAttr(tipLabel)}</span><kbd class="sb-kbd">${escapeHtmlAttr(shortcut)}</kbd>`;
+        btn.setAttribute('aria-describedby', tip.id);
+      } else {
+        tip.textContent = tipLabel;
+      }
+      btn.setAttribute('interestfor', tip.id);
+      btn.removeAttribute('title');
+      document.body.append(tip);
+      hintPopovers.push(tip);
+    });
+  };
+
+  const announce = (msg: string) => {
+    statusEl.textContent = '';
+    setTimeout(() => {
+      statusEl.textContent = msg;
+    }, 20);
+  };
+
+  const closeSubmenu = (restoreFocus = false) => {
+    const prevTrigger = lastTriggerBtn;
     openSubmenuId = null;
+    lastTriggerBtn = null;
     subPop.hidden = true;
     subPop.innerHTML = '';
     bar.querySelectorAll<HTMLElement>('[aria-expanded="true"]').forEach((btn) => {
       btn.setAttribute('aria-expanded', 'false');
     });
+    if (restoreFocus && prevTrigger && prevTrigger.isConnected) {
+      prevTrigger.focus();
+    }
   };
 
   const close = () => {
-    closeSubmenu();
+    closeSubmenu(false);
+    clearHintPopovers();
     bar.hidden = true;
     bar.classList.remove('open');
     currentCtx = null;
@@ -448,7 +582,9 @@ export function createActionBar(
     const tRect = triggerBtn.getBoundingClientRect();
     const pW = subPop.offsetWidth || 220;
     const pH = subPop.offsetHeight || 120;
-    const left = Math.max(8, Math.min(window.innerWidth - pW - 8, tRect.left));
+    const alignRight = triggerBtn.dataset.actId === 'submenu:overflow';
+    const rawLeft = alignRight ? tRect.right - pW : tRect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - pW - 8, rawLeft));
     const fitsBelow = tRect.bottom + 6 + pH <= window.innerHeight - 8;
     const top = fitsBelow ? tRect.bottom + 6 : Math.max(8, tRect.top - pH - 6);
     subPop.style.left = `${Math.round(left)}px`;
@@ -471,23 +607,244 @@ export function createActionBar(
         parts.push('<span class="sb-actionbar-sep" role="separator" aria-orientation="vertical"></span>');
       }
       parts.push(
-        `<div class="sb-actionbar-group" role="group" aria-label="${g.ariaLabel}">${g.items
+        `<div class="sb-actionbar-group" role="group" aria-label="${escapeHtmlAttr(g.ariaLabel)}">${g.items
           .map(renderItemHtml)
           .join('')}</div>`
       );
     });
     bar.innerHTML = parts.join('');
     syncRovingTabindex();
+    wireHintTooltips();
+  };
+
+  const wireMenuKeyboardNav = (menuEl: HTMLElement) => {
+    if (supportsFocusGroup) return;
+    const getItems = () =>
+      Array.from(
+        menuEl.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+      ).filter((el) => el.offsetParent !== null || !el.closest('[hidden]'));
+
+    getItems().forEach((item) => {
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+    });
+
+    menuEl.addEventListener('keydown', (e) => {
+      const items = getItems();
+      if (items.length === 0) return;
+      const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(curIdx + 1 + items.length) % items.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(curIdx - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === 'Tab') {
+        closeSubmenu(false);
+      }
+    });
+  };
+
+  const isActiveBlockChoice = (kind: ConvertSyntaxKind, ctx: ActionBarContext | null): boolean => {
+    if (!ctx) return false;
+    if (kind === 'paragraph') return ctx.target === 'prose';
+    if (kind.startsWith('heading')) {
+      const depth = Number(kind.slice(7));
+      return ctx.target === 'heading' && (ctx.headingDepth ?? 1) === depth;
+    }
+    if (kind === 'bulletList') return ctx.target === 'list' && (ctx.listKind ?? 'ul') === 'ul';
+    if (kind === 'orderedList') return ctx.target === 'list' && ctx.listKind === 'ol';
+    if (kind === 'taskList') return ctx.target === 'list' && ctx.listKind === 'task';
+    if (kind === 'blockquote') return ctx.target === 'blockquote' && !ctx.alertKind;
+    if (kind.startsWith('alert')) {
+      return ctx.target === 'blockquote' && ctx.alertKind === kind.slice(5).toUpperCase();
+    }
+    if (kind === 'code') return ctx.target === 'code';
+    if (kind === 'mermaid') return ctx.target === 'diagram';
+    return false;
   };
 
   const openSubmenu = (submenuId: string, triggerBtn: HTMLElement) => {
     if (openSubmenuId === submenuId && !subPop.hidden) {
-      closeSubmenu();
+      closeSubmenu(true);
       return;
     }
-    closeSubmenu();
+    closeSubmenu(false);
     openSubmenuId = submenuId;
+    lastTriggerBtn = triggerBtn;
     triggerBtn.setAttribute('aria-expanded', 'true');
+
+    if (submenuId === 'submenu:block-type') {
+      const renderMenuBtn = (
+        kind: ConvertSyntaxKind,
+        label: string,
+        icon?: IconName,
+        badge?: string
+      ) => {
+        const active = isActiveBlockChoice(kind, currentCtx);
+        const leading = icon
+          ? `<span class="sb-actionbar-menu-icon">${iconSvg(icon, 14)}</span>`
+          : `<span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">${escapeHtmlAttr(badge ?? '')}</span>`;
+        const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
+        return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(label)}</span>${check}</button>`;
+      };
+
+      const alerts: Array<{ id: ConvertSyntaxKind; label: string }> = [
+        { id: 'alertNote', label: 'Note' },
+        { id: 'alertTip', label: 'Tip' },
+        { id: 'alertImportant', label: 'Important' },
+        { id: 'alertWarning', label: 'Warning' },
+        { id: 'alertCaution', label: 'Caution' },
+      ];
+      const isAlertActive = Boolean(currentCtx?.alertKind);
+
+      subPop.innerHTML = `
+        <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="Block type">
+          <div class="sb-actionbar-menu-group-label" role="presentation">Text &amp; Headings</div>
+          ${renderMenuBtn('paragraph', 'Paragraph', undefined, 'T')}
+          ${renderMenuBtn('heading1', 'Heading 1', undefined, 'H1')}
+          ${renderMenuBtn('heading2', 'Heading 2', undefined, 'H2')}
+          ${renderMenuBtn('heading3', 'Heading 3', undefined, 'H3')}
+          <hr class="sb-actionbar-menu-sep" />
+          <div class="sb-actionbar-menu-group-label" role="presentation">Lists</div>
+          ${renderMenuBtn('bulletList', 'Bullet list', 'list-ul')}
+          ${renderMenuBtn('orderedList', 'Numbered list', 'list-ol')}
+          ${renderMenuBtn('taskList', 'Task list', 'task')}
+          <hr class="sb-actionbar-menu-sep" />
+          <div class="sb-actionbar-menu-group-label" role="presentation">Blocks</div>
+          ${renderMenuBtn('blockquote', 'Blockquote', 'quote')}
+          <button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${isAlertActive ? ' is-active' : ''}" data-callout-toggle="true" aria-expanded="${String(isAlertActive)}">
+            <span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">!</span>
+            <span class="sb-actionbar-menu-label">Callout</span>
+            <span class="sb-actionbar-menu-check">${iconSvg('chevron-right', 12)}</span>
+          </button>
+          <div class="sb-actionbar-callout-sub" id="sb-actionbar-callout-sub" ${isAlertActive ? '' : 'hidden'}>
+            ${alerts
+              .map((a) => {
+                const active = isActiveBlockChoice(a.id, currentCtx);
+                return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-callout-pill${active ? ' is-active' : ''}" data-sub-kind="${a.id}">${a.label}</button>`;
+              })
+              .join('')}
+          </div>
+          ${renderMenuBtn('code', 'Code block', 'code')}
+          ${renderMenuBtn('mermaid', 'Mermaid', 'diagram')}
+        </div>
+      `;
+
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
+      wireMenuKeyboardNav(menuEl);
+      subPop.hidden = false;
+      positionSubPopover(triggerBtn);
+
+      const calloutToggle = subPop.querySelector('[data-callout-toggle="true"]') as HTMLButtonElement | null;
+      const calloutSub = subPop.querySelector('#sb-actionbar-callout-sub') as HTMLElement | null;
+      calloutToggle?.addEventListener('click', () => {
+        if (!calloutSub) return;
+        const expanded = calloutSub.hidden;
+        calloutSub.hidden = !expanded;
+        calloutToggle.setAttribute('aria-expanded', String(expanded));
+        positionSubPopover(triggerBtn);
+        if (expanded) {
+          (calloutSub.querySelector('button') as HTMLButtonElement | null)?.focus();
+        }
+      });
+
+      subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const kind = b.dataset.subKind as ConvertSyntaxKind;
+          close();
+          callbacks.onConvertSyntax(kind);
+        });
+      });
+
+      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+      return;
+    }
+
+    if (submenuId === 'submenu:overflow') {
+      const convertible = currentCtx ? isConvertibleTextTarget(currentCtx.target) : false;
+      const isTextEditable = Boolean(convertible || currentCtx?.target === 'tableCell');
+      const isSelection = currentCtx?.mode === 'selection';
+      const isBlockMode = currentCtx?.mode === 'block';
+
+      const sections: string[] = [];
+
+      if (isSelection && isTextEditable) {
+        sections.push(
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="clear-formatting"><span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">Tx</span><span class="sb-actionbar-menu-label">Clear formatting</span></button>`
+        );
+      }
+
+      if (convertible) {
+        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
+        sections.push('<div class="sb-actionbar-menu-group-label" role="presentation">More headings</div>');
+        for (const depth of [4, 5, 6] as const) {
+          const kind = `heading${depth}` as ConvertSyntaxKind;
+          const active = isActiveBlockChoice(kind, currentCtx);
+          const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
+          sections.push(
+            `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${kind}"><span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">H${depth}</span><span class="sb-actionbar-menu-label">Heading ${depth}</span>${check}</button>`
+          );
+        }
+      }
+
+      if (isSelection && convertible) {
+        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
+        sections.push(
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="edit-block"><span class="sb-actionbar-menu-icon">${iconSvg('edit', 14)}</span><span class="sb-actionbar-menu-label">Edit block</span></button>`
+        );
+      }
+
+      if (isBlockMode) {
+        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
+        sections.push(
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 14)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
+        );
+        sections.push(
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-btn-danger" data-overflow-act="delete-block"><span class="sb-actionbar-menu-icon">${iconSvg('trash', 14)}</span><span class="sb-actionbar-menu-label">Delete block</span></button>`
+        );
+      }
+
+      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="More actions">${sections.join('')}</div>`;
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
+      wireMenuKeyboardNav(menuEl);
+      subPop.hidden = false;
+      positionSubPopover(triggerBtn);
+
+      subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const kind = b.dataset.subKind as ConvertSyntaxKind;
+          close();
+          callbacks.onConvertSyntax(kind);
+        });
+      });
+      subPop.querySelectorAll<HTMLButtonElement>('[data-overflow-act]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const act = b.dataset.overflowAct;
+          const anchor = currentCtx?.anchorEl ?? triggerBtn;
+          close();
+          if (act === 'clear-formatting') {
+            callbacks.onClearFormatting?.();
+            announce('Formatting cleared');
+          } else if (act === 'edit-block') {
+            callbacks.onEditBlock();
+          } else if (act === 'add-below') {
+            callbacks.onOpenInsertBelow(anchor);
+          } else if (act === 'delete-block') {
+            callbacks.onDeleteBlock();
+          }
+        });
+      });
+
+      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+      return;
+    }
 
     if (submenuId === 'submenu:insert-heading' || submenuId === 'submenu:convert-heading') {
       const isInsert = submenuId === 'submenu:insert-heading';
@@ -500,12 +857,14 @@ export function createActionBar(
         { id: 'heading5', label: 'H5' },
         { id: 'heading6', label: 'H6' },
       ];
-      subPop.innerHTML = `<div class="sb-actionbar-menu">${levels
+      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'}>${levels
         .map(
           (lvl) =>
             `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-sub-kind="${lvl.id}">${lvl.label}</button>`
         )
         .join('')}</div>`;
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
+      wireMenuKeyboardNav(menuEl);
       subPop.hidden = false;
       positionSubPopover(triggerBtn);
       subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
@@ -516,7 +875,7 @@ export function createActionBar(
           else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
         });
       });
-      (subPop.querySelector('button') as HTMLButtonElement | null)?.focus();
+      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
       return;
     }
 
@@ -529,12 +888,14 @@ export function createActionBar(
         { id: 'alertWarning', label: 'WARNING' },
         { id: 'alertCaution', label: 'CAUTION' },
       ];
-      subPop.innerHTML = `<div class="sb-actionbar-menu">${alerts
+      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'}>${alerts
         .map(
           (a) =>
             `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-sub-kind="${a.id}">${a.label}</button>`
         )
         .join('')}</div>`;
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
+      wireMenuKeyboardNav(menuEl);
       subPop.hidden = false;
       positionSubPopover(triggerBtn);
       subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
@@ -545,7 +906,7 @@ export function createActionBar(
           else callbacks.onConvertSyntax(kind);
         });
       });
-      (subPop.querySelector('button') as HTMLButtonElement | null)?.focus();
+      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
       return;
     }
 
@@ -574,7 +935,7 @@ export function createActionBar(
       positionSubPopover(triggerBtn);
       const colsInput = subPop.querySelector('#sb-freeze-cols-input') as HTMLInputElement;
       const rowsInput = subPop.querySelector('#sb-freeze-rows-input') as HTMLInputElement;
-      subPop.querySelector('[data-freeze-cancel]')?.addEventListener('click', () => closeSubmenu());
+      subPop.querySelector('[data-freeze-cancel]')?.addEventListener('click', () => closeSubmenu(true));
       subPop.querySelector('#sb-freeze-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const nextCols = Math.max(1, Math.min(maxCols, Number(colsInput.value) || 1));
@@ -602,7 +963,7 @@ export function createActionBar(
       subPop.hidden = false;
       positionSubPopover(triggerBtn);
       const input = subPop.querySelector('#sb-comment-input') as HTMLInputElement;
-      subPop.querySelector('[data-comment-cancel]')?.addEventListener('click', () => closeSubmenu());
+      subPop.querySelector('[data-comment-cancel]')?.addEventListener('click', () => closeSubmenu(true));
       subPop.querySelector('#sb-comment-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const text = input.value.trim();
@@ -719,7 +1080,7 @@ export function createActionBar(
     if (e.key === 'Escape' && !bar.hidden) {
       if (!subPop.hidden) {
         e.stopPropagation();
-        closeSubmenu();
+        closeSubmenu(true);
       } else {
         close();
       }
@@ -730,7 +1091,7 @@ export function createActionBar(
   return {
     element: bar,
     openAtRect: (rect, ctx) => {
-      closeSubmenu();
+      closeSubmenu(false);
       currentCtx = ctx;
       renderBar(ctx);
       bar.hidden = false;
@@ -738,7 +1099,7 @@ export function createActionBar(
       positionFloatingBox(bar, rect);
     },
     openAtElement: (el, ctx) => {
-      closeSubmenu();
+      closeSubmenu(false);
       currentCtx = { ...ctx, anchorEl: el };
       renderBar(currentCtx);
       bar.hidden = false;
@@ -751,8 +1112,10 @@ export function createActionBar(
     contains: (node) => Boolean(node && (bar.contains(node) || subPop.contains(node))),
     destroy: () => {
       document.removeEventListener('keydown', onKeyDown);
+      clearHintPopovers();
       bar.remove();
       subPop.remove();
+      statusEl.remove();
     },
   };
 }
