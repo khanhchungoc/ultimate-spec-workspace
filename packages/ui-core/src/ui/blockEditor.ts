@@ -1,5 +1,6 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
+import { handleEditorFormattingShortcut, handleListIndentKeyDown } from './richEditHelpers.ts';
 
 export { htmlToMarkdown };
 
@@ -830,12 +831,35 @@ export function mountVisualBlockEditor(
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       commit();
-    } else if (e.key === 'Escape') {
+      return;
+    }
+    if (e.key === 'Escape') {
       e.preventDefault();
       cancel();
+      return;
+    }
+    if (!isRawMode && e.currentTarget === targetEl) {
+      if (handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
+        return;
+      }
+      handleEditorFormattingShortcut(e, {
+        onFormat: (cmd) => {
+          if (cmd === 'ul') {
+            targetEl.focus();
+            document.execCommand('insertUnorderedList', false);
+          } else if (cmd === 'ol') {
+            targetEl.focus();
+            document.execCommand('insertOrderedList', false);
+          } else {
+            applyInlineFormat(targetEl, cmd);
+          }
+          checkVisualDirty();
+        },
+        onLink: () => openLinkPopover(targetEl, targetEl, toolbar, checkVisualDirty),
+      });
     }
   };
 
