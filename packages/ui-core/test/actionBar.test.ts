@@ -236,3 +236,41 @@ test('tableCells and renderer support freezeRows and @comment pills safely', () 
   assert.ok(commentHtml.includes('Comment: Check &lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!commentHtml.includes('<script>'));
 });
+
+test('getActionBarGroups supports multiBlock selection with formatting, review, and delete actions', () => {
+  const withText = getActionBarGroups({
+    mode: 'selection',
+    target: 'multiBlock',
+    hasTextBlocks: true,
+    activeFormats: { bold: true },
+  });
+  const textIds = collectIds(withText);
+  assert.deepEqual(
+    withText.map((g) => g.id),
+    ['text-style', 'review', 'selection-ops', 'overflow']
+  );
+  assert.ok(textIds.includes('fmt:bold'));
+  assert.ok(textIds.includes('fmt:italic'));
+  assert.ok(textIds.includes('fmt:code'));
+  assert.ok(!textIds.includes('fmt:link'));
+  assert.ok(textIds.includes('submenu:comment'));
+  assert.ok(textIds.includes('action:quote'));
+  assert.ok(textIds.includes('selection:delete'));
+  assert.ok(textIds.includes('submenu:overflow'));
+  assert.equal(findItem(withText, 'fmt:bold')?.pressed, true);
+  assert.equal(findItem(withText, 'selection:delete')?.danger, true);
+
+  const nonTextOnly = getActionBarGroups({
+    mode: 'selection',
+    target: 'multiBlock',
+    hasTextBlocks: false,
+  });
+  const nonTextIds = collectIds(nonTextOnly);
+  assert.deepEqual(
+    nonTextOnly.map((g) => g.id),
+    ['review', 'selection-ops']
+  );
+  assert.ok(!nonTextIds.includes('fmt:bold'));
+  assert.ok(!nonTextIds.includes('submenu:overflow'));
+  assert.ok(nonTextIds.includes('selection:delete'));
+});

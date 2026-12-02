@@ -14,6 +14,7 @@ export type ActionBarTarget =
   | 'diagram'
   | 'comment'
   | 'divider'
+  | 'multiBlock'
   | 'empty';
 
 export interface ActiveInlineFormats {
@@ -37,6 +38,7 @@ export interface ActionBarContext {
   freezeRows?: number;
   maxCols?: number;
   maxRows?: number;
+  hasTextBlocks?: boolean;
   anchorEl?: HTMLElement;
 }
 
@@ -84,6 +86,7 @@ export interface ActionBarCallbacks {
   onQuoteToChat: () => void;
   onEditBlock: () => void;
   onDeleteBlock: () => void;
+  onDeleteSelection?: () => void;
   onOpenInsertBelow: (anchorEl: HTMLElement) => void;
 }
 
@@ -170,7 +173,8 @@ export function getBlockMenuItems(isInsert: boolean): {
 
 function getInlineFormatItems(
   active?: ActiveInlineFormats,
-  includeLists = false
+  includeLists = false,
+  includeLink = true
 ): ActionBarItem[] {
   const items: ActionBarItem[] = [
     {
@@ -218,14 +222,18 @@ function getInlineFormatItems(
       iconOnly: true,
       pressed: Boolean(active?.code),
     },
-    {
-      id: 'fmt:link',
-      label: 'Link',
-      ariaLabel: 'Insert link',
-      shortcut: '⌘K',
-      icon: 'link',
-      iconOnly: true,
-    },
+    ...(includeLink
+      ? [
+          {
+            id: 'fmt:link',
+            label: 'Link',
+            ariaLabel: 'Insert link',
+            shortcut: '⌘K',
+            icon: 'link' as IconName,
+            iconOnly: true,
+          },
+        ]
+      : []),
   ];
   if (includeLists) {
     items.push(
@@ -311,6 +319,62 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   }
 
   if (ctx.mode === 'selection') {
+    if (ctx.target === 'multiBlock') {
+      const hasText = Boolean(ctx.hasTextBlocks);
+      if (hasText) {
+        groups.push({
+          id: 'text-style',
+          ariaLabel: 'Inline formatting',
+          items: getInlineFormatItems(ctx.activeFormats, false, false),
+        });
+      }
+      groups.push({
+        id: 'review',
+        ariaLabel: 'Contextual actions',
+        items: [
+          {
+            id: 'submenu:comment',
+            label: 'Comment',
+            ariaLabel: 'Add comment',
+            icon: 'comment',
+            hasSubmenu: true,
+          },
+          { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
+        ],
+      });
+      groups.push({
+        id: 'selection-ops',
+        ariaLabel: 'Selection actions',
+        items: [
+          {
+            id: 'selection:delete',
+            label: 'Delete',
+            ariaLabel: 'Delete selected content',
+            icon: 'trash',
+            danger: true,
+          },
+        ],
+      });
+      if (hasText) {
+        groups.push({
+          id: 'overflow',
+          ariaLabel: 'More actions',
+          items: [
+            {
+              id: 'submenu:overflow',
+              label: 'More actions',
+              ariaLabel: 'More actions',
+              icon: 'more',
+              iconOnly: true,
+              hasSubmenu: true,
+              hasPopupMenu: true,
+            },
+          ],
+        });
+      }
+      return groups;
+    }
+
     const convertible = isConvertibleTextTarget(ctx.target);
     const isTextEditable = convertible || ctx.target === 'tableCell';
 
@@ -790,7 +854,11 @@ export function createActionBar(
     if (submenuId === 'submenu:overflow') {
       const isInsert = currentCtx?.mode === 'insert';
       const convertible = currentCtx ? isConvertibleTextTarget(currentCtx.target) : false;
-      const isTextEditable = Boolean(convertible || currentCtx?.target === 'tableCell');
+      const isTextEditable = Boolean(
+        convertible ||
+          currentCtx?.target === 'tableCell' ||
+          (currentCtx?.target === 'multiBlock' && currentCtx?.hasTextBlocks)
+      );
       const isSelection = currentCtx?.mode === 'selection';
       const isBlockMode = currentCtx?.mode === 'block';
 
@@ -1024,6 +1092,12 @@ export function createActionBar(
     if (actId === 'block:delete') {
       close();
       callbacks.onDeleteBlock();
+      return;
+    }
+
+    if (actId === 'selection:delete') {
+      close();
+      (callbacks.onDeleteSelection ?? callbacks.onDeleteBlock)();
       return;
     }
 
