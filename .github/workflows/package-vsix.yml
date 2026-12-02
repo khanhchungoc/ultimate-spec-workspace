@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   package:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,16 +30,30 @@ jobs:
         run: npm install -g @vscode/vsce
 
       - name: Package VSIX
-        run: npm run package --workspace=packages/ide-ext
+        run: |
+          rm -f ./*.vsix
+          npm run package --workspace=packages/ide-ext
+          mv packages/ide-ext/*.vsix ./
+
+      - name: Commit VSIX to repo
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- '*.vsix'
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update packaged VSIX [skip ci]"
+            git push
+          fi
 
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v4
         with:
           name: ba-spec-browser-vsix
-          path: packages/ide-ext/*.vsix
+          path: *.vsix
 
       - name: Attach VSIX to release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" packages/ide-ext/*.vsix --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" *.vsix --clobber
