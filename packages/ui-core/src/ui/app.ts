@@ -1,6 +1,6 @@
 import type { FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
 import { isMermaidFile, mountDiagramCard, type DiagramMountHandle } from '../diagrams/diagramRouter.ts';
-import { animateEnter, pulseElement } from './motion.ts';
+import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -33,7 +33,7 @@ import {
   isBinaryOrReferencePreview,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
-import { mountVisualBlockEditor, type EditorHandle } from './blockEditor.ts';
+import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
 import { iconSvg } from './icons.ts';
 import {
   attachLeftTabInteraction,
@@ -66,7 +66,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activePreviewHandle: PreviewMountHandle | null = null;
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
+  let isRawDocMode = false;
+  let drawerPinned = false;
+  let drawerWidth = 280;
+  let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
+  const collapsedDirs = new Set<string>();
+  const expandedHeadingFiles = new Set<string>();
+  const fileHeadingsCache = new Map<string, Array<{ depth: number; text: string; slug: string }>>();
   const navHistory = createNavigationHistory();
 
   container.innerHTML = `
@@ -83,16 +90,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-new-table-btn" type="button" draggable="true" title="Click to append a table or drag between sections">${iconSvg('table', 15)}<span>+ Table</span></button>
-          <button class="sb-btn" id="sb-quote-file-btn" type="button" title="Copy @file reference (Ctrl+Shift+Q / Right-Click)">${iconSvg('quote', 15)}<span>Quote</span></button>
+          <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Toggle Raw Markdown">${iconSvg('code', 15)}<span>Raw</span></button>
         </div>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <button class="sb-btn" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" title="Settings">${iconSvg('settings', 15)}<span>Settings</span></button>
       </div>
+      <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
+        <div class="sb-drawer-resizer" id="sb-drawer-resizer" aria-hidden="true"></div>
         <div class="sb-drawer-header">
           <span>Workspace Files</span>
-          <button class="sb-btn" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>
+          <div class="sb-drawer-header-actions">
+            <button class="sb-btn sb-btn-compact" id="sb-drawer-collapse-all" type="button" aria-label="Collapse or expand all folders" title="Collapse / Expand All">${iconSvg('chevrons-down-up', 14)}</button>
+            <button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
+            <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>
+          </div>
         </div>
         <input class="sb-drawer-search" id="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
         <div class="sb-tree" id="sb-tree"></div>
@@ -124,6 +136,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <kbd class="sb-kbd">Ctrl+Shift+Q</kbd>
         </button>
       </div>
+      <div class="sb-selection-bar" id="sb-selection-bar" role="toolbar" aria-label="Text formatting">
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="italic" aria-label="Italic" title="Italic"><em>I</em></button>
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="code" title="Inline Code">Code</button>
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="link" title="Link">Link</button>
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="ul" aria-label="Bulleted List" title="Bulleted List" hidden>•</button>
+        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="ol" aria-label="Numbered List" title="Numbered List" hidden>1.</button>
+      </div>
     </div>
   `;
 
@@ -140,13 +160,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
+  const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
+  const drawerResizerEl = container.querySelector('#sb-drawer-resizer') as HTMLElement;
+  const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement;
+  const drawerCollapseAllBtnEl = container.querySelector('#sb-drawer-collapse-all') as HTMLButtonElement;
   const drawerSearchEl = container.querySelector('#sb-drawer-search') as HTMLInputElement;
   const treeEl = container.querySelector('#sb-tree') as HTMLElement;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
-  const newTableBtnEl = container.querySelector('#sb-new-table-btn') as HTMLElement;
+  const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
+  const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
   function setEditingToolbar(editing: boolean) {
     toolbarEl.classList.toggle('is-editing', editing);
@@ -161,7 +186,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveBtnEl.hidden = isBinary;
     cancelBtnEl.hidden = isBinary;
     saveStatusEl.hidden = isBinary;
-    newTableBtnEl.hidden = isBinary;
+    rawDocBtnEl.hidden = isBinary;
     if (isBinary) {
       setEditingToolbar(false);
     }
@@ -185,6 +210,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return settings.ideTheme ?? ideTheme;
   }
 
+  function applyDrawerLayout() {
+    const clampedWidth = Math.max(200, Math.min(600, Math.round(drawerWidth)));
+    drawerWidth = clampedWidth;
+    rootEl.style.setProperty('--sb-drawer-width', `${clampedWidth}px`);
+    rootEl.classList.toggle('sb-drawer-pinned', drawerPinned);
+    drawerPinBtnEl.setAttribute('aria-pressed', String(drawerPinned));
+    drawerPinBtnEl.classList.toggle('primary', drawerPinned);
+    if (drawerPinned && !drawerEl.classList.contains('open')) {
+      void toggleDrawer(true);
+    }
+  }
+
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
@@ -192,7 +229,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffMode: s.diffMode ?? 'sticky',
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
+      drawerPinned: s.drawerPinned ?? settings.drawerPinned,
+      drawerWidth: s.drawerWidth ?? settings.drawerWidth,
     };
+    if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
+    if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
+      drawerWidth = settings.drawerWidth;
+    }
+    applyDrawerLayout();
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
     rootEl.setAttribute('data-font-size', settings.fontSize);
@@ -296,7 +340,67 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void loadFile(relPath, headingSlug);
       }
     },
+    onPreviewBinaryInModal: async (bodyEl, relPath) => {
+      const handle = await mountBinaryPreview(bodyEl, {
+        relativePath: relPath,
+        readBinary: () =>
+          adapter.readBinary
+            ? adapter.readBinary(relPath, activePath)
+            : Promise.reject(new Error('Binary file reading is not supported by this adapter.')),
+        readText: () =>
+          adapter.readTextFile
+            ? adapter.readTextFile(relPath, activePath)
+            : adapter.readFile(relPath),
+        getAssetUrl: () =>
+          adapter.getAssetUrl ? adapter.getAssetUrl(relPath, activePath) : Promise.resolve(''),
+        getFileInfo: () =>
+          adapter.getFileInfo
+            ? adapter.getFileInfo(relPath, activePath)
+            : Promise.resolve({ name: getFileBasename(relPath), size: 0, modifiedAt: '' }),
+        onOpenExternal: () => {
+          if (adapter.openExternal) void adapter.openExternal(relPath, activePath);
+          else void adapter.openSourceFile?.(relPath, activePath);
+        },
+        onQuoteFile: (suffix) => {
+          const ref = suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, suffix ? `${relPath} [${suffix}]` : relPath);
+        },
+      });
+      return () => handle.destroy();
+    },
   });
+
+  function isMarkdownFile(filePath: string): boolean {
+    return /\.(md|markdown)$/i.test(filePath);
+  }
+
+  function extractHeadingsUpToH3(md: string): Array<{ depth: number; text: string; slug: string }> {
+    return parseSpecBlocks(md)
+      .filter((b) => b.type === 'heading' && (b.depth ?? 1) <= 3)
+      .map((b) => {
+        const text = b.raw.replace(/^#{1,6}\s+/, '').trim();
+        return { depth: b.depth ?? 1, text, slug: slugifyHeading(text) };
+      });
+  }
+
+  function collectDirPaths(nodes: FileTreeNode[]): string[] {
+    const dirs: string[] = [];
+    for (const n of nodes) {
+      if (n.kind === 'dir') {
+        dirs.push(n.path);
+        if (n.children?.length) dirs.push(...collectDirPaths(n.children));
+      }
+    }
+    return dirs;
+  }
+
+  function updateCollapseAllButton() {
+    const allDirs = collectDirPaths(cachedTree);
+    const anyExpanded = allDirs.some((d) => !collapsedDirs.has(d));
+    drawerCollapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
+    drawerCollapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
+    drawerCollapseAllBtnEl.setAttribute('aria-label', drawerCollapseAllBtnEl.title);
+  }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
@@ -305,13 +409,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (n.kind === 'dir') {
           const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
           if (!childrenHtml && q) return '';
-          return `<div class="sb-tree-item sb-tree-dir" style="padding-left:${8 + depth * 12}px">${escapeHtml(n.name)}</div>${childrenHtml}`;
+          const isCollapsed = !q && collapsedDirs.has(n.path);
+          const chevron = iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 12);
+          return `<div class="sb-tree-item sb-tree-dir" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${chevron}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${isCollapsed ? '' : childrenHtml}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
         const activeCls = isActive ? ' active' : '';
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
-        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${escapeHtml(n.name)}</div>`;
+        const isMd = isMarkdownFile(n.path);
+        const isExpanded = isMd && expandedHeadingFiles.has(n.path);
+        const expandBtn = isMd
+          ? `<button type="button" class="sb-tree-expand-btn" data-toggle-headings="${escapeHtml(n.path)}" aria-expanded="${String(isExpanded)}" aria-label="Show headings" title="Show headings (H1-H3)">${iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 12)}</button>`
+          : '<span style="width:18px;flex-shrink:0;"></span>';
+        let headingsHtml = '';
+        if (isExpanded) {
+          const headings = fileHeadingsCache.get(n.path) ?? [];
+          headingsHtml = headings
+            .map(
+              (h) =>
+                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px"><span class="sb-tree-heading-level">H${h.depth}</span><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
+            )
+            .join('');
+        }
+        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${expandBtn}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
       })
       .join('');
   }
@@ -320,20 +441,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.classList.toggle('open', open);
     settingsBtnEl.classList.toggle('active', open);
     settingsBtnEl.setAttribute('aria-expanded', String(open));
-    if (open && drawerEl.classList.contains('open')) {
+    if (open && !drawerPinned && drawerEl.classList.contains('open')) {
       void toggleDrawer(false);
     }
   }
 
   async function toggleDrawer(forceOpen?: boolean) {
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
+    if (!opening && drawerPinned && forceOpen !== false) return;
     drawerEl.classList.toggle('open', opening);
     drawerBtnEl.classList.toggle('active', opening);
     drawerBtnEl.setAttribute('aria-expanded', String(opening));
     if (opening) {
-      animateEnter(drawerEl, { y: -4, durationMs: 140 });
       setSettingsOpen(false);
       cachedTree = await adapter.listTree();
+      updateCollapseAllButton();
       treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
     }
   }
@@ -356,6 +478,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditor = null;
     activeEditorDirty = false;
     setEditingToolbar(false);
+    isRawDocMode = false;
+    rawDocBtnEl.setAttribute('aria-pressed', 'false');
+    rawDocBtnEl.classList.remove('primary');
     isDirty = false;
     collapsedHeadings.clear();
     if (!relPath) {
@@ -590,7 +715,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditor = null;
     if (nextText !== currentText) {
       currentText = nextText;
-      isDirty = true;
+      isDirty = nextText !== savedText;
     }
     recomputeDiffs();
     updateSaveUi();
@@ -646,7 +771,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditor = null;
     if (nextText !== currentText) {
       currentText = nextText;
-      isDirty = true;
+      isDirty = nextText !== savedText;
     }
     recomputeDiffs();
     updateSaveUi();
@@ -659,7 +784,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditor = null;
     if (nextText !== currentText) {
       currentText = nextText;
-      isDirty = true;
+      isDirty = nextText !== savedText;
     }
     recomputeDiffs();
     updateSaveUi();
@@ -672,7 +797,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     editingBlockId = null;
     activeEditor = null;
     currentText = nextText;
-    isDirty = true;
+    isDirty = nextText !== savedText;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -684,7 +809,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     editingBlockId = null;
     activeEditor = null;
     currentText = nextText;
-    isDirty = true;
+    isDirty = nextText !== savedText;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -1056,6 +1181,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     closeActiveMoveMenu();
     conflictHostEl.innerHTML = '';
+
+    if (isRawDocMode) {
+      docEl.innerHTML = '';
+      const rawEditor = document.createElement('textarea');
+      rawEditor.className = 'sb-raw-doc-textarea';
+      rawEditor.setAttribute('aria-label', 'Raw Markdown editor');
+      rawEditor.value = currentText;
+      rawEditor.addEventListener('input', () => {
+        currentText = rawEditor.value;
+        isDirty = currentText !== savedText;
+        recomputeDiffs();
+        updateSaveUi();
+      });
+      docEl.appendChild(rawEditor);
+      return;
+    }
+
     const blocks = parseSpecBlocks(currentText);
     docEl.innerHTML = '';
 
@@ -1466,52 +1608,327 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   navForwardBtnEl.addEventListener('click', () => navigateForward());
   drawerBtnEl.addEventListener('click', () => void toggleDrawer());
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
+    if (drawerPinned) {
+      drawerPinned = false;
+      settings = { ...settings, drawerPinned: false };
+      void adapter.saveSettings(settings);
+      applyDrawerLayout();
+    }
     void toggleDrawer(false);
     drawerBtnEl.focus();
   });
-  container.querySelector('#sb-quote-file-btn')?.addEventListener('click', () => {
-    if (activePath) void adapter.copyToClipboard(`@${activePath}`, activePath);
+  drawerPinBtnEl.addEventListener('click', () => {
+    drawerPinned = !drawerPinned;
+    settings = { ...settings, drawerPinned };
+    void adapter.saveSettings(settings);
+    applyDrawerLayout();
   });
-  newTableBtnEl.addEventListener('click', () => {
-    const lineCount = currentText ? currentText.split(/\r?\n/).length : 0;
-    void insertTableAfterLine(lineCount);
+  drawerCollapseAllBtnEl.addEventListener('click', () => {
+    const allDirs = collectDirPaths(cachedTree);
+    const anyExpanded = allDirs.some((d) => !collapsedDirs.has(d));
+    if (anyExpanded) {
+      allDirs.forEach((d) => collapsedDirs.add(d));
+    } else {
+      collapsedDirs.clear();
+    }
+    updateCollapseAllButton();
+    treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
   });
-  newTableBtnEl.addEventListener('dragstart', (e) => {
-    (e as DragEvent).dataTransfer?.setData('application/x-sb-new-table', '1');
+
+  drawerHoverZoneEl.addEventListener('mouseenter', () => {
+    if (drawerHoverTimer) {
+      clearTimeout(drawerHoverTimer);
+      drawerHoverTimer = null;
+    }
+    if (!drawerPinned) void toggleDrawer(true);
+  });
+  drawerEl.addEventListener('mouseenter', () => {
+    if (drawerHoverTimer) {
+      clearTimeout(drawerHoverTimer);
+      drawerHoverTimer = null;
+    }
+  });
+  drawerEl.addEventListener('mouseleave', () => {
+    if (
+      !drawerPinned &&
+      !drawerEl.classList.contains('is-resizing') &&
+      document.activeElement !== drawerSearchEl
+    ) {
+      drawerHoverTimer = setTimeout(() => {
+        if (!drawerPinned && !drawerEl.matches(':hover')) {
+          void toggleDrawer(false);
+        }
+      }, 240);
+    }
+  });
+
+  drawerResizerEl.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    drawerEl.classList.add('is-resizing');
+    const onMove = (ev: MouseEvent) => {
+      drawerWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.65), window.innerWidth - ev.clientX));
+      applyDrawerLayout();
+    };
+    const onUp = () => {
+      drawerEl.classList.remove('is-resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      settings = { ...settings, drawerWidth };
+      void adapter.saveSettings(settings);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+
+  rawDocBtnEl.addEventListener('click', () => {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    isRawDocMode = !isRawDocMode;
+    rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
+    rawDocBtnEl.classList.toggle('primary', isRawDocMode);
+    selectionBarEl.classList.remove('open');
+    renderDocument();
   });
 
   drawerSearchEl.addEventListener('input', () => {
     treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
   });
+
+  async function toggleFileHeadings(filePath: string) {
+    if (expandedHeadingFiles.has(filePath)) {
+      expandedHeadingFiles.delete(filePath);
+      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      return;
+    }
+    if (!fileHeadingsCache.has(filePath)) {
+      try {
+        const md =
+          filePath === activePath
+            ? currentText
+            : adapter.readTextFile
+              ? await adapter.readTextFile(filePath)
+              : await adapter.readFile(filePath);
+        fileHeadingsCache.set(filePath, extractHeadingsUpToH3(md));
+      } catch {
+        fileHeadingsCache.set(filePath, []);
+      }
+    }
+    expandedHeadingFiles.add(filePath);
+    treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+  }
+
   treeEl.addEventListener('click', (e) => {
-    const target = (e.target as HTMLElement).closest('[data-open-path]') as HTMLElement | null;
+    const rawTarget = e.target as HTMLElement;
+    const headingsBtn = rawTarget.closest('[data-toggle-headings]') as HTMLElement | null;
+    if (headingsBtn?.dataset.toggleHeadings) {
+      e.stopPropagation();
+      void toggleFileHeadings(headingsBtn.dataset.toggleHeadings);
+      return;
+    }
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      const dirPath = dirTarget.dataset.toggleDir;
+      if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
+      else collapsedDirs.add(dirPath);
+      updateCollapseAllButton();
+      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      return;
+    }
+    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
-      void toggleDrawer(false);
-      void loadFile(target.dataset.openPath);
+      if (!drawerPinned) void toggleDrawer(false);
+      void loadFile(target.dataset.openPath, target.dataset.openHeading ?? null);
     }
   });
   treeEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const target = (e.target as HTMLElement).closest('[data-open-path]') as HTMLElement | null;
+    const rawTarget = e.target as HTMLElement;
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      e.preventDefault();
+      const dirPath = dirTarget.dataset.toggleDir;
+      if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
+      else collapsedDirs.add(dirPath);
+      updateCollapseAllButton();
+      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      return;
+    }
+    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
       e.preventDefault();
-      void toggleDrawer(false);
-      void loadFile(target.dataset.openPath);
+      if (!drawerPinned) void toggleDrawer(false);
+      void loadFile(target.dataset.openPath, target.dataset.openHeading ?? null);
     }
   });
 
   docEl.addEventListener('click', (e) => {
-    const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"]') as HTMLAnchorElement | null;
-    if (!anchor || anchor.closest('.sb-editing')) return;
+    const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
+    if (anchor.closest('.sb-editing') && !insideTable) return;
+    if (insideTable && window.getSelection()?.toString().trim()) return;
     const rawHref = anchor.getAttribute('href') ?? '';
     const parsed = parseLocalMarkdownLink(rawHref, activePath);
-    if (!parsed.isExternal && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath)) {
+    if (!insideTable && !parsed.isExternal && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath)) {
       e.preventDefault();
       e.stopPropagation();
       void loadFile(parsed.targetPath);
       return;
     }
     void linkController.handleLinkClick(anchor, e);
+  });
+
+  // Floating selection actionbar popup
+  function hideSelectionBar() {
+    selectionBarEl.classList.remove('open');
+  }
+
+  function updateSelectionBar() {
+    if (isRawDocMode) {
+      hideSelectionBar();
+      return;
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !sel.toString().trim()) {
+      hideSelectionBar();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const common = range.commonAncestorContainer;
+    const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
+    if (
+      !commonEl ||
+      !docEl.contains(commonEl) ||
+      commonEl.closest('.sb-raw-textarea, .sb-raw-doc-textarea, .sb-diff-block, .sb-link-accordion')
+    ) {
+      hideSelectionBar();
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      hideSelectionBar();
+      return;
+    }
+
+    const inTableCell = Boolean(commonEl.closest('td, th, .sb-cell-editable'));
+    selectionBarEl.querySelectorAll<HTMLElement>('[data-sel-fmt="ul"], [data-sel-fmt="ol"]').forEach((b) => {
+      b.hidden = !inTableCell;
+    });
+
+    selectionBarEl.classList.add('open');
+    const barW = selectionBarEl.offsetWidth || 200;
+    const barH = selectionBarEl.offsetHeight || 32;
+    const left = Math.max(8, Math.min(window.innerWidth - barW - 8, rect.left + rect.width / 2 - barW / 2));
+    const top = rect.top >= barH + 56 ? rect.top - barH - 8 : rect.bottom + 8;
+    selectionBarEl.style.left = `${Math.round(left)}px`;
+    selectionBarEl.style.top = `${Math.round(top)}px`;
+  }
+
+  docEl.addEventListener('mouseup', () => requestAnimationFrame(updateSelectionBar));
+  docEl.addEventListener('keyup', () => requestAnimationFrame(updateSelectionBar));
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      hideSelectionBar();
+    }
+  });
+
+  selectionBarEl.addEventListener('mousedown', (e) => {
+    if ((e.target as HTMLElement).closest('button')) {
+      e.preventDefault();
+    }
+  });
+
+  function selectTextInElement(root: HTMLElement, targetText: string): boolean {
+    if (!targetText) return false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Text | null;
+    while ((node = walker.nextNode() as Text | null)) {
+      const idx = node.data.indexOf(targetText);
+      if (idx >= 0) {
+        const r = document.createRange();
+        r.setStart(node, idx);
+        r.setEnd(node, idx + targetText.length);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  selectionBarEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-sel-fmt]') as HTMLButtonElement | null;
+    if (!btn) return;
+    const fmt = btn.dataset.selFmt as 'bold' | 'italic' | 'code' | 'link' | 'ul' | 'ol' | undefined;
+    if (!fmt) return;
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    const common = range.commonAncestorContainer;
+    const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
+    if (!commonEl) return;
+
+    let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
+    if (!editableEl && !activeEditor) {
+      const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      const blockId = blockEl?.dataset.blockId;
+      const selectedStr = sel.toString();
+      if (blockEl && blockId) {
+        const blocks = parseSpecBlocks(currentText);
+        const idx = blocks.findIndex((b) => b.id === blockId);
+        const block = idx >= 0 ? blocks[idx] : null;
+        if (
+          block &&
+          block.type !== 'thematicBreak' &&
+          block.type !== 'htmlComment' &&
+          block.type !== 'htmlDiagram' &&
+          block.type !== 'diagram'
+        ) {
+          let initialCell: { row: number; col: number } | undefined;
+          if (block.type === 'table') {
+            const cellEl = commonEl.closest('th, td') as HTMLTableCellElement | null;
+            const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
+            if (cellEl && trEl) {
+              const isHeader = Boolean(trEl.closest('thead'));
+              const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
+              initialCell = { row: rowIdx, col: cellEl.cellIndex };
+            }
+          }
+          const rangeLines = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
+          openBlockEditor(blockEl, blocks, idx, rangeLines, initialCell);
+          editableEl =
+            (blockEl.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
+            (blockEl.querySelector('[contenteditable="true"]') as HTMLElement | null);
+          if (editableEl) {
+            selectTextInElement(editableEl, selectedStr);
+          }
+        }
+      }
+    }
+
+    if (!editableEl) return;
+    if (fmt === 'link') {
+      openLinkPopover(btn, editableEl, selectionBarEl, () => {
+        editableEl?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    } else if (fmt === 'ul') {
+      editableEl.focus();
+      document.execCommand('insertUnorderedList', false);
+      editableEl.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (fmt === 'ol') {
+      editableEl.focus();
+      document.execCommand('insertOrderedList', false);
+      editableEl.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      applyInlineFormat(editableEl, fmt);
+      editableEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    hideSelectionBar();
   });
 
   settingsBtnEl.addEventListener('click', () => {
@@ -1564,9 +1981,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
     if (
+      !drawerPinned &&
       drawerEl.classList.contains('open') &&
       !drawerEl.contains(target) &&
-      !drawerBtnEl.contains(target)
+      !drawerBtnEl.contains(target) &&
+      !drawerHoverZoneEl.contains(target)
     ) {
       void toggleDrawer(false);
     }
@@ -1583,8 +2002,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !activeEditor.el.contains(target) &&
       !editHostEl.contains(target) &&
       !saveBtnEl.contains(target) &&
+      !selectionBarEl.contains(target) &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
+      !target.closest('.sb-link-action-popover') &&
+      !target.closest('.sb-link-modal-backdrop') &&
       !target.closest('.sb-table-ctx-menu') &&
       !target.closest('#sb-cancel-btn') &&
       !target.closest('.sb-row-hover-tab') &&

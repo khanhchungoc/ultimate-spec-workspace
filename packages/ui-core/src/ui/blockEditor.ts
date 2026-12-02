@@ -15,11 +15,6 @@ export interface BlockEditorCallbacks {
   toolbarHost?: HTMLElement;
 }
 
-const SVG_ATTRS =
-  'width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-
-const ICON_BREAK = `<svg ${SVG_ATTRS}><path d="M13 4v4a2 2 0 0 1-2 2H4"/><path d="M7 7l-3 3 3 3"/></svg>`;
-
 export function applyInlineFormat(
   editableEl: HTMLElement,
   command: 'bold' | 'italic' | 'underline' | 'code' | 'br'
@@ -558,18 +553,8 @@ export function mountVisualBlockEditor(
     btn.contentEditable = 'false';
   });
 
-  const breakButtonHtml = isHeading
-    ? ''
-    : `<button type="button" class="sb-btn sb-btn-compact" data-fmt="br" aria-label="Line Break" title="Line Break">${ICON_BREAK}</button>`;
-
   const toolbar = createEditorToolbar(
     `
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="italic" aria-label="Italic" title="Italic"><em>I</em></button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="code" title="Inline Code">Code</button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="link" title="Link">Link</button>
-    ${breakButtonHtml}
-    <span class="sb-toolbar-sep"></span>
     <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw MD</button>
     <button type="button" class="sb-btn sb-btn-compact primary sb-edit-done" title="Done (Ctrl+S)">Done</button>
     <button type="button" class="sb-btn sb-btn-compact sb-edit-cancel" title="Cancel (Esc)">Cancel</button>
