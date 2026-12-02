@@ -44,7 +44,9 @@ export type IconName =
   | 'file'
   | 'file-code'
   | 'mail'
-  | 'fit-width';
+  | 'fit-width'
+  | 'reply'
+  | 'reopen';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -113,6 +115,8 @@ const ICON_PATHS: Record<IconName, string> = {
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   'fit-width':
     '<path d="M2 5v14"/><path d="M22 5v14"/><path d="M6 12h12"/><path d="m9 9-3 3 3 3"/><path d="m15 9 3 3-3 3"/>',
+  reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  reopen: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
 };
 
 const FILE_TYPE_ICONS: Record<string, IconName> = {
