@@ -93,6 +93,7 @@ import {
   restoreExpandedDirs,
 } from './treeScroll.ts';
 import { mountTableEditor } from './tableEditor.ts';
+import { clearSelectionFormatting, detectSelectionFormats } from './richEditHelpers.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   let activePath = '';
@@ -1298,7 +1299,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function saveTableReplacement(
     blocks: SpecBlock[],
     blockIdx: number,
-    md: string
+    md: string,
+    freezeConfig?: { freezeCols: number; freezeRows: number }
   ) {
     const block = blocks[blockIdx];
     const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
@@ -1308,8 +1310,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       prev!.endLine === block.startLine - 1 &&
       /table-config:/i.test(prev!.raw);
 
-    const freezeCols = block.table?.freezeCols ?? 1;
-    const freezeRows = block.table?.freezeRows ?? 1;
+    const freezeCols = freezeConfig?.freezeCols ?? block.table?.freezeCols ?? 1;
+    const freezeRows = freezeConfig?.freezeRows ?? block.table?.freezeRows ?? 1;
     const configLine = serializeTableConfigComment({
       freezeCols,
       freezeRows,
@@ -1561,6 +1563,312 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
+  let closeActiveTableViewMenu: (() => void) | null = null;
+
+  function attachTableViewHeaderHandles(
+    wrapper: HTMLElement,
+    block: SpecBlock,
+    blocks: SpecBlock[],
+    blockIdx: number
+  ) {
+    if (!block.table) return;
+    const wrapEl = wrapper.querySelector('.spec-table-wrap') as HTMLElement | null;
+    const tableEl = wrapEl?.querySelector('table') as HTMLTableElement | null;
+    if (!wrapEl || !tableEl) return;
+
+    const { headers, alignments, rows } = block.table;
+    const freezeCols = Math.max(1, block.table.freezeCols ?? 1);
+    const freezeRows = Math.max(1, block.table.freezeRows ?? 1);
+
+    const colHandleBtn = document.createElement('button');
+    colHandleBtn.type = 'button';
+    colHandleBtn.className = 'sb-col-handle-btn';
+    colHandleBtn.setAttribute('aria-label', 'Column actions');
+    colHandleBtn.setAttribute('aria-expanded', 'false');
+    colHandleBtn.title = 'Column actions';
+    colHandleBtn.innerHTML = iconSvg('more', 14).replace(
+      /<circle cx="12" cy="12" r="1"\/>.*$/,
+      '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>'
+    );
+    colHandleBtn.style.display = 'none';
+
+    const rowHandleBtn = document.createElement('button');
+    rowHandleBtn.type = 'button';
+    rowHandleBtn.className = 'sb-row-handle-btn';
+    rowHandleBtn.setAttribute('aria-label', 'Row actions');
+    rowHandleBtn.setAttribute('aria-expanded', 'false');
+    rowHandleBtn.title = 'Row actions';
+    rowHandleBtn.innerHTML = colHandleBtn.innerHTML;
+    rowHandleBtn.style.display = 'none';
+
+    const ctxMenu = document.createElement('div');
+    ctxMenu.className = 'sb-table-ctx-menu';
+    ctxMenu.setAttribute('role', 'menu');
+    ctxMenu.style.display = 'none';
+
+    wrapper.append(rowHandleBtn, colHandleBtn, ctxMenu);
+
+    let activeRowIdx: number | null = null;
+    let activeColIdx: number | null = null;
+    let menuState: { kind: 'row' | 'col'; idx: number } | null = null;
+
+    const clearHighlights = () => {
+      tableEl
+        .querySelectorAll('.sb-table-col-selected, .sb-table-row-selected')
+        .forEach((el) => el.classList.remove('sb-table-col-selected', 'sb-table-row-selected'));
+    };
+
+    const closeMenu = () => {
+      menuState = null;
+      ctxMenu.style.display = 'none';
+      ctxMenu.innerHTML = '';
+      rowHandleBtn.setAttribute('aria-expanded', 'false');
+      colHandleBtn.setAttribute('aria-expanded', 'false');
+      clearHighlights();
+      if (closeActiveTableViewMenu === closeMenu) {
+        closeActiveTableViewMenu = null;
+      }
+    };
+
+    const hideHandles = () => {
+      if (menuState) return;
+      rowHandleBtn.classList.remove('visible');
+      colHandleBtn.classList.remove('visible');
+      rowHandleBtn.style.display = 'none';
+      colHandleBtn.style.display = 'none';
+    };
+
+    const positionColHandle = (colIdx: number) => {
+      const th = tableEl.querySelectorAll('thead th')[colIdx] as HTMLElement | undefined;
+      if (!th) return;
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const thRect = th.getBoundingClientRect();
+      const wrapRect = wrapEl.getBoundingClientRect();
+      if (thRect.width > 0 && (thRect.right < wrapRect.left + 12 || thRect.left > wrapRect.right - 12)) {
+        colHandleBtn.style.display = 'none';
+        return;
+      }
+      colHandleBtn.style.display = 'inline-flex';
+      colHandleBtn.classList.add('visible');
+      colHandleBtn.style.top = `${Math.round(thRect.top - wrapperRect.top + 3)}px`;
+      const visibleRight = wrapRect.width > 0 ? Math.min(wrapRect.right, thRect.right) : thRect.right;
+      colHandleBtn.style.left = `${Math.round(visibleRight - wrapperRect.left - 24)}px`;
+    };
+
+    const positionRowHandle = (rowIdx: number) => {
+      const tr = tableEl.querySelectorAll('tbody tr')[rowIdx] as HTMLElement | undefined;
+      if (!tr) return;
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const trRect = tr.getBoundingClientRect();
+      const wrapRect = wrapEl.getBoundingClientRect();
+      rowHandleBtn.style.display = 'inline-flex';
+      rowHandleBtn.classList.add('visible');
+      rowHandleBtn.style.top = `${Math.round(trRect.top - wrapperRect.top + Math.max(2, (trRect.height - 20) / 2))}px`;
+      rowHandleBtn.style.left = `${Math.round(wrapRect.left - wrapperRect.left - 22)}px`;
+    };
+
+    const toTsv = (data: string[][]) =>
+      data
+        .map((r) => r.map((c) => c.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t'))
+        .join('\n');
+
+    const openMenu = (kind: 'row' | 'col', idx: number, anchorBtn: HTMLElement) => {
+      if (menuState && menuState.kind === kind && menuState.idx === idx) {
+        closeMenu();
+        return;
+      }
+      closeActiveTableViewMenu?.();
+      clearHighlights();
+      menuState = { kind, idx };
+      closeActiveTableViewMenu = closeMenu;
+
+      if (kind === 'row') {
+        rowHandleBtn.setAttribute('aria-expanded', 'true');
+        const tr = tableEl.querySelectorAll('tbody tr')[idx];
+        tr?.classList.add('sb-table-row-selected');
+        const targetFreezeRows = idx + 2;
+        const freezeHtml =
+          freezeRows !== targetFreezeRows
+            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${idx + 1}</span></button>`
+            : '';
+        const unfreezeHtml =
+          freezeRows > 1
+            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
+            : '';
+        ctxMenu.innerHTML = `
+          <button type="button" class="sb-ctx-item" data-menu-act="row-up" ${idx <= 0 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-down" ${idx >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
+          ${freezeHtml}
+          ${unfreezeHtml}
+          <button type="button" class="sb-ctx-item" data-menu-act="row-copy">${iconSvg('copy', 14)}<span>Copy Row TSV</span></button>
+          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del" ${rows.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Row</span></button>
+        `;
+      } else {
+        colHandleBtn.setAttribute('aria-expanded', 'true');
+        tableEl.querySelectorAll('thead tr, tbody tr').forEach((tr) => {
+          (tr.children[idx] as HTMLElement | undefined)?.classList.add('sb-table-col-selected');
+        });
+        const targetFreezeCols = idx + 1;
+        const freezeHtml =
+          freezeCols !== targetFreezeCols
+            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
+            : '';
+        const unfreezeHtml =
+          freezeCols > 1
+            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
+            : '';
+        ctxMenu.innerHTML = `
+          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
+          ${freezeHtml}
+          ${unfreezeHtml}
+          <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${iconSvg('copy', 14)}<span>Copy Col TSV</span></button>
+          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
+        `;
+      }
+
+      ctxMenu.style.display = 'block';
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const btnRect = anchorBtn.getBoundingClientRect();
+      const menuWidth = ctxMenu.offsetWidth || 180;
+      const rawLeft = btnRect.left - wrapperRect.left;
+      const clampedLeft = Math.max(0, Math.min(Math.max(0, wrapper.clientWidth - menuWidth), rawLeft));
+      ctxMenu.style.top = `${Math.round(btnRect.bottom - wrapperRect.top + 4)}px`;
+      ctxMenu.style.left = `${Math.round(clampedLeft)}px`;
+    };
+
+    wrapper.addEventListener('mousemove', (e) => {
+      if (activeEditor?.el === wrapper || menuState) return;
+      const target = e.target as HTMLElement;
+      if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) return;
+      const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
+      if (tr && tableEl.contains(tr)) {
+        const rIdx = Array.from(tr.parentElement?.children ?? []).indexOf(tr);
+        if (rIdx >= 0) {
+          activeRowIdx = rIdx;
+          positionRowHandle(rIdx);
+        }
+      } else {
+        rowHandleBtn.classList.remove('visible');
+        rowHandleBtn.style.display = 'none';
+      }
+      const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+      if (cellEl && tableEl.contains(cellEl)) {
+        activeColIdx = cellEl.cellIndex;
+        positionColHandle(activeColIdx);
+      }
+    });
+
+    wrapper.addEventListener('mouseleave', () => {
+      hideHandles();
+    });
+
+    colHandleBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    rowHandleBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    ctxMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+
+    colHandleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activeColIdx !== null && activeColIdx >= 0 && activeColIdx < headers.length) {
+        openMenu('col', activeColIdx, colHandleBtn);
+      }
+    });
+    rowHandleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activeRowIdx !== null && activeRowIdx >= 0 && activeRowIdx < rows.length) {
+        openMenu('row', activeRowIdx, rowHandleBtn);
+      }
+    });
+
+    ctxMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = (e.target as HTMLElement).closest('button[data-menu-act]') as HTMLButtonElement | null;
+      if (!btn || btn.disabled || !menuState) return;
+      const act = btn.dataset.menuAct;
+      const idx = menuState.idx;
+      const nextHeaders = [...headers];
+      const nextAlignments = [...alignments];
+      const nextRows = rows.map((r) => [...r]);
+
+      if (act === 'row-up' && idx > 0) {
+        closeMenu();
+        moveTableRowInDoc(block, idx, idx - 1);
+      } else if (act === 'row-down' && idx < nextRows.length - 1) {
+        closeMenu();
+        moveTableRowInDoc(block, idx, idx + 1);
+      } else if (act === 'row-insert-above') {
+        nextRows.splice(idx, 0, nextHeaders.map(() => ''));
+        closeMenu();
+        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      } else if (act === 'row-insert-below') {
+        nextRows.splice(idx + 1, 0, nextHeaders.map(() => ''));
+        closeMenu();
+        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      } else if (act === 'row-freeze') {
+        closeMenu();
+        freezeTableById(block.id, freezeCols, idx + 2);
+      } else if (act === 'row-unfreeze') {
+        closeMenu();
+        freezeTableById(block.id, freezeCols, 1);
+      } else if (act === 'row-copy') {
+        void adapter.copyToClipboard(toTsv([nextRows[idx] ?? []]), `Row ${idx + 1}`);
+        closeMenu();
+      } else if (act === 'row-del' && nextRows.length > 1) {
+        nextRows.splice(idx, 1);
+        const clampedFreezeRows = Math.max(1, Math.min(freezeRows, nextRows.length + 1));
+        closeMenu();
+        saveTableReplacement(
+          blocks,
+          blockIdx,
+          serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
+          { freezeCols, freezeRows: clampedFreezeRows }
+        );
+      } else if (act === 'col-insert-left') {
+        nextHeaders.splice(idx, 0, `Col ${nextHeaders.length + 1}`);
+        nextAlignments.splice(idx, 0, 'left');
+        nextRows.forEach((r) => r.splice(idx, 0, ''));
+        closeMenu();
+        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      } else if (act === 'col-insert-right') {
+        nextHeaders.splice(idx + 1, 0, `Col ${nextHeaders.length + 1}`);
+        nextAlignments.splice(idx + 1, 0, 'left');
+        nextRows.forEach((r) => r.splice(idx + 1, 0, ''));
+        closeMenu();
+        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      } else if (act === 'col-freeze') {
+        closeMenu();
+        freezeTableById(block.id, idx + 1, freezeRows);
+      } else if (act === 'col-unfreeze') {
+        closeMenu();
+        freezeTableById(block.id, 1, freezeRows);
+      } else if (act === 'col-copy') {
+        const colValues = [nextHeaders[idx] ?? '', ...nextRows.map((r) => r[idx] ?? '')];
+        void adapter.copyToClipboard(colValues.join('\n'), `Column ${nextHeaders[idx] || idx + 1}`);
+        closeMenu();
+      } else if (act === 'col-del' && nextHeaders.length > 1) {
+        nextHeaders.splice(idx, 1);
+        nextAlignments.splice(idx, 1);
+        nextRows.forEach((r) => r.splice(idx, 1));
+        const clampedFreezeCols = Math.max(1, Math.min(freezeCols, nextHeaders.length));
+        closeMenu();
+        saveTableReplacement(
+          blocks,
+          blockIdx,
+          serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
+          { freezeCols: clampedFreezeCols, freezeRows }
+        );
+      }
+    });
+  }
+
   function getTableLineRange(blocks: SpecBlock[], idx: number): { startLine: number; endLine: number } {
     const block = blocks[idx];
     const prev = idx > 0 ? blocks[idx - 1] : null;
@@ -1762,6 +2070,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
+    closeActiveTableViewMenu?.();
     if (activeEditor) {
       activeEditor.handle.commit();
     }
@@ -1781,10 +2090,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             activeEditorDirty = dirty;
             updateSaveUi();
           },
-          onSave: (md) => {
+          onSave: (md, _colWidths, freezeConfig) => {
             activeEditorDirty = false;
             setEditingToolbar(false);
-            saveTableReplacement(blocks, blockIdx, md);
+            saveTableReplacement(blocks, blockIdx, md, freezeConfig);
           },
           onCancel: () => {
             editingBlockId = null;
@@ -1949,6 +2258,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     closeActiveMoveMenu();
+    closeActiveTableViewMenu?.();
     conflictHostEl.innerHTML = '';
 
     if (isRawDocMode) {
@@ -2222,6 +2532,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             if (
               target.closest('.sb-table-overlay-bar') ||
               target.closest('.sb-left-tab') ||
+              target.closest('.sb-col-handle-btn') ||
+              target.closest('.sb-row-handle-btn') ||
+              target.closest('.sb-table-ctx-menu') ||
               target.closest('a[data-spec-link="true"]') ||
               activeEditor?.el === wrapper
             ) {
@@ -2239,6 +2552,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             openBlockEditor(wrapper, blocks, i, range, initialCell);
           });
           attachTableRowHoverTab(wrapper, block);
+          attachTableViewHeaderHandles(wrapper, block, blocks, i);
         } else {
           if (block.type === 'heading') {
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
@@ -2794,11 +3108,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     mode: 'selection' | 'block',
     commonEl?: HTMLElement | null
   ): ActionBarContext {
+    const activeFormats = mode === 'selection' ? detectSelectionFormats(commonEl) : undefined;
     const inTableCell = Boolean(commonEl?.closest('td, th, .sb-cell-editable'));
     if (inTableCell && block.type === 'table') {
       return {
         mode,
         target: 'tableCell',
+        activeFormats,
         freezeCols: block.table?.freezeCols ?? 1,
         freezeRows: block.table?.freezeRows ?? 1,
         maxCols: Math.max(1, block.table?.headers.length ?? 1),
@@ -2809,6 +3125,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let target: ActionBarTarget = 'prose';
     let headingDepth: number | undefined;
     let listKind: 'ul' | 'ol' | 'task' | undefined;
+    let alertKind: string | undefined;
 
     switch (block.type) {
       case 'heading':
@@ -2821,9 +3138,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else if (/^\s*\d+\.\s+/.test(block.raw)) listKind = 'ol';
         else listKind = 'ul';
         break;
-      case 'blockquote':
+      case 'blockquote': {
         target = 'blockquote';
+        const alertMatch = block.raw.match(
+          /^\s*>\s*(?:\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]|(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\s*<br\s*\/?>)/i
+        );
+        if (alertMatch) {
+          alertKind = (alertMatch[1] || alertMatch[2]).toUpperCase();
+        }
         break;
+      }
       case 'table':
         target = 'table';
         break;
@@ -2850,6 +3174,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target,
       headingDepth,
       listKind,
+      alertKind,
+      activeFormats,
       freezeCols: block.table?.freezeCols ?? 1,
       freezeRows: block.table?.freezeRows ?? 1,
       maxCols: Math.max(1, block.table?.headers.length ?? 1),
@@ -2857,13 +3183,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
   }
 
-  function applySelectionInlineFormat(fmt: InlineFormatCommand, triggerBtn: HTMLElement) {
+  function ensureSelectionEditableEl(): HTMLElement | null {
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
+    if (!sel || sel.rangeCount === 0) return null;
     const range = sel.getRangeAt(0);
     const common = range.commonAncestorContainer;
     const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
-    if (!commonEl) return;
+    if (!commonEl) return null;
 
     let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
     if (!editableEl && !activeEditor) {
@@ -2872,14 +3198,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const selectedStr = sel.toString();
       if (blockEl && blockId) {
         if (blockEl.classList.contains('sb-diff-block')) {
-          if (blockEl.classList.contains('sb-diff-removed')) return;
+          if (blockEl.classList.contains('sb-diff-removed')) return null;
           const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
           if (activeDiff) {
             lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, activeDiff.id);
             recomputeDiffs();
             renderDocument();
             blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
-            if (!blockEl) return;
+            if (!blockEl) return null;
           }
         }
         const blocks = parseSpecBlocks(currentText);
@@ -2913,20 +3239,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
     }
+    return editableEl;
+  }
 
+  function applySelectionInlineFormat(fmt: InlineFormatCommand, triggerBtn: HTMLElement) {
+    const editableEl = ensureSelectionEditableEl();
     if (!editableEl) return;
     if (fmt === 'link') {
       openLinkPopover(triggerBtn, editableEl, actionBar.element, () => {
         editableEl?.dispatchEvent(new Event('input', { bubbles: true }));
         actionBar.close();
       });
-    } else if (fmt === 'ul') {
+    } else if (fmt === 'ul' || fmt === 'ol') {
+      const isHeadingEditable = /^h[1-6]$/i.test(editableEl.tagName);
+      if (isHeadingEditable && actionBarAnchor.blockId) {
+        convertBlockById(actionBarAnchor.blockId, fmt === 'ul' ? 'bulletList' : 'orderedList');
+        return;
+      }
       editableEl.focus();
-      document.execCommand('insertUnorderedList', false);
-      editableEl.dispatchEvent(new Event('input', { bubbles: true }));
-    } else if (fmt === 'ol') {
-      editableEl.focus();
-      document.execCommand('insertOrderedList', false);
+      document.execCommand(fmt === 'ul' ? 'insertUnorderedList' : 'insertOrderedList', false);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
       applyInlineFormat(editableEl, fmt);
@@ -2934,9 +3265,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  function applySelectionClearFormatting() {
+    const editableEl = ensureSelectionEditableEl();
+    if (!editableEl) return;
+    if (clearSelectionFormatting(editableEl)) {
+      editableEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
   const actionBar = createActionBar(rootEl, {
     onInlineFormat: (cmd, triggerBtn) => {
       applySelectionInlineFormat(cmd, triggerBtn);
+    },
+    onClearFormatting: () => {
+      applySelectionClearFormatting();
     },
     onInsertSyntax: (kind) => {
       insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
@@ -3039,7 +3381,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-table-overlay-bar, .sb-collapse-btn, .sb-diagram-bar'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-table-overlay-bar, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar'
       )
     ) {
       return;
@@ -3151,6 +3493,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')
     ) {
       actionBar.close();
+    }
+
+    if (!target.closest('.sb-table-ctx-menu, .sb-col-handle-btn, .sb-row-handle-btn')) {
+      closeActiveTableViewMenu?.();
     }
 
     if (

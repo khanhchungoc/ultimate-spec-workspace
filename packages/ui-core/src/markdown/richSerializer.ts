@@ -185,9 +185,24 @@ export function htmlToMarkdown(containerEl: HTMLElement, blockType: SpecBlockTyp
   }
 
   if (blockType === 'list') {
-    const listEl = containerEl.querySelector('ul, ol');
-    if (listEl) {
-      return serializeList(listEl as HTMLElement, listEl.tagName.toLowerCase() === 'ol');
+    const nonUiChildren = Array.from(containerEl.childNodes ?? []).filter((c) => {
+      if (c.nodeType === 3) return Boolean(c.textContent?.trim());
+      if (c.nodeType === 1) return !isUiChromeElement(c as HTMLElement);
+      return false;
+    });
+    if (
+      nonUiChildren.length === 1 &&
+      nonUiChildren[0].nodeType === 1 &&
+      /^(ul|ol)$/i.test((nonUiChildren[0] as HTMLElement).tagName)
+    ) {
+      const onlyList = nonUiChildren[0] as HTMLElement;
+      return serializeList(onlyList, onlyList.tagName.toLowerCase() === 'ol');
+    }
+    if (nonUiChildren.length <= 1) {
+      const listEl = containerEl.querySelector('ul, ol');
+      if (listEl) {
+        return serializeList(listEl as HTMLElement, listEl.tagName.toLowerCase() === 'ol');
+      }
     }
   }
 
