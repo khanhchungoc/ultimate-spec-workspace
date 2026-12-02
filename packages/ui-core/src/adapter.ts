@@ -21,6 +21,7 @@ export interface UserSettings {
   drawerWidth?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
+  expandedDirs?: string[];
 }
 
 export interface StorageCapabilities {
@@ -47,6 +48,12 @@ export interface StorageAdapter {
   openExternal?(relativePath: string, docRelativePath?: string): Promise<void>;
   saveFile(relativePath: string, content: string): Promise<void>;
   openFile(relativePath: string): Promise<void>;
+  openInNewTab?(
+    relativePath: string,
+    headingSlug?: string | null,
+    docRelativePath?: string
+  ): Promise<void>;
+  consumeInitialHeading?(relativePath: string): Promise<string | null>;
   openSourceFile?(relativePath: string, docRelativePath?: string): Promise<void>;
   readHtmlDiagrams(docRelativePath: string, paths: string[]): Promise<Record<string, string>>;
   saveHtmlDiagram(docRelativePath: string, relativePath: string, html: string): Promise<void>;
@@ -57,6 +64,6 @@ export interface StorageAdapter {
   getTheme?(): Promise<'light' | 'dark'>;
   onExternalChange(callback: (event: ExternalChangeEvent) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
-  onSwitchFile?(callback: (path: string) => void): () => void;
+  onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
 }

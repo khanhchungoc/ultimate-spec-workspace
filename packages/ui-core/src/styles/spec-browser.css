@@ -567,14 +567,16 @@
   left: 0;
   right: 0;
   z-index: 3;
-  height: 26px;
-  padding: 0 10px;
+  min-height: 26px;
+  max-height: 50px;
+  padding: 4px 10px;
   box-sizing: border-box;
   background: var(--sb-surface);
   border-bottom: 1px solid var(--sb-border);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  overflow: hidden;
 }
 
 .sb-tree-breadcrumbs[hidden] {
@@ -583,12 +585,14 @@
 
 .sb-tree-breadcrumbs-inner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  align-content: flex-start;
+  row-gap: 2px;
+  column-gap: 2px;
   min-width: 0;
   width: 100%;
   overflow: hidden;
-  white-space: nowrap;
 }
 
 .sb-tree-breadcrumb-item {
@@ -604,10 +608,11 @@
   color: var(--sb-muted);
   cursor: pointer;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex-shrink: 1;
+  flex: 0 1 auto;
 }
 
 .sb-tree-breadcrumb-item:hover {
@@ -623,7 +628,10 @@
 .sb-tree-breadcrumb-item.is-current {
   color: var(--sb-fg);
   font-weight: 600;
-  flex-shrink: 0.5;
+}
+
+.sb-tree-breadcrumb-item.is-ellipsis {
+  flex-shrink: 0;
 }
 
 .sb-tree-breadcrumb-sep {
@@ -637,9 +645,9 @@
 .sb-tree {
   flex: 1;
   overflow: auto;
-  scroll-padding-top: 28px;
+  scroll-padding-top: 52px;
   padding: 4px 8px 16px;
-  font-size: 12px;
+  font-size: 13px;
   --scrollbar-thumb: var(--sb-border);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -771,28 +779,54 @@
   flex-shrink: 0;
   color: var(--sb-muted);
   opacity: 0.82;
+  transition: color 120ms ease, opacity 120ms ease;
 }
 
 .sb-tree-folder-icon {
   color: var(--sb-secondary);
   opacity: 0.85;
-  transition: color 120ms ease, opacity 120ms ease;
 }
 
 .sb-tree-item.active .sb-tree-file-icon,
-.sb-tree-item.is-active-parent .sb-tree-folder-icon {
+.sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon,
+.sb-tree-dir:hover + .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading) .sb-tree-file-icon {
   color: var(--sb-accent);
   opacity: 1;
 }
 
+.sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon .sb-icon {
+  stroke-width: 1.9;
+}
+
+.sb-tree-item.is-active-parent .sb-tree-folder-icon,
 .sb-tree-dir:hover .sb-tree-folder-icon,
-.sb-tree-dir:hover + .sb-tree-children .sb-tree-folder-icon {
+.sb-tree-dir:hover + .sb-tree-children > .sb-tree-dir .sb-tree-folder-icon,
+.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover) .sb-tree-folder-icon {
   color: var(--sb-folder-highlight);
   opacity: 1;
 }
 
 .sb-tree-children {
+  position: relative;
   will-change: height, opacity;
+}
+
+.sb-tree-children::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(14px + var(--sb-depth, 0) * 12px);
+  width: 1.5px;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--sb-folder-highlight);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover)::before {
+  opacity: 0.9;
 }
 
 .sb-tree-expand-btn {
@@ -825,7 +859,7 @@
 }
 
 .sb-tree-heading {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sb-muted);
   padding-top: 2px;
   padding-bottom: 2px;
@@ -1134,6 +1168,30 @@ a[data-spec-link]:focus-visible,
   padding-left: 22px;
 }
 
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) li > :is(ul, ol) {
+  margin: 2px 0;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) ul {
+  list-style-type: disc;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) ul {
+  list-style-type: circle;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: square;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: disc;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) ol {
+  list-style-type: decimal;
+}
+
 /* Neutral Editorial Headings (H1-H6) */
 .spec-h1,
 .spec-h2,
@@ -1366,6 +1424,9 @@ a[data-spec-link]:focus-visible,
 
 .spec-task {
   list-style: none;
+}
+
+.spec-task-row {
   display: flex;
   align-items: baseline;
   gap: 6px;

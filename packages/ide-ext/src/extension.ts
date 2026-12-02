@@ -268,6 +268,14 @@ function hasSkippedDirSegment(relPath: string): boolean {
     .some((seg) => SKIP_DIRS.has(seg));
 }
 
+function normalizeFsKey(fsPath: string): string {
+  const resolved = path.resolve(fsPath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
+const pendingHeadingByPath = new Map<string, string>();
+
 function bindSpecBrowserWebview(
   context: vscode.ExtensionContext,
   webviewPanel: vscode.WebviewPanel,
@@ -533,6 +541,69 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'openInNewTab': {
+          const rel = String(msg.relativePath ?? msg.path ?? '');
+          const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
+          const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
+          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !fs.existsSync(target.resolved)) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          const ext = path.extname(target.resolved).toLowerCase();
+          const targetUri = vscode.Uri.file(target.resolved);
+          const targetRel =
+            toWorkspaceRelPath(targetUri, target.rootDir) ||
+            normalizeSlashes(path.relative(target.rootDir, target.resolved)) ||
+            normalizeSlashes(rel);
+          const fsKey = normalizeFsKey(target.resolved);
+
+          if (ext === '.md') {
+            if (headingSlug) {
+              pendingHeadingByPath.set(fsKey, headingSlug);
+            }
+            const existingPanel = openCustomEditorPanels.get(fsKey);
+            await vscode.commands.executeCommand(
+              'vscode.openWith',
+              targetUri,
+              'baSpecBrowser.editor',
+              { preview: false }
+            );
+            if (existingPanel && headingSlug) {
+              pendingHeadingByPath.delete(fsKey);
+              existingPanel.webview.postMessage({
+                type: 'switchFile',
+                path: targetRel,
+                headingSlug,
+              });
+            }
+          } else if (isPreviewableSpecFile(target.resolved)) {
+            const panel = vscode.window.createWebviewPanel(
+              'baSpecBrowser.panel',
+              path.basename(target.resolved),
+              { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+              { enableScripts: true, retainContextWhenHidden: true }
+            );
+            bindSpecBrowserWebview(context, panel, target.rootDir, targetRel);
+          } else {
+            await vscode.commands.executeCommand('vscode.open', targetUri, {
+              preview: false,
+            });
+          }
+          reply(true);
+          break;
+        }
+        case 'consumeInitialHeading': {
+          const rel = String(msg.relativePath ?? currentRelPath ?? '');
+          const target = rel
+            ? resolveReadablePath(rel, undefined, fallbackRootDir, currentRelPath)
+            : null;
+          const fsKey = target ? normalizeFsKey(target.resolved) : '';
+          const slug = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
+          if (fsKey) pendingHeadingByPath.delete(fsKey);
+          reply(true, slug);
+          break;
+        }
         case 'openSourceFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
@@ -649,7 +720,13 @@ export function activate(context: vscode.ExtensionContext) {
           const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
           const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
           const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
-          bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath);
+          const fsKey = normalizeFsKey(document.uri.fsPath);
+          openCustomEditorPanels.set(fsKey, webviewPanel);
+          bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, () => {
+            if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
+              openCustomEditorPanels.delete(fsKey);
+            }
+          });
         },
       },
       {
@@ -745,7 +822,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       } else if (msg.type === 'externalChange') {
         externalListeners.forEach((cb) => cb(msg));
       } else if (msg.type === 'switchFile') {
-        switchFileListeners.forEach((cb) => cb(msg.path));
+        switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug));
       } else if (msg.type === 'diagramSaved') {
         diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
       } else if (msg.type === 'themeChanged') {
@@ -783,6 +860,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       openExternal: (relativePath, docRelativePath) => callHost('openExternal', { relativePath, docRelativePath }),
       saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
       openFile: (relativePath) => callHost('openFile', { relativePath }),
+      openInNewTab: (relativePath, headingSlug, docRelativePath) =>
+        callHost('openInNewTab', { relativePath, headingSlug, docRelativePath }),
+      consumeInitialHeading: (relativePath) => callHost('consumeInitialHeading', { relativePath }),
       openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
       readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
       saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),

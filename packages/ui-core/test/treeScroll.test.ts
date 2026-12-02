@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collapseMiddleBreadcrumbSegments,
   computeExpandedFolderScrollLeft,
   computeTreeBreadcrumbTrail,
   getDirectParentDir,
+  isTreeDirCollapsed,
+  restoreExpandedDirs,
 } from '../src/ui/treeScroll.ts';
 import { getFileTreeIconName, iconSvg } from '../src/ui/icons.ts';
 
@@ -115,3 +118,44 @@ test('getDirectParentDir returns direct parent folder path or empty for root fil
   assert.equal(getDirectParentDir('README.md'), '');
   assert.equal(getDirectParentDir(''), '');
 });
+
+test('collapseMiddleBreadcrumbSegments keeps root and deepest folders while collapsing middle overflow', () => {
+  const trail = [
+    { name: 'domains', path: 'domains' },
+    { name: 'payments', path: 'domains/payments' },
+    { name: 'checkout', path: 'domains/payments/checkout' },
+    { name: 'v2', path: 'domains/payments/checkout/v2' },
+    { name: 'edge-cases', path: 'domains/payments/checkout/v2/edge-cases' },
+  ];
+  assert.deepEqual(collapseMiddleBreadcrumbSegments(trail, 0), trail);
+  assert.deepEqual(collapseMiddleBreadcrumbSegments(trail, 2), [
+    { name: 'domains', path: 'domains' },
+    { name: '…', path: 'domains/payments/checkout', isEllipsis: true },
+    { name: 'v2', path: 'domains/payments/checkout/v2' },
+    { name: 'edge-cases', path: 'domains/payments/checkout/v2/edge-cases' },
+  ]);
+  assert.deepEqual(collapseMiddleBreadcrumbSegments(trail, 10), [
+    { name: 'domains', path: 'domains' },
+    { name: '…', path: 'domains/payments/checkout/v2', isEllipsis: true },
+    { name: 'edge-cases', path: 'domains/payments/checkout/v2/edge-cases' },
+  ]);
+});
+
+test('isTreeDirCollapsed defaults all folders at all levels to collapsed and restores saved state', () => {
+  const initialExpanded = restoreExpandedDirs(undefined);
+  assert.equal(initialExpanded.size, 0);
+  assert.equal(isTreeDirCollapsed('docs', initialExpanded, ''), true);
+  assert.equal(isTreeDirCollapsed('docs/specs/v2', initialExpanded, ''), true);
+
+  const restored = restoreExpandedDirs(['docs', '', 'docs/specs']);
+  assert.deepEqual(Array.from(restored), ['docs', 'docs/specs']);
+  assert.equal(isTreeDirCollapsed('docs', restored, ''), false);
+  assert.equal(isTreeDirCollapsed('docs/specs', restored, ''), false);
+  assert.equal(isTreeDirCollapsed('docs/specs/v2', restored, ''), true);
+
+  // Search filter reveals matching collapsed folders without mutating expandedDirs
+  assert.equal(isTreeDirCollapsed('docs/specs/v2', restored, 'edge'), false);
+  assert.equal(restored.has('docs/specs/v2'), false);
+});
+
+

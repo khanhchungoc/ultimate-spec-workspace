@@ -1,4 +1,7 @@
-import { parseSpecBlocks, type SpecBlock } from './parser.ts';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { iconSvg } from '../ui/icons.ts';
 
@@ -69,30 +72,112 @@ function renderBlockquote(block: SpecBlock): string {
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
 }
 
-function renderList(block: SpecBlock): string {
-  const lines = block.raw.split(/\r?\n/);
-  const isOrdered = /^\s*\d+\.\s+/.test(lines[0] ?? '');
+function renderListParagraphInline(rawSlice: string): string {
+  const hardLines = rawSlice.split(/(?: {2,}|\\)\n[ \t]*/);
+  return hardLines
+    .map((part) => renderInlineMarkdown(part.replace(/\n[ \t]*/g, ' ')))
+    .join('<br>');
+}
+
+function getAstSlice(source: string, node: any): string {
+  const start = node?.position?.start?.offset;
+  const end = node?.position?.end?.offset;
+  if (typeof start === 'number' && typeof end === 'number' && start >= 0 && end >= start) {
+    return source.slice(start, end);
+  }
+  return '';
+}
+
+function renderListNode(listNode: any, parseSource: string, rawLines: string[]): string {
+  const isOrdered = Boolean(listNode.ordered);
   const tag = isOrdered ? 'ol' : 'ul';
-  const firstBulletMatch = (lines[0] ?? '').match(/^\s*([-*+])\s+/);
-  const listBullet = !isOrdered && firstBulletMatch ? firstBulletMatch[1] : '-';
+  const startAttr =
+    isOrdered && typeof listNode.start === 'number' && listNode.start !== 1
+      ? ` start="${listNode.start}"`
+      : '';
+
+  const itemBulletAt = (item: any): string | undefined => {
+    const lineNum = item?.position?.start?.line;
+    if (typeof lineNum !== 'number' || lineNum < 1) return undefined;
+    const rawLine = rawLines[lineNum - 1] ?? '';
+    return rawLine.match(/^\s*([-*+])\s+/)?.[1];
+  };
+
+  const listItems = Array.isArray(listNode.children) ? listNode.children : [];
+  const firstBullet = !isOrdered && listItems.length > 0 ? itemBulletAt(listItems[0]) : undefined;
+  const listBullet = !isOrdered && firstBullet ? firstBullet : '-';
   const ulAttr = !isOrdered && (listBullet === '*' || listBullet === '+') ? ` data-bullet="${listBullet}"` : '';
 
-  const items = lines.map((line) => {
-    const lineBulletMatch = line.match(/^\s*([-*+])\s+/);
-    const itemBullet = lineBulletMatch?.[1];
-    const itemAttr =
-      !isOrdered && itemBullet && itemBullet !== listBullet
-        ? ` data-bullet="${itemBullet}"`
-        : '';
-    const taskMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
-    if (taskMatch) {
-      const checked = taskMatch[1].toLowerCase() === 'x' ? 'checked' : '';
-      return `<li class="spec-task"${itemAttr}><input type="checkbox" disabled ${checked} /> <span>${renderInlineMarkdown(taskMatch[2])}</span></li>`;
-    }
-    const stripped = line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '');
-    return `<li${itemAttr}>${renderInlineMarkdown(stripped)}</li>`;
-  });
-  return `<${tag}${ulAttr}>${items.join('')}</${tag}>`;
+  const itemsHtml = listItems
+    .map((item: any) => {
+      const itemBullet = !isOrdered ? itemBulletAt(item) : undefined;
+      const itemAttr =
+        !isOrdered && itemBullet && itemBullet !== listBullet ? ` data-bullet="${itemBullet}"` : '';
+      const isTask = typeof item.checked === 'boolean';
+      const checkedAttr = item.checked ? 'checked' : '';
+      const children = Array.isArray(item.children) ? item.children : [];
+
+      let renderedPrimaryInline = false;
+      const parts: string[] = [];
+
+      for (const child of children) {
+        if (child.type === 'paragraph') {
+          const inlineHtml = renderListParagraphInline(getAstSlice(parseSource, child));
+          if (!renderedPrimaryInline) {
+            renderedPrimaryInline = true;
+            if (isTask) {
+              parts.push(
+                `<span class="spec-task-row"><input type="checkbox" disabled ${checkedAttr} /> <span>${inlineHtml}</span></span>`
+              );
+            } else {
+              parts.push(inlineHtml);
+            }
+          } else {
+            parts.push(`<p>${inlineHtml}</p>`);
+          }
+        } else if (child.type === 'list') {
+          parts.push(renderListNode(child, parseSource, rawLines));
+        } else if (child.type === 'code') {
+          parts.push(
+            `<pre class="spec-code" data-lang="${escapeHtml(child.lang ?? '')}"><code>${escapeHtml(child.value ?? '')}</code></pre>`
+          );
+        } else if (child.type === 'blockquote') {
+          const quoteLines = getAstSlice(parseSource, child)
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^\s*>\s?/, ''));
+          parts.push(`<blockquote>${quoteLines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`);
+        } else if (child.type === 'thematicBreak') {
+          parts.push('<hr />');
+        } else {
+          const rawChild = getAstSlice(parseSource, child);
+          if (rawChild) parts.push(renderInlineMarkdown(rawChild));
+        }
+      }
+
+      if (isTask && !renderedPrimaryInline) {
+        parts.unshift(
+          `<span class="spec-task-row"><input type="checkbox" disabled ${checkedAttr} /> <span></span></span>`
+        );
+      }
+
+      const clsAttr = isTask ? ' class="spec-task"' : '';
+      return `<li${clsAttr}${itemAttr}>${parts.join('')}</li>`;
+    })
+    .join('');
+
+  return `<${tag}${startAttr}${ulAttr}>${itemsHtml}</${tag}>`;
+}
+
+function renderList(block: SpecBlock): string {
+  const rawNormalized = block.raw.replace(/\r\n/g, '\n');
+  const rawLines = rawNormalized.split('\n');
+  const parseSource = normalizeListIndentationForParsing(rawNormalized);
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
+  const listNodes = (tree.children ?? []).filter((n: any) => n.type === 'list');
+  if (listNodes.length > 0) {
+    return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines)).join('');
+  }
+  return `<ul><li>${renderInlineMarkdown(block.raw)}</li></ul>`;
 }
 
 function renderTable(block: SpecBlock): string {
