@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeActiveHeadingTrail,
+  computeStickyTableHeaderOffset,
+} from '../src/ui/stickyHeaders.ts';
+
+test('computeActiveHeadingTrail returns empty when no heading has scrolled past stickyBottomY', () => {
+  const headings = [
+    { id: 'h1', depth: 1, text: 'Overview', top: 64 },
+    { id: 'h2', depth: 2, text: 'Scope', top: 240 },
+  ];
+  assert.deepEqual(computeActiveHeadingTrail(headings, 44), []);
+  assert.deepEqual(computeActiveHeadingTrail(headings, 64), []);
+});
+
+test('computeActiveHeadingTrail builds nested breadcrumb trail and pops on same or higher heading', () => {
+  const headings = [
+    { id: 'h1', depth: 1, text: 'Overview', top: -400 },
+    { id: 'h2-a', depth: 2, text: 'Architecture', top: -220 },
+    { id: 'h3-a', depth: 3, text: 'Storage', top: -120 },
+    { id: 'h2-b', depth: 2, text: 'API', top: 10 },
+    { id: 'h3-b', depth: 3, text: 'Auth', top: 30 },
+    { id: 'h3-c', depth: 3, text: 'Errors', top: 200 },
+  ];
+
+  assert.deepEqual(computeActiveHeadingTrail(headings, 44), [
+    { id: 'h1', depth: 1, text: 'Overview' },
+    { id: 'h2-b', depth: 2, text: 'API' },
+    { id: 'h3-b', depth: 3, text: 'Auth' },
+  ]);
+});
+
+test('computeActiveHeadingTrail handles skipped levels and top-level reset', () => {
+  const headings = [
+    { id: 'h1-a', depth: 1, text: 'Intro', top: -500 },
+    { id: 'h3-a', depth: 3, text: 'Details', top: -300 },
+    { id: 'h2-a', depth: 2, text: 'Summary', top: -100 },
+    { id: 'h1-b', depth: 1, text: 'Appendix', top: 20 },
+  ];
+
+  assert.deepEqual(computeActiveHeadingTrail(headings, 44), [
+    { id: 'h1-b', depth: 1, text: 'Appendix' },
+  ]);
+});
+
+test('computeStickyTableHeaderOffset returns 0 when table is below stickyTopY or scrolled past', () => {
+  // Table completely below sticky bar
+  assert.equal(computeStickyTableHeaderOffset(120, 520, 32, 74), 0);
+  // Table exactly at sticky bar
+  assert.equal(computeStickyTableHeaderOffset(74, 474, 32, 74), 0);
+  // Table completely scrolled past sticky bar
+  assert.equal(computeStickyTableHeaderOffset(-400, 74, 32, 74), 0);
+  assert.equal(computeStickyTableHeaderOffset(-400, 20, 32, 74), 0);
+  // Zero-height thead
+  assert.equal(computeStickyTableHeaderOffset(40, 440, 0, 74), 0);
+});
+
+test('computeStickyTableHeaderOffset freezes thead at stickyTopY and clamps at table bottom', () => {
+  // Scrolling through middle of table: tableTop = 40, stickyTopY = 74 -> offset = 34
+  assert.equal(computeStickyTableHeaderOffset(40, 440, 32, 74), 34);
+
+  // Near bottom of table: tableHeight = 400, theadHeight = 32 -> maxOffset = 368
+  assert.equal(computeStickyTableHeaderOffset(-310, 90, 32, 74), 368);
+});

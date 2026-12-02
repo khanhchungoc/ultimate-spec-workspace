@@ -42,6 +42,11 @@ import {
 } from './leftMoveTab.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
+import {
+  computeActiveHeadingTrail,
+  computeStickyTableHeaderOffset,
+  type HeadingLayoutItem,
+} from './stickyHeaders.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -131,6 +136,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
       </div>
       <div id="sb-conflict-host"></div>
+      <nav class="sb-heading-breadcrumbs" id="sb-heading-breadcrumbs" aria-label="Heading breadcrumbs" hidden>
+        <div class="sb-heading-breadcrumbs-inner"></div>
+      </nav>
       <div class="sb-doc" id="sb-doc"></div>
       <div class="sb-ctx-menu" id="sb-ctx-menu">
         <button class="sb-ctx-item" id="sb-ctx-quote" type="button">
@@ -170,6 +178,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const treeEl = container.querySelector('#sb-tree') as HTMLElement;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
+  const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
+  const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
@@ -573,13 +583,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const ref = suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
           void adapter.copyToClipboard(ref, suffix ? `${relPath} [${suffix}]` : relPath);
         },
-        onTableRendered: () => requestAnimationFrame(applyStickyOffsets),
+        onTableRendered: () =>
+          requestAnimationFrame(() => {
+            applyStickyOffsets();
+            updateStickyHeaders();
+          }),
       });
       if (loadSeq !== activeLoadSeq) {
         handle.destroy();
         return;
       }
       activePreviewHandle = handle;
+      scheduleStickyUpdate();
       return;
     }
 
@@ -628,6 +643,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       );
       diagramHandles.push(handle);
+      scheduleStickyUpdate();
       return;
     }
 
@@ -670,6 +686,116 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     });
   }
+
+  let stickyRafId: number | null = null;
+  let lastBreadcrumbKey = '';
+
+  function updateStickyHeaders() {
+    stickyRafId = null;
+    const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
+
+    const canShowBreadcrumbs =
+      Boolean(activePath) &&
+      !isRawDocMode &&
+      !detectMergeConflict(currentText) &&
+      !activePreviewHandle;
+
+    if (!canShowBreadcrumbs) {
+      if (!breadcrumbsEl.hidden) {
+        breadcrumbsEl.hidden = true;
+        breadcrumbsInnerEl.innerHTML = '';
+        lastBreadcrumbKey = '';
+      }
+    } else {
+      const headingItems: HeadingLayoutItem[] = [];
+      docEl.querySelectorAll('.sb-block[data-block-type="heading"]').forEach((node) => {
+        const blockEl = node as HTMLElement;
+        if (blockEl.classList.contains('sb-section-hidden')) return;
+        const headingEl = blockEl.querySelector('h1, h2, h3, h4, h5, h6');
+        if (!headingEl) return;
+        const depth = Number(blockEl.dataset.headingDepth || headingEl.tagName.slice(1) || '1');
+        const id = blockEl.dataset.blockId || '';
+        const text = (headingEl.textContent ?? '').trim();
+        if (!id || !text) return;
+        headingItems.push({
+          id,
+          depth,
+          text,
+          top: blockEl.getBoundingClientRect().top,
+        });
+      });
+
+      const trail = computeActiveHeadingTrail(headingItems, toolbarBottom);
+      if (trail.length === 0) {
+        if (!breadcrumbsEl.hidden) {
+          breadcrumbsEl.hidden = true;
+          breadcrumbsInnerEl.innerHTML = '';
+          lastBreadcrumbKey = '';
+        }
+      } else {
+        breadcrumbsEl.hidden = false;
+        const key = trail.map((item) => `${item.id}:${item.text}`).join('\u0000');
+        if (key !== lastBreadcrumbKey) {
+          lastBreadcrumbKey = key;
+          breadcrumbsInnerEl.innerHTML = trail
+            .map((item, idx) => {
+              const isLast = idx === trail.length - 1;
+              const sep = idx > 0 ? `<span class="sb-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>` : '';
+              const currentCls = isLast ? ' is-current' : '';
+              const ariaCurrent = isLast ? ' aria-current="location"' : '';
+              return `${sep}<button type="button" class="sb-breadcrumb-item${currentCls}" data-breadcrumb-block-id="${escapeHtml(item.id)}" title="${escapeHtml(item.text)}"${ariaCurrent}>${escapeHtml(item.text)}</button>`;
+            })
+            .join('');
+        }
+      }
+    }
+
+    const stickyTopY = breadcrumbsEl.hidden
+      ? toolbarBottom
+      : breadcrumbsEl.getBoundingClientRect().bottom || toolbarBottom;
+
+    docEl.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+      const tableEl = wrap.querySelector('table');
+      const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
+      if (!tableEl || !theadEl) return;
+
+      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        return;
+      }
+
+      const tableRect = tableEl.getBoundingClientRect();
+      const theadHeight = theadEl.getBoundingClientRect().height;
+      const offset = computeStickyTableHeaderOffset(
+        tableRect.top,
+        tableRect.bottom,
+        theadHeight,
+        stickyTopY
+      );
+
+      if (offset > 0) {
+        theadEl.style.transform = `translateY(${offset}px)`;
+        theadEl.classList.add('is-stuck');
+      } else {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+      }
+    });
+  }
+
+  function scheduleStickyUpdate() {
+    if (stickyRafId !== null) return;
+    stickyRafId = requestAnimationFrame(updateStickyHeaders);
+  }
+
+  breadcrumbsInnerEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('[data-breadcrumb-block-id]') as HTMLElement | null;
+    const blockId = btn?.dataset.breadcrumbBlockId;
+    if (!blockId) return;
+    const target = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   function updateSaveUi() {
     const effectiveDirty = isDirty || activeEditorDirty;
@@ -1128,6 +1254,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         el.classList.toggle('sb-section-hidden', hiddenUntilDepth !== null);
       }
     }
+    scheduleStickyUpdate();
   }
 
   function wireDiffActions(wrapper: HTMLElement, entry: BlockDiffEntry) {
@@ -1190,6 +1317,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <p>Select a Markdown specification from the <strong>Files</strong> drawer (<code>Ctrl+B</code>) to view and edit.</p>
         </div>
       `;
+      scheduleStickyUpdate();
       return;
     }
 
@@ -1204,6 +1332,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void adapter.openMergeEditor(activePath);
       });
       docEl.innerHTML = `<pre class="spec-code">${escapeHtml(currentText)}</pre>`;
+      scheduleStickyUpdate();
       return;
     }
 
@@ -1223,6 +1352,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         updateSaveUi();
       });
       docEl.appendChild(rawEditor);
+      scheduleStickyUpdate();
       return;
     }
 
@@ -1497,7 +1627,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     applyHeadingCollapse();
     enhanceInlineImages();
-    requestAnimationFrame(applyStickyOffsets);
+    requestAnimationFrame(() => {
+      applyStickyOffsets();
+      updateStickyHeaders();
+    });
   }
 
   function enhanceInlineImages() {
@@ -2201,6 +2334,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     }
   });
+
+  window.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
+  window.addEventListener('resize', scheduleStickyUpdate, { passive: true });
 
   void (async () => {
     const loadedSettings = await adapter.getSettings();
