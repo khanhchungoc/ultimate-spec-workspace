@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
+import { iconSvg } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
 import type {
   BlockDiffEntry,
@@ -131,8 +132,8 @@ function renderTableRowCells(
     row.kind === 'unchanged'
       ? '<td class="sb-diff-row-actions"></td>'
       : `<td class="sb-diff-row-actions">` +
-        `<button type="button" class="sb-diff-mini-btn sb-diff-accept" data-diff-row-act="accept" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Accept row">✓</button>` +
-        `<button type="button" class="sb-diff-mini-btn sb-diff-reject" data-diff-row-act="reject" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Reject row">✕</button>` +
+        `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-accept" data-diff-row-act="accept" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Accept row" aria-label="Accept row">${iconSvg('check', 14)}</button>` +
+        `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-reject" data-diff-row-act="reject" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Reject row" aria-label="Reject row">${iconSvg('close', 14)}</button>` +
         `</td>`;
 
   return `<tr class="${rowCls}" data-diff-row="${row.rowIndex}">${cells.join('')}${actionsHtml}</tr>`;
@@ -198,8 +199,8 @@ export function renderDiffBlockHtml(
     `<span class="sb-diff-status">${statusLabel}</span>` +
     diagramBadge +
     `<div class="sb-diff-actions">` +
-    `<button type="button" class="sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}">Accept</button>` +
-    `<button type="button" class="sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}">Reject</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact primary sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}">Accept</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}">Reject</button>` +
     `</div>` +
     `</div>`;
 
@@ -244,11 +245,11 @@ export function createJumpPillController(
 
   pillEl.innerHTML =
     `<span class="sb-jump-count"></span>` +
-    `<button type="button" class="sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">↑</button>` +
-    `<button type="button" class="sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">↓</button>` +
-    `<button type="button" class="sb-jump-mode" data-jump-act="mode" title="Toggle diff display mode">Sticky</button>` +
-    `<button type="button" class="sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
-    `<button type="button" class="sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">${iconSvg('arrow-up', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-jump-mode" data-jump-act="mode" title="Switch between keeping change highlights until reviewed (Sticky) and fading them after 5 seconds">Sticky</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact primary sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
 
   container.appendChild(pillEl);
 
