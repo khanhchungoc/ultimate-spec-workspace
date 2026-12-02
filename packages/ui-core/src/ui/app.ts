@@ -87,6 +87,10 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
+  HEADING_ACTIVE_THRESHOLD,
+  computeNearestScrollTop,
+  HEADING_JUMP_OFFSET,
+  splitFilePath,
   computeStickyTableHeaderOffset,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
@@ -146,7 +150,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rightPanelCollapsed = false;
   let rightPanelTab: 'outline' | 'comments' = 'outline';
   let openCommentsCount = 0;
-  let fileMetadataCollapsed = false;
+  let fileMetadataCollapsed = true;
+  let detailsCollapsed = false;
+  let activeOutlineId = '';
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
   let activeCommentsHostEl: HTMLElement | null = null;
@@ -170,7 +176,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 14)}</button>
           <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 14)}</button>
         </div>
-        <span class="sb-filepath" id="sb-filepath">Select a spec...</span>
+        <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
         <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>${iconSvg('save', 15)}<span>Save</span></button>
         <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled>Cancel</button>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
@@ -179,13 +185,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
-        <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-expanded="true" aria-controls="sb-right-panel" title="Toggle Details & Outline" hidden>${iconSvg('list-ul', 15)}<span>Outline</span></button>
-          <button class="sb-btn" id="sb-comments-btn" type="button" aria-expanded="false" aria-controls="sb-right-panel" title="Toggle Comments" hidden>${iconSvg('comment', 15)}<span>Comments</span></button>
-          <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
-          <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Toggle Raw Markdown">${iconSvg('code', 15)}<span>Raw</span></button>
-        </div>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
+        <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
+        <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
+          <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 15)}<span>Panel</span></button>
+          <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
+          <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 15)}<span>Raw file</span></button>
+        </div>
         <button class="sb-btn" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" title="Settings">${iconSvg('settings', 15)}<span>Settings</span></button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
@@ -255,7 +261,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const undoBtnEl = container.querySelector('#sb-undo-btn') as HTMLButtonElement;
   const redoBtnEl = container.querySelector('#sb-redo-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
-  const viewToolsEl = container.querySelector('#sb-toolbar-view-tools') as HTMLElement;
+  const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
@@ -275,7 +281,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
-  const commentsBtnEl = container.querySelector('#sb-comments-btn') as HTMLButtonElement;
   const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
@@ -330,8 +335,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setEditingToolbar(editing: boolean) {
     toolbarEl.classList.toggle('is-editing', editing);
-    viewToolsEl.hidden = editing;
     editHostEl.hidden = !editing;
+    editSepEl.hidden = !editing;
     if (!editing) {
       editHostEl.innerHTML = '';
     }
@@ -353,6 +358,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
     }
+  }
+
+  /**
+   * Shows the path with the directory part truncating first so the file name
+   * always reads left-to-right and stays visible; full path goes in the tooltip.
+   */
+  function setFilepath(path: string) {
+    filepathEl.textContent = '';
+    filepathEl.title = path;
+    const { dir, name } = splitFilePath(path);
+    if (dir) {
+      const dirEl = document.createElement('span');
+      dirEl.className = 'sb-filepath-dir';
+      dirEl.textContent = dir;
+      filepathEl.appendChild(dirEl);
+    }
+    const nameEl = document.createElement('span');
+    nameEl.className = 'sb-filepath-name';
+    nameEl.textContent = name;
+    filepathEl.appendChild(nameEl);
   }
 
   function updateNavUi() {
@@ -379,7 +404,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.style.setProperty('--sb-drawer-width', `${clampedWidth}px`);
     rootEl.classList.toggle('sb-drawer-pinned', drawerPinned);
     drawerPinBtnEl.setAttribute('aria-pressed', String(drawerPinned));
-    drawerPinBtnEl.classList.toggle('primary', drawerPinned);
     if (drawerPinned && !drawerEl.classList.contains('open')) {
       void toggleDrawer(true);
     }
@@ -389,7 +413,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const isFull = contentWidth === 'full';
     rootEl.classList.toggle('sb-content-full', isFull);
     widthBtnEl.setAttribute('aria-pressed', String(isFull));
-    widthBtnEl.classList.toggle('primary', isFull);
     widthBtnEl.innerHTML = `${iconSvg(isFull ? 'minimize' : 'maximize', 15)}<span>${isFull ? 'Centered' : 'Full Width'}</span>`;
     widthBtnEl.title = isFull ? 'Switch to Centered Width' : 'Switch to Full Width';
   }
@@ -398,24 +421,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const visible = hasRightPanelContent && !rightPanelCollapsed;
     rightPanelEl.hidden = !visible;
     rightPanelBtnEl.hidden = !hasRightPanelContent;
-    commentsBtnEl.hidden = !hasRightPanelContent;
-
-    const outlineActive = visible && rightPanelTab === 'outline';
-    const commentsActive = visible && rightPanelTab === 'comments';
-
-    rightPanelBtnEl.setAttribute('aria-expanded', String(outlineActive));
-    rightPanelBtnEl.classList.toggle('primary', outlineActive);
-    rightPanelBtnEl.title = outlineActive
-      ? 'Hide Details & Outline Panel'
-      : 'Show Details & Outline Panel';
-
-    commentsBtnEl.setAttribute('aria-expanded', String(commentsActive));
-    commentsBtnEl.classList.toggle('primary', commentsActive);
-    const labelSpan = commentsBtnEl.querySelector('span');
-    if (labelSpan) {
-      labelSpan.textContent = openCommentsCount > 0 ? `Comments (${openCommentsCount})` : 'Comments';
-    }
-    commentsBtnEl.title = commentsActive ? 'Hide Comments Panel' : 'Show Comments Panel';
+    rightPanelBtnEl.setAttribute('aria-pressed', String(visible));
 
     if (activeOutlineHostEl) {
       activeOutlineHostEl.hidden = rightPanelTab !== 'outline';
@@ -429,6 +435,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tabBtn.classList.toggle('is-active', isSelected);
       tabBtn.tabIndex = isSelected ? 0 : -1;
     });
+    if (visible && rightPanelTab === 'outline') {
+      setActiveOutlineItem(activeOutlineId, true);
+    }
   }
 
   function setRightPanelCollapsed(collapsed: boolean) {
@@ -452,6 +461,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (tab === 'comments' && !rightPanelCollapsed) {
       scheduleStickyUpdate();
     }
+  }
+
+  function setDetailsCollapsed(collapsed: boolean) {
+    detailsCollapsed = collapsed;
+    settings = { ...settings, detailsCollapsed };
+    void adapter.saveSettings(settings);
   }
 
   function setFileMetadataCollapsed(collapsed: boolean) {
@@ -530,6 +545,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       fileMetadataCollapsed: s.fileMetadataCollapsed ?? settings.fileMetadataCollapsed,
+      detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
     if (Array.isArray(s.expandedDirs)) {
@@ -554,6 +570,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (typeof settings.fileMetadataCollapsed === 'boolean') {
       fileMetadataCollapsed = settings.fileMetadataCollapsed;
     }
+    if (typeof settings.detailsCollapsed === 'boolean') {
+      detailsCollapsed = settings.detailsCollapsed;
+    }
     applyDrawerLayout();
     applyContentWidthLayout();
     applyRightPanelLayout();
@@ -562,13 +581,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.setAttribute('data-font-size', settings.fontSize);
     rootEl.setAttribute('data-theme', resolveEffectiveTheme());
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
-      b.classList.toggle('primary', (b as HTMLElement).dataset.fs === settings.fontSize)
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
     );
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
-      b.classList.toggle('primary', (b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto'))
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
     );
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
-      b.classList.toggle('primary', (b as HTMLElement).dataset.diffOpt === diffMode)
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
     );
   }
 
@@ -990,7 +1009,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar(false);
     isRawDocMode = false;
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
-    rawDocBtnEl.classList.remove('primary');
     isDirty = false;
     collapsedHeadings.clear();
     if (drawerEl.classList.contains('open')) {
@@ -1034,7 +1052,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       jumpPill.update(diffEntries, diffMode);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
-      filepathEl.textContent = relPath;
+      setFilepath(relPath);
 
       const handle = await mountBinaryPreview(docEl, {
         relativePath: relPath,
@@ -1091,7 +1109,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       jumpPill.update(diffEntries, diffMode);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
-      filepathEl.textContent = relPath;
+      setFilepath(relPath);
 
       docEl.innerHTML = '';
       const host = document.createElement('div');
@@ -1147,7 +1165,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       jumpPill.update(diffEntries, diffMode);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
-      filepathEl.textContent = relPath;
+      setFilepath(relPath);
       docEl.innerHTML = '';
 
       const diagramDesc = classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
@@ -1214,9 +1232,44 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let stickyRafId: number | null = null;
   let lastBreadcrumbKey = '';
 
+  // Page jumps (outline, breadcrumbs, links) land headings below the sticky bars.
+  document.documentElement.style.scrollPaddingTop = `${HEADING_JUMP_OFFSET}px`;
+
+  /**
+   * Marks the outline item for the current heading (same id that drives the
+   * heading breadcrumbs) and keeps it visible inside the outline list only.
+   */
+  function setActiveOutlineItem(headingId: string, force = false) {
+    if (!force && headingId === activeOutlineId) return;
+    activeOutlineId = headingId;
+    const listEl = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
+    if (!listEl) return;
+    let activeItem: HTMLElement | null = null;
+    listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
+      const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
+      item.classList.toggle('is-active', isActive);
+      if (isActive) {
+        item.setAttribute('aria-current', 'location');
+        activeItem = item;
+      } else {
+        item.removeAttribute('aria-current');
+      }
+    });
+    const item = activeItem as HTMLElement | null;
+    if (!item || listEl.clientHeight === 0) return;
+    const next = computeNearestScrollTop(
+      item.offsetTop,
+      item.offsetTop + item.offsetHeight,
+      listEl.scrollTop,
+      listEl.clientHeight
+    );
+    if (next !== null) listEl.scrollTop = next;
+  }
+
   function updateStickyHeaders() {
     stickyRafId = null;
     const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
+    let currentHeadingId = '';
 
     const canShowBreadcrumbs =
       Boolean(activePath) &&
@@ -1249,8 +1302,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       });
 
-      const trail = computeActiveHeadingTrail(headingItems, toolbarBottom);
-      if (trail.length === 0) {
+      const trail = computeActiveHeadingTrail(headingItems, HEADING_ACTIVE_THRESHOLD);
+      currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
+      // At the very top the first heading is already in view; no bar needed yet.
+      if (trail.length === 0 || window.scrollY <= 0) {
         if (!breadcrumbsEl.hidden) {
           breadcrumbsEl.hidden = true;
           breadcrumbsInnerEl.innerHTML = '';
@@ -1273,6 +1328,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
     }
+
+    setActiveOutlineItem(currentHeadingId);
 
     const stickyTopY = breadcrumbsEl.hidden
       ? toolbarBottom
@@ -1326,8 +1383,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     });
 
-    if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments') {
-      commentsController.syncScrollWithPage(rightPanelEl, stickyTopY);
+    if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments' && activeCommentsHostEl) {
+      // The comments pane is the scroll container (the panel itself no longer scrolls).
+      commentsController.syncScrollWithPage(activeCommentsHostEl, stickyTopY);
     }
   }
 
@@ -1347,12 +1405,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateSaveUi() {
     const effectiveDirty = isDirty || activeEditorDirty;
     const canSave = Boolean(activePath) && effectiveDirty;
-    const canCancel = Boolean(activePath) && (effectiveDirty || activeEditor !== null);
+    const canCancel = Boolean(activePath) && effectiveDirty;
     const isEditableDoc = Boolean(activePath) && isMarkdownFile(activePath);
+    // Save/Cancel only appear when something actually changed; Esc exits a clean editor.
+    saveBtnEl.hidden = !canSave;
     saveBtnEl.disabled = !canSave;
     saveBtnEl.classList.toggle('primary', canSave);
+    cancelBtnEl.hidden = !canCancel;
     cancelBtnEl.disabled = !canCancel;
-    historyGroupEl.hidden = !isEditableDoc;
+    historyGroupEl.hidden = !isEditableDoc || !(effectiveDirty || activeEditor !== null);
     undoBtnEl.disabled = !isEditableDoc || !docHistory.canUndo();
     redoBtnEl.disabled = !isEditableDoc || !docHistory.canRedo();
     if (effectiveDirty) {
@@ -2476,7 +2537,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderDocument() {
-    filepathEl.textContent = activePath || 'No file selected';
+    setFilepath(activePath || 'No file selected');
     diagramEntries = [];
     diagramHandles.forEach((h) => h.destroy());
     diagramHandles = [];
@@ -2990,14 +3051,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyRightPanelLayout();
 
     if (jiraFrontmatter) {
-      const card = document.createElement('section');
-      card.className = 'sb-jira-panel';
+      const card = document.createElement('details');
+      card.className = 'sb-jira-panel sb-file-meta-panel';
+      card.open = !detailsCollapsed;
       card.setAttribute('aria-label', 'Document metadata');
+      let detailsLastOpen = card.open;
+      card.addEventListener('toggle', () => {
+        if (card.open === detailsLastOpen) return;
+        detailsLastOpen = card.open;
+        setDetailsCollapsed(!card.open);
+      });
 
-      const header = document.createElement('div');
-      header.className = 'sb-jira-panel-header';
+      const header = document.createElement('summary');
+      header.className = 'sb-file-meta-summary sb-jira-panel-header';
       header.innerHTML = `
-        <span class="sb-jira-panel-title">Details</span>
+        <span class="sb-file-meta-title">Details</span>
         <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
       `;
 
@@ -3009,7 +3077,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       outlineHost.appendChild(card);
 
       const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
-      editBtn.addEventListener('click', () => {
+      editBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        card.open = true;
         const val = jiraFrontmatter.block.value ?? '';
         body.innerHTML = '';
         const textarea = document.createElement('textarea');
@@ -3077,6 +3147,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         btn.type = 'button';
         btn.className = 'sb-outline-item';
         btn.setAttribute('data-depth', String(h.depth));
+        btn.dataset.outlineId = h.id;
         btn.textContent = h.title;
         btn.title = h.title;
         btn.addEventListener('click', () => {
@@ -3107,6 +3178,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
     });
     outlineHost.appendChild(fileMetaSection);
+    setActiveOutlineItem(activeOutlineId, true);
   }
 
   function enhanceInlineImages() {
@@ -3310,19 +3382,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   rightPanelBtnEl.addEventListener('click', () => {
-    if (!rightPanelCollapsed && rightPanelTab === 'outline') {
-      setRightPanelCollapsed(true);
-    } else {
-      setRightPanelTab('outline', true);
-    }
-  });
-
-  commentsBtnEl.addEventListener('click', () => {
-    if (!rightPanelCollapsed && rightPanelTab === 'comments') {
-      setRightPanelCollapsed(true);
-    } else {
-      setRightPanelTab('comments', true);
-    }
+    setRightPanelCollapsed(!rightPanelCollapsed);
   });
 
   widthBtnEl.addEventListener('click', () => {
@@ -3339,7 +3399,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     isRawDocMode = !isRawDocMode;
     rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
-    rawDocBtnEl.classList.toggle('primary', isRawDocMode);
     actionBar.close();
     renderDocument();
   });
