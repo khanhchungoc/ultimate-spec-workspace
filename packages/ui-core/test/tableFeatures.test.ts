@@ -162,23 +162,17 @@ test('serializeTableConfigComment omits default-only configs and formats non-def
     '<!-- table-config: freeze=2 -->'
   );
 
+  // Widths are personal (user settings); the serializer never writes them.
+  assert.equal(serializeTableConfigComment({ colWidths: [180.4, 260.6] }), '');
+  assert.equal(serializeTableConfigComment({ freezeCols: 1, colWidths: [180, 260] }), '');
   assert.equal(
-    serializeTableConfigComment({ colWidths: [180.4, 260.6] }),
-    '<!-- table-config: widths=180,261 -->'
+    serializeTableConfigComment({ freezeCols: 2, freezeRows: 3, colWidths: [180, 260, 320] }),
+    '<!-- table-config: freeze=2 rows=3 -->'
   );
+  assert.equal(serializeTableConfigComment({ freezeRows: 4 }), '<!-- table-config: rows=4 -->');
 
-  assert.equal(
-    serializeTableConfigComment({ freezeCols: 1, colWidths: [180, 260] }),
-    '<!-- table-config: widths=180,260 -->'
-  );
-
-  assert.equal(
-    serializeTableConfigComment({ freezeCols: 2, colWidths: [180, 260, 320] }),
-    '<!-- table-config: freeze=2 widths=180,260,320 -->'
-  );
-
-  const serialized = serializeTableConfigComment({ freezeCols: 2, colWidths: [150, 250] });
-  assert.deepEqual(parseTableConfigComment(serialized), {
+  // Legacy files with widths= are still read.
+  assert.deepEqual(parseTableConfigComment('<!-- table-config: freeze=2 widths=150,250 -->'), {
     freezeCols: 2,
     colWidths: [150, 250],
   });

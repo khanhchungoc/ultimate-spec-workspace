@@ -167,7 +167,7 @@ test('createFileMetadataSection builds semantic <details>/<summary> and emits on
   assert.equal(details.getAttribute('aria-label'), 'File metadata');
   assert.equal(details.children[0].tagName, 'SUMMARY');
   assert.equal(details.children[0].children[0].tagName, 'SPAN');
-  assert.equal(details.children[0].children[0].textContent, 'File Metadata');
+  assert.equal(details.children[0].children[0].textContent, 'File metadata');
 
   const dl = details.children[1].children[0];
   assert.equal(dl.tagName, 'DL');
