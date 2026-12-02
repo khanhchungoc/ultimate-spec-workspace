@@ -14,6 +14,8 @@ export { htmlToMarkdown };
 export interface EditorHandle {
   commit: () => void;
   cancel: () => void;
+  /** Cleans up an unmodified visual block editor in place without triggering a full re-render. */
+  detach?: () => void;
 }
 
 export interface BlockEditorCallbacks {
@@ -23,6 +25,8 @@ export interface BlockEditorCallbacks {
   toolbarHost?: HTMLElement;
   /** Rich-text blocks only: caret left the block with ArrowUp/ArrowDown on its edge line. */
   onNavigate?: (dir: BlockNavDirection) => boolean;
+  /** Rich-text blocks only: Shift+ArrowUp/ArrowDown at edge line extends selection across blocks. */
+  onExtendSelection?: (dir: BlockNavDirection) => boolean;
   /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
   initialCaret?: 'start' | 'end';
 }
@@ -836,6 +840,21 @@ export function mountVisualBlockEditor(
       return;
     }
     if (!isRawMode && e.currentTarget === targetEl) {
+      if (
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        callbacks.onExtendSelection
+      ) {
+        const extendDir: BlockNavDirection = e.key === 'ArrowUp' ? 'prev' : 'next';
+        if (isCaretOnEdgeLine(targetEl, extendDir) && callbacks.onExtendSelection(extendDir)) {
+          e.preventDefault();
+          return;
+        }
+      }
       const navDir = callbacks.onNavigate ? blockNavDirection(e) : null;
       if (navDir && isCaretOnEdgeLine(targetEl, navDir) && callbacks.onNavigate?.(navDir)) {
         e.preventDefault();
@@ -883,5 +902,5 @@ export function mountVisualBlockEditor(
   targetEl.addEventListener('keydown', onKeyDown);
   rawTextarea.addEventListener('keydown', onKeyDown);
   toolbar.addEventListener('keydown', onKeyDown);
-  return { commit, cancel };
+  return { commit, cancel, detach: () => { if (!isRawMode) cleanup(); } };
 }
