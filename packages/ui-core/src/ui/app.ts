@@ -1303,7 +1303,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /**
    * Marks the outline item for the current heading (same id that drives the
-   * heading breadcrumbs) and keeps it visible inside the outline list only.
+   * heading breadcrumbs) and keeps it visible by scrolling the panel pane only.
    */
   function setActiveOutlineItem(headingId: string, force = false) {
     if (!force && headingId === activeOutlineId) return;
@@ -1322,14 +1322,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     });
     const item = activeItem as HTMLElement | null;
-    if (!item || listEl.clientHeight === 0) return;
+    const paneEl = activeOutlineHostEl;
+    if (!item || !paneEl || paneEl.clientHeight === 0) return;
+    const itemTop = item.getBoundingClientRect().top - paneEl.getBoundingClientRect().top + paneEl.scrollTop;
     const next = computeNearestScrollTop(
-      item.offsetTop,
-      item.offsetTop + item.offsetHeight,
-      listEl.scrollTop,
-      listEl.clientHeight
+      itemTop,
+      itemTop + item.offsetHeight,
+      paneEl.scrollTop,
+      paneEl.clientHeight
     );
-    if (next !== null) listEl.scrollTop = next;
+    if (next !== null) paneEl.scrollTop = next;
   }
 
   function updateStickyHeaders() {
@@ -3112,8 +3114,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           diffBar.setAttribute('data-diff-entry', activeDiff.id);
           diffBar.innerHTML =
             `<span class="sb-diff-badge">Updated externally</span>` +
-            `<button type="button" class="sb-btn sb-diff-accept" data-diff-act="accept">Accept</button>` +
-            `<button type="button" class="sb-btn sb-diff-reject" data-diff-act="reject">Reject</button>`;
+            `<div class="sb-diff-actions">` +
+            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-accept" data-diff-act="accept" title="Accept change" aria-label="Accept change">${iconSvg('check', 14)}</button>` +
+            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-reject" data-diff-act="reject" title="Reject change" aria-label="Reject change">${iconSvg('close', 14)}</button>` +
+            `</div>`;
           wrapper.prepend(diffBar);
           wireDiffActions(wrapper, activeDiff);
         }
@@ -3318,6 +3322,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.append(outlineHost, commentsHost);
     applyRightPanelLayout();
 
+    // Details and File metadata share one card (two collapsible sections), above the outline.
+    const infoCard = document.createElement('div');
+    infoCard.className = 'sb-info-card';
+    outlineHost.appendChild(infoCard);
+
     if (jiraFrontmatter) {
       const card = document.createElement('details');
       card.className = 'sb-jira-panel sb-file-meta-panel';
@@ -3342,7 +3351,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       body.innerHTML = jiraFrontmatter.gridHtml;
 
       card.append(header, body);
-      outlineHost.appendChild(card);
+      infoCard.appendChild(card);
 
       const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
       editBtn.addEventListener('click', (ev) => {
@@ -3445,7 +3454,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       open: !fileMetadataCollapsed,
       onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
     });
-    outlineHost.appendChild(fileMetaSection);
+    infoCard.appendChild(fileMetaSection);
     setActiveOutlineItem(activeOutlineId, true);
   }
 
