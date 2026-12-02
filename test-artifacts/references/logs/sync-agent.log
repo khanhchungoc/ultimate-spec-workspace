@@ -1,0 +1,4 @@
+2026-12-02T03:40:01Z INFO  spec-browser watcher initialized for workspace
+2026-12-02T03:40:12Z INFO  loaded 01-master-specification.md (214 lines)
+2026-12-02T03:40:18Z WARN  merge conflict markers detected in edge-cases/merge-conflict-sample.md
+2026-12-02T03:40:25Z INFO  rendered validation-matrix.csv (30 rows, 8 cols)

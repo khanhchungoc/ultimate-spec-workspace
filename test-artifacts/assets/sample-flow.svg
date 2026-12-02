@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="120" viewBox="0 0 520 120">
+  <rect width="520" height="120" rx="10" fill="#f8fafc" stroke="#cbd5e1" />
+  <rect x="24" y="34" width="130" height="52" rx="8" fill="#2563eb" />
+  <text x="89" y="65" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" fill="#ffffff">Markdown Spec</text>
+  <path d="M158 60 L192 60" stroke="#64748b" stroke-width="2" />
+  <rect x="196" y="34" width="130" height="52" rx="8" fill="#0f172a" />
+  <text x="261" y="65" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" fill="#ffffff">UI Core</text>
+  <path d="M330 60 L364 60" stroke="#64748b" stroke-width="2" />
+  <rect x="368" y="34" width="128" height="52" rx="8" fill="#059669" />
+  <text x="432" y="65" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" fill="#ffffff">Clean Diff</text>
+</svg>

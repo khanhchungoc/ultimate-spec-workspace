@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package payments.v2;
+
+message PaymentAuthorized {
+  string event_id = 1;
+  string payment_id = 2;
+  int64 amount_minor = 3;
+  string currency = 4;
+  string merchant_id = 5;
+  int64 authorized_at_epoch_ms = 6;
+}

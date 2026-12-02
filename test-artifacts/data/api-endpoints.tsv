@@ -1,0 +1,6 @@
+Method	Path	Auth	Rate Limit	Owner	Notes
+POST	/v2/payments/authorize	Bearer + Idempotency-Key	100 req/s	Checkout	Authorizes card or wallet payment
+POST	/v2/payments/capture	Bearer + Idempotency-Key	100 req/s	Checkout	Captures full or partial amount
+GET	/v2/payments/{id}	Bearer	300 req/s	Checkout	Returns current payment state
+POST	/v2/oauth/token	PKCE / Client Secret	50 req/s	Auth	Exchanges code for JWT
+GET	/v2/settlements/{batchDate}	Bearer (Finance)	10 req/s	Ledger	Downloads reconciled batch summary

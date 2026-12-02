@@ -1,0 +1,8 @@
+From: lead.ba@example.com
+To: architecture-review@example.com
+Subject: Sign-off: BA Spec Browser Controlled Test Suite
+Date: Wed, 02 Dec 2026 10:30:00 +0700
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Approved the frozen heading breadcrumbs and frozen table header test matrix for v0.2.2.

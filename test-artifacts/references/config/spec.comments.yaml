@@ -1,0 +1,11 @@
+comments:
+  - id: cmt-8f2a1c
+    file: test-artifacts/01-master-specification.md
+    line: 42
+    status: open
+    body: "Confirm whether multi-currency FX tolerance is 1 or 2 minor units."
+  - id: cmt-3b9e4d
+    file: test-artifacts/domains/payments/checkout/rules/validation-rules.md
+    line: 18
+    status: resolved
+    body: "Aligned VAL-005 returnUrl rule with OWASP open-redirect guidance."
