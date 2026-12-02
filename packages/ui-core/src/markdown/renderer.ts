@@ -3,6 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
+import { parseCommentBlockRaw } from './comments.ts';
 import { iconSvg } from '../ui/icons.ts';
 
 export function escapeHtml(input: string): string {
@@ -250,10 +251,10 @@ function formatCommentPillLabel(raw: string): string {
   if (/table-config:/i.test(raw)) {
     return 'Table config';
   }
-  const commentMatch = raw.match(/^\s*<!--\s*@comment\[(open|resolved)\]:\s*([\s\S]*?)\s*-->\s*$/i);
-  if (commentMatch) {
-    const status = commentMatch[1].toLowerCase() === 'resolved' ? 'Resolved' : 'Comment';
-    const body = commentMatch[2].replace(/\s+/g, ' ').trim();
+  const parsedComment = parseCommentBlockRaw(raw);
+  if (parsedComment) {
+    const status = parsedComment.status === 'resolved' ? 'Resolved' : 'Comment';
+    const body = parsedComment.text.replace(/\s+/g, ' ').trim();
     return body ? `${status}: ${body}` : status;
   }
   return 'Comment';

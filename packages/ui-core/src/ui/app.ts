@@ -98,6 +98,22 @@ import {
   isTreeDirCollapsed,
   restoreExpandedDirs,
 } from './treeScroll.ts';
+import {
+  addReplyInMarkdown,
+  deleteCommentInMarkdown,
+  deleteReplyInMarkdown,
+  editCommentInMarkdown,
+  editReplyInMarkdown,
+  extractDocumentComments,
+  isSpecCommentRaw,
+  setCommentStatusInMarkdown,
+  type CommentTarget,
+  type SpecCommentItem,
+} from '../markdown/comments.ts';
+import {
+  countTextOccurrenceBeforeRange,
+  createCommentsController,
+} from './commentsPanel.ts';
 import { mountTableEditor } from './tableEditor.ts';
 import { clearSelectionFormatting, detectSelectionFormats } from './richEditHelpers.ts';
 
@@ -128,8 +144,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'centered';
   let rightPanelCollapsed = false;
+  let rightPanelTab: 'outline' | 'comments' = 'outline';
+  let openCommentsCount = 0;
   let fileMetadataCollapsed = false;
   let hasRightPanelContent = false;
+  let activeOutlineHostEl: HTMLElement | null = null;
+  let activeCommentsHostEl: HTMLElement | null = null;
   let activeFileMeta: FileMetadata | null = null;
   let activeFileMetaPath = '';
   let activeFileMetaState: FileMetaLoadState = 'idle';
@@ -161,6 +181,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-expanded="true" aria-controls="sb-right-panel" title="Toggle Details & Outline" hidden>${iconSvg('list-ul', 15)}<span>Outline</span></button>
+          <button class="sb-btn" id="sb-comments-btn" type="button" aria-expanded="false" aria-controls="sb-right-panel" title="Toggle Comments" hidden>${iconSvg('comment', 15)}<span>Comments</span></button>
           <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
           <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Toggle Raw Markdown">${iconSvg('code', 15)}<span>Raw</span></button>
         </div>
@@ -211,7 +232,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </nav>
       <div class="sb-main-layout" id="sb-main-layout">
         <div class="sb-doc" id="sb-doc"></div>
-        <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details and outline" hidden></aside>
+        <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details, outline, and comments" hidden></aside>
       </div>
       <div class="sb-ctx-menu" id="sb-ctx-menu">
         <button class="sb-ctx-item" id="sb-ctx-quote" type="button">
@@ -254,8 +275,58 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
+  const commentsBtnEl = container.querySelector('#sb-comments-btn') as HTMLButtonElement;
   const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
+
+  function mutateCommentsMarkdown(transform: (md: string) => string) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const nextText = transform(currentText);
+    if (nextText === currentText) return;
+    applyDocumentMutation(nextText);
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+  }
+
+  const commentsController = createCommentsController(docEl, {
+    onEditComment: (commentBlockId, nextText) =>
+      mutateCommentsMarkdown((md) => editCommentInMarkdown(md, commentBlockId, nextText)),
+    onAddReply: (commentBlockId, replyText) =>
+      mutateCommentsMarkdown((md) => addReplyInMarkdown(md, commentBlockId, replyText)),
+    onEditReply: (commentBlockId, replyIdx, nextText) =>
+      mutateCommentsMarkdown((md) => editReplyInMarkdown(md, commentBlockId, replyIdx, nextText)),
+    onDeleteReply: (commentBlockId, replyIdx) =>
+      mutateCommentsMarkdown((md) => deleteReplyInMarkdown(md, commentBlockId, replyIdx)),
+    onSetStatus: (commentBlockId, nextStatus) =>
+      mutateCommentsMarkdown((md) => setCommentStatusInMarkdown(md, commentBlockId, nextStatus)),
+    onDeleteComment: (commentBlockId) =>
+      mutateCommentsMarkdown((md) => deleteCommentInMarkdown(md, commentBlockId)),
+    onJumpToTarget: (comment, resolved) => {
+      let targetEl = resolved.primaryEl ?? resolved.blockEl;
+      if (resolved.blockEl?.classList.contains('sb-section-hidden')) {
+        collapsedHeadings.clear();
+        applyHeadingCollapse();
+      }
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.classList.remove('sb-comment-flash');
+        void targetEl.offsetWidth;
+        targetEl.classList.add('sb-comment-flash');
+        setTimeout(() => {
+          targetEl?.classList.remove('sb-comment-flash');
+        }, 1200);
+      }
+      commentsController.setHoveredComment(comment.blockId);
+    },
+    onOpenCommentsTab: (commentBlockId) => {
+      setRightPanelTab('comments', true);
+      commentsController.focusComment(commentBlockId);
+    },
+  });
 
   function setEditingToolbar(editing: boolean) {
     toolbarEl.classList.toggle('is-editing', editing);
@@ -275,6 +346,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isBinary) {
       setEditingToolbar(false);
       hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
     }
@@ -323,11 +398,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const visible = hasRightPanelContent && !rightPanelCollapsed;
     rightPanelEl.hidden = !visible;
     rightPanelBtnEl.hidden = !hasRightPanelContent;
-    rightPanelBtnEl.setAttribute('aria-expanded', String(visible));
-    rightPanelBtnEl.classList.toggle('primary', visible);
-    rightPanelBtnEl.title = rightPanelCollapsed
-      ? 'Show Details & Outline Panel'
-      : 'Hide Details & Outline Panel';
+    commentsBtnEl.hidden = !hasRightPanelContent;
+
+    const outlineActive = visible && rightPanelTab === 'outline';
+    const commentsActive = visible && rightPanelTab === 'comments';
+
+    rightPanelBtnEl.setAttribute('aria-expanded', String(outlineActive));
+    rightPanelBtnEl.classList.toggle('primary', outlineActive);
+    rightPanelBtnEl.title = outlineActive
+      ? 'Hide Details & Outline Panel'
+      : 'Show Details & Outline Panel';
+
+    commentsBtnEl.setAttribute('aria-expanded', String(commentsActive));
+    commentsBtnEl.classList.toggle('primary', commentsActive);
+    const labelSpan = commentsBtnEl.querySelector('span');
+    if (labelSpan) {
+      labelSpan.textContent = openCommentsCount > 0 ? `Comments (${openCommentsCount})` : 'Comments';
+    }
+    commentsBtnEl.title = commentsActive ? 'Hide Comments Panel' : 'Show Comments Panel';
+
+    if (activeOutlineHostEl) {
+      activeOutlineHostEl.hidden = rightPanelTab !== 'outline';
+    }
+    if (activeCommentsHostEl) {
+      activeCommentsHostEl.hidden = rightPanelTab !== 'comments';
+    }
+    rightPanelEl.querySelectorAll<HTMLElement>('[data-rp-tab]').forEach((tabBtn) => {
+      const isSelected = tabBtn.dataset.rpTab === rightPanelTab;
+      tabBtn.setAttribute('aria-selected', String(isSelected));
+      tabBtn.classList.toggle('is-active', isSelected);
+      tabBtn.tabIndex = isSelected ? 0 : -1;
+    });
   }
 
   function setRightPanelCollapsed(collapsed: boolean) {
@@ -335,6 +436,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = { ...settings, rightPanelCollapsed };
     applyRightPanelLayout();
     void adapter.saveSettings(settings);
+    if (!collapsed && rightPanelTab === 'comments') {
+      scheduleStickyUpdate();
+    }
+  }
+
+  function setRightPanelTab(tab: 'outline' | 'comments', ensureOpen = true) {
+    rightPanelTab = tab;
+    if (ensureOpen) {
+      rightPanelCollapsed = false;
+    }
+    settings = { ...settings, rightPanelTab, rightPanelCollapsed };
+    applyRightPanelLayout();
+    void adapter.saveSettings(settings);
+    if (tab === 'comments' && !rightPanelCollapsed) {
+      scheduleStickyUpdate();
+    }
   }
 
   function setFileMetadataCollapsed(collapsed: boolean) {
@@ -411,6 +528,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       fileMetadataCollapsed: s.fileMetadataCollapsed ?? settings.fileMetadataCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
@@ -429,6 +547,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
+    }
+    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
+      rightPanelTab = settings.rightPanelTab;
     }
     if (typeof settings.fileMetadataCollapsed === 'boolean') {
       fileMetadataCollapsed = settings.fileMetadataCollapsed;
@@ -1204,6 +1325,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       }
     });
+
+    if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments') {
+      commentsController.syncScrollWithPage(rightPanelEl, stickyTopY);
+    }
   }
 
   function scheduleStickyUpdate() {
@@ -1469,7 +1594,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block.type === 'heading' && collapsedHeadings.has(block.id)
           ? sectionRange.endLine
           : block.endLine;
-      actionBarAnchor = { blockId: block.id, afterLine };
+      actionBarAnchor = { afterLine };
       const refreshedBtn =
         (docEl.querySelector(
           `[data-block-id="${CSS.escape(block.id)}"] .sb-section-add-btn`
@@ -1495,7 +1620,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block.type === 'heading' && collapsedHeadings.has(block.id)
           ? sectionRange.endLine
           : block.endLine;
-      actionBarAnchor = { blockId: block.id, afterLine };
+      const target: CommentTarget =
+        block.type === 'heading'
+          ? {
+              kind: 'section',
+              quote: block.raw.replace(/^#{1,6}\s+/, '').trim(),
+              line: block.startLine,
+            }
+          : block.type === 'table'
+            ? {
+                kind: 'table',
+                quote: block.table?.headers.filter(Boolean).join(' | '),
+                line: block.startLine,
+              }
+            : { kind: 'block', line: block.startLine };
+      actionBarAnchor = { blockId: block.id, afterLine, target };
       const refreshedBtn =
         (docEl.querySelector(
           `[data-block-id="${CSS.escape(block.id)}"] .sb-section-actions-btn`
@@ -1779,6 +1918,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
             : '';
         ctxMenu.innerHTML = `
+          <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-up" ${idx <= 0 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-down" ${idx >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
@@ -1881,7 +2021,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const nextAlignments = [...alignments];
       const nextRows = rows.map((r) => [...r]);
 
-      if (act === 'row-up' && idx > 0) {
+      if (act === 'row-comment') {
+        const rowLine = block.startLine + 2 + idx;
+        const rowSummary = (nextRows[idx] ?? []).filter(Boolean).join(' · ').slice(0, 120);
+        const trEl = (tableEl.querySelectorAll('tbody tr')[idx] as HTMLElement | undefined) ?? rowHandleBtn;
+        closeMenu();
+        actionBarAnchor = {
+          blockId: block.id,
+          afterLine: block.endLine,
+          target: {
+            kind: 'tableRow',
+            line: rowLine,
+            row: idx,
+            ...(rowSummary ? { quote: rowSummary } : {}),
+          },
+        };
+        actionBar.openCommentAtElement(trEl, buildBlockActionContext(block, 'block'));
+      } else if (act === 'row-up' && idx > 0) {
         closeMenu();
         moveTableRowInDoc(block, idx, idx - 1);
       } else if (act === 'row-down' && idx < nextRows.length - 1) {
@@ -2118,12 +2274,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveTableReplacement(blocks, idx, md);
   }
 
-  function addCommentAtContext(blockId: string | undefined, afterLine: number | undefined, text: string) {
+  function addCommentAtContext(
+    blockId: string | undefined,
+    afterLine: number | undefined,
+    text: string,
+    target?: CommentTarget
+  ) {
     if (!activePath) return;
     if (activeEditor) {
       activeEditor.handle.commit();
     }
-    const commentLine = buildCommentMarkdown(text);
+    const commentLine = buildCommentMarkdown(text, target);
     const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
     const lines = currentText.split(/\r?\n/);
     let insertIdx = lines.length;
@@ -2137,11 +2298,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (afterLine !== undefined) {
       insertIdx = Math.min(lines.length, Math.max(0, afterLine));
     }
-    const next = [...lines.slice(0, insertIdx), commentLine, ...lines.slice(insertIdx)];
+    const commentLines = commentLine.split(/\r?\n/);
+    const newStartLine = insertIdx + 1;
+    const newEndLine = insertIdx + commentLines.length;
+    const newCommentId = `block-${newStartLine}-${newEndLine}`;
+    const next = [...lines.slice(0, insertIdx), ...commentLines, ...lines.slice(insertIdx)];
     applyDocumentMutation(next.join(eol));
     recomputeDiffs();
     updateSaveUi();
+    rightPanelTab = 'comments';
+    rightPanelCollapsed = false;
+    settings = { ...settings, rightPanelTab, rightPanelCollapsed };
+    void adapter.saveSettings(settings);
     renderDocument();
+    commentsController.focusComment(newCommentId);
   }
 
   function openBlockEditor(
@@ -2201,6 +2371,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         initialWidths
       );
       activeEditor = { el: blockEl, handle };
+      commentsController.refreshBodyHighlights();
       updateSaveUi();
       return;
     }
@@ -2226,6 +2397,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     activeEditor = { el: blockEl, handle };
+    commentsController.refreshBodyHighlights();
     updateSaveUi();
   }
 
@@ -2312,6 +2484,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!activePath) {
       conflictHostEl.innerHTML = '';
       hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
       docEl.innerHTML = `
@@ -2326,6 +2502,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (detectMergeConflict(currentText)) {
       hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
       conflictHostEl.innerHTML = `
@@ -2348,6 +2528,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (isRawDocMode) {
       hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
       docEl.innerHTML = '';
@@ -2366,6 +2550,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const blocks = parseSpecBlocks(currentText);
+    const docComments = extractDocumentComments(blocks);
+    openCommentsCount = docComments.filter((c) => c.status === 'open').length;
     docEl.innerHTML = '';
 
     if (blocks.length === 0) {
@@ -2434,7 +2620,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
 
-      if (block.type === 'htmlComment' && !activeDiff && /table-config:/i.test(block.raw)) {
+      if (block.type === 'htmlComment' && !activeDiff && (/table-config:/i.test(block.raw) || isSpecCommentRaw(block.raw))) {
         continue;
       }
 
@@ -2623,6 +2809,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               target.closest('.sb-col-handle-btn') ||
               target.closest('.sb-row-handle-btn') ||
               target.closest('.sb-table-ctx-menu') ||
+              target.closest('.sb-comment-body-badge') ||
               target.closest('a[data-spec-link="true"]') ||
               activeEditor?.el === wrapper
             ) {
@@ -2669,6 +2856,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (
                 target.closest('.sb-collapse-btn') ||
                 target.closest('.sb-left-tab') ||
+                target.closest('.sb-comment-body-badge') ||
                 target.closest('.spec-frontmatter-summary') ||
                 target.closest('a[data-spec-link="true"]') ||
                 activeEditor?.el === wrapper
@@ -2725,6 +2913,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderRightPanel(jiraFrontmatter, outlineHeadings);
     applyHeadingCollapse();
     enhanceInlineImages();
+    commentsController.update(docComments, activeCommentsHostEl);
     requestAnimationFrame(() => {
       applyStickyOffsets();
       updateStickyHeaders();
@@ -2736,28 +2925,68 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
     rightPanelEl.innerHTML = '';
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
     hasRightPanelContent = Boolean(activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
       return;
     }
 
-    const panelHeading = jiraFrontmatter
+    const outlineLabel = jiraFrontmatter
       ? 'Details &amp; Outline'
       : outlineHeadings.length > 0
         ? 'Outline'
-        : 'File Metadata';
+        : 'Details';
+    const commentsBadgeHtml =
+      openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
 
     const topBar = document.createElement('div');
     topBar.className = 'sb-right-panel-topbar';
     topBar.innerHTML = `
-      <span class="sb-right-panel-heading">${panelHeading}</span>
-      <button type="button" class="sb-btn sb-btn-compact sb-right-panel-collapse" aria-label="Collapse Details and Outline panel" title="Collapse panel">${iconSvg('chevron-right', 14)}</button>
+      <div class="sb-right-panel-tabs" role="tablist" aria-label="Right panel views">
+        <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
+        <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
+      </div>
+      <button type="button" class="sb-btn sb-btn-compact sb-right-panel-collapse" aria-label="Collapse right panel" title="Collapse panel">${iconSvg('chevron-right', 14)}</button>
     `;
+    const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.rpTab === 'comments' ? 'comments' : 'outline';
+        setRightPanelTab(nextTab, false);
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const curIdx = tabBtns.indexOf(btn);
+          const nextBtn = tabBtns[(curIdx + (e.key === 'ArrowRight' ? 1 : -1) + tabBtns.length) % tabBtns.length];
+          const nextTab = nextBtn.dataset.rpTab === 'comments' ? 'comments' : 'outline';
+          setRightPanelTab(nextTab, false);
+          nextBtn.focus();
+        }
+      });
+    });
     topBar.querySelector('.sb-right-panel-collapse')?.addEventListener('click', () => {
       setRightPanelCollapsed(true);
     });
     rightPanelEl.appendChild(topBar);
+
+    const outlineHost = document.createElement('div');
+    outlineHost.id = 'sb-rp-pane-outline';
+    outlineHost.className = 'sb-right-panel-pane';
+    outlineHost.setAttribute('role', 'tabpanel');
+    outlineHost.setAttribute('aria-labelledby', 'sb-rp-tab-outline');
+
+    const commentsHost = document.createElement('div');
+    commentsHost.id = 'sb-rp-pane-comments';
+    commentsHost.className = 'sb-right-panel-pane sb-comments-pane';
+    commentsHost.setAttribute('role', 'tabpanel');
+    commentsHost.setAttribute('aria-labelledby', 'sb-rp-tab-comments');
+
+    activeOutlineHostEl = outlineHost;
+    activeCommentsHostEl = commentsHost;
+    rightPanelEl.append(outlineHost, commentsHost);
     applyRightPanelLayout();
 
     if (jiraFrontmatter) {
@@ -2777,7 +3006,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       body.innerHTML = jiraFrontmatter.gridHtml;
 
       card.append(header, body);
-      rightPanelEl.appendChild(card);
+      outlineHost.appendChild(card);
 
       const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
       editBtn.addEventListener('click', () => {
@@ -2863,7 +3092,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
 
       outlineSection.appendChild(listEl);
-      rightPanelEl.appendChild(outlineSection);
+      outlineHost.appendChild(outlineSection);
     }
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
@@ -2877,7 +3106,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       open: !fileMetadataCollapsed,
       onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
     });
-    rightPanelEl.appendChild(fileMetaSection);
+    outlineHost.appendChild(fileMetaSection);
   }
 
   function enhanceInlineImages() {
@@ -3081,7 +3310,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   rightPanelBtnEl.addEventListener('click', () => {
-    setRightPanelCollapsed(!rightPanelCollapsed);
+    if (!rightPanelCollapsed && rightPanelTab === 'outline') {
+      setRightPanelCollapsed(true);
+    } else {
+      setRightPanelTab('outline', true);
+    }
+  });
+
+  commentsBtnEl.addEventListener('click', () => {
+    if (!rightPanelCollapsed && rightPanelTab === 'comments') {
+      setRightPanelCollapsed(true);
+    } else {
+      setRightPanelTab('comments', true);
+    }
   });
 
   widthBtnEl.addEventListener('click', () => {
@@ -3208,6 +3449,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let actionBarAnchor: {
     blockId?: string;
     afterLine?: number;
+    target?: CommentTarget;
   } = {};
 
   function buildBlockActionContext(
@@ -3403,7 +3645,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       freezeTableById(actionBarAnchor.blockId, freezeCols, freezeRows);
     },
     onAddComment: (commentText) => {
-      addCommentAtContext(actionBarAnchor.blockId, actionBarAnchor.afterLine, commentText);
+      addCommentAtContext(
+        actionBarAnchor.blockId,
+        actionBarAnchor.afterLine,
+        commentText,
+        actionBarAnchor.target
+      );
     },
     onQuoteToChat: () => {
       const blocks = parseSpecBlocks(currentText);
@@ -3444,6 +3691,65 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     actionBar.close();
   }
 
+  function buildSelectionCommentTarget(
+    block: SpecBlock,
+    blockEl: HTMLElement | null,
+    range: Range,
+    commonEl: HTMLElement,
+    selectedText: string
+  ): CommentTarget {
+    const startEl =
+      range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.startContainer as Element)
+        : range.startContainer.parentElement;
+    const endEl =
+      range.endContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.endContainer as Element)
+        : range.endContainer.parentElement;
+
+    if (block.type === 'table') {
+      const startCell = startEl?.closest('th, td') as HTMLTableCellElement | null;
+      const endCell = endEl?.closest('th, td') as HTMLTableCellElement | null;
+      const trEl = (startCell ?? commonEl.closest('td, th'))?.closest('tr') as HTMLTableRowElement | null;
+      const isHeader = Boolean(trEl?.closest('thead'));
+      const rowIdx = trEl ? (isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl)) : undefined;
+      const lineNum = Number(trEl?.getAttribute('data-line') || block.startLine);
+
+      if (startCell && endCell && startCell === endCell) {
+        const occ = countTextOccurrenceBeforeRange(startCell, range, selectedText);
+        return {
+          kind: 'tableCell',
+          quote: selectedText,
+          ...(occ > 1 ? { occ } : {}),
+          line: lineNum,
+          row: rowIdx,
+          col: startCell.cellIndex,
+        };
+      }
+      if (startCell && endCell && startCell.closest('tr') === endCell.closest('tr')) {
+        return {
+          kind: 'tableRow',
+          quote: selectedText,
+          line: lineNum,
+          row: rowIdx,
+        };
+      }
+      return {
+        kind: 'table',
+        quote: selectedText,
+        line: block.startLine,
+      };
+    }
+
+    const occ = blockEl ? countTextOccurrenceBeforeRange(blockEl, range, selectedText) : 1;
+    return {
+      kind: 'text',
+      quote: selectedText,
+      ...(occ > 1 ? { occ } : {}),
+      line: block.startLine,
+    };
+  }
+
   function updateSelectionBar() {
     if (isRawDocMode) {
       hideSelectionBar();
@@ -3454,6 +3760,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       hideSelectionBar();
       return;
     }
+    const selectedText = sel.toString().trim();
     const range = sel.getRangeAt(0);
     const common = range.commonAncestorContainer;
     const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
@@ -3480,7 +3787,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    actionBarAnchor = { blockId: block.id, afterLine: block.endLine };
+    actionBarAnchor = {
+      blockId: block.id,
+      afterLine: block.endLine,
+      target: buildSelectionCommentTarget(block, blockEl, range, commonEl, selectedText),
+    };
     actionBar.openAtRect(rect, buildBlockActionContext(block, 'selection', commonEl));
   }
 
@@ -3488,7 +3799,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-table-overlay-bar, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-table-overlay-bar, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
       )
     ) {
       return;
@@ -3627,7 +3938,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, .sb-comment-body-badge, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
       );
       const nextBlockId = clickedBlock && !isInteractiveSkip ? clickedBlock.dataset.blockId ?? null : null;
       let nextInitialCell: { row: number; col: number } | undefined;
