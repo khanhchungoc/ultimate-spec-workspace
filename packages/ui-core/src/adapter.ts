@@ -19,6 +19,7 @@ export interface UserSettings {
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;
   drawerWidth?: number;
+  contentWidth?: 'centered' | 'full';
 }
 
 export interface StorageCapabilities {
