@@ -15,6 +15,192 @@ export interface BlockEditorCallbacks {
   toolbarHost?: HTMLElement;
 }
 
+function getClosestCode(node: Node | null, boundary: HTMLElement): HTMLElement | null {
+  let cur: Node | null = node;
+  while (cur && cur !== boundary) {
+    if (cur.nodeType === 1 && (cur as HTMLElement).tagName.toLowerCase() === 'code') {
+      return cur as HTMLElement;
+    }
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
+function unwrapElement(el: HTMLElement): Node[] {
+  const parent = el.parentNode;
+  if (!parent) return [];
+  const moved: Node[] = [];
+  while (el.firstChild) {
+    const child = el.firstChild;
+    parent.insertBefore(child, el);
+    moved.push(child);
+  }
+  parent.removeChild(el);
+  return moved;
+}
+
+function unwrapCodeDescendants(root: DocumentFragment | HTMLElement): void {
+  const codes = Array.from(root.querySelectorAll('code'));
+  for (const code of codes) {
+    unwrapElement(code);
+  }
+}
+
+function removeEmptyCodeElements(root: HTMLElement): void {
+  for (const el of Array.from(root.querySelectorAll('code'))) {
+    if (!el.textContent && el.querySelectorAll('img, br').length === 0) {
+      el.remove();
+    }
+  }
+}
+
+function mergeAdjacentCodeElements(codeEl: HTMLElement): HTMLElement {
+  const prev = codeEl.previousSibling;
+  if (prev && prev.nodeType === 1 && (prev as HTMLElement).tagName.toLowerCase() === 'code') {
+    while (codeEl.firstChild) {
+      prev.appendChild(codeEl.firstChild);
+    }
+    codeEl.remove();
+    codeEl = prev as HTMLElement;
+  }
+  const next = codeEl.nextSibling;
+  if (next && next.nodeType === 1 && (next as HTMLElement).tagName.toLowerCase() === 'code') {
+    while (next.firstChild) {
+      codeEl.appendChild(next.firstChild);
+    }
+    (next as HTMLElement).remove();
+  }
+  return codeEl;
+}
+
+function isSelectionAllCode(range: Range, editableEl: HTMLElement): boolean {
+  const root = range.commonAncestorContainer;
+  const textNodes: Text[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      const t = node as Text;
+      if (!t.textContent || t.textContent.length === 0) return;
+      if (!range.intersectsNode(t)) return;
+      if (t === range.startContainer && range.startOffset === t.length) return;
+      if (t === range.endContainer && range.endOffset === 0) return;
+      textNodes.push(t);
+      return;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      walk(child);
+    }
+  };
+  walk(root);
+  return textNodes.length > 0 && textNodes.every((t) => getClosestCode(t, editableEl) !== null);
+}
+
+function insertFragmentAndSelect(
+  range: Range,
+  sel: Selection,
+  frag: DocumentFragment,
+  insertAfterEl?: HTMLElement | null
+): void {
+  const nodes = Array.from(frag.childNodes);
+  if (nodes.length === 0) return;
+  if (insertAfterEl && insertAfterEl.parentNode) {
+    const parent = insertAfterEl.parentNode;
+    const ref = insertAfterEl.nextSibling;
+    for (const n of nodes) {
+      parent.insertBefore(n, ref);
+    }
+  } else {
+    range.insertNode(frag);
+  }
+  const newRange = range.cloneRange();
+  newRange.setStartBefore(nodes[0]);
+  newRange.setEndAfter(nodes[nodes.length - 1]);
+  sel.removeAllRanges();
+  sel.addRange(newRange);
+}
+
+function toggleCodeFormat(editableEl: HTMLElement, range: Range, sel: Selection): void {
+  const doc = editableEl.ownerDocument;
+
+  if (range.collapsed) {
+    const existingCode = getClosestCode(range.startContainer, editableEl);
+    if (existingCode) {
+      const moved = unwrapElement(existingCode);
+      if (moved.length > 0) {
+        range.setStartBefore(moved[0]);
+        range.setEndAfter(moved[moved.length - 1]);
+      }
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    }
+    const codeEl = doc.createElement('code');
+    codeEl.textContent = 'code';
+    range.insertNode(codeEl);
+    range.selectNodeContents(codeEl);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return;
+  }
+
+  const ancestorCode = getClosestCode(range.commonAncestorContainer, editableEl);
+  if (ancestorCode) {
+    const afterRange = doc.createRange();
+    afterRange.setStart(range.endContainer, range.endOffset);
+    afterRange.setEnd(ancestorCode, ancestorCode.childNodes.length);
+    const afterFrag = afterRange.extractContents();
+
+    const selectedFrag = range.extractContents();
+    unwrapCodeDescendants(selectedFrag);
+
+    if (afterFrag.textContent) {
+      const afterCode = doc.createElement('code');
+      afterCode.appendChild(afterFrag);
+      ancestorCode.parentNode?.insertBefore(afterCode, ancestorCode.nextSibling);
+    }
+
+    if (!ancestorCode.textContent) {
+      const parent = ancestorCode.parentNode;
+      const nodes = Array.from(selectedFrag.childNodes);
+      if (parent && nodes.length > 0) {
+        for (const n of nodes) {
+          parent.insertBefore(n, ancestorCode);
+        }
+        ancestorCode.remove();
+        const newRange = doc.createRange();
+        newRange.setStartBefore(nodes[0]);
+        newRange.setEndAfter(nodes[nodes.length - 1]);
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+      } else {
+        ancestorCode.remove();
+      }
+    } else {
+      insertFragmentAndSelect(range, sel, selectedFrag, ancestorCode);
+    }
+    return;
+  }
+
+  if (isSelectionAllCode(range, editableEl)) {
+    const frag = range.extractContents();
+    unwrapCodeDescendants(frag);
+    removeEmptyCodeElements(editableEl);
+    insertFragmentAndSelect(range, sel, frag);
+    return;
+  }
+
+  const frag = range.extractContents();
+  unwrapCodeDescendants(frag);
+  removeEmptyCodeElements(editableEl);
+
+  const codeEl = doc.createElement('code');
+  codeEl.appendChild(frag);
+  range.insertNode(codeEl);
+  const merged = mergeAdjacentCodeElements(codeEl);
+  range.selectNodeContents(merged);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 export function applyInlineFormat(
   editableEl: HTMLElement,
   command: 'bold' | 'italic' | 'underline' | 'code' | 'br'
@@ -42,18 +228,7 @@ export function applyInlineFormat(
   }
 
   if (command === 'code') {
-    const codeEl = document.createElement('code');
-    if (range.collapsed) {
-      codeEl.textContent = 'code';
-      range.insertNode(codeEl);
-      range.selectNodeContents(codeEl);
-    } else {
-      codeEl.appendChild(range.extractContents());
-      range.insertNode(codeEl);
-      range.selectNodeContents(codeEl);
-    }
-    sel.removeAllRanges();
-    sel.addRange(range);
+    toggleCodeFormat(editableEl, range, sel);
   }
 }
 

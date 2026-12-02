@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  htmlToMarkdown,
   parseTsvClipboard,
   toTsvClipboard,
   moveRow,
@@ -93,4 +94,238 @@ test('renderBlockHtml adds spec-h{depth} class and keeps collapse button outside
   assert.ok(html.includes('<div class="sb-heading-row">'));
   assert.ok(html.includes('<h2 class="spec-h2">Overview</h2>'));
   assert.ok(html.includes('<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">'));
+});
+
+test('htmlToMarkdown omits SpecBrowser UI chrome such as left-tab drag handles (⋮⋮)', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        getAttribute: (name: string) => string | null;
+        querySelector: (sel: string) => FakeNode | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (tag: string, classes: string[], childNodes: FakeNode[] = []): FakeNode => {
+    const classSet = new Set(classes);
+    return {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      classList: { contains: (cls) => classSet.has(cls) },
+      childNodes,
+      getAttribute: () => null,
+      querySelector: () => null,
+    };
+  };
+
+  const blockEl = elem('div', ['sb-block'], [
+    elem('p', [], [text('Body paragraph with '), elem('strong', [], [text('bold')]), text(' text.')]),
+    elem('button', ['sb-left-tab', 'sb-section-tab'], [
+      elem('span', ['sb-left-tab-grip'], [text('⋮⋮')]),
+    ]),
+    elem('textarea', ['sb-raw-textarea', 'sb-seamless-raw'], []),
+  ]);
+
+  const md = htmlToMarkdown(blockEl as unknown as HTMLElement, 'paragraph');
+  assert.equal(md, 'Body paragraph with **bold** text.');
+  assert.ok(!md.includes('⋮'));
+});
+
+test('htmlToMarkdown flattens nested <code> elements without emitting extra backticks', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        getAttribute: (name: string) => string | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (tag: string, childNodes: FakeNode[] = []): FakeNode => ({
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    classList: { contains: () => false },
+    childNodes,
+    getAttribute: () => null,
+  });
+
+  const blockEl = elem('div', [
+    elem('p', [
+      elem('code', [
+        elem('code', [text('foo')]),
+        text(' bar '),
+        elem('code', [text('baz')]),
+      ]),
+    ]),
+  ]);
+
+  const md = htmlToMarkdown(blockEl as unknown as HTMLElement, 'paragraph');
+  assert.equal(md, '`foo bar baz`');
+});
+
+test('htmlToMarkdown omits diff header UI chrome (Modified/Accept/Reject)', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        getAttribute: (name: string) => string | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (tag: string, classes: string[], childNodes: FakeNode[] = []): FakeNode => {
+    const classSet = new Set(classes);
+    return {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      classList: { contains: (cls) => classSet.has(cls) },
+      childNodes,
+      getAttribute: () => null,
+    };
+  };
+
+  const blockEl = elem('div', ['sb-block', 'sb-diff-block'], [
+    elem('div', ['sb-diff-header'], [
+      elem('span', ['sb-diff-status'], [text('Modified')]),
+      elem('div', ['sb-diff-actions'], [
+        elem('button', ['sb-diff-btn', 'sb-diff-accept'], [text('Accept')]),
+        elem('button', ['sb-diff-btn', 'sb-diff-reject'], [text('Reject')]),
+      ]),
+    ]),
+    elem('p', ['sb-diff-prose'], [text('Build')]),
+  ]);
+
+  const md = htmlToMarkdown(blockEl as unknown as HTMLElement, 'paragraph');
+  assert.equal(md, 'Build');
+});
+
+test('renderBlockHtml and htmlToMarkdown preserve * bullet points without converting to -', () => {
+  const rendered = renderBlockHtml({
+    id: 'b-list',
+    type: 'list',
+    startLine: 0,
+    endLine: 1,
+    raw: '* First item\n* Second item',
+  });
+  assert.ok(rendered.includes('<ul data-bullet="*">'));
+
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        children: FakeNode[];
+        getAttribute: (name: string) => string | null;
+        querySelector: (sel: string) => FakeNode | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (
+    tag: string,
+    attrs: Record<string, string>,
+    childNodes: FakeNode[] = []
+  ): FakeNode => ({
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    classList: { contains: () => false },
+    childNodes,
+    children: childNodes.filter((n) => n.nodeType === 1),
+    getAttribute: (name) => attrs[name] ?? null,
+    querySelector: () => null,
+  });
+
+  const ulEl = elem('ul', { 'data-bullet': '*' }, [
+    elem('li', {}, [text('First item')]),
+    elem('li', {}, [text('Second item')]),
+  ]);
+  const blockEl = {
+    nodeType: 1,
+    tagName: 'DIV',
+    classList: { contains: () => false },
+    childNodes: [ulEl],
+    querySelector: (sel: string) => (sel === 'ul, ol' ? ulEl : null),
+  };
+
+  const md = htmlToMarkdown(blockEl as unknown as HTMLElement, 'list');
+  assert.equal(md, '* First item\n* Second item');
+});
+
+test('htmlToMarkdown preserves callout [!NOTE] syntax, omits image captions, and preserves + bullets', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        children: FakeNode[];
+        getAttribute: (name: string) => string | null;
+        querySelector: (sel: string) => FakeNode | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (
+    tag: string,
+    classes: string[],
+    attrs: Record<string, string>,
+    childNodes: FakeNode[] = []
+  ): FakeNode => {
+    const classSet = new Set(classes);
+    return {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      classList: { contains: (cls) => classSet.has(cls) },
+      childNodes,
+      children: childNodes.filter((n) => n.nodeType === 1),
+      getAttribute: (name) => attrs[name] ?? null,
+      querySelector: () => null,
+    };
+  };
+
+  const alertEl = elem(
+    'div',
+    ['spec-alert', 'spec-alert-note'],
+    { 'data-alert-kind': 'NOTE', 'data-alert-style': 'gh' },
+    [
+      elem('div', ['spec-alert-title'], {}, [text('NOTE')]),
+      elem('div', [], {}, [text('Important detail')]),
+    ]
+  );
+  const alertBlock = {
+    nodeType: 1,
+    tagName: 'DIV',
+    classList: { contains: () => false },
+    childNodes: [alertEl],
+    querySelector: (sel: string) => (sel === '.spec-alert' ? alertEl : null),
+  };
+  assert.equal(htmlToMarkdown(alertBlock as unknown as HTMLElement, 'blockquote'), '> [!NOTE]\n> Important detail');
+
+  const figureBlock = elem('div', [], {}, [
+    elem('figure', ['spec-image-figure'], {}, [
+      elem('img', ['spec-inline-img'], { src: './img.png', alt: 'Diagram' }),
+      elem('figcaption', ['spec-image-caption'], {}, [text('Diagram')]),
+    ]),
+  ]);
+  assert.equal(htmlToMarkdown(figureBlock as unknown as HTMLElement, 'paragraph'), '![Diagram](./img.png)');
+
+  const plusUl = elem('ul', [], { 'data-bullet': '+' }, [
+    elem('li', [], {}, [text('Plus one')]),
+  ]);
+  const plusBlock = {
+    nodeType: 1,
+    tagName: 'DIV',
+    classList: { contains: () => false },
+    childNodes: [plusUl],
+    querySelector: (sel: string) => (sel === 'ul, ol' ? plusUl : null),
+  };
+  assert.equal(htmlToMarkdown(plusBlock as unknown as HTMLElement, 'list'), '+ Plus one');
 });

@@ -43,6 +43,7 @@ function renderBlockquote(block: SpecBlock): string {
   const firstLine = lines[0] ?? '';
 
   let kind: string | null = null;
+  let alertStyle: 'gh' | 'inline' = 'gh';
   let bodyLines: string[] = [];
 
   const ghAlertMatch = firstLine.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s*<br\s*\/?>\s*(.*))?$/i);
@@ -50,17 +51,19 @@ function renderBlockquote(block: SpecBlock): string {
 
   if (ghAlertMatch) {
     kind = ghAlertMatch[1].toUpperCase();
+    alertStyle = 'gh';
     const rest = ghAlertMatch[2]?.trim();
     bodyLines = rest ? [rest, ...lines.slice(1)] : lines.slice(1);
   } else if (inlineAlertMatch) {
     kind = inlineAlertMatch[1].toUpperCase();
+    alertStyle = 'inline';
     const rest = inlineAlertMatch[2]?.trim();
     bodyLines = rest ? [rest, ...lines.slice(1)] : lines.slice(1);
   }
 
   if (kind) {
     const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
-    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}"><div class="spec-alert-title">${kind}</div><div>${body}</div></div>`;
+    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind}</div><div>${body}</div></div>`;
   }
 
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
@@ -70,16 +73,26 @@ function renderList(block: SpecBlock): string {
   const lines = block.raw.split(/\r?\n/);
   const isOrdered = /^\s*\d+\.\s+/.test(lines[0] ?? '');
   const tag = isOrdered ? 'ol' : 'ul';
+  const firstBulletMatch = (lines[0] ?? '').match(/^\s*([-*+])\s+/);
+  const listBullet = !isOrdered && firstBulletMatch ? firstBulletMatch[1] : '-';
+  const ulAttr = !isOrdered && (listBullet === '*' || listBullet === '+') ? ` data-bullet="${listBullet}"` : '';
+
   const items = lines.map((line) => {
-    const taskMatch = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+    const lineBulletMatch = line.match(/^\s*([-*+])\s+/);
+    const itemBullet = lineBulletMatch?.[1];
+    const itemAttr =
+      !isOrdered && itemBullet && itemBullet !== listBullet
+        ? ` data-bullet="${itemBullet}"`
+        : '';
+    const taskMatch = line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/);
     if (taskMatch) {
       const checked = taskMatch[1].toLowerCase() === 'x' ? 'checked' : '';
-      return `<li class="spec-task"><input type="checkbox" disabled ${checked} /> <span>${renderInlineMarkdown(taskMatch[2])}</span></li>`;
+      return `<li class="spec-task"${itemAttr}><input type="checkbox" disabled ${checked} /> <span>${renderInlineMarkdown(taskMatch[2])}</span></li>`;
     }
     const stripped = line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '');
-    return `<li>${renderInlineMarkdown(stripped)}</li>`;
+    return `<li${itemAttr}>${renderInlineMarkdown(stripped)}</li>`;
   });
-  return `<${tag}>${items.join('')}</${tag}>`;
+  return `<${tag}${ulAttr}>${items.join('')}</${tag}>`;
 }
 
 function renderTable(block: SpecBlock): string {
@@ -147,11 +160,16 @@ function formatCommentPillLabel(raw: string): string {
   return 'Comment';
 }
 
-interface FrontmatterEntry {
+export interface FrontmatterEntry {
   key: string;
   items?: string[];
   text?: string;
   multiline?: boolean;
+}
+
+export interface ParsedFrontmatter {
+  entries: FrontmatterEntry[];
+  isPurePairs: boolean;
 }
 
 function unquoteYamlScalar(raw: string): string {
@@ -162,16 +180,20 @@ function unquoteYamlScalar(raw: string): string {
   return s;
 }
 
-function parseYamlFrontmatterEntries(yaml: string): FrontmatterEntry[] {
+export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
   const lines = yaml.replace(/\r\n/g, '\n').split('\n');
   const entries: FrontmatterEntry[] = [];
+  let hasNonPairLine = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line.trim() || /^\s*#/.test(line)) continue;
 
     const match = line.match(/^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:(?:\s+(.*))?$/);
-    if (!match) continue;
+    if (!match) {
+      hasNonPairLine = true;
+      continue;
+    }
 
     const key = unquoteYamlScalar(match[1]);
     const rest = (match[2] ?? '').trim();
@@ -216,44 +238,48 @@ function parseYamlFrontmatterEntries(yaml: string): FrontmatterEntry[] {
     }
   }
 
-  return entries;
+  const isPurePairs =
+    entries.length > 0 && !hasNonPairLine && entries.every((entry) => !entry.multiline);
+
+  return { entries, isPurePairs };
+}
+
+export function renderFrontmatterGridHtml(entries: FrontmatterEntry[]): string {
+  const rows = entries
+    .map((entry) => {
+      let valHtml: string;
+      if (entry.items) {
+        valHtml =
+          entry.items.length > 0
+            ? `<span class="spec-frontmatter-tags">${entry.items
+                .map((item) => `<span class="spec-frontmatter-tag">${escapeHtml(item)}</span>`)
+                .join('')}</span>`
+            : '<span class="spec-frontmatter-empty">—</span>';
+      } else if (entry.multiline) {
+        valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
+      } else {
+        valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
+      }
+      return `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${valHtml}</dd>`;
+    })
+    .join('');
+  return `<dl class="spec-frontmatter-grid">${rows}</dl>`;
 }
 
 function renderFrontmatter(block: SpecBlock): string {
   const rawYaml = block.value ?? '';
-  const entries = parseYamlFrontmatterEntries(rawYaml);
+  const { entries } = parseYamlFrontmatter(rawYaml);
 
   let bodyHtml: string;
   if (entries.length > 0) {
-    const rows = entries
-      .map((entry) => {
-        let valHtml: string;
-        if (entry.items) {
-          valHtml =
-            entry.items.length > 0
-              ? `<span class="spec-frontmatter-tags">${entry.items
-                  .map((item) => `<span class="spec-frontmatter-tag">${escapeHtml(item)}</span>`)
-                  .join('')}</span>`
-              : '<span class="spec-frontmatter-empty">—</span>';
-        } else if (entry.multiline) {
-          valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
-        } else {
-          valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
-        }
-        return `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${valHtml}</dd>`;
-      })
-      .join('');
-    bodyHtml = `<dl class="spec-frontmatter-grid">${rows}</dl>`;
+    bodyHtml = renderFrontmatterGridHtml(entries);
   } else if (rawYaml.trim()) {
     bodyHtml = `<pre class="spec-frontmatter-raw"><code>${escapeHtml(rawYaml)}</code></pre>`;
   } else {
     bodyHtml = '<div class="spec-frontmatter-empty">Empty front matter</div>';
   }
 
-  const countLabel = entries.length === 1 ? '1 field' : `${entries.length} fields`;
-  const countHtml = entries.length > 0 ? `<span class="spec-frontmatter-count">${countLabel}</span>` : '';
-
-  return `<details class="spec-frontmatter" open><summary class="spec-frontmatter-summary"><span class="spec-frontmatter-title">YAML Front Matter</span>${countHtml}</summary><div class="spec-frontmatter-body">${bodyHtml}</div></details>`;
+  return `<div class="spec-frontmatter"><div class="spec-frontmatter-body">${bodyHtml}</div></div>`;
 }
 
 export function renderBlockHtml(block: SpecBlock): string {
