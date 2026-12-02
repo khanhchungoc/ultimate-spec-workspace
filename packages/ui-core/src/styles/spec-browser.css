@@ -15,12 +15,13 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
-  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
-  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #6d28d9));
-  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #15803d));
-  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #c2410c));
-  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #a16207));
-  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
+  --sb-h1: var(--sb-fg);
+  --sb-h2: var(--sb-fg);
+  --sb-h3: var(--sb-fg);
+  --sb-h4: var(--sb-secondary);
+  --sb-h5: var(--sb-secondary);
+  --sb-h6: var(--sb-muted);
+  --sb-folder-highlight: #eab308;
   --sb-font-size: 14px;
 }
 
@@ -40,6 +41,7 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
+  --sb-folder-highlight: #eab308;
   font-family: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, sans-serif));
   font-size: var(--sb-font-size);
   color: var(--sb-fg);
@@ -70,12 +72,13 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
-  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
-  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #6d28d9));
-  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #15803d));
-  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #c2410c));
-  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #a16207));
-  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
+  --sb-h1: var(--sb-fg);
+  --sb-h2: var(--sb-fg);
+  --sb-h3: var(--sb-fg);
+  --sb-h4: var(--sb-secondary);
+  --sb-h5: var(--sb-secondary);
+  --sb-h6: var(--sb-muted);
+  --sb-folder-highlight: #eab308;
 }
 
 .sb-root[data-theme="dark"] {
@@ -95,12 +98,13 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #ededed));
-  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
-  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #c084fc));
-  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #4ade80));
-  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #fb923c));
-  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #facc15));
-  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
+  --sb-h1: var(--sb-fg);
+  --sb-h2: var(--sb-fg);
+  --sb-h3: var(--sb-fg);
+  --sb-h4: var(--sb-secondary);
+  --sb-h5: var(--sb-secondary);
+  --sb-h6: var(--sb-muted);
+  --sb-folder-highlight: #facc15;
 }
 
 /* Top Toolbar */
@@ -673,7 +677,8 @@
   gap: 4px;
   width: 100%;
   box-sizing: border-box;
-  padding: 4px 8px;
+  padding: 3px 8px;
+  line-height: 1.25;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -725,12 +730,12 @@
 .sb-tree-dir {
   font-weight: 600;
   color: var(--sb-muted);
-  margin-top: 2px;
+  margin-top: 1px;
   cursor: pointer;
 }
 
 .sb-tree-dir::before {
-  top: -2px;
+  top: -1px;
 }
 
 .sb-tree-dir:hover {
@@ -771,11 +776,23 @@
 .sb-tree-folder-icon {
   color: var(--sb-secondary);
   opacity: 0.85;
+  transition: color 120ms ease, opacity 120ms ease;
 }
 
-.sb-tree-item.active .sb-tree-file-icon {
+.sb-tree-item.active .sb-tree-file-icon,
+.sb-tree-item.is-active-parent .sb-tree-folder-icon {
   color: var(--sb-accent);
   opacity: 1;
+}
+
+.sb-tree-dir:hover .sb-tree-folder-icon,
+.sb-tree-dir:hover + .sb-tree-children .sb-tree-folder-icon {
+  color: var(--sb-folder-highlight);
+  opacity: 1;
+}
+
+.sb-tree-children {
+  will-change: height, opacity;
 }
 
 .sb-tree-expand-btn {
@@ -784,6 +801,7 @@
   justify-content: center;
   width: 14px;
   height: 16px;
+  margin-left: auto;
   padding: 0;
   border: none;
   border-radius: 3px;
@@ -1691,6 +1709,8 @@ a[data-spec-link]:focus-visible,
   vertical-align: top;
   position: relative;
   box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .spec-table-wrap th,
@@ -2715,12 +2735,17 @@ th:focus-within .sb-col-handle-btn,
   font-size: 12px;
 }
 
-/* Back / Forward Navigation */
-.sb-nav-group {
+/* Back / Forward Navigation & Undo / Redo History */
+.sb-nav-group,
+.sb-history-group {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+}
+
+.sb-history-group[hidden] {
+  display: none;
 }
 
 .sb-nav-btn {
@@ -2738,11 +2763,11 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-left-tab {
   position: absolute;
-  left: -32px;
+  left: -54px;
   top: 4px;
-  width: 32px;
+  width: 26px;
   height: 24px;
-  padding: 0 6px 0 0;
+  padding: 0 4px 0 0;
   border: none;
   background: transparent;
   display: inline-flex;
@@ -2761,15 +2786,40 @@ th:focus-within .sb-col-handle-btn,
   left: -40px;
 }
 
-[data-block-type="heading"] > .sb-section-tab {
-  left: -56px;
+.sb-block-gutter {
+  position: absolute;
+  left: -30px;
+  top: 2px;
+  padding: 2px 10px 6px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+  transition: opacity 120ms ease;
+}
+
+[data-block-type="heading"] > .sb-block-gutter {
+  left: -54px;
+  padding-right: 32px;
+}
+
+.sb-block-gutter .sb-section-tab {
+  position: static;
+  left: auto;
+  top: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .sb-section-add-btn,
 .sb-section-actions-btn {
-  position: absolute;
-  left: -29px;
-  top: 30px;
+  position: static;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -2781,19 +2831,8 @@ th:focus-within .sb-col-handle-btn,
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 6;
+  pointer-events: auto;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
-.sb-section-actions-btn {
-  top: 56px;
-}
-
-[data-block-type="heading"] > .sb-section-add-btn,
-[data-block-type="heading"] > .sb-section-actions-btn {
-  left: -53px;
 }
 
 .sb-section-add-btn:hover,
@@ -2840,33 +2879,23 @@ th:focus-within .sb-col-handle-btn,
   border-radius: 4px;
 }
 
-.sb-block:hover > .sb-section-tab,
-.sb-block:focus-within > .sb-section-tab,
-.sb-block:hover > .sb-section-add-btn,
-.sb-block:focus-within > .sb-section-add-btn,
-.sb-block:hover > .sb-section-actions-btn,
-.sb-block:focus-within > .sb-section-actions-btn,
-.sb-section-tab[aria-expanded="true"],
+.sb-block:hover > .sb-block-gutter,
+.sb-block:focus-within > .sb-block-gutter,
+.sb-block-gutter:hover,
+.sb-block-gutter:has(.sb-section-tab[aria-expanded="true"]),
 .sb-row-hover-tab.is-visible,
 .sb-row-hover-tab[aria-expanded="true"] {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sb-block.sb-editing > .sb-section-tab,
-.sb-block.sb-editing > .sb-section-add-btn,
-.sb-block.sb-editing > .sb-section-actions-btn,
-.sb-block.sb-row-hover-active > .sb-section-tab,
-.sb-block.sb-row-hover-active > .sb-section-add-btn,
-.sb-block.sb-row-hover-active > .sb-section-actions-btn {
+.sb-block.sb-editing > .sb-block-gutter {
   opacity: 0;
   pointer-events: none;
 }
 
 @media (hover: none) {
-  .sb-block > .sb-section-tab,
-  .sb-block > .sb-section-add-btn,
-  .sb-block > .sb-section-actions-btn {
+  .sb-block > .sb-block-gutter {
     opacity: 0.85;
     pointer-events: auto;
   }

@@ -130,7 +130,13 @@ function renderTable(block: SpecBlock): string {
     .join('');
 
   const freezeRows = t.freezeRows ?? 1;
-  const tableStyle = hasWidths ? ' style="table-layout:fixed;"' : '';
+  const totalWidth = hasWidths
+    ? t.headers.reduce((sum, _, i) => {
+        const w = t.colWidths?.[i];
+        return sum + (w && w > 0 ? w : 140);
+      }, 0)
+    : 0;
+  const tableStyle = hasWidths ? ` style="table-layout:fixed;width:${totalWidth}px;"` : '';
   return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}" data-freeze-rows="${freezeRows}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
 }
 
