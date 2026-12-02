@@ -51,3 +51,14 @@ export function computeTreeBreadcrumbTrail(
   }
   return trail;
 }
+
+/**
+ * Returns the direct parent folder path for a file path, or '' for root-level files.
+ */
+export function getDirectParentDir(filePath: string): string {
+  if (!filePath) return '';
+  const normalized = filePath.replace(/\\/g, '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx > 0 ? normalized.slice(0, idx) : '';
+}
+

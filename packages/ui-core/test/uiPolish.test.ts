@@ -227,8 +227,8 @@ test('parseYamlFrontmatter distinguishes pure key-value pairs from nested or non
   assert.equal(bareList.isPurePairs, false);
 });
 
-test('iconSvg supports pin and folder collapse-all icons', () => {
-  for (const name of ['pin', 'chevrons-down-up', 'chevrons-up-down'] as const) {
+test('iconSvg supports pin, undo, redo, fit-width, and folder collapse-all icons', () => {
+  for (const name of ['pin', 'undo', 'redo', 'fit-width', 'chevrons-down-up', 'chevrons-up-down'] as const) {
     const svg = iconSvg(name, 14);
     assert.ok(svg.startsWith('<svg '));
     assert.ok(svg.includes('aria-hidden="true"'));

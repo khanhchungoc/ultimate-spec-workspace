@@ -1,12 +1,17 @@
 import { parseSpecBlocks, serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
-import { renderTableCellHtml, serializeTableCellHtml } from '../markdown/tableCells.ts';
+import {
+  computeFitToWidthColumnWidths,
+  renderTableCellHtml,
+  serializeTableCellHtml,
+} from '../markdown/tableCells.ts';
 import {
   createEditorToolbar,
   positionFloatingToolbar,
   type EditorHandle,
 } from './blockEditor.ts';
+import { iconSvg } from './icons.ts';
 import { closeActiveMoveMenu } from './leftMoveTab.ts';
 
 export interface TableEditorCallbacks {
@@ -73,6 +78,7 @@ export function mountTableEditor(
     `
     <button type="button" class="sb-btn sb-btn-compact sb-add-row" title="Add Row">+ Row</button>
     <button type="button" class="sb-btn sb-btn-compact sb-add-col" title="Add Column">+ Col</button>
+    <button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>
     <button type="button" class="sb-btn sb-btn-compact sb-copy-table" aria-label="Copy Table as TSV" title="Copy Table as TSV">TSV</button>
     <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw</button>
     <span class="sb-toolbar-sep"></span>
@@ -257,6 +263,11 @@ export function mountTableEditor(
     let colgroup: HTMLTableColElement | null = null;
     if (hasColWidths && colWidths.length > 0) {
       table.style.tableLayout = 'fixed';
+      const totalWidth = headers.reduce((sum, _, i) => {
+        const w = colWidths[i];
+        return sum + (w && w > 0 ? w : 140);
+      }, 0);
+      table.style.width = `${totalWidth}px`;
       colgroup = document.createElement('colgroup');
       headers.forEach((_, i) => {
         const col = document.createElement('col');
@@ -331,7 +342,7 @@ export function mountTableEditor(
         }
 
         const onMouseMove = (moveEv: MouseEvent) => {
-          const nextWidth = Math.max(72, Math.round(startWidth + (moveEv.clientX - startX)));
+          const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
           colWidths[colIdx] = nextWidth;
           th.style.width = `${nextWidth}px`;
           th.style.minWidth = `${nextWidth}px`;
@@ -340,6 +351,8 @@ export function mountTableEditor(
             colEl.style.width = `${nextWidth}px`;
             colEl.style.minWidth = `${nextWidth}px`;
           }
+          const totalWidth = colWidths.reduce((sum, w) => sum + (w > 0 ? w : 140), 0);
+          table.style.width = `${totalWidth}px`;
           applyEditStickyOffsets();
           if (activeColIdx === colIdx) positionColHandle(colIdx);
           checkDirty();
@@ -628,7 +641,7 @@ export function mountTableEditor(
 
   const rawToggleBtn = toolbar.querySelector('.sb-raw-toggle') as HTMLButtonElement;
   const rawDisableButtons = Array.from(
-    toolbar.querySelectorAll<HTMLButtonElement>('[data-fmt], .sb-add-row, .sb-add-col')
+    toolbar.querySelectorAll<HTMLButtonElement>('[data-fmt], .sb-add-row, .sb-add-col, .sb-fit-table')
   );
 
   const setRawMode = (nextRaw: boolean) => {
@@ -730,6 +743,22 @@ export function mountTableEditor(
       }
       rows.forEach((r) => r.push(''));
       renderGrid({ row: -1, col: headers.length - 1 });
+      checkDirty();
+      return;
+    }
+    if (btn.classList.contains('sb-fit-table')) {
+      if (isRawMode) return;
+      syncStateFromDom();
+      const thEls = Array.from(gridWrap.querySelectorAll('thead th')) as HTMLElement[];
+      const measured = headers.map((_, i) => {
+        const domW = thEls[i]?.getBoundingClientRect().width || thEls[i]?.offsetWidth || 0;
+        return domW > 0 ? domW : colWidths[i] || 140;
+      });
+      const containerWidth = Math.max(120, Math.floor((gridWrap.clientWidth || wrap.clientWidth) - 2));
+      colWidths = computeFitToWidthColumnWidths(measured, containerWidth);
+      hasColWidths = true;
+      renderGrid();
+      callbacks.onWidthsChange?.([...colWidths]);
       checkDirty();
       return;
     }
