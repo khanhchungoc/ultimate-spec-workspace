@@ -44,6 +44,11 @@ test('injectDiagramHostScript inserts before the last closing body tag', () => {
   assert.ok(out.includes('btn-present'));
 });
 
+test('injectDiagramHostScript removes the exit toast right after the automatic Present switch', () => {
+  const out = injectDiagramHostScript('<body></body>');
+  assert.match(out, /b\.click\(\);document\.querySelectorAll\('\.toast'\)\.forEach\(function\(n\)\{n\.remove\(\);\}\)/);
+});
+
 test('injectDiagramHostScript appends when there is no body tag', () => {
   assert.ok(injectDiagramHostScript('<svg></svg>').startsWith('<svg></svg><script'));
 });

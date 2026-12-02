@@ -74,8 +74,9 @@ export function nextFocusState(
 
 /**
  * Script added to diagram iframes (removes itself after running, so saved
- * HTML stays clean). It opens Ultimate Diagram previews in Present mode,
- * tells the host when to reveal the frame, and reports Esc presses that did
+ * HTML stays clean). It opens Ultimate Diagram previews in Present mode
+ * (dropping the "Esc to exit" toast that switch raises, since the user did not
+ * ask for it), tells the host when to reveal the frame, and reports Esc presses that did
  * not just leave Present mode.
  */
 const HOST_SCRIPT = `<script data-sb-host-script>(function(){
@@ -86,7 +87,7 @@ addEventListener('keydown',function(e){if(e.key!=='Escape')return;
 wasPresent=!!(document.body&&document.body.classList.contains('presentation'));
 setTimeout(function(){if(!wasPresent)post('sb-diagram-escape');},0);},true);
 function go(){var b=document.getElementById('btn-present');
-if(b&&document.body&&!document.body.classList.contains('presentation')){b.click();setTimeout(function(){post('sb-diagram-ready');},320);}
+if(b&&document.body&&!document.body.classList.contains('presentation')){b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});setTimeout(function(){post('sb-diagram-ready');},320);}
 else post('sb-diagram-ready');}
 function start(){requestAnimationFrame(function(){requestAnimationFrame(go);});}
 if(document.readyState==='complete')start();else addEventListener('load',start);

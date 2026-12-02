@@ -6,7 +6,6 @@ const UI_CHROME_CLASSES = [
   'sb-left-tab-grip',
   'sb-raw-textarea',
   'sb-editor-toolbar',
-  'sb-table-overlay-bar',
   'sb-diagram-bar',
   'sb-diff-header',
   'sb-diff-actions',
