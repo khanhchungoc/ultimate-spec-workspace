@@ -17,6 +17,8 @@ export interface UserSettings {
   diffMode?: 'sticky' | 'flash';
   ideTheme?: 'light' | 'dark';
   tableColWidths?: Record<string, number[]>;
+  drawerPinned?: boolean;
+  drawerWidth?: number;
 }
 
 export interface StorageCapabilities {
