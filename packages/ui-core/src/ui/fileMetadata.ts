@@ -117,7 +117,7 @@ export function createFileMetadataSection(
 
   const title = doc.createElement('span');
   title.className = 'sb-file-meta-title';
-  title.textContent = 'File Metadata';
+  title.textContent = 'File metadata';
   summary.appendChild(title);
 
   const body = doc.createElement('div');

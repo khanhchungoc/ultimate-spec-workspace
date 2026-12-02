@@ -6,6 +6,7 @@ import {
   isMermaidFile,
   mountDiagramCard,
 } from '../src/diagrams/diagramRouter.ts';
+import { injectDiagramHostScript } from '../src/diagrams/diagramInteraction.ts';
 import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
@@ -163,6 +164,8 @@ class MockDocument {
   createElement(tag: string): MockElement {
     return new MockElement(tag, this);
   }
+  addEventListener(): void {}
+  removeEventListener(): void {}
 }
 
 test('classifyDiagramEmbed recognizes all supported diagram extensions (case-insensitive)', () => {
@@ -240,14 +243,14 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   assert.ok(iframe);
   assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
   assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
-  assert.equal(iframe.srcdoc, '<html><body>Init</body></html>');
+  assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Init</body></html>'));
 
   iframe.contentWindow = {
     postMessage: (msg) => posted.push(msg),
   };
 
   handle.updateContent('<html><body>Updated</body></html>');
-  assert.equal(iframe.srcdoc, '<html><body>Updated</body></html>');
+  assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Updated</body></html>'));
 
   const hostMock = host as unknown as MockElement;
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');

@@ -67,7 +67,7 @@ function renderBlockquote(block: SpecBlock): string {
 
   if (kind) {
     const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
-    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind}</div><div>${body}</div></div>`;
+    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind.charAt(0)}${kind.slice(1).toLowerCase()}</div><div>${body}</div></div>`;
   }
 
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
@@ -215,7 +215,9 @@ function renderTable(block: SpecBlock): string {
     })
     .join('');
 
-  const freezeRows = t.freezeRows ?? 1;
+  // Clamp at render time only; an out-of-range freeze value in the file is never rewritten.
+  const freezeRows = Math.max(1, Math.min(t.freezeRows ?? 1, t.rows.length + 1));
+  const freezeColsClamped = Math.max(1, Math.min(t.freezeCols, t.headers.length));
   const totalWidth = hasWidths
     ? t.headers.reduce((sum, _, i) => {
         const w = t.colWidths?.[i];
@@ -223,7 +225,7 @@ function renderTable(block: SpecBlock): string {
       }, 0)
     : 0;
   const tableStyle = hasWidths ? ` style="table-layout:fixed;width:${totalWidth}px;"` : '';
-  return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}" data-freeze-rows="${freezeRows}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+  return `<div class="spec-table-wrap" data-freeze-cols="${freezeColsClamped}" data-freeze-rows="${freezeRows}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
 }
 
 function renderParagraph(block: SpecBlock): string {

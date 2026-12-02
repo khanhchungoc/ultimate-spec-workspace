@@ -7,7 +7,7 @@ import { iconSvg } from './icons.ts';
 import { pulseElement } from './motion.ts';
 
 const IGNORE_TEXT_SELECTOR =
-  '.sb-block-gutter, .sb-collapse-btn, .sb-comment-body-badge, .sb-table-overlay-bar, .sb-left-tab, .sb-row-hover-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu';
+  '.sb-block-gutter, .sb-collapse-btn, .sb-comment-body-badge, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu';
 
 export interface CommentTargetRectItem {
   id: string;
@@ -489,7 +489,8 @@ export function createCommentsController(
 
   const applyBodyHighlights = () => {
     clearAllBodyHighlights();
-    const openComments = currentComments.filter((c) => c.status === 'open');
+    // Orphaned comments have no trustworthy target, so nothing is highlighted for them.
+    const openComments = currentComments.filter((c) => c.status === 'open' && !c.orphaned);
     if (openComments.length === 0) return;
 
     const registry = getHighlightRegistry();
@@ -569,7 +570,7 @@ export function createCommentsController(
     if (!commentId) return;
 
     const comment = currentComments.find((c) => c.blockId === commentId);
-    if (!comment) return;
+    if (!comment || comment.orphaned) return;
 
     const card = currentPaneHost?.querySelector(
       `.sb-comment-card[data-comment-id="${CSS.escape(commentId)}"]`
@@ -608,6 +609,7 @@ export function createCommentsController(
     const card = document.createElement('article');
     card.className = 'sb-comment-card';
     if (isResolved) card.classList.add('is-resolved');
+    if (comment.orphaned) card.classList.add('is-orphaned');
     if (comment.blockId === activeInViewId && !isResolved) card.classList.add('is-in-view');
     if (comment.blockId === hoveredCommentId) card.classList.add('is-hovered');
     card.setAttribute('data-comment-id', comment.blockId);
@@ -634,10 +636,18 @@ export function createCommentsController(
       <span class="sb-comment-target-meta">
         <span class="sb-comment-kind-badge">${escapeHtml(comment.targetLabel)}</span>
         ${lineText ? `<span class="sb-comment-line-badge">${escapeHtml(lineText)}</span>` : ''}
+        ${comment.orphaned ? '<span class="sb-comment-status-badge">Orphaned</span>' : ''}
         ${isResolved ? '<span class="sb-comment-status-badge">Closed</span>' : ''}
       </span>
       ${comment.targetPreview ? `<span class="sb-comment-target-quote">${escapeHtml(comment.targetPreview)}</span>` : ''}
     `;
+    if (comment.orphaned) {
+      // No reliable target in the document, so there is nowhere to jump to.
+      targetBtn.disabled = true;
+      targetBtn.title = comment.targetPreview
+        ? `Original text no longer found: ${comment.targetPreview}`
+        : 'Original text no longer found';
+    }
     targetBtn.addEventListener('click', () => {
       const resolved = resolveCommentDomTarget(docEl, comment);
       callbacks.onJumpToTarget(comment, resolved);
@@ -937,10 +947,11 @@ export function createCommentsController(
     if (!currentPaneHost) return;
     currentPaneHost.innerHTML = '';
 
-    const openComments = currentComments.filter((c) => c.status === 'open');
-    const resolvedComments = currentComments.filter((c) => c.status === 'resolved');
+    const openComments = currentComments.filter((c) => c.status === 'open' && !c.orphaned);
+    const resolvedComments = currentComments.filter((c) => c.status === 'resolved' && !c.orphaned);
+    const orphanedComments = currentComments.filter((c) => c.orphaned);
 
-    if (openComments.length === 0 && resolvedComments.length === 0) {
+    if (openComments.length === 0 && resolvedComments.length === 0 && orphanedComments.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'sb-comments-empty';
       empty.innerHTML = `
@@ -954,7 +965,7 @@ export function createCommentsController(
 
     const listEl = document.createElement('div');
     listEl.className = 'sb-comments-list';
-    if (openComments.length === 0) {
+    if (openComments.length === 0 && orphanedComments.length === 0) {
       const allResolved = document.createElement('div');
       allResolved.className = 'sb-comments-all-resolved';
       allResolved.textContent = 'All comments are closed.';
@@ -965,6 +976,23 @@ export function createCommentsController(
       }
     }
     currentPaneHost.appendChild(listEl);
+
+    if (orphanedComments.length > 0) {
+      const orphanGroup = document.createElement('section');
+      orphanGroup.className = 'sb-comments-orphaned-group';
+      orphanGroup.setAttribute('aria-label', 'Orphaned comments');
+      const heading = document.createElement('div');
+      heading.className = 'sb-comments-orphaned-summary';
+      heading.textContent = `Orphaned (${orphanedComments.length})`;
+      const hint = document.createElement('p');
+      hint.className = 'sb-comments-orphaned-hint';
+      hint.textContent = 'The text these comments pointed to is gone. They are still saved in the file.';
+      orphanGroup.append(heading, hint);
+      for (const c of orphanedComments) {
+        orphanGroup.appendChild(renderSingleCommentCard(c));
+      }
+      currentPaneHost.appendChild(orphanGroup);
+    }
 
     if (resolvedComments.length > 0) {
       const details = document.createElement('details');
@@ -988,7 +1016,7 @@ export function createCommentsController(
 
   const syncScrollWithPage = (scrollContainer: HTMLElement, stickyTopY: number) => {
     if (!currentPaneHost || currentPaneHost.hidden) return;
-    const openComments = currentComments.filter((c) => c.status === 'open');
+    const openComments = currentComments.filter((c) => c.status === 'open' && !c.orphaned);
     if (openComments.length === 0) return;
 
     const targetRects: CommentTargetRectItem[] = [];

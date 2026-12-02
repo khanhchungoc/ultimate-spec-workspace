@@ -21,7 +21,7 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
     raw: '> IMPORTANT<br>All **MUST** requirements apply.',
   });
   assert.ok(impHtml.includes('class="spec-alert spec-alert-important"'));
-  assert.ok(impHtml.includes('<div class="spec-alert-title">IMPORTANT</div>'));
+  assert.ok(impHtml.includes('<div class="spec-alert-title">Important</div>'));
   assert.ok(impHtml.includes('<strong>MUST</strong>'));
 
   const warnHtml = renderBlockHtml({
@@ -32,7 +32,7 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
     raw: '> WARNING<br>Dual control required.',
   });
   assert.ok(warnHtml.includes('class="spec-alert spec-alert-warning"'));
-  assert.ok(warnHtml.includes('<div class="spec-alert-title">WARNING</div>'));
+  assert.ok(warnHtml.includes('<div class="spec-alert-title">Warning</div>'));
 });
 
 test('renderBlockHtml hides table-config HTML comments while keeping regular comments', () => {

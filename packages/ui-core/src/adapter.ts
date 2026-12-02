@@ -23,6 +23,7 @@ export interface UserSettings {
   rightPanelCollapsed?: boolean;
   rightPanelTab?: 'outline' | 'comments';
   fileMetadataCollapsed?: boolean;
+  detailsCollapsed?: boolean;
   expandedDirs?: string[];
 }
 

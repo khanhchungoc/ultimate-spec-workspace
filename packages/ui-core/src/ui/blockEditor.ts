@@ -1,6 +1,13 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
-import { handleEditorFormattingShortcut, handleListIndentKeyDown } from './richEditHelpers.ts';
+import {
+  blockNavDirection,
+  handleEditorFormattingShortcut,
+  handleListIndentKeyDown,
+  isCaretOnEdgeLine,
+  placeCaretAtEdge,
+  type BlockNavDirection,
+} from './richEditHelpers.ts';
 
 export { htmlToMarkdown };
 
@@ -14,6 +21,10 @@ export interface BlockEditorCallbacks {
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
+  /** Rich-text blocks only: caret left the block with ArrowUp/ArrowDown on its edge line. */
+  onNavigate?: (dir: BlockNavDirection) => boolean;
+  /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
+  initialCaret?: 'start' | 'end';
 }
 
 function getClosestCode(node: Node | null, boundary: HTMLElement): HTMLElement | null {
@@ -346,15 +357,12 @@ export function openLinkPopover(
 
 export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElement): void {
   if (!bar.classList.contains('sb-floating-bar')) return;
-  let rect: DOMRect | null = null;
-  const sel = window.getSelection();
-  if (sel && sel.rangeCount > 0 && fallbackEl.contains(sel.anchorNode)) {
-    const r = sel.getRangeAt(0).getBoundingClientRect();
-    if (r.width > 0 || r.height > 0) rect = r;
-  }
-  if (!rect) rect = fallbackEl.getBoundingClientRect();
+  // Anchor to the whole block, never the caret line, so the bar cannot cover the text being edited.
+  const rect = fallbackEl.getBoundingClientRect();
   const barH = bar.offsetHeight || 34;
-  const top = Math.max(48, rect.top - barH - 8);
+  const above = rect.top - barH - 8;
+  // First block near the top of the view: no room above, so sit below the block instead.
+  const top = above >= 48 ? above : Math.min(rect.bottom + 8, window.innerHeight - barH - 8);
   const left = Math.max(8, Math.min(window.innerWidth - (bar.offsetWidth || 320) - 8, rect.left));
   bar.style.top = `${top}px`;
   bar.style.left = `${left}px`;
@@ -452,7 +460,7 @@ export function mountVisualBlockEditor(
 
     const toolbar = createEditorToolbar(
       `
-      <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
+      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -513,7 +521,7 @@ export function mountVisualBlockEditor(
           rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
           codeTextarea.style.display = 'none';
           rawTextarea.style.display = 'block';
-          rawToggleBtn.classList.add('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'true');
           rawTextarea.focus();
           positionFloatingToolbar(toolbar, rawTextarea);
         } else {
@@ -526,7 +534,7 @@ export function mountVisualBlockEditor(
           }
           rawTextarea.style.display = 'none';
           codeTextarea.style.display = 'block';
-          rawToggleBtn.classList.remove('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'false');
           codeTextarea.focus();
           positionFloatingToolbar(toolbar, codeTextarea);
         }
@@ -590,7 +598,7 @@ export function mountVisualBlockEditor(
 
     const toolbar = createEditorToolbar(
       `
-      <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
+      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -653,7 +661,7 @@ export function mountVisualBlockEditor(
           if (previewEl) previewEl.style.display = 'none';
           imageEditor.style.display = 'none';
           rawTextarea.style.display = 'block';
-          rawToggleBtn.classList.add('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'true');
           rawTextarea.focus();
           positionFloatingToolbar(toolbar, rawTextarea);
         } else {
@@ -665,7 +673,7 @@ export function mountVisualBlockEditor(
           rawTextarea.style.display = 'none';
           if (previewEl) previewEl.style.display = '';
           imageEditor.style.display = '';
-          rawToggleBtn.classList.remove('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'false');
           altInput.focus();
           positionFloatingToolbar(toolbar, imageEditor);
         }
@@ -726,7 +734,7 @@ export function mountVisualBlockEditor(
 
   const toolbar = createEditorToolbar(
     `
-    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw MD</button>
+    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
     `,
     blockEl,
     callbacks.toolbarHost
@@ -740,6 +748,7 @@ export function mountVisualBlockEditor(
   blockEl.appendChild(rawTextarea);
 
   targetEl.focus();
+  if (callbacks.initialCaret) placeCaretAtEdge(targetEl, callbacks.initialCaret);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, targetEl));
 
   const updatePos = () => {
@@ -772,14 +781,14 @@ export function mountVisualBlockEditor(
       rawTextarea.rows = Math.max(3, currentRaw.split(/\r?\n/).length + 1);
       targetEl.style.display = 'none';
       rawTextarea.style.display = 'block';
-      rawToggleBtn.classList.add('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'true');
       rawTextarea.focus();
       positionFloatingToolbar(toolbar, rawTextarea);
     } else {
       currentRaw = rawTextarea.value;
       rawTextarea.style.display = 'none';
       targetEl.style.display = '';
-      rawToggleBtn.classList.remove('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'false');
       targetEl.focus();
       positionFloatingToolbar(toolbar, targetEl);
     }
@@ -827,6 +836,11 @@ export function mountVisualBlockEditor(
       return;
     }
     if (!isRawMode && e.currentTarget === targetEl) {
+      const navDir = callbacks.onNavigate ? blockNavDirection(e) : null;
+      if (navDir && isCaretOnEdgeLine(targetEl, navDir) && callbacks.onNavigate?.(navDir)) {
+        e.preventDefault();
+        return;
+      }
       if (handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
         return;
       }

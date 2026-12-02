@@ -229,7 +229,8 @@ test('tableCells and renderer support freezeRows and @comment pills safely', () 
   assert.ok(commentBlock);
   const tableHtml = renderBlockHtml(tableBlock);
   assert.ok(tableHtml.includes('data-freeze-cols="2"'));
-  assert.ok(tableHtml.includes('data-freeze-rows="3"'));
+  // rows=3 exceeds this 1-row table (header + 1), so it is clamped to 2 at render time.
+  assert.ok(tableHtml.includes('data-freeze-rows="2"'));
 
   const commentHtml = renderBlockHtml(commentBlock);
   assert.ok(commentHtml.includes('Comment: Check &lt;script&gt;alert(1)&lt;/script&gt;'));
