@@ -1146,10 +1146,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-}
-
-/* Comments tab: the pane itself scrolls (the panel no longer does). */
-.sb-right-panel-pane.sb-comments-pane {
+  /* One scrollbar per pane: sections inside never scroll on their own. */
   overflow-y: auto;
 }
 
@@ -1162,17 +1159,27 @@ body {
   height: calc(100vh - 98px);
 }
 
-/* Details card: collapsible (reuses .sb-file-meta-panel look) with its own scroll. */
-.sb-jira-panel.sb-file-meta-panel {
-  flex: 0 1 auto;
-  max-height: 40%;
-  overflow-y: auto;
+/* Details + File metadata: one card, two collapsible sections. */
+.sb-info-card {
+  flex: 0 0 auto;
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
-.sb-jira-panel-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+.sb-info-card:empty {
+  display: none;
+}
+
+.sb-info-card > .sb-file-meta-panel {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sb-info-card > .sb-file-meta-panel + .sb-file-meta-panel {
+  border-top: 1px solid var(--sb-border);
 }
 
 .sb-jira-panel-header .sb-jira-edit-btn {
@@ -1209,8 +1216,7 @@ body {
 }
 
 .sb-outline-panel {
-  flex: 1 1 auto;
-  min-height: 160px;
+  flex: 0 0 auto;
   padding: var(--space-4) var(--space-2);
   display: flex;
   flex-direction: column;
@@ -1225,10 +1231,6 @@ body {
 }
 
 .sb-outline-list {
-  position: relative; /* offsetParent for scroll-spy positioning */
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -2625,21 +2627,62 @@ th:focus-within .sb-col-handle-btn,
   height: auto;
 }
 
-/* Visual Diffs */
-.sb-diff-block {
-  border-left: 3px solid var(--sb-comment-hi);
-  padding-left: 10px;
-  margin-bottom: 10px;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--sb-comment-hi) 4%, transparent);
+/* Visual Diffs: no box. The word highlights carry the change; a margin bar
+   marks the block (same spot as the edit bar, so text never moves). */
+.sb-block.sb-diff-block::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: var(--radius-hair);
+  background: var(--sb-comment-hi);
+  pointer-events: none;
 }
 
-.sb-diff-header {
+.sb-block.sb-diff-block:has(> .sb-diff-added)::before {
+  background: var(--sb-add);
+}
+
+.sb-block.sb-diff-removed::before {
+  background: var(--sb-remove);
+}
+
+/* Accept / Reject float over the block's top-right corner, on hover or focus only. */
+.sb-block.sb-diff-block > .sb-diff-header,
+.sb-block.sb-diff-block > .sb-diff-block > .sb-diff-header {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: var(--space-4);
+  padding: var(--space-2);
   font-size: var(--text-xs);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--sb-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-block.sb-diff-block:hover .sb-diff-header,
+.sb-block.sb-diff-block:focus-within .sb-diff-header {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb-diff-header .sb-diff-badge {
+  margin-left: var(--space-4);
+}
+
+.sb-diff-accept.sb-diff-mini-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-add) 14%, transparent);
+  color: var(--sb-add);
 }
 
 .sb-diff-status,

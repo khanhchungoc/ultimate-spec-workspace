@@ -194,11 +194,11 @@ export function renderDiffBlockHtml(
 
   const headerHtml =
     `<div class="sb-diff-header">` +
-    `<span class="sb-diff-status">${statusLabel}</span>` +
+    `<span class="sb-diff-status sb-sr-only">${statusLabel}</span>` +
     diagramBadge +
     `<div class="sb-diff-actions">` +
-    `<button type="button" class="sb-btn sb-btn-compact primary sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}">Accept</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}">Reject</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}" title="Accept change" aria-label="Accept change">${iconSvg('check', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}" title="Reject change" aria-label="Reject change">${iconSvg('close', 14)}</button>` +
     `</div>` +
     `</div>`;
 
