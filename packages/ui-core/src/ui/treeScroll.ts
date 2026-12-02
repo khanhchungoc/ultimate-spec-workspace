@@ -7,14 +7,47 @@ export interface ExpandedFolderScrollInput {
 
 /**
  * Computes horizontal scrollLeft when expanding a folder in the file tree:
- * scrolls right just enough to fit the longest visible child item, while
- * never scrolling past the start of the parent folder's own name.
+ * when any child overflows the panel width, aligns the horizontal scrollbar
+ * to the beginning of the folder that was just opened.
  */
 export function computeExpandedFolderScrollLeft(input: ExpandedFolderScrollInput): number {
   const { treeClientWidth, parentLabelLeft, maxChildTextRight, maxScrollLeft } = input;
   if (treeClientWidth <= 0 || maxScrollLeft <= 0) return 0;
   const desired = Math.max(0, maxChildTextRight + 16 - treeClientWidth);
   if (desired <= 0) return 0;
-  const maxForParent = Math.max(0, parentLabelLeft - 4);
-  return Math.min(desired, maxForParent, maxScrollLeft);
+  const folderStart = Math.max(0, parentLabelLeft - 4);
+  return Math.min(folderStart, maxScrollLeft);
+}
+
+export interface TreeBreadcrumbSegment {
+  name: string;
+  path: string;
+}
+
+export interface TreeVisibleItemInput {
+  path: string;
+  bottom: number;
+}
+
+/**
+ * Computes the frozen folder breadcrumb trail for the topmost visible tree item
+ * when the file hierarchy is scrolled down.
+ */
+export function computeTreeBreadcrumbTrail(
+  items: TreeVisibleItemInput[],
+  treeTop: number,
+  scrollTop: number
+): TreeBreadcrumbSegment[] {
+  if (scrollTop <= 0 || items.length === 0) return [];
+  const topVisible = items.find((item) => item.bottom > treeTop + 2);
+  if (!topVisible || !topVisible.path) return [];
+  const parts = topVisible.path.split('/').filter(Boolean);
+  if (parts.length <= 1) return [];
+  const trail: TreeBreadcrumbSegment[] = [];
+  let acc = '';
+  for (let i = 0; i < parts.length - 1; i++) {
+    acc = acc ? `${acc}/${parts[i]}` : parts[i];
+    trail.push({ name: parts[i], path: acc });
+  }
+  return trail;
 }

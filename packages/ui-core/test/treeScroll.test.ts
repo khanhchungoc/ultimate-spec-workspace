@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeExpandedFolderScrollLeft } from '../src/ui/treeScroll.ts';
+import {
+  computeExpandedFolderScrollLeft,
+  computeTreeBreadcrumbTrail,
+} from '../src/ui/treeScroll.ts';
+import { getFileTreeIconName, iconSvg } from '../src/ui/icons.ts';
 
 test('computeExpandedFolderScrollLeft stays at 0 when expanded content fits inside panel', () => {
   assert.equal(
@@ -14,7 +18,7 @@ test('computeExpandedFolderScrollLeft stays at 0 when expanded content fits insi
   );
 });
 
-test('computeExpandedFolderScrollLeft scrolls right to fit longest file when parent name remains fully visible', () => {
+test('computeExpandedFolderScrollLeft aligns to opened folder start when child filename overflows panel width', () => {
   assert.equal(
     computeExpandedFolderScrollLeft({
       treeClientWidth: 280,
@@ -22,7 +26,7 @@ test('computeExpandedFolderScrollLeft scrolls right to fit longest file when par
       maxChildTextRight: 320,
       maxScrollLeft: 180,
     }),
-    56
+    60
   );
 });
 
@@ -57,4 +61,48 @@ test('computeExpandedFolderScrollLeft handles zero widths and clamps to maxScrol
     }),
     45
   );
+});
+
+test('computeTreeBreadcrumbTrail returns empty at scrollTop 0 or when top visible item is root-level', () => {
+  const items = [
+    { path: 'docs', bottom: 40 },
+    { path: 'docs/specs', bottom: 64 },
+    { path: 'docs/specs/01-master.md', bottom: 88 },
+  ];
+  assert.deepEqual(computeTreeBreadcrumbTrail(items, 100, 0), []);
+  assert.deepEqual(computeTreeBreadcrumbTrail([{ path: 'docs', bottom: 120 }], 100, 10), []);
+});
+
+test('computeTreeBreadcrumbTrail builds ancestor folder hierarchy for scrolled tree', () => {
+  const items = [
+    { path: 'docs', bottom: 80 },
+    { path: 'docs/specs', bottom: 98 },
+    { path: 'docs/specs/01-master.md', bottom: 124 },
+    { path: 'docs/specs/02-arch.md', bottom: 148 },
+  ];
+  assert.deepEqual(computeTreeBreadcrumbTrail(items, 100, 48), [
+    { name: 'docs', path: 'docs' },
+    { name: 'specs', path: 'docs/specs' },
+  ]);
+});
+
+test('computeTreeBreadcrumbTrail hides when scrolled to a new top-level folder', () => {
+  const items = [
+    { path: 'docs/specs/01-master.md', bottom: 90 },
+    { path: 'src', bottom: 118 },
+    { path: 'src/index.ts', bottom: 142 },
+  ];
+  assert.deepEqual(computeTreeBreadcrumbTrail(items, 100, 120), []);
+});
+
+test('getFileTreeIconName maps folders and file types to crisp icons', () => {
+  assert.equal(getFileTreeIconName('docs/spec.md'), 'files');
+  assert.equal(getFileTreeIconName('assets/hero.png'), 'image');
+  assert.equal(getFileTreeIconName('data/budget.xlsx'), 'table');
+  assert.equal(getFileTreeIconName('diagrams/flow.mmd'), 'diagram');
+  assert.equal(getFileTreeIconName('mail/thread.eml'), 'mail');
+  assert.equal(getFileTreeIconName('src/app.ts'), 'file-code');
+  assert.equal(getFileTreeIconName('README'), 'file');
+  assert.match(iconSvg('folder', 13), /<svg /);
+  assert.match(iconSvg('folder-open', 13), /<svg /);
 });
