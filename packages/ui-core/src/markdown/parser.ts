@@ -395,13 +395,121 @@ function extractYamlFrontmatter(lines: string[]): { endIdx: number; raw: string;
   };
 }
 
+function measureIndentSpaces(ws: string): number {
+  let width = 0;
+  for (const ch of ws) {
+    width += ch === '\t' ? 4 : 1;
+  }
+  return width;
+}
+
+/**
+ * Pads under-indented nested list items (e.g. 2 spaces under `1. `) so
+ * CommonMark/remark nests them under the parent list item without altering
+ * line numbers or the raw document text.
+ */
+export function normalizeListIndentationForParsing(text: string): string {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let activeFence: { ch: string; len: number } | null = null;
+  let blankRun = 0;
+  const stack: Array<{ rawBase: number; padBase: number; padContent: number; extraPad: number }> = [];
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^[ \t]*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!activeFence) {
+        activeFence = { ch: marker[0], len: marker.length };
+        stack.length = 0;
+      } else if (marker[0] === activeFence.ch && marker.length >= activeFence.len) {
+        activeFence = null;
+      }
+      blankRun = 0;
+      out.push(line);
+      continue;
+    }
+    if (activeFence) {
+      out.push(line);
+      continue;
+    }
+
+    if (line.trim() === '') {
+      blankRun++;
+      if (blankRun >= 2) {
+        stack.length = 0;
+      }
+      out.push(line);
+      continue;
+    }
+
+    const listMatch = line.match(/^([ \t]*)(\d+[.)]|[-*+])([ \t]+)(.*)$/);
+    if (listMatch) {
+      blankRun = 0;
+      const rawIndent = measureIndentSpaces(listMatch[1]);
+      const markerWidth = listMatch[2].length + Math.max(1, measureIndentSpaces(listMatch[3]));
+
+      while (stack.length > 0 && rawIndent < stack[stack.length - 1].rawBase) {
+        stack.pop();
+      }
+
+      let extraPad = 0;
+      if (stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (rawIndent === top.rawBase) {
+          extraPad = top.extraPad;
+          stack[stack.length - 1] = {
+            rawBase: rawIndent,
+            padBase: rawIndent + extraPad,
+            padContent: rawIndent + extraPad + markerWidth,
+            extraPad,
+          };
+        } else {
+          const minNeeded = top.padContent;
+          const candidatePad = top.extraPad;
+          extraPad = rawIndent + candidatePad < minNeeded ? minNeeded - rawIndent : candidatePad;
+          stack.push({
+            rawBase: rawIndent,
+            padBase: rawIndent + extraPad,
+            padContent: rawIndent + extraPad + markerWidth,
+            extraPad,
+          });
+        }
+      } else {
+        stack.push({
+          rawBase: rawIndent,
+          padBase: rawIndent,
+          padContent: rawIndent + markerWidth,
+          extraPad: 0,
+        });
+      }
+
+      out.push(extraPad > 0 ? `${' '.repeat(extraPad)}${line}` : line);
+      continue;
+    }
+
+    const leadingIndent = measureIndentSpaces(line.match(/^([ \t]*)/)?.[1] ?? '');
+    if (stack.length > 0 && leadingIndent > stack[stack.length - 1].rawBase && blankRun === 0) {
+      const top = stack[stack.length - 1];
+      out.push(top.extraPad > 0 ? `${' '.repeat(top.extraPad)}${line}` : line);
+    } else {
+      stack.length = 0;
+      out.push(line);
+    }
+    blankRun = 0;
+  }
+
+  return out.join('\n');
+}
+
 export function parseSpecBlocks(text: string): SpecBlock[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
   const frontmatter = extractYamlFrontmatter(lines);
-  const parseSource = frontmatter
+  const baseSource = frontmatter
     ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
     : normalized;
+  const parseSource = normalizeListIndentationForParsing(baseSource);
   const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
 
   const blocks: SpecBlock[] = [];

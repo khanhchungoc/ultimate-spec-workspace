@@ -85,26 +85,85 @@ function parseBulletMarker(raw: string | null | undefined, fallback: '-' | '*' |
   return raw === '*' || raw === '+' || raw === '-' ? raw : fallback;
 }
 
-function serializeList(listEl: HTMLElement, ordered: boolean): string {
-  const items = Array.from(listEl.children).filter(
-    (child): child is HTMLElement => child.tagName.toLowerCase() === 'li',
+function getElementChildren(el: HTMLElement): HTMLElement[] {
+  if (el.children) {
+    return Array.from(el.children) as HTMLElement[];
+  }
+  return Array.from(el.childNodes ?? []).filter(
+    (child): child is HTMLElement => child.nodeType === 1
   );
+}
+
+function findDirectCheckbox(node: Node): HTMLInputElement | null {
+  for (const child of Array.from(node.childNodes ?? [])) {
+    if (child.nodeType !== 1) continue;
+    const el = child as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'ul' || tag === 'ol') continue;
+    if (tag === 'input' && (el as HTMLInputElement).type === 'checkbox') {
+      return el as HTMLInputElement;
+    }
+    const nested = findDirectCheckbox(el);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+function serializeList(listEl: HTMLElement, ordered: boolean, indent = ''): string {
   const listBullet = parseBulletMarker(listEl.getAttribute?.('data-bullet'));
-  return items
-    .map((li, idx) => {
-      const checkbox = li.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-      const text = Array.from(li.childNodes)
-        .map((c) => serializeInline(c, false))
-        .join('')
-        .trim();
-      const bullet = parseBulletMarker(li.getAttribute?.('data-bullet'), listBullet);
-      if (checkbox) {
-        const mark = checkbox.checked ? 'x' : ' ';
-        return `${bullet} [${mark}] ${text}`;
+  const startAttr = ordered ? Number(listEl.getAttribute?.('start')) : NaN;
+  const startNum = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
+
+  const lines: string[] = [];
+  let itemIdx = 0;
+  let lastPrefixLen = ordered ? 3 : 2;
+
+  for (const child of getElementChildren(listEl)) {
+    const childTag = child.tagName.toLowerCase();
+    if (childTag === 'ul' || childTag === 'ol') {
+      lines.push(serializeList(child, childTag === 'ol', `${indent}${' '.repeat(lastPrefixLen)}`));
+      continue;
+    }
+    if (childTag !== 'li') continue;
+
+    const checkbox = findDirectCheckbox(child);
+    const inlineParts: string[] = [];
+    const nestedLists: Array<{ el: HTMLElement; ordered: boolean }> = [];
+
+    for (const liChild of Array.from(child.childNodes ?? [])) {
+      if (liChild.nodeType === 1) {
+        const liTag = (liChild as HTMLElement).tagName.toLowerCase();
+        if (liTag === 'ul' || liTag === 'ol') {
+          nestedLists.push({ el: liChild as HTMLElement, ordered: liTag === 'ol' });
+          continue;
+        }
       }
-      return ordered ? `${idx + 1}. ${text}` : `${bullet} ${text}`;
-    })
-    .join('\n');
+      inlineParts.push(serializeInline(liChild, false));
+    }
+
+    const text = inlineParts.join('').trim();
+    const bullet = parseBulletMarker(child.getAttribute?.('data-bullet'), listBullet);
+    let prefix: string;
+    if (checkbox) {
+      const mark = checkbox.checked ? 'x' : ' ';
+      prefix = `${bullet} [${mark}] `;
+    } else if (ordered) {
+      prefix = `${startNum + itemIdx}. `;
+    } else {
+      prefix = `${bullet} `;
+    }
+
+    lastPrefixLen = ordered ? `${startNum + itemIdx}. `.length : 2;
+    itemIdx++;
+
+    lines.push(`${indent}${prefix}${text}`.trimEnd());
+    const childIndent = `${indent}${' '.repeat(lastPrefixLen)}`;
+    for (const nested of nestedLists) {
+      lines.push(serializeList(nested.el, nested.ordered, childIndent));
+    }
+  }
+
+  return lines.join('\n');
 }
 
 /**

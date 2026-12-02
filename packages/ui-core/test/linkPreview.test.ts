@@ -315,3 +315,42 @@ test('createLinkActionController previews external mermaid links via onPreviewDi
   assert.deepEqual(previewed, ['diagrams/flows/checkout.mmd']);
   controller.closeAll();
 });
+
+test('createLinkActionController passes targetPath and headingSlug when clicking Open in Tab', async () => {
+  const doc = new MockDoc();
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const block = new MockEl('div', doc);
+  block.className = 'sb-block';
+  const anchor = new MockEl('a', doc);
+  anchor.setAttribute('href', '../rules/validation.md#rule-1');
+  block.appendChild(anchor);
+  docEl.appendChild(block);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  const opened: Array<{ relPath: string; headingSlug: string | null }> = [];
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'domains/payments/spec.md',
+    {
+      readFile: async () => '# Validation\n\n## Rule 1\nBody',
+      renderMarkdown: (md) => md,
+      onOpenInTab: (relPath, headingSlug) => {
+        opened.push({ relPath, headingSlug });
+      },
+    }
+  );
+
+  await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  const popover = root.querySelector('.sb-link-action-popover')!;
+  popover.children[0].click(); // Open in Tab
+
+  assert.deepEqual(opened, [{ relPath: 'domains/rules/validation.md', headingSlug: 'rule-1' }]);
+  controller.closeAll();
+});
+

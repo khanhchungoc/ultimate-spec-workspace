@@ -267,3 +267,29 @@ test('parseSpecBlocks does not misclassify a leading thematicBreak as frontmatte
   assert.equal(blocks[0]?.type, 'thematicBreak');
   assert.equal(blocks.some((b) => b.type === 'frontmatter'), false);
 });
+
+test('parseSpecBlocks keeps numbered list with 2-space and 3-space bullet children as one list block and preserves line numbers', () => {
+  const md = [
+    '# Steps',
+    '',
+    '1. Step one',
+    '  - Child bullet A',
+    '    - Grandchild bullet',
+    '  - Child bullet B',
+    '2. Step two',
+    '   * Three-space child',
+    '',
+    'After list.',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  const lists = blocks.filter((b) => b.type === 'list');
+  assert.equal(lists.length, 1);
+  assert.equal(lists[0].startLine, 3);
+  assert.equal(lists[0].endLine, 8);
+  assert.ok(lists[0].raw.includes('  - Child bullet A'));
+
+  const para = blocks.find((b) => b.type === 'paragraph');
+  assert.equal(para?.startLine, 10);
+});
+

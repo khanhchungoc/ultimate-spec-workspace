@@ -62,3 +62,47 @@ export function getDirectParentDir(filePath: string): string {
   return idx > 0 ? normalized.slice(0, idx) : '';
 }
 
+export interface BreadcrumbDisplaySegment extends TreeBreadcrumbSegment {
+  isEllipsis?: boolean;
+}
+
+/**
+ * Collapses `collapseCount` intermediate folder segments into a single `…`
+ * indicator so deep hierarchies stay within the 2-row frozen header while
+ * preserving the root and deepest current folders.
+ */
+export function collapseMiddleBreadcrumbSegments(
+  trail: TreeBreadcrumbSegment[],
+  collapseCount: number
+): BreadcrumbDisplaySegment[] {
+  if (collapseCount <= 0 || trail.length <= 2) {
+    return trail;
+  }
+  const maxMiddle = trail.length - 2;
+  const clamped = Math.min(collapseCount, maxMiddle);
+  const tailStart = 1 + clamped;
+  const ellipsisTarget = trail[tailStart - 1];
+  return [
+    trail[0],
+    { name: '…', path: ellipsisTarget.path, isEllipsis: true },
+    ...trail.slice(tailStart),
+  ];
+}
+
+
+export function restoreExpandedDirs(saved?: readonly string[]): Set<string> {
+  const next = new Set<string>();
+  if (!Array.isArray(saved)) return next;
+  for (const dir of saved) {
+    if (typeof dir === 'string' && dir) next.add(dir);
+  }
+  return next;
+}
+
+export function isTreeDirCollapsed(
+  dirPath: string,
+  expandedDirs: ReadonlySet<string>,
+  filterQuery: string
+): boolean {
+  return !filterQuery.trim() && !expandedDirs.has(dirPath);
+}

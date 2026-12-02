@@ -225,6 +225,8 @@ test('serializeTableCellHtml round-trips renderTableCellHtml output losslessly w
     '1. Step one<br>2. Step two',
     'Intro:<br>- Bullet A<br>- Bullet B<br>Outro',
     '- Bullet A<br>- Bullet B<br>1. Num 1<br>2. Num 2',
+    '1. Parent step<br>   - Child bullet A<br>     - Grandchild bullet<br>   - Child bullet B<br>2. Next step',
+    '- Level 1<br>  - Level 2<br>    - Level 3',
     'Intro:<br><br>- Bullet A',
     '- Bullet A<br><br>Outro',
     '- Bullet A<br><br>- Bullet B',
@@ -237,6 +239,15 @@ test('serializeTableCellHtml round-trips renderTableCellHtml output losslessly w
     assert.equal(roundTripped, md);
     assert.equal(roundTripped.includes('\n'), false);
   }
+
+  const twoSpaceInCell = renderTableCellHtml(
+    '1. Step<br>  - Sub A<br>    - Sub B<br>2. Done',
+    renderInlineMarkdown
+  );
+  assert.equal(
+    twoSpaceInCell,
+    '<ol><li>Step<ul><li>Sub A<ul><li>Sub B</li></ul></li></ul></li><li>Done</li></ol>'
+  );
 });
 
 test('serializeTableCellHtml handles <p>, <div>, sentinel <br> in <li>, and raw newlines cleanly', () => {
