@@ -101,8 +101,9 @@ export function mountTableEditor(
   const initialHeaders = [...(block.table?.headers ?? ['Col 1', 'Col 2'])];
   const initialAlignments = [...(block.table?.alignments ?? initialHeaders.map(() => 'left' as const))];
   const initialRows = (block.table?.rows ?? [['', '']]).map((r) => [...r]);
-  const initialFreezeCols = Math.max(1, block.table?.freezeCols ?? 1);
-  const initialFreezeRows = Math.max(1, block.table?.freezeRows ?? 1);
+  // Out-of-range freeze values in the file are clamped here, never rewritten by this alone.
+  const initialFreezeCols = Math.max(1, Math.min(block.table?.freezeCols ?? 1, initialHeaders.length));
+  const initialFreezeRows = Math.max(1, Math.min(block.table?.freezeRows ?? 1, initialRows.length + 1));
   let freezeCols = initialFreezeCols;
   let freezeRows = initialFreezeRows;
   const initialSerializedMd = serializeTableMarkdown(initialHeaders, initialAlignments, initialRows);

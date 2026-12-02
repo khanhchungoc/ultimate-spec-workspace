@@ -53,8 +53,10 @@ export function parseTableConfigComment(rawHtmlComment: string): Partial<TableCo
 }
 
 /**
- * Serializes a TableConfig into `<!-- table-config: ... -->`, or returns '' when
- * there are no non-default settings to persist.
+ * Serializes the freeze settings of a TableConfig into `<!-- table-config: ... -->`,
+ * or returns '' when there are no non-default freeze settings to persist.
+ * Column widths are personal (user settings) and are never written to the file;
+ * `widths=` is still parsed from older files for backward compatibility.
  */
 export function serializeTableConfigComment(config: Partial<TableConfig>): string {
   const freeze =
@@ -65,30 +67,15 @@ export function serializeTableConfigComment(config: Partial<TableConfig>): strin
     config.freezeRows !== undefined && Number.isFinite(config.freezeRows)
       ? Math.round(config.freezeRows)
       : undefined;
-  const widths = (config.colWidths ?? [])
-    .filter((w) => Number.isFinite(w) && w > 0)
-    .map((w) => Math.round(w));
-
-  const hasNonDefaultFreeze = freeze !== undefined && freeze > 1;
-  const hasNonDefaultRows = freezeRows !== undefined && freezeRows > 1;
-  const hasWidths = widths.length > 0;
-
-  if (!hasNonDefaultFreeze && !hasNonDefaultRows && !hasWidths) {
-    return '';
-  }
 
   const parts: string[] = [];
-  if (hasNonDefaultFreeze) {
+  if (freeze !== undefined && freeze > 1) {
     parts.push(`freeze=${freeze}`);
   }
-  if (hasNonDefaultRows) {
+  if (freezeRows !== undefined && freezeRows > 1) {
     parts.push(`rows=${freezeRows}`);
   }
-  if (hasWidths) {
-    parts.push(`widths=${widths.join(',')}`);
-  }
-
-  return `<!-- table-config: ${parts.join(' ')} -->`;
+  return parts.length ? `<!-- table-config: ${parts.join(' ')} -->` : '';
 }
 
 /**

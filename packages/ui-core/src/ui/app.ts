@@ -118,6 +118,20 @@ import {
   countTextOccurrenceBeforeRange,
   createCommentsController,
 } from './commentsPanel.ts';
+import {
+  describeLineChanges,
+  describeRemovedNotes,
+  findRemovedNotes,
+  mergeLineEdits,
+  restoreNotes,
+  type RemovedNote,
+} from '../markdown/outsideChanges.ts';
+import {
+  computeTableWidthKeys,
+  pickTableWidths,
+  resolveSavedTableWidths,
+  type TableWidthKeys,
+} from '../markdown/tableWidthKeys.ts';
 import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 
@@ -136,6 +150,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
   let activeEditorDirty = false;
   let isDirty = false;
+  // Outside edits (AI agents, other tools) that arrived while the buffer had unsaved work.
+  let pendingExternal: string | null = null;
+  let keepMineFor: string | null = null;
+  let showExternalReview = false;
+  let removedNotice: { notes: RemovedNote[]; unplaced: RemovedNote[] } | null = null;
   let suppressNextClickBlockId: string | null = null;
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
@@ -233,6 +252,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
       </div>
       <div id="sb-conflict-host"></div>
+      <div id="sb-notice-host"></div>
       <nav class="sb-heading-breadcrumbs" id="sb-heading-breadcrumbs" aria-label="Heading breadcrumbs" hidden>
         <div class="sb-heading-breadcrumbs-inner"></div>
       </nav>
@@ -275,6 +295,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const treeEl = container.querySelector('#sb-tree') as HTMLElement;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
+  const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
   const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
@@ -615,8 +636,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       currentText = lastReviewedText;
       docHistory.push(currentText);
       diffEntries = [];
-      isDirty = false;
-      void adapter.saveFile(activePath, currentText).then(() => {
+      isDirty = true;
+      void guardedSave(activePath, currentText).then((ok) => {
+        if (!ok) {
+          updateSaveUi();
+          return;
+        }
+        isDirty = false;
         savedText = currentText;
         updateSaveUi();
         renderDocument();
@@ -1011,6 +1037,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isRawDocMode = false;
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
     isDirty = false;
+    pendingExternal = null;
+    keepMineFor = null;
+    showExternalReview = false;
+    removedNotice = null;
+    renderNotices();
     collapsedHeadings.clear();
     if (drawerEl.classList.contains('open')) {
       renderTreeView();
@@ -1492,12 +1523,240 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     flashStatus('Saved');
   }
 
+  /**
+   * Last line of defense before any write of the active Markdown file: if the file on disk
+   * is no longer what we last loaded or saved, do not overwrite it. Returns true when the
+   * write happened. "Keep mine" for that exact outside version lets the write through.
+   */
+  async function guardedSave(path: string, text: string): Promise<boolean> {
+    if (!isMarkdownFile(path)) {
+      await adapter.saveFile(path, text);
+      return true;
+    }
+    let disk: string | null = pendingExternal;
+    if (disk === null) {
+      try {
+        disk = await adapter.readFile(path);
+      } catch {
+        disk = null; // unreadable or missing: nothing to protect
+      }
+    }
+    if (disk !== null && disk !== savedText && disk !== text && disk !== keepMineFor) {
+      pendingExternal = disk;
+      renderNotices();
+      return false;
+    }
+    await adapter.saveFile(path, text);
+    pendingExternal = null;
+    keepMineFor = null;
+    showExternalReview = false;
+    renderNotices();
+    return true;
+  }
+
+  /** Loads `text` as the new on-disk version (clean change, "Use theirs", or after a merge). */
+  function applyDiskVersion(text: string, diagrams?: Record<string, string>, nextBuffer = text) {
+    const scrollY = window.scrollY;
+    const docScroll = docEl.scrollTop;
+    const removed = findRemovedNotes(savedText, text);
+    if (activeEditor) {
+      const editorToCancel = activeEditor;
+      activeEditor = null;
+      editorToCancel.handle.cancel();
+    }
+    editingBlockId = null;
+    activeEditorDirty = false;
+    setEditingToolbar(false);
+    document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
+    savedText = text;
+    currentText = nextBuffer;
+    isDirty = currentText !== savedText;
+    docHistory.reset(currentText);
+    pendingExternal = null;
+    keepMineFor = null;
+    showExternalReview = false;
+    if (diagrams) htmlDiagrams = diagrams;
+    if (removed.length > 0) {
+      const known = new Set((removedNotice?.notes ?? []).map((n) => n.raw));
+      removedNotice = {
+        notes: [...(removedNotice?.notes ?? []), ...removed.filter((n) => !known.has(n.raw))],
+        unplaced: [],
+      };
+    }
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+    renderNotices();
+    void refreshActiveFileMetadata(activePath);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, scrollY);
+      docEl.scrollTop = docScroll;
+    });
+  }
+
+  function restoreRemovedNotes() {
+    if (!removedNotice) return;
+    const result = restoreNotes(currentText, removedNotice.notes);
+    if (result.restored.length > 0) {
+      applyDocumentMutation(result.text);
+      recomputeDiffs();
+    }
+    // Notes without a safe target are never forced into the file; list them instead.
+    removedNotice = result.orphaned.length > 0 ? { notes: [], unplaced: result.orphaned } : null;
+    updateSaveUi();
+    renderDocument();
+    renderNotices();
+  }
+
+  function noticeButton(label: string, onClick: () => void, primary = false): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = primary ? 'sb-btn primary' : 'sb-btn';
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function appendLineChanges(host: HTMLElement, title: string, base: string, next: string) {
+    const section = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    section.appendChild(heading);
+    const changes = describeLineChanges(base, next);
+    if (!changes) {
+      const p = document.createElement('p');
+      p.textContent = 'Too large to list line by line.';
+      section.appendChild(p);
+    } else if (changes.length === 0) {
+      const p = document.createElement('p');
+      p.textContent = 'No changes.';
+      section.appendChild(p);
+    } else {
+      const pre = document.createElement('pre');
+      pre.className = 'spec-code';
+      pre.textContent = changes
+        .map((c) =>
+          [
+            `@@ line ${c.line} @@`,
+            ...c.removed.map((l) => `- ${l}`),
+            ...c.added.map((l) => `+ ${l}`),
+          ].join('\n')
+        )
+        .join('\n');
+      section.appendChild(pre);
+    }
+    host.appendChild(section);
+  }
+
+  function renderNotices() {
+    noticeHostEl.innerHTML = '';
+    if (!activePath || !isMarkdownFile(activePath)) return;
+
+    if (pendingExternal !== null && pendingExternal !== keepMineFor) {
+      const theirs = pendingExternal;
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner';
+      banner.setAttribute('role', 'alert');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      msg.textContent =
+        'This file was changed outside the editor. Saving is paused so those changes are not overwritten.';
+      const actions = document.createElement('div');
+      actions.className = 'sb-notice-actions';
+      const review = noticeButton(showExternalReview ? 'Hide changes' : 'Review changes', () => {
+        showExternalReview = !showExternalReview;
+        renderNotices();
+      });
+      review.setAttribute('aria-expanded', String(showExternalReview));
+      actions.appendChild(review);
+      const merged = mergeLineEdits(savedText, currentText, theirs);
+      if (merged !== null) {
+        actions.appendChild(
+          noticeButton(
+            'Merge both',
+            () => {
+              if (activeEditor) activeEditor.handle.commit();
+              const again = mergeLineEdits(savedText, currentText, theirs);
+              if (again === null) {
+                renderNotices();
+                return;
+              }
+              applyDiskVersion(theirs, undefined, again);
+            },
+            true
+          )
+        );
+      }
+      actions.appendChild(
+        noticeButton('Keep mine', () => {
+          keepMineFor = theirs;
+          showExternalReview = false;
+          renderNotices();
+          flashStatus('Next save overwrites');
+        })
+      );
+      actions.appendChild(noticeButton('Use theirs', () => applyDiskVersion(theirs)));
+      banner.append(msg, actions);
+      if (showExternalReview) {
+        const details = document.createElement('div');
+        details.className = 'sb-notice-details';
+        appendLineChanges(details, 'Changed outside the editor', savedText, theirs);
+        appendLineChanges(details, 'Your unsaved changes', savedText, currentText);
+        banner.appendChild(details);
+      }
+      noticeHostEl.appendChild(banner);
+    }
+
+    if (removedNotice) {
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      const actions = document.createElement('div');
+      actions.className = 'sb-notice-actions';
+      if (removedNotice.notes.length > 0) {
+        const { comments, tables } = describeRemovedNotes(removedNotice.notes);
+        const parts = [
+          comments > 0 ? `${comments} comment${comments === 1 ? '' : 's'}` : '',
+          tables > 0 ? `${tables} table setting${tables === 1 ? '' : 's'}` : '',
+        ].filter(Boolean);
+        msg.textContent = `An outside edit removed ${parts.join(' and ')}.`;
+        actions.appendChild(noticeButton('Restore', restoreRemovedNotes, true));
+      } else {
+        const n = removedNotice.unplaced.length;
+        msg.textContent = `${n} removed note${n === 1 ? '' : 's'} could not be placed back because the text they pointed to is gone. The file was not changed.`;
+      }
+      actions.appendChild(
+        noticeButton('Dismiss', () => {
+          removedNotice = null;
+          renderNotices();
+        })
+      );
+      banner.append(msg, actions);
+      if (removedNotice.unplaced.length > 0) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Show notes that could not be placed';
+        const pre = document.createElement('pre');
+        pre.className = 'spec-code';
+        pre.textContent = removedNotice.unplaced.map((n) => n.raw).join('\n\n');
+        details.append(summary, pre);
+        banner.appendChild(details);
+      }
+      noticeHostEl.appendChild(banner);
+    }
+  }
+
   async function saveToDisk() {
     if (!activePath) return;
     if (activeEditor) {
       activeEditor.handle.commit();
     }
-    await adapter.saveFile(activePath, currentText);
+    if (!(await guardedSave(activePath, currentText))) {
+      updateSaveUi();
+      return;
+    }
     savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
@@ -1528,6 +1787,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     flashStatus('Cancelled');
     renderDocument();
+    // Nothing local is left to protect, so show the outside version that was waiting.
+    if (pendingExternal !== null) applyDiskVersion(pendingExternal);
   }
 
   function saveBlockReplacement(block: SpecBlock, replacement: string) {
@@ -1540,21 +1801,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
   }
 
-  function getTableWidthKey(filePath: string, tableOrdinal: number): string {
-    return `${filePath}::${tableOrdinal}`;
+  // Personal widths are keyed by table header row (see tableWidthKeys.ts), never by position.
+  function getTableWidthKeys(blocks: SpecBlock[], blockIdx: number): TableWidthKeys {
+    return (
+      computeTableWidthKeys(activePath, blocks).get(blockIdx) ?? {
+        key: `${activePath}::`,
+        legacyKey: `${activePath}::0`,
+      }
+    );
   }
 
-  function getTableOrdinal(blocks: SpecBlock[], blockIdx: number): number {
-    let count = 0;
-    for (let i = 0; i < blockIdx; i++) {
-      if (blocks[i]?.type === 'table') count += 1;
+  /** Personal widths for a table; migrates an old position-based key to the header key once. */
+  function getPersonalTableWidths(blocks: SpecBlock[], blockIdx: number): number[] | undefined {
+    const keys = getTableWidthKeys(blocks, blockIdx);
+    const resolved = resolveSavedTableWidths(settings.tableColWidths, keys);
+    if (resolved.migrate && resolved.widths) {
+      const next = { ...(settings.tableColWidths ?? {}), [keys.key]: resolved.widths };
+      delete next[keys.legacyKey];
+      settings = { ...settings, tableColWidths: next };
+      void adapter.saveSettings(settings);
     }
-    return count;
+    return resolved.widths;
   }
 
-  function saveTableColumnWidths(filePath: string, tableOrdinal: number, colWidths: number[]) {
-    if (!filePath || colWidths.length === 0) return;
-    const key = getTableWidthKey(filePath, tableOrdinal);
+  function saveTableColumnWidths(blocks: SpecBlock[], blockIdx: number, colWidths: number[]) {
+    if (!activePath || colWidths.length === 0) return;
+    const key = getTableWidthKeys(blocks, blockIdx).key;
     const nextWidths = colWidths.map((w) => Math.max(24, Math.round(w)));
     settings = {
       ...settings,
@@ -1580,15 +1852,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       prev!.endLine === block.startLine - 1 &&
       /table-config:/i.test(prev!.raw);
 
-    const freezeCols = freezeConfig?.freezeCols ?? block.table?.freezeCols ?? 1;
-    const freezeRows = freezeConfig?.freezeRows ?? block.table?.freezeRows ?? 1;
-    const configLine = serializeTableConfigComment({
-      freezeCols,
-      freezeRows,
-      colWidths: block.table?.colWidths,
-    });
-    const startLine = hasPrevConfig ? prev!.startLine : block.startLine;
-    const replacement = configLine ? `${configLine}\n${md}` : md;
+    // The config line is only touched when freeze changed; widths are personal and never written.
+    const curCols = Math.max(1, Math.min(block.table?.freezeCols ?? 1, block.table?.headers.length ?? 1));
+    const curRows = Math.max(1, Math.min(block.table?.freezeRows ?? 1, (block.table?.rows.length ?? 0) + 1));
+    const freezeChanged =
+      Boolean(freezeConfig) &&
+      (freezeConfig!.freezeCols !== curCols || freezeConfig!.freezeRows !== curRows);
+    let startLine = block.startLine;
+    let replacement = md;
+    if (freezeChanged) {
+      const configLine = serializeTableConfigComment({
+        freezeCols: freezeConfig!.freezeCols,
+        freezeRows: freezeConfig!.freezeRows,
+      });
+      startLine = hasPrevConfig ? prev!.startLine : block.startLine;
+      replacement = configLine ? `${configLine}\n${md}` : md;
+    }
 
     const nextText = spliceBlockLines(currentText, startLine, block.endLine, replacement);
     editingBlockId = null;
@@ -1814,15 +2093,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     bindTableOverflowFade(wrapEl, wrapper);
 
     const fitTable = () => {
-      const tableOrdinal = getTableOrdinal(blocks, blockIdx);
       const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
-      const savedWidths = settings.tableColWidths?.[getTableWidthKey(activePath, tableOrdinal)];
+      const savedWidths = getPersonalTableWidths(blocks, blockIdx);
       const measured = Array.from({ length: headers.length }, (_, colIdx) => {
         const domW = thEls[colIdx]?.getBoundingClientRect().width || thEls[colIdx]?.offsetWidth || 0;
         return domW > 0 ? domW : savedWidths?.[colIdx] || block.table?.colWidths?.[colIdx] || 140;
       });
       const containerWidth = Math.max(120, Math.floor((wrapEl.clientWidth || wrapper.clientWidth) - 2));
-      saveTableColumnWidths(activePath, tableOrdinal, computeFitToWidthColumnWidths(measured, containerWidth));
+      saveTableColumnWidths(blocks, blockIdx, computeFitToWidthColumnWidths(measured, containerWidth));
       renderDocument();
     };
 
@@ -2240,11 +2518,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const block = idx >= 0 ? blocks[idx] : null;
     if (!block || block.type !== 'table' || !block.table) return;
     const range = getTableLineRange(blocks, idx);
-    const configLine = serializeTableConfigComment({
-      freezeCols,
-      freezeRows,
-      colWidths: block.table.colWidths,
-    });
+    // Unchanged freeze leaves the config line (and any legacy widths=) untouched.
+    const curCols = Math.max(1, Math.min(block.table.freezeCols ?? 1, block.table.headers.length));
+    const curRows = Math.max(1, Math.min(block.table.freezeRows ?? 1, block.table.rows.length + 1));
+    if (freezeCols === curCols && freezeRows === curRows) return;
+    const configLine = serializeTableConfigComment({ freezeCols, freezeRows });
     const replacement = configLine ? `${configLine}\n${block.raw}` : block.raw;
     const nextText = spliceBlockLines(currentText, range.startLine, range.endLine, replacement);
     if (nextText !== currentText) {
@@ -2342,9 +2620,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditorDirty = false;
     setEditingToolbar(true);
     if (block.type === 'table') {
-      const tableOrdinal = getTableOrdinal(blocks, blockIdx);
-      const widthKey = getTableWidthKey(activePath, tableOrdinal);
-      const initialWidths = settings.tableColWidths?.[widthKey] ?? block.table?.colWidths;
+      const initialWidths = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
       const handle = mountTableEditor(
         blockEl,
         block,
@@ -2375,7 +2651,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             void deleteRange(r.startLine, r.endLine);
           },
           onWidthsChange: (nextWidths) => {
-            saveTableColumnWidths(activePath, tableOrdinal, nextWidths);
+            saveTableColumnWidths(blocks, blockIdx, nextWidths);
           },
         },
         initialCell,
@@ -2482,7 +2758,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         applyDocumentMutation(rejectBlockDiff(lastReviewedText, currentText, entry.id));
         recomputeDiffs();
-        void adapter.saveFile(activePath, currentText).then(() => {
+        void guardedSave(activePath, currentText).then((ok) => {
+          if (!ok) {
+            isDirty = true;
+            updateSaveUi();
+            return;
+          }
           savedText = currentText;
           isDirty = false;
           updateSaveUi();
@@ -2499,7 +2780,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         } else {
           applyDocumentMutation(rejectTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex));
           recomputeDiffs();
-          void adapter.saveFile(activePath, currentText).then(() => {
+          void guardedSave(activePath, currentText).then((ok) => {
+            if (!ok) {
+              isDirty = true;
+              updateSaveUi();
+              return;
+            }
             savedText = currentText;
             isDirty = false;
             updateSaveUi();
@@ -2744,12 +3030,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 ...lines.slice(block.endLine + 1),
               ].join(eol);
               applyDocumentMutation(updated);
-              savedText = updated;
-              lastReviewedText = updated;
-              isDirty = false;
               updateSaveUi();
               updateRightPanelMetadata();
-              void adapter.saveFile(activePath, updated).then(() => {
+              void guardedSave(activePath, updated).then((ok) => {
+                if (!ok) return;
+                savedText = updated;
+                lastReviewedText = updated;
+                isDirty = currentText !== savedText;
+                updateSaveUi();
                 void refreshActiveFileMetadata(activePath);
               });
             }
@@ -2797,8 +3085,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else {
         let renderBlock = block;
         if (block.type === 'table' && block.table) {
-          const tableOrdinal = getTableOrdinal(blocks, i);
-          const localWidths = settings.tableColWidths?.[getTableWidthKey(activePath, tableOrdinal)];
+          const localWidths = getPersonalTableWidths(blocks, i);
           if (localWidths?.length) {
             renderBlock = { ...block, table: { ...block.table, colWidths: localWidths } };
           }
@@ -4113,22 +4400,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramHandles.forEach((h) => h.updateContent(evt.content));
       return;
     }
-    if (!editingBlockId && !isDirty) {
-      const scrollY = window.scrollY;
-      const docScroll = docEl.scrollTop;
-      savedText = evt.content;
-      currentText = evt.content;
-      docHistory.reset(evt.content);
-      if (evt.htmlDiagrams) htmlDiagrams = evt.htmlDiagrams;
-      recomputeDiffs();
-      updateSaveUi();
-      renderDocument();
-      void refreshActiveFileMetadata(activePath);
-      requestAnimationFrame(() => {
-        window.scrollTo(0, scrollY);
-        docEl.scrollTop = docScroll;
-      });
+    if (!editingBlockId && !isDirty && !activeEditorDirty) {
+      applyDiskVersion(evt.content, evt.htmlDiagrams);
+      return;
     }
+    // Same text as our buffer (e.g. the echo of our own save): nothing to protect.
+    if (evt.content === currentText || evt.content === savedText) {
+      pendingExternal = null;
+      renderNotices();
+      return;
+    }
+    // Never apply it over unsaved work; ask first and block saves until answered.
+    pendingExternal = evt.content;
+    if (evt.htmlDiagrams) htmlDiagrams = evt.htmlDiagrams;
+    renderNotices();
   });
 
   window.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
