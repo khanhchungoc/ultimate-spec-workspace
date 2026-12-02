@@ -2,7 +2,7 @@
   "name": "ba-spec-browser",
   "displayName": "BA Spec Browser",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "0.2.19",
+  "version": "0.2.20",
   "publisher": "ba-spec-browser",
   "engines": {
     "vscode": "^1.85.0"
