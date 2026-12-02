@@ -129,8 +129,9 @@ function renderTable(block: SpecBlock): string {
     })
     .join('');
 
+  const freezeRows = t.freezeRows ?? 1;
   const tableStyle = hasWidths ? ' style="table-layout:fixed;"' : '';
-  return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+  return `<div class="spec-table-wrap" data-freeze-cols="${t.freezeCols}" data-freeze-rows="${freezeRows}" tabindex="0" role="region" aria-label="Specification table"><table${tableStyle}>${colgroupHtml}<thead><tr data-line="${block.startLine}">${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
 }
 
 function renderParagraph(block: SpecBlock): string {
@@ -151,11 +152,18 @@ function formatCommentPillLabel(raw: string): string {
   if (tableCfg) {
     const parts: string[] = [];
     if (tableCfg.freezeCols !== undefined) parts.push(`freeze=${tableCfg.freezeCols}`);
+    if (tableCfg.freezeRows !== undefined) parts.push(`rows=${tableCfg.freezeRows}`);
     if (tableCfg.colWidths?.length) parts.push(`widths=${tableCfg.colWidths.join(',')}`);
     return parts.length > 0 ? `Table config: ${parts.join(' ')}` : 'Table config';
   }
   if (/table-config:/i.test(raw)) {
     return 'Table config';
+  }
+  const commentMatch = raw.match(/^\s*<!--\s*@comment\[(open|resolved)\]:\s*([\s\S]*?)\s*-->\s*$/i);
+  if (commentMatch) {
+    const status = commentMatch[1].toLowerCase() === 'resolved' ? 'Resolved' : 'Comment';
+    const body = commentMatch[2].replace(/\s+/g, ' ').trim();
+    return body ? `${status}: ${body}` : status;
   }
   return 'Comment';
 }

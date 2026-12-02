@@ -1,5 +1,6 @@
 export interface TableConfig {
   freezeCols: number;
+  freezeRows?: number;
   colWidths: number[];
 }
 
@@ -28,6 +29,14 @@ export function parseTableConfigComment(rawHtmlComment: string): Partial<TableCo
     }
   }
 
+  const freezeRowsMatch = body.match(/(?:^|\s)rows=(\d+)(?=\s|$)/i);
+  if (freezeRowsMatch) {
+    const parsed = Number(freezeRowsMatch[1]);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      result.freezeRows = Math.max(1, Math.round(parsed));
+    }
+  }
+
   const widthsMatch = body.match(/(?:^|\s)widths=([^\s]+)(?=\s|$)/i);
   if (widthsMatch) {
     const widths = widthsMatch[1]
@@ -52,20 +61,28 @@ export function serializeTableConfigComment(config: Partial<TableConfig>): strin
     config.freezeCols !== undefined && Number.isFinite(config.freezeCols)
       ? Math.round(config.freezeCols)
       : undefined;
+  const freezeRows =
+    config.freezeRows !== undefined && Number.isFinite(config.freezeRows)
+      ? Math.round(config.freezeRows)
+      : undefined;
   const widths = (config.colWidths ?? [])
     .filter((w) => Number.isFinite(w) && w > 0)
     .map((w) => Math.round(w));
 
   const hasNonDefaultFreeze = freeze !== undefined && freeze > 1;
+  const hasNonDefaultRows = freezeRows !== undefined && freezeRows > 1;
   const hasWidths = widths.length > 0;
 
-  if (!hasNonDefaultFreeze && !hasWidths) {
+  if (!hasNonDefaultFreeze && !hasNonDefaultRows && !hasWidths) {
     return '';
   }
 
   const parts: string[] = [];
   if (hasNonDefaultFreeze) {
     parts.push(`freeze=${freeze}`);
+  }
+  if (hasNonDefaultRows) {
+    parts.push(`rows=${freezeRows}`);
   }
   if (hasWidths) {
     parts.push(`widths=${widths.join(',')}`);
