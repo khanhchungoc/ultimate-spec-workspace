@@ -1371,8 +1371,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'sb-section-add-btn';
-    addBtn.setAttribute('aria-label', block.type === 'table' ? 'Add row or content below' : 'Add new content below');
-    addBtn.title = block.type === 'table' ? 'Add row or content below' : 'Add new content below';
+    addBtn.setAttribute('aria-label', 'Add new content below');
+    addBtn.title = 'Add new content below';
     addBtn.innerHTML = iconSvg('plus', 13);
     addBtn.addEventListener('click', (e) => {
       e.stopPropagation();
