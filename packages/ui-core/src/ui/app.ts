@@ -671,9 +671,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const isMd = isMarkdownFile(n.path);
         const isExpanded = isMd && expandedHeadingFiles.has(n.path);
-        const expandBtn = isMd
-          ? `<button type="button" class="sb-tree-expand-btn" data-toggle-headings="${escapeHtml(n.path)}" aria-expanded="${String(isExpanded)}" aria-label="Show headings" title="Show headings (H1-H3)">${iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 10)}</button>`
-          : '';
+        const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
         const fileIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
         let headingsHtml = '';
         if (isExpanded) {
@@ -685,7 +683,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             )
             .join('');
         }
-        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${expandBtn}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
       })
       .join('');
   }
@@ -967,6 +965,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       scheduleStickyUpdate();
       return;
+    }
+
+    fileHeadingsCache.set(relPath, extractHeadingsUpToH3(currentText));
+    if (drawerEl.classList.contains('open') && expandedHeadingFiles.has(relPath)) {
+      renderTreeView();
     }
 
     const blocks = parseSpecBlocks(currentText);
@@ -2683,27 +2686,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderTreeView();
   });
 
-  async function toggleFileHeadings(filePath: string) {
-    if (expandedHeadingFiles.has(filePath)) {
-      expandedHeadingFiles.delete(filePath);
-      renderTreeView();
-      return;
-    }
-    if (!fileHeadingsCache.has(filePath)) {
-      try {
-        const md =
-          filePath === activePath
-            ? currentText
-            : adapter.readTextFile
-              ? await adapter.readTextFile(filePath)
-              : await adapter.readFile(filePath);
-        fileHeadingsCache.set(filePath, extractHeadingsUpToH3(md));
-      } catch {
-        fileHeadingsCache.set(filePath, []);
+  function activateTreeFileItem(filePath: string, headingSlug: string | null) {
+    if (!headingSlug && isMarkdownFile(filePath)) {
+      if (filePath === activePath) {
+        if (expandedHeadingFiles.has(filePath)) {
+          expandedHeadingFiles.delete(filePath);
+        } else {
+          fileHeadingsCache.set(filePath, extractHeadingsUpToH3(currentText));
+          expandedHeadingFiles.add(filePath);
+        }
+        renderTreeView();
+        return;
       }
+      expandedHeadingFiles.add(filePath);
     }
-    expandedHeadingFiles.add(filePath);
-    renderTreeView();
+    if (!drawerPinned) void toggleDrawer(false);
+    void loadFile(filePath, headingSlug);
   }
 
   function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
@@ -2751,12 +2749,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   treeEl.addEventListener('click', (e) => {
     const rawTarget = e.target as HTMLElement;
-    const headingsBtn = rawTarget.closest('[data-toggle-headings]') as HTMLElement | null;
-    if (headingsBtn?.dataset.toggleHeadings) {
-      e.stopPropagation();
-      void toggleFileHeadings(headingsBtn.dataset.toggleHeadings);
-      return;
-    }
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
@@ -2764,8 +2756,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
-      if (!drawerPinned) void toggleDrawer(false);
-      void loadFile(target.dataset.openPath, target.dataset.openHeading ?? null);
+      activateTreeFileItem(target.dataset.openPath, target.dataset.openHeading ?? null);
     }
   });
   treeEl.addEventListener('keydown', (e) => {
@@ -2780,8 +2771,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
       e.preventDefault();
-      if (!drawerPinned) void toggleDrawer(false);
-      void loadFile(target.dataset.openPath, target.dataset.openHeading ?? null);
+      activateTreeFileItem(target.dataset.openPath, target.dataset.openHeading ?? null);
     }
   });
 
