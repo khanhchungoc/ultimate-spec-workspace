@@ -453,10 +453,6 @@ export function mountVisualBlockEditor(
     const toolbar = createEditorToolbar(
       `
       <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
-      <span class="sb-toolbar-sep"></span>
-      <button type="button" class="sb-btn primary sb-edit-done" title="Done (Ctrl+S)">Done</button>
-      <button type="button" class="sb-btn sb-edit-cancel" title="Cancel (Esc)">Cancel</button>
-      <span class="sb-toolbar-hint"><kbd class="sb-kbd">Esc</kbd></span>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -534,10 +530,7 @@ export function mountVisualBlockEditor(
           codeTextarea.focus();
           positionFloatingToolbar(toolbar, codeTextarea);
         }
-        return;
       }
-      if (btn.classList.contains('sb-edit-done')) commit();
-      else if (btn.classList.contains('sb-edit-cancel')) cancel();
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -598,9 +591,6 @@ export function mountVisualBlockEditor(
     const toolbar = createEditorToolbar(
       `
       <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
-      <span class="sb-toolbar-sep"></span>
-      <button type="button" class="sb-btn primary sb-edit-done" title="Done (Ctrl+S)">Done</button>
-      <button type="button" class="sb-btn sb-edit-cancel" title="Cancel (Esc)">Cancel</button>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -679,10 +669,7 @@ export function mountVisualBlockEditor(
           altInput.focus();
           positionFloatingToolbar(toolbar, imageEditor);
         }
-        return;
       }
-      if (btn.classList.contains('sb-edit-done')) commit();
-      else if (btn.classList.contains('sb-edit-cancel')) cancel();
     });
 
     const onInputKeyDown = (e: KeyboardEvent) => {
@@ -740,8 +727,6 @@ export function mountVisualBlockEditor(
   const toolbar = createEditorToolbar(
     `
     <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw MD</button>
-    <button type="button" class="sb-btn sb-btn-compact primary sb-edit-done" title="Done (Ctrl+S)">Done</button>
-    <button type="button" class="sb-btn sb-btn-compact sb-edit-cancel" title="Cancel (Esc)">Cancel</button>
     `,
     blockEl,
     callbacks.toolbarHost
@@ -868,14 +853,6 @@ export function mountVisualBlockEditor(
     if (!btn) return;
     if (btn === rawToggleBtn) {
       setRawMode(!isRawMode);
-      return;
-    }
-    if (btn.classList.contains('sb-edit-done')) {
-      commit();
-      return;
-    }
-    if (btn.classList.contains('sb-edit-cancel')) {
-      cancel();
       return;
     }
 

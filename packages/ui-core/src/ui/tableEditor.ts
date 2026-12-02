@@ -90,9 +90,6 @@ export function mountTableEditor(
     <button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>
     <button type="button" class="sb-btn sb-btn-compact sb-copy-table" aria-label="Copy Table as TSV" title="Copy Table as TSV">TSV</button>
     <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw</button>
-    <span class="sb-toolbar-sep"></span>
-    <button type="button" class="sb-btn sb-btn-compact primary sb-edit-done" title="Done (Ctrl+S)">Done</button>
-    <button type="button" class="sb-btn sb-btn-compact sb-edit-cancel" title="Cancel (Esc)">Cancel</button>
     `,
     blockEl,
     callbacks.toolbarHost
@@ -836,14 +833,6 @@ export function mountTableEditor(
     }
     if (btn === rawToggleBtn) {
       setRawMode(!isRawMode);
-      return;
-    }
-    if (btn.classList.contains('sb-edit-done')) {
-      commit();
-      return;
-    }
-    if (btn.classList.contains('sb-edit-cancel')) {
-      cancel();
       return;
     }
   });

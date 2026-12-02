@@ -126,8 +126,52 @@ export function getBlockTypeLabel(ctx: ActionBarContext): string {
   }
 }
 
-function getInlineFormatItems(active?: ActiveInlineFormats): ActionBarItem[] {
-  return [
+export interface BlockMenuOption {
+  kind: InsertSyntaxKind;
+  label: string;
+  icon?: IconName;
+  badge?: string;
+}
+
+export function getBlockMenuItems(isInsert: boolean): {
+  textAndHeadings: BlockMenuOption[];
+  lists: BlockMenuOption[];
+  blocksBeforeCallout: BlockMenuOption[];
+  blocksAfterCallout: BlockMenuOption[];
+} {
+  return {
+    textAndHeadings: [
+      { kind: 'paragraph', label: 'Paragraph', badge: 'T' },
+      { kind: 'heading1', label: 'Heading 1', badge: 'H1' },
+      { kind: 'heading2', label: 'Heading 2', badge: 'H2' },
+      { kind: 'heading3', label: 'Heading 3', badge: 'H3' },
+    ],
+    lists: [
+      { kind: 'bulletList', label: 'Bullet list', icon: 'list-ul' },
+      { kind: 'orderedList', label: 'Numbered list', icon: 'list-ol' },
+      { kind: 'taskList', label: 'Task list', icon: 'task' },
+    ],
+    blocksBeforeCallout: [
+      ...(isInsert ? [{ kind: 'table' as const, label: 'Table', icon: 'table' as const }] : []),
+      { kind: 'blockquote', label: 'Blockquote', icon: 'quote' },
+    ],
+    blocksAfterCallout: [
+      { kind: 'code', label: 'Code block', icon: 'code' },
+      ...(isInsert
+        ? [
+            { kind: 'mermaid' as const, label: 'Mermaid', icon: 'diagram' as const },
+            { kind: 'divider' as const, label: 'Divider', icon: 'minus' as const },
+          ]
+        : []),
+    ],
+  };
+}
+
+function getInlineFormatItems(
+  active?: ActiveInlineFormats,
+  includeLists = false
+): ActionBarItem[] {
+  const items: ActionBarItem[] = [
     {
       id: 'fmt:bold',
       label: 'Bold',
@@ -181,25 +225,30 @@ function getInlineFormatItems(active?: ActiveInlineFormats): ActionBarItem[] {
       icon: 'link',
       iconOnly: true,
     },
-    {
-      id: 'fmt:ul',
-      label: 'Bullet list',
-      ariaLabel: 'Bullet list',
-      shortcut: '⌘⇧8',
-      icon: 'list-ul',
-      iconOnly: true,
-      pressed: Boolean(active?.ul),
-    },
-    {
-      id: 'fmt:ol',
-      label: 'Numbered list',
-      ariaLabel: 'Numbered list',
-      shortcut: '⌘⇧7',
-      icon: 'list-ol',
-      iconOnly: true,
-      pressed: Boolean(active?.ol),
-    },
   ];
+  if (includeLists) {
+    items.push(
+      {
+        id: 'fmt:ul',
+        label: 'Bullet list',
+        ariaLabel: 'Bullet list',
+        shortcut: '⌘⇧8',
+        icon: 'list-ul',
+        iconOnly: true,
+        pressed: Boolean(active?.ul),
+      },
+      {
+        id: 'fmt:ol',
+        label: 'Numbered list',
+        ariaLabel: 'Numbered list',
+        shortcut: '⌘⇧7',
+        icon: 'list-ol',
+        iconOnly: true,
+        pressed: Boolean(active?.ol),
+      }
+    );
+  }
+  return items;
 }
 
 function isConvertibleTextTarget(target: ActionBarTarget): boolean {
@@ -295,7 +344,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       groups.push({
         id: 'text-style',
         ariaLabel: 'Inline formatting',
-        items: getInlineFormatItems(ctx.activeFormats),
+        items: getInlineFormatItems(ctx.activeFormats, ctx.target === 'tableCell'),
       });
     }
 
@@ -660,18 +709,14 @@ export function createActionBar(
 
     if (submenuId === 'submenu:block-type' || submenuId === 'submenu:insert-block') {
       const isInsert = submenuId === 'submenu:insert-block';
-      const renderMenuBtn = (
-        kind: InsertSyntaxKind,
-        label: string,
-        icon?: IconName,
-        badge?: string
-      ) => {
-        const active = !isInsert && isActiveBlockChoice(kind as ConvertSyntaxKind, currentCtx);
-        const leading = icon
-          ? `<span class="sb-actionbar-menu-icon">${iconSvg(icon, 14)}</span>`
-          : `<span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">${escapeHtmlAttr(badge ?? '')}</span>`;
+      const menuGroups = getBlockMenuItems(isInsert);
+      const renderMenuBtn = (item: BlockMenuOption) => {
+        const active = !isInsert && isActiveBlockChoice(item.kind as ConvertSyntaxKind, currentCtx);
+        const leading = item.icon
+          ? `<span class="sb-actionbar-menu-icon">${iconSvg(item.icon, 14)}</span>`
+          : `<span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">${escapeHtmlAttr(item.badge ?? '')}</span>`;
         const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
-        return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(label)}</span>${check}</button>`;
+        return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${item.kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(item.label)}</span>${check}</button>`;
       };
 
       const alerts: Array<{ id: ConvertSyntaxKind; label: string }> = [
@@ -686,19 +731,13 @@ export function createActionBar(
       subPop.innerHTML = `
         <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${isInsert ? 'Add block' : 'Block type'}">
           <div class="sb-actionbar-menu-group-label" role="presentation">Text &amp; Headings</div>
-          ${renderMenuBtn('paragraph', 'Paragraph', undefined, 'T')}
-          ${renderMenuBtn('heading1', 'Heading 1', undefined, 'H1')}
-          ${renderMenuBtn('heading2', 'Heading 2', undefined, 'H2')}
-          ${renderMenuBtn('heading3', 'Heading 3', undefined, 'H3')}
+          ${menuGroups.textAndHeadings.map(renderMenuBtn).join('')}
           <hr class="sb-actionbar-menu-sep" />
           <div class="sb-actionbar-menu-group-label" role="presentation">Lists</div>
-          ${renderMenuBtn('bulletList', 'Bullet list', 'list-ul')}
-          ${renderMenuBtn('orderedList', 'Numbered list', 'list-ol')}
-          ${renderMenuBtn('taskList', 'Task list', 'task')}
+          ${menuGroups.lists.map(renderMenuBtn).join('')}
           <hr class="sb-actionbar-menu-sep" />
           <div class="sb-actionbar-menu-group-label" role="presentation">Blocks</div>
-          ${isInsert ? renderMenuBtn('table', 'Table', 'table') : ''}
-          ${renderMenuBtn('blockquote', 'Blockquote', 'quote')}
+          ${menuGroups.blocksBeforeCallout.map(renderMenuBtn).join('')}
           <button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${isAlertActive ? ' is-active' : ''}" data-callout-toggle="true" aria-expanded="${String(isAlertActive)}">
             <span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">!</span>
             <span class="sb-actionbar-menu-label">Callout</span>
@@ -712,9 +751,7 @@ export function createActionBar(
               })
               .join('')}
           </div>
-          ${renderMenuBtn('code', 'Code block', 'code')}
-          ${renderMenuBtn('mermaid', 'Mermaid', 'diagram')}
-          ${isInsert ? renderMenuBtn('divider', 'Divider', 'minus') : ''}
+          ${menuGroups.blocksAfterCallout.map(renderMenuBtn).join('')}
         </div>
       `;
 
