@@ -69,6 +69,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let isRawDocMode = false;
   let drawerPinned = false;
   let drawerWidth = 280;
+  let contentWidth: 'centered' | 'full' = 'centered';
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
   const collapsedDirs = new Set<string>();
@@ -90,6 +91,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
+          <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
           <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Toggle Raw Markdown">${iconSvg('code', 15)}<span>Raw</span></button>
         </div>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
@@ -171,6 +173,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
+  const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
   function setEditingToolbar(editing: boolean) {
@@ -222,6 +225,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  function applyContentWidthLayout() {
+    const isFull = contentWidth === 'full';
+    rootEl.classList.toggle('sb-content-full', isFull);
+    widthBtnEl.setAttribute('aria-pressed', String(isFull));
+    widthBtnEl.classList.toggle('primary', isFull);
+    widthBtnEl.innerHTML = `${iconSvg(isFull ? 'minimize' : 'maximize', 15)}<span>${isFull ? 'Centered' : 'Full Width'}</span>`;
+    widthBtnEl.title = isFull ? 'Switch to Centered Width' : 'Switch to Full Width';
+  }
+
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
@@ -231,12 +243,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
       drawerPinned: s.drawerPinned ?? settings.drawerPinned,
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
+      contentWidth: s.contentWidth ?? settings.contentWidth,
     };
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
     }
+    if (settings.contentWidth === 'full' || settings.contentWidth === 'centered') {
+      contentWidth = settings.contentWidth;
+    }
     applyDrawerLayout();
+    applyContentWidthLayout();
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
     rootEl.setAttribute('data-font-size', settings.fontSize);
@@ -428,13 +445,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           headingsHtml = headings
             .map(
               (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px"><span class="sb-tree-heading-level">H${h.depth}</span><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
+                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
             )
             .join('');
         }
         return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${expandBtn}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
       })
       .join('');
+  }
+
+  function scrollTreeToRightmost() {
+    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
+    treeEl.scrollLeft = maxScrollLeft;
+  }
+
+  function renderTreeView() {
+    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(cachedTree, drawerSearchEl.value)}</div>`;
+    scrollTreeToRightmost();
+    requestAnimationFrame(scrollTreeToRightmost);
   }
 
   function setSettingsOpen(open: boolean) {
@@ -456,7 +484,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
       cachedTree = await adapter.listTree();
       updateCollapseAllButton();
-      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      renderTreeView();
     }
   }
 
@@ -1350,23 +1378,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         wrapper.innerHTML = renderBlockHtml(renderBlock);
         if (block.type === 'table') {
           const range = getTableLineRange(blocks, i);
-          const prevBlock = i > 0 ? blocks[i - 1] : null;
-          const nextBlock = i < blocks.length - 1 ? blocks[i + 1] : null;
           const bar = document.createElement('div');
           bar.className = 'sb-table-overlay-bar';
           bar.innerHTML = `
-            <button class="sb-btn sb-tbl-up" type="button" aria-label="Move table up" title="Move Table Up" ${prevBlock ? '' : 'disabled'}>${iconSvg('arrow-up', 14)}</button>
-            <button class="sb-btn sb-tbl-down" type="button" aria-label="Move table down" title="Move Table Down" ${nextBlock ? '' : 'disabled'}>${iconSvg('arrow-down', 14)}</button>
             <button class="sb-btn sb-btn-danger sb-tbl-del" type="button" aria-label="Delete table" title="Delete Table">${iconSvg('trash', 14)}</button>
           `;
-          bar.querySelector('.sb-tbl-up')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (prevBlock) void moveRangeAfter(range.startLine, range.endLine, prevBlock.startLine - 1);
-          });
-          bar.querySelector('.sb-tbl-down')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (nextBlock) void moveRangeAfter(range.startLine, range.endLine, nextBlock.endLine);
-          });
           bar.querySelector('.sb-tbl-del')?.addEventListener('click', (e) => {
             e.stopPropagation();
             void deleteRange(range.startLine, range.endLine);
@@ -1633,7 +1649,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedDirs.clear();
     }
     updateCollapseAllButton();
-    treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+    renderTreeView();
   });
 
   drawerHoverZoneEl.addEventListener('mouseenter', () => {
@@ -1667,8 +1683,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.preventDefault();
     drawerEl.classList.add('is-resizing');
     const onMove = (ev: MouseEvent) => {
-      drawerWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.65), window.innerWidth - ev.clientX));
+      drawerWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.65), ev.clientX));
       applyDrawerLayout();
+      scrollTreeToRightmost();
     };
     const onUp = () => {
       drawerEl.classList.remove('is-resizing');
@@ -1679,6 +1696,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
+  });
+
+  widthBtnEl.addEventListener('click', () => {
+    contentWidth = contentWidth === 'full' ? 'centered' : 'full';
+    settings = { ...settings, contentWidth };
+    applyContentWidthLayout();
+    void adapter.saveSettings(settings);
   });
 
   rawDocBtnEl.addEventListener('click', () => {
@@ -1694,13 +1718,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   drawerSearchEl.addEventListener('input', () => {
-    treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+    renderTreeView();
   });
 
   async function toggleFileHeadings(filePath: string) {
     if (expandedHeadingFiles.has(filePath)) {
       expandedHeadingFiles.delete(filePath);
-      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      renderTreeView();
       return;
     }
     if (!fileHeadingsCache.has(filePath)) {
@@ -1717,7 +1741,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     expandedHeadingFiles.add(filePath);
-    treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+    renderTreeView();
   }
 
   treeEl.addEventListener('click', (e) => {
@@ -1734,7 +1758,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
       else collapsedDirs.add(dirPath);
       updateCollapseAllButton();
-      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      renderTreeView();
       return;
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
@@ -1753,7 +1777,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
       else collapsedDirs.add(dirPath);
       updateCollapseAllButton();
-      treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
+      renderTreeView();
       return;
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
