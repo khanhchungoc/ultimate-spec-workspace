@@ -91,6 +91,7 @@ export interface ActionBarController {
   element: HTMLElement;
   openAtRect: (rect: DOMRect, ctx: ActionBarContext) => void;
   openAtElement: (el: HTMLElement, ctx: ActionBarContext) => void;
+  openCommentAtElement: (el: HTMLElement, ctx: ActionBarContext) => void;
   close: () => void;
   isOpen: () => boolean;
   getMode: () => ActionBarMode | null;
@@ -1025,6 +1026,18 @@ export function createActionBar(
       bar.hidden = false;
       bar.classList.add('open');
       positionFloatingBox(bar, el.getBoundingClientRect());
+    },
+    openCommentAtElement: (el, ctx) => {
+      closeSubmenu(false);
+      currentCtx = { ...ctx, anchorEl: el };
+      renderBar(currentCtx);
+      bar.hidden = false;
+      bar.classList.add('open');
+      positionFloatingBox(bar, el.getBoundingClientRect());
+      const commentBtn = bar.querySelector('[data-act-id="submenu:comment"]') as HTMLElement | null;
+      if (commentBtn) {
+        openSubmenu('submenu:comment', commentBtn);
+      }
     },
     close,
     isOpen: () => !bar.hidden,

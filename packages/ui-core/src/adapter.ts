@@ -21,6 +21,7 @@ export interface UserSettings {
   drawerWidth?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
+  rightPanelTab?: 'outline' | 'comments';
   fileMetadataCollapsed?: boolean;
   expandedDirs?: string[];
 }
