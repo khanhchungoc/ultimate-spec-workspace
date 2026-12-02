@@ -15,6 +15,12 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
+  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
+  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #6d28d9));
+  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #15803d));
+  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #c2410c));
+  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #a16207));
+  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
   --sb-font-size: 14px;
 }
 
@@ -64,6 +70,12 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
+  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
+  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #6d28d9));
+  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #15803d));
+  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #c2410c));
+  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #a16207));
+  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
 }
 
 .sb-root[data-theme="dark"] {
@@ -83,6 +95,12 @@
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #ededed));
+  --sb-h1: var(--vscode-textLink-foreground, var(--sb-link));
+  --sb-h2: var(--vscode-charts-purple, var(--vscode-symbolIcon-classForeground, #c084fc));
+  --sb-h3: var(--vscode-charts-green, var(--vscode-symbolIcon-functionForeground, #4ade80));
+  --sb-h4: var(--vscode-charts-orange, var(--vscode-symbolIcon-variableForeground, #fb923c));
+  --sb-h5: var(--vscode-charts-yellow, var(--vscode-symbolIcon-interfaceForeground, #facc15));
+  --sb-h6: var(--vscode-descriptionForeground, var(--sb-muted));
 }
 
 /* Top Toolbar */
@@ -956,7 +974,7 @@ a[data-spec-link]:focus-visible,
 .spec-h1 {
   font-size: 1.75em;
   font-weight: 600;
-  color: var(--sb-fg);
+  color: var(--sb-h1);
   border-bottom: 1px solid var(--sb-border);
   padding-bottom: 4px;
 }
@@ -964,31 +982,31 @@ a[data-spec-link]:focus-visible,
 .spec-h2 {
   font-size: 1.375em;
   font-weight: 600;
-  color: var(--sb-fg);
+  color: var(--sb-h2);
 }
 
 .spec-h3 {
   font-size: 1.125em;
   font-weight: 600;
-  color: var(--sb-fg);
+  color: var(--sb-h3);
 }
 
 .spec-h4 {
   font-size: 1em;
   font-weight: 600;
-  color: var(--sb-fg);
+  color: var(--sb-h4);
 }
 
 .spec-h5 {
   font-size: 0.925em;
   font-weight: 500;
-  color: var(--sb-secondary);
+  color: var(--sb-h5);
 }
 
 .spec-h6 {
   font-size: 0.875em;
   font-weight: 500;
-  color: var(--sb-muted);
+  color: var(--sb-h6);
 }
 
 .sb-heading-row {
@@ -2041,6 +2059,15 @@ th:focus-within .sb-col-handle-btn,
   flex-direction: column;
   height: calc(100vh - 110px);
   min-height: 520px;
+}
+
+.sb-diagram-card.sb-diagram-no-header iframe,
+.sb-diagram-card.sb-diagram-no-header .sb-diagram-viewport {
+  border-radius: 6px;
+}
+
+.sb-diagram-embed-link {
+  margin: 6px 0;
 }
 
 .sb-diagram-card.sb-diagram-standalone {

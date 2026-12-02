@@ -147,17 +147,11 @@ function renderParagraph(block: SpecBlock): string {
 }
 
 function formatCommentPillLabel(raw: string): string {
-  const tableCfg = parseTableConfigComment(raw);
-  if (tableCfg) {
-    const parts: string[] = [];
-    if (tableCfg.freezeCols !== undefined) parts.push(`freeze=${tableCfg.freezeCols}`);
-    if (tableCfg.colWidths?.length) parts.push(`widths=${tableCfg.colWidths.join(',')}`);
-    return parts.length > 0 ? `Table config: ${parts.join(' ')}` : 'Table config';
-  }
-  if (/table-config:/i.test(raw)) {
-    return 'Table config';
-  }
-  return 'Comment';
+  return /table-config:/i.test(raw) ? 'Table config' : 'Comment';
+}
+
+function isTableConfigComment(raw: string): boolean {
+  return Boolean(parseTableConfigComment(raw)) || /table-config:/i.test(raw);
 }
 
 export interface FrontmatterEntry {
@@ -299,6 +293,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':
+      if (isTableConfigComment(block.raw)) return '';
       return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
     case 'table':
       return renderTable(block);

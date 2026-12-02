@@ -323,8 +323,8 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
   try {
     const handle = mountDiagramCard(
       host,
-      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' },
-      undefined,
+      { kind: 'mermaid', source: 'embed', title: 'State Diagram', path: './state.mmd' },
+      'stateDiagram-v2\n[*] --> Active',
       { theme: 'dark' }
     );
 
@@ -338,7 +338,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
     const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
     assert.deepEqual(
       buttons.map((b) => b.textContent),
-      ['Zoom +', 'Zoom -', 'Reset', 'Export SVG', 'Export PNG']
+      ['Zoom +', 'Zoom -', 'Reset', 'Export SVG', 'Export PNG', 'Open Source']
     );
 
     const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
@@ -472,4 +472,24 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
 
   handle.destroy();
   assert.deepEqual(saved, []);
+});
+
+test('mountDiagramCard omits header bar for embedded fenced mermaid diagrams', () => {
+  const doc = new MockDocument();
+  const host = doc.createElement('div') as unknown as HTMLElement;
+
+  const handle = mountDiagramCard(
+    host,
+    { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' },
+    undefined,
+    { theme: 'light' }
+  );
+
+  const hostMock = host as unknown as MockElement;
+  const card = hostMock.children[0];
+  assert.ok(card.classList.contains('sb-diagram-no-header'));
+  const bars = hostMock.findAll((el) => el.className.includes('sb-diagram-bar'));
+  assert.equal(bars.length, 0);
+
+  handle.destroy();
 });
