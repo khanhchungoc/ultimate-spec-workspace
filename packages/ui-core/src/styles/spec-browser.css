@@ -1607,17 +1607,22 @@ a[data-spec-link]:focus-visible,
   transition: background-color 0.1s ease;
 }
 
-.sb-block:hover {
-  background: var(--sb-hover);
-}
-
 .sb-block.sb-editing {
   background: transparent;
   box-shadow: none;
 }
 
-.sb-block.sb-editing:hover {
-  background: transparent;
+/* Active block marker: a quiet bar in the margin. Absolutely positioned, so text never moves. */
+.sb-block.sb-editing:not([data-block-type="table"])::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--sb-accent) 60%, transparent);
+  pointer-events: none;
 }
 
 .sb-block-edit-btn {
@@ -1638,11 +1643,13 @@ a[data-spec-link]:focus-visible,
   opacity: 1;
 }
 
-.sb-seamless-editable {
+.sb-seamless-editable,
+.sb-seamless-editable:focus,
+.sb-seamless-editable:focus-visible {
+  /* Focus is shown by the margin bar on .sb-editing plus the caret, not by a box. */
   outline: none;
 }
 
-.sb-seamless-editable:focus-visible,
 .sb-seamless-raw:focus-visible {
   outline: 2px solid var(--sb-accent);
   outline-offset: 2px;
@@ -1844,6 +1851,11 @@ a[data-spec-link]:focus-visible,
 .sb-floating-bar {
   position: fixed;
   z-index: 900;
+  padding: 4px;
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3123,8 +3135,13 @@ th:focus-within .sb-col-handle-btn,
   border-radius: 4px;
 }
 
-.sb-block:hover > .sb-block-gutter,
+.sb-block:hover > .sb-block-gutter {
+  opacity: 0.5;
+  pointer-events: auto;
+}
+
 .sb-block:focus-within > .sb-block-gutter,
+.sb-block:hover > .sb-block-gutter:hover,
 .sb-block-gutter:hover,
 .sb-block-gutter:has(.sb-section-tab[aria-expanded="true"]),
 .sb-row-hover-tab.is-visible,
@@ -3273,15 +3290,12 @@ th:focus-within .sb-col-handle-btn,
     border: 1px solid CanvasText;
   }
 
-  .sb-block.sb-editing {
-    outline: 2px solid Highlight;
-    box-shadow: none;
+  .sb-block.sb-editing:not([data-block-type="table"])::before {
+    background: Highlight;
   }
 
   .sb-btn:focus-visible,
   .sb-collapse-btn:focus-visible,
-  .sb-seamless-editable:focus,
-  .sb-seamless-editable:focus-visible,
   .sb-seamless-raw:focus,
   .sb-code-edit-textarea:focus,
   .sb-row-handle-btn:focus-visible,

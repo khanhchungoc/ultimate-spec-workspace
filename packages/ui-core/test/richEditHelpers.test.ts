@@ -276,3 +276,24 @@ test('isCaretAtStartOfListItem detects start of list item and ignores task check
   } as unknown as Range;
   assert.equal(isCaretAtStartOfListItem(midText, li as unknown as HTMLElement), false);
 });
+
+import { blockNavDirection, findAdjacentTextBlock } from '../src/ui/richEditHelpers.ts';
+
+test('blockNavDirection only reacts to plain vertical arrows', () => {
+  const k = (key: string, extra = {}) => ({ key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+  assert.equal(blockNavDirection(k('ArrowUp')), 'prev');
+  assert.equal(blockNavDirection(k('ArrowDown')), 'next');
+  assert.equal(blockNavDirection(k('ArrowDown', { shiftKey: true })), null);
+  assert.equal(blockNavDirection(k('ArrowUp', { altKey: true })), null);
+  assert.equal(blockNavDirection(k('ArrowDown', { isComposing: true })), null);
+  assert.equal(blockNavDirection(k('ArrowLeft')), null);
+});
+
+test('findAdjacentTextBlock skips non-text neighbours and edges', () => {
+  const blocks = [{ type: 'heading' }, { type: 'table' }, { type: 'paragraph' }, { type: 'list' }];
+  assert.equal(findAdjacentTextBlock(blocks, 0, 'next'), null);
+  assert.equal(findAdjacentTextBlock(blocks, 2, 'prev'), null);
+  assert.equal(findAdjacentTextBlock(blocks, 2, 'next')?.idx, 3);
+  assert.equal(findAdjacentTextBlock(blocks, 0, 'prev'), null);
+  assert.equal(findAdjacentTextBlock(blocks, 3, 'next'), null);
+});
