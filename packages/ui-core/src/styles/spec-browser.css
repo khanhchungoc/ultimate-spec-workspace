@@ -900,6 +900,42 @@ body {
   font-size: var(--text-md);
 }
 
+/* Outside-change notices (reuse the conflict banner layout; raised surface, not an error) */
+.sb-conflict-banner.sb-notice-banner {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  background: var(--sb-raised);
+  color: var(--sb-fg);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-notice-banner .sb-notice-text {
+  flex: 1 1 260px;
+}
+
+.sb-notice-banner .sb-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.sb-root.sb-drawer-pinned #sb-notice-host {
+  margin-left: var(--sb-drawer-width, 280px);
+}
+
+.sb-notice-banner .sb-notice-details {
+  flex-basis: 100%;
+  max-height: 240px;
+  overflow: auto;
+  font-size: var(--text-sm);
+}
+
+.sb-notice-banner details {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}
+
 /* Main Layout & Jira-style Right Panel */
 .sb-main-layout {
   display: flex;
@@ -3674,6 +3710,32 @@ tr.sb-comment-hover > th {
 }
 
 .sb-comments-list,
+.sb-comments-orphaned-group {
+  margin-top: var(--space-12);
+  padding-top: var(--space-8);
+  border-top: 1px dashed var(--sb-border);
+}
+
+.sb-comments-orphaned-summary {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-muted);
+}
+
+.sb-comments-orphaned-hint {
+  margin: 2px 0 var(--space-8);
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+}
+
+.sb-comment-card.is-orphaned {
+  opacity: 0.7;
+}
+
+.sb-comment-card.is-orphaned .sb-comment-target-btn {
+  cursor: default;
+}
+
 .sb-comments-resolved-list {
   display: flex;
   flex-direction: column;

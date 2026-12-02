@@ -46,6 +46,8 @@ export interface SpecCommentItem extends ParsedComment {
   targetLineRange?: { startLine: number; endLine: number };
   targetLabel: string;
   targetPreview: string;
+  /** True when the anchor block is gone or the quoted text is no longer in it. */
+  orphaned: boolean;
 }
 
 const VALID_KINDS = new Set<CommentTargetKind>([
@@ -387,6 +389,33 @@ function resolveTargetLabelAndPreview(
   }
 }
 
+function looseText(s: string): string {
+  return s
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[*_`~\\\[\]#>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * A comment is orphaned when it has no following block to anchor to (it would
+ * silently attach to an unrelated earlier block) or its quoted text is no
+ * longer inside its target block. Orphans stay in the file untouched.
+ */
+export function isCommentOrphaned(
+  parsed: ParsedComment,
+  targetBlock: SpecBlock | null,
+  anchoredToNext: boolean
+): boolean {
+  if (!targetBlock || !anchoredToNext) return true;
+  const t = parsed.target;
+  if (!t?.quote || !['text', 'line', 'tableRow', 'tableCell'].includes(t.kind)) return false;
+  const quote = looseText(t.quote);
+  return quote !== '' && !looseText(targetBlock.raw).includes(quote);
+}
+
 /**
  * Extracts all `@comment[...]` threads from parsed SpecBlocks and resolves each
  * comment to its anchored block/section/table/line in the document.
@@ -401,6 +430,7 @@ export function extractDocumentComments(blocks: SpecBlock[]): SpecCommentItem[] 
     if (!parsed) continue;
 
     let targetBlockIdx = -1;
+    let anchoredToNext = true;
     for (let j = i + 1; j < blocks.length; j++) {
       if (blocks[j].type !== 'htmlComment') {
         targetBlockIdx = j;
@@ -408,6 +438,7 @@ export function extractDocumentComments(blocks: SpecBlock[]): SpecCommentItem[] 
       }
     }
     if (targetBlockIdx < 0) {
+      anchoredToNext = false;
       for (let j = i - 1; j >= 0; j--) {
         if (blocks[j].type !== 'htmlComment') {
           targetBlockIdx = j;
@@ -442,6 +473,7 @@ export function extractDocumentComments(blocks: SpecBlock[]): SpecCommentItem[] 
       targetLineRange,
       targetLabel,
       targetPreview,
+      orphaned: isCommentOrphaned(parsed, targetBlock, anchoredToNext),
     });
   }
 
