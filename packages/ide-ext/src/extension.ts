@@ -207,15 +207,25 @@ function resolveReadablePath(
   fallbackRootDir: string,
   currentRelPath: string
 ): ResolvedWorkspacePath | null {
-  if (!relPath) return null;
+  if (!relPath || path.isAbsolute(relPath)) return null;
 
   if (docRelativePath) {
     const docTarget = resolveWorkspacePath(docRelativePath, fallbackRootDir);
-    if (!docTarget) return null;
-    const resolved = path.resolve(path.dirname(docTarget.resolved), relPath);
-    return isInsideRoot(resolved, docTarget.rootDir)
-      ? { rootDir: docTarget.rootDir, resolved }
-      : null;
+    if (docTarget) {
+      const docRelResolved = path.resolve(path.dirname(docTarget.resolved), relPath);
+      if (isInsideRoot(docRelResolved, docTarget.rootDir) && fs.existsSync(docRelResolved)) {
+        return { rootDir: docTarget.rootDir, resolved: docRelResolved };
+      }
+      const rootRelResolved = path.resolve(docTarget.rootDir, relPath);
+      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && fs.existsSync(rootRelResolved)) {
+        return { rootDir: docTarget.rootDir, resolved: rootRelResolved };
+      }
+    }
+    const direct = resolveWorkspacePath(relPath, fallbackRootDir);
+    if (direct && fs.existsSync(direct.resolved)) {
+      return direct;
+    }
+    return null;
   }
 
   const direct = resolveWorkspacePath(relPath, fallbackRootDir);
