@@ -314,7 +314,7 @@ test('acceptTableRowDiff and rejectTableRowDiff work on duplicate-key tables', (
   assert.deepEqual(computeSpecDiff(oldMd, afterRejectRem), []);
 });
 
-test('createJumpPillController manages visibility, jump navigation, mode toggle, and accept/reject all', () => {
+test('createJumpPillController manages visibility, jump navigation, and accept/reject all', () => {
   class StubElement {
     tagName: string;
     className = '';
@@ -412,7 +412,6 @@ test('createJumpPillController manages visibility, jump navigation, mode toggle,
   const container = new StubElement('div', fakeDoc) as unknown as HTMLElement;
 
   const jumped: string[] = [];
-  const modes: string[] = [];
   let acceptedAll = 0;
   let rejectedAll = 0;
 
@@ -420,7 +419,6 @@ test('createJumpPillController manages visibility, jump navigation, mode toggle,
     onJump: (id) => jumped.push(id),
     onAcceptAll: () => acceptedAll++,
     onRejectAll: () => rejectedAll++,
-    onToggleMode: (m) => modes.push(m),
   });
 
   const pill = (container as unknown as StubElement).children[0];
@@ -438,9 +436,6 @@ test('createJumpPillController manages visibility, jump navigation, mode toggle,
   pill.dispatchClick(pill.querySelector('[data-jump-act="prev"]')!);
   assert.deepEqual(jumped, [entries[0].id, entries[1].id, entries[0].id]);
 
-  pill.dispatchClick(pill.querySelector('[data-jump-act="mode"]')!);
-  assert.deepEqual(modes, ['flash']);
-  assert.equal(ctrl.getMode(), 'flash');
 
   pill.dispatchClick(pill.querySelector('[data-jump-act="accept-all"]')!);
   pill.dispatchClick(pill.querySelector('[data-jump-act="reject-all"]')!);
