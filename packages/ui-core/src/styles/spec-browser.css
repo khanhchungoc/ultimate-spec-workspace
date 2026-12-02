@@ -332,7 +332,7 @@
 .sb-drawer-hover-zone {
   position: fixed;
   top: 44px;
-  right: 0;
+  left: 0;
   bottom: 0;
   width: 12px;
   z-index: 39;
@@ -345,18 +345,18 @@
 .sb-drawer {
   position: fixed;
   top: 44px;
-  right: 0;
+  left: 0;
   bottom: 0;
   width: var(--sb-drawer-width, 280px);
   max-width: 75vw;
   min-width: 200px;
   background: var(--sb-surface);
-  border-left: 1px solid var(--sb-border);
+  border-right: 1px solid var(--sb-border);
   z-index: 40;
   display: flex;
   flex-direction: column;
-  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
-  transform: translateX(100%);
+  box-shadow: 4px 0 16px rgba(0, 0, 0, 0.18);
+  transform: translateX(-100%);
   visibility: hidden;
   pointer-events: none;
   transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 160ms step-end;
@@ -376,7 +376,7 @@
 
 .sb-drawer-resizer {
   position: absolute;
-  left: -3px;
+  right: -3px;
   top: 0;
   bottom: 0;
   width: 6px;
@@ -391,7 +391,19 @@
 }
 
 .sb-root.sb-drawer-pinned .sb-doc {
-  margin-right: var(--sb-drawer-width, 280px);
+  margin-left: max(var(--sb-drawer-width, 280px), calc((100% + var(--sb-drawer-width, 280px) - 1100px) / 2));
+  margin-right: auto;
+}
+
+.sb-root.sb-content-full .sb-doc {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.sb-root.sb-drawer-pinned.sb-content-full .sb-doc {
+  margin-left: var(--sb-drawer-width, 280px);
+  margin-right: 0;
 }
 
 .sb-drawer-header {
@@ -435,12 +447,17 @@
 
 .sb-tree {
   flex: 1;
-  overflow-y: auto;
+  overflow: auto;
   padding: 4px 8px 16px;
   font-size: 12px;
   --scrollbar-thumb: var(--sb-border);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.sb-tree-inner {
+  min-width: 100%;
+  width: max-content;
 }
 
 @supports not (scrollbar-color: auto) {
@@ -467,20 +484,17 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--sb-secondary);
 }
 
 .sb-tree-item-label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sb-tree-item:hover {
@@ -536,12 +550,6 @@
   color: var(--sb-muted);
   padding-top: 2px;
   padding-bottom: 2px;
-}
-
-.sb-tree-heading-level {
-  font-size: 10px;
-  opacity: 0.7;
-  flex-shrink: 0;
 }
 
 .sb-settings-pop {
