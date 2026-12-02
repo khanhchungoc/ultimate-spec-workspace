@@ -325,6 +325,7 @@ function bindSpecBrowserWebview(
     if (wasRecentlySaved(uri.fsPath)) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
+    webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel });
 
     const ext = path.extname(uri.fsPath).toLowerCase();
     try {
@@ -810,6 +811,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const switchFileListeners = new Set();
     const diagramSavedListeners = new Set();
     const themeChangedListeners = new Set();
+    const fileActivityListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -821,6 +823,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         else reject(new Error(msg.error || 'Request failed'));
       } else if (msg.type === 'externalChange') {
         externalListeners.forEach((cb) => cb(msg));
+      } else if (msg.type === 'fileActivity') {
+        fileActivityListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'switchFile') {
         switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug));
       } else if (msg.type === 'diagramSaved') {
@@ -874,6 +878,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onExternalChange: (cb) => {
         externalListeners.add(cb);
         return () => externalListeners.delete(cb);
+      },
+      onFileActivity: (cb) => {
+        fileActivityListeners.add(cb);
+        return () => fileActivityListeners.delete(cb);
       },
       onSwitchFile: (cb) => {
         switchFileListeners.add(cb);
