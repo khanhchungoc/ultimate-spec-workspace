@@ -13,12 +13,10 @@ export interface JumpPillCallbacks {
   onJump: (entryId: string) => void;
   onAcceptAll: () => void;
   onRejectAll: () => void;
-  onToggleMode: (mode: DiffDisplayMode) => void;
 }
 
 export interface JumpPillController {
-  update: (entries: BlockDiffEntry[], mode?: DiffDisplayMode) => void;
-  getMode: () => DiffDisplayMode;
+  update: (entries: BlockDiffEntry[]) => void;
   getActiveIndex: () => number;
   destroy: () => void;
 }
@@ -247,17 +245,14 @@ export function createJumpPillController(
     `<span class="sb-jump-count"></span>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">${iconSvg('arrow-up', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-jump-mode" data-jump-act="mode" title="Highlights: Keep until reviewed, or Fade after 5 seconds">Keep</button>` +
     `<button type="button" class="sb-btn sb-btn-compact primary sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
 
   container.appendChild(pillEl);
 
   const countEl = pillEl.querySelector('.sb-jump-count') as HTMLElement;
-  const modeBtnEl = pillEl.querySelector('[data-jump-act="mode"]') as HTMLElement;
 
   let currentEntries: BlockDiffEntry[] = [];
-  let currentMode: DiffDisplayMode = 'sticky';
   let activeIndex = -1;
 
   function renderState() {
@@ -271,8 +266,6 @@ export function createJumpPillController(
     pillEl.style.display = '';
     const n = currentEntries.length;
     countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
-    modeBtnEl.textContent = currentMode === 'sticky' ? 'Keep' : 'Fade';
-    pillEl.setAttribute('data-diff-mode', currentMode);
   }
 
   function stepJump(delta: number) {
@@ -294,10 +287,6 @@ export function createJumpPillController(
       stepJump(-1);
     } else if (act === 'next') {
       stepJump(1);
-    } else if (act === 'mode') {
-      currentMode = currentMode === 'sticky' ? 'flash' : 'sticky';
-      renderState();
-      callbacks.onToggleMode(currentMode);
     } else if (act === 'accept-all') {
       callbacks.onAcceptAll();
     } else if (act === 'reject-all') {
@@ -308,15 +297,13 @@ export function createJumpPillController(
   pillEl.addEventListener('click', onClick);
 
   return {
-    update(entries: BlockDiffEntry[], mode?: DiffDisplayMode) {
+    update(entries: BlockDiffEntry[]) {
       currentEntries = [...entries];
-      if (mode) currentMode = mode;
       if (currentEntries.length === 0 || activeIndex >= currentEntries.length) {
         activeIndex = -1;
       }
       renderState();
     },
-    getMode: () => currentMode,
     getActiveIndex: () => activeIndex,
     destroy() {
       pillEl.removeEventListener('click', onClick);
