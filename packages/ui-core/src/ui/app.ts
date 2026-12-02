@@ -1,4 +1,4 @@
-import type { FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
+import type { FileMetadata, FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
@@ -70,6 +70,12 @@ import {
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
+import {
+  buildFileMetadataEntries,
+  createFileMetadataSection,
+  renderFileMetadataRowsHtml,
+  type FileMetaLoadState,
+} from './fileMetadata.ts';
 import { getFileTreeIconName, iconSvg } from './icons.ts';
 import {
   attachLeftTabInteraction,
@@ -121,7 +127,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'centered';
   let rightPanelCollapsed = false;
+  let fileMetadataCollapsed = false;
   let hasRightPanelContent = false;
+  let activeFileMeta: FileMetadata | null = null;
+  let activeFileMetaPath = '';
+  let activeFileMetaState: FileMetaLoadState = 'idle';
+  let activeFileMetaSeq = 0;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
   const expandedDirs = new Set<string>();
@@ -325,6 +336,64 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(settings);
   }
 
+  function setFileMetadataCollapsed(collapsed: boolean) {
+    fileMetadataCollapsed = collapsed;
+    settings = { ...settings, fileMetadataCollapsed };
+    void adapter.saveSettings(settings);
+  }
+
+  function resetActiveFileMetadata() {
+    ++activeFileMetaSeq;
+    activeFileMeta = null;
+    activeFileMetaPath = '';
+    activeFileMetaState = 'idle';
+  }
+
+  function updateRightPanelMetadata() {
+    if (!activePath || !isMarkdownFile(activePath)) return;
+    const grid = rightPanelEl.querySelector('.sb-file-meta-grid') as HTMLElement | null;
+    if (!grid) return;
+    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const entries = buildFileMetadataEntries({
+      relativePath: activePath,
+      text: currentText,
+      fileMeta: metaForActive,
+      loadState: activeFileMetaState,
+    });
+    grid.innerHTML = renderFileMetadataRowsHtml(entries);
+  }
+
+  async function refreshActiveFileMetadata(relPath: string) {
+    const seq = ++activeFileMetaSeq;
+    if (!relPath || !adapter.getFileInfo) {
+      activeFileMeta = null;
+      activeFileMetaPath = relPath;
+      activeFileMetaState = 'idle';
+      updateRightPanelMetadata();
+      return;
+    }
+    if (activeFileMetaPath !== relPath) {
+      activeFileMeta = null;
+      activeFileMetaPath = relPath;
+    }
+    activeFileMetaState = 'loading';
+    updateRightPanelMetadata();
+    try {
+      const info = await adapter.getFileInfo(relPath);
+      if (seq !== activeFileMetaSeq || relPath !== activePath) return;
+      activeFileMeta = info;
+      activeFileMetaPath = relPath;
+      activeFileMetaState = 'ready';
+      updateRightPanelMetadata();
+    } catch {
+      if (seq !== activeFileMetaSeq || relPath !== activePath) return;
+      activeFileMeta = null;
+      activeFileMetaPath = relPath;
+      activeFileMetaState = 'error';
+      updateRightPanelMetadata();
+    }
+  }
+
   function persistExpandedDirs() {
     settings = { ...settings, expandedDirs: Array.from(expandedDirs) };
     void adapter.saveSettings(settings);
@@ -341,6 +410,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      fileMetadataCollapsed: s.fileMetadataCollapsed ?? settings.fileMetadataCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
     if (Array.isArray(s.expandedDirs)) {
@@ -358,6 +428,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
+    }
+    if (typeof settings.fileMetadataCollapsed === 'boolean') {
+      fileMetadataCollapsed = settings.fileMetadataCollapsed;
     }
     applyDrawerLayout();
     applyContentWidthLayout();
@@ -405,6 +478,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         savedText = currentText;
         updateSaveUi();
         renderDocument();
+        void refreshActiveFileMetadata(activePath);
       });
     },
     onToggleMode: (nextMode) => {
@@ -803,6 +877,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderTreeView();
     }
     if (!relPath) {
+      resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
       currentText = '';
       savedText = '';
@@ -826,6 +901,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (loadSeq !== activeLoadSeq) return;
 
     if (isBinaryOrReferencePreview(relPath)) {
+      resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
       currentText = '';
       savedText = '';
@@ -881,6 +957,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (isMermaidFile(relPath)) {
+      resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
       currentText = await adapter.readFile(relPath);
       if (loadSeq !== activeLoadSeq) return;
@@ -930,6 +1007,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     setReadOnlyBinaryToolbar(false);
+    if (isMarkdownFile(relPath)) {
+      void refreshActiveFileMetadata(relPath);
+    } else {
+      resetActiveFileMetadata();
+    }
     currentText = await adapter.readFile(relPath);
     if (loadSeq !== activeLoadSeq) return;
     savedText = currentText;
@@ -1235,6 +1317,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     flashSaved();
     renderDocument();
+    void refreshActiveFileMetadata(activePath);
   }
 
   function cancelWholeFile() {
@@ -1884,6 +1967,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           isDirty = false;
           updateSaveUi();
           renderDocument();
+          void refreshActiveFileMetadata(activePath);
         });
       } else if (rowAct === 'accept' || rowAct === 'reject') {
         e.stopPropagation();
@@ -1900,6 +1984,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             isDirty = false;
             updateSaveUi();
             renderDocument();
+            void refreshActiveFileMetadata(activePath);
           });
         }
       }
@@ -2128,7 +2213,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               lastReviewedText = updated;
               isDirty = false;
               updateSaveUi();
-              void adapter.saveFile(activePath, updated);
+              updateRightPanelMetadata();
+              void adapter.saveFile(activePath, updated).then(() => {
+                void refreshActiveFileMetadata(activePath);
+              });
             }
           },
           onQuoteDiagram: (relPath, title) =>
@@ -2331,16 +2419,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
     rightPanelEl.innerHTML = '';
-    hasRightPanelContent = Boolean(jiraFrontmatter || outlineHeadings.length > 0);
+    hasRightPanelContent = Boolean(activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
       return;
     }
 
+    const panelHeading = jiraFrontmatter
+      ? 'Details &amp; Outline'
+      : outlineHeadings.length > 0
+        ? 'Outline'
+        : 'File Metadata';
+
     const topBar = document.createElement('div');
     topBar.className = 'sb-right-panel-topbar';
     topBar.innerHTML = `
-      <span class="sb-right-panel-heading">${jiraFrontmatter ? 'Details &amp; Outline' : 'Outline'}</span>
+      <span class="sb-right-panel-heading">${panelHeading}</span>
       <button type="button" class="sb-btn sb-btn-compact sb-right-panel-collapse" aria-label="Collapse Details and Outline panel" title="Collapse panel">${iconSvg('chevron-right', 14)}</button>
     `;
     topBar.querySelector('.sb-right-panel-collapse')?.addEventListener('click', () => {
@@ -2454,6 +2548,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       outlineSection.appendChild(listEl);
       rightPanelEl.appendChild(outlineSection);
     }
+
+    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const fileMetaSection = createFileMetadataSection(document, {
+      entries: buildFileMetadataEntries({
+        relativePath: activePath,
+        text: currentText,
+        fileMeta: metaForActive,
+        loadState: activeFileMetaState,
+      }),
+      open: !fileMetadataCollapsed,
+      onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
+    });
+    rightPanelEl.appendChild(fileMetaSection);
   }
 
   function enhanceInlineImages() {
@@ -3365,6 +3472,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recomputeDiffs();
       updateSaveUi();
       renderDocument();
+      void refreshActiveFileMetadata(activePath);
       requestAnimationFrame(() => {
         window.scrollTo(0, scrollY);
         docEl.scrollTop = docScroll;
