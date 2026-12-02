@@ -54,6 +54,7 @@ import {
   computeStickyTableHeaderOffset,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
+import { computeExpandedFolderScrollLeft } from './treeScroll.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -477,15 +478,61 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       .join('');
   }
 
-  function scrollTreeToRightmost() {
-    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
-    treeEl.scrollLeft = maxScrollLeft;
+  function measureTreeItemTextRight(labelEl: Element | null, treeRectLeft: number, scrollLeft: number): number {
+    if (!labelEl) return 0;
+    if (typeof document.createRange === 'function') {
+      const range = document.createRange();
+      range.selectNodeContents(labelEl);
+      const right = range.getBoundingClientRect().right;
+      if (right > 0) return right - treeRectLeft + scrollLeft;
+    }
+    return labelEl.getBoundingClientRect().right - treeRectLeft + scrollLeft;
   }
 
-  function renderTreeView() {
+  function scrollTreeForExpandedFolder(dirPath: string) {
+    const dirEl = Array.from(treeEl.querySelectorAll('.sb-tree-dir')).find(
+      (el) => (el as HTMLElement).dataset.toggleDir === dirPath
+    ) as HTMLElement | undefined;
+    if (!dirEl) {
+      treeEl.scrollLeft = 0;
+      return;
+    }
+    const treeRect = treeEl.getBoundingClientRect();
+    const curScroll = treeEl.scrollLeft;
+    const parentLabel = dirEl.querySelector('.sb-tree-item-label');
+    const parentLabelLeft = parentLabel
+      ? parentLabel.getBoundingClientRect().left - treeRect.left + curScroll
+      : 0;
+    const prefix = `${dirPath}/`;
+    let maxChildTextRight = 0;
+    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
+      const el = node as HTMLElement;
+      const itemPath = el.dataset.openPath || el.dataset.toggleDir || '';
+      if (!itemPath.startsWith(prefix)) return;
+      const textRight = measureTreeItemTextRight(
+        el.querySelector('.sb-tree-item-label'),
+        treeRect.left,
+        curScroll
+      );
+      if (textRight > maxChildTextRight) maxChildTextRight = textRight;
+    });
+    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
+    treeEl.scrollLeft = computeExpandedFolderScrollLeft({
+      treeClientWidth: treeEl.clientWidth,
+      parentLabelLeft,
+      maxChildTextRight,
+      maxScrollLeft,
+    });
+  }
+
+  function renderTreeView(expandedDirPath?: string) {
     treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(cachedTree, drawerSearchEl.value)}</div>`;
-    scrollTreeToRightmost();
-    requestAnimationFrame(scrollTreeToRightmost);
+    if (expandedDirPath) {
+      scrollTreeForExpandedFolder(expandedDirPath);
+      requestAnimationFrame(() => scrollTreeForExpandedFolder(expandedDirPath));
+    } else {
+      treeEl.scrollLeft = 0;
+    }
   }
 
   function setSettingsOpen(open: boolean) {
@@ -1985,7 +2032,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const onMove = (ev: MouseEvent) => {
       drawerWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.65), ev.clientX));
       applyDrawerLayout();
-      scrollTreeToRightmost();
     };
     const onUp = () => {
       drawerEl.classList.remove('is-resizing');
@@ -2055,10 +2101,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
-      if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
+      const expanding = collapsedDirs.has(dirPath);
+      if (expanding) collapsedDirs.delete(dirPath);
       else collapsedDirs.add(dirPath);
       updateCollapseAllButton();
-      renderTreeView();
+      renderTreeView(expanding ? dirPath : undefined);
       return;
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
@@ -2074,10 +2121,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (dirTarget?.dataset.toggleDir) {
       e.preventDefault();
       const dirPath = dirTarget.dataset.toggleDir;
-      if (collapsedDirs.has(dirPath)) collapsedDirs.delete(dirPath);
+      const expanding = collapsedDirs.has(dirPath);
+      if (expanding) collapsedDirs.delete(dirPath);
       else collapsedDirs.add(dirPath);
       updateCollapseAllButton();
-      renderTreeView();
+      renderTreeView(expanding ? dirPath : undefined);
       return;
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
