@@ -26,6 +26,8 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - name: Sync Ultimate Diagram from package
+        run: npm run sync:ultimate-diagram
       - run: npm test
       - run: npm run build
 
@@ -50,7 +52,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*.vsix' package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json
+          git add -A -- '*.vsix' package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json packages/ui-core/src/diagrams/ultimateDiagram packages/ui-core/src/styles/ultimate-tokens.css
           if ! git diff --cached --quiet; then
             git commit -m "chore: bump version to v${NEW_VER} and update VSIX [skip ci]"
             git push
