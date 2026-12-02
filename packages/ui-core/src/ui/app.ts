@@ -82,6 +82,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerPinned = false;
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'centered';
+  let rightPanelCollapsed = false;
+  let hasRightPanelContent = false;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
   const collapsedDirs = new Set<string>();
@@ -103,6 +105,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
+          <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-expanded="true" aria-controls="sb-right-panel" title="Toggle Details & Outline" hidden>${iconSvg('list-ul', 15)}<span>Outline</span></button>
           <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
           <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Toggle Raw Markdown">${iconSvg('code', 15)}<span>Raw</span></button>
         </div>
@@ -194,6 +197,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
+  const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
@@ -213,8 +217,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rawDocBtnEl.hidden = isBinary;
     if (isBinary) {
       setEditingToolbar(false);
-      rightPanelEl.hidden = true;
+      hasRightPanelContent = false;
       rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
     }
   }
 
@@ -257,6 +262,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     widthBtnEl.title = isFull ? 'Switch to Centered Width' : 'Switch to Full Width';
   }
 
+  function applyRightPanelLayout() {
+    const visible = hasRightPanelContent && !rightPanelCollapsed;
+    rightPanelEl.hidden = !visible;
+    rightPanelBtnEl.hidden = !hasRightPanelContent;
+    rightPanelBtnEl.setAttribute('aria-expanded', String(visible));
+    rightPanelBtnEl.classList.toggle('primary', visible);
+    rightPanelBtnEl.title = rightPanelCollapsed
+      ? 'Show Details & Outline Panel'
+      : 'Hide Details & Outline Panel';
+  }
+
+  function setRightPanelCollapsed(collapsed: boolean) {
+    rightPanelCollapsed = collapsed;
+    settings = { ...settings, rightPanelCollapsed };
+    applyRightPanelLayout();
+    void adapter.saveSettings(settings);
+  }
+
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
@@ -267,6 +290,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerPinned: s.drawerPinned ?? settings.drawerPinned,
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
+      rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
     };
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
@@ -275,8 +299,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (settings.contentWidth === 'full' || settings.contentWidth === 'centered') {
       contentWidth = settings.contentWidth;
     }
+    if (typeof settings.rightPanelCollapsed === 'boolean') {
+      rightPanelCollapsed = settings.rightPanelCollapsed;
+    }
     applyDrawerLayout();
     applyContentWidthLayout();
+    applyRightPanelLayout();
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
     rootEl.setAttribute('data-font-size', settings.fontSize);
@@ -1324,8 +1352,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (!activePath) {
       conflictHostEl.innerHTML = '';
-      rightPanelEl.hidden = true;
+      hasRightPanelContent = false;
       rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
       docEl.innerHTML = `
         <div class="sb-empty-state">
           <h3>BA Spec Browser</h3>
@@ -1337,8 +1366,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (detectMergeConflict(currentText)) {
-      rightPanelEl.hidden = true;
+      hasRightPanelContent = false;
       rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
       conflictHostEl.innerHTML = `
         <div class="sb-conflict-banner">
           <span>Merge conflict markers detected. Resolve conflicts before editing.</span>
@@ -1357,8 +1387,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     conflictHostEl.innerHTML = '';
 
     if (isRawDocMode) {
-      rightPanelEl.hidden = true;
+      hasRightPanelContent = false;
       rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
       docEl.innerHTML = '';
       const rawEditor = document.createElement('textarea');
       rawEditor.className = 'sb-raw-doc-textarea';
@@ -1687,12 +1718,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
     rightPanelEl.innerHTML = '';
-    if (!jiraFrontmatter && outlineHeadings.length === 0) {
-      rightPanelEl.hidden = true;
+    hasRightPanelContent = Boolean(jiraFrontmatter || outlineHeadings.length > 0);
+    if (!hasRightPanelContent) {
+      applyRightPanelLayout();
       return;
     }
 
-    rightPanelEl.hidden = false;
+    const topBar = document.createElement('div');
+    topBar.className = 'sb-right-panel-topbar';
+    topBar.innerHTML = `
+      <span class="sb-right-panel-heading">${jiraFrontmatter ? 'Details &amp; Outline' : 'Outline'}</span>
+      <button type="button" class="sb-btn sb-btn-compact sb-right-panel-collapse" aria-label="Collapse Details and Outline panel" title="Collapse panel">${iconSvg('chevron-right', 14)}</button>
+    `;
+    topBar.querySelector('.sb-right-panel-collapse')?.addEventListener('click', () => {
+      setRightPanelCollapsed(true);
+    });
+    rightPanelEl.appendChild(topBar);
+    applyRightPanelLayout();
 
     if (jiraFrontmatter) {
       const card = document.createElement('section');
@@ -1996,6 +2038,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
+  });
+
+  rightPanelBtnEl.addEventListener('click', () => {
+    setRightPanelCollapsed(!rightPanelCollapsed);
   });
 
   widthBtnEl.addEventListener('click', () => {
