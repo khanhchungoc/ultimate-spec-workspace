@@ -114,7 +114,7 @@ import {
   countTextOccurrenceBeforeRange,
   createCommentsController,
 } from './commentsPanel.ts';
-import { mountTableEditor } from './tableEditor.ts';
+import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
 import { clearSelectionFormatting, detectSelectionFormats } from './richEditHelpers.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -1705,86 +1705,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function attachTableRowHoverTab(wrapper: HTMLElement, block: SpecBlock) {
-    const rowCount = block.table?.rows.length ?? 0;
-    if (rowCount === 0) return;
-
-    const rowTab = createLeftTabButton('Move row', 'sb-row-hover-tab');
-    wrapper.appendChild(rowTab);
-
-    let hoveredRowIdx: number | null = null;
-    let menuOrDragOpen = false;
-
-    const showRowTab = (tr: HTMLTableRowElement, rowIdx: number) => {
-      hoveredRowIdx = rowIdx;
-      const wrapRect = wrapper.getBoundingClientRect();
-      const trRect = tr.getBoundingClientRect();
-      const top = trRect.top - wrapRect.top + Math.max(0, (trRect.height - 24) / 2);
-      rowTab.style.top = `${top}px`;
-      rowTab.classList.add('is-visible');
-    };
-
-    const hideRowTab = () => {
-      if (menuOrDragOpen) return;
-      hoveredRowIdx = null;
-      rowTab.classList.remove('is-visible');
-    };
-
-    wrapper.addEventListener('mousemove', (e) => {
-      if (activeEditor?.el === wrapper || menuOrDragOpen) return;
-      const target = e.target as HTMLElement;
-      if (target.closest('.sb-row-hover-tab')) return;
-      const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
-      if (tr && wrapper.contains(tr)) {
-        const rowIdx = Array.from(tr.parentElement?.children ?? []).indexOf(tr);
-        if (rowIdx >= 0) showRowTab(tr, rowIdx);
-      } else {
-        hideRowTab();
-      }
-    });
-
-    wrapper.addEventListener('mouseleave', () => {
-      hideRowTab();
-    });
-
-    attachLeftTabInteraction({
-      tabEl: rowTab,
-      rootEl,
-      canMoveUp: () => hoveredRowIdx !== null && hoveredRowIdx > 0,
-      canMoveDown: () => hoveredRowIdx !== null && hoveredRowIdx < rowCount - 1,
-      onMoveUp: () => {
-        if (hoveredRowIdx !== null && hoveredRowIdx > 0) {
-          moveTableRowInDoc(block, hoveredRowIdx, hoveredRowIdx - 1);
-        }
-      },
-      onMoveDown: () => {
-        if (hoveredRowIdx !== null && hoveredRowIdx < rowCount - 1) {
-          moveTableRowInDoc(block, hoveredRowIdx, hoveredRowIdx + 1);
-        }
-      },
-      onMenuOpenChange: (open) => {
-        menuOrDragOpen = open;
-        if (!open && !wrapper.matches(':hover')) {
-          hideRowTab();
-        }
-      },
-      getDragPlan: () => {
-        const trs = Array.from(wrapper.querySelectorAll('.spec-table-wrap tbody tr')) as HTMLElement[];
-        const src = hoveredRowIdx;
-        if (src === null || src < 0 || src >= trs.length) return null;
-        return {
-          candidates: trs,
-          sourceElements: [trs[src]],
-          isValidSlot: (slotIdx) => slotIdx !== src && slotIdx !== src + 1,
-          onDropSlot: (slotIdx) => {
-            const toIdx = slotIdx > src ? slotIdx - 1 : slotIdx;
-            moveTableRowInDoc(block, src, toIdx);
-          },
-        };
-      },
-    });
-  }
-
   let closeActiveTableViewMenu: (() => void) | null = null;
 
   function attachTableViewHeaderHandles(
@@ -1829,6 +1749,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ctxMenu.style.display = 'none';
 
     wrapper.append(rowHandleBtn, colHandleBtn, ctxMenu);
+    bindTableOverflowFade(wrapEl, wrapper);
+
+    const fitTable = () => {
+      const tableOrdinal = getTableOrdinal(blocks, blockIdx);
+      const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
+      const savedWidths = settings.tableColWidths?.[getTableWidthKey(activePath, tableOrdinal)];
+      const measured = Array.from({ length: headers.length }, (_, colIdx) => {
+        const domW = thEls[colIdx]?.getBoundingClientRect().width || thEls[colIdx]?.offsetWidth || 0;
+        return domW > 0 ? domW : savedWidths?.[colIdx] || block.table?.colWidths?.[colIdx] || 140;
+      });
+      const containerWidth = Math.max(120, Math.floor((wrapEl.clientWidth || wrapper.clientWidth) - 2));
+      saveTableColumnWidths(activePath, tableOrdinal, computeFitToWidthColumnWidths(measured, containerWidth));
+      renderDocument();
+    };
 
     let activeRowIdx: number | null = null;
     let activeColIdx: number | null = null;
@@ -1948,7 +1882,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           ${freezeHtml}
           ${unfreezeHtml}
           <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${iconSvg('copy', 14)}<span>Copy Col TSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
+          <div class="sb-ctx-sep" role="separator"></div>
+          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
         `;
       }
 
@@ -1977,10 +1914,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         rowHandleBtn.classList.remove('visible');
         rowHandleBtn.style.display = 'none';
       }
-      const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+      // Only the hovered header cell shows a column handle.
+      const cellEl = target.closest('thead th') as HTMLTableCellElement | null;
       if (cellEl && tableEl.contains(cellEl)) {
         activeColIdx = cellEl.cellIndex;
         positionColHandle(activeColIdx);
+      } else {
+        colHandleBtn.classList.remove('visible');
+        colHandleBtn.style.display = 'none';
       }
     });
 
@@ -2092,6 +2033,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const colValues = [nextHeaders[idx] ?? '', ...nextRows.map((r) => r[idx] ?? '')];
         void adapter.copyToClipboard(colValues.join('\n'), `Column ${nextHeaders[idx] || idx + 1}`);
         closeMenu();
+      } else if (act === 'table-fit') {
+        closeMenu();
+        fitTable();
+      } else if (act === 'table-del') {
+        closeMenu();
+        const range = getTableLineRange(blocks, blockIdx);
+        void deleteRange(range.startLine, range.endLine);
       } else if (act === 'col-del' && nextHeaders.length > 1) {
         nextHeaders.splice(idx, 1);
         nextAlignments.splice(idx, 1);
@@ -2770,33 +2718,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         wrapper.innerHTML = renderBlockHtml(renderBlock);
         if (block.type === 'table') {
           const range = getTableLineRange(blocks, i);
-          const tableOrdinal = getTableOrdinal(blocks, i);
-          const bar = document.createElement('div');
-          bar.className = 'sb-table-overlay-bar';
-          bar.innerHTML = `
-            <button class="sb-btn sb-btn-compact sb-tbl-fit" type="button" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>
-            <button class="sb-btn sb-btn-danger sb-tbl-del" type="button" aria-label="Delete table" title="Delete Table">${iconSvg('trash', 14)}</button>
-          `;
-          bar.querySelector('.sb-tbl-fit')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const wrapEl = wrapper.querySelector('.spec-table-wrap') as HTMLElement | null;
-            const thEls = Array.from(wrapper.querySelectorAll('.spec-table-wrap thead th')) as HTMLElement[];
-            const headersCount = block.table?.headers.length ?? thEls.length;
-            const savedWidths = settings.tableColWidths?.[getTableWidthKey(activePath, tableOrdinal)];
-            const measured = Array.from({ length: headersCount }, (_, colIdx) => {
-              const domW = thEls[colIdx]?.getBoundingClientRect().width || thEls[colIdx]?.offsetWidth || 0;
-              return domW > 0 ? domW : savedWidths?.[colIdx] || block.table?.colWidths?.[colIdx] || 140;
-            });
-            const containerWidth = Math.max(120, Math.floor((wrapEl?.clientWidth || wrapper.clientWidth) - 2));
-            const nextWidths = computeFitToWidthColumnWidths(measured, containerWidth);
-            saveTableColumnWidths(activePath, tableOrdinal, nextWidths);
-            renderDocument();
-          });
-          bar.querySelector('.sb-tbl-del')?.addEventListener('click', (e) => {
-            e.stopPropagation();
-            void deleteRange(range.startLine, range.endLine);
-          });
-          wrapper.prepend(bar);
           wrapper.addEventListener('click', (e) => {
             if (suppressNextClickBlockId === block.id) {
               suppressNextClickBlockId = null;
@@ -2804,7 +2725,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
             const target = e.target as HTMLElement;
             if (
-              target.closest('.sb-table-overlay-bar') ||
               target.closest('.sb-left-tab') ||
               target.closest('.sb-col-handle-btn') ||
               target.closest('.sb-row-handle-btn') ||
@@ -2826,7 +2746,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
             openBlockEditor(wrapper, blocks, i, range, initialCell);
           });
-          attachTableRowHoverTab(wrapper, block);
           attachTableViewHeaderHandles(wrapper, block, blocks, i);
         } else {
           if (block.type === 'heading') {

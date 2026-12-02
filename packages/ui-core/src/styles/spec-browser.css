@@ -1856,30 +1856,6 @@ a[data-spec-link]:focus-visible,
 }
 
 /* Tables (View & Edit Parity + Zero-Footprint Handles) */
-.sb-table-overlay-bar {
-  position: absolute;
-  top: 4px;
-  right: 12px;
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  border-radius: 6px;
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-.sb-block:hover .sb-table-overlay-bar,
-.sb-block:focus-within .sb-table-overlay-bar {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .sb-table-bar {
   display: flex;
   align-items: center;
@@ -1999,10 +1975,67 @@ a[data-spec-link]:focus-visible,
   outline: none;
 }
 
-.sb-cell-editable:focus,
-.sb-cell-editable:focus-visible {
+/* Select-then-edit: the selected cell gets an outline on the td; editing adds a light fill.
+   The inner editable never draws its own box. */
+.sb-edit-table td.sb-cell-active,
+.sb-edit-table th.sb-cell-active {
   box-shadow: inset 0 0 0 2px var(--sb-accent);
-  border-radius: 2px;
+}
+
+.sb-edit-table td.sb-cell-editing {
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-bg));
+}
+
+.sb-edit-table th.sb-cell-editing {
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-surface));
+}
+
+.sb-edit-table td.sb-table-cell-selected {
+  background: color-mix(in srgb, var(--sb-accent) 12%, var(--sb-bg));
+}
+
+.sb-edit-table th.sb-table-cell-selected {
+  background: color-mix(in srgb, var(--sb-accent) 12%, var(--sb-surface));
+}
+
+.sb-edit-table .sb-cell-editable {
+  cursor: default;
+}
+
+.sb-edit-table .sb-cell-editing .sb-cell-editable {
+  cursor: text;
+}
+
+/* Faint row tint on hover (read and edit); opaque so frozen cells stay solid. */
+.spec-table-wrap :where(tbody tr:hover) > td,
+.sb-edit-table :where(tbody tr:hover) > td {
+  background: color-mix(in srgb, var(--sb-fg) 4%, var(--sb-bg));
+}
+
+/* Soft edge fade when a table scrolls sideways; the left fade starts after frozen columns. */
+.sb-table-editor.has-overflow-right::after,
+.sb-block[data-block-type="table"].has-overflow-right::after,
+.sb-table-editor.has-overflow-left::before,
+.sb-block[data-block-type="table"].has-overflow-left::before {
+  content: '';
+  position: absolute;
+  top: var(--sb-fade-top, 0);
+  height: var(--sb-fade-h, 100%);
+  width: 28px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.sb-table-editor.has-overflow-right::after,
+.sb-block[data-block-type="table"].has-overflow-right::after {
+  left: calc(var(--sb-fade-l, 0px) + var(--sb-fade-w, 0px) - 29px);
+  background: linear-gradient(to right, transparent, var(--sb-bg));
+}
+
+.sb-table-editor.has-overflow-left::before,
+.sb-block[data-block-type="table"].has-overflow-left::before {
+  left: calc(var(--sb-fade-l, 0px) + 1px + var(--sb-freeze-w, 0px));
+  background: linear-gradient(to left, transparent, var(--sb-bg));
 }
 
 .sb-cell-input {
@@ -2082,6 +2115,25 @@ th:focus-within .sb-col-handle-btn,
   padding-right: 34px;
 }
 
+/* Table hover shows only the row/column handles; block-level controls appear from the header row. */
+.sb-block[data-block-type="table"]:hover > .sb-block-gutter {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sb-block[data-block-type="table"]:has(thead:hover) > .sb-block-gutter,
+.sb-block[data-block-type="table"] > .sb-block-gutter:hover,
+.sb-block[data-block-type="table"] > .sb-block-gutter:focus-within,
+.sb-block[data-block-type="table"] > .sb-block-gutter:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The selected-cell outline already shows keyboard focus inside the grid. */
+.sb-table-grid-wrap:focus-visible:has(.sb-cell-active) {
+  outline: none;
+}
+
 .spec-table-wrap th.sb-table-col-selected,
 .sb-edit-table th.sb-table-col-selected {
   background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-surface));
@@ -2130,8 +2182,14 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-table-ctx-menu button:hover {
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-table-ctx-menu .sb-ctx-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--sb-border);
 }
 
 .sb-table-ctx-menu button.danger,
@@ -2141,8 +2199,8 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-table-ctx-menu button.danger:hover,
 .sb-table-ctx-menu button.sb-ctx-danger:hover {
-  background: #dc2626;
-  color: #ffffff;
+  background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
+  color: var(--sb-danger);
 }
 
 .sb-table-ctx-menu button:focus-visible {
@@ -3220,8 +3278,7 @@ th:focus-within .sb-col-handle-btn,
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .sb-jump-pill,
   .sb-link-preview,
-  .sb-drawer,
-  .sb-table-overlay-bar {
+  .sb-drawer {
     background: linear-gradient(180deg, var(--glass-top, rgba(255, 255, 255, 0.52)) 0%, var(--glass-bottom, rgba(255, 255, 255, 0.34)) 100%);
     border-color: var(--glass-border, rgba(255, 255, 255, 0.85));
     backdrop-filter: blur(var(--glass-blur, 14px)) saturate(190%);
@@ -3233,8 +3290,7 @@ th:focus-within .sb-col-handle-btn,
 @media (prefers-reduced-transparency: reduce) {
   .sb-jump-pill,
   .sb-link-preview,
-  .sb-drawer,
-  .sb-table-overlay-bar {
+  .sb-drawer {
     background: var(--sb-surface);
     border-color: var(--sb-border);
     backdrop-filter: none;
@@ -3262,7 +3318,6 @@ th:focus-within .sb-col-handle-btn,
   .sb-btn,
   .sb-btn.active,
   .sb-tree-item.active,
-  .sb-table-overlay-bar,
   .sb-row-handle-btn,
   .sb-col-handle-btn,
   .sb-table-ctx-menu,
@@ -3289,8 +3344,7 @@ th:focus-within .sb-col-handle-btn,
     outline: 2px solid Highlight;
   }
 
-  .sb-cell-editable:focus,
-  .sb-cell-editable:focus-visible {
+  .sb-edit-table .sb-cell-active {
     outline: 2px solid Highlight;
     box-shadow: none;
   }
@@ -3743,10 +3797,6 @@ tr.sb-comment-hover > th {
 .sb-comment-body-badge:focus-visible {
   outline: 2px solid var(--focus-ring, var(--sb-accent));
   outline-offset: 2px;
-}
-
-.sb-block[data-block-type="table"]:has(> .sb-comment-body-badge) > .sb-table-overlay-bar {
-  right: 52px;
 }
 
 .sb-comments-pane {
