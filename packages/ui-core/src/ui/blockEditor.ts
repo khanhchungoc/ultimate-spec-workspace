@@ -203,11 +203,15 @@ function toggleCodeFormat(editableEl: HTMLElement, range: Range, sel: Selection)
 
 export function applyInlineFormat(
   editableEl: HTMLElement,
-  command: 'bold' | 'italic' | 'underline' | 'code' | 'br'
+  command: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'br'
 ): void {
   editableEl.focus();
   if (command === 'bold' || command === 'italic' || command === 'underline') {
     document.execCommand(command, false);
+    return;
+  }
+  if (command === 'strikethrough') {
+    document.execCommand('strikeThrough', false);
     return;
   }
 
