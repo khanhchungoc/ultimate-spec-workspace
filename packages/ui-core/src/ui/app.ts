@@ -119,7 +119,7 @@ import {
   createCommentsController,
 } from './commentsPanel.ts';
 import { mountTableEditor } from './tableEditor.ts';
-import { clearSelectionFormatting, detectSelectionFormats } from './richEditHelpers.ts';
+import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   let activePath = '';
@@ -2380,7 +2380,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[],
     blockIdx: number,
     tableRange?: { startLine: number; endLine: number },
-    initialCell?: { row: number; col: number }
+    initialCell?: { row: number; col: number },
+    initialCaret?: 'start' | 'end'
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
@@ -2437,8 +2438,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const handle = mountVisualBlockEditor(blockEl, block, {
+    const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
+      initialCaret,
+      onNavigate: (dir) => {
+        const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
+        // No block at all in that direction: leave the key to the browser.
+        if (!neighbor && !blocks[dir === 'next' ? blockIdx + 1 : blockIdx - 1]) return false;
+        const lineCount = () => currentText.split(/\r?\n/).length;
+        const before = lineCount();
+        // Commit keeps the change in the dirty buffer only; nothing is written to disk.
+        handle.commit();
+        // Neighbor is a table/diagram/etc: editing just ends and nothing is selected.
+        if (!neighbor) return true;
+        // Blocks after the edited one shift by the number of lines the edit added or removed.
+        const startLine = neighbor.block.startLine + (dir === 'next' ? lineCount() - before : 0);
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedIdx = refreshedBlocks.findIndex((b) => b.startLine === startLine);
+        const refreshed = refreshedIdx >= 0 ? refreshedBlocks[refreshedIdx] : null;
+        const refreshedEl = refreshed
+          ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
+          : null;
+        if (refreshed && refreshedEl) {
+          openBlockEditor(refreshedEl, refreshedBlocks, refreshedIdx, undefined, undefined, dir === 'next' ? 'start' : 'end');
+          refreshedEl.scrollIntoView({ block: 'nearest' });
+        }
+        return true;
+      },
       onDirtyChange: (dirty) => {
         activeEditorDirty = dirty;
         updateSaveUi();

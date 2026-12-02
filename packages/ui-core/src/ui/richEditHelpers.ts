@@ -636,3 +636,88 @@ export function handleEditorFormattingShortcut(
   }
   return false;
 }
+
+export type BlockNavDirection = 'prev' | 'next';
+
+/** Block types that edit as rich text, so Arrow keys can hop between them without a visible jump. */
+const TEXT_NAV_BLOCK_TYPES = new Set(['paragraph', 'heading', 'list', 'blockquote']);
+
+/** Plain ArrowUp/ArrowDown only: modifiers and IME composition keep their normal meaning. */
+export function blockNavDirection(e: {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  isComposing?: boolean;
+}): BlockNavDirection | null {
+  if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return null;
+  if (e.key === 'ArrowUp') return 'prev';
+  if (e.key === 'ArrowDown') return 'next';
+  return null;
+}
+
+/** Neighbouring block when it is a text block; null for tables, diagrams, code and the rest. */
+export function findAdjacentTextBlock<T extends { type: string }>(
+  blocks: T[],
+  idx: number,
+  dir: BlockNavDirection
+): { block: T; idx: number } | null {
+  const nextIdx = dir === 'next' ? idx + 1 : idx - 1;
+  const block = blocks[nextIdx];
+  return block && TEXT_NAV_BLOCK_TYPES.has(block.type) ? { block, idx: nextIdx } : null;
+}
+
+function caretTop(sel: Selection): number | null {
+  const rects = sel.getRangeAt(0).getClientRects();
+  return rects.length > 0 ? Math.round(rects[0].top) : null;
+}
+
+/**
+ * True when the collapsed caret sits on the first (prev) or last (next) visual line.
+ * Asks the browser to move one line; if the caret does not move, it is on the edge line.
+ */
+export function isCaretOnEdgeLine(editableEl: HTMLElement, dir: BlockNavDirection): boolean {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed || !editableEl.contains(sel.anchorNode)) {
+    return false;
+  }
+  if (typeof sel.modify !== 'function') return false;
+  const node = sel.anchorNode as Node;
+  const offset = sel.anchorOffset;
+  const topBefore = caretTop(sel);
+  sel.modify('move', dir === 'next' ? 'forward' : 'backward', 'line');
+  const moved = sel.anchorNode !== node || sel.anchorOffset !== offset;
+  if (!moved) return true;
+  // Chrome jumps to the line end/start when no further line exists; that is still the edge line
+  // when the caret stays on the same visual row.
+  const sameRow = topBefore !== null && topBefore === caretTop(sel);
+  sel.collapse(node, offset);
+  return sameRow;
+}
+
+/** Put the caret at the first or last text position inside the editable element. */
+export function placeCaretAtEdge(el: HTMLElement, edge: 'start' | 'end'): void {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      (n as Text).data.length > 0 && !n.parentElement?.closest('[contenteditable="false"]')
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_REJECT,
+  });
+  let target: Text | null = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    target = n as Text;
+    if (edge === 'start') break;
+  }
+  const range = document.createRange();
+  if (target) {
+    range.setStart(target, edge === 'start' ? 0 : target.data.length);
+  } else {
+    range.selectNodeContents(el);
+  }
+  range.collapse(edge === 'start' || !target);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
