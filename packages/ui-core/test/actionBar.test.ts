@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getActionBarGroups } from '../src/ui/actionBar.ts';
+import {
+  formatShortcutHint,
+  getActionBarGroups,
+  getBlockTypeLabel,
+} from '../src/ui/actionBar.ts';
 import {
   buildCommentMarkdown,
   buildSyntaxSnippet,
@@ -15,6 +19,10 @@ import {
 
 function collectIds(groups: ReturnType<typeof getActionBarGroups>): string[] {
   return groups.flatMap((g) => g.items.map((i) => i.id));
+}
+
+function findItem(groups: ReturnType<typeof getActionBarGroups>, id: string) {
+  return groups.flatMap((g) => g.items).find((i) => i.id === id);
 }
 
 test('getActionBarGroups filters insert mode to all insertable syntaxes plus comment', () => {
@@ -42,64 +50,107 @@ test('getActionBarGroups filters insert mode to all insertable syntaxes plus com
   assert.ok(tableInsertIds.includes('insert:paragraph'));
 });
 
-test('getActionBarGroups hides heading/block conversions when highlighting a table cell', () => {
-  const ids = collectIds(
-    getActionBarGroups({
-      mode: 'selection',
-      target: 'tableCell',
-      freezeCols: 1,
-      freezeRows: 1,
-      maxCols: 3,
-      maxRows: 4,
-    })
-  );
+test('getActionBarGroups hides block dropdown, freeze, and add/remove col/row in table cell selection', () => {
+  const groups = getActionBarGroups({
+    mode: 'selection',
+    target: 'tableCell',
+    freezeCols: 1,
+    freezeRows: 1,
+    maxCols: 3,
+    maxRows: 4,
+  });
+  const ids = collectIds(groups);
   assert.ok(ids.includes('fmt:bold'));
+  assert.ok(ids.includes('fmt:italic'));
+  assert.ok(ids.includes('fmt:underline'));
   assert.ok(ids.includes('fmt:strikethrough'));
+  assert.ok(ids.includes('fmt:code'));
+  assert.ok(ids.includes('fmt:link'));
   assert.ok(ids.includes('fmt:ul'));
   assert.ok(ids.includes('fmt:ol'));
-  assert.ok(ids.includes('table:add-row-below'));
-  assert.ok(ids.includes('table:add-col-right'));
-  assert.ok(ids.includes('submenu:freeze'));
   assert.ok(ids.includes('submenu:comment'));
   assert.ok(ids.includes('action:quote'));
-  // Irrelevant in a table cell:
+  assert.ok(ids.includes('submenu:overflow'));
+
+  // Irrelevant or forbidden inside a table cell:
+  assert.ok(!ids.includes('submenu:block-type'));
+  assert.ok(!ids.includes('table:add-row-below'));
+  assert.ok(!ids.includes('table:add-col-right'));
+  assert.ok(!ids.includes('submenu:freeze'));
   assert.ok(!ids.includes('submenu:convert-heading'));
   assert.ok(!ids.includes('convert:blockquote'));
   assert.ok(!ids.includes('convert:code'));
   assert.ok(!ids.includes('convert:mermaid'));
+
+  const textGroup = groups.find((g) => g.id === 'text-style');
+  assert.ok(textGroup);
+  assert.ok(textGroup.items.every((item) => item.iconOnly === true));
 });
 
-test('getActionBarGroups shows heading levels and block conversions for prose/heading selection', () => {
+test('getActionBarGroups consolidates block conversions into one dropdown and renames Quote to Cite', () => {
   const groups = getActionBarGroups({
     mode: 'selection',
     target: 'heading',
     headingDepth: 2,
+    activeFormats: { bold: true },
   });
   const ids = collectIds(groups);
-  assert.ok(ids.includes('fmt:bold'));
-  assert.ok(ids.includes('submenu:convert-heading'));
-  assert.ok(ids.includes('convert:bulletList'));
-  assert.ok(ids.includes('convert:mermaid'));
-  assert.ok(ids.includes('submenu:comment'));
-  assert.ok(ids.includes('action:quote'));
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    ['block-type', 'text-style', 'review', 'overflow']
+  );
+
+  // Old separate block conversion buttons are consolidated into submenu:block-type
+  assert.ok(ids.includes('submenu:block-type'));
+  assert.ok(!ids.includes('submenu:convert-heading'));
+  assert.ok(!ids.includes('convert:bulletList'));
+  assert.ok(!ids.includes('convert:orderedList'));
+  assert.ok(!ids.includes('convert:taskList'));
+  assert.ok(!ids.includes('convert:blockquote'));
+  assert.ok(!ids.includes('submenu:convert-alert'));
+  assert.ok(!ids.includes('convert:code'));
+  assert.ok(!ids.includes('convert:mermaid'));
   assert.ok(!ids.includes('submenu:freeze'));
   assert.ok(!ids.includes('table:add-row-below'));
 
-  const headingItem = groups
-    .flatMap((g) => g.items)
-    .find((i) => i.id === 'submenu:convert-heading');
-  assert.equal(headingItem?.label, 'H2▾');
-  assert.equal(headingItem?.pressed, true);
+  const blockTypeItem = findItem(groups, 'submenu:block-type');
+  assert.equal(blockTypeItem?.label, 'H2');
+  assert.equal(blockTypeItem?.isDropdown, true);
+
+  const boldItem = findItem(groups, 'fmt:bold');
+  assert.equal(boldItem?.iconOnly, true);
+  assert.equal(boldItem?.pressed, true);
+  assert.equal(boldItem?.shortcut, '⌘B');
+
+  const citeItem = findItem(groups, 'action:quote');
+  assert.equal(citeItem?.label, 'Cite');
+  assert.equal(citeItem?.icon, 'quote');
+
+  assert.equal(formatShortcutHint('⌘B', true), '⌘B');
+  assert.equal(formatShortcutHint('⌘⇧X', false), 'Ctrl+Shift+X');
 });
 
-test('getActionBarGroups shows edit/delete/comment/quote for diagram and code blocks', () => {
-  const ids = collectIds(getActionBarGroups({ mode: 'block', target: 'diagram' }));
+test('getBlockTypeLabel reflects current block target and subtype', () => {
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'prose' }), 'Text');
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'heading', headingDepth: 3 }), 'H3');
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'list', listKind: 'ul' }), 'Bullet');
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'list', listKind: 'ol' }), 'Numbered');
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'list', listKind: 'task' }), 'Task');
+  assert.equal(getBlockTypeLabel({ mode: 'selection', target: 'blockquote' }), 'Quote');
+  assert.equal(
+    getBlockTypeLabel({ mode: 'selection', target: 'blockquote', alertKind: 'NOTE' }),
+    'Callout'
+  );
+});
+
+test('getActionBarGroups shows edit, comment, cite, and overflow for diagram and code blocks', () => {
+  const groups = getActionBarGroups({ mode: 'block', target: 'diagram' });
+  const ids = collectIds(groups);
   assert.ok(ids.includes('block:edit'));
-  assert.ok(ids.includes('block:add-below'));
   assert.ok(ids.includes('submenu:comment'));
   assert.ok(ids.includes('action:quote'));
-  assert.ok(ids.includes('block:delete'));
-  assert.ok(!ids.includes('submenu:convert-heading'));
+  assert.ok(ids.includes('submenu:overflow'));
+  assert.ok(!ids.includes('submenu:block-type'));
   assert.ok(!ids.includes('fmt:bold'));
 });
 
