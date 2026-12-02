@@ -1,5 +1,6 @@
 import type { SpecBlock } from './parser.ts';
 import { createBlankTableMarkdown } from './richSerializer.ts';
+import { serializeCommentMarkdown, type CommentTarget } from './comments.ts';
 
 export type InsertSyntaxKind =
   | 'paragraph'
@@ -94,9 +95,13 @@ export function buildSyntaxSnippet(kind: InsertSyntaxKind): string {
 /**
  * Sanitizes and formats a tamper-resistant spec comment HTML block.
  */
-export function buildCommentMarkdown(commentText: string): string {
-  const safe = commentText.replace(/-->/g, '--&gt;').trim();
-  return `<!-- @comment[open]: ${safe || 'Comment'} -->`;
+export function buildCommentMarkdown(commentText: string, target?: CommentTarget): string {
+  return serializeCommentMarkdown({
+    status: 'open',
+    text: commentText,
+    replies: [],
+    ...(target ? { target } : {}),
+  });
 }
 
 function stripBlockPrefixLines(block: SpecBlock): string[] {
