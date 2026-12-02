@@ -1,5 +1,10 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
+  attachDiagramInteraction,
+  hideUntilReady,
+  injectDiagramHostScript,
+} from './diagramInteraction.ts';
+import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
   type UltimateDiagramKind,
@@ -360,7 +365,8 @@ function mountHtmlDiagram(
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.srcdoc = initialContent ?? '';
+  iframe.srcdoc = injectDiagramHostScript(initialContent ?? '');
+  hideUntilReady(iframe);
 
   const fsBtn = createActionButton(doc, 'Fullscreen', 'sb-diagram-fullscreen-btn', () => {
     fsCtrl.toggle();
@@ -415,6 +421,7 @@ function mountHtmlDiagram(
   );
 
   card.appendChild(iframe);
+  const interaction = attachDiagramInteraction(doc, card, () => iframe);
 
   const onMessage = (event: MessageEvent) => {
     const msg = event.data as { type?: string; html?: unknown } | null;
@@ -435,12 +442,14 @@ function mountHtmlDiagram(
 
   return {
     updateContent(nextContent: string) {
-      iframe.srcdoc = nextContent;
+      hideUntilReady(iframe);
+      iframe.srcdoc = injectDiagramHostScript(nextContent);
     },
     getIframe() {
       return iframe;
     },
     destroy() {
+      interaction.destroy();
       fsCtrl.destroy();
       if (win && callbacks.onSaveHtmlDiagram && descriptor.path) {
         win.removeEventListener('message', onMessage);
@@ -504,6 +513,7 @@ function mountMermaidDiagram(
   card.appendChild(viewport);
 
   const fsCtrl = setupFullscreenControl(doc, card);
+  const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport);
 
   const win = typeof window !== 'undefined' ? window : null;
   const onMessage = (event: MessageEvent) => {
@@ -541,15 +551,17 @@ function mountMermaidDiagram(
   };
 
   const onWheel = (event: WheelEvent) => {
-    if (!renderedSvg) return;
+    // Only a focused (clicked) diagram captures the wheel; otherwise the page scrolls.
+    if (!renderedSvg || !interaction.isActive()) return;
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.1 : 0.9;
     setZoom(scale * factor);
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    if (!renderedSvg) return;
+    if (!renderedSvg || !interaction.isActive()) return;
     isDragging = true;
+    interaction.setDragging(true);
     dragStartX = event.clientX;
     dragStartY = event.clientY;
     originTx = tx;
@@ -567,6 +579,7 @@ function mountMermaidDiagram(
   const onPointerUp = () => {
     if (!isDragging) return;
     isDragging = false;
+    interaction.setDragging(false);
     viewport.classList.remove('is-dragging');
   };
 
@@ -584,6 +597,7 @@ function mountMermaidDiagram(
     if (!viewport.parentNode) {
       card.appendChild(viewport);
     }
+    interaction.sync();
   };
 
   const appendSharedActions = (opts: { includeFullscreen?: boolean; includeExportPng?: boolean } = {}) => {
@@ -808,7 +822,9 @@ function mountMermaidDiagram(
       card.appendChild(ultimateIframe);
     }
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
-    ultimateIframe.srcdoc = html;
+    hideUntilReady(ultimateIframe);
+    ultimateIframe.srcdoc = injectDiagramHostScript(html);
+    interaction.sync();
     renderUltimateActions();
   };
 
@@ -852,6 +868,7 @@ function mountMermaidDiagram(
     },
     destroy() {
       destroyed = true;
+      interaction.destroy();
       fsCtrl.destroy();
       if (win) {
         win.removeEventListener('message', onMessage);

@@ -2369,6 +2369,49 @@ th:focus-within .sb-col-handle-btn,
   overflow: hidden;
   margin: 8px 0;
   background: var(--sb-bg);
+  position: relative;
+}
+
+/* Click-to-interact shield: lets the page scroll until the diagram is clicked. */
+.sb-diagram-card.is-diagram-active {
+  outline: 1px solid var(--sb-accent);
+  outline-offset: -1px;
+}
+
+.sb-diagram-shield {
+  position: absolute;
+  z-index: 2;
+  cursor: pointer;
+  background: transparent;
+}
+
+.sb-diagram-shield.is-off {
+  display: none;
+}
+
+.sb-diagram-shield:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-diagram-shield-hint {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--sb-muted, var(--sb-fg));
+  background: var(--sb-bg);
+  border: 1px solid var(--sb-border);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.sb-diagram-shield:hover .sb-diagram-shield-hint,
+.sb-diagram-shield:focus-visible .sb-diagram-shield-hint {
+  opacity: 0.9;
 }
 
 .sb-diagram-bar {
