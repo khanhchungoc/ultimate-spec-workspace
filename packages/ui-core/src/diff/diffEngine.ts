@@ -147,7 +147,7 @@ function extractTextForWordDiff(block: SpecBlock): string {
       .map((l) => l.replace(/^>\s?/, ''))
       .join('\n');
   }
-  if (block.type === 'code') {
+  if (block.type === 'code' || block.type === 'frontmatter') {
     return block.value ?? block.raw;
   }
   return block.raw;
@@ -425,6 +425,7 @@ function blockPairScore(a: SpecBlock, b: SpecBlock): number {
   }
 
   if (a.type === 'thematicBreak') return 5;
+  if (a.type === 'frontmatter') return 2 + 4 * wordSimilarity(a.value ?? '', b.value ?? '');
 
   const sim = wordSimilarity(extractTextForWordDiff(a), extractTextForWordDiff(b));
   return sim >= 0.2 ? 0.5 + 4 * sim : -1;

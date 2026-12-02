@@ -250,8 +250,10 @@ export function mountVisualBlockEditor(
     }
   };
 
-  if (block.type === 'code') {
+  if (block.type === 'code' || block.type === 'frontmatter') {
+    const isFrontmatter = block.type === 'frontmatter';
     const lang = block.lang ?? '';
+    const wrapValue = (val: string) => (isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
     const initialVal = block.value ?? '';
     let isRawMode = false;
     let cleanedUp = false;
@@ -307,7 +309,7 @@ export function mountVisualBlockEditor(
       const val = codeTextarea.value;
       cleanup();
       if (val !== initialVal) {
-        callbacks.onSave(`\`\`\`${lang}\n${val}\n\`\`\``);
+        callbacks.onSave(wrapValue(val));
       } else {
         callbacks.onCancel();
       }
@@ -336,7 +338,7 @@ export function mountVisualBlockEditor(
           rawTextarea.value =
             codeTextarea.value === initialVal
               ? block.raw
-              : `\`\`\`${lang}\n${codeTextarea.value}\n\`\`\``;
+              : wrapValue(codeTextarea.value);
           rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
           codeTextarea.style.display = 'none';
           rawTextarea.style.display = 'block';
@@ -344,7 +346,9 @@ export function mountVisualBlockEditor(
           rawTextarea.focus();
           positionFloatingToolbar(toolbar, rawTextarea);
         } else {
-          const fenceMatch = rawTextarea.value.match(/^```[^\n]*\n([\s\S]*?)\n```\s*$/);
+          const fenceMatch = isFrontmatter
+            ? rawTextarea.value.match(/^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*$/)
+            : rawTextarea.value.match(/^```[^\n]*\n([\s\S]*?)\n```\s*$/);
           if (fenceMatch) {
             codeTextarea.value = fenceMatch[1];
             syncCodeRows();

@@ -656,6 +656,100 @@ a[data-spec-link]:focus-visible,
   color: var(--sb-muted);
 }
 
+.spec-frontmatter {
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.spec-frontmatter-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--sb-raised);
+  border-bottom: 1px solid transparent;
+  color: var(--sb-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  list-style: none;
+}
+
+.spec-frontmatter[open] > .spec-frontmatter-summary {
+  border-bottom-color: var(--sb-border);
+}
+
+.spec-frontmatter-count {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--sb-muted);
+}
+
+.spec-frontmatter-body {
+  padding: 10px 12px;
+}
+
+.spec-frontmatter-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 6px 14px;
+  align-items: baseline;
+}
+
+.spec-frontmatter-key {
+  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sb-secondary);
+  word-break: break-word;
+}
+
+.spec-frontmatter-val {
+  margin: 0;
+  color: var(--sb-fg);
+  word-break: break-word;
+}
+
+.spec-frontmatter-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.spec-frontmatter-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sb-raised);
+  border: 1px solid var(--sb-border);
+  font-size: 12px;
+  color: var(--sb-fg);
+}
+
+.spec-frontmatter-nested,
+.spec-frontmatter-raw {
+  margin: 0;
+  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--sb-fg);
+}
+
+.spec-frontmatter-empty {
+  color: var(--sb-muted);
+  font-style: italic;
+}
+
 .spec-task {
   list-style: none;
   display: flex;
