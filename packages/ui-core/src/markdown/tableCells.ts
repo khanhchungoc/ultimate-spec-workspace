@@ -92,6 +92,68 @@ export function serializeTableConfigComment(config: Partial<TableConfig>): strin
 }
 
 /**
+ * Scales table column widths proportionally so their total matches `containerWidth`
+ * (the current UI width), respecting `minColWidth` when space allows.
+ */
+export function computeFitToWidthColumnWidths(
+  currentWidths: number[],
+  containerWidth: number,
+  minColWidth = 40
+): number[] {
+  const count = currentWidths.length;
+  if (count === 0) return [];
+  const target = Math.max(count * 24, Math.floor(containerWidth));
+  const safeWidths = currentWidths.map((w) => (Number.isFinite(w) && w > 0 ? w : 140));
+
+  if (count * minColWidth > target) {
+    const base = Math.floor(target / count);
+    let rem = target - base * count;
+    return safeWidths.map(() => {
+      const extra = rem > 0 ? 1 : 0;
+      if (rem > 0) rem -= 1;
+      return base + extra;
+    });
+  }
+
+  const fixed = new Array<number>(count).fill(0);
+  const flexible = new Set<number>(safeWidths.map((_, i) => i));
+  let remainingTarget = target;
+
+  while (flexible.size > 0) {
+    let flexSum = 0;
+    for (const idx of flexible) flexSum += safeWidths[idx];
+    if (flexSum <= 0) break;
+
+    let clampedAny = false;
+    for (const idx of Array.from(flexible)) {
+      const scaled = (safeWidths[idx] / flexSum) * remainingTarget;
+      if (scaled < minColWidth) {
+        fixed[idx] = minColWidth;
+        remainingTarget -= minColWidth;
+        flexible.delete(idx);
+        clampedAny = true;
+      }
+    }
+    if (!clampedAny) {
+      const flexList = Array.from(flexible);
+      let allocated = 0;
+      flexList.forEach((idx, pos) => {
+        if (pos === flexList.length - 1) {
+          fixed[idx] = Math.max(minColWidth, Math.round(remainingTarget - allocated));
+        } else {
+          const w = Math.max(minColWidth, Math.round((safeWidths[idx] / flexSum) * remainingTarget));
+          fixed[idx] = w;
+          allocated += w;
+        }
+      });
+      break;
+    }
+  }
+
+  return fixed;
+}
+
+/**
  * Renders GFM table cell markdown into HTML, grouping consecutive bullet or
  * numbered lines into `<ul>` / `<ol>` lists and joining prose segments with `<br>`.
  */

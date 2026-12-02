@@ -76,6 +76,7 @@ export interface ActionBarController {
   openAtElement: (el: HTMLElement, ctx: ActionBarContext) => void;
   close: () => void;
   isOpen: () => boolean;
+  getMode: () => ActionBarMode | null;
   contains: (node: Node | null) => boolean;
   destroy: () => void;
 }
@@ -88,6 +89,16 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   const groups: ActionBarGroup[] = [];
 
   if (ctx.mode === 'insert') {
+    if (ctx.target === 'table') {
+      groups.push({
+        id: 'table-ops',
+        ariaLabel: 'Table actions',
+        items: [
+          { id: 'table:add-row-below', label: '+ Row', ariaLabel: 'Add table row' },
+          { id: 'table:add-col-right', label: '+ Col', ariaLabel: 'Add table column' },
+        ],
+      });
+    }
     groups.push({
       id: 'insert-text',
       ariaLabel: 'Insert text or heading',
@@ -736,6 +747,7 @@ export function createActionBar(
     },
     close,
     isOpen: () => !bar.hidden,
+    getMode: () => (bar.hidden ? null : currentCtx?.mode ?? null),
     contains: (node) => Boolean(node && (bar.contains(node) || subPop.contains(node))),
     destroy: () => {
       document.removeEventListener('keydown', onKeyDown);

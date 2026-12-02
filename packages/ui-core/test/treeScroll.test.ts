@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeExpandedFolderScrollLeft,
   computeTreeBreadcrumbTrail,
+  getDirectParentDir,
 } from '../src/ui/treeScroll.ts';
 import { getFileTreeIconName, iconSvg } from '../src/ui/icons.ts';
 
@@ -105,4 +106,12 @@ test('getFileTreeIconName maps folders and file types to crisp icons', () => {
   assert.equal(getFileTreeIconName('README'), 'file');
   assert.match(iconSvg('folder', 13), /<svg /);
   assert.match(iconSvg('folder-open', 13), /<svg /);
+});
+
+test('getDirectParentDir returns direct parent folder path or empty for root files', () => {
+  assert.equal(getDirectParentDir('docs/specs/01-master.md'), 'docs/specs');
+  assert.equal(getDirectParentDir('docs\\specs\\01-master.md'), 'docs/specs');
+  assert.equal(getDirectParentDir('docs/readme.md'), 'docs');
+  assert.equal(getDirectParentDir('README.md'), '');
+  assert.equal(getDirectParentDir(''), '');
 });
