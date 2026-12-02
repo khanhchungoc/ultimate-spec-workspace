@@ -214,61 +214,23 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   const groups: ActionBarGroup[] = [];
 
   if (ctx.mode === 'insert') {
-    if (ctx.target === 'table') {
-      groups.push({
-        id: 'table-ops',
-        ariaLabel: 'Table actions',
-        items: [
-          { id: 'table:add-row-below', label: '+ Row', ariaLabel: 'Add table row' },
-          { id: 'table:add-col-right', label: '+ Col', ariaLabel: 'Add table column' },
-        ],
-      });
-    }
     groups.push({
-      id: 'insert-text',
-      ariaLabel: 'Insert text or heading',
+      id: 'block-type',
+      ariaLabel: 'Add block',
       items: [
-        { id: 'insert:paragraph', label: 'Text', ariaLabel: 'Insert paragraph', textBadge: 'P' },
         {
-          id: 'submenu:insert-heading',
-          label: 'Heading',
-          ariaLabel: 'Insert heading level 1 to 6',
-          textBadge: 'H▾',
+          id: 'submenu:insert-block',
+          label: 'Add block',
+          ariaLabel: 'Add block type',
+          icon: 'plus',
+          isDropdown: true,
           hasSubmenu: true,
           hasPopupMenu: true,
         },
       ],
     });
     groups.push({
-      id: 'insert-lists',
-      ariaLabel: 'Insert list',
-      items: [
-        { id: 'insert:bulletList', label: 'Bullet', ariaLabel: 'Insert bulleted list', icon: 'list-ul' },
-        { id: 'insert:orderedList', label: 'Numbered', ariaLabel: 'Insert numbered list', icon: 'list-ol' },
-        { id: 'insert:taskList', label: 'Task', ariaLabel: 'Insert task list', icon: 'task' },
-      ],
-    });
-    groups.push({
-      id: 'insert-blocks',
-      ariaLabel: 'Insert block or diagram',
-      items: [
-        { id: 'insert:table', label: 'Table', ariaLabel: 'Insert table', icon: 'table' },
-        { id: 'insert:code', label: 'Code', ariaLabel: 'Insert code block', icon: 'code' },
-        { id: 'insert:mermaid', label: 'Mermaid', ariaLabel: 'Insert Mermaid diagram', icon: 'diagram' },
-        { id: 'insert:blockquote', label: 'Quote', ariaLabel: 'Insert blockquote', icon: 'quote' },
-        {
-          id: 'submenu:insert-alert',
-          label: 'Alert',
-          ariaLabel: 'Insert callout alert',
-          textBadge: '!▾',
-          hasSubmenu: true,
-          hasPopupMenu: true,
-        },
-        { id: 'insert:divider', label: 'Divider', ariaLabel: 'Insert horizontal divider', icon: 'minus' },
-      ],
-    });
-    groups.push({
-      id: 'insert-review',
+      id: 'review',
       ariaLabel: 'Review',
       items: [
         {
@@ -277,6 +239,21 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           ariaLabel: 'Add comment',
           icon: 'comment',
           hasSubmenu: true,
+        },
+      ],
+    });
+    groups.push({
+      id: 'overflow',
+      ariaLabel: 'More actions',
+      items: [
+        {
+          id: 'submenu:overflow',
+          label: 'More actions',
+          ariaLabel: 'More actions',
+          icon: 'more',
+          iconOnly: true,
+          hasSubmenu: true,
+          hasPopupMenu: true,
         },
       ],
     });
@@ -457,7 +434,8 @@ function renderItemHtml(item: ActionBarItem): string {
 
   let content: string;
   if (item.isDropdown) {
-    content = `<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span><span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
+    const leadingIcon = item.icon ? `${iconSvg(item.icon, 13)}` : '';
+    content = `${leadingIcon}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span><span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
   } else if (item.iconOnly && item.icon) {
     content = iconSvg(item.icon, 14);
   } else if (item.icon) {
@@ -680,14 +658,15 @@ export function createActionBar(
     lastTriggerBtn = triggerBtn;
     triggerBtn.setAttribute('aria-expanded', 'true');
 
-    if (submenuId === 'submenu:block-type') {
+    if (submenuId === 'submenu:block-type' || submenuId === 'submenu:insert-block') {
+      const isInsert = submenuId === 'submenu:insert-block';
       const renderMenuBtn = (
-        kind: ConvertSyntaxKind,
+        kind: InsertSyntaxKind,
         label: string,
         icon?: IconName,
         badge?: string
       ) => {
-        const active = isActiveBlockChoice(kind, currentCtx);
+        const active = !isInsert && isActiveBlockChoice(kind as ConvertSyntaxKind, currentCtx);
         const leading = icon
           ? `<span class="sb-actionbar-menu-icon">${iconSvg(icon, 14)}</span>`
           : `<span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">${escapeHtmlAttr(badge ?? '')}</span>`;
@@ -702,10 +681,10 @@ export function createActionBar(
         { id: 'alertWarning', label: 'Warning' },
         { id: 'alertCaution', label: 'Caution' },
       ];
-      const isAlertActive = Boolean(currentCtx?.alertKind);
+      const isAlertActive = !isInsert && Boolean(currentCtx?.alertKind);
 
       subPop.innerHTML = `
-        <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="Block type">
+        <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${isInsert ? 'Add block' : 'Block type'}">
           <div class="sb-actionbar-menu-group-label" role="presentation">Text &amp; Headings</div>
           ${renderMenuBtn('paragraph', 'Paragraph', undefined, 'T')}
           ${renderMenuBtn('heading1', 'Heading 1', undefined, 'H1')}
@@ -718,6 +697,7 @@ export function createActionBar(
           ${renderMenuBtn('taskList', 'Task list', 'task')}
           <hr class="sb-actionbar-menu-sep" />
           <div class="sb-actionbar-menu-group-label" role="presentation">Blocks</div>
+          ${isInsert ? renderMenuBtn('table', 'Table', 'table') : ''}
           ${renderMenuBtn('blockquote', 'Blockquote', 'quote')}
           <button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${isAlertActive ? ' is-active' : ''}" data-callout-toggle="true" aria-expanded="${String(isAlertActive)}">
             <span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">!</span>
@@ -727,13 +707,14 @@ export function createActionBar(
           <div class="sb-actionbar-callout-sub" id="sb-actionbar-callout-sub" ${isAlertActive ? '' : 'hidden'}>
             ${alerts
               .map((a) => {
-                const active = isActiveBlockChoice(a.id, currentCtx);
+                const active = !isInsert && isActiveBlockChoice(a.id, currentCtx);
                 return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-callout-pill${active ? ' is-active' : ''}" data-sub-kind="${a.id}">${a.label}</button>`;
               })
               .join('')}
           </div>
           ${renderMenuBtn('code', 'Code block', 'code')}
           ${renderMenuBtn('mermaid', 'Mermaid', 'diagram')}
+          ${isInsert ? renderMenuBtn('divider', 'Divider', 'minus') : ''}
         </div>
       `;
 
@@ -757,9 +738,10 @@ export function createActionBar(
 
       subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
         b.addEventListener('click', () => {
-          const kind = b.dataset.subKind as ConvertSyntaxKind;
+          const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
           close();
-          callbacks.onConvertSyntax(kind);
+          if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
+          else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
         });
       });
 
@@ -768,6 +750,7 @@ export function createActionBar(
     }
 
     if (submenuId === 'submenu:overflow') {
+      const isInsert = currentCtx?.mode === 'insert';
       const convertible = currentCtx ? isConvertibleTextTarget(currentCtx.target) : false;
       const isTextEditable = Boolean(convertible || currentCtx?.target === 'tableCell');
       const isSelection = currentCtx?.mode === 'selection';
@@ -781,12 +764,12 @@ export function createActionBar(
         );
       }
 
-      if (convertible) {
+      if (convertible || isInsert) {
         if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
         sections.push('<div class="sb-actionbar-menu-group-label" role="presentation">More headings</div>');
         for (const depth of [4, 5, 6] as const) {
           const kind = `heading${depth}` as ConvertSyntaxKind;
-          const active = isActiveBlockChoice(kind, currentCtx);
+          const active = !isInsert && isActiveBlockChoice(kind, currentCtx);
           const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
           sections.push(
             `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${kind}"><span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">H${depth}</span><span class="sb-actionbar-menu-label">Heading ${depth}</span>${check}</button>`
@@ -819,9 +802,10 @@ export function createActionBar(
 
       subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
         b.addEventListener('click', () => {
-          const kind = b.dataset.subKind as ConvertSyntaxKind;
+          const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
           close();
-          callbacks.onConvertSyntax(kind);
+          if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
+          else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
         });
       });
       subPop.querySelectorAll<HTMLButtonElement>('[data-overflow-act]').forEach((b) => {
@@ -842,70 +826,6 @@ export function createActionBar(
         });
       });
 
-      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
-      return;
-    }
-
-    if (submenuId === 'submenu:insert-heading' || submenuId === 'submenu:convert-heading') {
-      const isInsert = submenuId === 'submenu:insert-heading';
-      const levels: Array<{ id: string; label: string }> = [
-        ...(isInsert ? [] : [{ id: 'paragraph', label: 'Paragraph' }]),
-        { id: 'heading1', label: 'H1 — Title' },
-        { id: 'heading2', label: 'H2 — Section' },
-        { id: 'heading3', label: 'H3 — Subsection' },
-        { id: 'heading4', label: 'H4' },
-        { id: 'heading5', label: 'H5' },
-        { id: 'heading6', label: 'H6' },
-      ];
-      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'}>${levels
-        .map(
-          (lvl) =>
-            `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-sub-kind="${lvl.id}">${lvl.label}</button>`
-        )
-        .join('')}</div>`;
-      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
-      wireMenuKeyboardNav(menuEl);
-      subPop.hidden = false;
-      positionSubPopover(triggerBtn);
-      subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
-          close();
-          if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
-          else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
-        });
-      });
-      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
-      return;
-    }
-
-    if (submenuId === 'submenu:insert-alert' || submenuId === 'submenu:convert-alert') {
-      const isInsert = submenuId === 'submenu:insert-alert';
-      const alerts: Array<{ id: ConvertSyntaxKind; label: string }> = [
-        { id: 'alertNote', label: 'NOTE' },
-        { id: 'alertTip', label: 'TIP' },
-        { id: 'alertImportant', label: 'IMPORTANT' },
-        { id: 'alertWarning', label: 'WARNING' },
-        { id: 'alertCaution', label: 'CAUTION' },
-      ];
-      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'}>${alerts
-        .map(
-          (a) =>
-            `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-sub-kind="${a.id}">${a.label}</button>`
-        )
-        .join('')}</div>`;
-      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
-      wireMenuKeyboardNav(menuEl);
-      subPop.hidden = false;
-      positionSubPopover(triggerBtn);
-      subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const kind = b.dataset.subKind as ConvertSyntaxKind;
-          close();
-          if (isInsert) callbacks.onInsertSyntax(kind);
-          else callbacks.onConvertSyntax(kind);
-        });
-      });
       (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
       return;
     }

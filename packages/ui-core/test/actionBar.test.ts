@@ -25,29 +25,29 @@ function findItem(groups: ReturnType<typeof getActionBarGroups>, id: string) {
   return groups.flatMap((g) => g.items).find((i) => i.id === id);
 }
 
-test('getActionBarGroups filters insert mode to all insertable syntaxes plus comment', () => {
-  const ids = collectIds(getActionBarGroups({ mode: 'insert', target: 'empty' }));
-  assert.ok(ids.includes('insert:paragraph'));
-  assert.ok(ids.includes('submenu:insert-heading'));
-  assert.ok(ids.includes('insert:bulletList'));
-  assert.ok(ids.includes('insert:orderedList'));
-  assert.ok(ids.includes('insert:taskList'));
-  assert.ok(ids.includes('insert:table'));
-  assert.ok(ids.includes('insert:code'));
-  assert.ok(ids.includes('insert:mermaid'));
-  assert.ok(ids.includes('insert:blockquote'));
-  assert.ok(ids.includes('submenu:insert-alert'));
-  assert.ok(ids.includes('insert:divider'));
+test('getActionBarGroups shares compact Add block dropdown, Comment, and Overflow in insert mode', () => {
+  const groups = getActionBarGroups({ mode: 'insert', target: 'empty' });
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    ['block-type', 'review', 'overflow']
+  );
+  const ids = collectIds(groups);
+  assert.ok(ids.includes('submenu:insert-block'));
   assert.ok(ids.includes('submenu:comment'));
-  // No inline formatting or quote/delete when inserting new content
+  assert.ok(ids.includes('submenu:overflow'));
   assert.ok(!ids.includes('fmt:bold'));
   assert.ok(!ids.includes('action:quote'));
   assert.ok(!ids.includes('block:delete'));
 
+  const addItem = findItem(groups, 'submenu:insert-block');
+  assert.equal(addItem?.label, 'Add block');
+  assert.equal(addItem?.isDropdown, true);
+  assert.equal(addItem?.icon, 'plus');
+
   const tableInsertIds = collectIds(getActionBarGroups({ mode: 'insert', target: 'table' }));
-  assert.ok(tableInsertIds.includes('table:add-row-below'));
-  assert.ok(tableInsertIds.includes('table:add-col-right'));
-  assert.ok(tableInsertIds.includes('insert:paragraph'));
+  assert.ok(tableInsertIds.includes('submenu:insert-block'));
+  assert.ok(!tableInsertIds.includes('table:add-row-below'));
+  assert.ok(!tableInsertIds.includes('table:add-col-right'));
 });
 
 test('getActionBarGroups hides block dropdown, freeze, and add/remove col/row in table cell selection', () => {
