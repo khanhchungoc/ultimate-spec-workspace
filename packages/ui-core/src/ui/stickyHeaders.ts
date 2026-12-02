@@ -46,3 +46,46 @@ export function computeStickyTableHeaderOffset(
   const offset = Math.min(stickyTopY - tableTop, maxOffset);
   return offset > 0.5 ? offset : 0;
 }
+
+/** Height of the sticky top toolbar (matches `.sb-toolbar`). */
+export const STICKY_TOOLBAR_HEIGHT = 44;
+/** Height of the sticky heading breadcrumb bar (matches `--sb-breadcrumb-height`). */
+export const STICKY_BREADCRUMB_HEIGHT = 30;
+/**
+ * Distance from the viewport top where a jumped-to heading lands: just below
+ * toolbar + breadcrumb bar so it is fully visible. Applied as `scroll-padding-top`
+ * on the page root (see `HEADING_JUMP_OFFSET` use in app.ts).
+ */
+export const HEADING_JUMP_OFFSET = STICKY_TOOLBAR_HEIGHT + STICKY_BREADCRUMB_HEIGHT + 4;
+/**
+ * A heading becomes "current" once its top is above this line. It sits slightly
+ * below `HEADING_JUMP_OFFSET` so a heading that was just jumped to counts as
+ * current instead of leaving the previous section in the breadcrumbs. Single
+ * source for both the breadcrumb bar and the outline scroll-spy.
+ */
+export const HEADING_ACTIVE_THRESHOLD = HEADING_JUMP_OFFSET + 4;
+
+/**
+ * Returns the scrollTop that makes an item fully visible with the least
+ * movement inside a scroll container ("nearest"), or null when already visible.
+ * Used to keep the active outline item in view without scrolling the page.
+ */
+export function computeNearestScrollTop(
+  itemTop: number,
+  itemBottom: number,
+  scrollTop: number,
+  viewHeight: number
+): number | null {
+  if (itemTop < scrollTop) return itemTop;
+  if (itemBottom > scrollTop + viewHeight) return Math.max(0, itemBottom - viewHeight);
+  return null;
+}
+
+/**
+ * Splits a file path into the directory prefix and file name so the toolbar can
+ * truncate the directory first while keeping the file name readable.
+ */
+export function splitFilePath(path: string): { dir: string; name: string } {
+  const idx = path.lastIndexOf('/');
+  return idx < 0 ? { dir: '', name: path } : { dir: path.slice(0, idx + 1), name: path.slice(idx + 1) };
+}

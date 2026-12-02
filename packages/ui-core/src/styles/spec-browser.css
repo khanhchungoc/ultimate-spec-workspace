@@ -1,5 +1,12 @@
+/* VS Code webviews inject default body padding; reset so the toolbar reaches the edges. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
 :root {
-  scroll-padding-top: 84px;
+  scroll-padding-top: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts */
   --sb-bg: var(--vscode-editor-background, var(--bg-page, #ffffff));
   --sb-surface: var(--vscode-sideBar-background, var(--bg-panel, #f8fafc));
   --sb-raised: var(--bg-soft, #f1f5f9);
@@ -131,7 +138,9 @@
   position: sticky;
   top: 44px;
   z-index: 25;
-  height: 30px;
+  height: var(--sb-breadcrumb-height, 30px);
+  /* Overlay content instead of pushing it, so showing/hiding the bar never shifts the page. */
+  margin-bottom: calc(-1 * var(--sb-breadcrumb-height, 30px));
   box-sizing: border-box;
   background: var(--sb-surface);
   border-bottom: 1px solid var(--sb-border);
@@ -259,10 +268,21 @@
   background: linear-gradient(135deg, var(--primary-hover, var(--sb-accent)) 0%, var(--sb-accent) 100%);
 }
 
-.sb-btn.active {
-  background: var(--sb-raised);
-  border-color: var(--sb-accent);
+/* Single "on" style for every toggle button. */
+.sb-btn.active,
+.sb-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-surface));
+  border-color: color-mix(in srgb, var(--sb-accent) 45%, transparent);
   color: var(--sb-fg);
+}
+
+.sb-btn.active:hover:not(:disabled),
+.sb-btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-accent) 20%, var(--sb-surface));
+}
+
+.sb-btn[hidden] {
+  display: none;
 }
 
 .sb-btn:focus-visible {
@@ -311,11 +331,27 @@
   color: var(--sb-fg);
   min-width: 0;
   max-width: 460px;
+  display: flex;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Directory truncates first (left to right); the file name stays readable. */
+.sb-filepath-dir {
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
+  color: var(--sb-muted);
+  font-weight: 500;
+}
+
+.sb-filepath-name {
+  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sb-toolbar.is-editing .sb-filepath {
@@ -338,11 +374,13 @@
     display: none;
   }
   .sb-toolbar.is-editing #sb-drawer-btn span,
-  .sb-toolbar.is-editing #sb-settings-btn span {
+  .sb-toolbar.is-editing #sb-settings-btn span,
+  .sb-toolbar.is-editing .sb-toolbar-view-tools .sb-btn span {
     display: none;
   }
   .sb-toolbar.is-editing #sb-drawer-btn,
-  .sb-toolbar.is-editing #sb-settings-btn {
+  .sb-toolbar.is-editing #sb-settings-btn,
+  .sb-toolbar.is-editing .sb-toolbar-view-tools .sb-btn {
     padding: 0 7px;
   }
 }
@@ -399,7 +437,8 @@
 }
 
 .sb-toolbar-edit-host[hidden],
-.sb-toolbar-view-tools[hidden] {
+.sb-toolbar-view-tools[hidden],
+.sb-toolbar-sep[hidden] {
   display: none;
 }
 
@@ -470,6 +509,10 @@
   transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 160ms step-end;
 }
 
+.sb-root.sb-drawer-pinned .sb-drawer {
+  box-shadow: none;
+}
+
 .sb-drawer.open {
   transform: translateX(0);
   visibility: visible;
@@ -534,12 +577,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.sb-drawer-header-actions .sb-btn[aria-pressed="true"] {
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
-  border-color: var(--sb-accent);
 }
 
 .sb-drawer-search {
@@ -894,12 +931,13 @@
   flex: 0 0 280px;
   position: sticky;
   top: 60px;
-  max-height: calc(100vh - 76px);
-  overflow-y: auto;
-  padding: 20px 0 32px;
+  height: calc(100vh - 76px);
+  overflow: hidden;
+  padding: 20px 0 16px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .sb-right-panel[hidden] {
@@ -907,9 +945,7 @@
 }
 
 .sb-right-panel-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -955,9 +991,9 @@
 }
 
 .sb-right-panel-tab.is-active {
-  background: var(--sb-raised);
+  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-surface));
   color: var(--sb-fg);
-  border-color: var(--sb-border);
+  border-color: color-mix(in srgb, var(--sb-accent) 45%, transparent);
 }
 
 .sb-right-panel-tab:focus-visible {
@@ -981,9 +1017,16 @@
 }
 
 .sb-right-panel-pane {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+
+/* Comments tab: the pane itself scrolls (the panel no longer does). */
+.sb-right-panel-pane.sb-comments-pane {
+  overflow-y: auto;
 }
 
 .sb-right-panel-pane[hidden] {
@@ -1000,33 +1043,25 @@
 
 .sb-heading-breadcrumbs:not([hidden]) + .sb-main-layout .sb-right-panel {
   top: 82px;
-  max-height: calc(100vh - 98px);
+  height: calc(100vh - 98px);
 }
 
-.sb-jira-panel {
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: 6px;
-  overflow: hidden;
-  font-size: 13px;
+/* Details card: collapsible (reuses .sb-file-meta-panel look) with its own scroll. */
+.sb-jira-panel.sb-file-meta-panel {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .sb-jira-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--sb-border);
-  background: var(--sb-raised);
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
-.sb-jira-panel-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--sb-secondary);
+.sb-jira-panel-header .sb-jira-edit-btn {
+  margin-left: auto;
 }
 
 .sb-jira-panel-body {
@@ -1059,10 +1094,15 @@
 }
 
 .sb-outline-panel {
+  flex: 1 1 auto;
+  min-height: 160px;
   padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
 }
 
 .sb-outline-title {
+  flex: 0 0 auto;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1072,6 +1112,11 @@
 }
 
 .sb-outline-list {
+  position: relative; /* offsetParent for scroll-spy positioning */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1118,6 +1163,16 @@
   color: var(--sb-muted);
 }
 
+.sb-outline-item {
+  flex-shrink: 0;
+}
+
+.sb-outline-item.is-active {
+  border-left-color: var(--sb-accent);
+  color: var(--sb-fg);
+  font-weight: 600;
+}
+
 .sb-outline-item:hover {
   background: var(--sb-hover);
   color: var(--sb-fg);
@@ -1130,6 +1185,7 @@
 }
 
 .sb-file-meta-panel {
+  flex: 0 0 auto;
   background: var(--sb-surface);
   border: 1px solid var(--sb-border);
   border-radius: 6px;
@@ -1261,7 +1317,8 @@
     position: static;
     width: 100%;
     flex: none;
-    max-height: none;
+    height: auto;
+    overflow: visible;
     box-sizing: border-box;
     padding: 0 24px 32px 60px;
   }
@@ -1415,9 +1472,8 @@ a[data-spec-link]:focus-visible,
   gap: 8px;
 }
 
-.sb-block[data-block-type="heading"] {
-  scroll-margin-top: 84px;
-}
+/* Jump offset comes only from :root scroll-padding-top (HEADING_JUMP_OFFSET); a per-heading
+   scroll-margin-top here would stack on top of it and push jumped-to headings too low. */
 
 .sb-heading-row > h1,
 .sb-heading-row > h2,
@@ -2141,8 +2197,8 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-table-ctx-menu button.danger:hover,
 .sb-table-ctx-menu button.sb-ctx-danger:hover {
-  background: #dc2626;
-  color: #ffffff;
+  background: var(--sb-danger);
+  color: var(--sb-danger-fg);
 }
 
 .sb-table-ctx-menu button:focus-visible {
@@ -2179,9 +2235,9 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-mini-btn[data-row-act="del"]:hover,
 .sb-mini-btn[data-col-act="del"]:hover {
-  background: #dc2626;
-  color: #ffffff;
-  border-color: #dc2626;
+  background: var(--sb-danger);
+  color: var(--sb-danger-fg);
+  border-color: var(--sb-danger);
 }
 
 .spec-table-wrap ul,

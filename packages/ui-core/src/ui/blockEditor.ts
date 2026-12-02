@@ -452,7 +452,7 @@ export function mountVisualBlockEditor(
 
     const toolbar = createEditorToolbar(
       `
-      <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
+      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -513,7 +513,7 @@ export function mountVisualBlockEditor(
           rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
           codeTextarea.style.display = 'none';
           rawTextarea.style.display = 'block';
-          rawToggleBtn.classList.add('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'true');
           rawTextarea.focus();
           positionFloatingToolbar(toolbar, rawTextarea);
         } else {
@@ -526,7 +526,7 @@ export function mountVisualBlockEditor(
           }
           rawTextarea.style.display = 'none';
           codeTextarea.style.display = 'block';
-          rawToggleBtn.classList.remove('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'false');
           codeTextarea.focus();
           positionFloatingToolbar(toolbar, codeTextarea);
         }
@@ -590,7 +590,7 @@ export function mountVisualBlockEditor(
 
     const toolbar = createEditorToolbar(
       `
-      <button type="button" class="sb-btn sb-raw-toggle">Raw MD</button>
+      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
       `,
       blockEl,
       callbacks.toolbarHost
@@ -653,7 +653,7 @@ export function mountVisualBlockEditor(
           if (previewEl) previewEl.style.display = 'none';
           imageEditor.style.display = 'none';
           rawTextarea.style.display = 'block';
-          rawToggleBtn.classList.add('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'true');
           rawTextarea.focus();
           positionFloatingToolbar(toolbar, rawTextarea);
         } else {
@@ -665,7 +665,7 @@ export function mountVisualBlockEditor(
           rawTextarea.style.display = 'none';
           if (previewEl) previewEl.style.display = '';
           imageEditor.style.display = '';
-          rawToggleBtn.classList.remove('primary');
+          rawToggleBtn.setAttribute('aria-pressed', 'false');
           altInput.focus();
           positionFloatingToolbar(toolbar, imageEditor);
         }
@@ -726,7 +726,7 @@ export function mountVisualBlockEditor(
 
   const toolbar = createEditorToolbar(
     `
-    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw MD</button>
+    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
     `,
     blockEl,
     callbacks.toolbarHost
@@ -772,14 +772,14 @@ export function mountVisualBlockEditor(
       rawTextarea.rows = Math.max(3, currentRaw.split(/\r?\n/).length + 1);
       targetEl.style.display = 'none';
       rawTextarea.style.display = 'block';
-      rawToggleBtn.classList.add('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'true');
       rawTextarea.focus();
       positionFloatingToolbar(toolbar, rawTextarea);
     } else {
       currentRaw = rawTextarea.value;
       rawTextarea.style.display = 'none';
       targetEl.style.display = '';
-      rawToggleBtn.classList.remove('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'false');
       targetEl.focus();
       positionFloatingToolbar(toolbar, targetEl);
     }

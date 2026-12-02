@@ -89,7 +89,7 @@ export function mountTableEditor(
     `
     <button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>
     <button type="button" class="sb-btn sb-btn-compact sb-copy-table" aria-label="Copy Table as TSV" title="Copy Table as TSV">TSV</button>
-    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" title="Toggle Raw Markdown">Raw</button>
+    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" aria-pressed="false" title="Edit this table as raw Markdown">Edit as Markdown</button>
     `,
     blockEl,
     callbacks.toolbarHost
@@ -738,7 +738,7 @@ export function mountTableEditor(
       rawTextarea.rows = Math.max(5, rawTextarea.value.split(/\r?\n/).length + 1);
       gridWrap.style.display = 'none';
       rawTextarea.style.display = 'block';
-      rawToggleBtn.classList.add('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'true');
       rawTextarea.focus();
       positionFloatingToolbar(toolbar, rawTextarea);
     } else {
@@ -754,7 +754,7 @@ export function mountTableEditor(
       }
       rawTextarea.style.display = 'none';
       gridWrap.style.display = 'block';
-      rawToggleBtn.classList.remove('primary');
+      rawToggleBtn.setAttribute('aria-pressed', 'false');
       renderGrid();
       (focusedCell ?? gridWrap).focus();
       positionFloatingToolbar(toolbar, gridWrap);
