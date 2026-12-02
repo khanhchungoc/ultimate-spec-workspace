@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: package-vsix-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -25,6 +29,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
+      - name: Bump patch version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          npm version patch --no-git-tag-version --workspaces --include-workspace-root
+          NEW_VER=$(node -p "require('./packages/ide-ext/package.json').version")
+          echo "NEW_VER=$NEW_VER" >> "$GITHUB_ENV"
+
       - name: Install vsce
         run: npm install -g @vscode/vsce
 
@@ -35,13 +46,13 @@ jobs:
           mv packages/ide-ext/*.vsix ./
 
       - name: Commit VSIX to repo
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*.vsix'
+          git add -A -- '*.vsix' package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update packaged VSIX [skip ci]"
+            git commit -m "chore: bump version to v${NEW_VER} and update VSIX [skip ci]"
             git push
           fi
 
