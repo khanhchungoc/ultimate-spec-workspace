@@ -990,6 +990,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const tabBtn = createLeftTabButton(label, 'sb-section-tab');
     wrapper.appendChild(tabBtn);
 
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'sb-section-add-btn';
+    addBtn.setAttribute('aria-label', 'Add new row below');
+    addBtn.title = 'Add new row below';
+    addBtn.innerHTML = iconSvg('plus', 13);
+    addBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const afterLine =
+        block.type === 'heading' && collapsedHeadings.has(block.id)
+          ? sectionRange.endLine
+          : block.endLine;
+      insertRowBelow(afterLine);
+    });
+    wrapper.appendChild(addBtn);
+
     const resolveCandidates = () =>
       Array.from(
         docEl.querySelectorAll('.sb-block:not(.sb-diff-block):not(.sb-section-hidden)')
@@ -1144,6 +1160,42 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return { startLine: prev.startLine, endLine: block.endLine };
     }
     return { startLine: block.startLine, endLine: block.endLine };
+  }
+
+  function insertRowBelow(afterLine: number) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = currentText.split(/\r?\n/);
+    const idx = Math.min(lines.length, Math.max(0, afterLine));
+    const next = [...lines.slice(0, idx), '', 'New row', ...lines.slice(idx)];
+    currentText = next.join(eol);
+    isDirty = true;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+
+    const refreshedBlocks = parseSpecBlocks(currentText);
+    const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= idx + 1);
+    if (targetIdx >= 0) {
+      const targetBlock = refreshedBlocks[targetIdx];
+      const targetEl = docEl.querySelector(
+        `[data-block-id="${CSS.escape(targetBlock.id)}"]`
+      ) as HTMLElement | null;
+      if (targetEl) {
+        openBlockEditor(targetEl, refreshedBlocks, targetIdx);
+        const editable = targetEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
+        if (editable && typeof window.getSelection === 'function') {
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(editable);
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        }
+      }
+    }
   }
 
   function insertTableAfterLine(afterLine: number) {
