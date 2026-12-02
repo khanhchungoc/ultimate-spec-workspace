@@ -6,6 +6,7 @@ import { parseTableConfigComment } from './tableCells.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/diagramRouter.ts';
 
 export type SpecBlockType =
+  | 'frontmatter'
   | 'heading'
   | 'paragraph'
   | 'table'
@@ -366,12 +367,54 @@ export function extractRawTableRowCells(line: string): string[] {
   return cells;
 }
 
+function extractYamlFrontmatter(lines: string[]): { endIdx: number; raw: string; value: string } | null {
+  const firstLine = (lines[0] ?? '').replace(/^\uFEFF/, '');
+  if (!/^---[ \t]*$/.test(firstLine)) return null;
+
+  let closingIdx = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+      closingIdx = i;
+      break;
+    }
+  }
+  if (closingIdx === -1) return null;
+
+  const value = lines.slice(1, closingIdx).join('\n');
+  const trimmed = value.trim();
+  // Guard against a leading thematic break `---` followed later by another `---`
+  if (trimmed !== '' && !/^[A-Za-z0-9_."'-][^:\n]*:/m.test(value)) {
+    return null;
+  }
+
+  return {
+    endIdx: closingIdx,
+    raw: lines.slice(0, closingIdx + 1).join('\n'),
+    value,
+  };
+}
+
 export function parseSpecBlocks(text: string): SpecBlock[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(normalized) as any;
+  const frontmatter = extractYamlFrontmatter(lines);
+  const parseSource = frontmatter
+    ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
+    : normalized;
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
 
   const blocks: SpecBlock[] = [];
+  if (frontmatter) {
+    const endLine = frontmatter.endIdx + 1;
+    blocks.push({
+      id: `block-1-${endLine}`,
+      type: 'frontmatter',
+      startLine: 1,
+      endLine,
+      raw: frontmatter.raw,
+      value: frontmatter.value,
+    });
+  }
   let pendingFreezeCols: number | null = null;
   let pendingColWidths: number[] | null = null;
 

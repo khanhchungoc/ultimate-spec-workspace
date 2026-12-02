@@ -1284,6 +1284,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (
                 target.closest('.sb-collapse-btn') ||
                 target.closest('.sb-left-tab') ||
+                target.closest('.spec-frontmatter-summary') ||
                 target.closest('a[data-spec-link="true"]') ||
                 activeEditor?.el === wrapper
               ) {
