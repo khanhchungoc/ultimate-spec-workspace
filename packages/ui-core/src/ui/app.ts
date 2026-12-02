@@ -245,10 +245,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" data-theme-opt="light" type="button">Light</button>
           <button class="sb-btn" data-theme-opt="dark" type="button">Dark</button>
         </div>
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">External Diff Mode</div>
+        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights</div>
         <div style="display:flex;gap:6px;">
-          <button class="sb-btn" data-diff-opt="sticky" type="button">Sticky</button>
-          <button class="sb-btn" data-diff-opt="flash" type="button">5s Flash</button>
+          <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
+          <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
         </div>
       </div>
       <div id="sb-conflict-host"></div>

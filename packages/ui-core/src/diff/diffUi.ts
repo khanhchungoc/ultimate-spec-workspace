@@ -247,7 +247,7 @@ export function createJumpPillController(
     `<span class="sb-jump-count"></span>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">${iconSvg('arrow-up', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-jump-mode" data-jump-act="mode" title="Switch between keeping change highlights until reviewed (Sticky) and fading them after 5 seconds">Sticky</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-jump-mode" data-jump-act="mode" title="Highlights: Keep until reviewed, or Fade after 5 seconds">Keep</button>` +
     `<button type="button" class="sb-btn sb-btn-compact primary sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
 
@@ -271,7 +271,7 @@ export function createJumpPillController(
     pillEl.style.display = '';
     const n = currentEntries.length;
     countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
-    modeBtnEl.textContent = currentMode === 'sticky' ? 'Sticky' : '5s Flash';
+    modeBtnEl.textContent = currentMode === 'sticky' ? 'Keep' : 'Fade';
     pillEl.setAttribute('data-diff-mode', currentMode);
   }
 
