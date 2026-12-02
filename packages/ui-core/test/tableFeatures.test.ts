@@ -192,7 +192,7 @@ test('renderTableCellHtml renders bullet lists, numbered lists, mixed prose, and
 
   assert.equal(
     renderTableCellHtml('- **Alpha**\n* `Beta`', renderInlineMarkdown),
-    '<ul><li><strong>Alpha</strong></li><li><code>Beta</code></li></ul>'
+    '<ul><li><strong>Alpha</strong></li><li data-bullet="*"><code>Beta</code></li></ul>'
   );
 
   assert.equal(
@@ -220,6 +220,7 @@ test('serializeTableCellHtml round-trips renderTableCellHtml output losslessly w
     'Line 1<br>Line 2',
     'Hello **bold** and `code`<br>[spec](https://example.com)',
     '- First<br>- **Second**',
+    '* First<br>* **Second**',
     '1. Step one<br>2. Step two',
     'Intro:<br>- Bullet A<br>- Bullet B<br>Outro',
     '- Bullet A<br>- Bullet B<br>1. Num 1<br>2. Num 2',

@@ -24,7 +24,14 @@ import {
   spliceBlockLines,
   type SpecBlock,
 } from '../markdown/parser.ts';
-import { escapeHtml, renderBlockHtml, renderInlineMarkdown, renderMarkdownDocument } from '../markdown/renderer.ts';
+import {
+  escapeHtml,
+  parseYamlFrontmatter,
+  renderBlockHtml,
+  renderFrontmatterGridHtml,
+  renderInlineMarkdown,
+  renderMarkdownDocument,
+} from '../markdown/renderer.ts';
 import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
 import { serializeTableConfigComment } from '../markdown/tableCells.ts';
 import { mountBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
@@ -131,7 +138,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
       </div>
       <div id="sb-conflict-host"></div>
-      <div class="sb-doc" id="sb-doc"></div>
+      <div class="sb-main-layout" id="sb-main-layout">
+        <div class="sb-doc" id="sb-doc"></div>
+        <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details and outline" hidden></aside>
+      </div>
       <div class="sb-ctx-menu" id="sb-ctx-menu">
         <button class="sb-ctx-item" id="sb-ctx-quote" type="button">
           <span>Quote to Chat</span>
@@ -171,6 +181,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
   const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
@@ -192,6 +203,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rawDocBtnEl.hidden = isBinary;
     if (isBinary) {
       setEditingToolbar(false);
+      rightPanelEl.hidden = true;
+      rightPanelEl.innerHTML = '';
     }
   }
 
@@ -1184,6 +1197,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (!activePath) {
       conflictHostEl.innerHTML = '';
+      rightPanelEl.hidden = true;
+      rightPanelEl.innerHTML = '';
       docEl.innerHTML = `
         <div class="sb-empty-state">
           <h3>BA Spec Browser</h3>
@@ -1194,6 +1209,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (detectMergeConflict(currentText)) {
+      rightPanelEl.hidden = true;
+      rightPanelEl.innerHTML = '';
       conflictHostEl.innerHTML = `
         <div class="sb-conflict-banner">
           <span>Merge conflict markers detected. Resolve conflicts before editing.</span>
@@ -1211,6 +1228,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     conflictHostEl.innerHTML = '';
 
     if (isRawDocMode) {
+      rightPanelEl.hidden = true;
+      rightPanelEl.innerHTML = '';
       docEl.innerHTML = '';
       const rawEditor = document.createElement('textarea');
       rawEditor.className = 'sb-raw-doc-textarea';
@@ -1247,8 +1266,38 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.appendChild(removedEl);
     }
 
+    let jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null = null;
+    const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
+
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
+      const activeDiff = diffByNewId.get(block.id);
+
+      if (block.type === 'heading') {
+        const depth = block.depth ?? 1;
+        if (depth >= 1 && depth <= 4) {
+          const rawTitle = block.raw.replace(/^#{1,6}\s+/, '');
+          const tmp = document.createElement('span');
+          tmp.innerHTML = renderInlineMarkdown(rawTitle);
+          const title = (tmp.textContent ?? rawTitle).trim();
+          if (title) {
+            outlineHeadings.push({ id: block.id, depth, title });
+          }
+        }
+      }
+
+      if (block.type === 'frontmatter' && !activeDiff) {
+        const parsedFm = parseYamlFrontmatter(block.value ?? '');
+        if (parsedFm.isPurePairs) {
+          jiraFrontmatter = {
+            block,
+            blockIdx: i,
+            gridHtml: renderFrontmatterGridHtml(parsedFm.entries),
+          };
+          continue;
+        }
+      }
+
       const wrapper = document.createElement('div');
       wrapper.className = 'sb-block';
       wrapper.setAttribute('data-block-id', block.id);
@@ -1258,7 +1307,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       wrapper.setAttribute('data-end-line', String(block.endLine));
       if (block.depth) wrapper.setAttribute('data-heading-depth', String(block.depth));
 
-      const activeDiff = diffByNewId.get(block.id);
       if (activeDiff && !activeDiff.isDiagram) {
         wrapper.classList.add('sb-diff-block');
         wrapper.innerHTML = renderDiffBlockHtml(activeDiff, renderInlineMarkdown);
@@ -1495,9 +1543,128 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.appendChild(wrapper);
     }
 
+    renderRightPanel(jiraFrontmatter, outlineHeadings);
     applyHeadingCollapse();
     enhanceInlineImages();
     requestAnimationFrame(applyStickyOffsets);
+  }
+
+  function renderRightPanel(
+    jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null,
+    outlineHeadings: Array<{ id: string; depth: number; title: string }>
+  ) {
+    rightPanelEl.innerHTML = '';
+    if (!jiraFrontmatter && outlineHeadings.length === 0) {
+      rightPanelEl.hidden = true;
+      return;
+    }
+
+    rightPanelEl.hidden = false;
+
+    if (jiraFrontmatter) {
+      const card = document.createElement('section');
+      card.className = 'sb-jira-panel';
+      card.setAttribute('aria-label', 'Document metadata');
+
+      const header = document.createElement('div');
+      header.className = 'sb-jira-panel-header';
+      header.innerHTML = `
+        <span class="sb-jira-panel-title">Details</span>
+        <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
+      `;
+
+      const body = document.createElement('div');
+      body.className = 'sb-jira-panel-body';
+      body.innerHTML = jiraFrontmatter.gridHtml;
+
+      card.append(header, body);
+      rightPanelEl.appendChild(card);
+
+      const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
+      editBtn.addEventListener('click', () => {
+        const val = jiraFrontmatter.block.value ?? '';
+        body.innerHTML = '';
+        const textarea = document.createElement('textarea');
+        textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
+        textarea.value = val;
+        textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
+
+        const actions = document.createElement('div');
+        actions.className = 'sb-jira-edit-actions';
+        actions.innerHTML = `
+          <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
+          <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
+        `;
+
+        body.append(textarea, actions);
+        editBtn.hidden = true;
+        textarea.focus();
+
+        const saveFm = () => {
+          const nextMd = `---\n${textarea.value}\n---`;
+          if (nextMd !== jiraFrontmatter.block.raw) {
+            currentText = spliceBlockLines(
+              currentText,
+              jiraFrontmatter.block.startLine,
+              jiraFrontmatter.block.endLine,
+              nextMd
+            );
+            isDirty = currentText !== savedText;
+            recomputeDiffs();
+            updateSaveUi();
+          }
+          renderDocument();
+        };
+
+        actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
+        actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
+        textarea.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            saveFm();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            renderDocument();
+          }
+        });
+      });
+    }
+
+    if (outlineHeadings.length > 0) {
+      const outlineSection = document.createElement('nav');
+      outlineSection.className = 'sb-outline-panel';
+      outlineSection.setAttribute('aria-label', 'Document headings');
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'sb-outline-title';
+      titleEl.textContent = 'Outline';
+      outlineSection.appendChild(titleEl);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'sb-outline-list';
+
+      for (const h of outlineHeadings) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sb-outline-item';
+        btn.setAttribute('data-depth', String(h.depth));
+        btn.textContent = h.title;
+        btn.title = h.title;
+        btn.addEventListener('click', () => {
+          const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
+          if (!target) return;
+          if (target.classList.contains('sb-section-hidden')) {
+            collapsedHeadings.clear();
+            applyHeadingCollapse();
+          }
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        listEl.appendChild(btn);
+      }
+
+      outlineSection.appendChild(listEl);
+      rightPanelEl.appendChild(outlineSection);
+    }
   }
 
   function enhanceInlineImages() {
@@ -1900,10 +2067,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let editableEl = commonEl.closest('[contenteditable="true"]') as HTMLElement | null;
     if (!editableEl && !activeEditor) {
-      const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      let blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const blockId = blockEl?.dataset.blockId;
       const selectedStr = sel.toString();
       if (blockEl && blockId) {
+        if (blockEl.classList.contains('sb-diff-block')) {
+          if (blockEl.classList.contains('sb-diff-removed')) return;
+          const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
+          if (activeDiff) {
+            lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, activeDiff.id);
+            recomputeDiffs();
+            renderDocument();
+            blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
+            if (!blockEl) return;
+          }
+        }
         const blocks = parseSpecBlocks(currentText);
         const idx = blocks.findIndex((b) => b.id === blockId);
         const block = idx >= 0 ? blocks[idx] : null;
