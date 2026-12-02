@@ -291,45 +291,50 @@ function exportSvgToPng(doc: Document, svgMarkup: string, filename: string): voi
 
 function buildDiagramCardShell(
   doc: Document,
-  descriptor: DiagramDescriptor
+  descriptor: DiagramDescriptor,
+  showHeader = true
 ): { card: HTMLElement; actionsEl: HTMLElement } {
   const card = doc.createElement('div');
-  card.className = `sb-diagram-card sb-diagram-kind-${descriptor.kind}`;
+  card.className = showHeader
+    ? `sb-diagram-card sb-diagram-kind-${descriptor.kind}`
+    : `sb-diagram-card sb-diagram-kind-${descriptor.kind} sb-diagram-no-header`;
   card.setAttribute('data-diagram-kind', descriptor.kind);
   if (descriptor.path) {
     card.setAttribute('data-diagram-path', descriptor.path);
   }
 
-  const bar = doc.createElement('div');
-  bar.className = 'sb-diagram-bar';
-
-  const meta = doc.createElement('div');
-  meta.className = 'sb-diagram-meta';
-
-  const badge = doc.createElement('span');
-  badge.className = 'sb-diagram-badge';
-  badge.textContent = KIND_LABELS[descriptor.kind];
-
-  const titleEl = doc.createElement('span');
-  titleEl.className = 'sb-diagram-title';
-  titleEl.textContent = descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`;
-
-  meta.appendChild(badge);
-  meta.appendChild(titleEl);
-
-  if (descriptor.path && descriptor.title && descriptor.title !== descriptor.path) {
-    const pathEl = doc.createElement('span');
-    pathEl.className = 'sb-diagram-path';
-    pathEl.textContent = descriptor.path;
-    meta.appendChild(pathEl);
-  }
-
   const actionsEl = doc.createElement('div');
   actionsEl.className = 'sb-diagram-actions';
 
-  bar.appendChild(meta);
-  bar.appendChild(actionsEl);
-  card.appendChild(bar);
+  if (showHeader) {
+    const bar = doc.createElement('div');
+    bar.className = 'sb-diagram-bar';
+
+    const meta = doc.createElement('div');
+    meta.className = 'sb-diagram-meta';
+
+    const badge = doc.createElement('span');
+    badge.className = 'sb-diagram-badge';
+    badge.textContent = KIND_LABELS[descriptor.kind];
+
+    const titleEl = doc.createElement('span');
+    titleEl.className = 'sb-diagram-title';
+    titleEl.textContent = descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`;
+
+    meta.appendChild(badge);
+    meta.appendChild(titleEl);
+
+    if (descriptor.path && descriptor.title && descriptor.title !== descriptor.path) {
+      const pathEl = doc.createElement('span');
+      pathEl.className = 'sb-diagram-path';
+      pathEl.textContent = descriptor.path;
+      meta.appendChild(pathEl);
+    }
+
+    bar.appendChild(meta);
+    bar.appendChild(actionsEl);
+    card.appendChild(bar);
+  }
 
   return { card, actionsEl };
 }
@@ -960,7 +965,8 @@ export function mountDiagramCard(
   callbacks: DiagramMountCallbacks = {}
 ): DiagramMountHandle {
   const doc = hostEl.ownerDocument ?? document;
-  const { card, actionsEl } = buildDiagramCardShell(doc, descriptor);
+  const showHeader = Boolean(callbacks.standalone) || !(descriptor.kind === 'mermaid' && descriptor.source === 'fence');
+  const { card, actionsEl } = buildDiagramCardShell(doc, descriptor, showHeader);
   if (callbacks.standalone) {
     card.classList.add('sb-diagram-standalone');
   }

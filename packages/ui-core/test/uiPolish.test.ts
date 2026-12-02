@@ -35,16 +35,25 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
   assert.ok(warnHtml.includes('<div class="spec-alert-title">WARNING</div>'));
 });
 
-test('renderBlockHtml formats table-config HTML comments with readable label', () => {
-  const html = renderBlockHtml({
+test('renderBlockHtml hides table-config HTML comments while keeping regular comments', () => {
+  const cfgHtml = renderBlockHtml({
     id: 'b-cfg',
     type: 'htmlComment',
     startLine: 49,
     endLine: 49,
-    raw: '<!-- table-config: freeze=2 -->',
+    raw: '<!-- table-config: freeze=2 widths=90,180 -->',
   });
-  assert.ok(html.includes('Table config: freeze=2'));
-  assert.ok(html.includes('class="spec-comment-pill"'));
+  assert.equal(cfgHtml, '');
+
+  const noteHtml = renderBlockHtml({
+    id: 'b-note',
+    type: 'htmlComment',
+    startLine: 50,
+    endLine: 50,
+    raw: '<!-- reviewer note -->',
+  });
+  assert.ok(noteHtml.includes('Comment'));
+  assert.ok(noteHtml.includes('class="spec-comment-pill"'));
 });
 
 test('renderBlockHtml renders standalone image paragraph as figure and omits empty caption', () => {
@@ -164,7 +173,7 @@ test('mountDiagramCard adds Edit Source action for offline mermaid fallback when
   let edited = 0;
   const handle = mountDiagramCard(
     host as unknown as HTMLElement,
-    { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'sequenceDiagram\nA->>B: Hi' },
+    { kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' },
     'sequenceDiagram\nA->>B: Hi',
     {
       onEditSource: () => {
