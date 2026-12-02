@@ -62,7 +62,7 @@ import {
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
-import { iconSvg } from './icons.ts';
+import { getFileTreeIconName, iconSvg } from './icons.ts';
 import {
   attachLeftTabInteraction,
   closeActiveMoveMenu,
@@ -75,7 +75,7 @@ import {
   computeStickyTableHeaderOffset,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
-import { computeExpandedFolderScrollLeft } from './treeScroll.ts';
+import { computeExpandedFolderScrollLeft, computeTreeBreadcrumbTrail } from './treeScroll.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -146,7 +146,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           </div>
         </div>
         <input class="sb-drawer-search" id="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
-        <div class="sb-tree" id="sb-tree"></div>
+        <div class="sb-tree-wrap">
+          <nav class="sb-tree-breadcrumbs" id="sb-tree-breadcrumbs" aria-label="Folder hierarchy" hidden>
+            <div class="sb-tree-breadcrumbs-inner"></div>
+          </nav>
+          <div class="sb-tree" id="sb-tree"></div>
+        </div>
       </div>
       <div class="sb-settings-pop" id="sb-settings-pop">
         <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
@@ -202,6 +207,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement;
   const drawerCollapseAllBtnEl = container.querySelector('#sb-drawer-collapse-all') as HTMLButtonElement;
   const drawerSearchEl = container.querySelector('#sb-drawer-search') as HTMLInputElement;
+  const treeBreadcrumbsEl = container.querySelector('#sb-tree-breadcrumbs') as HTMLElement;
+  const treeBreadcrumbsInnerEl = treeBreadcrumbsEl.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
   const treeEl = container.querySelector('#sb-tree') as HTMLElement;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
@@ -533,6 +540,44 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     drawerCollapseAllBtnEl.setAttribute('aria-label', drawerCollapseAllBtnEl.title);
   }
 
+  let lastTreeBreadcrumbKey = '';
+
+  function updateTreeBreadcrumbs() {
+    const treeRect = treeEl.getBoundingClientRect();
+    const items: Array<{ path: string; bottom: number }> = [];
+    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
+      const el = node as HTMLElement;
+      const path = el.dataset.toggleDir || el.dataset.openPath || '';
+      if (!path) return;
+      items.push({ path, bottom: el.getBoundingClientRect().bottom });
+    });
+    const trail = computeTreeBreadcrumbTrail(items, treeRect.top, treeEl.scrollTop);
+    if (trail.length === 0) {
+      if (!treeBreadcrumbsEl.hidden) {
+        treeBreadcrumbsEl.hidden = true;
+        treeBreadcrumbsInnerEl.innerHTML = '';
+        lastTreeBreadcrumbKey = '';
+      }
+      return;
+    }
+    treeBreadcrumbsEl.hidden = false;
+    const key = trail.map((s) => s.path).join('\u0000');
+    if (key !== lastTreeBreadcrumbKey) {
+      lastTreeBreadcrumbKey = key;
+      treeBreadcrumbsInnerEl.innerHTML = trail
+        .map((seg, idx) => {
+          const isLast = idx === trail.length - 1;
+          const sep =
+            idx > 0
+              ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
+              : '';
+          const currentCls = isLast ? ' is-current' : '';
+          return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
+        })
+        .join('');
+    }
+  }
+
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
     return nodes
@@ -541,8 +586,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
           if (!childrenHtml && q) return '';
           const isCollapsed = !q && collapsedDirs.has(n.path);
-          const chevron = iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 12);
-          return `<div class="sb-tree-item sb-tree-dir" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${chevron}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${isCollapsed ? '' : childrenHtml}`;
+          const chevron = `<span class="sb-tree-chevron" aria-hidden="true">${iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 10)}</span>`;
+          const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
+          return `<div class="sb-tree-item sb-tree-dir" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${chevron}${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${isCollapsed ? '' : childrenHtml}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -551,19 +597,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const isMd = isMarkdownFile(n.path);
         const isExpanded = isMd && expandedHeadingFiles.has(n.path);
         const expandBtn = isMd
-          ? `<button type="button" class="sb-tree-expand-btn" data-toggle-headings="${escapeHtml(n.path)}" aria-expanded="${String(isExpanded)}" aria-label="Show headings" title="Show headings (H1-H3)">${iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 12)}</button>`
-          : '<span style="width:18px;flex-shrink:0;"></span>';
+          ? `<button type="button" class="sb-tree-expand-btn" data-toggle-headings="${escapeHtml(n.path)}" aria-expanded="${String(isExpanded)}" aria-label="Show headings" title="Show headings (H1-H3)">${iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 10)}</button>`
+          : '<span class="sb-tree-chevron-spacer" aria-hidden="true"></span>';
+        const fileIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
         let headingsHtml = '';
         if (isExpanded) {
           const headings = fileHeadingsCache.get(n.path) ?? [];
           headingsHtml = headings
             .map(
               (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
+                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px;--sb-depth:${depth}"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
             )
             .join('');
         }
-        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px">${expandBtn}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${expandBtn}${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
       })
       .join('');
   }
@@ -589,9 +636,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const treeRect = treeEl.getBoundingClientRect();
     const curScroll = treeEl.scrollLeft;
-    const parentLabel = dirEl.querySelector('.sb-tree-item-label');
-    const parentLabelLeft = parentLabel
-      ? parentLabel.getBoundingClientRect().left - treeRect.left + curScroll
+    const parentAnchor =
+      dirEl.querySelector('.sb-tree-type-icon') ?? dirEl.querySelector('.sb-tree-item-label');
+    const parentLabelLeft = parentAnchor
+      ? parentAnchor.getBoundingClientRect().left - treeRect.left + curScroll
       : 0;
     const prefix = `${dirPath}/`;
     let maxChildTextRight = 0;
@@ -623,6 +671,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       treeEl.scrollLeft = 0;
     }
+    updateTreeBreadcrumbs();
   }
 
   function setSettingsOpen(open: boolean) {
