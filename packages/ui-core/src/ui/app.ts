@@ -1,5 +1,5 @@
 import type { FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
-import { mountDiagramCard, type DiagramMountHandle } from '../diagrams/diagramRouter.ts';
+import { isMermaidFile, mountDiagramCard, type DiagramMountHandle } from '../diagrams/diagramRouter.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -425,6 +425,54 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       activePreviewHandle = handle;
+      return;
+    }
+
+    if (isMermaidFile(relPath)) {
+      setReadOnlyBinaryToolbar(true);
+      currentText = await adapter.readFile(relPath);
+      if (loadSeq !== activeLoadSeq) return;
+      savedText = currentText;
+      lastReviewedText = currentText;
+      diffEntries = [];
+      htmlDiagrams = {};
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      jumpPill.update(diffEntries, diffMode);
+      updateSaveUi();
+      conflictHostEl.innerHTML = '';
+      filepathEl.textContent = relPath;
+
+      docEl.innerHTML = '';
+      const host = document.createElement('div');
+      host.className = 'sb-standalone-diagram-host';
+      docEl.appendChild(host);
+
+      const handle = mountDiagramCard(
+        host,
+        {
+          kind: 'mermaid',
+          source: 'embed',
+          title: getFileBasename(relPath),
+          path: relPath,
+        },
+        currentText,
+        {
+          theme: resolveEffectiveTheme(),
+          standalone: true,
+          onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+          onQuoteDiagram: (p, title) =>
+            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
+          onSaveMermaidDiagram: (nextMermaid) => {
+            currentText = nextMermaid;
+            savedText = nextMermaid;
+            lastReviewedText = nextMermaid;
+            void adapter.saveFile(relPath, nextMermaid);
+          },
+        }
+      );
+      diagramHandles.push(handle);
       return;
     }
 
@@ -1079,6 +1127,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
           onSaveHtmlDiagram: (relPath, html) => void adapter.saveHtmlDiagram(activePath, relPath, html),
+          onSaveMermaidDiagram: (nextMermaid) => {
+            if (block.diagram?.source === 'embed' && block.diagramPath) {
+              void adapter.saveHtmlDiagram(activePath, block.diagramPath, nextMermaid);
+              return;
+            }
+            if (block.diagram?.source === 'fence') {
+              const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+              const lines = currentText.split(/\r?\n/);
+              const openLine = lines[block.startLine] ?? '```mermaid';
+              const closeLine = lines[block.endLine] ?? '```';
+              const codeLines = nextMermaid.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+              const updated = [
+                ...lines.slice(0, block.startLine),
+                openLine,
+                ...codeLines,
+                closeLine,
+                ...lines.slice(block.endLine + 1),
+              ].join(eol);
+              currentText = updated;
+              savedText = updated;
+              lastReviewedText = updated;
+              isDirty = false;
+              updateSaveUi();
+              void adapter.saveFile(activePath, updated);
+            }
+          },
           onQuoteDiagram: (relPath, title) =>
             void adapter.copyToClipboard(
               title ? `@${relPath} (${title})` : `@${relPath}`,
@@ -1635,6 +1709,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   adapter.onThemeChanged?.((theme) => {
     ideTheme = theme;
     applySettings({ ...settings, ideTheme: theme });
+    if (isMermaidFile(activePath)) {
+      const effectiveTheme = resolveEffectiveTheme();
+      diagramHandles.forEach((h) => {
+        const iframe = h.getIframe();
+        if (iframe?.contentWindow) {
+          iframe.contentWindow.postMessage({ type: 'set-theme', theme: effectiveTheme }, '*');
+        } else {
+          h.updateContent(currentText);
+        }
+      });
+      return;
+    }
     renderDocument();
   });
 
@@ -1642,6 +1728,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (evt.path !== activePath) return;
     if (isBinaryOrReferencePreview(activePath)) {
       void loadFile(activePath, undefined, { recordHistory: false });
+      return;
+    }
+    if (isMermaidFile(activePath)) {
+      savedText = evt.content;
+      currentText = evt.content;
+      lastReviewedText = evt.content;
+      diagramHandles.forEach((h) => h.updateContent(evt.content));
       return;
     }
     if (!editingBlockId && !isDirty) {
