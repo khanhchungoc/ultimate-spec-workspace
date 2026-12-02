@@ -834,35 +834,6 @@
   opacity: 0.9;
 }
 
-.sb-tree-expand-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 16px;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--sb-muted);
-  opacity: 0.42;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: opacity 120ms ease, background 120ms ease;
-}
-
-.sb-tree-item:hover .sb-tree-expand-btn,
-.sb-tree-expand-btn:hover,
-.sb-tree-expand-btn:focus-visible {
-  opacity: 0.85;
-}
-
-.sb-tree-expand-btn:hover {
-  background: var(--sb-raised);
-  color: var(--sb-fg);
-}
-
 .sb-tree-heading {
   font-size: 12px;
   color: var(--sb-muted);
