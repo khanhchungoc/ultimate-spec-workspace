@@ -36,7 +36,12 @@ export type IconName =
   | 'strikethrough'
   | 'task'
   | 'minus'
-  | 'diagram';
+  | 'diagram'
+  | 'folder'
+  | 'folder-open'
+  | 'file'
+  | 'file-code'
+  | 'mail';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -92,7 +97,70 @@ const ICON_PATHS: Record<IconName, string> = {
   task: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>',
   minus: '<path d="M5 12h14"/>',
   diagram: '<rect width="7" height="5" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="16" rx="1"/><path d="M6.5 8v4a2 2 0 0 0 2 2h9v2"/>',
+  folder:
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  'folder-open':
+    '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  file:
+    '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  'file-code':
+    '<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
+
+const FILE_TYPE_ICONS: Record<string, IconName> = {
+  md: 'files',
+  markdown: 'files',
+  mdx: 'files',
+  txt: 'files',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  webp: 'image',
+  gif: 'image',
+  svg: 'image',
+  avif: 'image',
+  bmp: 'image',
+  ico: 'image',
+  xlsx: 'table',
+  xls: 'table',
+  csv: 'table',
+  tsv: 'table',
+  mmd: 'diagram',
+  mermaid: 'diagram',
+  drawio: 'diagram',
+  bpmn: 'diagram',
+  dmn: 'diagram',
+  puml: 'diagram',
+  excalidraw: 'diagram',
+  eml: 'mail',
+  msg: 'mail',
+  json: 'file-code',
+  yaml: 'file-code',
+  yml: 'file-code',
+  toml: 'file-code',
+  xml: 'file-code',
+  ts: 'file-code',
+  tsx: 'file-code',
+  js: 'file-code',
+  jsx: 'file-code',
+  py: 'file-code',
+  css: 'file-code',
+  html: 'file-code',
+  sh: 'file-code',
+  sql: 'file-code',
+};
+
+/**
+ * Returns the icon name for a file path based on its extension.
+ */
+export function getFileTreeIconName(filePath: string): IconName {
+  const base = filePath.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx <= 0) return 'file';
+  const ext = base.slice(dotIdx + 1).toLowerCase();
+  return FILE_TYPE_ICONS[ext] ?? 'file';
+}
 
 /**
  * Renders a crisp single-stroke Lucide-style inline SVG icon.
