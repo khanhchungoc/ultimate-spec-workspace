@@ -85,9 +85,12 @@ import {
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
 import {
+  collapseMiddleBreadcrumbSegments,
   computeExpandedFolderScrollLeft,
   computeTreeBreadcrumbTrail,
   getDirectParentDir,
+  isTreeDirCollapsed,
+  restoreExpandedDirs,
 } from './treeScroll.ts';
 import { mountTableEditor } from './tableEditor.ts';
 
@@ -121,7 +124,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let hasRightPanelContent = false;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
   const collapsedHeadings = new Set<string>();
-  const collapsedDirs = new Set<string>();
+  const expandedDirs = new Set<string>();
   const expandedHeadingFiles = new Set<string>();
   const fileHeadingsCache = new Map<string, Array<{ depth: number; text: string; slug: string }>>();
   const navHistory = createNavigationHistory();
@@ -322,6 +325,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(settings);
   }
 
+  function persistExpandedDirs() {
+    settings = { ...settings, expandedDirs: Array.from(expandedDirs) };
+    void adapter.saveSettings(settings);
+  }
+
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
@@ -333,7 +341,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
+    if (Array.isArray(s.expandedDirs)) {
+      expandedDirs.clear();
+      for (const dir of restoreExpandedDirs(s.expandedDirs)) {
+        expandedDirs.add(dir);
+      }
+    }
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
@@ -447,6 +462,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onOpenInTab: (relPath, headingSlug) => {
       if (relPath === activePath) {
         scrollToHeadingSlug(headingSlug);
+      } else if (adapter.openInNewTab) {
+        void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
+          void loadFile(relPath, headingSlug);
+        });
       } else {
         void loadFile(relPath, headingSlug);
       }
@@ -557,7 +576,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateCollapseAllButton() {
     const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => !collapsedDirs.has(d));
+    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
     drawerCollapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
     drawerCollapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
     drawerCollapseAllBtnEl.setAttribute('aria-label', drawerCollapseAllBtnEl.title);
@@ -574,15 +593,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!path) return;
       items.push({ path, bottom: el.getBoundingClientRect().bottom });
     });
-    const barOverlap = treeBreadcrumbsEl.hidden
-      ? 0
-      : Math.min(treeBreadcrumbsEl.offsetHeight || 26, treeEl.scrollTop);
-    const trail = computeTreeBreadcrumbTrail(items, treeRect.top + barOverlap, treeEl.scrollTop);
+    const curHeight = treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight || 26;
+    const barOverlap = treeBreadcrumbsEl.hidden ? 0 : Math.min(curHeight, treeEl.scrollTop);
+    let trail = computeTreeBreadcrumbTrail(items, treeRect.top + barOverlap, treeEl.scrollTop);
+    if (!treeBreadcrumbsEl.hidden && curHeight > 28) {
+      const minOverlap = Math.min(26, treeEl.scrollTop);
+      const minTrail = computeTreeBreadcrumbTrail(items, treeRect.top + minOverlap, treeEl.scrollTop);
+      if (minTrail.length > trail.length) {
+        trail = minTrail;
+      }
+    }
     if (trail.length === 0) {
       if (!treeBreadcrumbsEl.hidden) {
         treeBreadcrumbsEl.hidden = true;
         treeBreadcrumbsInnerEl.innerHTML = '';
         lastTreeBreadcrumbKey = '';
+        treeEl.style.scrollPaddingTop = '';
       }
       return;
     }
@@ -590,17 +616,35 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const key = trail.map((s) => s.path).join('\u0000');
     if (key !== lastTreeBreadcrumbKey) {
       lastTreeBreadcrumbKey = key;
-      treeBreadcrumbsInnerEl.innerHTML = trail
-        .map((seg, idx) => {
-          const isLast = idx === trail.length - 1;
-          const sep =
-            idx > 0
-              ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
-              : '';
-          const currentCls = isLast ? ' is-current' : '';
-          return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
-        })
-        .join('');
+      const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
+        segs
+          .map((seg, idx) => {
+            const isLast = idx === segs.length - 1;
+            const sep =
+              idx > 0
+                ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
+                : '';
+            const currentCls = isLast ? ' is-current' : '';
+            const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
+            const title = seg.isEllipsis ? seg.path : seg.path;
+            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(title)}">${escapeHtml(seg.name)}</button>`;
+          })
+          .join('');
+
+      treeBreadcrumbsInnerEl.innerHTML = renderSegments(trail);
+      const maxMiddle = Math.max(0, trail.length - 2);
+      for (let collapse = 1; collapse <= maxMiddle; collapse++) {
+        const innerH = treeBreadcrumbsInnerEl.scrollHeight;
+        const boxH = treeBreadcrumbsEl.clientHeight;
+        if (boxH <= 0 || innerH <= boxH - 8) break;
+        treeBreadcrumbsInnerEl.innerHTML = renderSegments(
+          collapseMiddleBreadcrumbSegments(trail, collapse)
+        );
+      }
+    }
+    const headerHeight = treeBreadcrumbsEl.offsetHeight;
+    if (headerHeight > 0) {
+      treeEl.style.scrollPaddingTop = `${headerHeight + 4}px`;
     }
   }
 
@@ -612,13 +656,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (n.kind === 'dir') {
           const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
           if (!childrenHtml && q) return '';
-          const isCollapsed = !q && collapsedDirs.has(n.path);
+          const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
           const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
           const activeParentCls = isActiveParent ? ' is-active-parent' : '';
           const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
           const childrenWrap = isCollapsed
             ? ''
-            : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}">${childrenHtml}</div>`;
+            : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           return `<div class="sb-tree-item sb-tree-dir${activeParentCls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
@@ -2556,12 +2600,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   drawerCollapseAllBtnEl.addEventListener('click', () => {
     const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => !collapsedDirs.has(d));
+    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
-      allDirs.forEach((d) => collapsedDirs.add(d));
+      expandedDirs.clear();
     } else {
-      collapsedDirs.clear();
+      allDirs.forEach((d) => expandedDirs.add(d));
     }
+    persistExpandedDirs();
     updateCollapseAllButton();
     renderTreeView();
   });
@@ -2662,14 +2707,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
-    const expanding = collapsedDirs.has(dirPath);
+    const expanding = !expandedDirs.has(dirPath);
     if (expanding) {
-      collapsedDirs.delete(dirPath);
+      expandedDirs.add(dirPath);
+      persistExpandedDirs();
       updateCollapseAllButton();
       renderTreeView(dirPath);
       return;
     }
-    collapsedDirs.add(dirPath);
+    expandedDirs.delete(dirPath);
+    persistExpandedDirs();
     updateCollapseAllButton();
     if (dirEl) {
       dirEl.setAttribute('aria-expanded', 'false');
@@ -2680,7 +2727,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
     ) as HTMLElement | null;
     animateFolderCollapse(childrenEl, () => {
-      if (collapsedDirs.has(dirPath)) {
+      if (!expandedDirs.has(dirPath)) {
         renderTreeView();
       }
     });
@@ -3269,9 +3316,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     entry?.iframe.contentWindow?.postMessage({ type: 'save-confirmed' }, '*');
   });
 
-  adapter.onSwitchFile?.((nextPath) => {
+  adapter.onSwitchFile?.((nextPath, headingSlug) => {
     if (nextPath && nextPath !== activePath) {
-      void loadFile(nextPath);
+      void loadFile(nextPath, headingSlug);
+    } else if (headingSlug) {
+      scrollToHeadingSlug(headingSlug);
     }
   });
 
@@ -3337,7 +3386,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       await toggleDrawer(true);
       renderDocument();
     } else {
-      await loadFile(initial);
+      const initialHeading = adapter.consumeInitialHeading
+        ? await adapter.consumeInitialHeading(initial)
+        : null;
+      await loadFile(initial, initialHeading);
     }
   })();
 }

@@ -5,8 +5,8 @@ export interface TableConfig {
 }
 
 const TABLE_CONFIG_COMMENT_RE = /^\s*<!--\s*table-config:\s*([\s\S]*?)\s*-->\s*$/i;
-const BULLET_LINE_RE = /^\s*([-*+])\s+(.*)$/;
-const ORDERED_LINE_RE = /^\s*\d+\.\s+(.*)$/;
+const BULLET_LINE_RE = /^([ \t]*)([-*+])\s+(.*)$/;
+const ORDERED_LINE_RE = /^([ \t]*)(\d+)\.\s+(.*)$/;
 
 /**
  * Parses a `<!-- table-config: ... -->` HTML comment into partial config values.
@@ -165,13 +165,17 @@ export function renderTableCellHtml(
 
   const segments = cellMd.split(/<br\s*\/?>|\r?\n/gi);
   type BulletMarker = '-' | '*' | '+';
-  type ListItem = { text: string; bullet?: BulletMarker };
+  type CellListItem = { text: string; bullet?: BulletMarker; children: CellListNode[] };
+  type CellListNode = { kind: 'ul' | 'ol'; indent: number; start?: number; items: CellListItem[] };
   type Chunk =
-    | { kind: 'ul' | 'ol'; items: ListItem[] }
+    | { kind: 'list'; root: CellListNode }
     | { kind: 'prose'; lines: string[] };
 
   const chunks: Chunk[] = [];
+  const stack: CellListNode[] = [];
+
   const pushProse = (line: string) => {
+    stack.length = 0;
     const last = chunks[chunks.length - 1];
     if (last && last.kind === 'prose') {
       last.lines.push(line);
@@ -179,30 +183,82 @@ export function renderTableCellHtml(
       chunks.push({ kind: 'prose', lines: [line] });
     }
   };
-  const pushListItem = (kind: 'ul' | 'ol', itemText: string, bullet?: BulletMarker) => {
-    const last = chunks[chunks.length - 1];
-    if (last && last.kind === kind) {
-      last.items.push({ text: itemText, bullet });
-    } else {
-      chunks.push({ kind, items: [{ text: itemText, bullet }] });
+
+  const pushListItem = (
+    kind: 'ul' | 'ol',
+    indent: number,
+    itemText: string,
+    bullet?: BulletMarker,
+    start?: number
+  ) => {
+    while (stack.length > 0 && indent < stack[stack.length - 1].indent) {
+      stack.pop();
     }
+
+    if (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      if (indent > top.indent && top.items.length > 0) {
+        const childList: CellListNode = { kind, indent, start, items: [] };
+        top.items[top.items.length - 1].children.push(childList);
+        stack.push(childList);
+      } else if (indent === top.indent && kind !== top.kind) {
+        stack.pop();
+        const parent = stack[stack.length - 1];
+        if (parent && parent.items.length > 0) {
+          const siblingList: CellListNode = { kind, indent, start, items: [] };
+          parent.items[parent.items.length - 1].children.push(siblingList);
+          stack.push(siblingList);
+        }
+      }
+    }
+
+    if (stack.length === 0) {
+      const root: CellListNode = { kind, indent, start, items: [] };
+      chunks.push({ kind: 'list', root });
+      stack.push(root);
+    }
+
+    stack[stack.length - 1].items.push({ text: itemText, bullet, children: [] });
   };
 
   for (const seg of segments) {
     const bulletMatch = seg.match(BULLET_LINE_RE);
     if (bulletMatch) {
-      pushListItem('ul', bulletMatch[2], bulletMatch[1] as BulletMarker);
+      const indent = bulletMatch[1].replace(/\t/g, '  ').length;
+      pushListItem('ul', indent, bulletMatch[3], bulletMatch[2] as BulletMarker);
       continue;
     }
     const orderedMatch = seg.match(ORDERED_LINE_RE);
     if (orderedMatch) {
-      pushListItem('ol', orderedMatch[1]);
+      const indent = orderedMatch[1].replace(/\t/g, '  ').length;
+      const start = Number(orderedMatch[2]);
+      pushListItem('ol', indent, orderedMatch[3], undefined, Number.isFinite(start) ? start : 1);
       continue;
     }
     pushProse(seg);
   }
 
-  const hasList = chunks.some((c) => c.kind !== 'prose');
+  const hasList = chunks.some((c) => c.kind === 'list');
+
+  const renderListNode = (node: CellListNode): string => {
+    const firstBullet = node.items[0]?.bullet;
+    const listBullet: BulletMarker =
+      node.kind === 'ul' && (firstBullet === '*' || firstBullet === '+') ? firstBullet : '-';
+    const ulAttr = node.kind === 'ul' && listBullet !== '-' ? ` data-bullet="${listBullet}"` : '';
+    const startAttr =
+      node.kind === 'ol' && node.start && node.start !== 1 ? ` start="${node.start}"` : '';
+    const lis = node.items
+      .map((item) => {
+        const itemAttr =
+          node.kind === 'ul' && item.bullet && item.bullet !== listBullet
+            ? ` data-bullet="${item.bullet}"`
+            : '';
+        const childrenHtml = item.children.map(renderListNode).join('');
+        return `<li${itemAttr}>${renderInline(item.text, false)}${childrenHtml}</li>`;
+      })
+      .join('');
+    return `<${node.kind}${startAttr}${ulAttr}>${lis}</${node.kind}>`;
+  };
 
   return chunks
     .map((chunk) => {
@@ -213,27 +269,89 @@ export function renderTableCellHtml(
         }
         return chunk.lines.map((line) => renderInline(line, false)).join('<br>');
       }
-      const firstBullet = chunk.items[0]?.bullet;
-      const listBullet: BulletMarker =
-        chunk.kind === 'ul' && (firstBullet === '*' || firstBullet === '+') ? firstBullet : '-';
-      const ulAttr = chunk.kind === 'ul' && listBullet !== '-' ? ` data-bullet="${listBullet}"` : '';
-      const lis = chunk.items
-        .map((item) => {
-          const itemAttr =
-            chunk.kind === 'ul' && item.bullet && item.bullet !== listBullet
-              ? ` data-bullet="${item.bullet}"`
-              : '';
-          return `<li${itemAttr}>${renderInline(item.text, false)}</li>`;
-        })
-        .join('');
-      return `<${chunk.kind}${ulAttr}>${lis}</${chunk.kind}>`;
+      return renderListNode(chunk.root);
     })
     .join('');
 }
 
+function serializeListElement(
+  el: HTMLElement,
+  inlineSerializer: (node: Node) => string,
+  listIndent = ''
+): string[] {
+  const segments: string[] = [];
+  const tag = (el.tagName ?? '').toLowerCase();
+  const isOrdered = tag === 'ol';
+  const rawListBullet = el.getAttribute?.('data-bullet');
+  const listBullet = rawListBullet === '*' || rawListBullet === '+' ? rawListBullet : '-';
+  const startAttr = isOrdered ? Number(el.getAttribute?.('start')) : NaN;
+  const startNum = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
+  let itemIdx = 0;
+  let lastPrefixLen = isOrdered ? 3 : 2;
+
+  for (const listChild of Array.from(el.childNodes ?? [])) {
+    if (listChild.nodeType !== 1) continue;
+    const listChildEl = listChild as HTMLElement;
+    const listChildTag = (listChildEl.tagName ?? '').toLowerCase();
+    if (listChildTag === 'ul' || listChildTag === 'ol') {
+      segments.push(
+        ...serializeListElement(
+          listChildEl,
+          inlineSerializer,
+          `${listIndent}${' '.repeat(lastPrefixLen)}`
+        )
+      );
+      continue;
+    }
+    if (listChildTag !== 'li') continue;
+
+    const liParts: string[] = [];
+    const nestedLists: HTMLElement[] = [];
+    for (const liChild of Array.from(listChildEl.childNodes ?? [])) {
+      if (liChild.nodeType === 1) {
+        const childTag = ((liChild as HTMLElement).tagName ?? '').toLowerCase();
+        if (childTag === 'ul' || childTag === 'ol') {
+          nestedLists.push(liChild as HTMLElement);
+          continue;
+        }
+        if (childTag === 'p' || childTag === 'div') {
+          const blockSegs = serializeChildSegments(liChild, inlineSerializer, listIndent);
+          if (blockSegs.length > 0) {
+            liParts.push(blockSegs.join('<br>'));
+          }
+          continue;
+        }
+      }
+      const part =
+        liChild.nodeType === 3
+          ? (liChild.textContent ?? '').replace(/\r?\n/g, '<br>')
+          : inlineSerializer(liChild).replace(/\r?\n/g, '<br>');
+      if (part) liParts.push(part);
+    }
+    // Strip browser contenteditable sentinel <br> at the end of <li>.
+    if (liParts.length > 0 && liParts[liParts.length - 1] === '<br>') {
+      liParts.pop();
+    }
+    const liText = liParts.join('').replace(/<br>$/i, '');
+    const liBulletAttr = listChildEl.getAttribute?.('data-bullet');
+    const bullet =
+      liBulletAttr === '*' || liBulletAttr === '+' || liBulletAttr === '-' ? liBulletAttr : listBullet;
+    const prefix = isOrdered ? `${startNum + itemIdx}. ` : `${bullet} `;
+    lastPrefixLen = prefix.length;
+    itemIdx++;
+    segments.push(`${listIndent}${prefix}${liText}`);
+    const childIndent = `${listIndent}${' '.repeat(prefix.length)}`;
+    for (const nestedList of nestedLists) {
+      segments.push(...serializeListElement(nestedList, inlineSerializer, childIndent));
+    }
+  }
+  return segments;
+}
+
 function serializeChildSegments(
   container: Node,
-  inlineSerializer: (node: Node) => string
+  inlineSerializer: (node: Node) => string,
+  listIndent = ''
 ): string[] {
   const segments: string[] = [];
   let inlineParts: string[] = [];
@@ -271,56 +389,13 @@ function serializeChildSegments(
 
     if (tag === 'ul' || tag === 'ol') {
       flushInline(true);
-      const isOrdered = tag === 'ol';
-      const rawListBullet = el.getAttribute?.('data-bullet');
-      const listBullet = rawListBullet === '*' || rawListBullet === '+' ? rawListBullet : '-';
-      const liNodes = Array.from(el.childNodes ?? []).filter(
-        (n): n is HTMLElement => n.nodeType === 1 && ((n as HTMLElement).tagName ?? '').toLowerCase() === 'li'
-      );
-      liNodes.forEach((li, idx) => {
-        const liParts: string[] = [];
-        const nestedSegs: string[] = [];
-        for (const liChild of Array.from(li.childNodes ?? [])) {
-          if (liChild.nodeType === 1) {
-            const childTag = ((liChild as HTMLElement).tagName ?? '').toLowerCase();
-            if (childTag === 'ul' || childTag === 'ol') {
-              nestedSegs.push(...serializeChildSegments(liChild, inlineSerializer));
-              continue;
-            }
-            if (childTag === 'p' || childTag === 'div') {
-              const blockSegs = serializeChildSegments(liChild, inlineSerializer);
-              if (blockSegs.length > 0) {
-                liParts.push(blockSegs.join('<br>'));
-              }
-              continue;
-            }
-          }
-          const part =
-            liChild.nodeType === 3
-              ? (liChild.textContent ?? '').replace(/\r?\n/g, '<br>')
-              : inlineSerializer(liChild).replace(/\r?\n/g, '<br>');
-          if (part) liParts.push(part);
-        }
-        // Strip browser contenteditable sentinel <br> at the end of <li>.
-        if (liParts.length > 0 && liParts[liParts.length - 1] === '<br>') {
-          liParts.pop();
-        }
-        const liText = liParts.join('').replace(/<br>$/i, '');
-        const liBulletAttr = li.getAttribute?.('data-bullet');
-        const bullet =
-          liBulletAttr === '*' || liBulletAttr === '+' || liBulletAttr === '-' ? liBulletAttr : listBullet;
-        const prefix = isOrdered ? `${idx + 1}. ` : `${bullet} `;
-        segments.push(`${prefix}${liText}`);
-        for (const nested of nestedSegs) {
-          segments.push(nested);
-        }
-      });
+      segments.push(...serializeListElement(el, inlineSerializer, listIndent));
       continue;
     }
 
     if (tag === 'p' || tag === 'div') {
       flushInline(true);
-      const innerSegs = serializeChildSegments(el, inlineSerializer);
+      const innerSegs = serializeChildSegments(el, inlineSerializer, listIndent);
       if (innerSegs.length === 1 && innerSegs[0] === '<br>') {
         segments.push('');
       } else if (innerSegs.length > 0) {
