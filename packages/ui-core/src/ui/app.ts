@@ -133,6 +133,7 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
+import { UPDATING_WINDOW_MS, createFileActivityTracker } from './fileActivity.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -196,6 +197,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 14)}</button>
         </div>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
+        <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
         <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>${iconSvg('save', 15)}<span>Save</span></button>
         <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled>Cancel</button>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
@@ -274,6 +276,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
+  const fileActivityEl = container.querySelector('#sb-file-activity') as HTMLElement;
   const drawerBtnEl = container.querySelector('#sb-drawer-btn') as HTMLButtonElement;
   const saveBtnEl = container.querySelector('#sb-save-btn') as HTMLButtonElement;
   const cancelBtnEl = container.querySelector('#sb-cancel-btn') as HTMLButtonElement;
@@ -385,6 +388,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * Shows the path with the directory part truncating first so the file name
    * always reads left-to-right and stays visible; full path goes in the tooltip.
    */
+  const fileActivity = createFileActivityTracker();
+  const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function fileActivityClass(path: string, isDir = false): string {
+    const updating = isDir ? fileActivity.isUpdatingUnder(path) : fileActivity.isUpdating(path);
+    if (updating) return ' is-updating';
+    const unseen = isDir ? fileActivity.hasUnseenChangeUnder(path) : fileActivity.hasUnseenChange(path);
+    return unseen ? ' has-unseen-change' : '';
+  }
+
+  /** Syncs the header badge and file-list markers without re-rendering the tree. */
+  function updateFileActivityUi() {
+    fileActivityEl.hidden = !activePath || !fileActivity.isUpdating(activePath);
+    treeEl
+      .querySelectorAll<HTMLElement>('.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir]')
+      .forEach((node) => {
+        const isDir = node.dataset.toggleDir !== undefined;
+        const cls = fileActivityClass((isDir ? node.dataset.toggleDir : node.dataset.openPath) ?? '', isDir);
+        node.classList.toggle('is-updating', cls === ' is-updating');
+        node.classList.toggle('has-unseen-change', cls === ' has-unseen-change');
+      });
+  }
+
   function setFilepath(path: string) {
     filepathEl.textContent = '';
     filepathEl.title = path;
@@ -905,11 +931,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const childrenWrap = isCollapsed
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${fileActivityClass(n.path, true)}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Has files changed since you last opened them" aria-label="Changed"></span></div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
         const activeCls = isActive ? ' active' : '';
+        const activityCls = fileActivityClass(n.path);
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const isMd = isMarkdownFile(n.path);
         const isExpanded = isMd && expandedHeadingFiles.has(n.path);
@@ -925,7 +952,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             )
             .join('');
         }
-        return `<div class="sb-tree-item${activeCls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span></div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${activityCls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Changed since you last opened it" aria-label="Changed"></span></div>${headingsHtml}`;
       })
       .join('');
   }
@@ -1030,6 +1057,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     closeInlineLightbox?.();
     closeInlineLightbox = null;
     activePath = relPath;
+    fileActivity.markSeen(relPath);
+    updateFileActivityUi();
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -4385,6 +4414,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     renderDocument();
+  });
+
+  // Live "being updated" signal: any write the host reports, for any file.
+  adapter.onFileActivity?.((path) => {
+    fileActivity.record(path, activePath);
+    updateFileActivityUi();
+    clearTimeout(fileActivityTimers.get(path));
+    fileActivityTimers.set(
+      path,
+      setTimeout(() => {
+        fileActivityTimers.delete(path);
+        updateFileActivityUi();
+      }, UPDATING_WINDOW_MS + 50)
+    );
   });
 
   adapter.onExternalChange((evt) => {
