@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   formatShortcutHint,
   getActionBarGroups,
+  getBlockMenuItems,
   getBlockTypeLabel,
 } from '../src/ui/actionBar.ts';
 import {
@@ -112,6 +113,14 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   assert.ok(!ids.includes('convert:mermaid'));
   assert.ok(!ids.includes('submenu:freeze'));
   assert.ok(!ids.includes('table:add-row-below'));
+  assert.ok(!ids.includes('fmt:ul'));
+  assert.ok(!ids.includes('fmt:ol'));
+
+  const textStyleGroup = groups.find((g) => g.id === 'text-style');
+  assert.deepEqual(
+    textStyleGroup?.items.map((i) => i.id),
+    ['fmt:bold', 'fmt:italic', 'fmt:underline', 'fmt:strikethrough', 'fmt:code', 'fmt:link']
+  );
 
   const blockTypeItem = findItem(groups, 'submenu:block-type');
   assert.equal(blockTypeItem?.label, 'H2');
@@ -128,6 +137,32 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
 
   assert.equal(formatShortcutHint('⌘B', true), '⌘B');
   assert.equal(formatShortcutHint('⌘⇧X', false), 'Ctrl+Shift+X');
+});
+
+test('getBlockMenuItems omits mermaid, table, and divider when converting and includes them when inserting', () => {
+  const convertMenu = getBlockMenuItems(false);
+  const convertKinds = [
+    ...convertMenu.textAndHeadings,
+    ...convertMenu.lists,
+    ...convertMenu.blocksBeforeCallout,
+    ...convertMenu.blocksAfterCallout,
+  ].map((o) => o.kind);
+  assert.ok(!convertKinds.includes('mermaid'));
+  assert.ok(!convertKinds.includes('table'));
+  assert.ok(!convertKinds.includes('divider'));
+  assert.ok(convertKinds.includes('code'));
+
+  const insertMenu = getBlockMenuItems(true);
+  const insertKinds = [
+    ...insertMenu.textAndHeadings,
+    ...insertMenu.lists,
+    ...insertMenu.blocksBeforeCallout,
+    ...insertMenu.blocksAfterCallout,
+  ].map((o) => o.kind);
+  assert.ok(insertKinds.includes('mermaid'));
+  assert.ok(insertKinds.includes('table'));
+  assert.ok(insertKinds.includes('divider'));
+  assert.ok(insertKinds.includes('code'));
 });
 
 test('getBlockTypeLabel reflects current block target and subtype', () => {
