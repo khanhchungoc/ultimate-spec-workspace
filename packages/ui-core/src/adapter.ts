@@ -20,6 +20,7 @@ export interface UserSettings {
   drawerPinned?: boolean;
   drawerWidth?: number;
   contentWidth?: 'centered' | 'full';
+  rightPanelCollapsed?: boolean;
 }
 
 export interface StorageCapabilities {
