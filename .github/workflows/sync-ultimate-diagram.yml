@@ -1,0 +1,72 @@
+name: Sync Ultimate Diagram
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  repository_dispatch:
+    types: [ultimate-diagram-release]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-ultimate-diagram
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Update ultimate-diagram package
+        run: |
+          npm install -D ultimate-diagram@latest --workspace=packages/ui-core
+          npm run sync:ultimate-diagram
+
+      - name: Check for changes
+        id: diff
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            VER=$(node -p "require('./node_modules/ultimate-diagram/package.json').version")
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "version=$VER" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify tests and build
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          npm test
+          npm run build
+
+      - name: Open and merge sync PR
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="chore/sync-ultimate-diagram-v${{ steps.diff.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add -A
+          git commit -m "chore: sync ultimate-diagram v${{ steps.diff.outputs.version }}"
+          git push -f origin "$BRANCH"
+          if ! gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore: sync ultimate-diagram v${{ steps.diff.outputs.version }}" \
+              --body "Automated sync from npm package \`ultimate-diagram@${{ steps.diff.outputs.version }}\`."
+          fi
+          gh pr merge "$BRANCH" --merge || true
