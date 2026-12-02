@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import {
   classifyDiagramEmbed,
   classifyDiagramFence,
+  isMermaidFile,
   mountDiagramCard,
 } from '../src/diagrams/diagramRouter.ts';
+import {
+  buildUltimateDiagramHtml,
+  detectUltimateDiagram,
+} from '../src/diagrams/ultimateDiagram/renderer.ts';
 
 class MockClassList {
   private set = new Set<string>();
@@ -318,7 +323,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
   try {
     const handle = mountDiagramCard(
       host,
-      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'graph LR; A-->B;' },
+      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' },
       undefined,
       { theme: 'dark' }
     );
@@ -337,7 +342,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
     );
 
     const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
-    assert.equal(stage.innerHTML, '<svg data-code="16"></svg>');
+    assert.equal(stage.innerHTML, '<svg data-code="30"></svg>');
 
     buttons[0].click(); // Zoom +
     assert.equal(stage.style.transform, 'translate(0px, 0px) scale(1.2)');
@@ -393,4 +398,78 @@ test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in 
 
     handle.destroy();
   }
+});
+
+test('isMermaidFile detects .mmd and .mermaid paths', () => {
+  assert.equal(isMermaidFile('diagrams/flow.mmd'), true);
+  assert.equal(isMermaidFile('diagrams/class.MERMAID?v=1#top'), true);
+  assert.equal(isMermaidFile('specs/readme.md'), false);
+  assert.equal(isMermaidFile('diagrams/flow.html'), false);
+});
+
+test('detectUltimateDiagram and buildUltimateDiagramHtml support all 6 Ultimate Diagram types and reject unsupported ones', async () => {
+  assert.equal(detectUltimateDiagram('flowchart LR\nA-->B').kind, 'flowchart');
+  assert.equal(detectUltimateDiagram('%% @type usecase\nflowchart LR\nA([User])-->uc1((Login))').kind, 'usecase');
+  assert.equal(detectUltimateDiagram('sequenceDiagram\nAlice->>Bob: Hi').kind, 'sequence');
+  assert.equal(detectUltimateDiagram('erDiagram\nUSER ||--o{ ORDER : places').kind, 'erd');
+  assert.equal(detectUltimateDiagram('C4Context\nPerson(u, "User")').kind, 'c4');
+  assert.equal(detectUltimateDiagram('gantt\ntitle Roadmap\nsection S\nTask :t1, 2026-01-01, 3d').kind, 'gantt');
+
+  assert.equal(detectUltimateDiagram('stateDiagram-v2\n[*] --> Active').kind, '');
+  assert.equal(detectUltimateDiagram('classDiagram\nClass01 <|-- Class02').kind, '');
+  assert.equal(detectUltimateDiagram('pie\n"A": 50\n"B": 50').kind, '');
+
+  const built = await buildUltimateDiagramHtml('flowchart', 'flowchart LR\n  A[Start] --> B[End]', {
+    title: 'Checkout Flow',
+    theme: 'dark',
+  });
+  assert.ok(built.html.includes('name="sb-mermaid-host"'));
+  assert.ok(built.html.includes('data-theme","dark"'));
+  assert.ok(built.html.includes('Checkout Flow'));
+  assert.ok(built.html.includes('id="diagram-data"'));
+  assert.ok(!built.html.includes('__SB_DATA__'));
+  assert.ok(!built.html.includes('__SB_TITLE__'));
+  assert.ok(!built.html.includes('__SB_THEME__'));
+});
+
+test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate Diagram iframe with editable controls and save bridge', async () => {
+  const doc = new MockDocument();
+  const host = doc.createElement('div') as unknown as HTMLElement;
+  const saved: string[] = [];
+  const edited: number[] = [];
+
+  const handle = mountDiagramCard(
+    host,
+    { kind: 'mermaid', source: 'fence', title: 'Flow', code: 'flowchart LR\n  A[Start] --> B[End]' },
+    undefined,
+    {
+      theme: 'light',
+      standalone: true,
+      onEditSource: () => edited.push(1),
+      onSaveMermaidDiagram: (mmd) => saved.push(mmd),
+    }
+  );
+
+  await new Promise((r) => setTimeout(r, 30));
+
+  const iframe = handle.getIframe() as unknown as MockElement | null;
+  assert.ok(iframe, 'expected Ultimate Diagram iframe to be mounted');
+  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(iframe.getAttribute('data-ultimate-kind'), 'flowchart');
+  assert.ok(String(iframe.srcdoc).includes('name="sb-mermaid-host"'));
+
+  const hostMock = host as unknown as MockElement;
+  const card = hostMock.findAll((el) => el.className.includes('sb-diagram-card'))[0];
+  assert.ok(card.classList.contains('sb-diagram-standalone'));
+
+  const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
+  assert.deepEqual(
+    buttons.map((b) => b.textContent),
+    ['Fullscreen', 'Export PNG', 'Edit Source']
+  );
+  buttons[2].click();
+  assert.equal(edited.length, 1);
+
+  handle.destroy();
+  assert.deepEqual(saved, []);
 });

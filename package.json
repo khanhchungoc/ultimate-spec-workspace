@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "test": "npm test --workspace=packages/ui-core",
-    "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext"
+    "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext",
+    "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py"
   }
 }
