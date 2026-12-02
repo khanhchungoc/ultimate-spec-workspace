@@ -1,24 +1,39 @@
 :root {
-  --sb-bg: var(--vscode-editor-background, #ffffff);
-  --sb-surface: var(--vscode-sideBar-background, #f8fafc);
-  --sb-raised: #f1f5f9;
-  --sb-fg: var(--vscode-editor-foreground, #0f172a);
-  --sb-secondary: #475569;
-  --sb-muted: var(--vscode-descriptionForeground, #64748b);
-  --sb-border: var(--vscode-panel-border, rgba(15, 23, 42, 0.1));
-  --sb-hover: var(--vscode-list-hoverBackground, rgba(15, 23, 42, 0.04));
-  --sb-accent: var(--vscode-button-background, #2563eb);
-  --sb-accent-fg: var(--vscode-button-foreground, #ffffff);
-  --sb-link: var(--vscode-textLink-foreground, #1d4ed8);
-  --sb-danger: #dc2626;
-  --sb-danger-fg: #ffffff;
-  --sb-secondary-bg: var(--vscode-button-secondaryBackground, #f1f5f9);
-  --sb-secondary-fg: var(--vscode-button-secondaryForeground, #0f172a);
+  --sb-bg: var(--vscode-editor-background, var(--bg-page, #ffffff));
+  --sb-surface: var(--vscode-sideBar-background, var(--bg-panel, #f8fafc));
+  --sb-raised: var(--bg-soft, #f1f5f9);
+  --sb-fg: var(--vscode-editor-foreground, var(--text-main, #0f172a));
+  --sb-secondary: var(--text-soft, #475569);
+  --sb-muted: var(--vscode-descriptionForeground, var(--text-muted, #64748b));
+  --sb-border: var(--vscode-panel-border, var(--border-color, rgba(15, 23, 42, 0.1)));
+  --sb-hover: var(--vscode-list-hoverBackground, var(--bg-hover, rgba(15, 23, 42, 0.04)));
+  --sb-accent: var(--vscode-button-background, var(--primary, #2563eb));
+  --sb-accent-fg: var(--vscode-button-foreground, var(--on-primary, #ffffff));
+  --sb-link: var(--vscode-textLink-foreground, var(--primary, #1d4ed8));
+  --sb-danger: var(--danger, #dc2626);
+  --sb-danger-fg: var(--on-danger, #ffffff);
+  --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
+  --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
   --sb-font-size: 14px;
 }
 
 .sb-root {
-  font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
+  --sb-bg: var(--vscode-editor-background, var(--bg-page, #ffffff));
+  --sb-surface: var(--vscode-sideBar-background, var(--bg-panel, #f8fafc));
+  --sb-raised: var(--bg-soft, #f1f5f9);
+  --sb-fg: var(--vscode-editor-foreground, var(--text-main, #0f172a));
+  --sb-secondary: var(--text-soft, #475569);
+  --sb-muted: var(--vscode-descriptionForeground, var(--text-muted, #64748b));
+  --sb-border: var(--vscode-panel-border, var(--border-color, rgba(15, 23, 42, 0.1)));
+  --sb-hover: var(--vscode-list-hoverBackground, var(--bg-hover, rgba(15, 23, 42, 0.04)));
+  --sb-accent: var(--vscode-button-background, var(--primary, #2563eb));
+  --sb-accent-fg: var(--vscode-button-foreground, var(--on-primary, #ffffff));
+  --sb-link: var(--vscode-textLink-foreground, var(--primary, #1d4ed8));
+  --sb-danger: var(--danger, #dc2626);
+  --sb-danger-fg: var(--on-danger, #ffffff);
+  --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
+  --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
+  font-family: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, sans-serif));
   font-size: var(--sb-font-size);
   color: var(--sb-fg);
   background: var(--sb-bg);
@@ -33,40 +48,40 @@
 
 .sb-root[data-theme="light"] {
   color-scheme: light;
-  --sb-bg: #ffffff;
-  --sb-surface: #f8fafc;
-  --sb-raised: #f1f5f9;
-  --sb-fg: #0f172a;
-  --sb-secondary: #475569;
-  --sb-muted: #64748b;
-  --sb-border: rgba(15, 23, 42, 0.1);
-  --sb-hover: rgba(15, 23, 42, 0.04);
-  --sb-accent: #2563eb;
-  --sb-accent-fg: #ffffff;
-  --sb-link: #1d4ed8;
-  --sb-danger: #dc2626;
-  --sb-danger-fg: #ffffff;
-  --sb-secondary-bg: #f1f5f9;
-  --sb-secondary-fg: #0f172a;
+  --sb-bg: var(--vscode-editor-background, var(--bg-page, #ffffff));
+  --sb-surface: var(--vscode-sideBar-background, var(--bg-panel, #f8fafc));
+  --sb-raised: var(--bg-soft, #f1f5f9);
+  --sb-fg: var(--vscode-editor-foreground, var(--text-main, #0f172a));
+  --sb-secondary: var(--text-soft, #475569);
+  --sb-muted: var(--vscode-descriptionForeground, var(--text-muted, #64748b));
+  --sb-border: var(--vscode-panel-border, var(--border-color, rgba(15, 23, 42, 0.1)));
+  --sb-hover: var(--vscode-list-hoverBackground, var(--bg-hover, rgba(15, 23, 42, 0.04)));
+  --sb-accent: var(--vscode-button-background, var(--primary, #2563eb));
+  --sb-accent-fg: var(--vscode-button-foreground, var(--on-primary, #ffffff));
+  --sb-link: var(--vscode-textLink-foreground, var(--primary, #1d4ed8));
+  --sb-danger: var(--danger, #dc2626);
+  --sb-danger-fg: var(--on-danger, #ffffff);
+  --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #f1f5f9));
+  --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #0f172a));
 }
 
 .sb-root[data-theme="dark"] {
   color-scheme: dark;
-  --sb-bg: #141415;
-  --sb-surface: #19191b;
-  --sb-raised: #232325;
-  --sb-fg: #ededed;
-  --sb-secondary: #a1a1a6;
-  --sb-muted: #85858b;
-  --sb-border: rgba(237, 237, 237, 0.11);
-  --sb-hover: rgba(237, 237, 237, 0.06);
-  --sb-accent: #2563eb;
-  --sb-accent-fg: #ffffff;
-  --sb-link: #60a5fa;
-  --sb-danger: #f87171;
-  --sb-danger-fg: #ffffff;
-  --sb-secondary-bg: #232325;
-  --sb-secondary-fg: #ededed;
+  --sb-bg: var(--vscode-editor-background, var(--bg-page, #141415));
+  --sb-surface: var(--vscode-sideBar-background, var(--bg-panel, #19191b));
+  --sb-raised: var(--bg-soft, #232325);
+  --sb-fg: var(--vscode-editor-foreground, var(--text-main, #ededed));
+  --sb-secondary: var(--text-soft, #a1a1a6);
+  --sb-muted: var(--vscode-descriptionForeground, var(--text-muted, #85858b));
+  --sb-border: var(--vscode-panel-border, var(--border-color, rgba(237, 237, 237, 0.11)));
+  --sb-hover: var(--vscode-list-hoverBackground, var(--bg-hover, rgba(237, 237, 237, 0.06)));
+  --sb-accent: var(--vscode-button-background, var(--primary, #2563eb));
+  --sb-accent-fg: var(--vscode-button-foreground, var(--on-primary, #ffffff));
+  --sb-link: var(--vscode-textLink-foreground, var(--primary, #60a5fa));
+  --sb-danger: var(--danger, #f87171);
+  --sb-danger-fg: var(--on-danger, #ffffff);
+  --sb-secondary-bg: var(--vscode-button-secondaryBackground, var(--bg-soft, #232325));
+  --sb-secondary-fg: var(--vscode-button-secondaryForeground, var(--text-main, #ededed));
 }
 
 /* Top Toolbar */
@@ -87,11 +102,12 @@
 .sb-btn {
   height: 28px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-md, 6px);
   border: 1px solid var(--sb-border);
   background: var(--sb-secondary-bg);
   color: var(--sb-secondary-fg);
   cursor: pointer;
+  touch-action: manipulation;
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
@@ -100,21 +116,39 @@
   gap: 6px;
   white-space: nowrap;
   box-sizing: border-box;
-  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background-color var(--dur-micro, 100ms) var(--curve-out, ease),
+              border-color var(--dur-micro, 100ms) var(--curve-out, ease),
+              color var(--dur-micro, 100ms) var(--curve-out, ease),
+              opacity var(--dur-micro, 100ms) var(--curve-out, ease),
+              transform var(--dur-micro, 100ms) var(--curve-spring-tactile, ease);
 }
 
 .sb-btn:hover:not(:disabled) {
   background: var(--sb-hover);
 }
 
+.sb-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
 .sb-btn.primary {
-  background: var(--sb-accent);
+  background: linear-gradient(135deg, var(--sb-accent) 0%, var(--primary-grad-end, var(--sb-accent)) 100%);
   color: var(--sb-accent-fg);
   border-color: transparent;
+  box-shadow: var(--shadow-primary-btn, none);
 }
 
 .sb-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: linear-gradient(135deg, var(--primary-hover, var(--sb-accent)) 0%, var(--primary-grad-hover-end, var(--sb-accent)) 100%);
+  filter: brightness(1.06);
+}
+
+.sb-root[data-theme="dark"] .sb-btn.primary {
+  background: linear-gradient(135deg, var(--sb-accent) 0%, var(--primary-hover, var(--sb-accent)) 100%);
+}
+
+.sb-root[data-theme="dark"] .sb-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--primary-hover, var(--sb-accent)) 0%, var(--sb-accent) 100%);
 }
 
 .sb-btn.active {
@@ -124,13 +158,14 @@
 }
 
 .sb-btn:focus-visible {
-  outline: 2px solid var(--sb-accent);
+  outline: 2px solid var(--focus-ring, var(--sb-accent));
   outline-offset: 2px;
 }
 
 .sb-btn:disabled {
   opacity: 0.45;
   cursor: default;
+  transform: none;
 }
 
 .sb-btn-danger {
@@ -144,9 +179,9 @@
 }
 
 .sb-btn-danger:hover:not(:disabled) {
-  background: #dc2626;
-  color: #ffffff;
-  border-color: #dc2626;
+  background: var(--sb-danger);
+  color: var(--sb-danger-fg);
+  border-color: var(--sb-danger);
 }
 
 .sb-icon {
@@ -215,14 +250,21 @@
 }
 
 .sb-save-status {
+  display: inline-block;
+  padding: var(--space-2, 2px) var(--space-8, 8px);
+  border-radius: var(--radius-2xl, 12px);
   font-size: 11px;
-  color: #16a34a;
+  background: var(--status-saved-bg, #eef5e6);
+  color: var(--status-saved-text, #16a34a);
   font-weight: 600;
   white-space: nowrap;
+  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
+              color var(--dur-base, 180ms) var(--curve-inout, ease);
 }
 
 .sb-save-status.dirty {
-  color: #d97706;
+  background: var(--status-unsaved-bg, #fff1dc);
+  color: var(--status-unsaved-text, #d97706);
 }
 
 .sb-save-status:empty {
@@ -1385,13 +1427,15 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-badge {
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: var(--space-2, 2px) var(--space-8, 8px);
+  border-radius: var(--radius-pill, 999px);
   font-size: 11px;
   font-weight: 600;
   background: var(--sb-raised);
   border: 1px solid var(--sb-border);
   color: var(--sb-secondary);
+  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
+              color var(--dur-base, 180ms) var(--curve-inout, ease);
 }
 
 .sb-diagram-title {
@@ -1402,7 +1446,7 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-path {
   font-size: 11px;
   color: var(--sb-muted);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--vscode-editor-font-family, var(--font-mono, monospace));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1419,23 +1463,38 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-btn {
   height: 24px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--sb-border);
   background: var(--sb-secondary-bg);
   color: var(--sb-secondary-fg);
   cursor: pointer;
+  touch-action: manipulation;
   font-size: 11px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  transition: background-color var(--dur-micro, 100ms) var(--curve-out, ease),
+              border-color var(--dur-micro, 100ms) var(--curve-out, ease),
+              color var(--dur-micro, 100ms) var(--curve-out, ease),
+              transform var(--dur-micro, 100ms) var(--curve-spring-tactile, ease);
 }
 
-.sb-diagram-btn:hover {
+.sb-diagram-btn:hover:not(:disabled) {
   background: var(--sb-hover);
 }
 
+.sb-diagram-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sb-diagram-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
 .sb-diagram-btn:focus-visible {
-  outline: 2px solid var(--sb-accent);
+  outline: 2px solid var(--focus-ring, var(--sb-accent));
   outline-offset: 2px;
 }
 
@@ -1564,16 +1623,19 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diff-status,
 .sb-diff-badge {
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: var(--space-2, 2px) var(--space-8, 8px);
+  border-radius: var(--radius-2xl, 12px);
   font-weight: 600;
-  background: rgba(245, 158, 11, 0.18);
-  color: #b45309;
+  background: var(--status-unsaved-bg, rgba(245, 158, 11, 0.18));
+  color: var(--status-unsaved-text, #b45309);
+  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
+              color var(--dur-base, 180ms) var(--curve-inout, ease);
 }
 
 .sb-root[data-theme="dark"] .sb-diff-status,
 .sb-root[data-theme="dark"] .sb-diff-badge {
-  color: #fbbf24;
+  background: var(--status-unsaved-bg, rgba(245, 158, 11, 0.18));
+  color: var(--status-unsaved-text, #fbbf24);
 }
 
 .sb-diff-add {
@@ -1663,13 +1725,15 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-preview-badge {
   display: inline-block;
-  padding: 2px 7px;
-  border-radius: 4px;
+  padding: var(--space-2, 2px) var(--space-8, 8px);
+  border-radius: var(--radius-pill, 999px);
   font-size: 11px;
   font-weight: 700;
   background: var(--sb-accent);
   color: var(--sb-accent-fg);
   letter-spacing: 0.03em;
+  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
+              color var(--dur-base, 180ms) var(--curve-inout, ease);
 }
 
 .sb-preview-title {
@@ -2109,6 +2173,32 @@ th:focus-within .sb-col-handle-btn,
   user-select: none !important;
 }
 
+/* Floating & Glassmorphic Surfaces */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sb-jump-pill,
+  .sb-link-preview,
+  .sb-drawer,
+  .sb-table-overlay-bar {
+    background: linear-gradient(180deg, var(--glass-top, rgba(255, 255, 255, 0.52)) 0%, var(--glass-bottom, rgba(255, 255, 255, 0.34)) 100%);
+    border-color: var(--glass-border, rgba(255, 255, 255, 0.85));
+    backdrop-filter: blur(var(--glass-blur, 14px)) saturate(190%);
+    -webkit-backdrop-filter: blur(var(--glass-blur, 14px)) saturate(190%);
+    box-shadow: var(--shadow-glass-lg, 0 12px 28px -6px rgba(15, 23, 42, 0.13));
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sb-jump-pill,
+  .sb-link-preview,
+  .sb-drawer,
+  .sb-table-overlay-bar {
+    background: var(--sb-surface);
+    border-color: var(--sb-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* Reduced Motion & Forced Colors Accessibility */
 @media (prefers-reduced-motion: reduce) {
   .sb-root *,
@@ -2117,6 +2207,11 @@ th:focus-within .sb-col-handle-btn,
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;
+  }
+
+  .sb-btn:active,
+  .sb-diagram-btn:active {
+    transform: none !important;
   }
 }
 
