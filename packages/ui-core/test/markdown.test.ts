@@ -226,3 +226,44 @@ test('getSectionLineRange and getSectionMoveTargets group heading sections and t
     ].join('\n')
   );
 });
+
+test('parseSpecBlocks extracts YAML frontmatter and preserves subsequent line numbers', () => {
+  const md = [
+    '---',
+    'title: Payment Gateway Spec',
+    'status: Draft',
+    'tags: [payments, api]',
+    '---',
+    '',
+    '# Overview',
+    '',
+    'Body paragraph.',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  assert.equal(blocks[0]?.type, 'frontmatter');
+  assert.equal(blocks[0]?.startLine, 1);
+  assert.equal(blocks[0]?.endLine, 5);
+  assert.equal(blocks[0]?.value, 'title: Payment Gateway Spec\nstatus: Draft\ntags: [payments, api]');
+
+  const heading = blocks.find((b) => b.type === 'heading');
+  assert.equal(heading?.startLine, 7);
+  assert.equal(heading?.endLine, 7);
+
+  const para = blocks.find((b) => b.type === 'paragraph');
+  assert.equal(para?.startLine, 9);
+});
+
+test('parseSpecBlocks does not misclassify a leading thematicBreak as frontmatter', () => {
+  const md = [
+    '---',
+    '',
+    '# Title',
+    '',
+    '---',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  assert.equal(blocks[0]?.type, 'thematicBreak');
+  assert.equal(blocks.some((b) => b.type === 'frontmatter'), false);
+});

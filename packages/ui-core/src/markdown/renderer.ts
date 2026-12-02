@@ -147,8 +147,119 @@ function formatCommentPillLabel(raw: string): string {
   return 'Comment';
 }
 
+interface FrontmatterEntry {
+  key: string;
+  items?: string[];
+  text?: string;
+  multiline?: boolean;
+}
+
+function unquoteYamlScalar(raw: string): string {
+  const s = raw.trim();
+  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+function parseYamlFrontmatterEntries(yaml: string): FrontmatterEntry[] {
+  const lines = yaml.replace(/\r\n/g, '\n').split('\n');
+  const entries: FrontmatterEntry[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+
+    const match = line.match(/^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:(?:\s+(.*))?$/);
+    if (!match) continue;
+
+    const key = unquoteYamlScalar(match[1]);
+    const rest = (match[2] ?? '').trim();
+
+    if (rest && rest !== '|' && rest !== '>') {
+      if (rest.startsWith('[') && rest.endsWith(']')) {
+        const inner = rest.slice(1, -1).trim();
+        const items = inner
+          ? inner.split(',').map((part) => unquoteYamlScalar(part)).filter(Boolean)
+          : [];
+        entries.push({ key, items });
+      } else {
+        entries.push({ key, text: unquoteYamlScalar(rest) });
+      }
+      continue;
+    }
+
+    const childLines: string[] = [];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1];
+      if (!next.trim()) {
+        childLines.push('');
+        i++;
+        continue;
+      }
+      if (/^(?:\s+|-\s+)/.test(next)) {
+        childLines.push(next);
+        i++;
+        continue;
+      }
+      break;
+    }
+
+    const nonEmpty = childLines.filter((l) => l.trim() !== '');
+    if (nonEmpty.length > 0 && nonEmpty.every((l) => /^\s*-\s+/.test(l))) {
+      const items = nonEmpty.map((l) => unquoteYamlScalar(l.replace(/^\s*-\s+/, '')));
+      entries.push({ key, items });
+    } else if (nonEmpty.length > 0) {
+      entries.push({ key, text: childLines.join('\n').trim(), multiline: true });
+    } else {
+      entries.push({ key, text: '' });
+    }
+  }
+
+  return entries;
+}
+
+function renderFrontmatter(block: SpecBlock): string {
+  const rawYaml = block.value ?? '';
+  const entries = parseYamlFrontmatterEntries(rawYaml);
+
+  let bodyHtml: string;
+  if (entries.length > 0) {
+    const rows = entries
+      .map((entry) => {
+        let valHtml: string;
+        if (entry.items) {
+          valHtml =
+            entry.items.length > 0
+              ? `<span class="spec-frontmatter-tags">${entry.items
+                  .map((item) => `<span class="spec-frontmatter-tag">${escapeHtml(item)}</span>`)
+                  .join('')}</span>`
+              : '<span class="spec-frontmatter-empty">—</span>';
+        } else if (entry.multiline) {
+          valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
+        } else {
+          valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
+        }
+        return `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${valHtml}</dd>`;
+      })
+      .join('');
+    bodyHtml = `<dl class="spec-frontmatter-grid">${rows}</dl>`;
+  } else if (rawYaml.trim()) {
+    bodyHtml = `<pre class="spec-frontmatter-raw"><code>${escapeHtml(rawYaml)}</code></pre>`;
+  } else {
+    bodyHtml = '<div class="spec-frontmatter-empty">Empty front matter</div>';
+  }
+
+  const countLabel = entries.length === 1 ? '1 field' : `${entries.length} fields`;
+  const countHtml = entries.length > 0 ? `<span class="spec-frontmatter-count">${countLabel}</span>` : '';
+
+  return `<details class="spec-frontmatter" open><summary class="spec-frontmatter-summary"><span class="spec-frontmatter-title">YAML Front Matter</span>${countHtml}</summary><div class="spec-frontmatter-body">${bodyHtml}</div></details>`;
+}
+
 export function renderBlockHtml(block: SpecBlock): string {
   switch (block.type) {
+    case 'frontmatter':
+      return renderFrontmatter(block);
     case 'heading':
       return renderHeading(block);
     case 'paragraph':

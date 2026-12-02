@@ -178,3 +178,22 @@ test('mountDiagramCard adds Edit Source action for offline mermaid fallback when
   assert.equal(edited, 0);
   handle.destroy();
 });
+
+test('renderBlockHtml renders YAML frontmatter as collapsible metadata card and escapes XSS', () => {
+  const html = renderBlockHtml({
+    id: 'block-1-6',
+    type: 'frontmatter',
+    startLine: 1,
+    endLine: 6,
+    raw: '---\ntitle: "<script>alert(1)</script>"\ntags: [auth, v2]\nowners:\n  - alice\n  - bob\n---',
+    value: 'title: "<script>alert(1)</script>"\ntags: [auth, v2]\nowners:\n  - alice\n  - bob',
+  });
+
+  assert.ok(html.includes('<details class="spec-frontmatter" open>'));
+  assert.ok(html.includes('YAML Front Matter'));
+  assert.ok(html.includes('3 fields'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!html.includes('<script>'));
+  assert.ok(html.includes('<span class="spec-frontmatter-tag">auth</span>'));
+  assert.ok(html.includes('<span class="spec-frontmatter-tag">bob</span>'));
+});
