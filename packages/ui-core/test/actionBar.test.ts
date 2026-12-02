@@ -35,6 +35,11 @@ test('getActionBarGroups filters insert mode to all insertable syntaxes plus com
   assert.ok(!ids.includes('fmt:bold'));
   assert.ok(!ids.includes('action:quote'));
   assert.ok(!ids.includes('block:delete'));
+
+  const tableInsertIds = collectIds(getActionBarGroups({ mode: 'insert', target: 'table' }));
+  assert.ok(tableInsertIds.includes('table:add-row-below'));
+  assert.ok(tableInsertIds.includes('table:add-col-right'));
+  assert.ok(tableInsertIds.includes('insert:paragraph'));
 });
 
 test('getActionBarGroups hides heading/block conversions when highlighting a table cell', () => {

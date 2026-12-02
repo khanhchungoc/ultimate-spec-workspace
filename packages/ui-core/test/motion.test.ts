@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isMotionEnabled, pulseElement, animateEnter } from '../src/ui/motion.ts';
+import {
+  animateEnter,
+  animateFolderCollapse,
+  animateFolderExpand,
+  animateScrollLeft,
+  isMotionEnabled,
+  pulseElement,
+} from '../src/ui/motion.ts';
 
 function withMockWindow(
   mockWindow: { matchMedia?: (query: string) => { matches: boolean } } | undefined,
@@ -159,5 +166,63 @@ test('pulseElement and animateEnter safely handle null, missing animate, and thr
       pulseElement(throwingEl);
       animateEnter(throwingEl);
     });
+  });
+});
+
+test('animateScrollLeft jumps immediately under reduced motion and eases when motion enabled', () => {
+  const el = { scrollLeft: 0 } as unknown as HTMLElement;
+  withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
+    animateScrollLeft(el, 120);
+    assert.equal(el.scrollLeft, 120);
+  });
+
+  // Without requestAnimationFrame (headless), sets target directly
+  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
+    animateScrollLeft(el, 45);
+    assert.equal(el.scrollLeft, 45);
+  });
+});
+
+test('animateFolderExpand and animateFolderCollapse animate height/opacity and call onComplete', () => {
+  const calls: Array<{ keyframes: unknown; options: unknown }> = [];
+  const fakeAnim: { onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void } = {
+    onfinish: null,
+    oncancel: null,
+    cancel() {},
+  };
+  const el = {
+    scrollHeight: 96,
+    style: { overflow: '' },
+    animate(keyframes: unknown, options: unknown) {
+      calls.push({ keyframes, options });
+      return fakeAnim as unknown as Animation;
+    },
+  } as unknown as HTMLElement;
+
+  let completed = 0;
+  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
+    animateFolderExpand(el);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].keyframes, { height: ['0px', '96px'], opacity: [0, 1] });
+    fakeAnim.onfinish?.();
+    assert.equal(el.style.overflow, '');
+
+    animateFolderCollapse(el, () => {
+      completed += 1;
+    });
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].keyframes, { height: ['96px', '0px'], opacity: [1, 0] });
+    fakeAnim.onfinish?.();
+    assert.equal(completed, 1);
+    assert.equal(el.style.overflow, '');
+  });
+
+  // Under reduced motion, collapse invokes onComplete immediately without animating
+  withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
+    animateFolderCollapse(el, () => {
+      completed += 1;
+    });
+    assert.equal(calls.length, 2);
+    assert.equal(completed, 2);
   });
 });

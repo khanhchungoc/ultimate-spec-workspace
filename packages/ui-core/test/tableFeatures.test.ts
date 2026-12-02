@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeFitToWidthColumnWidths,
   parseTableConfigComment,
   serializeTableConfigComment,
   renderTableCellHtml,
@@ -259,4 +260,21 @@ test('serializeTableCellHtml handles <p>, <div>, sentinel <br> in <li>, and raw 
   const serialized = serializeTableCellHtml(rawNewlineCell, mockInlineSerializer);
   assert.equal(serialized, 'Line A<br>Line B');
   assert.equal(serialized.includes('\n'), false);
+});
+
+test('computeFitToWidthColumnWidths scales columns proportionally to container width', () => {
+  assert.deepEqual(computeFitToWidthColumnWidths([], 800), []);
+  assert.deepEqual(computeFitToWidthColumnWidths([300, 600, 300], 800), [200, 400, 200]);
+
+  const narrowSum = computeFitToWidthColumnWidths([100, 200], 600);
+  assert.equal(narrowSum.reduce((a, b) => a + b, 0), 600);
+  assert.deepEqual(narrowSum, [200, 400]);
+
+  const clamped = computeFitToWidthColumnWidths([40, 800, 400], 620, 40);
+  assert.equal(clamped[0], 40);
+  assert.equal(clamped.reduce((a, b) => a + b, 0), 620);
+
+  const manyCols = computeFitToWidthColumnWidths(new Array(10).fill(150), 300, 40);
+  assert.equal(manyCols.length, 10);
+  assert.equal(manyCols.reduce((a, b) => a + b, 0), 300);
 });
