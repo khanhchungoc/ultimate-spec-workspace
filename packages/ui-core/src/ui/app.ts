@@ -26,6 +26,7 @@ import {
   moveBlockLines,
   moveTableRowLines,
   parseSpecBlocks,
+  serializeTableMarkdown,
   spliceBlockLines,
   type SpecBlock,
 } from '../markdown/parser.ts';
@@ -38,7 +39,21 @@ import {
   renderMarkdownDocument,
 } from '../markdown/renderer.ts';
 import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
+import {
+  buildCommentMarkdown,
+  buildSyntaxSnippet,
+  convertBlockSyntax,
+  type ConvertSyntaxKind,
+  type InsertSyntaxKind,
+} from '../markdown/syntaxTransform.ts';
 import { serializeTableConfigComment } from '../markdown/tableCells.ts';
+import {
+  createActionBar,
+  type ActionBarContext,
+  type ActionBarTarget,
+  type InlineFormatCommand,
+  type TableQuickAction,
+} from './actionBar.ts';
 import { mountBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
 import {
   getFileBasename,
@@ -166,14 +181,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <kbd class="sb-kbd">Ctrl+Shift+Q</kbd>
         </button>
       </div>
-      <div class="sb-selection-bar" id="sb-selection-bar" role="toolbar" aria-label="Text formatting">
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="italic" aria-label="Italic" title="Italic"><em>I</em></button>
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="code" title="Inline Code">Code</button>
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="link" title="Link">Link</button>
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="ul" aria-label="Bulleted List" title="Bulleted List" hidden>•</button>
-        <button type="button" class="sb-btn sb-btn-compact" data-sel-fmt="ol" aria-label="Numbered List" title="Numbered List" hidden>1.</button>
-      </div>
     </div>
   `;
 
@@ -203,7 +210,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
-  const selectionBarEl = container.querySelector('#sb-selection-bar') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
@@ -937,27 +943,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
       if (!tableEl || !theadEl) return;
 
+      const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
+      const extraBodyRows =
+        freezeRows > 1
+          ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
+          : [];
+
       if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
         theadEl.style.transform = '';
         theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
         return;
       }
 
       const tableRect = tableEl.getBoundingClientRect();
       const theadHeight = theadEl.getBoundingClientRect().height;
+      const extraHeight = extraBodyRows.reduce((acc, tr) => acc + tr.getBoundingClientRect().height, 0);
       const offset = computeStickyTableHeaderOffset(
         tableRect.top,
         tableRect.bottom,
-        theadHeight,
+        theadHeight + extraHeight,
         stickyTopY
       );
 
       if (offset > 0) {
         theadEl.style.transform = `translateY(${offset}px)`;
         theadEl.classList.add('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = `translateY(${offset}px)`;
+          tr.classList.add('is-stuck');
+        });
       } else {
         theadEl.style.transform = '';
         theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
       }
     });
   }
@@ -1094,7 +1119,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       /table-config:/i.test(prev!.raw);
 
     const freezeCols = block.table?.freezeCols ?? 1;
-    const configLine = serializeTableConfigComment({ freezeCols, colWidths: block.table?.colWidths });
+    const freezeRows = block.table?.freezeRows ?? 1;
+    const configLine = serializeTableConfigComment({
+      freezeCols,
+      freezeRows,
+      colWidths: block.table?.colWidths,
+    });
     const startLine = hasPrevConfig ? prev!.startLine : block.startLine;
     const replacement = configLine ? `${configLine}\n${md}` : md;
 
@@ -1158,8 +1188,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'sb-section-add-btn';
-    addBtn.setAttribute('aria-label', 'Add new row below');
-    addBtn.title = 'Add new row below';
+    addBtn.setAttribute('aria-label', 'Add new content below');
+    addBtn.title = 'Add new content below';
     addBtn.innerHTML = iconSvg('plus', 13);
     addBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1167,9 +1197,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block.type === 'heading' && collapsedHeadings.has(block.id)
           ? sectionRange.endLine
           : block.endLine;
-      insertRowBelow(afterLine);
+      actionBarAnchor = { afterLine };
+      actionBar.openAtElement(addBtn, { mode: 'insert', target: 'empty' });
     });
     wrapper.appendChild(addBtn);
+
+    const actionsBtn = document.createElement('button');
+    actionsBtn.type = 'button';
+    actionsBtn.className = 'sb-section-actions-btn';
+    actionsBtn.setAttribute('aria-label', 'Block actions');
+    actionsBtn.title = 'Block actions';
+    actionsBtn.innerHTML = iconSvg('more', 13);
+    actionsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const afterLine =
+        block.type === 'heading' && collapsedHeadings.has(block.id)
+          ? sectionRange.endLine
+          : block.endLine;
+      actionBarAnchor = { blockId: block.id, afterLine };
+      actionBar.openAtElement(actionsBtn, buildBlockActionContext(block, 'block'));
+    });
+    wrapper.appendChild(actionsBtn);
 
     const resolveCandidates = () =>
       Array.from(
@@ -1372,6 +1420,133 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const next = [...lines.slice(0, idx), '', ...blankTable, ...lines.slice(idx)];
     currentText = next.join(eol);
     isDirty = true;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+  }
+
+  function insertSyntaxBelow(afterLine: number, kind: InsertSyntaxKind) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const snippet = buildSyntaxSnippet(kind);
+    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = currentText.split(/\r?\n/);
+    const idx = Math.min(lines.length, Math.max(0, afterLine));
+    const snippetLines = snippet.split('\n');
+    const prefix = idx > 0 && lines[idx - 1].trim() !== '' ? [''] : [];
+    const next = [...lines.slice(0, idx), ...prefix, ...snippetLines, ...lines.slice(idx)];
+    currentText = next.join(eol);
+    isDirty = currentText !== savedText;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+
+    const targetStartLine = idx + prefix.length + 1;
+    const refreshedBlocks = parseSpecBlocks(currentText);
+    const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
+    if (targetIdx >= 0) {
+      const targetBlock = refreshedBlocks[targetIdx];
+      const targetEl = docEl.querySelector(
+        `[data-block-id="${CSS.escape(targetBlock.id)}"]`
+      ) as HTMLElement | null;
+      if (
+        targetEl &&
+        targetBlock.type !== 'thematicBreak' &&
+        targetBlock.type !== 'htmlComment' &&
+        targetBlock.type !== 'htmlDiagram' &&
+        targetBlock.type !== 'diagram'
+      ) {
+        const range = targetBlock.type === 'table' ? getTableLineRange(refreshedBlocks, targetIdx) : undefined;
+        openBlockEditor(targetEl, refreshedBlocks, targetIdx, range);
+      }
+    }
+  }
+
+  function convertBlockById(blockId: string, kind: ConvertSyntaxKind) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const blocks = parseSpecBlocks(currentText);
+    const block = blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const replacement = convertBlockSyntax(block, kind);
+    saveBlockReplacement(block, replacement);
+  }
+
+  function freezeTableById(blockId: string, freezeCols: number, freezeRows: number) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const blocks = parseSpecBlocks(currentText);
+    const idx = blocks.findIndex((b) => b.id === blockId);
+    const block = idx >= 0 ? blocks[idx] : null;
+    if (!block || block.type !== 'table' || !block.table) return;
+    const range = getTableLineRange(blocks, idx);
+    const configLine = serializeTableConfigComment({
+      freezeCols,
+      freezeRows,
+      colWidths: block.table.colWidths,
+    });
+    const replacement = configLine ? `${configLine}\n${block.raw}` : block.raw;
+    const nextText = spliceBlockLines(currentText, range.startLine, range.endLine, replacement);
+    if (nextText !== currentText) {
+      currentText = nextText;
+      isDirty = nextText !== savedText;
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+    }
+  }
+
+  function quickTableActionById(blockId: string, action: TableQuickAction) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const blocks = parseSpecBlocks(currentText);
+    const idx = blocks.findIndex((b) => b.id === blockId);
+    const block = idx >= 0 ? blocks[idx] : null;
+    if (!block || block.type !== 'table' || !block.table) return;
+    const headers = [...block.table.headers];
+    const alignments = [...block.table.alignments];
+    const rows = block.table.rows.map((r) => [...r]);
+    if (action === 'add-row-below') {
+      rows.push(headers.map(() => ''));
+    } else if (action === 'add-col-right') {
+      headers.push(`Col ${headers.length + 1}`);
+      alignments.push('left');
+      rows.forEach((r) => r.push(''));
+    }
+    const md = serializeTableMarkdown(headers, alignments, rows);
+    saveTableReplacement(blocks, idx, md);
+  }
+
+  function addCommentAtContext(blockId: string | undefined, afterLine: number | undefined, text: string) {
+    if (!activePath) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const commentLine = buildCommentMarkdown(text);
+    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const lines = currentText.split(/\r?\n/);
+    let insertIdx = lines.length;
+    if (blockId) {
+      const blocks = parseSpecBlocks(currentText);
+      const idx = blocks.findIndex((b) => b.id === blockId);
+      if (idx >= 0) {
+        const range = blocks[idx].type === 'table' ? getTableLineRange(blocks, idx) : blocks[idx];
+        insertIdx = Math.max(0, range.startLine - 1);
+      }
+    } else if (afterLine !== undefined) {
+      insertIdx = Math.min(lines.length, Math.max(0, afterLine));
+    }
+    const next = [...lines.slice(0, insertIdx), commentLine, ...lines.slice(insertIdx)];
+    currentText = next.join(eol);
+    isDirty = currentText !== savedText;
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -1597,6 +1772,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const blocks = parseSpecBlocks(currentText);
     docEl.innerHTML = '';
+
+    if (blocks.length === 0) {
+      const emptyAddWrap = document.createElement('div');
+      emptyAddWrap.className = 'sb-empty-add-wrap';
+      const emptyAddBtn = document.createElement('button');
+      emptyAddBtn.type = 'button';
+      emptyAddBtn.className = 'sb-btn sb-empty-add-btn';
+      emptyAddBtn.innerHTML = `${iconSvg('plus', 14)}<span>Add Content</span>`;
+      emptyAddBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        actionBarAnchor = { afterLine: 0 };
+        actionBar.openAtElement(emptyAddBtn, { mode: 'insert', target: 'empty' });
+      });
+      emptyAddWrap.appendChild(emptyAddBtn);
+      docEl.appendChild(emptyAddWrap);
+    }
 
     const diffByNewId = new Map<string, BlockDiffEntry>();
     const removedEntries: BlockDiffEntry[] = [];
@@ -2266,7 +2457,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isRawDocMode = !isRawDocMode;
     rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
     rawDocBtnEl.classList.toggle('primary', isRawDocMode);
-    selectionBarEl.classList.remove('open');
+    actionBar.close();
     renderDocument();
   });
 
@@ -2352,92 +2543,80 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void linkController.handleLinkClick(anchor, e);
   });
 
-  // Floating selection actionbar popup
-  function hideSelectionBar() {
-    selectionBarEl.classList.remove('open');
+  let actionBarAnchor: {
+    blockId?: string;
+    afterLine?: number;
+  } = {};
+
+  function buildBlockActionContext(
+    block: SpecBlock,
+    mode: 'selection' | 'block',
+    commonEl?: HTMLElement | null
+  ): ActionBarContext {
+    const inTableCell = Boolean(commonEl?.closest('td, th, .sb-cell-editable'));
+    if (inTableCell && block.type === 'table') {
+      return {
+        mode,
+        target: 'tableCell',
+        freezeCols: block.table?.freezeCols ?? 1,
+        freezeRows: block.table?.freezeRows ?? 1,
+        maxCols: Math.max(1, block.table?.headers.length ?? 1),
+        maxRows: Math.max(1, (block.table?.rows.length ?? 0) + 1),
+      };
+    }
+
+    let target: ActionBarTarget = 'prose';
+    let headingDepth: number | undefined;
+    let listKind: 'ul' | 'ol' | 'task' | undefined;
+
+    switch (block.type) {
+      case 'heading':
+        target = 'heading';
+        headingDepth = block.depth ?? 1;
+        break;
+      case 'list':
+        target = 'list';
+        if (/^\s*[-*+]\s+\[[ xX]\]/.test(block.raw)) listKind = 'task';
+        else if (/^\s*\d+\.\s+/.test(block.raw)) listKind = 'ol';
+        else listKind = 'ul';
+        break;
+      case 'blockquote':
+        target = 'blockquote';
+        break;
+      case 'table':
+        target = 'table';
+        break;
+      case 'code':
+        target = 'code';
+        break;
+      case 'diagram':
+      case 'htmlDiagram':
+        target = 'diagram';
+        break;
+      case 'htmlComment':
+        target = 'comment';
+        break;
+      case 'thematicBreak':
+        target = 'divider';
+        break;
+      default:
+        target = 'prose';
+        break;
+    }
+
+    return {
+      mode,
+      target,
+      headingDepth,
+      listKind,
+      freezeCols: block.table?.freezeCols ?? 1,
+      freezeRows: block.table?.freezeRows ?? 1,
+      maxCols: Math.max(1, block.table?.headers.length ?? 1),
+      maxRows: Math.max(1, (block.table?.rows.length ?? 0) + 1),
+    };
   }
 
-  function updateSelectionBar() {
-    if (isRawDocMode) {
-      hideSelectionBar();
-      return;
-    }
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !sel.toString().trim()) {
-      hideSelectionBar();
-      return;
-    }
-    const range = sel.getRangeAt(0);
-    const common = range.commonAncestorContainer;
-    const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
-    if (
-      !commonEl ||
-      !docEl.contains(commonEl) ||
-      commonEl.closest('.sb-raw-textarea, .sb-raw-doc-textarea, .sb-diff-block, .sb-link-accordion')
-    ) {
-      hideSelectionBar();
-      return;
-    }
-    const rect = range.getBoundingClientRect();
-    if (!rect || (rect.width === 0 && rect.height === 0)) {
-      hideSelectionBar();
-      return;
-    }
-
-    const inTableCell = Boolean(commonEl.closest('td, th, .sb-cell-editable'));
-    selectionBarEl.querySelectorAll<HTMLElement>('[data-sel-fmt="ul"], [data-sel-fmt="ol"]').forEach((b) => {
-      b.hidden = !inTableCell;
-    });
-
-    selectionBarEl.classList.add('open');
-    const barW = selectionBarEl.offsetWidth || 200;
-    const barH = selectionBarEl.offsetHeight || 32;
-    const left = Math.max(8, Math.min(window.innerWidth - barW - 8, rect.left + rect.width / 2 - barW / 2));
-    const top = rect.top >= barH + 56 ? rect.top - barH - 8 : rect.bottom + 8;
-    selectionBarEl.style.left = `${Math.round(left)}px`;
-    selectionBarEl.style.top = `${Math.round(top)}px`;
-  }
-
-  docEl.addEventListener('mouseup', () => requestAnimationFrame(updateSelectionBar));
-  docEl.addEventListener('keyup', () => requestAnimationFrame(updateSelectionBar));
-  document.addEventListener('selectionchange', () => {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-      hideSelectionBar();
-    }
-  });
-
-  selectionBarEl.addEventListener('mousedown', (e) => {
-    if ((e.target as HTMLElement).closest('button')) {
-      e.preventDefault();
-    }
-  });
-
-  function selectTextInElement(root: HTMLElement, targetText: string): boolean {
-    if (!targetText) return false;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node: Text | null;
-    while ((node = walker.nextNode() as Text | null)) {
-      const idx = node.data.indexOf(targetText);
-      if (idx >= 0) {
-        const r = document.createRange();
-        r.setStart(node, idx);
-        r.setEnd(node, idx + targetText.length);
-        const sel = window.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(r);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  selectionBarEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('button[data-sel-fmt]') as HTMLButtonElement | null;
-    if (!btn) return;
-    const fmt = btn.dataset.selFmt as 'bold' | 'italic' | 'code' | 'link' | 'ul' | 'ol' | undefined;
-    if (!fmt) return;
-
+  function applySelectionInlineFormat(fmt: InlineFormatCommand, triggerBtn: HTMLElement) {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
@@ -2496,8 +2675,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (!editableEl) return;
     if (fmt === 'link') {
-      openLinkPopover(btn, editableEl, selectionBarEl, () => {
+      openLinkPopover(triggerBtn, editableEl, actionBar.element, () => {
         editableEl?.dispatchEvent(new Event('input', { bubbles: true }));
+        actionBar.close();
       });
     } else if (fmt === 'ul') {
       editableEl.focus();
@@ -2511,8 +2691,142 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applyInlineFormat(editableEl, fmt);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    hideSelectionBar();
+  }
+
+  const actionBar = createActionBar(rootEl, {
+    onInlineFormat: (cmd, triggerBtn) => {
+      applySelectionInlineFormat(cmd, triggerBtn);
+    },
+    onInsertSyntax: (kind) => {
+      insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
+    },
+    onConvertSyntax: (kind) => {
+      if (!actionBarAnchor.blockId) return;
+      convertBlockById(actionBarAnchor.blockId, kind);
+    },
+    onTableAction: (action) => {
+      if (!actionBarAnchor.blockId) return;
+      quickTableActionById(actionBarAnchor.blockId, action);
+    },
+    onFreezeTable: (freezeCols, freezeRows) => {
+      if (!actionBarAnchor.blockId) return;
+      freezeTableById(actionBarAnchor.blockId, freezeCols, freezeRows);
+    },
+    onAddComment: (commentText) => {
+      addCommentAtContext(actionBarAnchor.blockId, actionBarAnchor.afterLine, commentText);
+    },
+    onQuoteToChat: () => {
+      const blocks = parseSpecBlocks(currentText);
+      const targetBlock = actionBarAnchor.blockId
+        ? blocks.find((b) => b.id === actionBarAnchor.blockId) ?? null
+        : pendingQuoteBlock;
+      performQuote(targetBlock);
+    },
+    onEditBlock: () => {
+      if (!actionBarAnchor.blockId) return;
+      const blocks = parseSpecBlocks(currentText);
+      const idx = blocks.findIndex((b) => b.id === actionBarAnchor.blockId);
+      const block = idx >= 0 ? blocks[idx] : null;
+      const blockEl = docEl.querySelector(
+        `[data-block-id="${CSS.escape(actionBarAnchor.blockId)}"]`
+      ) as HTMLElement | null;
+      if (block && blockEl) {
+        const range = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
+        openBlockEditor(blockEl, blocks, idx, range);
+      }
+    },
+    onDeleteBlock: () => {
+      if (!actionBarAnchor.blockId) return;
+      const blocks = parseSpecBlocks(currentText);
+      const idx = blocks.findIndex((b) => b.id === actionBarAnchor.blockId);
+      const block = idx >= 0 ? blocks[idx] : null;
+      if (!block) return;
+      const range = block.type === 'table' ? getTableLineRange(blocks, idx) : { startLine: block.startLine, endLine: block.endLine };
+      deleteRange(range.startLine, range.endLine);
+    },
+    onOpenInsertBelow: (anchorEl) => {
+      actionBar.openAtElement(anchorEl, { mode: 'insert', target: 'empty' });
+    },
   });
+
+  // Floating selection actionbar popup
+  function hideSelectionBar() {
+    actionBar.close();
+  }
+
+  function updateSelectionBar() {
+    if (isRawDocMode) {
+      hideSelectionBar();
+      return;
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !sel.toString().trim()) {
+      hideSelectionBar();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const common = range.commonAncestorContainer;
+    const commonEl = common.nodeType === Node.ELEMENT_NODE ? (common as HTMLElement) : common.parentElement;
+    if (
+      !commonEl ||
+      !docEl.contains(commonEl) ||
+      commonEl.closest('.sb-raw-textarea, .sb-raw-doc-textarea, .sb-diff-block, .sb-link-accordion')
+    ) {
+      hideSelectionBar();
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      hideSelectionBar();
+      return;
+    }
+
+    const blockEl = commonEl.closest('.sb-block[data-block-id]') as HTMLElement | null;
+    const blockId = blockEl?.dataset.blockId;
+    const blocks = parseSpecBlocks(currentText);
+    const block = blockId ? blocks.find((b) => b.id === blockId) : undefined;
+    if (!block) {
+      hideSelectionBar();
+      return;
+    }
+
+    actionBarAnchor = { blockId: block.id, afterLine: block.endLine };
+    actionBar.openAtRect(rect, buildBlockActionContext(block, 'selection', commonEl));
+  }
+
+  docEl.addEventListener('mouseup', () => requestAnimationFrame(updateSelectionBar));
+  docEl.addEventListener('keyup', () => requestAnimationFrame(updateSelectionBar));
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+      if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
+        // Only auto-hide selection-triggered bar when selection collapses; keep insert/block menu open
+        const activeTarget = document.activeElement as HTMLElement | null;
+        if (!activeTarget?.closest('.sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')) {
+          hideSelectionBar();
+        }
+      }
+    }
+  });
+
+  function selectTextInElement(root: HTMLElement, targetText: string): boolean {
+    if (!targetText) return false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Text | null;
+    while ((node = walker.nextNode() as Text | null)) {
+      const idx = node.data.indexOf(targetText);
+      if (idx >= 0) {
+        const r = document.createRange();
+        r.setStart(node, idx);
+        r.setEnd(node, idx + targetText.length);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+        return true;
+      }
+    }
+    return false;
+  }
 
   settingsBtnEl.addEventListener('click', () => {
     setSettingsOpen(!settingsPopEl.classList.contains('open'));
@@ -2581,11 +2895,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (
+      actionBar.isOpen() &&
+      !actionBar.contains(target) &&
+      !target.closest('.sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')
+    ) {
+      actionBar.close();
+    }
+
+    if (
       activeEditor &&
       !activeEditor.el.contains(target) &&
       !editHostEl.contains(target) &&
       !saveBtnEl.contains(target) &&
-      !selectionBarEl.contains(target) &&
+      !actionBar.contains(target) &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
       !target.closest('.sb-link-action-popover') &&
@@ -2597,7 +2919,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-left-tab, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, a[data-spec-link="true"], .sb-table-overlay-bar, .sb-diagram-bar')
       );
       const nextBlockId = clickedBlock && !isInteractiveSkip ? clickedBlock.dataset.blockId ?? null : null;
       let nextInitialCell: { row: number; col: number } | undefined;

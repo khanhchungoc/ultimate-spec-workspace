@@ -23,6 +23,7 @@ export interface TableData {
   alignments: Array<'left' | 'center' | 'right' | null>;
   rows: string[][];
   freezeCols: number;
+  freezeRows?: number;
   colWidths?: number[];
 }
 
@@ -416,6 +417,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     });
   }
   let pendingFreezeCols: number | null = null;
+  let pendingFreezeRows: number | null = null;
   let pendingColWidths: number[] | null = null;
 
   for (let i = 0; i < (tree.children?.length ?? 0); i++) {
@@ -430,6 +432,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       const cfg = parseTableConfigComment(raw);
       if (cfg) {
         if (cfg.freezeCols !== undefined) pendingFreezeCols = cfg.freezeCols;
+        if (cfg.freezeRows !== undefined) pendingFreezeRows = cfg.freezeRows;
         if (cfg.colWidths !== undefined) pendingColWidths = cfg.colWidths;
       }
       blocks.push({ id, type: 'htmlComment', startLine, endLine, raw, value: raw });
@@ -440,6 +443,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       const diagram = classifyDiagramEmbed(raw);
       if (diagram) {
         pendingFreezeCols = null;
+        pendingFreezeRows = null;
         pendingColWidths = null;
         if (diagram.kind === 'html') {
           blocks.push({
@@ -488,8 +492,10 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       const headers = allRows[0] ?? [];
       const rows = allRows.slice(1);
       const freezeCols = pendingFreezeCols ?? 1;
+      const freezeRows = pendingFreezeRows ?? undefined;
       const colWidths = pendingColWidths ?? undefined;
       pendingFreezeCols = null;
+      pendingFreezeRows = null;
       pendingColWidths = null;
       blocks.push({
         id,
@@ -497,12 +503,13 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
         startLine,
         endLine,
         raw,
-        table: { headers, alignments: align, rows, freezeCols, colWidths },
+        table: { headers, alignments: align, rows, freezeCols, freezeRows, colWidths },
       });
       continue;
     }
 
     pendingFreezeCols = null;
+    pendingFreezeRows = null;
     pendingColWidths = null;
 
     if (node.type === 'heading') {
