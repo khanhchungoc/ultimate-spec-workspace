@@ -1,0 +1,6 @@
+flowchart TD
+  Start(["Customer Clicks Pay"]) --> Validate{"Validate Payload"}
+  Validate -->|"Invalid"| Err400["Return 400 Problem Details"]
+  Validate -->|"Valid"| Auth["Authorize with Acquirer"]
+  Auth -->|"Approved"| Capture["Capture & Emit Event"]
+  Auth -->|"Declined"| Retry["Prompt Alternate Method"]

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Defs_Order" targetNamespace="http://example.com/bpmn">
+  <bpmn:process id="OrderFulfillment" isExecutable="false">
+    <bpmn:startEvent id="Start_1" name="Order Placed" />
+    <bpmn:task id="Task_1" name="Validate Payment" />
+    <bpmn:task id="Task_2" name="Reserve Inventory" />
+    <bpmn:endEvent id="End_1" name="Order Shipped" />
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="Start_1" targetRef="Task_1" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_1" targetRef="Task_2" />
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Task_2" targetRef="End_1" />
+  </bpmn:process>
+</bpmn:definitions>

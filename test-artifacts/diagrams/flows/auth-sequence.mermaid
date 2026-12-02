@@ -1,0 +1,9 @@
+sequenceDiagram
+  autonumber
+  participant Client
+  participant Gateway
+  participant AuthService
+  Client->>Gateway: POST /v2/tokens
+  Gateway->>AuthService: Verify PKCE code_verifier
+  AuthService-->>Gateway: Claims + Scopes
+  Gateway-->>Client: 200 OK (JWT)

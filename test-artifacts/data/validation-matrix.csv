@@ -1,0 +1,31 @@
+Rule ID,Domain,Field,Constraint,HTTP Status,Error Code,Severity,Owner
+VAL-001,Payments,amount,Integer > 0 in minor units,400,ERR_INVALID_AMOUNT,Critical,Checkout
+VAL-002,Payments,currency,ISO-4217 uppercase 3 chars,400,ERR_UNSUPPORTED_CCY,Critical,Checkout
+VAL-003,Payments,idempotencyKey,UUIDv4 on all POST requests,400,ERR_MISSING_IDEM,High,Gateway
+VAL-004,Payments,merchantId,Active merchant in LIVE state,403,ERR_MERCHANT_INACTIVE,Critical,Onboarding
+VAL-005,Payments,returnUrl,HTTPS same-origin or allowlisted,400,ERR_INVALID_RETURN,Critical,Security
+VAL-006,Payments,cardBin,6-8 digits Luhn-valid PAN,422,ERR_INVALID_CARD,High,Checkout
+VAL-007,Payments,expiryMonth,01-12 not in past,422,ERR_CARD_EXPIRED,Medium,Checkout
+VAL-008,Payments,cvv,3 digits (4 for Amex),422,ERR_INVALID_CVV,High,Security
+VAL-009,Payments,billingCountry,ISO-3166-1 alpha-2,400,ERR_INVALID_COUNTRY,Medium,Checkout
+VAL-010,Payments,customerEmail,RFC-5322 <= 254 chars,400,ERR_INVALID_EMAIL,Medium,Checkout
+VAL-011,Identity,clientId,Registered OAuth2 client,401,ERR_INVALID_CLIENT,Critical,Auth
+VAL-012,Identity,codeChallenge,Base64url S256 43-128 chars,400,ERR_INVALID_PKCE,Critical,Auth
+VAL-013,Identity,redirectUri,Exact match to allowlist,400,ERR_REDIRECT_MISMATCH,Critical,Security
+VAL-014,Identity,scope,Space-delimited known scopes,400,ERR_INVALID_SCOPE,Medium,Auth
+VAL-015,Identity,refreshToken,Unexpired non-revoked token,401,ERR_TOKEN_REVOKED,High,Auth
+VAL-016,Settlement,batchDate,YYYY-MM-DD UTC date,400,ERR_INVALID_DATE,High,Ledger
+VAL-017,Settlement,grossMinor,Non-negative int64,422,ERR_NEGATIVE_GROSS,Critical,Ledger
+VAL-018,Settlement,feeMinor,<= grossMinor,422,ERR_FEE_EXCEEDS_GROSS,High,Ledger
+VAL-019,Settlement,fxRate,Decimal(12 6) > 0,422,ERR_INVALID_FX,High,Treasury
+VAL-020,Settlement,arn,23-digit acquirer ref,400,ERR_INVALID_ARN,Low,Ledger
+VAL-021,Ledger,accountId,Valid chart-of-accounts ID,404,ERR_ACCOUNT_NOT_FOUND,Critical,Ledger
+VAL-022,Ledger,entrySide,DEBIT or CREDIT,400,ERR_INVALID_SIDE,Critical,Ledger
+VAL-023,Ledger,journalBatch,Balanced sum(debit)==sum(credit),422,ERR_UNBALANCED_BATCH,Critical,Ledger
+VAL-024,Webhooks,signature,Valid HMAC-SHA256 header,401,ERR_BAD_SIGNATURE,Critical,Platform
+VAL-025,Webhooks,timestamp,Within 300s replay window,401,ERR_STALE_WEBHOOK,High,Platform
+VAL-026,Webhooks,eventId,Unique per delivery attempt,200,ERR_DUPLICATE_IGNORED,Low,Platform
+VAL-027,Reporting,pageSize,1 to 500 rows,400,ERR_PAGE_SIZE_OOB,Low,Reporting
+VAL-028,Reporting,format,csv or json or xlsx,400,ERR_BAD_FORMAT,Low,Reporting
+VAL-029,Reporting,timezone,Valid IANA TZ identifier,400,ERR_INVALID_TZ,Low,Reporting
+VAL-030,Admin,actorRole,RBAC admin or auditor,403,ERR_FORBIDDEN,Critical,Security
