@@ -1,5 +1,6 @@
 import type { FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
 import { isMermaidFile, mountDiagramCard, type DiagramMountHandle } from '../diagrams/diagramRouter.ts';
+import { animateEnter, pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -330,6 +331,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     drawerBtnEl.classList.toggle('active', opening);
     drawerBtnEl.setAttribute('aria-expanded', String(opening));
     if (opening) {
+      animateEnter(drawerEl, { y: -4, durationMs: 140 });
       setSettingsOpen(false);
       cachedTree = await adapter.listTree();
       treeEl.innerHTML = renderTree(cachedTree, drawerSearchEl.value);
@@ -535,6 +537,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function flashStatus(text: string) {
     saveStatusEl.classList.remove('dirty');
     saveStatusEl.textContent = text;
+    pulseElement(saveStatusEl);
     setTimeout(() => {
       if (saveStatusEl.textContent === text) saveStatusEl.textContent = '';
     }, 1500);
