@@ -3,9 +3,7 @@ import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
 import { renderTableCellHtml, serializeTableCellHtml } from '../markdown/tableCells.ts';
 import {
-  applyInlineFormat,
   createEditorToolbar,
-  openLinkPopover,
   positionFloatingToolbar,
   type EditorHandle,
 } from './blockEditor.ts';
@@ -24,12 +22,9 @@ export interface TableEditorCallbacks {
 const SVG_ATTRS =
   'width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 
-const ICON_BREAK = `<svg ${SVG_ATTRS}><path d="M13 4v4a2 2 0 0 1-2 2H4"/><path d="M7 7l-3 3 3 3"/></svg>`;
 const ICON_MORE_VERT = `<svg ${SVG_ATTRS}><circle cx="8" cy="3.5" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r="1" fill="currentColor" stroke="none"/></svg>`;
 const ICON_ARROW_UP = `<svg ${SVG_ATTRS}><path d="M8 12V4"/><path d="M4.5 7.5L8 4l3.5 3.5"/></svg>`;
 const ICON_ARROW_DOWN = `<svg ${SVG_ATTRS}><path d="M8 4v8"/><path d="M4.5 8.5L8 12l3.5-3.5"/></svg>`;
-const ICON_ARROW_LEFT = `<svg ${SVG_ATTRS}><path d="M12 8H4"/><path d="M7.5 4.5L4 8l3.5 3.5"/></svg>`;
-const ICON_ARROW_RIGHT = `<svg ${SVG_ATTRS}><path d="M4 8h8"/><path d="M8.5 4.5L12 8l-3.5 3.5"/></svg>`;
 const ICON_PLUS = `<svg ${SVG_ATTRS}><path d="M8 3.5v9"/><path d="M3.5 8h9"/></svg>`;
 const ICON_COPY = `<svg ${SVG_ATTRS}><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1"/><path d="M10.5 3H4a1 1 0 0 0-1 1v6.5"/></svg>`;
 const ICON_TRASH = `<svg ${SVG_ATTRS}><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.2a1 1 0 0 0 1 .8h3.6a1 1 0 0 0 1-.8l.7-8.2"/></svg>`;
@@ -76,14 +71,6 @@ export function mountTableEditor(
 
   const toolbar = createEditorToolbar(
     `
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="bold" aria-label="Bold" title="Bold"><strong>B</strong></button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="italic" aria-label="Italic" title="Italic"><em>I</em></button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="code" title="Inline Code">Code</button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="link" title="Link">Link</button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="br" aria-label="Line Break" title="Line Break">${ICON_BREAK}</button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="ul" aria-label="Bulleted List" title="Bulleted List">•</button>
-    <button type="button" class="sb-btn sb-btn-compact" data-fmt="ol" aria-label="Numbered List" title="Numbered List">1.</button>
-    <span class="sb-toolbar-sep"></span>
     <button type="button" class="sb-btn sb-btn-compact sb-add-row" title="Add Row">+ Row</button>
     <button type="button" class="sb-btn sb-btn-compact sb-add-col" title="Add Column">+ Col</button>
     <button type="button" class="sb-btn sb-btn-compact sb-copy-table" aria-label="Copy Table as TSV" title="Copy Table as TSV">TSV</button>
@@ -441,8 +428,6 @@ export function mountTableEditor(
       `;
     } else {
       ctxMenu.innerHTML = `
-        <button type="button" class="sb-ctx-item" data-menu-act="col-left" ${idx <= 0 ? 'disabled' : ''}>${ICON_ARROW_LEFT}<span>Move Left</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="col-right" ${idx >= headers.length - 1 ? 'disabled' : ''}>${ICON_ARROW_RIGHT}<span>Move Right</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${ICON_PLUS}<span>Insert Left</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${ICON_COPY}<span>Copy Col TSV</span></button>
@@ -516,28 +501,6 @@ export function mountTableEditor(
     } else if (act === 'row-del' && rows.length > 1) {
       rows.splice(idx, 1);
       renderGrid({ row: Math.min(idx, rows.length - 1), col: activeCol });
-      checkDirty();
-    } else if (act === 'col-left' && idx > 0) {
-      [headers[idx - 1], headers[idx]] = [headers[idx], headers[idx - 1]];
-      [alignments[idx - 1], alignments[idx]] = [alignments[idx], alignments[idx - 1]];
-      if (hasColWidths && colWidths.length > idx) {
-        [colWidths[idx - 1], colWidths[idx]] = [colWidths[idx], colWidths[idx - 1]];
-      }
-      rows.forEach((r) => {
-        [r[idx - 1], r[idx]] = [r[idx], r[idx - 1]];
-      });
-      renderGrid({ row: -1, col: idx - 1 });
-      checkDirty();
-    } else if (act === 'col-right' && idx < headers.length - 1) {
-      [headers[idx + 1], headers[idx]] = [headers[idx], headers[idx + 1]];
-      [alignments[idx + 1], alignments[idx]] = [alignments[idx], alignments[idx + 1]];
-      if (hasColWidths && colWidths.length > idx + 1) {
-        [colWidths[idx + 1], colWidths[idx]] = [colWidths[idx], colWidths[idx + 1]];
-      }
-      rows.forEach((r) => {
-        [r[idx + 1], r[idx]] = [r[idx], r[idx + 1]];
-      });
-      renderGrid({ row: -1, col: idx + 1 });
       checkDirty();
     } else if (act === 'col-insert-left') {
       headers.splice(idx, 0, `Col ${headers.length + 1}`);
@@ -786,33 +749,6 @@ export function mountTableEditor(
     if (btn.classList.contains('sb-edit-cancel')) {
       cancel();
       return;
-    }
-
-    const fmt = btn.dataset.fmt as
-      | 'bold'
-      | 'italic'
-      | 'underline'
-      | 'code'
-      | 'link'
-      | 'br'
-      | 'ul'
-      | 'ol'
-      | undefined;
-    if (!fmt || isRawMode || !focusedCell) return;
-
-    if (fmt === 'link') {
-      openLinkPopover(btn, focusedCell, toolbar, checkDirty);
-    } else if (fmt === 'ul') {
-      focusedCell.focus();
-      document.execCommand('insertUnorderedList', false);
-      checkDirty();
-    } else if (fmt === 'ol') {
-      focusedCell.focus();
-      document.execCommand('insertOrderedList', false);
-      checkDirty();
-    } else {
-      applyInlineFormat(focusedCell, fmt);
-      checkDirty();
     }
   });
 

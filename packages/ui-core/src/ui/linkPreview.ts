@@ -4,12 +4,14 @@ import {
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
+import { isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
 
 export interface LinkPreviewCallbacks {
   readFile: (relPath: string) => Promise<string>;
   renderMarkdown: (md: string) => string;
   onOpenInTab: (relPath: string, headingSlug: string | null) => void;
   onEditInModal?: (relPath: string, headingSlug: string | null) => void;
+  onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
 }
 
 export interface LinkActionController {
@@ -331,10 +333,181 @@ export function createLinkActionController(
     };
   }
 
+  function showTableLinkPopover(
+    anchor: HTMLAnchorElement,
+    label: string,
+    onOpenTab: () => void,
+    onOpenPopup: () => void
+  ): void {
+    const prevFocus = doc.activeElement as HTMLElement | null;
+    closePopover(false);
+    popoverPrevFocus = prevFocus ?? anchor;
+
+    const popover = doc.createElement('div');
+    popover.className = 'sb-link-action-popover';
+    popover.setAttribute('role', 'menu');
+    popover.setAttribute('aria-label', label);
+
+    const openBtn = doc.createElement('button');
+    openBtn.className = 'sb-btn primary';
+    openBtn.type = 'button';
+    openBtn.setAttribute('data-link-act', 'open-tab');
+    openBtn.textContent = 'Open in New Tab';
+
+    const popupBtn = doc.createElement('button');
+    popupBtn.className = 'sb-btn';
+    popupBtn.type = 'button';
+    popupBtn.setAttribute('data-link-act', 'quick-popup');
+    popupBtn.textContent = 'Preview in Popup';
+
+    popover.append(openBtn, popupBtn);
+    getOverlayHost().appendChild(popover);
+    activePopover = popover;
+
+    const rect = anchor.getBoundingClientRect();
+    const viewW = doc.defaultView?.innerWidth ?? 1024;
+    const viewH = doc.defaultView?.innerHeight ?? 768;
+    const popRect = popover.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, viewW - (popRect.width || 240) - 8));
+    const top = Math.max(8, Math.min(rect.bottom + 4, viewH - (popRect.height || 40) - 8));
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+
+    openBtn.focus?.();
+    openBtn.addEventListener('click', () => {
+      closePopover(false);
+      onOpenTab();
+    });
+    popupBtn.addEventListener('click', () => {
+      closePopover(false);
+      onOpenPopup();
+    });
+
+    const onDocPointerDown = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && (popover.contains(target) || anchor.contains(target))) return;
+      closePopover(false);
+    };
+    const onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePopover(true);
+    };
+    doc.addEventListener('pointerdown', onDocPointerDown);
+    doc.addEventListener('keydown', onDocKeyDown);
+    popoverCleanup = () => {
+      doc.removeEventListener('pointerdown', onDocPointerDown);
+      doc.removeEventListener('keydown', onDocKeyDown);
+    };
+  }
+
+  function openSimpleModal(title: string, onOpenTab: () => void, buildBody: (bodyEl: HTMLElement) => void | (() => void)): void {
+    closeModal(false);
+    const backdrop = doc.createElement('div');
+    backdrop.className = 'sb-link-modal-backdrop';
+    backdrop.style.cssText =
+      'position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:24px;';
+
+    const modal = doc.createElement('div');
+    modal.className = 'sb-link-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', title);
+    modal.style.cssText =
+      'width:min(820px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--sb-bg);color:var(--sb-fg);border:1px solid var(--sb-border);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.35);overflow:hidden;';
+
+    modal.innerHTML = `
+      <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
+        <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title)}</span>
+        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">×</button>
+      </div>
+      <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);"></div>
+      <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface);border-top:1px solid var(--sb-border);">
+        <button class="sb-btn primary" type="button" data-link-act="open-tab">Open in Tab</button>
+      </div>
+    `;
+    backdrop.appendChild(modal);
+    getOverlayHost().appendChild(backdrop);
+    activeModalBackdrop = backdrop;
+
+    const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
+    const extraCleanup = buildBody(bodyEl);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal(true);
+    };
+    doc.addEventListener('keydown', onKeyDown);
+    modalCleanup = () => {
+      doc.removeEventListener('keydown', onKeyDown);
+      if (typeof extraCleanup === 'function') extraCleanup();
+    };
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal(true);
+    });
+    modal.querySelector('[data-link-act="close"]')?.addEventListener('click', () => closeModal(true));
+    modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
+      closeModal(false);
+      onOpenTab();
+    });
+    (modal.querySelector('[data-link-act="close"]') as HTMLElement | null)?.focus?.();
+  }
+
   async function handleLinkClick(anchor: HTMLAnchorElement, event: MouseEvent): Promise<boolean> {
     const rawHref = anchor.getAttribute('href') ?? '';
     const parsed = parseLocalMarkdownLink(rawHref, getCurrentPath());
-    if (parsed.isExternal || !parsed.isMarkdown) {
+    const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
+
+    if (parsed.isExternal) {
+      if (!insideTable) return false;
+      const isHttp = /^https?:\/\//i.test(rawHref.trim());
+      if (!isHttp) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      const safeUrl = rawHref.trim();
+      showTableLinkPopover(
+        anchor,
+        safeUrl,
+        () => {
+          doc.defaultView?.open(safeUrl, '_blank', 'noopener,noreferrer');
+        },
+        () => {
+          openSimpleModal(
+            safeUrl,
+            () => {
+              doc.defaultView?.open(safeUrl, '_blank', 'noopener,noreferrer');
+            },
+            (bodyEl) => {
+              bodyEl.innerHTML = `<div style="margin-bottom:8px;font-size:12px;color:var(--sb-muted);">External preview (some sites block embedding): <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeUrl)}</a></div><iframe src="${escapeHtml(safeUrl)}" sandbox="allow-scripts allow-same-origin allow-forms" style="width:100%;height:60vh;border:1px solid var(--sb-border);border-radius:6px;background:#fff;"></iframe>`;
+            }
+          );
+        }
+      );
+      return true;
+    }
+
+    if (!parsed.isMarkdown) {
+      if (insideTable && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath) && callbacks.onPreviewBinaryInModal) {
+        event.preventDefault();
+        event.stopPropagation();
+        const targetPath = parsed.targetPath;
+        showTableLinkPopover(
+          anchor,
+          targetPath,
+          () => callbacks.onOpenInTab(targetPath, null),
+          () => {
+            let cleanupBinary: (() => void) | undefined;
+            openSimpleModal(
+              targetPath,
+              () => callbacks.onOpenInTab(targetPath, null),
+              (bodyEl) => {
+                void callbacks.onPreviewBinaryInModal?.(bodyEl, targetPath).then((fn) => {
+                  if (typeof fn === 'function') cleanupBinary = fn;
+                });
+                return () => cleanupBinary?.();
+              }
+            );
+          }
+        );
+        return true;
+      }
       return false;
     }
 
@@ -342,7 +515,7 @@ export function createLinkActionController(
     event.stopPropagation();
 
     const insideAccordion = Boolean(anchor.closest('.sb-link-accordion'));
-    showActionPopover(anchor, parsed, insideAccordion);
+    showActionPopover(anchor, parsed, insideAccordion || insideTable);
     return true;
   }
 
