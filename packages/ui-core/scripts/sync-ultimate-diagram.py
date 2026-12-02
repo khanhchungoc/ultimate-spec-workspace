@@ -4,8 +4,9 @@
 Usage:
   python3 packages/ui-core/scripts/sync-ultimate-diagram.py [--source <path-to-ultimate-diagraming-skill>]
 
-If --source is omitted, checks ../ultimate-diagraming-skill (sibling repo) first,
-then falls back to shallow-cloning https://github.com/khanhchungoc/ultimate-diagraming-skill.git
+If --source is omitted, checks installed npm package `node_modules/ultimate-diagram`
+first, then `../ultimate-diagraming-skill` (sibling repo), then falls back to
+shallow-cloning https://github.com/khanhchungoc/ultimate-diagraming-skill.git
 into a temporary directory.
 """
 
@@ -29,6 +30,13 @@ def resolve_source(explicit: str | None, repo_root: Path) -> tuple[Path, tempfil
         if not (p / "assets" / "shell" / "shell.html").is_file():
             raise SystemExit(f"Invalid --source directory (missing assets/shell/shell.html): {p}")
         return p, None
+
+    for pkg_candidate in (
+        repo_root / "node_modules" / "ultimate-diagram",
+        repo_root / "packages" / "ui-core" / "node_modules" / "ultimate-diagram",
+    ):
+        if (pkg_candidate / "assets" / "shell" / "shell.html").is_file():
+            return pkg_candidate, None
 
     sibling = repo_root.parent / "ultimate-diagraming-skill"
     if (sibling / "assets" / "shell" / "shell.html").is_file():
