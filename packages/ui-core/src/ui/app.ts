@@ -1,5 +1,10 @@
 import type { FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
-import { isMermaidFile, mountDiagramCard, type DiagramMountHandle } from '../diagrams/diagramRouter.ts';
+import {
+  classifyDiagramEmbed,
+  isMermaidFile,
+  mountDiagramCard,
+  type DiagramMountHandle,
+} from '../diagrams/diagramRouter.ts';
 import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
@@ -37,6 +42,7 @@ import { serializeTableConfigComment } from '../markdown/tableCells.ts';
 import { mountBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
 import {
   getFileBasename,
+  getFileExtension,
   isBinaryOrReferencePreview,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
@@ -437,6 +443,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       return () => handle.destroy();
     },
+    onPreviewDiagramInModal: async (bodyEl, relPath) => {
+      const descriptor = classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
+      if (!descriptor) return;
+      const text = adapter.readTextFile
+        ? await adapter.readTextFile(relPath, activePath)
+        : await adapter.readFile(relPath);
+      const handle = mountDiagramCard(bodyEl, descriptor, text, {
+        theme: resolveEffectiveTheme(),
+        onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
+        onQuoteDiagram: (p, title) =>
+          void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
+      });
+      return () => handle.destroy();
+    },
+    mountDiagrams: (containerEl, markdown, basePath) => {
+      const placeholders = Array.from(containerEl.querySelectorAll('.spec-diagram-placeholder')) as HTMLElement[];
+      if (placeholders.length === 0) return;
+      const diagramBlocks = parseSpecBlocks(markdown).filter(
+        (b) => (b.type === 'htmlDiagram' || b.type === 'diagram') && b.diagram
+      );
+      const handles: DiagramMountHandle[] = [];
+      let disposed = false;
+      const count = Math.min(placeholders.length, diagramBlocks.length);
+      for (let idx = 0; idx < count; idx++) {
+        const block = diagramBlocks[idx];
+        const descriptor = block.diagram!;
+        const initialContent = descriptor.source === 'fence' ? descriptor.code : undefined;
+        const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
+          theme: resolveEffectiveTheme(),
+          onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
+          onQuoteDiagram: (p, title) =>
+            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
+        });
+        handles.push(handle);
+        if (descriptor.source === 'embed' && block.diagramPath && adapter.readTextFile) {
+          void adapter
+            .readTextFile(block.diagramPath, basePath)
+            .then((text) => {
+              if (!disposed) handle.updateContent(text);
+            })
+            .catch(() => {
+              // Keep offline fallback if external diagram file cannot be read.
+            });
+        }
+      }
+      return () => {
+        disposed = true;
+        handles.forEach((h) => h.destroy());
+      };
+    },
   });
 
   function isMarkdownFile(filePath: string): boolean {
@@ -741,6 +797,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
+
+    if (!isMarkdownFile(relPath)) {
+      setReadOnlyBinaryToolbar(true);
+      htmlDiagrams = {};
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      jumpPill.update(diffEntries, diffMode);
+      updateSaveUi();
+      conflictHostEl.innerHTML = '';
+      filepathEl.textContent = relPath;
+      docEl.innerHTML = '';
+
+      const diagramDesc = classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
+      if (diagramDesc) {
+        const host = document.createElement('div');
+        host.className = 'sb-standalone-diagram-host';
+        docEl.appendChild(host);
+        const handle = mountDiagramCard(host, diagramDesc, currentText, {
+          theme: resolveEffectiveTheme(),
+          standalone: true,
+          onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+          onQuoteDiagram: (p, title) =>
+            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
+        });
+        diagramHandles.push(handle);
+      } else {
+        const ext = getFileExtension(relPath).replace(/^\./, '');
+        docEl.innerHTML = `<pre class="spec-code" data-lang="${escapeHtml(ext)}"><code>${escapeHtml(currentText)}</code></pre>`;
+      }
+      scheduleStickyUpdate();
+      return;
+    }
+
     const blocks = parseSpecBlocks(currentText);
     const diagramPaths = blocks
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
@@ -1558,6 +1648,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
 
+      if (block.type === 'htmlComment' && !activeDiff && /table-config:/i.test(block.raw)) {
+        continue;
+      }
+
       const wrapper = document.createElement('div');
       wrapper.className = 'sb-block';
       wrapper.setAttribute('data-block-id', block.id);
@@ -1592,6 +1686,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               openBlockEditor(refreshedEl, refreshedBlocks, refreshedIdx, range);
             }
           });
+        }
+        docEl.appendChild(wrapper);
+        continue;
+      }
+
+      if (
+        block.type === 'diagram' &&
+        block.diagram?.kind === 'mermaid' &&
+        block.diagram.source === 'embed' &&
+        block.diagramPath
+      ) {
+        const label = block.diagram.title || block.diagramPath;
+        wrapper.innerHTML = `<p class="sb-diagram-embed-link"><a href="${escapeHtml(block.diagramPath)}" data-spec-link="true">${escapeHtml(label)}</a></p>`;
+        if (!activeDiff) {
+          attachSectionLeftTab(wrapper, blocks, i);
         }
         docEl.appendChild(wrapper);
         continue;
@@ -2240,14 +2349,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
     if (anchor.closest('.sb-editing') && !insideTable) return;
     if (insideTable && window.getSelection()?.toString().trim()) return;
-    const rawHref = anchor.getAttribute('href') ?? '';
-    const parsed = parseLocalMarkdownLink(rawHref, activePath);
-    if (!insideTable && !parsed.isExternal && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath)) {
-      e.preventDefault();
-      e.stopPropagation();
-      void loadFile(parsed.targetPath);
-      return;
-    }
     void linkController.handleLinkClick(anchor, e);
   });
 

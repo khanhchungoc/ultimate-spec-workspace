@@ -4,7 +4,8 @@ import {
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import { isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
+import { getFileExtension, isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
+import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
 export interface LinkPreviewCallbacks {
   readFile: (relPath: string) => Promise<string>;
@@ -12,6 +13,8 @@ export interface LinkPreviewCallbacks {
   onOpenInTab: (relPath: string, headingSlug: string | null) => void;
   onEditInModal?: (relPath: string, headingSlug: string | null) => void;
   onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
+  onPreviewDiagramInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
+  mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
 }
 
 export interface LinkActionController {
@@ -23,22 +26,53 @@ function formatLinkTargetLabel(parsed: ParsedLocalLink): string {
   return parsed.headingSlug ? `${parsed.targetPath}#${parsed.headingSlug}` : parsed.targetPath;
 }
 
-async function loadRenderedPreviewHtml(
+function isDiagramPreviewPath(relPath: string): boolean {
+  return classifyDiagramEmbed(`![diagram](${relPath})`) !== null;
+}
+
+async function loadRenderedPreview(
   parsed: ParsedLocalLink,
   callbacks: LinkPreviewCallbacks
-): Promise<string> {
+): Promise<{ html: string; sourceMarkdown: string }> {
   const rawMd = await callbacks.readFile(parsed.targetPath);
   if (!parsed.headingSlug) {
-    return callbacks.renderMarkdown(rawMd);
+    return { html: callbacks.renderMarkdown(rawMd), sourceMarkdown: rawMd };
   }
 
   const sliced = sliceMarkdownByHeading(rawMd, parsed.headingSlug);
   if (sliced.found) {
-    return callbacks.renderMarkdown(sliced.slicedMarkdown);
+    return { html: callbacks.renderMarkdown(sliced.slicedMarkdown), sourceMarkdown: sliced.slicedMarkdown };
   }
 
   const notice = `<div class="sb-link-missing" style="padding:6px 10px;margin-bottom:8px;border:1px solid var(--sb-border);border-radius:4px;font-size:12px;color:var(--sb-muted);background:var(--sb-surface);">Section <code>#${escapeHtml(parsed.headingSlug)}</code> not found. Showing full file.</div>`;
-  return `${notice}${callbacks.renderMarkdown(rawMd)}`;
+  return { html: `${notice}${callbacks.renderMarkdown(rawMd)}`, sourceMarkdown: rawMd };
+}
+
+async function mountLinkPreviewBody(
+  bodyEl: HTMLElement,
+  parsed: ParsedLocalLink,
+  callbacks: LinkPreviewCallbacks,
+  isCancelled: () => boolean
+): Promise<(() => void) | void> {
+  if (parsed.isMarkdown) {
+    const { html, sourceMarkdown } = await loadRenderedPreview(parsed, callbacks);
+    if (isCancelled()) return;
+    bodyEl.innerHTML = html;
+    return callbacks.mountDiagrams?.(bodyEl, sourceMarkdown, parsed.targetPath);
+  }
+
+  if (isBinaryOrReferencePreview(parsed.targetPath) && callbacks.onPreviewBinaryInModal) {
+    return await callbacks.onPreviewBinaryInModal(bodyEl, parsed.targetPath);
+  }
+
+  if (isDiagramPreviewPath(parsed.targetPath) && callbacks.onPreviewDiagramInModal) {
+    return await callbacks.onPreviewDiagramInModal(bodyEl, parsed.targetPath);
+  }
+
+  const rawText = await callbacks.readFile(parsed.targetPath);
+  if (isCancelled()) return;
+  const ext = getFileExtension(parsed.targetPath).replace(/^\./, '');
+  bodyEl.innerHTML = `<pre class="spec-code" data-lang="${escapeHtml(ext)}"><code>${escapeHtml(rawText)}</code></pre>`;
 }
 
 /**
@@ -62,6 +96,13 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let modalReqId = 0;
+  const accordionCleanups = new Map<HTMLElement, () => void>();
+
+  function removeAccordion(el: HTMLElement): void {
+    accordionCleanups.get(el)?.();
+    accordionCleanups.delete(el);
+    el.remove();
+  }
 
   function restoreFocusTarget(target: HTMLElement | null): void {
     if (!target || target.isConnected === false) return;
@@ -99,7 +140,7 @@ export function createLinkActionController(
     closePopover(false);
     modalPrevFocus = null;
     closeModal(false);
-    docEl.querySelectorAll('.sb-link-accordion').forEach((el) => el.remove());
+    docEl.querySelectorAll('.sb-link-accordion').forEach((el) => removeAccordion(el as HTMLElement));
   }
 
   async function openModal(
@@ -152,11 +193,15 @@ export function createLinkActionController(
     const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
     closeBtn?.focus?.();
 
+    let bodyCleanup: (() => void) | void;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeModal(true);
     };
     doc.addEventListener('keydown', onKeyDown);
-    modalCleanup = () => doc.removeEventListener('keydown', onKeyDown);
+    modalCleanup = () => {
+      doc.removeEventListener('keydown', onKeyDown);
+      bodyCleanup?.();
+    };
 
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) closeModal(true);
@@ -180,15 +225,18 @@ export function createLinkActionController(
       if (!targetAnchor) return;
       const nestedHref = targetAnchor.getAttribute('href') ?? '';
       const nestedParsed = parseLocalMarkdownLink(nestedHref, parsed.targetPath);
-      if (nestedParsed.isExternal || !nestedParsed.isMarkdown) return;
+      if (nestedParsed.isExternal || !nestedParsed.targetPath) return;
       e.preventDefault();
       void openModal(nestedParsed);
     });
 
     try {
-      const html = await loadRenderedPreviewHtml(parsed, callbacks);
-      if (reqId !== modalReqId) return;
-      bodyEl.innerHTML = html;
+      const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => reqId !== modalReqId);
+      if (reqId !== modalReqId) {
+        cleanup?.();
+        return;
+      }
+      bodyCleanup = cleanup;
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
@@ -205,7 +253,7 @@ export function createLinkActionController(
 
     if (nextEl?.classList.contains('sb-link-accordion')) {
       const existingKey = nextEl.getAttribute('data-link-key');
-      nextEl.remove();
+      removeAccordion(nextEl);
       if (existingKey === linkKey) {
         return;
       }
@@ -236,14 +284,19 @@ export function createLinkActionController(
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
     });
     accordion.querySelector('[data-link-act="collapse"]')?.addEventListener('click', () => {
-      accordion.remove();
+      removeAccordion(accordion);
     });
 
     const bodyEl = accordion.querySelector('.sb-link-accordion-body') as HTMLElement;
     try {
-      const html = await loadRenderedPreviewHtml(parsed, callbacks);
-      if (!accordion.isConnected) return;
-      bodyEl.innerHTML = html;
+      const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => !accordion.isConnected);
+      if (!accordion.isConnected) {
+        cleanup?.();
+        return;
+      }
+      if (cleanup) {
+        accordionCleanups.set(accordion, cleanup);
+      }
     } catch (err) {
       if (!accordion.isConnected) return;
       const msg = err instanceof Error ? err.message : String(err);
@@ -483,31 +536,7 @@ export function createLinkActionController(
       return true;
     }
 
-    if (!parsed.isMarkdown) {
-      if (insideTable && parsed.targetPath && isBinaryOrReferencePreview(parsed.targetPath) && callbacks.onPreviewBinaryInModal) {
-        event.preventDefault();
-        event.stopPropagation();
-        const targetPath = parsed.targetPath;
-        showTableLinkPopover(
-          anchor,
-          targetPath,
-          () => callbacks.onOpenInTab(targetPath, null),
-          () => {
-            let cleanupBinary: (() => void) | undefined;
-            openSimpleModal(
-              targetPath,
-              () => callbacks.onOpenInTab(targetPath, null),
-              (bodyEl) => {
-                void callbacks.onPreviewBinaryInModal?.(bodyEl, targetPath).then((fn) => {
-                  if (typeof fn === 'function') cleanupBinary = fn;
-                });
-                return () => cleanupBinary?.();
-              }
-            );
-          }
-        );
-        return true;
-      }
+    if (!parsed.targetPath) {
       return false;
     }
 
