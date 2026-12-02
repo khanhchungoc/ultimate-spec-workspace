@@ -329,3 +329,132 @@ test('htmlToMarkdown preserves callout [!NOTE] syntax, omits image captions, and
   };
   assert.equal(htmlToMarkdown(plusBlock as unknown as HTMLElement, 'list'), '+ Plus one');
 });
+
+test('renderBlockHtml renders numbered lists with bullet children, multi-level indentation, start numbers, and nested tasks', () => {
+  const md = [
+    '1. First **step**',
+    '   - Bullet child',
+    '     * Grandchild star',
+    '       + Great-grandchild plus',
+    '     1. Grandchild numbered',
+    '2. Second step',
+    '   - [x] Done subtask',
+    '     - Subtask note',
+  ].join('\n');
+
+  const html = renderBlockHtml({
+    id: 'b-nested',
+    type: 'list',
+    startLine: 1,
+    endLine: 8,
+    raw: md,
+  });
+
+  assert.equal(
+    html,
+    '<ol>' +
+      '<li>First <strong>step</strong>' +
+      '<ul>' +
+      '<li>Bullet child' +
+      '<ul data-bullet="*">' +
+      '<li>Grandchild star<ul data-bullet="+"><li>Great-grandchild plus</li></ul></li>' +
+      '</ul>' +
+      '<ol><li>Grandchild numbered</li></ol>' +
+      '</li>' +
+      '</ul>' +
+      '</li>' +
+      '<li>Second step' +
+      '<ul>' +
+      '<li class="spec-task"><span class="spec-task-row"><input type="checkbox" disabled checked /> <span>Done subtask</span></span>' +
+      '<ul><li>Subtask note</li></ul>' +
+      '</li>' +
+      '</ul>' +
+      '</li>' +
+      '</ol>'
+  );
+
+  const twoSpaceMd = '1. First\n  - Two-space child\n    - Four-space grandchild\n2. Second';
+  const twoSpaceHtml = renderBlockHtml({
+    id: 'b-2sp',
+    type: 'list',
+    startLine: 1,
+    endLine: 4,
+    raw: twoSpaceMd,
+  });
+  assert.equal(
+    twoSpaceHtml,
+    '<ol><li>First<ul><li>Two-space child<ul><li>Four-space grandchild</li></ul></li></ul></li><li>Second</li></ol>'
+  );
+
+  const startHtml = renderBlockHtml({
+    id: 'b-start',
+    type: 'list',
+    startLine: 1,
+    endLine: 2,
+    raw: '3. Third\n4. Fourth',
+  });
+  assert.equal(startHtml, '<ol start="3"><li>Third</li><li>Fourth</li></ol>');
+});
+
+test('htmlToMarkdown serializes nested ordered/bullet lists and multi-level indentation cleanly', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: (cls: string) => boolean };
+        childNodes: FakeNode[];
+        children: FakeNode[];
+        getAttribute: (name: string) => string | null;
+        querySelector: (sel: string) => FakeNode | null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const elem = (
+    tag: string,
+    attrs: Record<string, string>,
+    childNodes: FakeNode[] = []
+  ): FakeNode => ({
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    classList: { contains: () => false },
+    childNodes,
+    children: childNodes.filter((n) => n.nodeType === 1),
+    getAttribute: (name) => attrs[name] ?? null,
+    querySelector: () => null,
+  });
+
+  const nestedOl = elem('ol', {}, [
+    elem('li', {}, [
+      text('Step 1'),
+      elem('ul', {}, [
+        elem('li', {}, [
+          text('Child A'),
+          elem('ul', {}, [elem('li', {}, [text('Grandchild')])]),
+        ]),
+        elem('li', {}, [text('Child B')]),
+      ]),
+    ]),
+    elem('li', {}, [text('Step 2')]),
+  ]);
+
+  const blockEl = {
+    nodeType: 1,
+    tagName: 'DIV',
+    classList: { contains: () => false },
+    childNodes: [nestedOl],
+    querySelector: (sel: string) => (sel === 'ul, ol' ? nestedOl : null),
+  };
+
+  assert.equal(
+    htmlToMarkdown(blockEl as unknown as HTMLElement, 'list'),
+    [
+      '1. Step 1',
+      '   - Child A',
+      '     - Grandchild',
+      '   - Child B',
+      '2. Step 2',
+    ].join('\n')
+  );
+});
+
