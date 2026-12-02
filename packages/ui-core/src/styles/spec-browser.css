@@ -1588,6 +1588,8 @@ a[data-spec-link]:focus-visible,
   z-index: 4;
   opacity: 0;
   pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
   transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
 }
 
@@ -3075,6 +3077,8 @@ th:focus-within .sb-col-handle-btn,
   opacity: 0;
   pointer-events: none;
   z-index: 6;
+  -webkit-user-select: none;
+  user-select: none;
   transition: opacity var(--dur-fast) var(--curve-out);
 }
 
@@ -3747,6 +3751,8 @@ tr.sb-comment-hover > th {
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   transition: transform var(--dur-micro, 100ms) var(--curve-spring-tactile, ease),
               background-color var(--dur-micro, 100ms) var(--curve-out, ease);
 }
