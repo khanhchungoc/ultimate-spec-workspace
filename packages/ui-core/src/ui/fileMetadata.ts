@@ -1,6 +1,7 @@
 import type { FileMetadata } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { formatByteSize, formatModifiedDate, getFileBasename } from '../previews/previewTypes.ts';
+import { iconSvg } from './icons.ts';
 
 export interface DocumentStats {
   lines: number;
@@ -95,6 +96,10 @@ export function renderFileMetadataRowsHtml(entries: FileMetadataEntry[]): string
     .map((entry) => {
       const valClass = entry.muted ? 'sb-file-meta-val sb-file-meta-val-muted' : 'sb-file-meta-val';
       const titleAttr = entry.title ? ` title="${escapeHtml(entry.title)}"` : '';
+      if (entry.key === 'name' || entry.key === 'path') {
+        const copyLabel = `Copy ${entry.label}`;
+        return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}><span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span><button type="button" class="sb-file-meta-copy-btn" data-copy-value="${escapeHtml(entry.value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button></dd>`;
+      }
       return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass}"${titleAttr}>${escapeHtml(entry.value)}</dd>`;
     })
     .join('');
@@ -126,6 +131,25 @@ export function createFileMetadataSection(
   const grid = doc.createElement('dl');
   grid.className = 'sb-file-meta-grid';
   grid.innerHTML = renderFileMetadataRowsHtml(opts.entries);
+  grid.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement | null;
+    const copyBtn = target?.closest?.('.sb-file-meta-copy-btn') as HTMLButtonElement | null;
+    if (!copyBtn) return;
+    const value = copyBtn.dataset.copyValue ?? '';
+    if (!value) return;
+    const markCopied = () => {
+      copyBtn.classList.add('is-copied');
+      copyBtn.innerHTML = iconSvg('check', 12);
+      setTimeout(() => {
+        copyBtn.classList.remove('is-copied');
+        copyBtn.innerHTML = iconSvg('copy', 12);
+      }, 1200);
+    };
+    const clip = (doc.defaultView ?? globalThis).navigator?.clipboard;
+    if (clip?.writeText) {
+      void clip.writeText(value).then(markCopied, () => {});
+    }
+  });
   body.appendChild(grid);
 
   details.append(summary, body);
