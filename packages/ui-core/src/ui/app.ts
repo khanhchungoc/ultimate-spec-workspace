@@ -85,10 +85,6 @@ import {
   countReviewNotesByPath,
   createReviewNoteId,
   formatReviewNotesForChat,
-  moveReviewNote,
-  removeReviewNote,
-  summarizeReviewNote,
-  updateReviewNoteComment,
   type ReviewNote,
 } from '../markdown/reviewNotes.ts';
 import { captureSnip, findSnipTarget, startSnipSelection, type SnipTarget } from './snipCapture.ts';
@@ -3658,14 +3654,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderReviewTray() {
-    reviewTray?.render(
-      reviewNotes.map((n) => ({
-        id: n.id,
-        ...summarizeReviewNote(n),
-        comment: n.comment,
-        thumbnailUrl: reviewSnips.get(n.id)?.url,
-      }))
-    );
+    reviewTray?.render({
+      count: reviewNotes.length,
+      text: formatReviewNotesForChat(reviewNotes),
+      unsavedSnips: reviewNotes.flatMap((n) => {
+        const url = n.kind === 'snip' && !n.snipPath ? reviewSnips.get(n.id)?.url : undefined;
+        return url ? [{ id: n.id, url }] : [];
+      }),
+    });
     const counts = countReviewNotesByPath(reviewNotes);
     fileBrowser.setReviewState({ active: reviewMode, counts });
     adapter.reviewStateChanged?.({ active: reviewMode, counts: Object.fromEntries(counts) });
@@ -3700,10 +3696,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.clearReviewSnips?.().catch(() => undefined);
       reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
-        onEditComment: (id, comment) => commitReviewNotes(updateReviewNoteComment(reviewNotes, id, comment)),
-        onRemove: (id) => commitReviewNotes(removeReviewNote(reviewNotes, id)),
-        onMove: (id, delta) => commitReviewNotes(moveReviewNote(reviewNotes, id, delta)),
-        onReveal: (id) => void revealReviewNote(id),
         onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -3940,20 +3932,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         })();
       },
     });
-  }
-
-  async function revealReviewNote(id: string) {
-    const note = reviewNotes.find((n) => n.id === id);
-    if (!note) return;
-    if (note.path !== activePath) await loadFile(note.path);
-    if (note.startLine === undefined) return;
-    const line = note.startLine;
-    const target = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]')).find((el) => {
-      const s = Number(el.dataset.startLine);
-      const e = Number(el.dataset.endLine ?? s);
-      return s <= line && line <= e;
-    });
-    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function navigateBack() {
