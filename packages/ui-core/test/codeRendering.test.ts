@@ -33,7 +33,10 @@ test('double-backtick code spans keep inner backticks', () => {
 test('task list items do not repeat the [x] marker as text', () => {
   const html = renderMarkdownDocument('- [x] `listTree` ok\n- [ ] two');
   assert.doesNotMatch(html, /\[x\]|\[ \]/);
-  assert.match(html, /checked \/> <span><code>listTree<\/code> ok<\/span>/);
+  assert.match(html, /<input type="checkbox" checked [^>]*data-task-line="1" \/> <span><code>listTree<\/code> ok<\/span>/);
+  // Clickable (not disabled); line 2 is the second item.
+  assert.doesNotMatch(html, /disabled/);
+  assert.match(html, /data-task-line="2"/);
 });
 
 test('table cells only split on <br> outside code spans', () => {
