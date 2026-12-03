@@ -51,6 +51,32 @@ export interface ReviewSyncState {
   counts: Record<string, number>;
 }
 
+/**
+ * File management request from a file list. Paths are workspace-relative;
+ * '' is the workspace root. The host asks the user before anything risky
+ * (delete, link updates on move) and reports problems itself.
+ */
+export type FileOp =
+  | { op: 'rename'; path: string; newName: string }
+  | { op: 'move'; paths: string[]; targetDir: string }
+  | { op: 'copy'; paths: string[]; targetDir: string }
+  | { op: 'duplicate'; paths: string[] }
+  | { op: 'clipboard'; paths: string[]; cut: boolean }
+  | { op: 'paste'; targetDir: string }
+  | { op: 'delete'; paths: string[] }
+  | { op: 'newFile'; dir: string; name: string }
+  | { op: 'newFolder'; dir: string; name: string }
+  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[] }
+  | { op: 'pickImport'; targetDir: string }
+  | { op: 'copyPath'; paths: string[] }
+  | { op: 'copyText'; text: string }
+  | { op: 'reveal'; path: string };
+
+/** What a file operation created or moved to (workspace-relative paths). */
+export interface FileOpResult {
+  paths: string[];
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
@@ -98,4 +124,8 @@ export interface StorageAdapter {
   clearReviewSnips?(): Promise<void>;
   /** Another file list (the VS Code sidebar) asked for a whole-file review note. */
   onAddFileNoteRequest?(callback: (relativePath: string) => void): () => void;
+  /** Rename, move, copy, delete, add files... (the file list's file management). */
+  fileOp?(op: FileOp): Promise<FileOpResult>;
+  /** Files were moved, created or deleted by a file list: reload the tree. */
+  onTreeChanged?(callback: () => void): () => void;
 }

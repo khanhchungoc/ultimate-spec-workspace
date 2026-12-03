@@ -1,4 +1,4 @@
-import type { FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
+import type { FileOp, FileOpResult, FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
 import { createFileBrowser, type FileBrowserController } from './fileBrowser.ts';
 import type { FileActivityKind } from './fileActivity.ts';
 import { applyRootTheme } from './rootTheme.ts';
@@ -29,6 +29,8 @@ export interface FileBrowserViewHost {
   onReviewState?(callback: (state: ReviewSyncState) => void): () => void;
   /** Ask the spec browser in review mode to add a whole-file note. */
   addFileNote?(relativePath: string): void;
+  /** File management (same as the Files drawer). */
+  fileOp?(op: FileOp): Promise<FileOpResult>;
 }
 
 export interface ActivityLogEntry {
@@ -51,6 +53,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     open: (path, headingSlug) => host.open(path, headingSlug),
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
+    fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
   });
   const applyReviewState = (state: ReviewSyncState | undefined) =>
     browser.setReviewState({

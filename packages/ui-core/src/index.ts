@@ -5,6 +5,8 @@ import './styles/snip-capture.css';
 export type {
   ExternalChangeEvent,
   FileMetadata,
+  FileOp,
+  FileOpResult,
   FileTreeNode,
   ReviewSyncState,
   StorageAdapter,

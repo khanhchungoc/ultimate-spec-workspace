@@ -1,0 +1,576 @@
+import type { FileOp, FileOpResult } from '../adapter.ts';
+import { getFileTreeIconName, iconSvg } from './icons.ts';
+
+/**
+ * File management for the shared file browser: multi-select, right-click
+ * menu, keyboard shortcuts, drag and drop (inside the list and from the
+ * computer), and renaming / creating in place. The host does the real work
+ * (and asks before deleting or updating links); this is only the UI.
+ */
+
+const DRAG_TYPE = 'application/x-spec-browser-paths';
+const AUTO_EXPAND_MS = 600;
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
+
+export function parentDir(path: string): string {
+  const idx = path.lastIndexOf('/');
+  return idx > 0 ? path.slice(0, idx) : '';
+}
+
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** Relative path from a folder to a target ('' = root), always with './' or '../'. */
+export function relativePath(fromDir: string, target: string): string {
+  const from = fromDir ? fromDir.split('/') : [];
+  const to = target.split('/');
+  let i = 0;
+  while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  const up = from.length - i;
+  const rest = to.slice(i).join('/');
+  return up === 0 ? `./${rest}` : `${'../'.repeat(up)}${rest}`;
+}
+
+/**
+ * "Copy relative path": a Markdown link from the open file's folder, ready to
+ * paste into that spec. Images become image embeds.
+ */
+export function markdownLinkFor(target: string, openFile: string): string {
+  const name = baseName(target);
+  const href = encodeURI(relativePath(parentDir(openFile), target));
+  return `${IMAGE_FILE.test(target) ? '!' : ''}[${name}](${href})`;
+}
+
+/** Checks a typed file or folder name; returns a problem to show, or null. */
+export function nameProblem(name: string): string | null {
+  const n = name.trim();
+  if (!n) return 'Type a name';
+  if (n === '.' || n === '..' || /[\\/:*?"<>|]/.test(n)) return 'A name cannot contain \\ / : * ? " < > |';
+  return null;
+}
+
+export interface FileManageContext {
+  doc: Document;
+  /** The file browser element (menus are placed inside it). */
+  hostEl: HTMLElement;
+  treeEl: HTMLElement;
+  fileOp(op: FileOp): Promise<FileOpResult>;
+  /** Selected file and folder paths (read by the tree when it renders). */
+  selection: Set<string>;
+  activePath(): string;
+  render(): void;
+  reload(): Promise<void>;
+  isExpanded(dirPath: string): boolean;
+  expandDir(dirPath: string): void;
+  open(path: string): void;
+}
+
+export interface FileManageController {
+  /** Click on a row: true when it was a selection click (do not open). */
+  handleClick(e: MouseEvent): boolean;
+  /** True while a name is being typed (the tree must not re-render). */
+  isEditing(): boolean;
+}
+
+type Row = { el: HTMLElement; path: string; isDir: boolean };
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = isMac ? '⌘' : 'Ctrl+';
+const REVEAL_LABEL = isMac
+  ? 'Reveal in Finder'
+  : typeof navigator !== 'undefined' && /Win/.test(navigator.platform || navigator.userAgent)
+    ? 'Reveal in File Explorer'
+    : 'Reveal in File Manager';
+
+function rowOf(target: EventTarget | null): Row | null {
+  const el = (target as HTMLElement | null)?.closest?.(
+    '.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]:not(.sb-tree-heading)'
+  ) as HTMLElement | null;
+  if (!el) return null;
+  const isDir = el.dataset.toggleDir !== undefined;
+  return { el, path: (isDir ? el.dataset.toggleDir : el.dataset.openPath) ?? '', isDir };
+}
+
+const targetDirOf = (row: Row | null) => (row ? (row.isDir ? row.path : parentDir(row.path)) : '');
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+export function attachFileManagement(ctx: FileManageContext): FileManageController {
+  const { doc, treeEl, selection } = ctx;
+  let anchor = '';
+  let editing = false;
+  let dragPaths: string[] = [];
+
+  // ---- selection ------------------------------------------------------------
+
+  const visibleRows = (): Row[] =>
+    Array.from(
+      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]:not(.sb-tree-heading)')
+    ).map((el) => rowOf(el) as Row);
+
+  function select(paths: string[]) {
+    selection.clear();
+    paths.forEach((p) => selection.add(p));
+    anchor = paths[paths.length - 1] ?? '';
+    syncSelectionClasses();
+  }
+
+  function syncSelectionClasses() {
+    for (const row of visibleRows()) {
+      row.el.classList.toggle('is-selected', selection.has(row.path));
+      row.el.setAttribute('aria-selected', String(selection.has(row.path)));
+    }
+  }
+
+  /** The rows an action applies to: the selection when the row is in it, else that row. */
+  const pathsFor = (row: Row) => (selection.has(row.path) ? [...selection] : [row.path]);
+
+  function handleClick(e: MouseEvent): boolean {
+    const row = rowOf(e.target);
+    if (!row) {
+      if ((e.target as HTMLElement).closest('.sb-tree-item')) return false;
+      select([]);
+      return false;
+    }
+    if (e.metaKey || e.ctrlKey) {
+      if (selection.has(row.path)) selection.delete(row.path);
+      else selection.add(row.path);
+      anchor = row.path;
+      syncSelectionClasses();
+      return true;
+    }
+    if (e.shiftKey && anchor) {
+      const rows = visibleRows().map((r) => r.path);
+      const a = rows.indexOf(anchor);
+      const b = rows.indexOf(row.path);
+      if (a !== -1 && b !== -1) {
+        selection.clear();
+        rows.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((p) => selection.add(p));
+        syncSelectionClasses();
+        return true;
+      }
+    }
+    select([row.path]);
+    return false;
+  }
+
+  // ---- running operations -----------------------------------------------------
+
+  async function run(op: FileOp, after?: (paths: string[]) => void) {
+    const result = await ctx.fileOp(op).catch(() => ({ paths: [] as string[] }));
+    await ctx.reload();
+    if (result.paths.length) {
+      result.paths.forEach((p) => {
+        const dir = parentDir(p);
+        if (dir && !ctx.isExpanded(dir)) ctx.expandDir(dir);
+      });
+      select(result.paths);
+      after?.(result.paths);
+    }
+  }
+
+  const copyRelative = (paths: string[]) =>
+    void ctx.fileOp({ op: 'copyText', text: paths.map((p) => markdownLinkFor(p, ctx.activePath())).join('\n') });
+
+  // ---- typing a name in place -----------------------------------------------
+
+  function nameInput(initial: string, onDone: (value: string | null) => void): HTMLInputElement {
+    const input = doc.createElement('input');
+    input.className = 'sb-fb-name-input';
+    input.type = 'text';
+    input.value = initial;
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Name');
+    let finished = false;
+    const finish = (value: string | null) => {
+      if (finished) return;
+      finished = true;
+      editing = false;
+      onDone(value);
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const problem = nameProblem(input.value);
+        if (problem) {
+          input.setCustomValidity(problem);
+          input.reportValidity();
+          return;
+        }
+        finish(input.value.trim());
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(null);
+      } else {
+        input.setCustomValidity('');
+      }
+    });
+    input.addEventListener('blur', () => finish(nameProblem(input.value) ? null : input.value.trim()));
+    for (const type of ['click', 'mousedown', 'dblclick', 'contextmenu']) {
+      input.addEventListener(type, (e) => e.stopPropagation());
+    }
+    return input;
+  }
+
+  function focusName(input: HTMLInputElement, isDir: boolean) {
+    input.focus();
+    const dot = input.value.lastIndexOf('.');
+    input.setSelectionRange(0, !isDir && dot > 0 ? dot : input.value.length);
+  }
+
+  function startRename(row: Row) {
+    const label = row.el.querySelector('.sb-tree-item-label') as HTMLElement | null;
+    if (!label) return;
+    editing = true;
+    row.el.draggable = false;
+    const oldName = baseName(row.path);
+    const input = nameInput(oldName, (value) => {
+      if (!value || value === oldName) {
+        ctx.render();
+        return;
+      }
+      void run({ op: 'rename', path: row.path, newName: value });
+    });
+    label.replaceChildren(input);
+    focusName(input, row.isDir);
+  }
+
+  function startCreate(dir: string, kind: 'file' | 'folder') {
+    if (dir && !ctx.isExpanded(dir)) ctx.expandDir(dir);
+    else ctx.render();
+    const dirRow = dir
+      ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null)
+      : null;
+    const container = dir
+      ? (treeEl.querySelector(`.sb-tree-children[data-dir-children="${CSS.escape(dir)}"]`) as HTMLElement | null)
+      : (treeEl.querySelector('.sb-tree-inner') as HTMLElement | null);
+    if (!container) return;
+    const depth = dirRow ? Number(dirRow.style.getPropertyValue('--sb-depth') || 0) + 1 : 0;
+    const row = doc.createElement('div');
+    row.className = 'sb-tree-item sb-fb-new-row';
+    row.style.paddingLeft = `${8 + depth * 12}px`;
+    row.style.setProperty('--sb-depth', String(depth));
+    const icon = kind === 'folder' ? 'folder' : getFileTreeIconName('new.md');
+    row.innerHTML = `<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, 13)}</span><span class="sb-tree-item-label"></span>`;
+    editing = true;
+    const input = nameInput('', (value) => {
+      row.remove();
+      if (!value) {
+        ctx.render();
+        return;
+      }
+      if (kind === 'folder') {
+        void run({ op: 'newFolder', dir, name: value }, ([p]) => ctx.expandDir(p));
+      } else {
+        void run({ op: 'newFile', dir, name: value }, ([p]) => ctx.open(p));
+      }
+    });
+    input.placeholder = kind === 'folder' ? 'Folder name' : 'File name (.md added if none)';
+    row.querySelector('.sb-tree-item-label')?.append(input);
+    container.prepend(row);
+    input.focus();
+  }
+
+  // ---- actions (shared by the menu and the keyboard) --------------------------
+
+  const actions = {
+    newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
+    newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
+    addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
+    cut: (row: Row) => void ctx.fileOp({ op: 'clipboard', paths: pathsFor(row), cut: true }),
+    copy: (row: Row) => void ctx.fileOp({ op: 'clipboard', paths: pathsFor(row), cut: false }),
+    paste: (row: Row | null) => void run({ op: 'paste', targetDir: targetDirOf(row) }),
+    duplicate: (row: Row) => void run({ op: 'duplicate', paths: pathsFor(row) }),
+    copyPath: (row: Row) => void ctx.fileOp({ op: 'copyPath', paths: pathsFor(row) }),
+    copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
+    reveal: (row: Row) => void ctx.fileOp({ op: 'reveal', path: row.path }),
+    rename: (row: Row) => startRename(row),
+    delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
+  };
+
+  // ---- right-click menu -------------------------------------------------------
+
+  const menuEl = doc.createElement('div');
+  menuEl.className = 'sb-table-ctx-menu sb-fb-menu';
+  menuEl.setAttribute('role', 'menu');
+  menuEl.hidden = true;
+  ctx.hostEl.appendChild(menuEl);
+
+  type Item = { label: string; keys?: string; run: () => void; danger?: boolean } | 'sep';
+
+  function closeMenu() {
+    if (menuEl.hidden) return;
+    menuEl.hidden = true;
+    menuEl.replaceChildren();
+  }
+
+  function openMenu(row: Row | null, x: number, y: number) {
+    if (row && !selection.has(row.path)) select([row.path]);
+    if (!row) select([]);
+    const many = row ? pathsFor(row).length > 1 : false;
+    const items: Item[] = [
+      { label: 'New File…', run: () => actions.newFile(row) },
+      { label: 'New Folder…', run: () => actions.newFolder(row) },
+      { label: 'Add Files…', run: () => actions.addFiles(row) },
+      'sep',
+    ];
+    if (row) {
+      items.push(
+        { label: 'Cut', keys: `${MOD}X`, run: () => actions.cut(row) },
+        { label: 'Copy', keys: `${MOD}C`, run: () => actions.copy(row) },
+        { label: 'Paste', keys: `${MOD}V`, run: () => actions.paste(row) },
+        { label: 'Duplicate', keys: `${MOD}D`, run: () => actions.duplicate(row) },
+        'sep',
+        { label: 'Copy Path', run: () => actions.copyPath(row) },
+        { label: 'Copy Relative Path (Markdown link)', run: () => actions.copyRelativePath(row) },
+        'sep'
+      );
+      if (!many) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row) }, 'sep');
+      if (!many) items.push({ label: 'Rename…', keys: 'F2', run: () => actions.rename(row) });
+      items.push({
+        label: many ? `Delete ${pathsFor(row).length} Items` : 'Delete',
+        keys: isMac ? '⌘⌫' : 'Delete',
+        run: () => actions.delete(row),
+        danger: true,
+      });
+    } else {
+      items.push({ label: 'Paste', keys: `${MOD}V`, run: () => actions.paste(null) });
+    }
+
+    menuEl.replaceChildren(
+      ...items.map((item) => {
+        if (item === 'sep') {
+          const sep = doc.createElement('div');
+          sep.className = 'sb-ctx-sep';
+          sep.setAttribute('role', 'separator');
+          return sep;
+        }
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'menuitem');
+        btn.tabIndex = -1;
+        if (item.danger) btn.classList.add('sb-ctx-danger');
+        btn.innerHTML = `<span></span>${item.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
+        (btn.firstElementChild as HTMLElement).textContent = item.label;
+        if (item.keys) (btn.lastElementChild as HTMLElement).textContent = item.keys;
+        btn.addEventListener('click', () => {
+          closeMenu();
+          row?.el.focus();
+          item.run();
+        });
+        return btn;
+      })
+    );
+    menuEl.hidden = false;
+    // Placed inside the file browser so it stays in the drawer / sidebar.
+    const box = ctx.hostEl.getBoundingClientRect();
+    const w = menuEl.offsetWidth;
+    const h = menuEl.offsetHeight;
+    menuEl.style.left = `${Math.max(4, Math.min(x - box.left, box.width - w - 4))}px`;
+    menuEl.style.top = `${Math.max(4, Math.min(y - box.top, box.height - h - 4))}px`;
+    (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+  }
+
+  menuEl.addEventListener('keydown', (e) => {
+    const buttons = Array.from(menuEl.querySelectorAll('button'));
+    const i = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[next]?.focus();
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+      treeEl.querySelector<HTMLElement>('.sb-tree-item.is-selected')?.focus();
+    }
+  });
+  doc.addEventListener('mousedown', (e) => {
+    if (!menuEl.contains(e.target as Node)) closeMenu();
+  });
+  doc.defaultView?.addEventListener('blur', closeMenu);
+  treeEl.addEventListener('scroll', closeMenu, { passive: true });
+
+  treeEl.addEventListener('contextmenu', (e) => {
+    if (editing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = rowOf(e.target);
+    if (!row && (e.target as HTMLElement).closest('.sb-tree-item')) return; // headings, deleted rows
+    let { clientX: x, clientY: y } = e;
+    if (x === 0 && y === 0 && row) {
+      // Opened from the keyboard (menu key / Shift+F10).
+      const r = row.el.getBoundingClientRect();
+      x = r.left + 24;
+      y = r.bottom;
+    }
+    openMenu(row, x, y);
+  });
+
+  // ---- keyboard -------------------------------------------------------------
+
+  treeEl.addEventListener('keydown', (e) => {
+    if (editing || e.isComposing) return;
+    const row = rowOf(e.target);
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const key = e.key.toLowerCase();
+    let handled = true;
+    if (e.key === 'Escape' && selection.size > 0) select([]);
+    else if (!row) handled = false;
+    else if (e.key === 'F2') actions.rename(row);
+    else if (e.key === 'Delete' || (isMac && e.metaKey && e.key === 'Backspace')) actions.delete(row);
+    else if (mod && !e.shiftKey && !e.altKey && key === 'c') actions.copy(row);
+    else if (mod && !e.shiftKey && !e.altKey && key === 'x') actions.cut(row);
+    else if (mod && !e.shiftKey && !e.altKey && key === 'v') actions.paste(row);
+    else if (mod && !e.shiftKey && !e.altKey && key === 'd') actions.duplicate(row);
+    else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+
+  // ---- drag and drop ------------------------------------------------------------
+
+  let dropEl: HTMLElement | null = null;
+  let expandTimer: ReturnType<typeof setTimeout> | null = null;
+  let expandFor = '';
+
+  function setDropTarget(el: HTMLElement | null, dir: string) {
+    if (dropEl !== el) {
+      dropEl?.classList.remove('is-drop-target');
+      el?.classList.add('is-drop-target');
+      dropEl = el;
+    }
+    treeEl.classList.toggle('is-drop-root', el === null && dir === '');
+  }
+
+  function clearDrop() {
+    setDropTarget(null, '\u0000');
+    treeEl.classList.remove('is-drop-root');
+    if (expandTimer) clearTimeout(expandTimer);
+    expandTimer = null;
+    expandFor = '';
+  }
+
+  const isFileDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types).includes('Files'));
+  const isListDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types).includes(DRAG_TYPE));
+
+  /** Folder a drop lands in, and the row to highlight for it. */
+  function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
+    const row = rowOf(target);
+    if (!row) {
+      const heading = (target as HTMLElement | null)?.closest?.('.sb-tree-heading') as HTMLElement | null;
+      const path = heading?.dataset.openPath;
+      return path ? dropTargetAt(treeEl.querySelector(`[data-open-path="${CSS.escape(path)}"]:not(.sb-tree-heading)`)) : { dir: '', el: null };
+    }
+    if (row.isDir) return { dir: row.path, el: row.el };
+    const dir = parentDir(row.path);
+    const dirEl = dir ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null) : null;
+    return { dir, el: dirEl };
+  }
+
+  /** A folder cannot go into itself; a move to where it already is does nothing. */
+  const canDropInto = (dir: string, paths: string[], copying: boolean) =>
+    paths.every((p) => dir !== p && !dir.startsWith(`${p}/`)) &&
+    (copying || paths.some((p) => parentDir(p) !== dir));
+
+  treeEl.addEventListener('dragstart', (e) => {
+    const row = rowOf(e.target);
+    if (!row || editing || !e.dataTransfer) return;
+    closeMenu();
+    if (!selection.has(row.path)) select([row.path]);
+    dragPaths = pathsFor(row);
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragPaths));
+    e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    e.dataTransfer.effectAllowed = 'copyMove';
+    treeEl.classList.add('is-dragging');
+  });
+
+  treeEl.addEventListener('dragend', () => {
+    dragPaths = [];
+    treeEl.classList.remove('is-dragging');
+    clearDrop();
+  });
+
+  treeEl.addEventListener('dragover', (e) => {
+    const dt = e.dataTransfer;
+    const fromList = isListDrag(dt);
+    if (!fromList && !isFileDrag(dt)) return;
+    const { dir, el } = dropTargetAt(e.target);
+    const copying = !fromList || e.altKey;
+    if (fromList && dragPaths.length && !canDropInto(dir, dragPaths, copying)) {
+      clearDrop();
+      return;
+    }
+    e.preventDefault();
+    if (dt) dt.dropEffect = copying ? 'copy' : 'move';
+    setDropTarget(el, dir);
+    // Hovering a closed folder opens it, so files can go deeper.
+    const row = rowOf(e.target);
+    if (row?.isDir && !ctx.isExpanded(row.path)) {
+      if (expandFor !== row.path) {
+        if (expandTimer) clearTimeout(expandTimer);
+        expandFor = row.path;
+        expandTimer = setTimeout(() => ctx.expandDir(row.path), AUTO_EXPAND_MS);
+      }
+    } else if (expandTimer) {
+      clearTimeout(expandTimer);
+      expandTimer = null;
+      expandFor = '';
+    }
+  });
+
+  treeEl.addEventListener('dragleave', (e) => {
+    if (!treeEl.contains(e.relatedTarget as Node | null)) clearDrop();
+  });
+
+  treeEl.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    const { dir } = dropTargetAt(e.target);
+    clearDrop();
+    treeEl.classList.remove('is-dragging');
+    const listData = dt.getData(DRAG_TYPE);
+    if (listData) {
+      e.preventDefault();
+      let paths: string[] = [];
+      try {
+        paths = (JSON.parse(listData) as unknown[]).map(String);
+      } catch {
+        return;
+      }
+      const copying = e.altKey;
+      if (!paths.length || !canDropInto(dir, paths, copying)) return;
+      void run({ op: copying ? 'copy' : 'move', paths, targetDir: dir });
+      return;
+    }
+    if (isFileDrag(dt)) {
+      e.preventDefault();
+      // Folders from the computer are skipped (they arrive as empty entries).
+      const files = Array.from(dt.items)
+        .filter((item) => item.kind === 'file' && !item.webkitGetAsEntry?.()?.isDirectory)
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => f !== null);
+      if (!files.length) return;
+      void (async () => {
+        const payload = await Promise.all(files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f) })));
+        await run({ op: 'import', targetDir: dir, files: payload });
+      })();
+    }
+  });
+
+  return {
+    handleClick,
+    isEditing: () => editing,
+  };
+}

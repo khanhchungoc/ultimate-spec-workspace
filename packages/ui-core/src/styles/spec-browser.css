@@ -988,6 +988,73 @@ body {
   outline-offset: -2px;
 }
 
+/* File management: selection, drag and drop, typing a name, right-click menu. */
+.sb-file-browser {
+  position: relative;
+}
+
+.sb-tree-item.is-selected:not(.active) {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-fg);
+}
+
+.sb-tree-item.is-selected.active {
+  box-shadow: inset 2px 0 0 var(--sb-accent);
+}
+
+.sb-tree-item.is-drop-target,
+.sb-tree.is-drop-root {
+  background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+  outline: 1px dashed var(--sb-accent);
+  outline-offset: -1px;
+}
+
+.sb-tree.is-dragging .sb-tree-item.is-selected {
+  opacity: 0.6;
+}
+
+.sb-fb-name-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 1px 4px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--vscode-input-foreground, var(--sb-fg));
+  background: var(--vscode-input-background, var(--sb-bg));
+  border: 1px solid var(--vscode-focusBorder, var(--sb-accent));
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.sb-tree-item-label:has(.sb-fb-name-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-fb-menu {
+  position: absolute;
+  min-width: 220px;
+}
+
+.sb-fb-menu[hidden] {
+  display: none;
+}
+
+.sb-table-ctx-menu.sb-fb-menu button {
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.sb-fb-menu-keys {
+  font: inherit;
+  font-size: var(--text-xs);
+  opacity: 0.6;
+  background: none;
+  border: none;
+  padding: 0;
+}
+
 .sb-tree-dir {
   font-weight: 600;
   color: var(--sb-muted);
