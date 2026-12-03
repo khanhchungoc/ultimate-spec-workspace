@@ -1,3 +1,4 @@
+import './styles/fonts.css';
 import './styles/ultimate-tokens.css';
 import './styles/spec-browser.css';
 import './styles/review-mode.css';
@@ -22,4 +23,6 @@ export {
 } from './markdown/parser.js';
 export { mountSpecBrowser } from './ui/app.js';
 export { mountFileBrowserView } from './ui/fileBrowserView.js';
+export { showConfirmDialog } from './ui/confirmDialog.js';
+export type { ConfirmDialogRequest } from './ui/confirmDialog.js';
 export type { FileBrowserViewHost, ActivityLogEntry } from './ui/fileBrowserView.js';
