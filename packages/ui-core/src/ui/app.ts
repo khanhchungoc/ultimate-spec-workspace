@@ -30,7 +30,7 @@ import {
   spliceBlockLines,
   type SpecBlock,
 } from '../markdown/parser.ts';
-import { locateListItem } from '../markdown/listItemLines.ts';
+import { listItemLineRanges, locateListItem } from '../markdown/listItemLines.ts';
 import {
   escapeHtml,
   parseYamlFrontmatter,
@@ -91,7 +91,6 @@ import { captureSnip, findSnipTarget, startSnipSelection, type SnipTarget } from
 import {
   createReviewTray,
   openReviewNoteComposer,
-  formatComposerQuote,
   formatReviewNotice,
   type AnchorRect,
   type ReviewTrayController,
@@ -2881,6 +2880,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderDocument() {
     clearReviewHover();
+    queueMicrotask(paintReviewMarks);
     if (suppressRender) return;
     setFilepath(activePath || 'No file selected');
     diagramEntries = [];
@@ -3686,6 +3686,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     reviewNotes = next;
     renderReviewTray();
+    paintReviewMarks();
     copyReviewNotes();
   }
 
@@ -3718,26 +3719,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       reviewSnips.clear();
       reviewNotes = [];
       renderReviewTray();
+      paintReviewMarks();
     }
   }
 
   function openReviewComposerFor(
     draft: Omit<ReviewNote, 'id' | 'comment'>,
     rect: AnchorRect,
-    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>,
-    imageUrl?: string
+    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>
   ) {
     reviewComposer?.close();
     reviewComposer = openReviewNoteComposer(document, {
       anchorRect: rect,
       host: rootEl,
-      ...(draft.kind === 'file'
-        ? { label: getFileBasename(draft.path) }
-        : draft.kind === 'snip'
-          ? { imageUrl }
-          : { quote: formatComposerQuote(draft.snippet) }),
+      // The quoted piece stays highlighted on the page; only whole-file notes need a name here.
+      ...(draft.kind === 'file' ? { label: getFileBasename(draft.path) } : {}),
       onSubmit: (comment) => {
         reviewComposer = null;
+        clearReviewHover();
         window.getSelection()?.removeAllRanges();
         const note: ReviewNote = { ...draft, id: createReviewNoteId(), comment };
         if (!beforeAdd) {
@@ -3750,9 +3749,95 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onCancel: () => {
         reviewComposer = null;
-        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        clearReviewHover();
       },
     });
+  }
+
+  /** Marks every note on the open file: exact text for selections, else the row, list item, block or picture. */
+  function paintReviewMarks() {
+    docEl.querySelectorAll('.sb-review-noted').forEach((n) => n.classList.remove('sb-review-noted'));
+    const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+    highlights?.delete('sb-review-noted');
+    if (!reviewMode || !activePath) return;
+    const notes = reviewNotes.filter((n) => n.path === activePath && n.kind !== 'file');
+    if (notes.length === 0) return;
+    const blocks = parseSpecBlocks(currentText);
+    const blockEls = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]'));
+    const overlapping = (n: ReviewNote) =>
+      blockEls.filter((el) => {
+        const s = Number(el.dataset.startLine);
+        const e = Number(el.dataset.endLine ?? s);
+        return n.startLine !== undefined && s <= (n.endLine ?? n.startLine) && n.startLine <= e;
+      });
+    const ranges: Range[] = [];
+    const mark = (el: Element | null | undefined) => el?.classList.add('sb-review-noted');
+    for (const n of notes) {
+      if (n.kind === 'snip') {
+        const els = n.startLine === undefined ? [docEl] : overlapping(n);
+        els.forEach((el) => mark(el.querySelector('.sb-diagram-card, img.spec-inline-img, .sb-image-preview img') ?? el));
+      } else if (n.kind === 'table') {
+        for (const el of overlapping(n)) {
+          el.querySelectorAll<HTMLElement>('tbody tr[data-line]').forEach((tr) => {
+            const line = Number(tr.dataset.line);
+            if (line >= n.startLine! && line <= (n.endLine ?? n.startLine!)) mark(tr);
+          });
+        }
+      } else if (n.kind === 'text') {
+        const els = overlapping(n);
+        const range = highlights ? findTextRange(els, n.snippet) : null;
+        if (range) ranges.push(range);
+        else els.forEach(mark);
+      } else {
+        for (const el of overlapping(n)) {
+          const block = blocks.find((b) => b.id === el.dataset.blockId);
+          const lis = Array.from(el.querySelectorAll('li'));
+          const whole = block && block.startLine === n.startLine && block.endLine === n.endLine;
+          const idx =
+            block && !whole && lis.length
+              ? listItemLineRanges(block.raw).findIndex(
+                  (r) => r.start + block.startLine - 1 === n.startLine && r.end + block.startLine - 1 === n.endLine
+                )
+              : -1;
+          mark(idx >= 0 && idx < lis.length ? lis[idx] : el);
+        }
+      }
+    }
+    if (highlights && ranges.length) {
+      const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+      if (HighlightCtor) highlights.set('sb-review-noted', new HighlightCtor(...ranges));
+    }
+  }
+
+  /** Range of the first match of `snippet` (whitespace-insensitive) in the text of `els`, or null. */
+  function findTextRange(els: HTMLElement[], snippet: string): Range | null {
+    const target = snippet.replace(/\s+/g, '');
+    if (!target) return null;
+    for (const root of els) {
+      const nodes: Text[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) nodes.push(t as Text);
+      // Map every non-space character to its text node and offset, then search the squashed text.
+      const map: Array<[Text, number]> = [];
+      let squashed = '';
+      for (const t of nodes) {
+        const v = t.nodeValue ?? '';
+        for (let i = 0; i < v.length; i++) {
+          if (/\s/.test(v[i])) continue;
+          squashed += v[i];
+          map.push([t, i]);
+        }
+      }
+      const at = squashed.indexOf(target);
+      if (at < 0) continue;
+      const [sn, so] = map[at];
+      const [en, eo] = map[at + target.length - 1];
+      const range = document.createRange();
+      range.setStart(sn, so);
+      range.setEnd(en, eo + 1);
+      return range;
+    }
+    return null;
   }
 
   function clearReviewHover() {
@@ -3926,9 +4011,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ...(block ? { startLine: block.startLine, endLine: block.endLine } : {}),
             ...(context ? { context } : {}),
           };
-          const snipUrl = URL.createObjectURL(captured.blob);
           openReviewComposerFor(draft, viewportRect, async (id, note) => {
-            reviewSnips.set(id, { blob: captured.blob, url: snipUrl });
+            reviewSnips.set(id, { blob: captured.blob, url: URL.createObjectURL(captured.blob) });
             if (!adapter.saveReviewSnip) return note;
             reviewSnipSeq += 1;
             const name = `${String(reviewSnipSeq).padStart(2, '0')}-${snipSlug(label || (isDiagram ? 'diagram' : getFileBasename(sourcePath)))}.png`;
@@ -4087,12 +4171,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     true
   );
   docEl.addEventListener('mouseover', (e) => {
+    if (reviewComposer) return; // keep the piece being noted highlighted while the note box is open
     if (!reviewMode || e.buttons !== 0 || reviewSnipSelection) return clearReviewHover();
     const t = e.target as Element | null;
     if (!t || t.closest(REVIEW_PASSTHROUGH)) return clearReviewHover();
     setReviewHover(findReviewHoverTarget(t));
   });
-  docEl.addEventListener('mouseleave', clearReviewHover);
+  docEl.addEventListener('mouseleave', () => {
+    if (!reviewComposer) clearReviewHover();
+  });
   docEl.addEventListener(
     'mouseup',
     (e) => {
