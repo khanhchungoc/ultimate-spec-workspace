@@ -1,6 +1,7 @@
-import type { FileTreeNode } from '../adapter.ts';
-
 /**
+ * Shared by the web UI and the VS Code sidebar view (copied into the extension
+ * at build time by ide-ext/scripts/copy-ui.mjs), so it must stay free of imports.
+ *
  * Tracks files written, created or deleted outside the browser (an agent, a
  * script, another editor). The host only reports single events, so "being
  * updated" means "an event within the last UPDATING_WINDOW_MS".
@@ -10,6 +11,14 @@ import type { FileTreeNode } from '../adapter.ts';
 export const UPDATING_WINDOW_MS = 8000;
 
 export type FileActivityKind = 'created' | 'changed' | 'deleted';
+
+/** Structural match for the adapter's FileTreeNode (kept local: no imports). */
+export interface FileTreeNodeLike {
+  name: string;
+  path: string;
+  kind: 'file' | 'dir';
+  children?: FileTreeNodeLike[];
+}
 
 export interface FileActivityState {
   kind: FileActivityKind;
@@ -95,9 +104,9 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
  * stay visible where they were. A deleted file whose folder is also gone is
  * placed in the deepest folder that still exists, named by its remaining path.
  */
-export function mergeDeletedFiles(tree: FileTreeNode[], deleted: string[]): FileTreeNode[] {
+export function mergeDeletedFiles<T extends FileTreeNodeLike>(tree: T[], deleted: string[]): T[] {
   if (deleted.length === 0) return tree;
-  const clone = (nodes: FileTreeNode[]): FileTreeNode[] =>
+  const clone = (nodes: FileTreeNodeLike[]): FileTreeNodeLike[] =>
     nodes.map((n) => (n.children ? { ...n, children: clone(n.children) } : { ...n }));
   const root = clone(tree);
   for (const path of deleted) {
@@ -112,5 +121,5 @@ export function mergeDeletedFiles(tree: FileTreeNode[], deleted: string[]): File
     if (level.some((n) => n.path === path)) continue; // re-created meanwhile
     level.push({ name: parts.slice(i).join('/'), path, kind: 'file' });
   }
-  return root;
+  return root as T[];
 }

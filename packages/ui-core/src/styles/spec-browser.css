@@ -564,7 +564,8 @@ body {
   z-index: calc(var(--sb-z-drawer) - 1);
 }
 
-.sb-root.sb-drawer-pinned .sb-drawer-hover-zone {
+.sb-root.sb-drawer-pinned .sb-drawer-hover-zone,
+.sb-drawer-hover-zone[hidden] {
   display: none;
 }
 
