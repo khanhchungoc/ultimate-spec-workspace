@@ -1227,7 +1227,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     }
 
     const adapter = {
-      capabilities: { gitHistory: false, gitFetch: false, gitPush: false, sidebarFileBrowser: true },
+      capabilities: { gitHistory: false, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true },
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),

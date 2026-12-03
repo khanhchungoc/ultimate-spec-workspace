@@ -280,14 +280,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docHistory = createDocumentHistory();
 
   container.innerHTML = `
-    <div class="sb-root" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" aria-label="Files" title="Files (Ctrl+B)">${iconSvg('files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
         </div>
-        <span class="sb-toolbar-sep" aria-hidden="true"></span>
+        <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
@@ -304,9 +304,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}<span>Review</span></button>
-          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Prompt Notes: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}<span>Prompt Notes</span></button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
         </div>
         <span class="sb-toolbar-sep" aria-hidden="true"></span>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
@@ -4206,7 +4206,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.clearReviewSnips?.().catch(() => undefined);
       reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
-        onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
+        onCopyAll: () => copyReviewNotes(`Prompt notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
