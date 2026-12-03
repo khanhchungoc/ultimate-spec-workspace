@@ -27,7 +27,6 @@ import {
   getSectionLineRange,
   getSectionMoveTargets,
   moveBlockLines,
-  moveTableRowLines,
   parseSpecBlocks,
   serializeTableMarkdown,
   spliceBlockLines,
@@ -147,7 +146,12 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor } from './tableEditor.ts';
-import { computeColHandlePosition, computeRowHandlePosition } from './tableSelection.ts';
+import {
+  computeColHandlePosition,
+  computeRowHandlePosition,
+  selectionToCsv,
+  selectionToMarkdown,
+} from './tableSelection.ts';
 import {
   captureScrollAnchor,
   computeDiagramCacheKey,
@@ -306,7 +310,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Prompt Notes: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}<span>Prompt Notes</span></button>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
         </div>
@@ -1820,17 +1824,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
   }
 
-  function moveTableRowInDoc(block: SpecBlock, fromRowIdx: number, toRowIdx: number) {
-    const nextText = moveTableRowLines(currentText, block.startLine, block.endLine, fromRowIdx, toRowIdx);
-    if (nextText === currentText) return;
-    editingBlockId = null;
-    activeEditor = null;
-    applyDocumentMutation(nextText);
-    recomputeDiffs();
-    updateSaveUi();
-    renderDocument();
-  }
-
   function attachSectionLeftTab(wrapper: HTMLElement, blocks: SpecBlock[], blockIdx: number) {
     const block = blocks[blockIdx];
     const sectionRange = getSectionLineRange(blocks, blockIdx);
@@ -2033,6 +2026,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
     });
+    // Frozen columns sit at offsets measured from the old widths.
+    applyStickyOffsets();
   }
 
   // Document width the tables were last sized for (the side panels can change it after a render).
@@ -2151,6 +2146,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const handle = openTableSpotlightDialog(document, {
       title,
       meta,
+      host: rootEl,
       onBeforeClose: (reason) => {
         if (reason === 'cancel' && activeSpotlight?.handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
           return false;
@@ -2406,11 +2402,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rowHandleBtn.style.left = `${pos.left}px`;
     };
 
-    const toTsv = (data: string[][]) =>
-      data
-        .map((r) => r.map((c) => c.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t'))
-        .join('\n');
-
     const openMenu = (kind: 'row' | 'col', idx: number, anchorBtn: HTMLElement) => {
       if (menuState && menuState.kind === kind && menuState.idx === idx) {
         closeMenu();
@@ -2436,13 +2427,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : '';
         ctxMenu.innerHTML = `
           <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-up" ${idx <= 0 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-down" ${idx >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="row-copy">${iconSvg('copy', 14)}<span>Copy Row TSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del" ${rows.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Row</span></button>
         `;
       } else {
@@ -2464,7 +2454,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${iconSvg('copy', 14)}<span>Copy Col TSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
@@ -2568,12 +2559,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
         };
         actionBar.openCommentAtElement(trEl, buildBlockActionContext(block, 'block'));
-      } else if (act === 'row-up' && idx > 0) {
+      } else if (act === 'copy-csv' || act === 'copy-md') {
+        const kind = menuState.kind;
+        const text =
+          act === 'copy-csv'
+            ? selectionToCsv(kind, [idx], nextHeaders, nextRows)
+            : selectionToMarkdown(kind, [idx], nextHeaders, nextAlignments, nextRows);
+        const what = kind === 'row' ? `Row ${idx + 1}` : `Column ${nextHeaders[idx] || idx + 1}`;
+        void adapter.copyToClipboard(text, `${what} as ${act === 'copy-csv' ? 'CSV' : 'Markdown'}`);
         closeMenu();
-        moveTableRowInDoc(block, idx, idx - 1);
-      } else if (act === 'row-down' && idx < nextRows.length - 1) {
-        closeMenu();
-        moveTableRowInDoc(block, idx, idx + 1);
       } else if (act === 'row-insert-above') {
         nextRows.splice(idx, 0, nextHeaders.map(() => ''));
         closeMenu();
@@ -2588,9 +2582,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (act === 'row-unfreeze') {
         closeMenu();
         freezeTableById(block.id, freezeCols, 1);
-      } else if (act === 'row-copy') {
-        void adapter.copyToClipboard(toTsv([nextRows[idx] ?? []]), `Row ${idx + 1}`);
-        closeMenu();
       } else if (act === 'row-del' && nextRows.length > 1) {
         nextRows.splice(idx, 1);
         const clampedFreezeRows = Math.max(1, Math.min(freezeRows, nextRows.length + 1));
@@ -2619,10 +2610,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (act === 'col-unfreeze') {
         closeMenu();
         freezeTableById(block.id, 1, freezeRows);
-      } else if (act === 'col-copy') {
-        const colValues = [nextHeaders[idx] ?? '', ...nextRows.map((r) => r[idx] ?? '')];
-        void adapter.copyToClipboard(colValues.join('\n'), `Column ${nextHeaders[idx] || idx + 1}`);
-        closeMenu();
       } else if (act === 'table-spotlight') {
         closeMenu();
         openTableSpotlight(blocks, blockIdx);
@@ -4233,7 +4220,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.clearReviewSnips?.().catch(() => undefined);
       reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
-        onCopyAll: () => copyReviewNotes(`Prompt notes (${reviewNotes.length})`),
+        onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
