@@ -93,6 +93,22 @@ test('renderFileMetadataRowsHtml escapes XSS payloads in metadata values and tit
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;.md'));
   assert.ok(html.includes('&quot;&lt;img src=x onerror=alert(1)&gt;&quot;'));
   assert.ok(html.includes('sb-file-meta-val sb-file-meta-val-muted'));
+  assert.ok(html.includes('sb-file-meta-copy-btn'));
+  assert.ok(html.includes('data-copy-value="&lt;script&gt;alert(1)&lt;/script&gt;.md"'));
+});
+
+test('renderFileMetadataRowsHtml adds copy buttons only for name and path rows', () => {
+  const html = renderFileMetadataRowsHtml([
+    { key: 'name', label: 'Name', value: 'spec.md' },
+    { key: 'path', label: 'Path', value: 'docs/spec.md' },
+    { key: 'size', label: 'Size', value: '1.2 KB' },
+    { key: 'words', label: 'Words', value: '120' },
+  ]);
+
+  const copyMatches = html.match(/sb-file-meta-copy-btn/g) ?? [];
+  assert.equal(copyMatches.length, 2);
+  assert.ok(html.includes('data-copy-value="spec.md"'));
+  assert.ok(html.includes('data-copy-value="docs/spec.md"'));
 });
 
 test('createFileMetadataSection builds semantic <details>/<summary> and emits onToggle on state change', () => {
