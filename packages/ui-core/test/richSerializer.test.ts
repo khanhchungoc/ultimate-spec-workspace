@@ -365,7 +365,7 @@ test('renderBlockHtml renders numbered lists with bullet children, multi-level i
       '</li>' +
       '<li>Second step' +
       '<ul>' +
-      '<li class="spec-task"><span class="spec-task-row"><input type="checkbox" disabled checked /> <span>Done subtask</span></span>' +
+      '<li class="spec-task"><span class="spec-task-row"><input type="checkbox" checked class="spec-task-check" aria-label="Done" data-task-line="7" /> <span>Done subtask</span></span>' +
       '<ul><li>Subtask note</li></ul>' +
       '</li>' +
       '</ul>' +

@@ -94,14 +94,13 @@ test('filterBlockMenuOptions matches label, description, and keywords case-insen
   const all = [
     ...menu.textAndHeadings,
     ...menu.lists,
-    ...menu.blocksBeforeCallout,
-    ...menu.blocksAfterCallout,
+    ...menu.blocks,
   ];
 
   assert.equal(filterBlockMenuOptions(all, '').length, all.length);
   assert.deepEqual(
     filterBlockMenuOptions(all, 'HEADING').map((o) => o.kind),
-    ['heading1', 'heading2', 'heading3']
+    ['heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
   );
   assert.deepEqual(
     filterBlockMenuOptions(all, 'TODO').map((o) => o.kind),
