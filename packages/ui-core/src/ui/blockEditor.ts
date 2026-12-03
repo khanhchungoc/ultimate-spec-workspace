@@ -1,4 +1,5 @@
 import type { SpecBlock } from '../markdown/parser.ts';
+import { iconSvg } from './icons.ts';
 import { placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
@@ -300,8 +301,8 @@ export function openLinkPopover(
   popover.innerHTML = `
     <input type="text" class="sb-link-text" aria-label="Link text" placeholder="Link text" value="${(existingAnchor?.textContent ?? savedRange?.toString() ?? '').replace(/"/g, '&quot;')}" />
     <input type="url" class="sb-link-url" aria-label="Link URL" placeholder="https://..." value="${(existingAnchor?.getAttribute('href') ?? '').replace(/"/g, '&quot;')}" />
-    <button type="button" class="sb-btn primary sb-link-apply">Apply</button>
-    <button type="button" class="sb-btn sb-link-cancel">Cancel</button>
+    <button type="button" class="sb-btn primary sb-link-apply" aria-label="Apply link" title="Apply link">${iconSvg('check', 14)}</button>
+    <button type="button" class="sb-btn sb-link-cancel" aria-label="Cancel link edit" title="Cancel link edit">${iconSvg('close', 14)}</button>
   `;
 
   toolbarEl.appendChild(popover);

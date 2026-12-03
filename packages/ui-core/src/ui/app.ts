@@ -4881,6 +4881,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
     e.preventDefault();
     e.stopPropagation();
+    document.querySelectorAll('.sb-floating-bar, .sb-link-action-popover').forEach((el) => el.remove());
     editLinkInPlace(anchor);
   });
 
