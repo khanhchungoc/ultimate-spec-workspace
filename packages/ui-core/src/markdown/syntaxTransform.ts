@@ -225,6 +225,23 @@ function normalizeWs(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
+const LIST_TARGET_KINDS = new Set<ConvertSyntaxKind>(['bulletList', 'orderedList', 'taskList']);
+
+function convertIndentedListItems(selectedRaw: string, target: ConvertSyntaxKind, eol: string): string {
+  const lines = selectedRaw.replace(/\r\n/g, '\n').split('\n');
+  let orderCounter = 0;
+  return lines
+    .map((line) => {
+      const m = line.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)?(.*)$/);
+      const indent = m?.[1] ?? '';
+      const body = (m?.[2] ?? line).trim();
+      if (target === 'bulletList') return `${indent}- ${body}`;
+      if (target === 'orderedList') return `${indent}${++orderCounter}. ${body}`;
+      return `${indent}- [ ] ${body}`;
+    })
+    .join(eol);
+}
+
 /**
  * Converts only the selected subset of a block (selected list items, selected
  * lines, or a selected inline substring) when the selection does not cover the
@@ -254,6 +271,10 @@ export function convertSelectedPartInBlock(
       const before = items.slice(0, minIdx).flat().join(eol);
       const selectedRaw = items.slice(minIdx, maxIdx + 1).flat().join(eol);
       const after = items.slice(maxIdx + 1).flat().join(eol);
+      if (LIST_TARGET_KINDS.has(target)) {
+        const converted = convertIndentedListItems(selectedRaw, target, eol);
+        return [before, converted, after].filter((part) => part.trim().length > 0).join(eol);
+      }
       const converted = convertBlockSyntax({ ...block, raw: selectedRaw }, target);
       return [before, converted, after].filter((part) => part.trim().length > 0).join(`${eol}${eol}`);
     }

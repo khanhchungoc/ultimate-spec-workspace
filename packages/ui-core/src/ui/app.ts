@@ -4974,11 +4974,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const listItems = Array.from(blockEl.querySelectorAll('li'));
             const selectedListItemIndices: number[] = [];
             listItems.forEach((li, idx) => {
-              try {
-                if (range.intersectsNode(li)) selectedListItemIndices.push(idx);
-              } catch {
-                // ignore detached nodes
-              }
+              // Check only this <li>'s own content (ignore nested <ul>/<ol> so selecting a child item never selects its parent).
+              const ownIntersects = Array.from(li.childNodes).some((child) => {
+                if (child.nodeType === 1 && /^(UL|OL)$/i.test((child as Element).tagName)) {
+                  return false;
+                }
+                try {
+                  return range.intersectsNode(child);
+                } catch {
+                  return false;
+                }
+              });
+              if (ownIntersects) selectedListItemIndices.push(idx);
             });
             selectionInput = {
               selectedText,
