@@ -858,20 +858,18 @@ body {
   transition: color var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out);
 }
 
-/* File list change markers: one per row, coloured by kind (same colours as
-   change highlights). The marker pulses a halo while the file is still being written. */
+/* File list change markers: a small coloured letter, as in VS Code's
+   source control (A added, M modified, D deleted). Folders get a dot.
+   The marker gently pulses while the file is still being written. */
 .sb-tree-change {
   --sb-change-color: var(--sb-comment-hi);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
   margin-left: auto;
-  border-radius: 50%;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
   color: var(--sb-change-color);
-  background: color-mix(in srgb, var(--sb-change-color) 18%, transparent);
 }
 
 .sb-tree-change[data-kind="created"] {
@@ -882,21 +880,23 @@ body {
   --sb-change-color: var(--sb-remove);
 }
 
-/* Folders: a small dot saying "something inside changed". */
 .sb-tree-change[data-kind="folder"] {
-  width: 6px;
-  height: 6px;
-  margin-right: 5px;
+  width: 5px;
+  height: 5px;
+  padding: 0;
+  margin-right: var(--space-4);
+  border-radius: 50%;
   background: var(--sb-change-color);
+  opacity: 0.8;
 }
 
 .sb-tree-item.is-updating .sb-tree-change {
-  animation: sbActivityHalo 1.2s ease-out infinite;
+  animation: sbActivityBlink 1.2s ease-in-out infinite;
 }
 
-@keyframes sbActivityHalo {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sb-change-color) 60%, transparent); }
-  100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sb-change-color) 0%, transparent); }
+@keyframes sbActivityBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
 }
 
 /* Deleted files stay listed, crossed out, until dismissed. */
@@ -913,7 +913,7 @@ body {
    work in progress (product decision). Overrides the global reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
   .sb-root .sb-tree-item.is-updating .sb-tree-change {
-    animation: sbActivityHalo 1.2s ease-out infinite !important;
+    animation: sbActivityBlink 1.2s ease-in-out infinite !important;
   }
 
   .sb-root .sb-file-activity-dots span {
