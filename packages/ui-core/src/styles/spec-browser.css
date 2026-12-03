@@ -2449,7 +2449,9 @@ a[data-spec-link]:focus-visible,
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
-/* Gherkin: keywords in the accent colour; long lines wrap and hang under the text after the keyword. */
+/* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
+   with the And / But under it) and the @tags in their own theme syntax colour.
+   Long lines wrap and hang under the text after the keyword. */
 .spec-gherkin code { display: block; }
 .gh-line {
   white-space: pre-wrap;
@@ -2458,7 +2460,11 @@ a[data-spec-link]:focus-visible,
   text-indent: calc(-1 * var(--gh-indent, 0));
   min-height: 1lh;
 }
-.gh-kw { color: var(--sb-accent); font-weight: 600; }
+.gh-kw { color: var(--sb-fg); font-weight: 600; }
+.gh-kw.gh-given { color: var(--sb-syn-type); }
+.gh-kw.gh-when { color: var(--sb-syn-keyword); }
+.gh-kw.gh-then { color: var(--sb-syn-name); }
+.gh-tag { color: var(--sb-syn-func); }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 

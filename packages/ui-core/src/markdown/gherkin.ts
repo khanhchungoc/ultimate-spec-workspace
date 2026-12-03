@@ -20,29 +20,50 @@ export function isGherkinBlock(code: string, lang: string | null | undefined): b
   return lines.some((l) => STRUCTURE.test(l)) && lines.some((l) => STEP_WORD.test(l));
 }
 
-/** One line as HTML. `--gh-indent` is the width up to the text after the keyword; wrapped lines hang there. */
-function lineHtml(line: string): string {
-  const m = STRUCTURE.exec(line) ?? STEP.exec(line);
+type StepPhase = 'given' | 'when' | 'then' | null;
+
+/**
+ * One line as HTML. `--gh-indent` is the width up to the text after the keyword; wrapped lines hang there.
+ * Steps are coloured by phase: And / But / * take the colour of the Given, When or Then above them.
+ */
+function lineHtml(line: string, phase: StepPhase): { html: string; phase: StepPhase } {
+  const structure = STRUCTURE.exec(line);
+  const step = structure ? null : STEP.exec(line);
   let inner = escapeHtml(line);
   let indent = 0;
-  if (m) {
-    const [whole, ws, kw] = m;
-    const kwEnd = ws.length + kw.length + (STRUCTURE.test(line) ? 1 : 0);
+  if (structure || step) {
+    const [whole, ws, kw] = (structure ?? step)!;
+    const kwEnd = ws.length + kw.length + (structure ? 1 : 0);
     indent = whole.length;
+    let cls = 'gh-kw';
+    if (structure) {
+      phase = null;
+    } else {
+      if (kw === 'Given' || kw === 'When' || kw === 'Then') phase = kw.toLowerCase() as StepPhase;
+      if (phase) cls += ` gh-${phase}`;
+    }
     inner =
       escapeHtml(ws) +
-      `<span class="gh-kw">${escapeHtml(line.slice(ws.length, kwEnd))}</span>` +
+      `<span class="${cls}">${escapeHtml(line.slice(ws.length, kwEnd))}</span>` +
       escapeHtml(line.slice(kwEnd));
   } else if (/^\s*#/.test(line)) {
     inner = `<span class="gh-comment">${inner}</span>`;
   } else if (/^\s*@/.test(line)) {
-    inner = `<span class="gh-kw">${inner}</span>`;
+    inner = `<span class="gh-tag">${inner}</span>`;
   }
-  return `<div class="gh-line" style="--gh-indent:${indent}ch">${inner || '<br>'}</div>`;
+  return { html: `<div class="gh-line" style="--gh-indent:${indent}ch">${inner || '<br>'}</div>`, phase };
 }
 
 export function gherkinLinesHtml(code: string): string {
-  return code.split(/\r?\n/).map(lineHtml).join('');
+  let phase: StepPhase = null;
+  return code
+    .split(/\r?\n/)
+    .map((line) => {
+      const out = lineHtml(line, phase);
+      phase = out.phase;
+      return out.html;
+    })
+    .join('');
 }
 
 /** Contenteditable stand-in for a textarea (same `value`, `focus`, `input` surface) that keeps Gherkin colors and hanging wraps while typing. */
