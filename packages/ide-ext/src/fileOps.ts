@@ -196,7 +196,7 @@ export function createFileOps(deps: FileOpsDeps) {
     const pick = await confirm({
       title: 'Update links?',
       message: `${verb} ${what} affects links in ${count(names.length)}.`,
-      sections: [{ heading: 'Links updated in', items: names }, ...also],
+      sections: [{ heading: 'Files with affected links', items: names }, ...also],
       buttons: [
         { id: 'update', label: 'Update links', primary: true },
         { id: 'skip', label: verb === 'Renaming' ? 'Rename without updating' : 'Move without updating' },
