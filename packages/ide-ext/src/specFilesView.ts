@@ -23,6 +23,8 @@ export interface SpecFilesViewDeps {
   wasRecentlySaved(fsPath: string): boolean;
   /** True for files the file list itself moved, created or deleted. */
   wasOwnChange(fsPath: string): boolean;
+  /** Event for a folder, not a file (the list reloads instead of marking it). */
+  isFolderEvent(fsPath: string, kind: FileActivityKind): boolean;
   fileOp(op: FileOp): Promise<FileOpResult>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
@@ -115,6 +117,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     if (kind !== 'deleted' && deps.wasRecentlySaved(uri.fsPath)) return;
     const rel = deps.toRelPath(uri);
     if (!rel) return;
+    if (deps.isFolderEvent(uri.fsPath, kind)) {
+      if (kind !== 'changed') post({ type: 'reload' });
+      return;
+    }
     addToLog(rel, kind);
     post({ type: 'fileActivity', path: rel, kind });
   };

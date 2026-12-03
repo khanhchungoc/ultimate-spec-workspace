@@ -483,6 +483,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
       expandedHeadingFiles.add(filePath);
     }
+    // Opening clears its change marker, also for files shown outside the spec browser.
+    fileActivity.markSeen(filePath);
+    updateActivityUi();
     host.open(filePath, headingSlug);
   }
 

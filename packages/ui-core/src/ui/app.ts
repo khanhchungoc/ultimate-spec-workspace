@@ -62,6 +62,7 @@ import {
   getFileBasename,
   getFileExtension,
   isBinaryOrReferencePreview,
+  isSpecBrowserFile,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
@@ -317,7 +318,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
     open: (path, headingSlug) => {
       if (!drawerPinned) void toggleDrawer(false);
-      void loadFile(path, headingSlug);
+      // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
+      if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
+      else void loadFile(path, headingSlug);
     },
     saveExpandedDirs: (dirs) => {
       settings = { ...settings, expandedDirs: dirs };
