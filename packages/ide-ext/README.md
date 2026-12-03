@@ -6,7 +6,10 @@ A visual workspace for Markdown specifications in VS Code, Cursor, Kiro, and Ant
 
 [Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [Try the web version](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [View the project README](https://github.com/khanhchungoc/ultimate-spec-workspace)
 
-> **Demo video coming soon:** AI citations, live file activity, visual diffs, Mermaid diagrams, linked-spec previews, and Confluence-style editing.
+![Ultimate Spec Explorer demo highlights](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
+
+- **Watch full walkthrough (1080p desktop):** [Download / play MP4](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo.mp4)
+- **Watch mobile-friendly zoom-follow walkthrough (720p):** [Download / play MP4](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo-mobile.mp4)
 
 ## Features
 

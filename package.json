@@ -1,6 +1,6 @@
 {
   "name": "ba-spec-browser-workspace",
-  "version": "0.2.64",
+  "version": "0.2.65",
   "private": true,
   "workspaces": [
     "packages/ui-core",
@@ -10,7 +10,9 @@
   "scripts": {
     "test": "npm test --workspace=packages/ui-core && npm test --workspace=packages/ide-ext && npm test --workspace=packages/web",
     "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext && npm run build --workspace=packages/web",
-    "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py"
+    "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py",
+    "demo:record": "node scripts/demo-video/record-demo.mjs",
+    "demo:encode": "node scripts/demo-video/encode-media.mjs"
   },
   "devDependencies": {
     "ultimate-diagram": "^1.6.2"
