@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="View and edit Markdown specs, tables and diagrams in a folder on your computer. Files never leave your computer." />
+  <title>Ultimate Spec Browser</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f7f7f8; --fg: #1f2328; --muted: #59636e; --accent: #2563eb; --card: #fff; --line: #d1d9e0; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #16181d; --fg: #e6e8eb; --muted: #9aa4af; --accent: #60a5fa; --card: #1f2229; --line: #353a44; } }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+    #app { height: 100%; }
+    #start { min-height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
+    .card { max-width: 460px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    p { margin: 0 0 16px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    #message:empty { display: none; }
+    #message { margin: 16px 0 0; color: var(--fg); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main id="start">
+    <div class="card">
+      <h1>Ultimate Spec Browser</h1>
+      <p>Open a folder of Markdown specs to view and edit them, with tables, diagrams and review notes. Your files stay on your computer: nothing is uploaded.</p>
+      <div class="actions">
+        <button id="reopen" class="primary" type="button" hidden></button>
+        <button id="open" class="primary" type="button">Open folder…</button>
+      </div>
+      <p id="message" role="status"></p>
+    </div>
+  </main>
+  <div id="app" hidden></div>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
