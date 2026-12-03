@@ -31,6 +31,11 @@ export interface StorageCapabilities {
   gitHistory: boolean;
   gitFetch: boolean;
   gitPush: boolean;
+  /**
+   * The host has its own file list beside the editor (VS Code sidebar view).
+   * The drawer then opens on hovering the Files button, not the left edge.
+   */
+  sidebarFileBrowser?: boolean;
 }
 
 export interface ExternalChangeEvent {
@@ -66,9 +71,13 @@ export interface StorageAdapter {
   saveSettings(settings: UserSettings): Promise<void>;
   getTheme?(): Promise<'light' | 'dark'>;
   onExternalChange(callback: (event: ExternalChangeEvent) => void): () => void;
-  /** Fires whenever any watched file is written outside the browser. */
-  onFileActivity?(callback: (relativePath: string) => void): () => void;
+  /** Fires whenever a watched file is written, created or deleted outside the browser. */
+  onFileActivity?(
+    callback: (relativePath: string, kind?: 'created' | 'changed' | 'deleted') => void
+  ): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
+  /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
+  onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
 }

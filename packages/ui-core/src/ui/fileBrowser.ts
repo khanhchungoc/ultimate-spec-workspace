@@ -1,0 +1,538 @@
+import type { FileTreeNode } from '../adapter.ts';
+import { parseSpecBlocks } from '../markdown/parser.ts';
+import { escapeHtml } from '../markdown/renderer.ts';
+import { slugifyHeading } from '../markdown/linkSlicer.ts';
+import { getFileTreeIconName, iconSvg } from './icons.ts';
+import { animateFolderCollapse, animateFolderExpand, animateScrollLeft } from './motion.ts';
+import {
+  collapseMiddleBreadcrumbSegments,
+  computeExpandedFolderScrollLeft,
+  computeTreeBreadcrumbTrail,
+  getDirectParentDir,
+  isTreeDirCollapsed,
+  restoreExpandedDirs,
+} from './treeScroll.ts';
+import {
+  UPDATING_WINDOW_MS,
+  createFileActivityTracker,
+  mergeDeletedFiles,
+  type FileActivityKind,
+} from './fileActivity.ts';
+
+/**
+ * The file browser: header, filter, folder breadcrumbs, tree with heading
+ * expansion and live change markers. ONE component, mounted in two places:
+ * the spec browser's Files drawer and the VS Code sidebar view. Anything
+ * either place shows comes from here, so features never drift apart.
+ * Host-specific chrome (drawer pin/close/resize) is added by the host into
+ * `headerActionsEl`; keep any such difference minimal and documented.
+ */
+
+export interface FileBrowserHost {
+  listTree(): Promise<FileTreeNode[]>;
+  /** File text, used to list a Markdown file's headings. */
+  readText(path: string): Promise<string>;
+  /** Open a file, optionally at a heading. */
+  open(path: string, headingSlug: string | null): void;
+  /** Persist the expanded folders. */
+  saveExpandedDirs(dirs: string[]): void;
+  /** Activity changed (lets the host refresh things like an "Updating" badge). */
+  onActivityChange?(): void;
+}
+
+export interface FileBrowserController {
+  readonly el: HTMLElement;
+  /** Host-specific buttons go here (after the shared collapse-all button). */
+  readonly headerActionsEl: HTMLElement;
+  readonly searchEl: HTMLInputElement;
+  /** Reload the tree from the host, then render. */
+  reload(): Promise<void>;
+  render(): void;
+  /** The file open in the browser; `text` refreshes its heading list. */
+  setActivePath(path: string, text?: string): void;
+  /** Refresh a file's heading list (re-renders only if it is expanded). */
+  updateHeadings(path: string, text: string): void;
+  setExpandedDirs(dirs: readonly string[] | undefined): void;
+  /** `ageMs`: how long ago it happened (events replayed after the fact). */
+  recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
+  isUpdating(path: string): boolean;
+}
+
+type Heading = { depth: number; text: string; slug: string };
+
+// Same letters VS Code uses for source control: Added, Modified, Deleted.
+const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
+  created: { letter: 'A', label: 'New file' },
+  changed: { letter: 'M', label: 'Updated' },
+  deleted: { letter: 'D', label: 'Deleted' },
+};
+
+export function isMarkdownFile(filePath: string): boolean {
+  return /\.(md|markdown)$/i.test(filePath);
+}
+
+export function extractHeadingsUpToH3(md: string): Heading[] {
+  return parseSpecBlocks(md)
+    .filter((b) => b.type === 'heading' && (b.depth ?? 1) <= 3)
+    .map((b) => {
+      const text = b.raw.replace(/^#{1,6}\s+/, '').trim();
+      return { depth: b.depth ?? 1, text, slug: slugifyHeading(text) };
+    });
+}
+
+function collectDirPaths(nodes: FileTreeNode[]): string[] {
+  const dirs: string[] = [];
+  for (const n of nodes) {
+    if (n.kind === 'dir') {
+      dirs.push(n.path);
+      if (n.children?.length) dirs.push(...collectDirPaths(n.children));
+    }
+  }
+  return dirs;
+}
+
+export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBrowserController {
+  const el = doc.createElement('div');
+  el.className = 'sb-file-browser';
+  el.innerHTML = `
+    <div class="sb-drawer-header">
+      <span>Workspace Files</span>
+      <div class="sb-drawer-header-actions">
+        <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse or expand all folders" title="Collapse / Expand All">${iconSvg('chevrons-down-up', 14)}</button>
+      </div>
+    </div>
+    <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
+    <div class="sb-tree-wrap">
+      <nav class="sb-tree-breadcrumbs" aria-label="Folder hierarchy" hidden>
+        <div class="sb-tree-breadcrumbs-inner"></div>
+      </nav>
+      <div class="sb-tree"></div>
+    </div>`;
+
+  const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
+  const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
+  const searchEl = el.querySelector('.sb-drawer-search') as HTMLInputElement;
+  const treeBreadcrumbsEl = el.querySelector('.sb-tree-breadcrumbs') as HTMLElement;
+  const treeBreadcrumbsInnerEl = el.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
+  const treeEl = el.querySelector('.sb-tree') as HTMLElement;
+
+  let cachedTree: FileTreeNode[] = [];
+  let activePath = '';
+  const expandedDirs = new Set<string>();
+  const expandedHeadingFiles = new Set<string>();
+  const fileHeadingsCache = new Map<string, Heading[]>();
+  const fileActivity = createFileActivityTracker();
+  const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let renderedDeletedKey = '';
+  let lastTreeBreadcrumbKey = '';
+
+  // ---- change markers -------------------------------------------------------
+
+  /** Row class and marker for a file-list row (file or folder). */
+  function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string } {
+    if (isDir) {
+      const state = fileActivity.stateUnder(path);
+      if (!state) return { cls: '', html: '' };
+      return {
+        cls: state.updating ? ' has-change is-updating' : ' has-change',
+        html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
+      };
+    }
+    const state = fileActivity.stateOf(path);
+    if (!state) return { cls: '', html: '' };
+    const { letter, label } = FILE_CHANGE_MARKERS[state.kind];
+    const text = state.updating ? `${label}, updating now` : label;
+    return {
+      cls: state.updating ? ' has-change is-updating' : ' has-change',
+      html: `<span class="sb-tree-change" data-kind="${state.kind}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
+    };
+  }
+
+  /** Syncs markers in place, or re-renders when the set of deleted rows changed. */
+  function updateActivityUi() {
+    host.onActivityChange?.();
+    const deletedKey = fileActivity.deletedPaths().sort().join('\n');
+    if (deletedKey !== renderedDeletedKey) {
+      render();
+      return;
+    }
+    treeEl
+      .querySelectorAll<HTMLElement>(
+        '.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+      )
+      .forEach((node) => {
+        const isDir = node.dataset.toggleDir !== undefined;
+        const path = node.dataset.toggleDir ?? node.dataset.openPath ?? node.dataset.dismissDeleted ?? '';
+        const marker = fileActivityMarker(path, isDir);
+        node.classList.toggle('has-change', marker.cls.includes('has-change'));
+        node.classList.toggle('is-updating', marker.cls.includes('is-updating'));
+        node.querySelector(':scope > .sb-tree-change')?.remove();
+        if (marker.html) node.insertAdjacentHTML('beforeend', marker.html);
+      });
+  }
+
+  let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** New or deleted files change the tree itself: reload it (debounced for bursts). */
+  function scheduleTreeRefresh() {
+    if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
+    treeRefreshTimer = setTimeout(() => {
+      treeRefreshTimer = null;
+      void reload();
+    }, 300);
+  }
+
+  function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
+    fileActivity.record(path, activePath, kind, Date.now() - ageMs);
+    if (kind !== 'changed') scheduleTreeRefresh();
+    updateActivityUi();
+    if (ageMs >= UPDATING_WINDOW_MS) return;
+    clearTimeout(fileActivityTimers.get(path));
+    fileActivityTimers.set(
+      path,
+      setTimeout(() => {
+        fileActivityTimers.delete(path);
+        updateActivityUi();
+      }, UPDATING_WINDOW_MS + 50 - ageMs)
+    );
+  }
+
+  // ---- rendering --------------------------------------------------------------
+
+  function updateCollapseAllButton() {
+    const allDirs = collectDirPaths(cachedTree);
+    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
+    collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
+    collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
+    collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
+  }
+
+  function updateTreeBreadcrumbs() {
+    const treeRect = treeEl.getBoundingClientRect();
+    const items: Array<{ path: string; bottom: number }> = [];
+    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
+      const item = node as HTMLElement;
+      const path = item.dataset.toggleDir || item.dataset.openPath || '';
+      if (!path) return;
+      items.push({ path, bottom: item.getBoundingClientRect().bottom });
+    });
+    const curHeight = treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight || 26;
+    const barOverlap = treeBreadcrumbsEl.hidden ? 0 : Math.min(curHeight, treeEl.scrollTop);
+    let trail = computeTreeBreadcrumbTrail(items, treeRect.top + barOverlap, treeEl.scrollTop);
+    if (!treeBreadcrumbsEl.hidden && curHeight > 28) {
+      const minOverlap = Math.min(26, treeEl.scrollTop);
+      const minTrail = computeTreeBreadcrumbTrail(items, treeRect.top + minOverlap, treeEl.scrollTop);
+      if (minTrail.length > trail.length) {
+        trail = minTrail;
+      }
+    }
+    if (trail.length === 0) {
+      if (!treeBreadcrumbsEl.hidden) {
+        treeBreadcrumbsEl.hidden = true;
+        treeBreadcrumbsInnerEl.innerHTML = '';
+        lastTreeBreadcrumbKey = '';
+        treeEl.style.scrollPaddingTop = '';
+      }
+      return;
+    }
+    treeBreadcrumbsEl.hidden = false;
+    const key = trail.map((s) => s.path).join('\u0000');
+    if (key !== lastTreeBreadcrumbKey) {
+      lastTreeBreadcrumbKey = key;
+      const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
+        segs
+          .map((seg, idx) => {
+            const isLast = idx === segs.length - 1;
+            const sep =
+              idx > 0
+                ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
+                : '';
+            const currentCls = isLast ? ' is-current' : '';
+            const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
+            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
+          })
+          .join('');
+
+      treeBreadcrumbsInnerEl.innerHTML = renderSegments(trail);
+      const maxMiddle = Math.max(0, trail.length - 2);
+      for (let collapse = 1; collapse <= maxMiddle; collapse++) {
+        const innerH = treeBreadcrumbsInnerEl.scrollHeight;
+        const boxH = treeBreadcrumbsEl.clientHeight;
+        if (boxH <= 0 || innerH <= boxH - 8) break;
+        treeBreadcrumbsInnerEl.innerHTML = renderSegments(
+          collapseMiddleBreadcrumbSegments(trail, collapse)
+        );
+      }
+    }
+    const headerHeight = treeBreadcrumbsEl.offsetHeight;
+    if (headerHeight > 0) {
+      treeEl.style.scrollPaddingTop = `${headerHeight + 4}px`;
+    }
+  }
+
+  function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
+    const q = filter.trim().toLowerCase();
+    const activeParentDir = getDirectParentDir(activePath);
+    return nodes
+      .map((n) => {
+        if (n.kind === 'dir') {
+          const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
+          if (!childrenHtml && q) return '';
+          const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
+          const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
+          const activeParentCls = isActiveParent ? ' is-active-parent' : '';
+          const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
+          const dirMarker = fileActivityMarker(n.path, true);
+          const childrenWrap = isCollapsed
+            ? ''
+            : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${dirMarker.html}</div>${childrenWrap}`;
+        }
+        if (q && !n.path.toLowerCase().includes(q)) return '';
+        const isActive = n.path === activePath;
+        const activeCls = isActive ? ' active' : '';
+        const marker = fileActivityMarker(n.path, false);
+        if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
+          // Ghost row: the file is gone from disk; click dismisses it.
+          const ghostIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>`;
+        }
+        const ariaCurrent = isActive ? ' aria-current="page"' : '';
+        const isMd = isMarkdownFile(n.path);
+        const isExpanded = isMd && expandedHeadingFiles.has(n.path);
+        const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
+        const fileIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
+        let headingsHtml = '';
+        if (isExpanded) {
+          const headings = fileHeadingsCache.get(n.path) ?? [];
+          headingsHtml = headings
+            .map(
+              (h) =>
+                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px;--sb-depth:${depth}"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
+            )
+            .join('');
+        }
+        return `<div class="sb-tree-item${activeCls}${marker.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>${headingsHtml}`;
+      })
+      .join('');
+  }
+
+  function measureTreeItemTextRight(labelEl: Element | null, treeRectLeft: number, scrollLeft: number): number {
+    if (!labelEl) return 0;
+    if (typeof doc.createRange === 'function') {
+      const range = doc.createRange();
+      range.selectNodeContents(labelEl);
+      const right = range.getBoundingClientRect().right;
+      if (right > 0) return right - treeRectLeft + scrollLeft;
+    }
+    return labelEl.getBoundingClientRect().right - treeRectLeft + scrollLeft;
+  }
+
+  function findDirEl(dirPath: string): HTMLElement | undefined {
+    return Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-dir')).find(
+      (node) => node.dataset.toggleDir === dirPath
+    );
+  }
+
+  function scrollTreeForExpandedFolder(dirPath: string) {
+    const dirEl = findDirEl(dirPath);
+    if (!dirEl) {
+      animateScrollLeft(treeEl, 0);
+      return;
+    }
+    const treeRect = treeEl.getBoundingClientRect();
+    const curScroll = treeEl.scrollLeft;
+    const parentAnchor =
+      dirEl.querySelector('.sb-tree-type-icon') ?? dirEl.querySelector('.sb-tree-item-label');
+    const parentLabelLeft = parentAnchor
+      ? parentAnchor.getBoundingClientRect().left - treeRect.left + curScroll
+      : 0;
+    const prefix = `${dirPath}/`;
+    let maxChildTextRight = 0;
+    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
+      const item = node as HTMLElement;
+      const itemPath = item.dataset.openPath || item.dataset.toggleDir || '';
+      if (!itemPath.startsWith(prefix)) return;
+      const textRight = measureTreeItemTextRight(
+        item.querySelector('.sb-tree-item-label'),
+        treeRect.left,
+        curScroll
+      );
+      if (textRight > maxChildTextRight) maxChildTextRight = textRight;
+    });
+    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
+    const targetScrollLeft = computeExpandedFolderScrollLeft({
+      treeClientWidth: treeEl.clientWidth,
+      parentLabelLeft,
+      maxChildTextRight,
+      maxScrollLeft,
+    });
+    animateScrollLeft(treeEl, targetScrollLeft);
+  }
+
+  function render(expandedDirPath?: string) {
+    const deleted = fileActivity.deletedPaths();
+    renderedDeletedKey = [...deleted].sort().join('\n');
+    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value)}</div>`;
+    if (expandedDirPath) {
+      const childrenEl = treeEl.querySelector(
+        `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
+      ) as HTMLElement | null;
+      animateFolderExpand(childrenEl);
+      requestAnimationFrame(() => scrollTreeForExpandedFolder(expandedDirPath));
+    } else {
+      animateScrollLeft(treeEl, 0);
+    }
+    updateTreeBreadcrumbs();
+  }
+
+  async function reload() {
+    cachedTree = await host.listTree();
+    updateCollapseAllButton();
+    render();
+  }
+
+  // ---- interactions -------------------------------------------------------------
+
+  function persistExpandedDirs() {
+    host.saveExpandedDirs(Array.from(expandedDirs));
+  }
+
+  async function loadHeadings(path: string) {
+    try {
+      fileHeadingsCache.set(path, extractHeadingsUpToH3(await host.readText(path)));
+      if (expandedHeadingFiles.has(path)) render();
+    } catch {
+      // Unreadable file: the row just shows no headings.
+    }
+  }
+
+  function activateFile(filePath: string, headingSlug: string | null) {
+    if (!headingSlug && isMarkdownFile(filePath)) {
+      if (filePath === activePath) {
+        // Clicking the open file toggles its heading list.
+        if (expandedHeadingFiles.has(filePath)) {
+          expandedHeadingFiles.delete(filePath);
+        } else {
+          expandedHeadingFiles.add(filePath);
+          void loadHeadings(filePath); // refresh: the open file may have been edited
+        }
+        render();
+        return;
+      }
+      expandedHeadingFiles.add(filePath);
+    }
+    host.open(filePath, headingSlug);
+  }
+
+  function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
+    const expanding = !expandedDirs.has(dirPath);
+    if (expanding) {
+      expandedDirs.add(dirPath);
+      persistExpandedDirs();
+      updateCollapseAllButton();
+      render(dirPath);
+      return;
+    }
+    expandedDirs.delete(dirPath);
+    persistExpandedDirs();
+    updateCollapseAllButton();
+    if (dirEl) {
+      dirEl.setAttribute('aria-expanded', 'false');
+      const iconHost = dirEl.querySelector('.sb-tree-folder-icon');
+      if (iconHost) iconHost.innerHTML = iconSvg('folder', 13);
+    }
+    const childrenEl = treeEl.querySelector(
+      `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
+    ) as HTMLElement | null;
+    animateFolderCollapse(childrenEl, () => {
+      if (!expandedDirs.has(dirPath)) {
+        render();
+      }
+    });
+  }
+
+  function dismissDeletedRow(rawTarget: HTMLElement): boolean {
+    const ghost = rawTarget.closest('[data-dismiss-deleted]') as HTMLElement | null;
+    if (!ghost?.dataset.dismissDeleted) return false;
+    fileActivity.markSeen(ghost.dataset.dismissDeleted);
+    render();
+    return true;
+  }
+
+  function activateFromEvent(rawTarget: HTMLElement): boolean {
+    if (dismissDeletedRow(rawTarget)) return true;
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
+      return true;
+    }
+    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
+    if (target?.dataset.openPath) {
+      activateFile(target.dataset.openPath, target.dataset.openHeading ?? null);
+      return true;
+    }
+    return false;
+  }
+
+  collapseAllBtnEl.addEventListener('click', () => {
+    const allDirs = collectDirPaths(cachedTree);
+    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
+    if (anyExpanded) {
+      expandedDirs.clear();
+    } else {
+      allDirs.forEach((d) => expandedDirs.add(d));
+    }
+    persistExpandedDirs();
+    updateCollapseAllButton();
+    render();
+  });
+
+  searchEl.addEventListener('input', () => render());
+
+  treeEl.addEventListener('scroll', () => updateTreeBreadcrumbs(), { passive: true });
+
+  treeBreadcrumbsInnerEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('[data-tree-breadcrumb-path]') as HTMLElement | null;
+    const dirPath = btn?.dataset.treeBreadcrumbPath;
+    if (!dirPath) return;
+    findDirEl(dirPath)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  treeEl.addEventListener('click', (e) => {
+    activateFromEvent(e.target as HTMLElement);
+  });
+  treeEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();
+  });
+
+  return {
+    el,
+    headerActionsEl,
+    searchEl,
+    reload,
+    render: () => render(),
+    setActivePath(path, text) {
+      activePath = path;
+      fileActivity.markSeen(path);
+      if (text !== undefined) {
+        fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      } else if (expandedHeadingFiles.has(path) && !fileHeadingsCache.has(path)) {
+        void loadHeadings(path);
+      }
+      updateActivityUi();
+      render();
+    },
+    updateHeadings(path, text) {
+      fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      if (expandedHeadingFiles.has(path)) render();
+    },
+    setExpandedDirs(dirs) {
+      expandedDirs.clear();
+      for (const dir of restoreExpandedDirs(dirs)) expandedDirs.add(dir);
+      updateCollapseAllButton();
+    },
+    recordActivity,
+    isUpdating: (path) => fileActivity.isUpdating(path),
+  };
+}

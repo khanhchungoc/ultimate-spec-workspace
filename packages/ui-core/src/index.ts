@@ -17,3 +17,5 @@ export {
   spliceBlockLines,
 } from './markdown/parser.js';
 export { mountSpecBrowser } from './ui/app.js';
+export { mountFileBrowserView } from './ui/fileBrowserView.js';
+export type { FileBrowserViewHost, ActivityLogEntry } from './ui/fileBrowserView.js';
