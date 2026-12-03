@@ -268,6 +268,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" data-fs="medium" type="button">M</button>
           <button class="sb-btn" data-fs="large" type="button">L</button>
         </div>
+        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes for long reading">Inter</button>
+          <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
+        </div>
         <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Theme</div>
         <div style="display:flex;gap:6px;margin-bottom:10px;">
           <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
@@ -613,6 +618,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
+      fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       ideTheme: s.ideTheme ?? ideTheme,
@@ -650,6 +656,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyRootTheme(rootEl, settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
+    );
+    settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (settings.fontFamily ?? 'inter')))
     );
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
@@ -4817,6 +4826,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     btn.addEventListener('click', () => {
       const fs = (btn as HTMLElement).dataset.fs as UserSettings['fontSize'];
       applySettings({ ...settings, fontSize: fs });
+      void adapter.saveSettings(settings);
+      setSettingsOpen(false);
+    });
+  });
+  settingsPopEl.querySelectorAll('[data-font-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const fontFamily = (btn as HTMLElement).dataset.fontOpt === 'vscode' ? 'vscode' : 'inter';
+      applySettings({ ...settings, fontFamily });
       void adapter.saveSettings(settings);
       setSettingsOpen(false);
     });
