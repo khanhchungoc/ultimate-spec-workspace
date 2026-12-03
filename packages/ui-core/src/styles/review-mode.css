@@ -349,12 +349,41 @@ img.sb-review-noted,
   gap: var(--space-4);
 }
 
-/* Delete-all sits at the right of the "Show copied text" row; floats so the disclosure arrow stays. */
-.sb-review-clear {
-  float: right;
-  margin-top: calc(-1 * var(--space-4));
+/* Each copied note has its own delete button. */
+.sb-review-raw-header,
+.sb-review-item-text {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.sb-review-clear:hover:not(:disabled) {
+.sb-review-raw-header {
+  margin-bottom: var(--space-8);
+}
+
+.sb-review-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin: 0 calc(-1 * var(--space-4)) var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+}
+
+.sb-review-item:hover {
+  background: color-mix(in srgb, var(--sb-fg) 6%, transparent);
+}
+
+.sb-review-item-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sb-review-item-delete {
+  color: var(--sb-muted);
+}
+
+.sb-review-item-delete:hover:not(:disabled) {
   color: var(--sb-danger, #c0392b);
 }
