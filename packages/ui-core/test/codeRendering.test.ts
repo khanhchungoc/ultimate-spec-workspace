@@ -53,3 +53,11 @@ test('diagram canvas style only accepts plain colour values', () => {
   const out = injectDiagramHostScript('<body></body>', '#fff');
   assert.ok(out.indexOf('data-sb-host-style') < out.indexOf('</body>'));
 });
+
+test('gherkin blocks color keywords and hang wrapped lines after the keyword', () => {
+  const html = renderCodeBlockHtml('Scenario: A\n  Then it works\n\n# note', 'gherkin');
+  assert.match(html, /<span class="gh-kw">Scenario:<\/span> A/);
+  assert.match(html, /--gh-indent:7ch">  <span class="gh-kw">Then<\/span> it works/);
+  assert.match(html, /<div class="gh-line" style="--gh-indent:0ch"><br><\/div>/);
+  assert.match(html, /<span class="gh-comment"># note<\/span>/);
+});
