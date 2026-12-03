@@ -140,6 +140,39 @@ export function computeFitToWidthColumnWidths(
   return fixed;
 }
 
+/** Splits cell markdown on `<br>` / newlines, but never inside a backtick code span. */
+export function splitCellLines(cellMd: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let i = 0;
+  while (i < cellMd.length) {
+    if (cellMd[i] === '`') {
+      const run = /^`+/.exec(cellMd.slice(i))![0];
+      const close = cellMd.indexOf(run, i + run.length);
+      const isExactClose = close >= 0 && cellMd[close + run.length] !== '`';
+      if (isExactClose) {
+        current += cellMd.slice(i, close + run.length);
+        i = close + run.length;
+        continue;
+      }
+      current += run;
+      i += run.length;
+      continue;
+    }
+    const br = /^(?:<br\s*\/?>|\r?\n)/i.exec(cellMd.slice(i));
+    if (br) {
+      out.push(current);
+      current = '';
+      i += br[0].length;
+      continue;
+    }
+    current += cellMd[i];
+    i++;
+  }
+  out.push(current);
+  return out;
+}
+
 /**
  * Renders GFM table cell markdown into HTML, grouping consecutive bullet or
  * numbered lines into `<ul>` / `<ol>` lists and joining prose segments with `<br>`.
@@ -150,7 +183,7 @@ export function renderTableCellHtml(
 ): string {
   if (!cellMd) return '';
 
-  const segments = cellMd.split(/<br\s*\/?>|\r?\n/gi);
+  const segments = splitCellLines(cellMd);
   type BulletMarker = '-' | '*' | '+';
   type CellListItem = { text: string; bullet?: BulletMarker; children: CellListNode[] };
   type CellListNode = { kind: 'ul' | 'ol'; indent: number; start?: number; items: CellListItem[] };
