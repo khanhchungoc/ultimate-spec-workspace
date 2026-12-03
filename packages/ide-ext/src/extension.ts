@@ -6,7 +6,12 @@ import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 
-/** Dependency, build and cache folders left out of file lists (hidden "." folders are too, except .github). */
+/**
+ * Left out of the file lists, which otherwise show everything as VS Code's Explorer does:
+ * git internals, installed packages (too large to list) and this extension's temp folder.
+ */
+const LIST_HIDDEN = new Set(['.git', 'node_modules', '.spec-review']);
+/** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
 /** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
 const REVIEW_SNIP_DIR = '.spec-review/snips';
@@ -155,18 +160,13 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
   const files: FileTreeNode[] = [];
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+    if (LIST_HIDDEN.has(entry.name)) continue;
     const fullPath = path.join(dirPath, entry.name);
     const rel = normalizeSlashes(path.relative(rootPath, fullPath));
     const nodePath = prefix ? `${prefix}/${rel}` : rel;
 
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      const children = walkSpecTree(fullPath, rootPath, prefix);
-      // Empty folders show too, so a folder made in the file list appears.
-      if (children.length > 0 || isEmptyDir(fullPath)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
-      }
+      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: walkSpecTree(fullPath, rootPath, prefix) });
     } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
     }
@@ -175,14 +175,6 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
   dirs.sort((a, b) => a.name.localeCompare(b.name));
   files.sort((a, b) => a.name.localeCompare(b.name));
   return [...dirs, ...files];
-}
-
-function isEmptyDir(dirPath: string): boolean {
-  try {
-    return fs.readdirSync(dirPath).length === 0;
-  } catch {
-    return false;
-  }
 }
 
 /** Every file in the workspace (absolute paths), searched for links on moves. */
@@ -356,7 +348,7 @@ function readHtmlDiagramsFromDisk(
 function hasSkippedDirSegment(relPath: string): boolean {
   return normalizeSlashes(relPath)
     .split('/')
-    .some((seg) => SKIP_DIRS.has(seg) || (seg.startsWith('.') && seg !== '.github'));
+    .some((seg) => LIST_HIDDEN.has(seg));
 }
 
 /**
