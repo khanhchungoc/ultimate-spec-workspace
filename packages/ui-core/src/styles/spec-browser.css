@@ -2417,10 +2417,22 @@ a[data-spec-link]:focus-visible,
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: 0.93em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.spec-details-rename {
+  min-width: 16em;
+  padding: 2px var(--space-4);
+  border: 1px solid var(--sb-accent);
+  border-radius: var(--radius-sm);
+  background: var(--sb-bg);
   color: var(--sb-fg);
   font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+  font-size: 0.93em;
 }
 
 .spec-details-toggle::before {
@@ -2440,6 +2452,7 @@ a[data-spec-link]:focus-visible,
 
 .spec-details-toggle:hover {
   background: var(--sb-hover);
+  color: var(--sb-fg);
 }
 
 .spec-details-toggle:focus-visible {

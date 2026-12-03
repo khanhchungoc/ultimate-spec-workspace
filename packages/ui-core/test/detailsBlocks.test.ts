@@ -25,7 +25,7 @@ test('<details> becomes an accordion toggle; its summary and close lines render 
   assert.equal(open.summary, 'Gherkin Scenarios');
   assert.equal(open.startsOpen, false);
   assert.equal(open.detailsEndLine, 11);
-  assert.match(renderBlockHtml(open), /<button type="button" class="spec-details-toggle" aria-expanded="false">Gherkin Scenarios<\/button>/);
+  assert.match(renderBlockHtml(open), /<button type="button" class="spec-details-toggle" aria-expanded="false" title="Double-click to rename">Gherkin Scenarios<\/button>/);
   const close = blocks.find((b) => b.details === 'close')!;
   assert.equal(renderBlockHtml(close), '');
   assert.doesNotMatch(blocks.map(renderBlockHtml).join(''), /spec-comment-pill/);
@@ -43,4 +43,14 @@ test('<summary> after a blank line, the open attribute, and missing </details>',
 test('other raw HTML stays a plain HTML block', () => {
   const blocks = parseSpecBlocks('<details><div>x</div>\n\n<div>y</div>');
   assert.ok(blocks.every((b) => !b.details));
+});
+
+test('the Accordion insert snippet parses as one accordion with editable content', async () => {
+  const { buildSyntaxSnippet } = await import('../src/markdown/syntaxTransform.ts');
+  const blocks = parseSpecBlocks(buildSyntaxSnippet('accordion'));
+  assert.deepEqual(
+    blocks.map((b) => b.details ?? b.type),
+    ['open', 'paragraph', 'close']
+  );
+  assert.equal(blocks[0].summary, 'Details');
 });
