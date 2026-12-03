@@ -78,6 +78,28 @@ const KIND_LABELS: Record<DiagramKind, string> = {
 };
 
 let mermaidRenderSeq = 0;
+let mermaidRuntimePromise: Promise<MermaidRuntime | null> | null = null;
+
+async function loadMermaidRuntime(): Promise<MermaidRuntime | null> {
+  const existing = getMermaidRuntime();
+  if (existing) return existing;
+  if (!mermaidRuntimePromise) {
+    mermaidRuntimePromise = import('mermaid')
+      .then((module) => {
+        const candidate = (module as { default?: unknown }).default ?? module;
+        if (
+          candidate &&
+          typeof candidate === 'object' &&
+          typeof (candidate as MermaidRuntime).render === 'function'
+        ) {
+          return candidate as MermaidRuntime;
+        }
+        return null;
+      })
+      .catch(() => null);
+  }
+  return mermaidRuntimePromise;
+}
 
 function stripTargetDecorators(rawTarget: string): string {
   let target = rawTarget.trim();
@@ -677,41 +699,52 @@ function mountMermaidDiagram(
 
   const renderRegularMermaid = (seq: number) => {
     clearUltimateIframe();
-    const mermaidApi = getMermaidRuntime();
-    if (!mermaidApi) {
-      renderOfflineFallback('Mermaid runtime unavailable — showing source');
+    const renderWith = (mermaidApi: MermaidRuntime | null) => {
+      if (!mermaidApi) {
+        renderOfflineFallback('Mermaid runtime unavailable — showing source');
+        return;
+      }
+
+      try {
+        mermaidApi.initialize?.({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
+        });
+        const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
+        Promise.resolve(mermaidApi.render(renderId, sourceCode))
+          .then((res) => {
+            if (destroyed || seq !== renderSeq) return;
+            renderedSvg = res?.svg ?? '';
+            if (!renderedSvg) {
+              renderOfflineFallback('Mermaid returned empty diagram — showing source');
+              return;
+            }
+            stage.innerHTML = renderedSvg;
+            if (res && 'bindFunctions' in res && typeof res.bindFunctions === 'function') {
+              res.bindFunctions(stage);
+            }
+            resetView();
+            renderActions(true);
+          })
+          .catch(() => {
+            if (destroyed || seq !== renderSeq) return;
+            renderOfflineFallback('Mermaid render failed — showing source');
+          });
+      } catch {
+        renderOfflineFallback('Mermaid render failed — showing source');
+      }
+    };
+
+    const existing = getMermaidRuntime();
+    if (existing) {
+      renderWith(existing);
       return;
     }
-
-    try {
-      mermaidApi.initialize?.({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
-      });
-      const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
-      Promise.resolve(mermaidApi.render(renderId, sourceCode))
-        .then((res) => {
-          if (destroyed || seq !== renderSeq) return;
-          renderedSvg = res?.svg ?? '';
-          if (!renderedSvg) {
-            renderOfflineFallback('Mermaid returned empty diagram — showing source');
-            return;
-          }
-          stage.innerHTML = renderedSvg;
-          if (res && 'bindFunctions' in res && typeof res.bindFunctions === 'function') {
-            res.bindFunctions(stage);
-          }
-          resetView();
-          renderActions(true);
-        })
-        .catch(() => {
-          if (destroyed || seq !== renderSeq) return;
-          renderOfflineFallback('Mermaid render failed — showing source');
-        });
-    } catch {
-      renderOfflineFallback('Mermaid render failed — showing source');
-    }
+    void loadMermaidRuntime().then((mermaidApi) => {
+      if (destroyed || seq !== renderSeq) return;
+      renderWith(mermaidApi);
+    });
   };
 
   const mountUltimateIframe = (kind: UltimateDiagramKind, html: string) => {
