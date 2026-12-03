@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ultimate Spec Explorer — Product Demo</title>
+  <link rel="icon" href="./icon.png" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #181a1f;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+      color: #1f2328;
+    }
+
+    /* Outer IDE Workbench Shell */
+    .ide-shell {
+      display: grid;
+      grid-template-rows: 36px 1fr 24px;
+      width: 100vw;
+      height: 100vh;
+      background: #f3f4f6;
+      overflow: hidden;
+    }
+
+    .ide-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      background: #eef1f5;
+      border-bottom: 1px solid #d8dee6;
+      font-size: 12px;
+      color: #475569;
+      user-select: none;
+    }
+    .ide-titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ide-dots {
+      display: flex;
+      gap: 6px;
+    }
+    .ide-dots span {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .ide-dots .d-red { background: #ff5f57; }
+    .ide-dots .d-yel { background: #febc2e; }
+    .ide-dots .d-grn { background: #28c840; }
+    .ide-title-center {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #ffffff;
+      border: 1px solid #d8dee6;
+      border-radius: 6px;
+      padding: 3px 16px;
+      font-size: 12px;
+      color: #334155;
+      font-weight: 500;
+    }
+    .ide-title-center img {
+      width: 15px;
+      height: 15px;
+      border-radius: 3px;
+    }
+    .ide-titlebar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #64748b;
+    }
+    .ide-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1d4ed8;
+      font-weight: 600;
+    }
+
+    /* Main 4-column IDE layout: Activity Bar | Spec Files | Spec Explorer | AI Chat */
+    .ide-body {
+      display: grid;
+      grid-template-columns: 44px 220px minmax(0, 1fr) 345px;
+      min-height: 0;
+      height: 100%;
+    }
+
+    .ide-activity {
+      background: #eceff4;
+      border-right: 1px solid #d8dee6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px 0;
+      gap: 14px;
+    }
+    .act-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      color: #64748b;
+      position: relative;
+    }
+    .act-icon.is-active {
+      background: #ffffff;
+      color: #2563eb;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+    .act-icon.is-active::before {
+      content: "";
+      position: absolute;
+      left: -6px;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background: #2563eb;
+    }
+
+    .ide-sidebar {
+      background: #f8fafc;
+      border-right: 1px solid #d8dee6;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ide-pane-header {
+      height: 34px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #475569;
+      background: #f1f5f9;
+      border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
+    }
+    .ide-sidebar-body {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .ide-sidebar-body > .sb-root {
+      height: 100%;
+    }
+
+    .ide-editor {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: #ffffff;
+      position: relative;
+    }
+    .ide-tabs {
+      height: 34px;
+      background: #f1f5f9;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: stretch;
+      flex-shrink: 0;
+    }
+    .ide-tab {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 14px;
+      font-size: 12px;
+      color: #475569;
+      border-right: 1px solid #e2e8f0;
+      background: #f1f5f9;
+    }
+    .ide-tab.is-active {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 600;
+      border-top: 2px solid #2563eb;
+    }
+    .ide-tab-badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #eff6ff;
+      color: #2563eb;
+      font-weight: 600;
+    }
+    #spec-editor-host {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    #spec-editor-host > .sb-root {
+      min-height: 100%;
+    }
+    /* Keep fixed overlays from ui-core aligned with the editor pane, not over AI Chat */
+    #spec-editor-host .sb-jump-pill {
+      position: fixed !important;
+      right: 365px !important;
+      bottom: 92px !important;
+    }
+    #spec-editor-host .sb-review-tray {
+      position: fixed !important;
+      right: 365px !important;
+      bottom: 92px !important;
+    }
+    #spec-editor-host .sb-link-modal-backdrop {
+      position: fixed !important;
+      left: 264px !important;
+      right: 345px !important;
+      top: 36px !important;
+      bottom: 24px !important;
+      width: auto !important;
+      height: auto !important;
+    }
+
+    /* Right AI Chat Panel */
+    .ide-chat {
+      background: #f8fafc;
+      border-left: 1px solid #d8dee6;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .chat-badge {
+      font-size: 10px;
+      text-transform: none;
+      letter-spacing: 0;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 600;
+    }
+    .chat-messages {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .chat-msg {
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.48;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #1e293b;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      animation: msgIn 220ms ease-out;
+    }
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .chat-msg.user {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+    }
+    .chat-msg-role {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+      margin-bottom: 5px;
+    }
+    .chat-msg.user .chat-msg-role { color: #1d4ed8; }
+    .chat-msg-body pre {
+      margin: 6px 0 0;
+      padding: 8px 9px;
+      border-radius: 7px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 10.5px;
+      line-height: 1.42;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow: hidden;
+    }
+    .chat-tool-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      color: #166534;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .chat-tool-chip .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #16a34a;
+      animation: pulseDot 1s infinite;
+    }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .chat-composer {
+      padding: 10px 12px 12px;
+      border-top: 1px solid #e2e8f0;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chat-textarea {
+      width: 100%;
+      min-height: 78px;
+      max-height: 170px;
+      resize: none;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.4;
+      color: #0f172a;
+      background: #f8fafc;
+      outline: none;
+    }
+    .chat-textarea:focus {
+      border-color: #2563eb;
+      background: #ffffff;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+    }
+    .chat-composer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #64748b;
+    }
+    .chat-send-btn {
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: none;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Status bar */
+    .ide-statusbar {
+      background: #1d4ed8;
+      color: #eff6ff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 11px;
+      user-select: none;
+    }
+    .ide-status-group {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    /* Clean Git diff toast overlay for Beat 7 */
+    #demo-git-diff-card {
+      position: fixed;
+      right: 365px;
+      bottom: 92px;
+      width: 470px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.42);
+      overflow: hidden;
+      z-index: 9500;
+      opacity: 0;
+      transform: translateY(14px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 260ms ease, transform 260ms ease;
+    }
+    #demo-git-diff-card.is-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    .git-diff-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .git-diff-stat {
+      display: flex;
+      gap: 8px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 11px;
+    }
+    .git-diff-stat .add { color: #4ade80; }
+    .git-diff-stat .del { color: #f87171; }
+    .git-diff-body {
+      padding: 10px 14px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+    }
+    .git-diff-line.ctx { color: #94a3b8; }
+    .git-diff-line.del { background: rgba(239, 68, 68, 0.16); color: #fca5a5; padding: 1px 4px; border-radius: 3px; }
+    .git-diff-line.add { background: rgba(34, 197, 94, 0.18); color: #86efac; padding: 1px 4px; border-radius: 3px; }
+
+    /* Visual demo cursor */
+    #demo-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 24px;
+      height: 24px;
+      pointer-events: none;
+      z-index: 10000;
+      transform: translate(-100px, -100px);
+      transition: transform 0.05s linear;
+      filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.35));
+    }
+    #demo-cursor-ring {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 34px;
+      height: 34px;
+      margin-left: -17px;
+      margin-top: -17px;
+      border-radius: 50%;
+      border: 2.5px solid #2563eb;
+      background: rgba(37, 99, 235, 0.14);
+      pointer-events: none;
+      z-index: 9999;
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    #demo-cursor-ring.is-clicking {
+      animation: clickPulse 380ms ease-out;
+    }
+    @keyframes clickPulse {
+      0% { opacity: 0.95; transform: scale(0.45); }
+      100% { opacity: 0; transform: scale(1.45); }
+    }
+
+    /* Fullscreen Title / End Card Overlay */
+    #demo-card-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9800;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px;
+      background: radial-gradient(circle at 25% 20%, #1e3a8a 0%, #0f172a 58%, #020617 100%);
+      color: #f8fafc;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 420ms ease;
+    }
+    #demo-card-overlay.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .card-logo {
+      width: 84px;
+      height: 84px;
+      border-radius: 20px;
+      box-shadow: 0 18px 40px rgba(37, 99, 235, 0.45);
+      margin-bottom: 22px;
+    }
+    .card-kicker {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #60a5fa;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 54px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin: 0 0 14px;
+      line-height: 1.08;
+    }
+    .card-sub {
+      font-size: 24px;
+      color: #cbd5e1;
+      max-width: 820px;
+      margin: 0 0 32px;
+      line-height: 1.4;
+      font-weight: 400;
+    }
+    .card-pills {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .card-pill {
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-size: 17px;
+      font-weight: 600;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.72);
+      color: #f8fafc;
+    }
+    .card-pill.primary {
+      background: #2563eb;
+      border-color: #3b82f6;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
+    }
+
+    /* Cinematic Lower-Third Caption Bar (works muted on GitHub) */
+    #demo-caption {
+      position: fixed;
+      left: 50%;
+      bottom: 36px;
+      transform: translateX(-50%) translateY(10px);
+      z-index: 9700;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.36);
+      color: #f8fafc;
+      font-size: 16.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 260ms ease, transform 260ms ease;
+    }
+    #demo-caption.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    .caption-tag {
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="ide-shell">
+    <header class="ide-titlebar">
+      <div class="ide-titlebar-left">
+        <div class="ide-dots">
+          <span class="d-red"></span>
+          <span class="d-yel"></span>
+          <span class="d-grn"></span>
+        </div>
+        <span>File</span>
+        <span>Edit</span>
+        <span>Selection</span>
+        <span>View</span>
+        <span>Go</span>
+      </div>
+      <div class="ide-title-center">
+        <img src="./icon.png" alt="Ultimate Spec Explorer" />
+        <span>order-settlement.md — payments-specs — Ultimate Spec Explorer</span>
+      </div>
+      <div class="ide-titlebar-right">
+        <span class="ide-pill">Focus Mode</span>
+        <span>VS Code · Cursor · Kiro</span>
+      </div>
+    </header>
+
+    <div class="ide-body">
+      <nav class="ide-activity" aria-label="Activity Bar">
+        <div class="act-icon" title="Explorer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        </div>
+        <div class="act-icon is-active" title="Ultimate Spec Explorer">
+          <img src="./icon.png" alt="" style="width:20px;height:20px;border-radius:4px;" />
+        </div>
+        <div class="act-icon" title="Source Control">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+        </div>
+        <div class="act-icon" title="Search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </div>
+      </nav>
+
+      <aside class="ide-sidebar">
+        <div class="ide-pane-header">
+          <span>Spec Files</span>
+          <span style="font-size:10px;color:#64748b;text-transform:none;letter-spacing:0;">payments-specs</span>
+        </div>
+        <div class="ide-sidebar-body" id="spec-sidebar-host"></div>
+      </aside>
+
+      <main class="ide-editor">
+        <div class="ide-tabs">
+          <div class="ide-tab is-active">
+            <img src="./icon.png" alt="" style="width:14px;height:14px;border-radius:3px;" />
+            <span id="ide-active-tab-name">order-settlement.md</span>
+            <span class="ide-tab-badge">Spec Explorer</span>
+          </div>
+          <div class="ide-tab">
+            <span>validation-rules.md</span>
+          </div>
+        </div>
+        <div id="spec-editor-host"></div>
+      </main>
+
+      <aside class="ide-chat">
+        <div class="ide-pane-header">
+          <span>AI Chat</span>
+          <span class="chat-badge">Agent · Ready</span>
+        </div>
+        <div class="chat-messages" id="chat-messages">
+          <div class="chat-msg user">
+            <div class="chat-msg-role"><span>You</span><span>09:14</span></div>
+            <div class="chat-msg-body">
+              Tighten our Q1 settlement limits: lower dual approval to USD 20,000, move domestic cut-off to 16:30 UTC, and bump EU-SEPA &amp; SG-FAST auto-release caps.
+            </div>
+          </div>
+        </div>
+        <div class="chat-composer">
+          <textarea
+            id="chat-input"
+            class="chat-textarea"
+            placeholder="Paste citations from Ultimate Spec Explorer (Ctrl+V)..."
+          ></textarea>
+          <div class="chat-composer-footer">
+            <span id="chat-status">Ready for citations</span>
+            <button id="chat-send-btn" class="chat-send-btn" type="button">Send ↵</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="ide-statusbar">
+      <div class="ide-status-group">
+        <span>⎇ main</span>
+        <span>payments-specs</span>
+        <span id="status-sync">Clean Markdown on disk</span>
+      </div>
+      <div class="ide-status-group">
+        <span>UTF-8</span>
+        <span>Markdown</span>
+        <span>Ultimate Spec Explorer</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="demo-git-diff-card">
+    <div class="git-diff-head">
+      <span>git diff specs/order-settlement.md</span>
+      <span class="git-diff-stat"><span class="add">+2</span><span class="del">-1</span></span>
+    </div>
+    <div class="git-diff-body">
+      <div class="git-diff-line ctx">@@ -27,5 +27,6 @@</div>
+      <div class="git-diff-line ctx"> - [x] Confirm T+1 clearing schedule with Treasury Ops</div>
+      <div class="git-diff-line del">- - [ ] Approve automated fallback for weekend bank holidays</div>
+      <div class="git-diff-line add">+- [x] Approve automated fallback for weekend bank holidays</div>
+      <div class="git-diff-line add">+- **Note:** All untouched paragraphs &amp; tables stay byte-identical.</div>
+    </div>
+  </div>
+
+  <div id="demo-caption">
+    <span class="caption-tag" id="demo-caption-tag"></span>
+    <span id="demo-caption-text"></span>
+  </div>
+
+  <div id="demo-card-overlay">
+    <img class="card-logo" src="./icon.png" alt="Ultimate Spec Explorer" />
+    <div class="card-kicker" id="card-kicker"></div>
+    <h1 class="card-title" id="card-title"></h1>
+    <p class="card-sub" id="card-sub"></p>
+    <div class="card-pills" id="card-pills"></div>
+  </div>
+
+  <div id="demo-cursor-ring"></div>
+  <svg id="demo-cursor" viewBox="0 0 24 24" fill="none">
+    <path d="M4 2.5L4 19.5L8.6 15.2L11.8 21.5L14.5 20.1L11.3 13.8L17.4 13.8L4 2.5Z" fill="#0f172a" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+  </svg>
+
+  <script type="module" src="./demoMain.ts"></script>
+</body>
+</html>
