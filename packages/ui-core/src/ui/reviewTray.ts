@@ -31,10 +31,6 @@ export interface AnchorRect {
 
 export interface NoteComposerOptions {
   anchorRect: AnchorRect;
-  /** Short quote of the text being commented on (text, table and block notes). */
-  quote?: string;
-  /** Object URL of the snip image being commented on. */
-  imageUrl?: string;
   /** Plain label, e.g. the file name for whole-file notes. */
   label?: string;
   initialComment?: string;
@@ -99,16 +95,6 @@ function bindTextareaKeys(ta: HTMLTextAreaElement, submit: () => void, cancel: (
       cancel();
     }
   });
-}
-
-/** First two non-empty lines of a snippet, each trimmed and the whole ellipsised when long or cut. */
-export function formatComposerQuote(snippet: string, maxLines = 2, maxChars = 160): string {
-  const lines = snippet.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l !== '');
-  let text = lines.slice(0, maxLines).join('\n');
-  const cut = lines.length > maxLines;
-  if (text.length > maxChars) return `${text.slice(0, maxChars - 1).trimEnd()}…`;
-  if (cut) text += '…';
-  return text;
 }
 
 /** Warning shown when the host opens a file the spec browser cannot quote from. */
@@ -216,14 +202,7 @@ export function openReviewNoteComposer(doc: Document, opts: NoteComposerOptions)
   const root = el(doc, 'div', 'sb-review-composer');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Add review note');
-  if (opts.imageUrl) {
-    const img = el(doc, 'img', 'sb-review-composer-image');
-    img.src = opts.imageUrl;
-    img.alt = 'Snip preview';
-    root.append(img);
-  } else if (opts.quote) {
-    root.append(el(doc, 'blockquote', 'sb-review-composer-quote', opts.quote));
-  } else if (opts.label) {
+  if (opts.label) {
     root.append(el(doc, 'div', 'sb-review-composer-label', opts.label));
   }
   const ta = el(doc, 'textarea', 'sb-review-textarea');

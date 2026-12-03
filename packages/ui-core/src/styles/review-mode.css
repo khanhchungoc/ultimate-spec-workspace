@@ -34,6 +34,33 @@
   display: none;
 }
 
+/* Things already noted stay marked while reviewing, so the file can be skimmed. */
+.sb-review-noted {
+  background: color-mix(in srgb, var(--sb-warning, #d9a000) 16%, transparent);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--sb-warning, #d9a000) 70%, transparent);
+  border-radius: 3px;
+}
+
+/* Table cells paint their own background, so tint the cells of a noted row. */
+tr.sb-review-noted {
+  box-shadow: none;
+}
+
+tr.sb-review-noted > td {
+  background: color-mix(in srgb, var(--sb-warning, #d9a000) 16%, transparent);
+}
+
+img.sb-review-noted,
+.sb-diagram-card.sb-review-noted {
+  outline: 2px solid color-mix(in srgb, var(--sb-warning, #d9a000) 70%, transparent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+::highlight(sb-review-noted) {
+  background-color: color-mix(in srgb, var(--sb-warning, #d9a000) 35%, transparent);
+}
+
 .sb-review-hover {
   background: color-mix(in srgb, var(--sb-accent) 10%, transparent);
   border-radius: 3px;
@@ -198,29 +225,10 @@
   z-index: var(--sb-z-popover);
 }
 
-.sb-review-composer-quote {
-  margin: 0;
-  padding-left: var(--space-8);
-  border-left: 3px solid var(--sb-border);
-  color: var(--sb-muted);
-  font-size: var(--text-xs);
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
 .sb-review-composer-label {
   font-size: var(--text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.sb-review-composer-image {
-  display: block;
-  max-width: 200px;
-  max-height: 120px;
-  object-fit: contain;
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-sm);
 }
 
 .sb-review-notice {
