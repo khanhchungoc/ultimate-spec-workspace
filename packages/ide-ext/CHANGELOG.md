@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix "Webview is disposed" errors piling up in the extension's Runtime Status after a spec browser tab or the Spec Files view was closed.
+- Find and replace inside the open file: `Ctrl/⌘+F` to find, `Ctrl+H` (`⌘+⌥+F` on Mac) to replace, or the search button in the toolbar.
 - Rename the extension listing to Ultimate Spec Explorer. The extension ID remains `KhanhChu.ultimate-spec-browser`.
 
 ## 0.2.40
