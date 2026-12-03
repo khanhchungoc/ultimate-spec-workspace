@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
-import { attachFileManagement, type FileMenuAction } from './fileManage.ts';
+import { attachFileManagement, markdownLinkFor, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
@@ -326,6 +326,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this whole file">${iconSvg('comment', 12)}</button>`;
   }
 
+  function copyPathBtnHtml(path: string): string {
+    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Copy Markdown path">${iconSvg('copy', 12)}</button>`;
+  }
+
   /** Selection and drag attributes for a file or folder row (file management only). */
   function manageAttrs(path: string): { cls: string; attrs: string } {
     if (!host.fileOp) return { cls: '', attrs: '' };
@@ -350,7 +354,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -378,7 +382,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -617,6 +621,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   treeEl.addEventListener('click', (e) => {
+    const copyBtn = (e.target as HTMLElement).closest('[data-copy-md-path]') as HTMLElement | null;
+    if (copyBtn?.dataset.copyMdPath) {
+      e.stopPropagation();
+      const text = markdownLinkFor(copyBtn.dataset.copyMdPath, activePath);
+      if (host.fileOp) {
+        void host.fileOp({ op: 'copyText', text });
+      } else {
+        void doc.defaultView?.navigator?.clipboard?.writeText?.(text);
+      }
+      copyBtn.classList.add('is-copied');
+      copyBtn.innerHTML = iconSvg('check', 12);
+      setTimeout(() => {
+        copyBtn.classList.remove('is-copied');
+        copyBtn.innerHTML = iconSvg('copy', 12);
+      }, 1200);
+      return;
+    }
     const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
     if (noteBtn?.dataset.addFileNote) {
       e.stopPropagation();
