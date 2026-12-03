@@ -30,6 +30,7 @@ import {
   spliceBlockLines,
   type SpecBlock,
 } from '../markdown/parser.ts';
+import { locateListItem } from '../markdown/listItemLines.ts';
 import {
   escapeHtml,
   parseYamlFrontmatter,
@@ -84,16 +85,14 @@ import {
   countReviewNotesByPath,
   createReviewNoteId,
   formatReviewNotesForChat,
-  moveReviewNote,
-  removeReviewNote,
-  summarizeReviewNote,
-  updateReviewNoteComment,
   type ReviewNote,
 } from '../markdown/reviewNotes.ts';
 import { captureSnip, findSnipTarget, startSnipSelection, type SnipTarget } from './snipCapture.ts';
 import {
   createReviewTray,
   openReviewNoteComposer,
+  formatComposerQuote,
+  formatReviewNotice,
   type AnchorRect,
   type ReviewTrayController,
 } from './reviewTray.ts';
@@ -193,6 +192,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let pendingQuoteBlock: SpecBlock | null = null;
   // Review mode: temporary notes for the agent chat. In memory only; cleared on exit.
   let reviewMode = false;
+  let reviewHoverEl: HTMLElement | null = null;
   let reviewNotes: ReviewNote[] = [];
   let reviewTray: ReviewTrayController | null = null;
   let reviewComposer: { close(): void } | null = null;
@@ -2880,6 +2880,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderDocument() {
+    clearReviewHover();
     if (suppressRender) return;
     setFilepath(activePath || 'No file selected');
     diagramEntries = [];
@@ -3662,14 +3663,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderReviewTray() {
-    reviewTray?.render(
-      reviewNotes.map((n) => ({
-        id: n.id,
-        ...summarizeReviewNote(n),
-        comment: n.comment,
-        thumbnailUrl: reviewSnips.get(n.id)?.url,
-      }))
-    );
+    reviewTray?.render({
+      count: reviewNotes.length,
+      text: formatReviewNotesForChat(reviewNotes),
+      unsavedSnips: reviewNotes.flatMap((n) => {
+        const url = n.kind === 'snip' && !n.snipPath ? reviewSnips.get(n.id)?.url : undefined;
+        return url ? [{ id: n.id, url }] : [];
+      }),
+    });
     const counts = countReviewNotesByPath(reviewNotes);
     fileBrowser.setReviewState({ active: reviewMode, counts });
     adapter.reviewStateChanged?.({ active: reviewMode, counts: Object.fromEntries(counts) });
@@ -3695,6 +3696,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewComposer = null;
     reviewSnipSelection?.cancel();
     reviewSnipSelection = null;
+    clearReviewHover();
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     if (on) {
@@ -3703,10 +3705,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.clearReviewSnips?.().catch(() => undefined);
       reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
-        onEditComment: (id, comment) => commitReviewNotes(updateReviewNoteComment(reviewNotes, id, comment)),
-        onRemove: (id) => commitReviewNotes(removeReviewNote(reviewNotes, id)),
-        onMove: (id, delta) => commitReviewNotes(moveReviewNote(reviewNotes, id, delta)),
-        onReveal: (id) => void revealReviewNote(id),
         onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -3726,15 +3724,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function openReviewComposerFor(
     draft: Omit<ReviewNote, 'id' | 'comment'>,
     rect: AnchorRect,
-    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>
+    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>,
+    imageUrl?: string
   ) {
     reviewComposer?.close();
-    const summary = summarizeReviewNote({ ...draft, id: '', comment: '' });
     reviewComposer = openReviewNoteComposer(document, {
       anchorRect: rect,
       host: rootEl,
-      location: summary.location,
-      preview: summary.preview,
+      ...(draft.kind === 'file'
+        ? { label: getFileBasename(draft.path) }
+        : draft.kind === 'snip'
+          ? { imageUrl }
+          : { quote: formatComposerQuote(draft.snippet) }),
       onSubmit: (comment) => {
         reviewComposer = null;
         window.getSelection()?.removeAllRanges();
@@ -3749,8 +3750,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onCancel: () => {
         reviewComposer = null;
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
       },
     });
+  }
+
+  function clearReviewHover() {
+    reviewHoverEl?.classList.remove('sb-review-hover');
+    reviewHoverEl = null;
+  }
+  function setReviewHover(next: HTMLElement | null) {
+    if (next === reviewHoverEl) return;
+    clearReviewHover();
+    reviewHoverEl = next;
+    next?.classList.add('sb-review-hover');
+  }
+  /** The piece a click would quote: table row, list item, else the whole block (a paragraph, heading, quote or code). */
+  function findReviewHoverTarget(target: Element): HTMLElement | null {
+    const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
+    if (!blockEl || findSnipTarget(target)) return null;
+    const piece = target.closest('tbody tr[data-line]') ?? target.closest('li');
+    return (piece && blockEl.contains(piece) ? piece : blockEl) as HTMLElement;
   }
 
   function addReviewNoteFromSelection(): boolean {
@@ -3771,7 +3791,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return true;
   }
 
-  /** Click without a selection: a table body row becomes a row note, anything else a whole-block note. */
+  /** Click without a selection: a table body row or list item becomes its own note, anything else a whole-block note. */
   function addReviewNoteFromClick(target: HTMLElement): boolean {
     if (!activePath) return false;
     const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
@@ -3797,6 +3817,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const block = parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId);
     if (!block) return false;
+    const liEl = target.closest('li');
+    if (liEl && blockEl.contains(liEl)) {
+      const lis = Array.from(blockEl.querySelectorAll('li'));
+      const hit = locateListItem(block.raw, block.startLine, lis.indexOf(liEl), lis.length);
+      if (hit) {
+        const lr = liEl.getBoundingClientRect();
+        openReviewComposerFor(
+          { path: activePath, kind: 'block', startLine: hit.startLine, endLine: hit.endLine, snippet: hit.snippet },
+          { top: lr.top, left: lr.left, bottom: lr.bottom, right: lr.right }
+        );
+        return true;
+      }
+    }
     const r = blockEl.getBoundingClientRect();
     openReviewComposerFor(
       { path: activePath, kind: 'block', startLine: block.startLine, endLine: block.endLine, snippet: block.raw },
@@ -3893,8 +3926,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ...(block ? { startLine: block.startLine, endLine: block.endLine } : {}),
             ...(context ? { context } : {}),
           };
+          const snipUrl = URL.createObjectURL(captured.blob);
           openReviewComposerFor(draft, viewportRect, async (id, note) => {
-            reviewSnips.set(id, { blob: captured.blob, url: URL.createObjectURL(captured.blob) });
+            reviewSnips.set(id, { blob: captured.blob, url: snipUrl });
             if (!adapter.saveReviewSnip) return note;
             reviewSnipSeq += 1;
             const name = `${String(reviewSnipSeq).padStart(2, '0')}-${snipSlug(label || (isDiagram ? 'diagram' : getFileBasename(sourcePath)))}.png`;
@@ -3907,20 +3941,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         })();
       },
     });
-  }
-
-  async function revealReviewNote(id: string) {
-    const note = reviewNotes.find((n) => n.id === id);
-    if (!note) return;
-    if (note.path !== activePath) await loadFile(note.path);
-    if (note.startLine === undefined) return;
-    const line = note.startLine;
-    const target = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]')).find((el) => {
-      const s = Number(el.dataset.startLine);
-      const e = Number(el.dataset.endLine ?? s);
-      return s <= line && line <= e;
-    });
-    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function navigateBack() {
@@ -4066,6 +4086,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     true
   );
+  docEl.addEventListener('mouseover', (e) => {
+    if (!reviewMode || e.buttons !== 0 || reviewSnipSelection) return clearReviewHover();
+    const t = e.target as Element | null;
+    if (!t || t.closest(REVIEW_PASSTHROUGH)) return clearReviewHover();
+    setReviewHover(findReviewHoverTarget(t));
+  });
+  docEl.addEventListener('mouseleave', clearReviewHover);
   docEl.addEventListener(
     'mouseup',
     (e) => {
@@ -4087,6 +4114,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     true
   );
   reviewBtnEl.addEventListener('click', () => setReviewMode(!reviewMode));
+  // The host opened a file the spec browser cannot quote from: tell the reviewer in the tray.
+  adapter.onReviewNotice?.((relPath) => {
+    if (reviewMode) reviewTray?.showNotice(formatReviewNotice(relPath));
+  });
   // Whole-file note asked for from the VS Code sidebar: the note box opens here, near the top third.
   adapter.onAddFileNoteRequest?.((path) => {
     if (!reviewMode || !path) return;
@@ -5310,9 +5341,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void toggleDrawer();
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
       e.preventDefault();
-      // With a selection: quick quote (or a note in review mode). Without one: toggle review mode.
+      // With a selection: quick quote (or a note in review mode). Without one: start review mode.
+      // Only the Exit button (or the toolbar Review button) leaves review mode.
       if (reviewMode) {
-        if (!addReviewNoteFromSelection()) setReviewMode(false);
+        addReviewNoteFromSelection();
       } else if (window.getSelection()?.toString().trim()) {
         performQuote(null);
       } else {
@@ -5360,12 +5392,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         reviewSnipSelection.cancel();
         reviewSnipSelection = null;
         e.preventDefault();
-        return;
-      }
-      if (reviewMode && !(e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) {
-        setReviewMode(false);
-        e.preventDefault();
-        e.stopPropagation();
         return;
       }
       if (settingsPopEl.classList.contains('open')) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeComposerPosition, formatTrayHint } from '../src/ui/reviewTray.ts';
+import { computeComposerPosition, formatComposerQuote, formatReviewNotice, formatTrayHint } from '../src/ui/reviewTray.ts';
 
 const vp = { width: 1000, height: 800 };
 const size = { width: 300, height: 200 };
@@ -30,9 +30,25 @@ test('clamps inside viewport when neither side fits', () => {
 });
 
 test('formatTrayHint mentions snips only when supported', () => {
+  assert.equal(formatTrayHint(false), 'Select text or click a block.');
+  assert.match(formatTrayHint(true), /drag a box on an image/);
+});
+
+test('formatTrayHint does not promise Esc exits review mode', () => {
+  assert.doesNotMatch(formatTrayHint(true), /Esc/);
+});
+
+test('formatComposerQuote keeps first two lines and ellipsises the rest', () => {
+  assert.equal(formatComposerQuote('one\n\n  two  \nthree'), 'one\ntwo…');
+  assert.equal(formatComposerQuote('one\ntwo'), 'one\ntwo');
+  assert.equal(formatComposerQuote('x'.repeat(300)).length, 160);
+  assert.ok(formatComposerQuote('x'.repeat(300)).endsWith('…'));
+  assert.equal(formatComposerQuote(''), '');
+});
+
+test('formatReviewNotice names the file in plain English', () => {
   assert.equal(
-    formatTrayHint(false),
-    'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.'
+    formatReviewNotice('docs/img/diagram.png'),
+    "Can't quote inside diagram.png. It opened outside the spec browser. You can add a whole-file note from the file browser."
   );
-  assert.match(formatTrayHint(true), /drag a box on an image or diagram/);
 });
