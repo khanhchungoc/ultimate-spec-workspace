@@ -905,6 +905,10 @@ body {
 
 /* VS Code sidebar view: the same component, filling the view. */
 .sb-root.sb-file-browser-view {
+  --sb-ide-fg: var(--vscode-sideBar-foreground, var(--vscode-editor-foreground));
+  --sb-font-ui: var(--sb-font-vscode);
+  font-feature-settings: normal;
+  -webkit-font-smoothing: auto;
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -2964,6 +2968,9 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-grid-wrap {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-md);
   overflow-x: auto;
@@ -3035,13 +3042,17 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-row-handle-btn {
+  width: 18px;
+  height: 22px;
   top: 4px;
-  left: 2px;
+  left: -9px;
 }
 
 .sb-col-handle-btn {
-  top: 4px;
-  right: 4px;
+  width: 22px;
+  height: 16px;
+  top: -8px;
+  left: 50%;
 }
 
 tr:hover .sb-row-handle-btn,
