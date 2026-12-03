@@ -43,6 +43,7 @@ References include file paths and line ranges. Review snippets are saved under `
 - Edit Mermaid source and save it back to Markdown or `.mmd` / `.mermaid` files.
 - Pan, zoom, and open diagrams fullscreen.
 - Preview standalone HTML diagrams in a sandbox with source opening, export, and save support.
+- Includes the bundled **Ultimate Diagram** AI skill (optional prompt on first launch, or run **Ultimate Spec Explorer: Install Ultimate Diagram Skill** anytime) to install user-level diagram generation for Claude Code, GitHub Copilot, OpenAI Codex, Gemini CLI, Antigravity, and Kiro.
 - Open linked Markdown files and heading-specific sections in a read-only bottom-sheet preview.
 - Open a linked file in its own tab or edit it in a modal.
 
