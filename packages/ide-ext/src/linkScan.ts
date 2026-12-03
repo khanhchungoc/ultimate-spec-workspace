@@ -30,13 +30,77 @@ export function looksBinary(head: Uint8Array): boolean {
   return head.subarray(0, NUL_CHECK_BYTES).includes(0);
 }
 
+export interface ScanMove extends Move {
+  isDir?: boolean;
+}
+
+const SEG_CHAR = /[\p{L}\p{N}_.-]/u;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+function moveName(from: string): string {
+  return from.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? '';
+}
+
+function formsFor(name: string, caseInsensitive: boolean): string[] {
+  const out = new Set<string>();
+  for (const form of [name, encodeURI(name)]) out.add(caseInsensitive ? form.toLowerCase() : form);
+  return [...out];
+}
+
+function isSlashBefore(text: string, idx: number): boolean {
+  if (idx <= 0) return false;
+  const ch = text[idx - 1];
+  if (ch === '/' || ch === '\\') return true;
+  return idx >= 3 && text.slice(idx - 3, idx).toLowerCase() === '%2f';
+}
+
+function isSlashAfter(text: string, endIdx: number): boolean {
+  if (endIdx >= text.length) return false;
+  const ch = text[endIdx];
+  if (ch === '/' || ch === '\\') return true;
+  return text.slice(endIdx, endIdx + 3).toLowerCase() === '%2f';
+}
+
+function leftBoundaryOk(text: string, idx: number): boolean {
+  return idx === 0 || isSlashBefore(text, idx) || !SEG_CHAR.test(text[idx - 1]);
+}
+
+function rightBoundaryOk(text: string, endIdx: number): boolean {
+  if (endIdx >= text.length || isSlashAfter(text, endIdx)) return true;
+  const ch = text[endIdx];
+  if (ch === '.') {
+    // Allow sentence-ending period ("See x.md."), reject extensions ("notes.md", "x.md.bak").
+    return endIdx + 1 >= text.length || !WORD_CHAR.test(text[endIdx + 1]);
+  }
+  return !SEG_CHAR.test(ch);
+}
+
+function mentionsForm(haystack: string, form: string, isDir: boolean): boolean {
+  let pos = 0;
+  while (pos <= haystack.length - form.length) {
+    const idx = haystack.indexOf(form, pos);
+    if (idx === -1) return false;
+    const endIdx = idx + form.length;
+    if (isDir) {
+      // Folder moves: match only path-like references (never bare prose words or identifiers).
+      const slashAfter = isSlashAfter(haystack, endIdx) && leftBoundaryOk(haystack, idx);
+      const slashBefore = isSlashBefore(haystack, idx) && rightBoundaryOk(haystack, endIdx);
+      if (slashAfter || slashBefore) return true;
+    } else if (leftBoundaryOk(haystack, idx) && rightBoundaryOk(haystack, endIdx)) {
+      return true;
+    }
+    pos = idx + 1;
+  }
+  return false;
+}
+
 /** Forms of each moved item's name to search for: plain and URI-encoded ("a%20b.md"). */
-export function searchNeedles(moves: Move[], caseInsensitive: boolean): string[] {
+export function searchNeedles(moves: ScanMove[], caseInsensitive: boolean): string[] {
   const out = new Set<string>();
   for (const m of moves) {
-    const name = m.from.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() ?? '';
+    const name = moveName(m.from);
     if (!name) continue;
-    for (const form of [name, encodeURI(name)]) out.add(caseInsensitive ? form.toLowerCase() : form);
+    for (const form of formsFor(name, caseInsensitive)) out.add(form);
   }
   return [...out];
 }
@@ -65,18 +129,33 @@ export interface ScanResult {
 }
 
 /**
- * Candidates are files that contain a moved item's name, or are themselves
- * moved (their own relative links may need fixing). Only candidates go
- * through `rewrite`; everything else is skipped without further work.
+ * Candidates are files that contain a moved item's name (with path/token
+ * boundaries), or are themselves moved (their own relative links may need
+ * fixing). Only candidates go through `rewrite`; everything else is skipped.
  */
-export function scanForLinks(files: Iterable<ScanFile>, moves: Move[], opts: ScanOptions): ScanResult {
-  const needles = searchNeedles(moves, opts.caseInsensitive);
+export function scanForLinks(files: Iterable<ScanFile>, moves: ScanMove[], opts: ScanOptions): ScanResult {
+  const fileList = Array.isArray(files) ? files : [...files];
+  const prepared = moves.flatMap((m) => {
+    const name = moveName(m.from);
+    if (!name) return [];
+    const normFrom = m.from.replace(/\\/g, '/').replace(/\/+$/, '');
+    const fromKey = opts.caseInsensitive ? normFrom.toLowerCase() : normFrom;
+    const isDir =
+      m.isDir !== undefined
+        ? m.isDir
+        : /[\\/]$/.test(m.from) ||
+          fileList.some((f) => {
+            const fk = opts.caseInsensitive ? f.file.toLowerCase() : f.file;
+            return fk.startsWith(`${fromKey}/`);
+          });
+    return [{ isDir, forms: formsFor(name, opts.caseInsensitive) }];
+  });
   const affected: ScanResult['affected'] = [];
   const mentioned: string[] = [];
-  for (const f of files) {
+  for (const f of fileList) {
     const moved = opts.mover(f.file) !== null;
     const haystack = opts.caseInsensitive ? f.text.toLowerCase() : f.text;
-    const mentions = needles.some((n) => haystack.includes(n));
+    const mentions = prepared.some((p) => p.forms.some((form) => mentionsForm(haystack, form, p.isDir)));
     if (!moved && !mentions) continue;
     if (opts.isLinking(f.file)) {
       const next = opts.rewrite(f);
