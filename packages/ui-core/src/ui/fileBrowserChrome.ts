@@ -1,0 +1,63 @@
+import { escapeHtml } from '../markdown/renderer.ts';
+import type { FileActivityKind } from './fileActivity.ts';
+
+/**
+ * Pure markup helpers for the file browser's chrome (filter, badges, markers),
+ * kept apart from the DOM wiring so they can be tested without a document.
+ */
+
+// Same letters VS Code uses for source control: Added, Modified, Deleted.
+export const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
+  created: { letter: 'A', label: 'New file' },
+  changed: { letter: 'M', label: 'Updated' },
+  deleted: { letter: 'D', label: 'Deleted' },
+};
+
+export interface ChangeMarker {
+  cls: string;
+  html: string;
+}
+
+/** Row class and marker: a coloured letter on the changed file, a faint dot on its parent folders. */
+export function changeMarkerHtml(
+  isDir: boolean,
+  state: { kind?: FileActivityKind; updating: boolean } | null
+): ChangeMarker {
+  if (!state) return { cls: '', html: '' };
+  const cls = state.updating ? ' has-change is-updating' : ' has-change';
+  if (isDir) {
+    return {
+      cls,
+      html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
+    };
+  }
+  const { letter, label } = FILE_CHANGE_MARKERS[state.kind ?? 'changed'];
+  const text = state.updating ? `${label}, updating now` : label;
+  return {
+    cls,
+    html: `<span class="sb-tree-change" data-kind="${state.kind ?? 'changed'}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
+  };
+}
+
+/** Accent pill with a file's (or folder's) review note count; empty for zero. */
+export function reviewCountPillHtml(n: number): string {
+  if (n <= 0) return '';
+  const label = `${n} review ${n === 1 ? 'note' : 'notes'}`;
+  return `<span class="sb-tree-note-count" title="${label}" aria-label="${label}">${n}</span>`;
+}
+
+/**
+ * Puts a row's count pill and add-note button in one shared slot, so the button
+ * replaces the count on hover instead of sitting beside it (no width change).
+ */
+export function groupNoteSlot(inner: string): string {
+  const btn = /<button class="sb-tree-note-btn"[\s\S]*?<\/button>/.exec(inner);
+  if (!btn) return inner;
+  const count = /<span class="sb-tree-note-count"[^>]*>\d+<\/span>/.exec(inner);
+  const rest = inner.replace(btn[0], '').replace(count?.[0] ?? '', '');
+  return `<span class="sb-tree-note-slot">${count?.[0] ?? ''}${btn[0]}</span>${rest}`;
+}
+
+export function noMatchHtml(query: string): string {
+  return `<div class="sb-tree-empty" role="status">No files match &ldquo;${escapeHtml(query.trim())}&rdquo;</div>`;
+}
