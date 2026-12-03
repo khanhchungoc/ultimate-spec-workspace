@@ -1,19 +1,14 @@
 import { iconSvg, type IconName } from './icons.ts';
 
-export interface ReviewTrayItem {
-  id: string;
-  location: string;
-  preview: string;
-  comment: string;
-  /** Object URL of the snip PNG. */
-  thumbnailUrl?: string;
+/** What the tray shows: the exact text on the clipboard, plus snips that have no saved file. */
+export interface ReviewTrayState {
+  count: number;
+  text: string;
+  /** Snips the host could not save as files (browser mode): click to copy the picture. */
+  unsavedSnips: ReadonlyArray<{ id: string; url: string }>;
 }
 
 export interface ReviewTrayCallbacks {
-  onEditComment(id: string, comment: string): void;
-  onRemove(id: string): void;
-  onMove(id: string, delta: -1 | 1): void;
-  onReveal(id: string): void;
   onCopyImage?(id: string): void;
   onCopyAll(): void;
   onExit(): void;
@@ -21,8 +16,8 @@ export interface ReviewTrayCallbacks {
 
 export interface ReviewTrayController {
   el: HTMLElement;
-  render(items: readonly ReviewTrayItem[]): void;
-  /** Shows a dismissable warning above the notes list; null clears it. */
+  render(state: ReviewTrayState): void;
+  /** Shows a dismissable warning above the copied text; null clears it. */
   showNotice(text: string | null): void;
   destroy(): void;
 }
@@ -165,115 +160,42 @@ export function createReviewTray(
   const noticeText = el(doc, 'span', 'sb-review-notice-text');
   const noticeClose = iconButton(doc, 'close', 'Dismiss', () => showNotice(null));
   notice.append(noticeText, noticeClose);
-  const list = el(doc, 'ol', 'sb-review-list');
-  root.append(header, hint, notice, list);
+  // The exact text on the clipboard, collapsed by default so the tray stays small.
+  const details = el(doc, 'details', 'sb-review-copied-text');
+  const summary = el(doc, 'summary', '', 'Show copied text');
+  const pre = el(doc, 'pre', 'sb-review-raw');
+  const snipStrip = el(doc, 'div', 'sb-review-snips');
+  details.append(summary, pre, snipStrip);
+  root.append(header, hint, notice, details);
 
   function showNotice(text: string | null): void {
     noticeText.textContent = text ?? '';
     notice.hidden = !text;
   }
 
-  function renderItem(item: ReviewTrayItem, index: number, total: number): HTMLElement {
-    const li = el(doc, 'li', 'sb-review-item');
-    li.dataset.id = item.id;
-
-    const top = el(doc, 'div', 'sb-review-item-top');
-    const num = el(doc, 'span', 'sb-review-item-num', String(index + 1));
-    const loc = el(doc, 'button', 'sb-review-item-loc', item.location);
-    loc.type = 'button';
-    loc.title = 'Show in document';
-    loc.addEventListener('click', () => callbacks.onReveal(item.id));
-    const actions = el(doc, 'span', 'sb-review-item-actions');
-
-    const body = el(doc, 'div', 'sb-review-item-body');
-
-    function showComment(): void {
-      body.textContent = '';
-      const text = el(doc, 'div', 'sb-review-item-comment');
-      if (item.comment) text.textContent = item.comment;
-      else {
-        text.textContent = 'No comment';
-        text.classList.add('is-empty');
-      }
-      text.tabIndex = 0;
-      text.setAttribute('role', 'button');
-      text.title = 'Edit note';
-      text.addEventListener('click', startEdit);
-      text.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          startEdit();
-        }
-      });
-      body.append(text);
+  function render(state: ReviewTrayState): void {
+    badge.textContent = String(state.count);
+    badge.setAttribute('aria-label', `${state.count} ${state.count === 1 ? 'note' : 'notes'}`);
+    copyBtn.hidden = state.count === 0;
+    details.hidden = state.count === 0;
+    root.classList.toggle('is-empty', state.count === 0);
+    pre.textContent = state.text;
+    snipStrip.textContent = '';
+    snipStrip.hidden = state.unsavedSnips.length === 0;
+    for (const snip of state.unsavedSnips) {
+      const btn = el(doc, 'button', 'sb-review-snip-btn');
+      btn.type = 'button';
+      btn.title = 'Copy this picture, then paste it into the chat';
+      const img = el(doc, 'img');
+      img.src = snip.url;
+      img.alt = 'Snip';
+      btn.append(img);
+      btn.addEventListener('click', () => callbacks.onCopyImage?.(snip.id));
+      snipStrip.append(btn);
     }
-
-    function startEdit(): void {
-      body.textContent = '';
-      const ta = el(doc, 'textarea', 'sb-review-textarea');
-      ta.value = item.comment;
-      ta.rows = 2;
-      ta.setAttribute('aria-label', 'Edit note');
-      let done = false;
-      bindTextareaKeys(
-        ta,
-        () => {
-          if (done) return;
-          done = true;
-          callbacks.onEditComment(item.id, ta.value.trim());
-        },
-        () => {
-          if (done) return;
-          done = true;
-          showComment();
-        }
-      );
-      body.append(ta);
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }
-
-    const editBtn = iconButton(doc, 'edit', 'Edit note', startEdit);
-    const upBtn = iconButton(doc, 'arrow-up', 'Move note up', () => callbacks.onMove(item.id, -1));
-    const downBtn = iconButton(doc, 'arrow-down', 'Move note down', () => callbacks.onMove(item.id, 1));
-    upBtn.disabled = index === 0;
-    downBtn.disabled = index === total - 1;
-    const rmBtn = iconButton(doc, 'trash', 'Remove note', () => callbacks.onRemove(item.id));
-    if (item.thumbnailUrl && callbacks.onCopyImage) {
-      const copyImg = iconButton(doc, 'copy', 'Copy image', () => callbacks.onCopyImage?.(item.id));
-      actions.append(copyImg);
-    }
-    actions.append(editBtn, upBtn, downBtn, rmBtn);
-    top.append(num, loc, actions);
-
-    li.append(top);
-    if (item.preview) li.append(el(doc, 'div', 'sb-review-item-preview', item.preview));
-    if (item.thumbnailUrl) {
-      const img = el(doc, 'img', 'sb-review-item-thumb');
-      img.src = item.thumbnailUrl;
-      img.alt = 'Snip preview';
-      li.append(img);
-    }
-    showComment();
-    li.append(body);
-    return li;
   }
 
-  function render(items: readonly ReviewTrayItem[]): void {
-    badge.textContent = String(items.length);
-    badge.setAttribute('aria-label', `${items.length} ${items.length === 1 ? 'note' : 'notes'}`);
-    copyBtn.hidden = items.length === 0;
-    list.textContent = '';
-    root.classList.toggle('is-empty', items.length === 0);
-    if (items.length === 0) {
-      const empty = el(doc, 'li', 'sb-review-empty', 'No notes yet.');
-      list.append(empty);
-      return;
-    }
-    items.forEach((item, i) => list.append(renderItem(item, i, items.length)));
-  }
-
-  render([]);
+  render({ count: 0, text: '', unsavedSnips: [] });
 
   return {
     el: root,

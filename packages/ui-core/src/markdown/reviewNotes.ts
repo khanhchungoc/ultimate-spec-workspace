@@ -17,7 +17,6 @@ export interface ReviewNote {
 }
 
 const MAX_SNIPPET_LINES = 30;
-const MAX_PREVIEW_CHARS = 80;
 let idCounter = 0;
 
 export function createReviewNoteId(): string {
@@ -27,23 +26,6 @@ export function createReviewNoteId(): string {
 
 export function addReviewNote(notes: readonly ReviewNote[], note: ReviewNote): ReviewNote[] {
   return [...notes, note];
-}
-
-export function updateReviewNoteComment(notes: readonly ReviewNote[], id: string, comment: string): ReviewNote[] {
-  return notes.map((n) => (n.id === id ? { ...n, comment } : n));
-}
-
-export function removeReviewNote(notes: readonly ReviewNote[], id: string): ReviewNote[] {
-  return notes.filter((n) => n.id !== id);
-}
-
-export function moveReviewNote(notes: readonly ReviewNote[], id: string, delta: -1 | 1): ReviewNote[] {
-  const from = notes.findIndex((n) => n.id === id);
-  const to = from + delta;
-  if (from < 0 || to < 0 || to >= notes.length) return [...notes];
-  const next = [...notes];
-  [next[from], next[to]] = [next[to], next[from]];
-  return next;
 }
 
 function normalizePath(path: string): string {
@@ -64,15 +46,6 @@ export function formatReviewNoteLocation(note: ReviewNote): string {
   }
   if (extras.length) loc += ` (${extras.join(', ')})`;
   return loc;
-}
-
-export function summarizeReviewNote(note: ReviewNote): { location: string; preview: string } {
-  const location = formatReviewNoteLocation(note);
-  if (note.kind === 'file') return { location, preview: 'Whole file' };
-  if (note.kind === 'snip') return { location, preview: note.region ? `Snip ${note.region.width}×${note.region.height}` : 'Snip' };
-  const first = note.snippet.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).find((l) => l !== '') ?? '';
-  const preview = first.length > MAX_PREVIEW_CHARS ? `${first.slice(0, MAX_PREVIEW_CHARS - 1)}…` : first;
-  return { location, preview };
 }
 
 function formatNote(note: ReviewNote, index: number): string {

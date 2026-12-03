@@ -6,10 +6,6 @@ import {
   createReviewNoteId,
   formatReviewNoteLocation,
   formatReviewNotesForChat,
-  moveReviewNote,
-  removeReviewNote,
-  summarizeReviewNote,
-  updateReviewNoteComment,
   type ReviewNote,
 } from '../src/markdown/reviewNotes.ts';
 
@@ -28,26 +24,11 @@ test('createReviewNoteId is unique', () => {
   assert.notEqual(createReviewNoteId(), createReviewNoteId());
 });
 
-test('add/update/remove are immutable', () => {
+test('addReviewNote is immutable', () => {
   const orig: readonly ReviewNote[] = [mk()];
   const added = addReviewNote(orig, mk({ id: 'b' }));
   assert.equal(orig.length, 1);
-  assert.equal(added.length, 2);
-  const updated = updateReviewNoteComment(added, 'b', 'hi');
-  assert.equal(added[1].comment, '');
-  assert.equal(updated[1].comment, 'hi');
-  const removed = removeReviewNote(updated, 'a');
-  assert.equal(updated.length, 2);
-  assert.deepEqual(removed.map((n) => n.id), ['b']);
-});
-
-test('moveReviewNote swaps and no-ops at edges', () => {
-  const list = [mk({ id: '1' }), mk({ id: '2' }), mk({ id: '3' })];
-  assert.deepEqual(moveReviewNote(list, '2', -1).map((n) => n.id), ['2', '1', '3']);
-  assert.deepEqual(moveReviewNote(list, '2', 1).map((n) => n.id), ['1', '3', '2']);
-  assert.deepEqual(moveReviewNote(list, '1', -1).map((n) => n.id), ['1', '2', '3']);
-  assert.deepEqual(moveReviewNote(list, '3', 1).map((n) => n.id), ['1', '2', '3']);
-  assert.deepEqual(list.map((n) => n.id), ['1', '2', '3']);
+  assert.deepEqual(added.map((n) => n.id), ['a', 'b']);
 });
 
 test('location variants', () => {
@@ -58,14 +39,6 @@ test('location variants', () => {
   assert.equal(formatReviewNoteLocation(mk({ kind: 'file' })), '@specs/a.md');
   assert.equal(formatReviewNoteLocation(mk({ context: 'table "Fee"' })), '@specs/a.md:L12-L20 (table "Fee")');
   assert.equal(formatReviewNoteLocation(mk({ path: 'specs\\sub\\a.md' })), '@specs/sub/a.md:L12-L20');
-});
-
-test('summarize', () => {
-  assert.equal(summarizeReviewNote(mk({ snippet: '\n  foo   bar \nbaz' })).preview, 'foo bar');
-  const long = summarizeReviewNote(mk({ snippet: 'x'.repeat(200) })).preview;
-  assert.equal(long.length, 80);
-  assert.ok(long.endsWith('…'));
-  assert.equal(summarizeReviewNote(mk({ kind: 'file' })).preview, 'Whole file');
 });
 
 test('empty list', () => {
@@ -153,7 +126,6 @@ test('snip note: path, lines, context and region', () => {
     formatReviewNotesForChat([n]),
     'Review notes (1 item, 1 file)\n\n1. @specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)\n   Snip: @.spec-review/snips/03-wireframe.png\n   Note: Fix arrow'
   );
-  assert.equal(summarizeReviewNote(n).preview, 'Snip 300×120');
 });
 
 test('snip note: image path with region only, not saved', () => {
@@ -171,7 +143,6 @@ test('snip note: image path with region only, not saved', () => {
 test('snip note without region; counts by path; non-snip unchanged', () => {
   const n = { id: 's3', path: 'a.png', kind: 'snip' as const, snippet: '', comment: '' };
   assert.equal(formatReviewNoteLocation(n), '@a.png');
-  assert.equal(summarizeReviewNote(n).preview, 'Snip');
   assert.equal(countReviewNotesByPath([n]).get('a.png'), 1);
   const t = { id: 't', path: 'a.md', kind: 'text' as const, startLine: 1, snippet: 'hi', context: 'ctx', region: { x: 1, y: 2, width: 3, height: 4 }, comment: 'c' };
   assert.equal(formatReviewNoteLocation(t), '@a.md:L1 (ctx)');
