@@ -260,7 +260,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let closeInlineLightbox: (() => void) | null = null;
   let activeSpotlight: { blockId: string; startLine: number; handle: TableSpotlightHandle } | null = null;
   let isRawDocMode = false;
-  let drawerPinned = false;
+  /** Browser layout: the file list is a full-height left panel (`drawerPinned` = panel shown, default open). */
+  const dockedPanel = adapter.capabilities.dockedFilePanel === true;
+  /** VS Code: the host's own "Spec Files" sidebar replaces the in-viewer drawer entirely. */
+  const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
+  let drawerPinned = dockedPanel;
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'centered';
   let rightPanelCollapsed = false;
@@ -277,10 +281,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeFileMetaState: FileMetaLoadState = 'idle';
   let activeFileMetaSeq = 0;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
-  /** VS Code: hover the Files button (not the left edge) to peek at the drawer. */
-  const hoverFromFilesButton = adapter.capabilities.sidebarFileBrowser === true;
-  /** Drawer was opened by hovering, so it closes again when the pointer leaves. */
-  let drawerOpenedByHover = false;
   const collapsedHeadings = new Set<string>();
   /** `<details>` accordions the reader flipped from their default (closed, or open with the `open` attribute). */
   const toggledDetails = new Set<string>();
@@ -288,9 +288,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docHistory = createDocumentHistory();
 
   container.innerHTML = `
-    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
-        <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" aria-label="Files" title="Files (Ctrl+B)">${iconSvg('files', 16)}</button>
+        <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
@@ -393,7 +393,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     listTree: () => adapter.listTree(),
     readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
     open: (path, headingSlug) => {
-      if (!drawerPinned) void toggleDrawer(false);
+      if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
       // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
       if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
       else void loadFile(path, headingSlug);
@@ -408,12 +408,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
   });
   drawerEl.appendChild(fileBrowser.el);
-  fileBrowser.headerActionsEl.insertAdjacentHTML(
+  // Docked panel: no pin or close, the toolbar button is the only toggle.
+  if (!dockedPanel) fileBrowser.headerActionsEl.insertAdjacentHTML(
     'beforeend',
     `<button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
      <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>`
   );
-  const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement;
+  const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement | null;
   const drawerSearchEl = fileBrowser.searchEl;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
@@ -573,8 +574,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const clampedWidth = Math.max(200, Math.min(600, Math.round(drawerWidth)));
     drawerWidth = clampedWidth;
     rootEl.style.setProperty('--sb-drawer-width', `${clampedWidth}px`);
+    if (dockedPanel) {
+      const wasOpen = drawerEl.classList.contains('open');
+      drawerEl.classList.toggle('open', drawerPinned);
+      rootEl.classList.toggle('sb-docked-open', drawerPinned);
+      drawerBtnEl.classList.toggle('active', drawerPinned);
+      drawerBtnEl.setAttribute('aria-expanded', String(drawerPinned));
+      drawerBtnEl.setAttribute('aria-pressed', String(drawerPinned));
+      if (drawerPinned && !wasOpen) void fileBrowser.reload();
+      return;
+    }
     rootEl.classList.toggle('sb-drawer-pinned', drawerPinned);
-    drawerPinBtnEl.setAttribute('aria-pressed', String(drawerPinned));
+    drawerPinBtnEl?.setAttribute('aria-pressed', String(drawerPinned));
     if (drawerPinned && !drawerEl.classList.contains('open')) {
       void toggleDrawer(true);
     }
@@ -937,15 +948,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.classList.toggle('open', open);
     settingsBtnEl.classList.toggle('active', open);
     settingsBtnEl.setAttribute('aria-expanded', String(open));
-    if (open && !drawerPinned && drawerEl.classList.contains('open')) {
+    if (open && !dockedPanel && !drawerPinned && drawerEl.classList.contains('open')) {
       void toggleDrawer(false);
     }
   }
 
   async function toggleDrawer(forceOpen?: boolean) {
+    if (hostFileList) return;
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
+    if (dockedPanel) {
+      drawerPinned = opening;
+      settings = { ...settings, drawerPinned };
+      void adapter.saveSettings(settings);
+      applyDrawerLayout();
+      return;
+    }
     if (!opening && drawerPinned && forceOpen !== false) return;
-    if (!opening) drawerOpenedByHover = false;
     drawerEl.classList.toggle('open', opening);
     drawerBtnEl.classList.toggle('active', opening);
     drawerBtnEl.setAttribute('aria-expanded', String(opening));
@@ -3364,7 +3382,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.innerHTML = `
         <div class="sb-empty-state">
           <h3>BA Spec Browser</h3>
-          <p>Select a Markdown specification from the <strong>Files</strong> drawer (<code>Ctrl+B</code>) to view and edit.</p>
+          <p>${hostFileList
+            ? 'Select a Markdown specification from the <strong>Spec Files</strong> sidebar to view and edit.'
+            : dockedPanel
+              ? 'Select a Markdown specification from the file panel (<code>Ctrl+B</code> to show or hide it) to view and edit.'
+              : 'Select a Markdown specification from the <strong>Files</strong> drawer (<code>Ctrl+B</code>) to view and edit.'}</p>
         </div>
       `;
       scheduleStickyUpdate();
@@ -4679,11 +4701,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
   drawerBtnEl.addEventListener('click', () => {
-    // A click on a hover-opened drawer keeps it open instead of closing it.
-    if (drawerOpenedByHover && drawerEl.classList.contains('open')) {
-      drawerOpenedByHover = false;
-      return;
-    }
     void toggleDrawer();
   });
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
@@ -4696,7 +4713,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void toggleDrawer(false);
     drawerBtnEl.focus();
   });
-  drawerPinBtnEl.addEventListener('click', () => {
+  drawerPinBtnEl?.addEventListener('click', () => {
     drawerPinned = !drawerPinned;
     settings = { ...settings, drawerPinned };
     void adapter.saveSettings(settings);
@@ -4708,7 +4725,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerHoverTimer = null;
     }
     if (drawerPinned || drawerEl.classList.contains('open')) return;
-    drawerOpenedByHover = hoverFromFilesButton;
     void toggleDrawer(true);
   }
 
@@ -4716,7 +4732,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (drawerPinned || drawerEl.classList.contains('is-resizing') || document.activeElement === drawerSearchEl) {
       return;
     }
-    if (hoverFromFilesButton && !drawerOpenedByHover) return; // opened by click: stays open
     drawerHoverTimer = setTimeout(() => {
       if (!drawerPinned && !drawerEl.matches(':hover') && !drawerBtnEl.matches(':hover')) {
         void toggleDrawer(false);
@@ -4724,20 +4739,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }, 240);
   }
 
-  if (hoverFromFilesButton) {
+  if (dockedPanel || hostFileList) {
+    // No hover-to-open: the docked panel only follows its toolbar button, VS Code has its own sidebar.
     drawerHoverZoneEl.hidden = true;
-    drawerBtnEl.addEventListener('mouseenter', openDrawerOnHover);
-    drawerBtnEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
   } else {
     drawerHoverZoneEl.addEventListener('mouseenter', openDrawerOnHover);
+    drawerEl.addEventListener('mouseenter', () => {
+      if (drawerHoverTimer) {
+        clearTimeout(drawerHoverTimer);
+        drawerHoverTimer = null;
+      }
+    });
+    drawerEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
   }
-  drawerEl.addEventListener('mouseenter', () => {
-    if (drawerHoverTimer) {
-      clearTimeout(drawerHoverTimer);
-      drawerHoverTimer = null;
-    }
-  });
-  drawerEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
 
   drawerResizerEl.addEventListener('mousedown', (e) => {
     e.preventDefault();
@@ -5803,6 +5817,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     crossDragState = null;
 
     if (
+      !dockedPanel &&
       !drawerPinned &&
       drawerEl.classList.contains('open') &&
       !drawerEl.contains(target) &&
@@ -6131,7 +6146,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       e.preventDefault();
       e.stopPropagation();
       void saveToDisk();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !hostFileList) {
       e.preventDefault();
       void toggleDrawer();
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
@@ -6196,7 +6211,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         return;
       }
-      if (drawerEl.classList.contains('open')) {
+      if (!dockedPanel && drawerEl.classList.contains('open')) {
         void toggleDrawer(false);
         drawerBtnEl.focus();
         e.preventDefault();
@@ -6348,7 +6363,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySettings({ ...loadedSettings, ideTheme: loadedSettings.ideTheme ?? ideTheme });
     const initial = await adapter.getActivePath();
     if (!initial) {
-      await toggleDrawer(true);
+      if (!dockedPanel && !hostFileList) await toggleDrawer(true);
       renderDocument();
     } else {
       const initialHeading = adapter.consumeInitialHeading

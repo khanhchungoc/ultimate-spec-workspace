@@ -24,8 +24,18 @@ export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStor
       const out: FolderEntry[] = [];
       const handle = await dirHandle(dir);
       // `values()` is in every browser with folder access; older TS DOM types lack it.
-      for await (const entry of (handle as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
-        out.push({ name: entry.name, kind: entry.kind === 'directory' ? 'dir' : 'file' });
+      const iter = (handle as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()[Symbol.asyncIterator]();
+      for (;;) {
+        try {
+          const { done, value } = await iter.next();
+          if (done) break;
+          out.push({ name: value.name, kind: value.kind === 'directory' ? 'dir' : 'file' });
+        } catch (err) {
+          // One unreadable item (online-only placeholder, locked file) ends the iteration:
+          // keep what was read. Nothing read at all means the folder itself is unreadable.
+          if (!out.length) throw err;
+          break;
+        }
       }
       return out;
     },

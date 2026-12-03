@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { StorageAdapter } from '../../ui-core/src/adapter.ts';
 import { joinPath, normalizePath } from '../src/folderStore.ts';
 import { createMemoryStore } from '../src/memoryStore.ts';
+import type { FolderStore } from '../src/folderStore.ts';
 import { createWebAdapter, type WebHostEnv } from '../src/webAdapter.ts';
 
 function setup(files: Record<string, string>, envOverrides: Partial<WebHostEnv> = {}) {
@@ -45,7 +46,7 @@ test('keeps the shared viewer contract: every required method is present', () =>
     'saveHtmlDiagram', 'copyToClipboard', 'openMergeEditor', 'getSettings', 'saveSettings', 'onExternalChange',
   ];
   for (const name of required) assert.equal(typeof adapter[name], 'function', name);
-  assert.deepEqual(adapter.capabilities, { gitHistory: false, gitFetch: false, gitPush: false });
+  assert.deepEqual(adapter.capabilities, { gitHistory: false, gitFetch: false, gitPush: false, dockedFilePanel: true });
 });
 
 test('file list: folders first, sorted, build and hidden folders skipped', async () => {
@@ -202,4 +203,51 @@ test('new and deleted files refresh the file list', async () => {
   await adapter.checkForChanges();
   assert.equal(reloads, 1);
   assert.deepEqual(activity, [['c.md', 'created'], ['b.md', 'deleted']]);
+});
+
+/** Memory folder whose `list` fails for the given folders. */
+function failingStore(files: Record<string, string>, failing: string[]): FolderStore {
+  const inner = createMemoryStore(files);
+  return {
+    ...inner,
+    list: async (dir) => {
+      if (failing.includes(dir)) throw new Error('locked');
+      return inner.list(dir);
+    },
+  };
+}
+const adapterFor = (store: FolderStore) =>
+  createWebAdapter(store, {
+    initialPath: '', initialHeading: null, loadSettings: () => null, storeSettings: () => {},
+    getTheme: () => 'dark', onThemeChange: () => {}, copyText: async () => {}, showingFile: () => {},
+    openTab: () => {}, openRaw: () => {}, assetUrl: (n) => n,
+  });
+
+test('a subfolder that cannot be listed keeps its siblings and shows no children', async () => {
+  const adapter = adapterFor(failingStore({ 'a/x.md': '', 'b/y.md': '', 'c/z.md': '', 'top.md': '' }, ['b']));
+  assert.deepEqual(await adapter.listTree(), [
+    { name: 'a', path: 'a', kind: 'dir', children: [{ name: 'x.md', path: 'a/x.md', kind: 'file' }] },
+    { name: 'b', path: 'b', kind: 'dir', children: [] },
+    { name: 'c', path: 'c', kind: 'dir', children: [{ name: 'z.md', path: 'c/z.md', kind: 'file' }] },
+    { name: 'top.md', path: 'top.md', kind: 'file' },
+  ]);
+});
+
+test('a top folder that cannot be listed rejects with a clear message', async () => {
+  const store = failingStore({ 'a.md': '' }, ['']);
+  await assert.rejects(adapterFor(store).listTree(), /Could not read the folder "memory": locked/);
+});
+
+test('heavy tool folders are skipped', async () => {
+  const names = ['.venv', 'venv', '.next', '.nuxt', '.gradle', '.terraform'];
+  const files: Record<string, string> = { 'keep/a.md': '' };
+  for (const n of names) files[`${n}/x.md`] = '';
+  const tree = await adapterFor(createMemoryStore(files)).listTree();
+  assert.deepEqual(tree.map((n) => n.name), ['keep']);
+});
+
+test('a folder with only subfolders lists them', async () => {
+  const tree = await adapterFor(createMemoryStore({ 'b/1.md': '', 'a/2.md': '', 'a/sub/3.md': '' })).listTree();
+  assert.deepEqual(tree.map((n) => [n.name, n.kind]), [['a', 'dir'], ['b', 'dir']]);
+  assert.equal(tree[0].children?.[0].name, 'sub');
 });
