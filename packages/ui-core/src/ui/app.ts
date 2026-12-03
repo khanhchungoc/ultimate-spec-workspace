@@ -5773,7 +5773,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     // Nothing to select (diagram, image, divider): show the block's own actions at the pointer.
     actionBarAnchor = { blockId: block.id, afterLine: block.endLine, target: { kind: 'block', line: block.startLine } };
-    actionBar.openAtRect(new DOMRect(e.clientX, e.clientY, 0, 0), buildBlockActionContext(block, 'block'));
+    actionBar.openAtRect(new DOMRect(e.clientX, e.clientY, 0, 0), {
+      ...buildBlockActionContext(block, 'block'),
+      anchorEl: blockEl,
+    });
   });
 
   type CrossDragState =

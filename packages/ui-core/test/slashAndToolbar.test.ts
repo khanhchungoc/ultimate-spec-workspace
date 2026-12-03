@@ -7,6 +7,7 @@ import {
 import {
   filterBlockMenuOptions,
   getBlockMenuItems,
+  getVisibleBlockMenuSections,
 } from '../src/ui/actionBar.ts';
 
 test('computeFloatingToolbarPosition centres toolbar above selection when space allows', () => {
@@ -87,6 +88,24 @@ test('detectSlashQuery ignores mid-word slashes, trailing whitespace, and plain 
   assert.equal(detectSlashQuery('https://example.com'), null);
   assert.equal(detectSlashQuery('/ '), null);
   assert.equal(detectSlashQuery('/h1 '), null);
+});
+
+test('Add block menu exposes H1-H6 directly while edit mode keeps compact headings', () => {
+  const insert = getVisibleBlockMenuSections('submenu:insert-block', { mode: 'insert', target: 'empty' });
+  assert.deepEqual(insert.textAndHeadings.map((o) => o.kind), [
+    'paragraph',
+    'heading1',
+    'heading2',
+    'heading3',
+    'heading4',
+    'heading5',
+    'heading6',
+  ]);
+  assert.equal(insert.showMoreHeadings, false);
+
+  const edit = getVisibleBlockMenuSections('submenu:block-type', { mode: 'selection', target: 'prose' });
+  assert.deepEqual(edit.textAndHeadings.map((o) => o.kind), ['paragraph', 'heading1', 'heading2', 'heading3']);
+  assert.equal(edit.showMoreHeadings, true);
 });
 
 test('filterBlockMenuOptions matches label, description, and keywords case-insensitively', () => {
