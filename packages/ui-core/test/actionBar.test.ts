@@ -16,6 +16,7 @@ import {
   changeCalloutKind,
   convertBlockSyntax,
   convertSelectedPartInBlock,
+  isBlockMarkerPrefix,
   toggleTaskAtLine,
 } from '../src/markdown/syntaxTransform.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
@@ -492,4 +493,13 @@ test('reorderMenuForUpwardOpen reverses items and sections while keeping group l
       'BUTTON:Paragraph',
     ]
   );
+});
+
+test('isBlockMarkerPrefix holds a new line while it could still become a block marker', () => {
+  for (const text of ['#', '###', '-', '*', '+', '>', '1', '12', '1.', '3)', '10 ']) {
+    assert.equal(isBlockMarkerPrefix(text), true, text);
+  }
+  for (const text of ['', 'H', '- ', '# ', '-x', '#hi', '1. ', '10 apples', '#######', '/']) {
+    assert.equal(isBlockMarkerPrefix(text), false, text);
+  }
 });
