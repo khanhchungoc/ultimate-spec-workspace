@@ -175,7 +175,7 @@ class MockDoc {
   }
 }
 
-test('createLinkActionController shows Open in Tab, Quick Popup, and Expand Below for non-markdown reference links', async () => {
+test('createLinkActionController opens non-markdown reference links in a bottom sheet', async () => {
   const doc = new MockDoc();
   const root = new MockEl('div', doc);
   root.className = 'sb-root';
@@ -189,42 +189,21 @@ test('createLinkActionController shows Open in Tab, Quick Popup, and Expand Belo
   root.appendChild(docEl);
   doc.body.appendChild(root);
 
-  const opened: string[] = [];
   const controller = createLinkActionController(
     docEl as unknown as HTMLElement,
     () => '01-master-specification.md',
     {
       readFile: async () => '{"ok":true}',
       renderMarkdown: (md) => `<p>${md}</p>`,
-      onOpenInTab: (p) => opened.push(p),
+      onOpenInTab: () => {},
     }
   );
 
-  const handled = await controller.handleLinkClick(
-    anchor as unknown as HTMLAnchorElement,
-    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
-  );
-  assert.equal(handled, true);
-
-  const popover = root.querySelector('.sb-link-action-popover');
-  assert.ok(popover, 'expected popover to mount');
-  assert.deepEqual(
-    popover.children.map((b) => b.getAttribute('data-link-act')),
-    ['open-tab', 'quick-popup', 'expand-below']
-  );
-
-  // Trigger Expand Below on JSON file
-  popover.children[2].click();
-  await new Promise((r) => setTimeout(r, 10));
-
-  const accordion = docEl.querySelector('.sb-link-accordion');
-  assert.ok(accordion, 'expected inline accordion');
-  const body = accordion.querySelector('.sb-link-accordion-body');
-  assert.ok(body?.innerHTML.includes('class="spec-code"'));
-  assert.ok(body?.innerHTML.includes('data-lang="json"'));
-
+  assert.equal(await controller.handleLinkClick(anchor as unknown as HTMLAnchorElement, { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent), true);
+  assert.ok(root.querySelector('.sb-link-modal'), 'expected bottom sheet to mount');
+  assert.equal(root.querySelector('.sb-link-action-popover'), null);
+  assert.ok(root.querySelector('.sb-link-modal-body')?.innerHTML.includes('class="spec-code"'));
   controller.closeAll();
-  assert.deepEqual(opened, []);
 });
 
 test('createLinkActionController mounts diagrams inside Quick Popup modal and cleans up on close', async () => {
@@ -265,8 +244,8 @@ test('createLinkActionController mounts diagrams inside Quick Popup modal and cl
     { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
   );
 
-  const popover = root.querySelector('.sb-link-action-popover')!;
-  popover.children[1].click(); // Quick Popup
+  const modal = root.querySelector('.sb-link-modal');
+  assert.ok(modal, 'expected bottom sheet to mount');
   await new Promise((r) => setTimeout(r, 10));
 
   assert.equal(mountedCount, 1);
@@ -308,8 +287,8 @@ test('createLinkActionController previews external mermaid links via onPreviewDi
     anchor as unknown as HTMLAnchorElement,
     { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
   );
-  const popover = root.querySelector('.sb-link-action-popover')!;
-  popover.children[1].click(); // Quick Popup
+  const modal = root.querySelector('.sb-link-modal');
+  assert.ok(modal, 'expected bottom sheet to mount');
   await new Promise((r) => setTimeout(r, 10));
 
   assert.deepEqual(previewed, ['diagrams/flows/checkout.mmd']);
@@ -347,8 +326,8 @@ test('createLinkActionController passes targetPath and headingSlug when clicking
     anchor as unknown as HTMLAnchorElement,
     { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
   );
-  const popover = root.querySelector('.sb-link-action-popover')!;
-  popover.children[0].click(); // Open in Tab
+  const modal = root.querySelector('.sb-link-modal')!;
+  modal.querySelector('[data-link-act="open-tab"]')!.click();
 
   assert.deepEqual(opened, [{ relPath: 'domains/rules/validation.md', headingSlug: 'rule-1' }]);
   controller.closeAll();
