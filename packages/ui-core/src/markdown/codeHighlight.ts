@@ -1,0 +1,79 @@
+import hljs from 'highlight.js/lib/core';
+import bash from 'highlight.js/lib/languages/bash';
+import css from 'highlight.js/lib/languages/css';
+import diff from 'highlight.js/lib/languages/diff';
+import ini from 'highlight.js/lib/languages/ini';
+import java from 'highlight.js/lib/languages/java';
+import javascript from 'highlight.js/lib/languages/javascript';
+import json from 'highlight.js/lib/languages/json';
+import markdown from 'highlight.js/lib/languages/markdown';
+import plaintext from 'highlight.js/lib/languages/plaintext';
+import powershell from 'highlight.js/lib/languages/powershell';
+import protobuf from 'highlight.js/lib/languages/protobuf';
+import python from 'highlight.js/lib/languages/python';
+import csharp from 'highlight.js/lib/languages/csharp';
+import sql from 'highlight.js/lib/languages/sql';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xml from 'highlight.js/lib/languages/xml';
+import yaml from 'highlight.js/lib/languages/yaml';
+
+hljs.registerLanguage('bash', bash);
+hljs.registerLanguage('css', css);
+hljs.registerLanguage('diff', diff);
+hljs.registerLanguage('ini', ini);
+hljs.registerLanguage('java', java);
+hljs.registerLanguage('javascript', javascript);
+hljs.registerLanguage('json', json);
+hljs.registerLanguage('markdown', markdown);
+hljs.registerLanguage('plaintext', plaintext);
+hljs.registerLanguage('powershell', powershell);
+hljs.registerLanguage('protobuf', protobuf);
+hljs.registerLanguage('python', python);
+hljs.registerLanguage('csharp', csharp);
+hljs.registerLanguage('sql', sql);
+hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('xml', xml);
+hljs.registerLanguage('yaml', yaml);
+
+/** File extensions / fence tags that highlight.js does not know by alias. */
+const LANG_ALIASES: Record<string, string> = {
+  log: 'plaintext',
+  txt: 'plaintext',
+  text: 'plaintext',
+  proto: 'protobuf',
+  yml: 'yaml',
+  sh: 'bash',
+  shell: 'bash',
+  zsh: 'bash',
+  ps1: 'powershell',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsonc: 'json',
+  bpmn: 'xml',
+  dmn: 'xml',
+  drawio: 'xml',
+  svg: 'xml',
+  mmd: 'plaintext',
+  mermaid: 'plaintext',
+};
+
+function resolveLanguage(lang: string): string | null {
+  const key = lang.trim().toLowerCase();
+  if (!key) return null;
+  const name = LANG_ALIASES[key] ?? key;
+  return hljs.getLanguage(name) ? name : null;
+}
+
+/**
+ * Returns highlighted, HTML-escaped code for a known language, or null so the
+ * caller falls back to plain escaped text. Never auto-detects: unlabeled code stays plain.
+ */
+export function highlightCode(code: string, lang: string | null | undefined): string | null {
+  const name = lang ? resolveLanguage(lang) : null;
+  if (!name || name === 'plaintext') return null;
+  try {
+    return hljs.highlight(code, { language: name, ignoreIllegals: true }).value;
+  } catch {
+    return null;
+  }
+}

@@ -1,4 +1,4 @@
-import { escapeHtml } from '../markdown/renderer.ts';
+import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { iconSvg } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
 import type {
@@ -180,7 +180,7 @@ function renderDiagramBody(entry: BlockDiffEntry): string {
     }
     return `<div class="sb-diff-diagram-preview"><strong>${title}</strong>${path ? ` <code>${path}</code>` : ''}</div>`;
   }
-  return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? 'mermaid')}"><code>${escapeHtml(block.value ?? '')}</code></pre>`;
+  return renderCodeBlockHtml(block.value ?? '', block.lang ?? 'mermaid');
 }
 
 export function renderDiffBlockHtml(

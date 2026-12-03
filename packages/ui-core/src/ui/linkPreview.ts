@@ -3,7 +3,7 @@ import {
   sliceMarkdownByHeading,
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
-import { escapeHtml } from '../markdown/renderer.ts';
+import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
@@ -72,7 +72,7 @@ async function mountLinkPreviewBody(
   const rawText = await callbacks.readFile(parsed.targetPath);
   if (isCancelled()) return;
   const ext = getFileExtension(parsed.targetPath).replace(/^\./, '');
-  bodyEl.innerHTML = `<pre class="spec-code" data-lang="${escapeHtml(ext)}"><code>${escapeHtml(rawText)}</code></pre>`;
+  bodyEl.innerHTML = renderCodeBlockHtml(rawText, ext);
 }
 
 /**
