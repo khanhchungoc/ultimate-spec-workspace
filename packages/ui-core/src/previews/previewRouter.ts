@@ -23,7 +23,7 @@ export async function openImageLightboxLazy(
 
 /**
  * Lazily loads and mounts the appropriate read-only previewer for binary/reference files
- * (images, Excel/delimited tables, and email metadata cards).
+ * (images, PDF, Excel/delimited tables, and email metadata cards).
  */
 export async function mountBinaryPreview(
   container: HTMLElement,
@@ -49,6 +49,10 @@ export async function mountBinaryPreview(
       const { mountEmailMetadataCard } = await import('./emailPreview.ts');
       if (cancelled) return { destroy: () => {} };
       innerHandle = await mountEmailMetadataCard(container, ctx);
+    } else if (kind === 'pdf') {
+      const { mountPdfPreview } = await import('./pdfPreview.ts');
+      if (cancelled) return { destroy: () => {} };
+      innerHandle = await mountPdfPreview(container, ctx);
     } else {
       throw new Error(`Unsupported preview format: ${ctx.relativePath}`);
     }

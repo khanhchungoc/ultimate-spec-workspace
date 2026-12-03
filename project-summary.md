@@ -106,7 +106,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
 | **Must** | Planned | **Images** | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`, `.avif`, `.bmp`, `.ico` via native `<img>` + click-to-lightbox with pan/zoom (render `.svg` via `<img>` to block embedded scripts). |
-| **Must** | Planned | **PDF (`.pdf`)** | `pdfjs-dist` multi-page canvas viewer with search & zoom. |
+| **Must** | Completed | **PDF (`.pdf`)** | Lazy-loaded `pdfjs-dist` multi-page canvas viewer with page labels, page citation buttons (`@path.pdf#page=N`), and **"Open in Native App"**. |
 | **Must** | Planned | **Excel & Delimited Data (`.xlsx`, `.csv`, `.tsv`)** | `xlsx` (SheetJS) rendered with sheet tabs directly inside the **frozen-column table component**. |
 | **Must** | Planned | **Word (`.docx`)** | `mammoth` clean semantic scrollable preview (headings, tables, images—avoiding brittle pixel-perfect layout cloning) + **"Open in Word"**. |
 | **Must** | Planned | **PowerPoint (`.pptx`)** | Lightweight offline slide-outline preview (`jszip` / `pptxtojson`) rendering each slide's title, bullets, tables, embedded images, and speaker notes as searchable, quotable cards + **"Open in PowerPoint"**. |
