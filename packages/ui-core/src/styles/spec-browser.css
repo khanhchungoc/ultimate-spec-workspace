@@ -1699,6 +1699,57 @@ body {
   font-style: italic;
 }
 
+.sb-file-meta-val-copyable {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sb-file-meta-val-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.sb-file-meta-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
+}
+
+.sb-file-meta-val-copyable:hover .sb-file-meta-copy-btn,
+.sb-file-meta-copy-btn:focus-visible,
+.sb-file-meta-copy-btn.is-copied {
+  opacity: 1;
+}
+
+.sb-file-meta-copy-btn:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-file-meta-copy-btn.is-copied {
+  color: var(--sb-accent);
+}
+
+@media (hover: none) {
+  .sb-file-meta-copy-btn {
+    opacity: 1;
+  }
+}
+
 @media (max-width: 960px) {
   .sb-doc-top-accordions.is-narrow-only,
   .sb-doc-top-accordions > .sb-narrow-only {
@@ -1905,6 +1956,13 @@ a[data-spec-link]:focus-visible,
   flex: 0 1 auto;
   margin: 0;
   min-width: 0;
+}
+
+.sb-heading-row > .spec-h1 + .sb-heading-copy-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .sb-heading-copy-btn {

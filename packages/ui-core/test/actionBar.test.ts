@@ -10,6 +10,7 @@ import {
   buildCommentMarkdown,
   buildSyntaxSnippet,
   convertBlockSyntax,
+  convertSelectedPartInBlock,
 } from '../src/markdown/syntaxTransform.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { renderBlockHtml } from '../src/markdown/renderer.ts';
@@ -206,6 +207,41 @@ test('syntaxTransform builds snippets and converts blocks across syntaxes', () =
   assert.equal(
     buildCommentMarkdown('Check edge --> case'),
     '<!-- @comment[open]: Check edge --&gt; case -->'
+  );
+});
+
+test('convertSelectedPartInBlock converts only selected list items, lines, or substrings', () => {
+  const [listBlock] = parseSpecBlocks('- First item\n- Second item\n- Third item');
+  assert.equal(
+    convertSelectedPartInBlock(listBlock, 'heading2', {
+      selectedText: 'Second item',
+      selectedListItemIndices: [1],
+    }),
+    '- First item\n\n## Second item\n\n- Third item'
+  );
+
+  const [paraBlock] = parseSpecBlocks('Line one\nLine two\nLine three');
+  assert.equal(
+    convertSelectedPartInBlock(paraBlock, 'bulletList', {
+      selectedText: 'Line two',
+    }),
+    'Line one\n\n- Line two\n\nLine three'
+  );
+
+  const [inlineBlock] = parseSpecBlocks('Intro sentence. Highlighted part. Trailing sentence.');
+  assert.equal(
+    convertSelectedPartInBlock(inlineBlock, 'heading3', {
+      selectedText: 'Highlighted part.',
+    }),
+    'Intro sentence.\n\n### Highlighted part.\n\nTrailing sentence.'
+  );
+
+  assert.equal(
+    convertSelectedPartInBlock(listBlock, 'orderedList', {
+      selectedText: 'First item\nSecond item\nThird item',
+      selectedListItemIndices: [0, 1, 2],
+    }),
+    '1. First item\n2. Second item\n3. Third item'
   );
 });
 

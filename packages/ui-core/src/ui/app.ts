@@ -44,8 +44,10 @@ import {
   buildCommentMarkdown,
   buildSyntaxSnippet,
   convertBlockSyntax,
+  convertSelectedPartInBlock,
   type ConvertSyntaxKind,
   type InsertSyntaxKind,
+  type SelectedBlockConversionInput,
 } from '../markdown/syntaxTransform.ts';
 import {
   computeFitToWidthColumnWidths,
@@ -545,8 +547,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setFileMetadataCollapsed(collapsed: boolean) {
     fileMetadataCollapsed = collapsed;
-    settings = { ...settings, fileMetadataCollapsed };
-    void adapter.saveSettings(settings);
   }
 
   function resetActiveFileMetadata() {
@@ -616,7 +616,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
-      fileMetadataCollapsed: s.fileMetadataCollapsed ?? settings.fileMetadataCollapsed,
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
@@ -633,9 +632,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
       rightPanelTab = settings.rightPanelTab;
-    }
-    if (typeof settings.fileMetadataCollapsed === 'boolean') {
-      fileMetadataCollapsed = settings.fileMetadataCollapsed;
     }
     if (typeof settings.detailsCollapsed === 'boolean') {
       detailsCollapsed = settings.detailsCollapsed;
@@ -1016,6 +1012,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     setReadOnlyBinaryToolbar(false);
     if (isMarkdownFile(relPath)) {
+      fileMetadataCollapsed = true;
       void refreshActiveFileMetadata(relPath);
     } else {
       resetActiveFileMetadata();
@@ -2338,15 +2335,34 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function convertBlockById(blockId: string, kind: ConvertSyntaxKind) {
+  let suppressRender = false;
+
+  function convertBlockById(
+    blockId: string,
+    kind: ConvertSyntaxKind,
+    selectionInput?: SelectedBlockConversionInput
+  ) {
     if (!activePath) return;
     if (activeEditor) {
-      activeEditor.handle.commit();
+      suppressRender = true;
+      if (activeEditorDirty) {
+        activeEditor.handle.commit();
+      } else {
+        const editorToCancel = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToCancel.handle.cancel();
+      }
+      suppressRender = false;
     }
     const blocks = parseSpecBlocks(currentText);
     const block = blocks.find((b) => b.id === blockId);
     if (!block) return;
-    const replacement = convertBlockSyntax(block, kind);
+    const replacement = selectionInput
+      ? convertSelectedPartInBlock(block, kind, selectionInput)
+      : convertBlockSyntax(block, kind);
     saveBlockReplacement(block, replacement);
   }
 
@@ -2641,6 +2657,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderDocument() {
+    if (suppressRender) return;
     setFilepath(activePath || 'No file selected');
     diagramEntries = [];
     diagramHandles.forEach((h) => h.destroy());
@@ -4301,6 +4318,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (fmt === 'ul' || fmt === 'ol') {
       const isHeadingEditable = /^h[1-6]$/i.test(editableEl.tagName);
       if (isHeadingEditable && actionBarAnchor.blockId) {
+        actionBar.close();
         convertBlockById(actionBarAnchor.blockId, fmt === 'ul' ? 'bulletList' : 'orderedList');
         return;
       }
@@ -4348,7 +4366,34 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     onConvertSyntax: (kind) => {
       if (!actionBarAnchor.blockId) return;
-      convertBlockById(actionBarAnchor.blockId, kind);
+      let selectionInput: SelectedBlockConversionInput | undefined;
+      if (actionBar.getMode() === 'selection') {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+          const range = sel.getRangeAt(0);
+          const selectedText = sel.toString();
+          const blockEl = docEl.querySelector(
+            `[data-block-id="${CSS.escape(actionBarAnchor.blockId)}"]`
+          ) as HTMLElement | null;
+          if (blockEl) {
+            const listItems = Array.from(blockEl.querySelectorAll('li'));
+            const selectedListItemIndices: number[] = [];
+            listItems.forEach((li, idx) => {
+              try {
+                if (range.intersectsNode(li)) selectedListItemIndices.push(idx);
+              } catch {
+                // ignore detached nodes
+              }
+            });
+            selectionInput = {
+              selectedText,
+              ...(selectedListItemIndices.length > 0 ? { selectedListItemIndices } : {}),
+            };
+          }
+        }
+      }
+      actionBar.close();
+      convertBlockById(actionBarAnchor.blockId, kind, selectionInput);
     },
     onTableAction: (action) => {
       if (!actionBarAnchor.blockId) return;
