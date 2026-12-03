@@ -887,8 +887,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           else void adapter.openSourceFile?.(relPath, activePath);
         },
         onQuoteFile: (suffix) => {
-          const ref = suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
-          void adapter.copyToClipboard(ref, suffix ? `${relPath} [${suffix}]` : relPath);
+          const isPage = suffix?.startsWith('page=');
+          const ref = isPage ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, isPage ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
         },
       });
       return () => handle.destroy();
@@ -1078,8 +1079,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         },
         onQuoteFile: (suffix) => {
-          const ref = suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
-          void adapter.copyToClipboard(ref, suffix ? `${relPath} [${suffix}]` : relPath);
+          const isPage = suffix?.startsWith('page=');
+          const ref = isPage ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, isPage ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
         },
         onTableRendered: () =>
           requestAnimationFrame(() => {

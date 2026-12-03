@@ -1,7 +1,7 @@
 import type { FileMetadata } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 
-export type PreviewFileKind = 'markdown' | 'image' | 'spreadsheet' | 'delimited' | 'email';
+export type PreviewFileKind = 'markdown' | 'image' | 'spreadsheet' | 'delimited' | 'email' | 'pdf';
 
 export const REPO_BLOAT_BYTES = 10 * 1024 * 1024;
 
@@ -20,6 +20,7 @@ export const IMAGE_EXTENSIONS = [
 export const SPREADSHEET_EXTENSIONS = ['.xlsx'] as const;
 export const DELIMITED_EXTENSIONS = ['.csv', '.tsv'] as const;
 export const EMAIL_EXTENSIONS = ['.eml', '.msg'] as const;
+export const PDF_EXTENSIONS = ['.pdf'] as const;
 
 export interface PreviewContext {
   relativePath: string;
@@ -49,6 +50,7 @@ export function classifyPreviewFile(relativePath: string): PreviewFileKind {
   if ((SPREADSHEET_EXTENSIONS as readonly string[]).includes(ext)) return 'spreadsheet';
   if ((DELIMITED_EXTENSIONS as readonly string[]).includes(ext)) return 'delimited';
   if ((EMAIL_EXTENSIONS as readonly string[]).includes(ext)) return 'email';
+  if ((PDF_EXTENSIONS as readonly string[]).includes(ext)) return 'pdf';
   return 'markdown';
 }
 

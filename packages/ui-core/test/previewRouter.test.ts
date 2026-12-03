@@ -137,6 +137,7 @@ test('classifyPreviewFile classifies images, spreadsheets, delimited data, email
   assert.equal(classifyPreviewFile('data/export.tsv'), 'delimited');
   assert.equal(classifyPreviewFile('mail/signoff.eml'), 'email');
   assert.equal(classifyPreviewFile('mail/signoff.msg'), 'email');
+  assert.equal(classifyPreviewFile('docs/requirements.pdf'), 'pdf');
   assert.equal(classifyPreviewFile('specs/payment.md'), 'markdown');
   assert.equal(isBinaryOrReferencePreview('specs/payment.md'), false);
 });
