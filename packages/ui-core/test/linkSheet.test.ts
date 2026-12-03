@@ -147,10 +147,11 @@ test('same-file #heading link jumps straight to the section without a popup', as
   }
 });
 
-test('links to other files still show the popup on left click', async () => {
+test('links to other files open the bottom sheet on left click', async () => {
   const { root, anchor, controller, opened } = setupLink('other.md#rule-1', 'spec.md');
   await controller.handleLinkClick(anchor, fakeEvent());
-  assert.ok(root.querySelector('.sb-link-action-popover'));
+  assert.ok(root.querySelector('.sb-link-modal'));
+  assert.equal(root.querySelector('.sb-link-action-popover'), null);
   assert.deepEqual(opened, []);
 });
 
@@ -168,7 +169,7 @@ test('middle click opens the linked file in a new tab; other buttons and externa
 test('Quick Popup is a read-only bottom sheet with Open in Tab in the header', async () => {
   const { root, anchor, controller } = setupLink('other.md', 'spec.md');
   await controller.handleLinkClick(anchor, fakeEvent());
-  root.querySelector('.sb-link-action-popover')!.children[1].click();
+  assert.ok(root.querySelector('.sb-link-modal'));
   await new Promise((r) => setTimeout(r, 10));
   const modal = root.querySelector('.sb-link-modal')!;
   assert.equal(modal.getAttribute('data-read-only'), 'true');

@@ -270,7 +270,8 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
   const labels = buttons.map((b) => b.textContent);
   // Fullscreen lives in the card corner, not the toolbar; no Export PNG / Quote.
-  assert.deepEqual(labels.filter((l) => l !== '\u26F6' && l !== '\u2715'), ['Open Source']);
+  assert.deepEqual(labels.filter((l) => !l.includes('Full screen') && !l.includes('Exit Fullscreen')), ['Open Source']);
+  assert.ok(labels.some((l) => l.includes('Full screen')));
 
   const fsBtn = buttons.find((b) => b.classList.contains('sb-diagram-fullscreen-btn'))!;
   const card = hostMock.children[0];
@@ -479,10 +480,9 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
   assert.deepEqual(
     buttons.filter((b) => !b.classList.contains('sb-diagram-fullscreen-btn')).map((b) => b.textContent),
-    ['Edit Source']
+    []
   );
-  buttons.find((b) => b.textContent === 'Edit Source')!.click();
-  assert.equal(edited.length, 1);
+  assert.equal(edited.length, 0);
 
   handle.destroy();
   assert.deepEqual(saved, []);
