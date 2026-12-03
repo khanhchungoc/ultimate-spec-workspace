@@ -1,4 +1,5 @@
 import type { SpecBlock } from '../markdown/parser.ts';
+import { placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import { highlightCode } from '../markdown/codeHighlight.ts';
@@ -32,6 +33,8 @@ export interface BlockEditorCallbacks {
   onExtendSelection?: (dir: BlockNavDirection) => boolean;
   /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
   initialCaret?: 'start' | 'end';
+  /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
+  initialPoint?: { x: number; y: number };
   /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
   onSlashCommand?: {
     onOpen: (query: string, anchorRect: DOMRect | null, close: () => void) => void;
@@ -815,7 +818,8 @@ export function mountVisualBlockEditor(
   blockEl.appendChild(rawTextarea);
 
   targetEl.focus();
-  if (callbacks.initialCaret) placeCaretAtEdge(targetEl, callbacks.initialCaret);
+  if (callbacks.initialPoint) placeCaretNearPoint(targetEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
+  else if (callbacks.initialCaret) placeCaretAtEdge(targetEl, callbacks.initialCaret);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, targetEl));
 
   const updatePos = () => {
