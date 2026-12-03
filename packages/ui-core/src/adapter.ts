@@ -35,9 +35,14 @@ export interface StorageCapabilities {
   gitPush: boolean;
   /**
    * The host has its own file list beside the editor (VS Code sidebar view).
-   * The drawer then opens on hovering the Files button, not the left edge.
+   * The viewer then has no file drawer or Files button, and leaves Ctrl+B to the host.
    */
   sidebarFileBrowser?: boolean;
+  /**
+   * The file list is a full-height left panel beside the toolbar and document, shown/hidden by the
+   * toolbar button; no hover, pin or close.
+   */
+  dockedFilePanel?: boolean;
   /** The host shows the open file's path itself (VS Code's tab and breadcrumbs): the toolbar leaves it out. */
   hostShowsFilePath?: boolean;
 }
