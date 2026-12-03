@@ -287,34 +287,38 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   assert.equal(hostMock.children.length, 0);
 });
 
-test('mountDiagramCard renders mermaid offline fallback cleanly when mermaid runtime is absent', () => {
+test('mountDiagramCard sends unsupported Mermaid diagrams to the default Mermaid runtime', async () => {
   const doc = new MockDocument();
   const host = doc.createElement('div') as unknown as HTMLElement;
   const prevMermaid = (globalThis as Record<string, unknown>).mermaid;
-  delete (globalThis as Record<string, unknown>).mermaid;
+  const rendered: string[] = [];
+  (globalThis as Record<string, unknown>).mermaid = {
+    initialize() {},
+    async render(_id: string, code: string) {
+      rendered.push(code);
+      return { svg: '<svg data-renderer="default-mermaid"></svg>' };
+    },
+  };
 
   try {
-    const opened: string[] = [];
     const handle = mountDiagramCard(
       host,
-      { kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' },
-      'graph TD\nA-->B<script>',
-      { onOpenSource: (p) => opened.push(p) }
+      { kind: 'mermaid', source: 'embed', title: 'Class', path: './class.mmd' },
+      'classDiagram\n  Animal <|-- Duck',
     );
 
-    assert.equal(handle.getIframe(), null);
-    const hostMock = host as unknown as MockElement;
-    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON' && !el.classList.contains('sb-diagram-fullscreen-btn'));
-    assert.deepEqual(buttons.map((b) => b.textContent), ['Copy Mermaid', 'Open Source']);
-    buttons[1].click();
-    assert.deepEqual(opened, ['./flow.mmd']);
+    await new Promise((resolve) => setTimeout(resolve, 10));
 
+    const hostMock = host as unknown as MockElement;
     const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
-    assert.ok(stage.innerHTML.includes('&lt;script&gt;'));
+    assert.deepEqual(rendered, ['classDiagram\n  Animal <|-- Duck']);
+    assert.equal(stage.innerHTML, '<svg data-renderer="default-mermaid"></svg>');
     handle.destroy();
   } finally {
     if (prevMermaid !== undefined) {
       (globalThis as Record<string, unknown>).mermaid = prevMermaid;
+    } else {
+      delete (globalThis as Record<string, unknown>).mermaid;
     }
   }
 });
