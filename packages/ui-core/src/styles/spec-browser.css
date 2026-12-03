@@ -2407,6 +2407,23 @@ a[data-spec-link]:focus-visible,
   display: none;
 }
 
+/* Blocks inside an open accordion sit a touch in from both sides (more per nesting level). */
+.sb-block.sb-details-inner {
+  padding-left: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+  padding-right: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+}
+
+/* Hover outline drawn from the accordion's title row down to its last block. */
+.sb-details-outline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
 /* `<details>` accordion written in the Markdown: a toggle row with a turning chevron. */
 .spec-details-toggle {
   display: inline-flex;
