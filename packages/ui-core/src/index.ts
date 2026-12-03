@@ -1,3 +1,4 @@
+import './styles/fonts.css';
 import './styles/ultimate-tokens.css';
 import './styles/spec-browser.css';
 import './styles/review-mode.css';
