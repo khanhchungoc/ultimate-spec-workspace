@@ -3604,22 +3604,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const diffByNewId = new Map<string, BlockDiffEntry>();
-    const removedEntries: BlockDiffEntry[] = [];
+    // Removed blocks are shown where they used to be: just before the block that now follows them.
+    const removedBefore = new Map<string, BlockDiffEntry[]>();
+    const removedAtEnd: BlockDiffEntry[] = [];
     for (const entry of diffEntries) {
       if (entry.status === 'removed') {
-        removedEntries.push(entry);
+        const anchor = entry.beforeNewBlockId;
+        if (anchor && blocks.some((b) => b.id === anchor)) {
+          removedBefore.set(anchor, [...(removedBefore.get(anchor) ?? []), entry]);
+        } else {
+          removedAtEnd.push(entry);
+        }
       } else if (entry.newBlock) {
         diffByNewId.set(entry.newBlock.id, entry);
       }
     }
-
-    for (const entry of removedEntries) {
-      const removedEl = document.createElement('div');
-      removedEl.className = 'sb-block sb-diff-block sb-diff-removed';
-      removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown, compareSession ? 'compare' : 'review');
-      wireDiffActions(removedEl, entry);
-      nextChildren.push(removedEl);
-    }
+    const pushRemoved = (entries: BlockDiffEntry[] | undefined) => {
+      for (const entry of entries ?? []) {
+        const removedEl = document.createElement('div');
+        removedEl.className = 'sb-block sb-diff-block sb-diff-removed';
+        removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown, compareSession ? 'compare' : 'review');
+        wireDiffActions(removedEl, entry);
+        nextChildren.push(removedEl);
+      }
+    };
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null = null;
     const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
@@ -3627,6 +3635,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       const activeDiff = diffByNewId.get(block.id);
+      pushRemoved(removedBefore.get(block.id));
 
       if (block.type === 'heading') {
         const depth = block.depth ?? 1;
@@ -3933,6 +3942,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       nextChildren.push(wrapper);
     }
+    pushRemoved(removedAtEnd);
 
     for (const child of nextChildren) {
       docEl.appendChild(child);
