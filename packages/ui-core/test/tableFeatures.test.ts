@@ -295,10 +295,25 @@ test('computeAutoTableColumnWidths keeps short tables compact, preserves 1-row s
   assert.equal(shortWidths.length, 2);
   assert.ok(shortWidths[0] + shortWidths[1] < 240, `Expected compact width, got ${shortWidths.join('+')}`);
 
-  // Wide container keeps medium text on 1 line; narrow container wraps long column while preserving short column.
+  // Wide container: long text stays on 1 line, never stretched past its content.
   const longText = 'This is a long specification description that should wrap cleanly inside narrow containers';
-  const wideWidths = computeAutoTableColumnWidths(['ID', 'Notes'], [['A1', longText]], 900, { isSpotlight: true });
-  assert.ok(wideWidths[1] >= 360 && wideWidths[1] <= 420);
+  const wideWidths = computeAutoTableColumnWidths(['ID', 'Notes'], [['A1', longText]], 1200);
+  const oneLine = Math.ceil(longText.length * 7.8 + 30);
+  assert.equal(wideWidths[1], oneLine, 'No 320px cap: column grows to one line');
+  assert.ok(wideWidths[0] + wideWidths[1] < 1200, 'No extra white space');
+
+  // Measured widths win over the character estimate.
+  assert.deepEqual(computeAutoTableColumnWidths(['A', 'B'], [['x', 'y']], 900, { contentWidths: [120, 410] }), [
+    120, 410,
+  ]);
+
+  // Too wide: short columns keep 1 line, long columns share the rest by length and fill the container.
+  const shared = computeAutoTableColumnWidths(['A', 'B', 'C'], [['x', 'y', 'z']], 800, {
+    contentWidths: [100, 900, 450],
+  });
+  assert.equal(shared[0], 100);
+  assert.ok(shared[1] + shared[2] <= 700 && shared[1] + shared[2] >= 698);
+  assert.ok(Math.abs(shared[1] / shared[2] - 2) < 0.02, 'Long columns wrap to about the same line count');
 
   const narrowWidths = computeAutoTableColumnWidths(
     ['ID', 'Owner', 'Description', 'Notes'],
