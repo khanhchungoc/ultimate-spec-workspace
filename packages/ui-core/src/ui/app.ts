@@ -86,6 +86,7 @@ import {
   countReviewNotesByPath,
   createReviewNoteId,
   formatReviewNotesForChat,
+  formatReviewNoteParts,
   type ReviewNote,
 } from '../markdown/reviewNotes.ts';
 import { captureSnip, findSnipTarget, startSnipSelection, type SnipTarget } from './snipCapture.ts';
@@ -3934,7 +3935,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function renderReviewTray() {
     reviewTray?.render({
       count: reviewNotes.length,
-      text: formatReviewNotesForChat(reviewNotes),
+      ...formatReviewNoteParts(reviewNotes),
       unsavedSnips: reviewNotes.flatMap((n) => {
         const url = n.kind === 'snip' && !n.snipPath ? reviewSnips.get(n.id)?.url : undefined;
         return url ? [{ id: n.id, url }] : [];
@@ -3978,7 +3979,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       reviewTray = createReviewTray(document, {
         onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
-        onClear: () => commitReviewNotes([]),
+        onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
       }, { supportsSnips: true });
       rootEl.appendChild(reviewTray.el);
