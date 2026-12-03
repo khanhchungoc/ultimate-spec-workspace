@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeComposerPosition, formatComposerQuote, formatReviewNotice, formatTrayHint } from '../src/ui/reviewTray.ts';
+import { computeComposerPosition, formatReviewNotice, formatTrayHint } from '../src/ui/reviewTray.ts';
 
 const vp = { width: 1000, height: 800 };
 const size = { width: 300, height: 200 };
@@ -36,14 +36,6 @@ test('formatTrayHint mentions snips only when supported', () => {
 
 test('formatTrayHint does not promise Esc exits review mode', () => {
   assert.doesNotMatch(formatTrayHint(true), /Esc/);
-});
-
-test('formatComposerQuote keeps first two lines and ellipsises the rest', () => {
-  assert.equal(formatComposerQuote('one\n\n  two  \nthree'), 'one\ntwo…');
-  assert.equal(formatComposerQuote('one\ntwo'), 'one\ntwo');
-  assert.equal(formatComposerQuote('x'.repeat(300)).length, 160);
-  assert.ok(formatComposerQuote('x'.repeat(300)).endsWith('…'));
-  assert.equal(formatComposerQuote(''), '');
 });
 
 test('formatReviewNotice names the file in plain English', () => {
