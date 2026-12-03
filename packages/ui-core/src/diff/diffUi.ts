@@ -1,5 +1,5 @@
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
-import { iconSvg } from '../ui/icons.ts';
+import { iconSvg, type IconName } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
 import type {
   BlockDiffEntry,
@@ -15,8 +15,37 @@ export interface JumpPillCallbacks {
   onRejectAll: () => void;
 }
 
+/** `review`: outside (AI) changes. `compare`: differences from an older version (Version History). */
+export type DiffUiMode = 'review' | 'compare';
+
+const ACTION_LABELS: Record<DiffUiMode, { accept: string; reject: string; rejectIcon: IconName; acceptAll: string; rejectAll: string }> = {
+  review: { accept: 'Accept', reject: 'Reject', rejectIcon: 'close', acceptAll: 'Accept All', rejectAll: 'Reject All' },
+  compare: { accept: 'Hide', reject: 'Restore old', rejectIcon: 'undo', acceptAll: 'Hide All', rejectAll: 'Restore All' },
+};
+
+/**
+ * Accept / reject (Hide / Restore) buttons for a changed block (`change`) or table row (`row`).
+ * `actAttr` is `data-diff-act` or `data-diff-row-act`; `extraAttrs` is pre-escaped attribute text.
+ */
+export function diffActionButtonsHtml(
+  target: 'change' | 'row',
+  actAttr: 'data-diff-act' | 'data-diff-row-act',
+  extraAttrs: string,
+  extraClass: string,
+  mode: DiffUiMode = 'review'
+): string {
+  const l = ACTION_LABELS[mode];
+  const acceptLabel = `${l.accept} ${target}`;
+  const rejectLabel = mode === 'compare' ? `Restore old ${target === 'row' ? 'row' : 'version'}` : `${l.reject} ${target}`;
+  return (
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn${extraClass} sb-diff-accept" ${actAttr}="accept"${extraAttrs} title="${acceptLabel}" aria-label="${acceptLabel}">${iconSvg('check', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn${extraClass} sb-diff-reject" ${actAttr}="reject"${extraAttrs} title="${rejectLabel}" aria-label="${rejectLabel}">${iconSvg(l.rejectIcon, 14)}</button>`
+  );
+}
+
 export interface JumpPillController {
   update: (entries: BlockDiffEntry[]) => void;
+  setMode: (mode: DiffUiMode) => void;
   getActiveIndex: () => number;
   destroy: () => void;
 }
@@ -81,7 +110,8 @@ function renderTableRowCells(
   colCount: number,
   entryId: string,
   renderInline: (t: string, allowBr?: boolean) => string,
-  columns?: TableColumnDiff[]
+  columns: TableColumnDiff[] | undefined,
+  mode: DiffUiMode
 ): string {
   const rowCls =
     row.kind === 'added'
@@ -130,8 +160,7 @@ function renderTableRowCells(
     row.kind === 'unchanged'
       ? '<td class="sb-diff-row-actions"></td>'
       : `<td class="sb-diff-row-actions">` +
-        `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-accept" data-diff-row-act="accept" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Accept row" aria-label="Accept row">${iconSvg('check', 14)}</button>` +
-        `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-reject" data-diff-row-act="reject" data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}" title="Reject row" aria-label="Reject row">${iconSvg('close', 14)}</button>` +
+        diffActionButtonsHtml('row', 'data-diff-row-act', ` data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}"`, '', mode) +
         `</td>`;
 
   return `<tr class="${rowCls}" data-diff-row="${row.rowIndex}">${cells.join('')}${actionsHtml}</tr>`;
@@ -139,7 +168,8 @@ function renderTableRowCells(
 
 function renderTableDiffHtml(
   entry: BlockDiffEntry,
-  renderInline: (t: string, allowBr?: boolean) => string
+  renderInline: (t: string, allowBr?: boolean) => string,
+  mode: DiffUiMode
 ): string {
   const tableDiff = entry.tableDiff;
   if (!tableDiff) return '';
@@ -157,7 +187,7 @@ function renderTableDiffHtml(
     })
     .join('');
   const trs = tableDiff.rows
-    .map((row) => renderTableRowCells(row, colCount, entry.id, renderInline, columns))
+    .map((row) => renderTableRowCells(row, colCount, entry.id, renderInline, columns, mode))
     .join('');
 
   return (
@@ -185,7 +215,8 @@ function renderDiagramBody(entry: BlockDiffEntry): string {
 
 export function renderDiffBlockHtml(
   entry: BlockDiffEntry,
-  renderInline: (text: string, allowBr?: boolean) => string
+  renderInline: (text: string, allowBr?: boolean) => string,
+  mode: DiffUiMode = 'review'
 ): string {
   const escapedId = escapeHtml(entry.id);
   const statusLabel =
@@ -197,8 +228,7 @@ export function renderDiffBlockHtml(
     `<span class="sb-diff-status sb-sr-only">${statusLabel}</span>` +
     diagramBadge +
     `<div class="sb-diff-actions">` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-btn sb-diff-accept" data-diff-act="accept" data-diff-entry="${escapedId}" title="Accept change" aria-label="Accept change">${iconSvg('check', 14)}</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-btn sb-diff-reject" data-diff-act="reject" data-diff-entry="${escapedId}" title="Reject change" aria-label="Reject change">${iconSvg('close', 14)}</button>` +
+    diffActionButtonsHtml('change', 'data-diff-act', ` data-diff-entry="${escapedId}"`, ' sb-diff-btn', mode) +
     `</div>` +
     `</div>`;
 
@@ -206,7 +236,7 @@ export function renderDiffBlockHtml(
   const refBlock = entry.newBlock ?? entry.oldBlock;
 
   if (entry.tableDiff) {
-    bodyHtml = renderTableDiffHtml(entry, renderInline);
+    bodyHtml = renderTableDiffHtml(entry, renderInline, mode);
   } else if (entry.isDiagram) {
     bodyHtml = renderDiagramBody(entry);
   } else if (entry.wordTokens && refBlock) {
@@ -247,6 +277,7 @@ export function createJumpPillController(
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact primary sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
+  let mode: DiffUiMode = 'review';
 
   container.appendChild(pillEl);
 
@@ -265,7 +296,10 @@ export function createJumpPillController(
     pillEl.hidden = false;
     pillEl.style.display = '';
     const n = currentEntries.length;
-    countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
+    countEl.textContent =
+      mode === 'compare'
+        ? `${n} ${n === 1 ? 'difference' : 'differences'}`
+        : `${n} ${n === 1 ? 'section' : 'sections'} updated`;
   }
 
   function stepJump(delta: number) {
@@ -302,6 +336,14 @@ export function createJumpPillController(
       if (currentEntries.length === 0 || activeIndex >= currentEntries.length) {
         activeIndex = -1;
       }
+      renderState();
+    },
+    setMode(next: DiffUiMode) {
+      if (next === mode) return;
+      mode = next;
+      const l = ACTION_LABELS[mode];
+      (pillEl.querySelector('[data-jump-act="accept-all"]') as HTMLElement).textContent = l.acceptAll;
+      (pillEl.querySelector('[data-jump-act="reject-all"]') as HTMLElement).textContent = l.rejectAll;
       renderState();
     },
     getActiveIndex: () => activeIndex,
