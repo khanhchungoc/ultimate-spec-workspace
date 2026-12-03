@@ -94,6 +94,14 @@ This is the largest item: medium to large. The main risk is `app.ts` assuming a 
 
 Medium. The risk is the path change when going from one folder to two: open tabs, review notes and the page address use the old unprefixed paths. On a change of folder count, close the open tabs and clear review notes after a confirmation.
 
+## 4b. File panel header (do together with item 5)
+
+- Remove the "Workspace Files" title row from the shared file list (`ui/fileBrowser.ts`, `fileBrowserChrome.ts`).
+- The search box becomes the panel's top row, made as tall as the top toolbar so the two line up in the docked browser layout.
+- Collapse-all moves to the right of the search box. The Folders menu button (item 5) sits beside it, so item 5 needs no header.
+- The change is in the shared component, so the VS Code Spec Files sidebar gets the same row. It already hides the title, so it changes little there. Check its spacing.
+- Tests: the existing file browser tests still pass; browser screenshot of the docked panel showing the aligned top row.
+
 ## 5. Decisions needed
 
 1. **Text files read-only or editable?** Recommended: read-only (this plan). Editing needs a code editor, which is much more work.
@@ -103,6 +111,6 @@ Medium. The risk is the path change when going from one folder to two: open tabs
 
 ## 6. Order
 
-1. Item 5: `workspaceStore` and its tests, the menu hook, saved folders, start screen.
+1. Item 5 with 4b: `workspaceStore` and its tests, the header-less search row with collapse-all and the Folders menu, saved folders, start screen.
 2. Item 4: the text and PDF previews and classification, the tab strip, `app.ts` wiring, the unsaved-changes prompt.
 3. A full test run, build and browser check per PR; README "Web version" section updated.
