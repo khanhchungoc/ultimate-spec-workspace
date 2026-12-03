@@ -40,6 +40,15 @@ export interface SpecBlock {
   diagramPath?: string;
   diagram?: DiagramDescriptor;
   table?: TableData;
+  /**
+   * Raw-HTML accordion parts (`<details>` / `<summary>` / `</details>` on their own lines):
+   * `open` starts one (with `summary`, `detailsEndLine` = line of its `</details>`, `startsOpen`),
+   * `summary` is a `<summary>` line already folded into the block before, `close` ends one.
+   */
+  details?: 'open' | 'summary' | 'close';
+  summary?: string;
+  detailsEndLine?: number;
+  startsOpen?: boolean;
 }
 
 export function detectMergeConflict(text: string): boolean {
@@ -650,5 +659,49 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     }
   }
 
+  markDetailsBlocks(blocks);
   return blocks;
+}
+
+const DETAILS_OPEN_RE = /^<details(\s[^>]*)?>/i;
+const SUMMARY_RE = /<summary[^>]*>([\s\S]*?)<\/summary>/i;
+
+function summaryText(html: string): string {
+  return html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Marks `<details>` accordions so they render as a toggle row instead of raw-HTML pills. */
+function markDetailsBlocks(blocks: SpecBlock[]): void {
+  const stack: SpecBlock[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (block.type !== 'htmlComment') continue;
+    const text = block.raw.trim();
+    const open = DETAILS_OPEN_RE.exec(text);
+    if (open) {
+      const rest = text.slice(open[0].length).trim();
+      const summary = SUMMARY_RE.exec(rest);
+      // Only `<details>` with an optional `<summary>`: anything else stays a raw-HTML block.
+      if (rest && (!summary || rest.replace(SUMMARY_RE, '').trim())) continue;
+      block.details = 'open';
+      block.summary = summary ? summaryText(summary[1]) : 'Details';
+      block.startsOpen = /\sopen\b/i.test(open[1] ?? '');
+      stack.push(block);
+      continue;
+    }
+    const top = stack[stack.length - 1];
+    if (top && /^<\/details>$/i.test(text)) {
+      block.details = 'close';
+      top.detailsEndLine = block.startLine;
+      stack.pop();
+      continue;
+    }
+    const lone = SUMMARY_RE.exec(text);
+    if (top && lone && text.replace(SUMMARY_RE, '').trim() === '' && blocks[i - 1] === top) {
+      block.details = 'summary';
+      top.summary = summaryText(lone[1]);
+    }
+  }
+  // An accordion without `</details>` runs to the end of the file.
+  for (const open of stack) open.detailsEndLine = Number.POSITIVE_INFINITY;
 }

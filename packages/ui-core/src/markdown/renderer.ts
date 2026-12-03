@@ -455,6 +455,10 @@ export function renderBlockHtml(block: SpecBlock): string {
       return '<hr />';
     case 'htmlComment':
       if (isTableConfigComment(block.raw)) return '';
+      if (block.details === 'open') {
+        return `<button type="button" class="spec-details-toggle" aria-expanded="false">${escapeHtml(block.summary ?? '')}</button>`;
+      }
+      if (block.details) return '';
       return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
     case 'table':
       return renderTable(block);

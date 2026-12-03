@@ -274,6 +274,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Drawer was opened by hovering, so it closes again when the pointer leaves. */
   let drawerOpenedByHover = false;
   const collapsedHeadings = new Set<string>();
+  /** `<details>` accordions the reader flipped from their default (closed, or open with the `open` attribute). */
+  const toggledDetails = new Set<string>();
   const navHistory = createNavigationHistory();
   const docHistory = createDocumentHistory();
 
@@ -442,10 +444,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       mutateCommentsMarkdown((md) => deleteCommentInMarkdown(md, commentBlockId)),
     onJumpToTarget: (comment, resolved) => {
       let targetEl = resolved.primaryEl ?? resolved.blockEl;
-      if (resolved.blockEl?.classList.contains('sb-section-hidden')) {
-        collapsedHeadings.clear();
-        applyHeadingCollapse();
-      }
+      if (resolved.blockEl?.classList.contains('sb-section-hidden')) revealBlock(resolved.blockEl);
       if (targetEl) {
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         targetEl.classList.remove('sb-comment-flash');
@@ -2997,7 +2996,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         el.classList.toggle('sb-section-hidden', hiddenUntilDepth !== null);
       }
     }
+    applyDetailsCollapse(blockEls);
     scheduleStickyUpdate();
+  }
+
+  /** Hides the blocks inside closed `<details>` accordions (on top of heading collapse). */
+  function applyDetailsCollapse(blockEls: HTMLElement[]) {
+    const closed: Array<[number, number]> = [];
+    for (const el of blockEls) {
+      if (el.dataset.detailsEnd === undefined) continue;
+      const isOpen = isDetailsOpen(el);
+      const toggle = el.querySelector('.spec-details-toggle');
+      toggle?.setAttribute('aria-expanded', String(isOpen));
+      if (!isOpen) closed.push([Number(el.dataset.endLine), Number(el.dataset.detailsEnd)]);
+    }
+    if (closed.length === 0) return;
+    for (const el of blockEls) {
+      const line = Number(el.dataset.startLine);
+      if (closed.some(([from, to]) => line > from && line < to)) el.classList.add('sb-section-hidden');
+    }
+  }
+
+  function isDetailsOpen(el: HTMLElement): boolean {
+    return (el.dataset.detailsStartsOpen === 'true') !== toggledDetails.has(el.dataset.blockId || '');
+  }
+
+  /** Opens collapsed headings and any `<details>` around a block so it can be shown. */
+  function revealBlock(el: HTMLElement) {
+    collapsedHeadings.clear();
+    const line = Number(el.dataset.startLine);
+    docEl.querySelectorAll<HTMLElement>('.sb-block[data-details-end]').forEach((d) => {
+      const inside = line > Number(d.dataset.endLine) && line < Number(d.dataset.detailsEnd);
+      if (!inside || isDetailsOpen(d)) return;
+      const id = d.dataset.blockId || '';
+      if (toggledDetails.has(id)) toggledDetails.delete(id);
+      else toggledDetails.add(id);
+    });
+    applyHeadingCollapse();
   }
 
   function wireDiffActions(wrapper: HTMLElement, entry: BlockDiffEntry) {
@@ -3303,7 +3338,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
 
-      if (block.type === 'htmlComment' && !activeDiff && (/table-config:/i.test(block.raw) || isSpecCommentRaw(block.raw))) {
+      if (
+        block.type === 'htmlComment' &&
+        !activeDiff &&
+        (/table-config:/i.test(block.raw) ||
+          isSpecCommentRaw(block.raw) ||
+          block.details === 'summary' ||
+          block.details === 'close')
+      ) {
         continue;
       }
 
@@ -3475,6 +3517,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           mountInteractiveTable(wrapper, block, blocks, i);
         } else {
           wrapper.innerHTML = renderBlockHtml(block);
+          if (block.details === 'open') {
+            wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
+            if (block.startsOpen) wrapper.dataset.detailsStartsOpen = 'true';
+            wrapper.querySelector('.spec-details-toggle')?.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (toggledDetails.has(block.id)) toggledDetails.delete(block.id);
+              else toggledDetails.add(block.id);
+              applyHeadingCollapse();
+            });
+          }
           if (block.type === 'heading') {
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
             if (collapseBtn) {
@@ -3633,10 +3685,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       btn.addEventListener('click', () => {
         const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
         if (!target) return;
-        if (target.classList.contains('sb-section-hidden')) {
-          collapsedHeadings.clear();
-          applyHeadingCollapse();
-        }
+        if (target.classList.contains('sb-section-hidden')) revealBlock(target);
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       listEl.appendChild(btn);
