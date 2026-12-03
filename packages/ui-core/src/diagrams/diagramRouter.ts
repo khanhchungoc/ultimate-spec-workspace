@@ -318,15 +318,10 @@ function buildDiagramCardShell(
     const meta = doc.createElement('div');
     meta.className = 'sb-diagram-meta';
 
-    const badge = doc.createElement('span');
-    badge.className = 'sb-diagram-badge';
-    badge.textContent = KIND_LABELS[descriptor.kind];
-
     const titleEl = doc.createElement('span');
     titleEl.className = 'sb-diagram-title';
     titleEl.textContent = descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`;
 
-    meta.appendChild(badge);
     meta.appendChild(titleEl);
 
     if (descriptor.path && descriptor.title && descriptor.title !== descriptor.path) {
@@ -823,7 +818,8 @@ function mountMermaidDiagram(
     }
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hideUntilReady(ultimateIframe);
-    ultimateIframe.srcdoc = injectDiagramHostScript(html);
+    const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
+    ultimateIframe.srcdoc = injectDiagramHostScript(html, hostBg);
     interaction.sync();
     renderUltimateActions();
   };
