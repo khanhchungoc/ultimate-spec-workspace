@@ -22,6 +22,8 @@ export interface ReviewTrayCallbacks {
 export interface ReviewTrayController {
   el: HTMLElement;
   render(items: readonly ReviewTrayItem[]): void;
+  /** Shows a dismissable warning above the notes list; null clears it. */
+  showNotice(text: string | null): void;
   destroy(): void;
 }
 
@@ -34,8 +36,12 @@ export interface AnchorRect {
 
 export interface NoteComposerOptions {
   anchorRect: AnchorRect;
-  location: string;
-  preview: string;
+  /** Short quote of the text being commented on (text, table and block notes). */
+  quote?: string;
+  /** Object URL of the snip image being commented on. */
+  imageUrl?: string;
+  /** Plain label, e.g. the file name for whole-file notes. */
+  label?: string;
   initialComment?: string;
   /** Element to mount into (must sit inside the themed app root). Defaults to doc.body. */
   host?: HTMLElement;
@@ -100,6 +106,22 @@ function bindTextareaKeys(ta: HTMLTextAreaElement, submit: () => void, cancel: (
   });
 }
 
+/** First two non-empty lines of a snippet, each trimmed and the whole ellipsised when long or cut. */
+export function formatComposerQuote(snippet: string, maxLines = 2, maxChars = 160): string {
+  const lines = snippet.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l !== '');
+  let text = lines.slice(0, maxLines).join('\n');
+  const cut = lines.length > maxLines;
+  if (text.length > maxChars) return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+  if (cut) text += '…';
+  return text;
+}
+
+/** Warning shown when the host opens a file the spec browser cannot quote from. */
+export function formatReviewNotice(relPath: string): string {
+  const name = relPath.split(/[\\/]/).pop() || relPath;
+  return `Can't quote inside ${name}. It opened outside the spec browser. You can add a whole-file note from the file browser.`;
+}
+
 export function formatTrayHint(supportsSnips: boolean): string {
   return supportsSnips
     ? 'Notes copy to clipboard automatically. Select text, click a block, drag a box on an image or diagram, or use the note button on a file in Files.'
@@ -135,8 +157,19 @@ export function createReviewTray(
     'sb-review-tray-hint',
     formatTrayHint(options?.supportsSnips === true)
   );
+  const notice = el(doc, 'div', 'sb-review-notice');
+  notice.setAttribute('role', 'alert');
+  notice.hidden = true;
+  const noticeText = el(doc, 'span', 'sb-review-notice-text');
+  const noticeClose = iconButton(doc, 'close', 'Dismiss', () => showNotice(null));
+  notice.append(noticeText, noticeClose);
   const list = el(doc, 'ol', 'sb-review-list');
-  root.append(header, hint, list);
+  root.append(header, hint, notice, list);
+
+  function showNotice(text: string | null): void {
+    noticeText.textContent = text ?? '';
+    notice.hidden = !text;
+  }
 
   function renderItem(item: ReviewTrayItem, index: number, total: number): HTMLElement {
     const li = el(doc, 'li', 'sb-review-item');
@@ -243,6 +276,7 @@ export function createReviewTray(
   return {
     el: root,
     render,
+    showNotice,
     destroy() {
       root.remove();
     },
@@ -258,10 +292,16 @@ export function openReviewNoteComposer(doc: Document, opts: NoteComposerOptions)
   const root = el(doc, 'div', 'sb-review-composer');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Add review note');
-  root.append(
-    el(doc, 'div', 'sb-review-composer-loc', opts.location),
-    el(doc, 'div', 'sb-review-composer-preview', opts.preview)
-  );
+  if (opts.imageUrl) {
+    const img = el(doc, 'img', 'sb-review-composer-image');
+    img.src = opts.imageUrl;
+    img.alt = 'Snip preview';
+    root.append(img);
+  } else if (opts.quote) {
+    root.append(el(doc, 'blockquote', 'sb-review-composer-quote', opts.quote));
+  } else if (opts.label) {
+    root.append(el(doc, 'div', 'sb-review-composer-label', opts.label));
+  }
   const ta = el(doc, 'textarea', 'sb-review-textarea');
   ta.rows = 3;
   ta.placeholder = 'Add a note for the agent (optional)';

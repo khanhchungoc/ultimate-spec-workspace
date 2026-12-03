@@ -122,6 +122,8 @@ export interface StorageAdapter {
   saveReviewSnip?(fileName: string, pngBase64: string): Promise<string>;
   /** Delete all temporary review snips (called when review mode starts). */
   clearReviewSnips?(): Promise<void>;
+  /** The host opened a file the spec browser cannot show while review mode is on. */
+  onReviewNotice?(callback: (relPath: string) => void): void;
   /** Another file list (the VS Code sidebar) asked for a whole-file review note. */
   onAddFileNoteRequest?(callback: (relativePath: string) => void): () => void;
   /** Rename, move, copy, delete, add files... (the file list's file management). */
