@@ -247,8 +247,6 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   const host = doc.createElement('div') as unknown as HTMLElement;
 
   const opened: string[] = [];
-  const quoted: Array<[string, string]> = [];
-  const posted: unknown[] = [];
 
   const handle = mountDiagramCard(
     host,
@@ -256,7 +254,6 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
     '<html><body>Init</body></html>',
     {
       onOpenSource: (p) => opened.push(p),
-      onQuoteDiagram: (p, t) => quoted.push([p, t]),
     }
   );
 
@@ -266,32 +263,25 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
   assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Init</body></html>'));
 
-  iframe.contentWindow = {
-    postMessage: (msg) => posted.push(msg),
-  };
-
   handle.updateContent('<html><body>Updated</body></html>');
   assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Updated</body></html>'));
 
   const hostMock = host as unknown as MockElement;
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
   const labels = buttons.map((b) => b.textContent);
-  assert.deepEqual(labels, ['Fullscreen', 'Open Source', 'Export PNG', 'Quote']);
+  // Fullscreen lives in the card corner, not the toolbar; no Export PNG / Quote.
+  assert.deepEqual(labels.filter((l) => l !== '\u26F6' && l !== '\u2715'), ['Open Source']);
 
-  buttons[0].click(); // Fullscreen
+  const fsBtn = buttons.find((b) => b.classList.contains('sb-diagram-fullscreen-btn'))!;
   const card = hostMock.children[0];
+  assert.equal(fsBtn.parentNode === card, true);
+  fsBtn.click(); // Fullscreen
   assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
-  buttons[0].click(); // Exit Fullscreen
+  fsBtn.click(); // Exit Fullscreen
   assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
 
-  buttons[1].click(); // Open Source
+  buttons.find((b) => b.textContent === 'Open Source')!.click();
   assert.deepEqual(opened, ['./diagrams/seq.html']);
-
-  buttons[2].click(); // Export PNG
-  assert.deepEqual(posted, [{ type: 'export-png' }]);
-
-  buttons[3].click(); // Quote
-  assert.deepEqual(quoted, [['./diagrams/seq.html', 'Seq']]);
 
   handle.destroy();
   assert.equal(hostMock.children.length, 0);
@@ -314,7 +304,7 @@ test('mountDiagramCard renders mermaid offline fallback cleanly when mermaid run
 
     assert.equal(handle.getIframe(), null);
     const hostMock = host as unknown as MockElement;
-    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
+    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON' && !el.classList.contains('sb-diagram-fullscreen-btn'));
     assert.deepEqual(buttons.map((b) => b.textContent), ['Copy Mermaid', 'Open Source']);
     buttons[1].click();
     assert.deepEqual(opened, ['./flow.mmd']);
@@ -359,19 +349,19 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
     ]);
 
     const hostMock = host as unknown as MockElement;
-    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
+    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON' && !el.classList.contains('sb-diagram-fullscreen-btn'));
     assert.deepEqual(
       buttons.map((b) => b.textContent),
-      ['Zoom +', 'Zoom -', 'Reset', 'Export SVG', 'Export PNG', 'Open Source']
+      ['Zoom +', 'Zoom -', 'Reset', 'Export SVG', 'Open Source']
     );
 
     const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
     assert.equal(stage.innerHTML, '<svg data-code="30"></svg>');
 
     buttons[0].click(); // Zoom +
-    assert.equal(stage.style.transform, 'translate(0px, 0px) scale(1.2)');
-    buttons[2].click(); // Reset
     assert.equal(stage.style.transform, 'translate(0px, 0px) scale(1)');
+    buttons[2].click(); // Reset
+    assert.equal(stage.style.transform, 'translate(0px, 0px) scale(0.8)');
 
     handle.destroy();
   } finally {
@@ -383,7 +373,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
   }
 });
 
-test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in IDE Extension and Quote', () => {
+test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in IDE Extension', () => {
   const doc = new MockDocument();
 
   for (const [kind, path, content] of [
@@ -393,7 +383,6 @@ test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in 
   ] as const) {
     const host = doc.createElement('div') as unknown as HTMLElement;
     const opened: string[] = [];
-    const quoted: Array<[string, string]> = [];
 
     const handle = mountDiagramCard(
       host,
@@ -401,19 +390,16 @@ test('mountDiagramCard renders drawio, bpmn, and dmn offline cards with Open in 
       content,
       {
         onOpenSource: (p) => opened.push(p),
-        onQuoteDiagram: (p, t) => quoted.push([p, t]),
       }
     );
 
     assert.equal(handle.getIframe(), null);
     const hostMock = host as unknown as MockElement;
-    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
-    assert.deepEqual(buttons.map((b) => b.textContent), ['Open in IDE Extension', 'Quote']);
+    const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON' && !el.classList.contains('sb-diagram-fullscreen-btn'));
+    assert.deepEqual(buttons.map((b) => b.textContent), ['Open in IDE Extension']);
 
     buttons[0].click();
-    buttons[1].click();
     assert.deepEqual(opened, [path]);
-    assert.deepEqual(quoted, [[path, `${kind.toUpperCase()} Spec`]]);
 
     const wrap = hostMock.findAll((el) => el.className.includes('sb-diagram-offline-wrap'))[0];
     if (kind === 'drawio') {
@@ -488,10 +474,10 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
 
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
   assert.deepEqual(
-    buttons.map((b) => b.textContent),
-    ['Fullscreen', 'Export PNG', 'Edit Source']
+    buttons.filter((b) => !b.classList.contains('sb-diagram-fullscreen-btn')).map((b) => b.textContent),
+    ['Edit Source']
   );
-  buttons[2].click();
+  buttons.find((b) => b.textContent === 'Edit Source')!.click();
   assert.equal(edited.length, 1);
 
   handle.destroy();
