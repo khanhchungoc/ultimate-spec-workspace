@@ -3,7 +3,10 @@ import { iconSvg, type IconName } from './icons.ts';
 /** What the tray shows: the exact text on the clipboard, plus snips that have no saved file. */
 export interface ReviewTrayState {
   count: number;
-  text: string;
+  /** Header line of the copied text. */
+  header: string;
+  /** One block of copied text per note, in order. */
+  items: ReadonlyArray<{ id: string; text: string }>;
   /** Snips the host could not save as files (browser mode): click to copy the picture. */
   unsavedSnips: ReadonlyArray<{ id: string; url: string }>;
 }
@@ -11,6 +14,8 @@ export interface ReviewTrayState {
 export interface ReviewTrayCallbacks {
   onCopyImage?(id: string): void;
   onCopyAll(): void;
+  /** Deletes one note; review mode stays on. */
+  onRemove(id: string): void;
   onExit(): void;
 }
 
@@ -149,9 +154,9 @@ export function createReviewTray(
   // The exact text on the clipboard, collapsed by default so the tray stays small.
   const details = el(doc, 'details', 'sb-review-copied-text');
   const summary = el(doc, 'summary', '', 'Show copied text');
-  const pre = el(doc, 'pre', 'sb-review-raw');
+  const raw = el(doc, 'div', 'sb-review-raw');
   const snipStrip = el(doc, 'div', 'sb-review-snips');
-  details.append(summary, pre, snipStrip);
+  details.append(summary, raw, snipStrip);
   root.append(header, hint, notice, details);
 
   function showNotice(text: string | null): void {
@@ -165,7 +170,15 @@ export function createReviewTray(
     copyBtn.hidden = state.count === 0;
     details.hidden = state.count === 0;
     root.classList.toggle('is-empty', state.count === 0);
-    pre.textContent = state.text;
+    raw.textContent = '';
+    if (state.header) raw.append(el(doc, 'pre', 'sb-review-raw-header', state.header));
+    for (const item of state.items) {
+      const row = el(doc, 'div', 'sb-review-item');
+      const del = iconButton(doc, 'trash', 'Delete this note', () => callbacks.onRemove(item.id));
+      del.classList.add('sb-review-item-delete');
+      row.append(el(doc, 'pre', 'sb-review-item-text', item.text), del);
+      raw.append(row);
+    }
     snipStrip.textContent = '';
     snipStrip.hidden = state.unsavedSnips.length === 0;
     for (const snip of state.unsavedSnips) {
@@ -181,7 +194,7 @@ export function createReviewTray(
     }
   }
 
-  render({ count: 0, text: '', unsavedSnips: [] });
+  render({ count: 0, header: '', items: [], unsavedSnips: [] });
 
   return {
     el: root,
