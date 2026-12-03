@@ -863,8 +863,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
         onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
-        onQuoteDiagram: (p, title) =>
-          void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
       });
       return () => handle.destroy();
     },
@@ -884,8 +882,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
           theme: resolveEffectiveTheme(),
           onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
         });
         handles.push(handle);
         if (descriptor.source === 'embed' && block.diagramPath && adapter.readTextFile) {
@@ -1089,8 +1085,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
           onSaveMermaidDiagram: (nextMermaid) => {
             currentText = nextMermaid;
             savedText = nextMermaid;
@@ -1140,8 +1134,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
         });
         diagramHandles.push(handle);
       } else {
@@ -3588,11 +3580,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               });
             }
           },
-          onQuoteDiagram: (relPath, title) =>
-            void adapter.copyToClipboard(
-              title ? `@${relPath} (${title})` : `@${relPath}`,
-              relPath
-            ),
           onEditSource:
             block.type === 'diagram' && block.diagram.source === 'fence'
               ? () => openBlockEditor(wrapper, blocks, i)

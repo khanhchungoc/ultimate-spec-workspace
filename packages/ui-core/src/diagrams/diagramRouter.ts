@@ -1,6 +1,9 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
   attachDiagramInteraction,
+  centerOffset,
+  DEFAULT_DIAGRAM_ZOOM,
+  scaledContentHeight,
   hideUntilReady,
   injectDiagramHostScript,
 } from './diagramInteraction.ts';
@@ -24,7 +27,6 @@ export interface DiagramMountCallbacks {
   onOpenSource?: (relPath: string) => void;
   onSaveHtmlDiagram?: (relPath: string, html: string) => void;
   onSaveMermaidDiagram?: (mermaid: string) => void;
-  onQuoteDiagram?: (relPath: string, title: string) => void;
   onEditSource?: () => void;
   theme?: 'light' | 'dark';
   standalone?: boolean;
@@ -171,7 +173,8 @@ function setupFullscreenControl(
   const syncUi = (isFs: boolean) => {
     if (!fsBtn) return;
     const label = isFs ? 'Exit Fullscreen' : 'Fullscreen';
-    fsBtn.textContent = label;
+    fsBtn.textContent = isFs ? '\u2715' : '\u26F6';
+    fsBtn.title = label;
     fsBtn.setAttribute('aria-label', label);
     fsBtn.setAttribute('aria-pressed', String(isFs));
   };
@@ -245,6 +248,22 @@ function setupFullscreenControl(
   };
 }
 
+/** Bottom-right corner button that toggles fullscreen for the card. */
+function mountFullscreenControl(doc: Document, card: HTMLElement): FullscreenController {
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'sb-diagram-fullscreen-btn';
+  btn.addEventListener('click', () => ctrl.toggle());
+  card.appendChild(btn);
+  const ctrl = setupFullscreenControl(doc, card, btn);
+  const destroy = ctrl.destroy;
+  ctrl.destroy = () => {
+    destroy();
+    btn.remove();
+  };
+  return ctrl;
+}
+
 function triggerBlobDownload(doc: Document, blob: Blob, filename: string): void {
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
   const url = URL.createObjectURL(blob);
@@ -256,44 +275,6 @@ function triggerBlobDownload(doc: Document, blob: Blob, filename: string): void 
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
-}
-
-function exportSvgToPng(doc: Document, svgMarkup: string, filename: string): void {
-  try {
-    if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-      return;
-    }
-    const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const canvas = doc.createElement('canvas');
-        const width = img.naturalWidth || img.width || 800;
-        const height = img.naturalHeight || img.height || 600;
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          if (typeof canvas.toBlob === 'function') {
-            canvas.toBlob((pngBlob) => {
-              if (pngBlob) triggerBlobDownload(doc, pngBlob, filename);
-              URL.revokeObjectURL(url);
-            }, 'image/png');
-            return;
-          }
-        }
-      } catch {
-        // Ignore export failures in restricted environments.
-      }
-      URL.revokeObjectURL(url);
-    };
-    img.onerror = () => URL.revokeObjectURL(url);
-    img.src = url;
-  } catch {
-    // Fallback cleanly in non-browser environments.
-  }
 }
 
 function buildDiagramCardShell(
@@ -317,7 +298,7 @@ function buildDiagramCardShell(
   return { card, actionsEl };
 }
 
-function deriveDownloadName(descriptor: DiagramDescriptor, ext: 'svg' | 'png'): string {
+function deriveDownloadName(descriptor: DiagramDescriptor, ext: 'svg'): string {
   const base = (descriptor.path ?? descriptor.title ?? 'diagram')
     .split(/[\\/]/)
     .pop()
@@ -342,11 +323,7 @@ function mountHtmlDiagram(
   iframe.srcdoc = injectDiagramHostScript(initialContent ?? '');
   hideUntilReady(iframe);
 
-  const fsBtn = createActionButton(doc, 'Fullscreen', 'sb-diagram-fullscreen-btn', () => {
-    fsCtrl.toggle();
-  });
-  const fsCtrl = setupFullscreenControl(doc, card, fsBtn);
-  actionsEl.appendChild(fsBtn);
+  const fsCtrl = mountFullscreenControl(doc, card);
 
   if (descriptor.path) {
     const relPath = descriptor.path;
@@ -362,37 +339,6 @@ function mountHtmlDiagram(
       )
     );
   }
-
-  actionsEl.appendChild(
-    createActionButton(
-      doc,
-      'Export PNG',
-      'sb-diagram-export-png-btn',
-      () => {
-        try {
-          iframe.contentWindow?.postMessage({ type: 'export-png' }, '*');
-        } catch {
-          // Clean no-op fallback if cross-frame messaging is unavailable.
-        }
-      },
-      'Export diagram as PNG'
-    )
-  );
-
-  actionsEl.appendChild(
-    createActionButton(
-      doc,
-      'Quote',
-      'sb-diagram-quote-btn',
-      () => {
-        currentCallbacks.onQuoteDiagram?.(
-          descriptor.path ?? '',
-          descriptor.title || descriptor.path || 'HTML Diagram'
-        );
-      },
-      'Quote diagram reference'
-    )
-  );
 
   card.appendChild(iframe);
   const interaction = attachDiagramInteraction(doc, card, () => iframe, { toolbar: actionsEl });
@@ -476,7 +422,9 @@ function mountMermaidDiagram(
   let renderSeq = 0;
   let ultimateIframe: HTMLIFrameElement | null = null;
 
-  let scale = 1;
+  let scale = DEFAULT_DIAGRAM_ZOOM;
+  let appliedScale = 1; // scale last written to the stage (none yet)
+  let userAdjusted = false;
   let tx = 0;
   let ty = 0;
   let isDragging = false;
@@ -493,8 +441,11 @@ function mountMermaidDiagram(
   viewport.appendChild(stage);
   card.appendChild(viewport);
 
-  const fsCtrl = setupFullscreenControl(doc, card);
-  const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport, { toolbar: actionsEl });
+  const fsCtrl = mountFullscreenControl(doc, card);
+  const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport, {
+    toolbar: actionsEl,
+    fitFrame: !callbacks.standalone,
+  });
 
   const win = typeof window !== 'undefined' ? window : null;
   const onMessage = (event: MessageEvent) => {
@@ -515,21 +466,61 @@ function mountMermaidDiagram(
   }
 
   const applyTransform = () => {
+    appliedScale = scale;
     stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
     stage.style.transformOrigin = '0 0';
   };
 
   const setZoom = (nextScale: number) => {
+    userAdjusted = true;
     scale = Math.min(4, Math.max(0.25, Number(nextScale.toFixed(2))));
     applyTransform();
   };
 
+  /** Default view: 80% zoom, centred, with the preview box sized to the diagram. */
   const resetView = () => {
-    scale = 1;
+    userAdjusted = false;
+    scale = DEFAULT_DIAGRAM_ZOOM;
     tx = 0;
     ty = 0;
+    const svg = renderedSvg ? (stage.firstElementChild as HTMLElement | null) : null;
+    if (svg && typeof svg.getBoundingClientRect === 'function') {
+      // Layout size is unaffected by the stage transform, so measure at the current scale.
+      const rect = svg.getBoundingClientRect();
+      const naturalW = rect.width / appliedScale;
+      const naturalH = rect.height / appliedScale;
+      if (naturalH > 0) {
+        tx = centerOffset(viewport.clientWidth - viewportPadding(), naturalW, scale);
+        // Padding comes from CSS; max-height there caps large diagrams.
+        viewport.style.height = `calc(${scaledContentHeight(naturalH, scale)}px + 2 * var(--space-16))`;
+      }
+    } else {
+      viewport.style.height = '';
+    }
     applyTransform();
   };
+
+  const viewportPadding = () => {
+    const pad = parseFloat(win?.getComputedStyle?.(viewport).paddingLeft ?? '');
+    return (Number.isFinite(pad) ? pad : 0) * 2;
+  };
+
+  // Re-fit when the column width changes (the SVG scales with it) unless the user took over.
+  let lastWidth = 0;
+  let viewportRo: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    try {
+      viewportRo = new ResizeObserver(() => {
+        const w = viewport.clientWidth;
+        if (w === lastWidth) return;
+        lastWidth = w;
+        if (renderedSvg && !userAdjusted && !card.classList.contains('sb-diagram-fullscreen')) resetView();
+      });
+      viewportRo.observe(viewport);
+    } catch {
+      viewportRo = null;
+    }
+  }
 
   const onWheel = (event: WheelEvent) => {
     // Only a focused (clicked) diagram captures the wheel; otherwise the page scrolls.
@@ -542,6 +533,7 @@ function mountMermaidDiagram(
   const onPointerDown = (event: PointerEvent) => {
     if (!renderedSvg || !interaction.isActive()) return;
     isDragging = true;
+    userAdjusted = true;
     interaction.setDragging(true);
     dragStartX = event.clientX;
     dragStartY = event.clientY;
@@ -581,33 +573,7 @@ function mountMermaidDiagram(
     interaction.sync();
   };
 
-  const appendSharedActions = (opts: { includeFullscreen?: boolean; includeExportPng?: boolean } = {}) => {
-    if (opts.includeFullscreen) {
-      const fsBtn = createActionButton(doc, 'Fullscreen', 'sb-diagram-fullscreen-btn', () => {
-        fsCtrl.toggle();
-      });
-      actionsEl.appendChild(fsBtn);
-    }
-
-    if (opts.includeExportPng && ultimateIframe) {
-      const targetIframe = ultimateIframe;
-      actionsEl.appendChild(
-        createActionButton(
-          doc,
-          'Export PNG',
-          'sb-diagram-export-png-btn',
-          () => {
-            try {
-              targetIframe.contentWindow?.postMessage({ type: 'export-png' }, '*');
-            } catch {
-              // Clean no-op fallback if cross-frame messaging is unavailable.
-            }
-          },
-          'Export diagram as PNG'
-        )
-      );
-    }
-
+  const appendSharedActions = () => {
     if (currentCallbacks.onEditSource) {
       actionsEl.appendChild(
         createActionButton(
@@ -637,22 +603,6 @@ function mountMermaidDiagram(
       );
     }
 
-    if (currentCallbacks.onQuoteDiagram) {
-      actionsEl.appendChild(
-        createActionButton(
-          doc,
-          'Quote',
-          'sb-diagram-quote-btn',
-          () => {
-            currentCallbacks.onQuoteDiagram?.(
-              descriptor.path ?? '',
-              descriptor.title || descriptor.path || 'Mermaid Diagram'
-            );
-          },
-          'Quote diagram reference'
-        )
-      );
-    }
   };
 
   const renderActions = (hasSvg: boolean) => {
@@ -681,18 +631,6 @@ function mountMermaidDiagram(
           'Export diagram as SVG'
         )
       );
-      actionsEl.appendChild(
-        createActionButton(
-          doc,
-          'Export PNG',
-          'sb-diagram-export-png-btn',
-          () => {
-            if (!renderedSvg) return;
-            exportSvgToPng(doc, renderedSvg, deriveDownloadName(descriptor, 'png'));
-          },
-          'Export diagram as PNG'
-        )
-      );
     } else {
       actionsEl.appendChild(
         createActionButton(
@@ -712,7 +650,7 @@ function mountMermaidDiagram(
 
   const renderUltimateActions = () => {
     actionsEl.innerHTML = '';
-    appendSharedActions({ includeFullscreen: true, includeExportPng: true });
+    appendSharedActions();
   };
 
   const renderOfflineFallback = (reason: string) => {
@@ -778,7 +716,7 @@ function mountMermaidDiagram(
           if (res && 'bindFunctions' in res && typeof res.bindFunctions === 'function') {
             res.bindFunctions(stage);
           }
-          applyTransform();
+          resetView();
           renderActions(true);
         })
         .catch(() => {
@@ -861,6 +799,7 @@ function mountMermaidDiagram(
       if (win) {
         win.removeEventListener('message', onMessage);
       }
+      viewportRo?.disconnect();
       viewport.removeEventListener('wheel', onWheel);
       viewport.removeEventListener('pointerdown', onPointerDown);
       viewport.removeEventListener('pointermove', onPointerMove);
@@ -932,21 +871,6 @@ function mountOfflineDiagram(
       )
     );
   }
-
-  actionsEl.appendChild(
-    createActionButton(
-      doc,
-      'Quote',
-      'sb-diagram-quote-btn',
-      () => {
-        currentCallbacks.onQuoteDiagram?.(
-          descriptor.path ?? '',
-          descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`
-        );
-      },
-      'Quote diagram reference'
-    )
-  );
 
   card.appendChild(body);
   const interaction = attachDiagramInteraction(doc, card, () => body, { toolbar: actionsEl });
