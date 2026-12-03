@@ -172,8 +172,8 @@ function setupFullscreenControl(
 
   const syncUi = (isFs: boolean) => {
     if (!fsBtn) return;
-    const label = isFs ? 'Exit Fullscreen' : 'Fullscreen';
-    fsBtn.textContent = isFs ? '\u2715' : '\u26F6';
+    const label = isFs ? 'Exit Fullscreen' : 'Full screen';
+    fsBtn.textContent = isFs ? `\u2715 ${label}` : `\u26F6 ${label}`;
     fsBtn.title = label;
     fsBtn.setAttribute('aria-label', label);
     fsBtn.setAttribute('aria-pressed', String(isFs));
@@ -574,20 +574,6 @@ function mountMermaidDiagram(
   };
 
   const appendSharedActions = () => {
-    if (currentCallbacks.onEditSource) {
-      actionsEl.appendChild(
-        createActionButton(
-          doc,
-          'Edit Source',
-          'sb-diagram-edit-btn',
-          () => {
-            currentCallbacks.onEditSource?.();
-          },
-          'Edit Mermaid source'
-        )
-      );
-    }
-
     if (descriptor.path) {
       const relPath = descriptor.path;
       actionsEl.appendChild(
