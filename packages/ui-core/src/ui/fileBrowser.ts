@@ -152,6 +152,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
 
   let cachedTree: FileTreeNode[] = [];
+  /** Shown instead of the list until a tree has loaded, or when loading failed. */
+  let statusText: string | null = 'Loading files…';
   let activePath = '';
   let activeShown = true;
   const expandedDirs = new Set<string>();
@@ -455,9 +457,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           .join('\u0000')
       : null;
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
-    treeEl.innerHTML = `<div class="sb-tree-inner">${
-      !treeHtml && searchEl.value.trim() ? noMatchHtml(searchEl.value) : treeHtml
-    }</div>`;
+    const body = statusText
+      ? `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
+      : !treeHtml && searchEl.value.trim()
+        ? noMatchHtml(searchEl.value)
+        : treeHtml;
+    treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) =>
@@ -480,7 +485,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   async function reload() {
-    cachedTree = await host.listTree();
+    try {
+      cachedTree = await host.listTree();
+      statusText = cachedTree.length ? null : 'This folder has no files.';
+    } catch (err) {
+      cachedTree = [];
+      statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
+    }
     updateCollapseAllButton();
     render();
   }

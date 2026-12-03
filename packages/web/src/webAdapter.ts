@@ -19,6 +19,7 @@ import { joinPath, normalizePath, parentDir, type FolderStore } from './folderSt
 const SKIP_NAMES = new Set([
   'node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review',
   '.svn', '.hg', 'CVS', '.DS_Store', 'Thumbs.db',
+  '.venv', 'venv', '.next', '.nuxt', '.gradle', '.terraform',
 ]);
 const SNIP_DIR = '.spec-review/snips';
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
@@ -132,21 +133,31 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     throw new Error(`File not found: ${rel}`);
   }
 
+  /**
+   * A folder that cannot be read shows no children, so one bad folder never empties its
+   * siblings. The top folder is the exception: failing there must reach the user.
+   */
   async function walk(dir: string): Promise<FileTreeNode[]> {
     let entries;
     try {
       entries = await store.list(dir);
-    } catch {
-      return [];
+    } catch (err) {
+      if (dir) return [];
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Could not read the folder "${store.name}": ${reason}`);
     }
-    const dirs: FileTreeNode[] = [];
     const files: FileTreeNode[] = [];
-    for (const e of entries) {
-      if (SKIP_NAMES.has(e.name)) continue;
-      const path = dir ? `${dir}/${e.name}` : e.name;
-      if (e.kind === 'dir') dirs.push({ name: e.name, path, kind: 'dir', children: await walk(path) });
-      else files.push({ name: e.name, path, kind: 'file' });
-    }
+    const dirs = await Promise.all(
+      entries.flatMap((e) => {
+        if (SKIP_NAMES.has(e.name)) return [];
+        const path = dir ? `${dir}/${e.name}` : e.name;
+        if (e.kind !== 'dir') {
+          files.push({ name: e.name, path, kind: 'file' });
+          return [];
+        }
+        return [walk(path).then((children): FileTreeNode => ({ name: e.name, path, kind: 'dir', children }))];
+      })
+    );
     const byName = (a: FileTreeNode, b: FileTreeNode) => a.name.localeCompare(b.name);
     return [...dirs.sort(byName), ...files.sort(byName)];
   }
@@ -168,7 +179,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   }
 
   return {
-    capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
+    capabilities: { gitHistory: false, gitFetch: false, gitPush: false, dockedFilePanel: true },
 
     getActivePath: async () => currentPath,
     async listTree() {
@@ -277,7 +288,12 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     async checkForChanges(withTree = true) {
       if (withTree && lastTree) {
         const before = lastTree;
-        const after = flattenFiles(await walk(''));
+        let after: Set<string>;
+        try {
+          after = flattenFiles(await walk(''));
+        } catch {
+          return; // Folder unreadable right now: keep the list as it is.
+        }
         const added = [...after].filter((p) => !before.has(p));
         const removed = [...before].filter((p) => !after.has(p));
         if (added.length || removed.length) {
