@@ -341,34 +341,64 @@ body {
   --sb-ide-syn-deleted: initial;
 }
 
-/* Shared thin themed scrollbars for every scroll container inside the app. */
+/* Shared thin themed scrollbars for every scroll container inside the app,
+   including root viewport/file explorer/viewer scrollbars without WebKit arrow buttons. */
+html,
+body,
 .sb-root {
   scrollbar-color: var(--sb-border) transparent;
 }
 
+html,
+body,
+.sb-root,
 .sb-root * {
   scrollbar-width: thin;
 }
 
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button,
+.sb-root::-webkit-scrollbar-button,
+.sb-root *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @supports not (scrollbar-color: auto) {
+  html,
+  body,
+  .sb-root,
   .sb-root * {
     scrollbar-width: auto;
   }
 
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .sb-root::-webkit-scrollbar,
   .sb-root *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
 
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track,
+  .sb-root::-webkit-scrollbar-track,
   .sb-root *::-webkit-scrollbar-track {
     background: transparent;
   }
 
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb,
+  .sb-root::-webkit-scrollbar-thumb,
   .sb-root *::-webkit-scrollbar-thumb {
     background: var(--sb-border);
     border-radius: var(--radius-pill);
   }
 
+  html::-webkit-scrollbar-thumb:hover,
+  body::-webkit-scrollbar-thumb:hover,
+  .sb-root::-webkit-scrollbar-thumb:hover,
   .sb-root *::-webkit-scrollbar-thumb:hover {
     background: var(--sb-muted);
   }
@@ -4881,6 +4911,19 @@ th:focus-within .sb-col-handle-btn,
   transition: color var(--dur-micro, 100ms) var(--curve-out, ease);
 }
 
+/* Heading controls step down in visual weight while retaining semantic heading hues. */
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 18px; height: 18px; color: var(--sb-h1); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 16.5px; height: 16.5px; color: var(--sb-h2); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 15px; height: 15px; color: var(--sb-h3); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 14px; height: 14px; color: var(--sb-h4); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 13px; height: 13px; color: var(--sb-h5); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 12px; height: 12px; color: var(--sb-h6); }
+
+.sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"]:hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"][aria-expanded="true"] .sb-icon {
+  color: var(--sb-accent);
+}
+
 .sb-actionbar .sb-actionbar-btn:hover:not(:disabled) {
   background: var(--sb-action-hover);
 }
@@ -4995,6 +5038,62 @@ th:focus-within .sb-col-handle-btn,
   background: var(--sb-action-hover);
   color: var(--sb-fg);
   outline: none;
+}
+
+/* Heading icons decrease in size from H1 to H6 and carry the semantic heading palette. */
+.sb-insert-tile[data-sub-kind="heading1"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading1"] .sb-actionbar-menu-icon .sb-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--sb-h1);
+}
+
+.sb-insert-tile[data-sub-kind="heading2"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading2"] .sb-actionbar-menu-icon .sb-icon {
+  width: 16.5px;
+  height: 16.5px;
+  color: var(--sb-h2);
+}
+
+.sb-insert-tile[data-sub-kind="heading3"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading3"] .sb-actionbar-menu-icon .sb-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--sb-h3);
+}
+
+.sb-insert-tile[data-sub-kind="heading4"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading4"] .sb-actionbar-menu-icon .sb-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--sb-h4);
+}
+
+.sb-insert-tile[data-sub-kind="heading5"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading5"] .sb-actionbar-menu-icon .sb-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--sb-h5);
+}
+
+.sb-insert-tile[data-sub-kind="heading6"] .sb-icon,
+.sb-actionbar-menu-item[data-sub-kind="heading6"] .sb-actionbar-menu-icon .sb-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--sb-h6);
+}
+
+.sb-actionbar-menu-item[data-sub-kind^="heading"].is-active .sb-actionbar-menu-icon .sb-icon {
+  color: var(--sb-accent);
+}
+
+.sb-insert-tile[data-sub-kind="heading1"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading2"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading3"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading4"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading5"]:hover:not(:disabled) .sb-icon,
+.sb-insert-tile[data-sub-kind="heading6"]:hover:not(:disabled) .sb-icon {
+  color: var(--sb-accent);
 }
 
 .sb-insert-grid {
