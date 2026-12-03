@@ -82,11 +82,20 @@ function formatNote(note: ReviewNote, index: number): string {
   return lines.join('\n');
 }
 
-export function formatReviewNotesForChat(notes: readonly ReviewNote[]): string {
-  if (notes.length === 0) return '';
+/** The copied text in pieces: a header line plus one block per note (the tray shows each with its own delete button). */
+export function formatReviewNoteParts(notes: readonly ReviewNote[]): {
+  header: string;
+  items: Array<{ id: string; text: string }>;
+} {
+  if (notes.length === 0) return { header: '', items: [] };
   const files = new Set(notes.map((n) => normalizePath(n.path))).size;
   const header = `Review notes (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
-  return [header, ...notes.map(formatNote)].join('\n\n');
+  return { header, items: notes.map((n, i) => ({ id: n.id, text: formatNote(n, i) })) };
+}
+
+export function formatReviewNotesForChat(notes: readonly ReviewNote[]): string {
+  const { header, items } = formatReviewNoteParts(notes);
+  return header ? [header, ...items.map((i) => i.text)].join('\n\n') : '';
 }
 
 /** Notes per normalised file path (drives the file browser count badges). */

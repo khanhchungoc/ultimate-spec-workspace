@@ -6,6 +6,7 @@ import {
   createReviewNoteId,
   formatReviewNoteLocation,
   formatReviewNotesForChat,
+  formatReviewNoteParts,
   type ReviewNote,
 } from '../src/markdown/reviewNotes.ts';
 
@@ -147,4 +148,16 @@ test('snip note without region; counts by path; non-snip unchanged', () => {
   const t = { id: 't', path: 'a.md', kind: 'text' as const, startLine: 1, snippet: 'hi', context: 'ctx', region: { x: 1, y: 2, width: 3, height: 4 }, comment: 'c' };
   assert.equal(formatReviewNoteLocation(t), '@a.md:L1 (ctx)');
   assert.equal(formatReviewNotesForChat([t]), 'Review notes (1 item, 1 file)\n\n1. @a.md:L1 (ctx)\n   > hi\n   Note: c');
+});
+
+test('formatReviewNoteParts splits the copied text into a header and one block per note', () => {
+  const notes = [
+    { id: 'a', path: 'specs/a.md', kind: 'text' as const, startLine: 3, endLine: 3, snippet: 'MUST', comment: 'x' },
+    { id: 'b', path: 'specs/b.md', kind: 'file' as const, snippet: '', comment: 'y' },
+  ];
+  const parts = formatReviewNoteParts(notes);
+  assert.equal(parts.header, 'Review notes (2 items, 2 files)');
+  assert.deepEqual(parts.items.map((i) => i.id), ['a', 'b']);
+  assert.equal(formatReviewNotesForChat(notes), [parts.header, ...parts.items.map((i) => i.text)].join('\n\n'));
+  assert.deepEqual(formatReviewNoteParts([]), { header: '', items: [] });
 });
