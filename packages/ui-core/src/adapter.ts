@@ -44,6 +44,13 @@ export interface ExternalChangeEvent {
   htmlDiagrams?: Record<string, string>;
 }
 
+/** Review mode state shared with other file lists (the VS Code sidebar). */
+export interface ReviewSyncState {
+  active: boolean;
+  /** Notes per relative file path. */
+  counts: Record<string, number>;
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
@@ -80,4 +87,15 @@ export interface StorageAdapter {
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
+  /** Review mode turned on/off or its notes changed (so the sidebar can show counts). */
+  reviewStateChanged?(state: ReviewSyncState): void;
+  /**
+   * Save a review-mode snip (PNG crop) as a temporary file the agent can read.
+   * `fileName` is a plain `name.png`; returns its relative path.
+   */
+  saveReviewSnip?(fileName: string, pngBase64: string): Promise<string>;
+  /** Delete all temporary review snips (called when review mode starts). */
+  clearReviewSnips?(): Promise<void>;
+  /** Another file list (the VS Code sidebar) asked for a whole-file review note. */
+  onAddFileNoteRequest?(callback: (relativePath: string) => void): () => void;
 }
