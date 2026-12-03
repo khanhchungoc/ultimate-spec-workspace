@@ -14,7 +14,14 @@ Read, edit, and review Markdown specifications like a modern document—while ke
 
 </div>
 
-> **Demo video coming soon:** a short tour of AI citations, live file activity, visual diffs, Mermaid diagrams, linked-spec previews, and Confluence-style editing.
+## Product tour
+
+![Ultimate Spec Explorer demo highlights](docs/media/ultimate-spec-explorer-teaser.gif)
+
+- **Watch full walkthrough (1080p desktop, 88s):** [`docs/media/ultimate-spec-explorer-demo.mp4`](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo.mp4)
+- **Watch mobile-friendly zoom-follow walkthrough (720p, 88s):** [`docs/media/ultimate-spec-explorer-demo-mobile.mp4`](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo-mobile.mp4)
+
+> Covers live AI file activity, Outline & File Metadata, visual inline diffs, **Cite for Chat** (text, table rows, cropped image snips, whole files), interactive Mermaid diagrams (edit, zoom, pan, save), linked-spec bottom sheets, and Confluence-like editing with Table Spotlight.
 
 ## Why Ultimate Spec Explorer?
 
