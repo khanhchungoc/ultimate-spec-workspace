@@ -121,17 +121,17 @@ export function createFileOps(deps: FileOpsDeps) {
   }
 
   /** Asks before moving when links would break. Returns null when cancelled. */
-  async function confirmLinkUpdates(moves: Move[]): Promise<LinkPlan | null> {
+  async function confirmLinkUpdates(moves: Move[], verb: 'Moving' | 'Renaming'): Promise<LinkPlan | null> {
     const plan = planLinkUpdates(moves);
     if (plan.length === 0) return plan;
     const names = plan.map((p) => deps.toRel(p.newAbs) || path.basename(p.newAbs));
     const shown = names.slice(0, 15).map((n) => `• ${n}`);
     if (names.length > 15) shown.push(`…and ${names.length - 15} more`);
     const update = 'Update links';
-    const skip = 'Move without updating';
+    const skip = verb === 'Renaming' ? 'Rename without updating' : 'Move without updating';
     const what = moves.length === 1 ? `"${path.basename(moves[0].from)}"` : `${moves.length} items`;
     const pick = await vscode.window.showWarningMessage(
-      `Moving ${what} affects links in ${names.length} ${names.length === 1 ? 'file' : 'files'}. Update the links?`,
+      `${verb} ${what} affects links in ${names.length} ${names.length === 1 ? 'file' : 'files'}. Update the links?`,
       { modal: true, detail: shown.join('\n') },
       update,
       skip
@@ -159,9 +159,9 @@ export function createFileOps(deps: FileOpsDeps) {
     return applyMoves(moves);
   }
 
-  async function applyMoves(moves: Move[]): Promise<string[]> {
+  async function applyMoves(moves: Move[], verb: 'Moving' | 'Renaming' = 'Moving'): Promise<string[]> {
     if (moves.length === 0) return [];
-    const plan = await confirmLinkUpdates(moves);
+    const plan = await confirmLinkUpdates(moves, verb);
     if (!plan) return [];
     for (const m of moves) {
       deps.markOwnChange(m.from);
@@ -251,7 +251,7 @@ export function createFileOps(deps: FileOpsDeps) {
         const dest = path.join(path.dirname(src), checkName(op.newName));
         if (samePath(src, dest) && path.basename(src) === path.basename(dest)) return { paths: [op.path] };
         if (exists(dest) && !samePath(src, dest)) throw new Error(`"${op.newName}" already exists`);
-        return { paths: await applyMoves([{ from: src, to: dest }]) };
+        return { paths: await applyMoves([{ from: src, to: dest }], 'Renaming') };
       }
       case 'move':
         return { paths: await moveAll(op.paths.map(mustResolve), mustResolve(op.targetDir)) };

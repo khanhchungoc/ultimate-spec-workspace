@@ -4,7 +4,8 @@ import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, LINKING_EXTENSIONS, type FileOp } from './fileOps';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test', '.spec-review']);
+/** Dependency, build and cache folders left out of file lists (hidden "." folders are too, except .github). */
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
 /** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
 const REVIEW_SNIP_DIR = '.spec-review/snips';
 /** Snip folder as a workspace-relative path (multi-root: under the first folder, prefixed like other paths). */
@@ -12,34 +13,10 @@ function reviewSnipDirRel(): string {
   const folders = vscode.workspace.workspaceFolders ?? [];
   return folders.length > 1 ? `${folders[0].name}/${REVIEW_SNIP_DIR}` : REVIEW_SNIP_DIR;
 }
-const SPEC_FILE_EXTENSIONS = [
-  '.md',
-  '.mmd',
-  '.mermaid',
-  '.html',
-  '.drawio',
-  '.dio',
-  '.drawio.svg',
-  '.bpmn',
-  '.dmn',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-  '.svg',
-  '.avif',
-  '.bmp',
-  '.ico',
-  '.xlsx',
-  '.csv',
-  '.tsv',
-  '.eml',
-  '.msg',
-];
 const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
+  '.markdown',
   '.mmd',
   '.mermaid',
   '.html',
@@ -58,7 +35,10 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.eml',
   '.msg',
 ]);
-const WATCH_GLOB = '**/*.{md,html,mmd,mermaid,xlsx,csv,tsv,eml,msg,png,jpg,jpeg,webp,gif,svg,avif,bmp,ico}';
+/** File lists show every file, so every change is watched (skipped folders are filtered out). */
+const WATCH_GLOB = '**/*';
+/** Office documents the spec browser cannot show: they open in their own app (Word, PowerPoint...). */
+const OFFICE_EXTERNAL_EXTENSIONS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsm', '.pdf', '.vsd', '.vsdx']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
 const recentlySaved = new Map<string, number>();
@@ -136,11 +116,6 @@ function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-function isSpecFile(fileName: string): boolean {
-  const lower = fileName.toLowerCase();
-  return SPEC_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext));
-}
-
 function isPreviewableSpecFile(fileName: string): boolean {
   return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
 }
@@ -187,7 +162,7 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
       if (children.length > 0 || isEmptyDir(fullPath)) {
         dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
       }
-    } else if (entry.isFile() && isSpecFile(entry.name)) {
+    } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
     }
   }
@@ -376,7 +351,20 @@ function readHtmlDiagramsFromDisk(
 function hasSkippedDirSegment(relPath: string): boolean {
   return normalizeSlashes(relPath)
     .split('/')
-    .some((seg) => SKIP_DIRS.has(seg));
+    .some((seg) => SKIP_DIRS.has(seg) || (seg.startsWith('.') && seg !== '.github'));
+}
+
+/**
+ * Watcher events for folders (not files): the lists just reload. A deleted
+ * path cannot be checked, so one without an extension counts as a folder.
+ */
+function isFolderEvent(fsPath: string, kind: 'created' | 'changed' | 'deleted'): boolean {
+  if (kind === 'deleted') return !path.extname(fsPath);
+  try {
+    return fs.statSync(fsPath).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function normalizeFsKey(fsPath: string): string {
@@ -486,6 +474,8 @@ async function openSpecFileInNewTab(
         headingSlug,
       });
     }
+  } else if (OFFICE_EXTERNAL_EXTENSIONS.has(ext)) {
+    await vscode.env.openExternal(targetUri);
   } else if (isPreviewableSpecFile(target.resolved)) {
     const panel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
@@ -543,13 +533,17 @@ function bindSpecBrowserWebview(
     if (kind === 'created' && wasRecentlySaved(uri.fsPath)) return;
     const rel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!rel || hasSkippedDirSegment(rel)) return;
+    if (isFolderEvent(uri.fsPath, kind)) {
+      webviewPanel.webview.postMessage({ type: 'reload' });
+      return;
+    }
     webviewPanel.webview.postMessage({ type: 'fileActivity', path: rel, kind });
   };
   const createSub = watcher.onDidCreate((uri) => postFileEvent(uri, 'created'));
   const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
 
   const watcherSub = watcher.onDidChange((uri) => {
-    if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath)) return;
+    if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath) || isFolderEvent(uri.fsPath, 'changed')) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
     webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel, kind: 'changed' });
@@ -1025,6 +1019,7 @@ export function activate(context: vscode.ExtensionContext) {
     },
     wasRecentlySaved,
     wasOwnChange,
+    isFolderEvent,
     fileOp: runFileOp,
     openInBrowser: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
