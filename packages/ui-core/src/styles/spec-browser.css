@@ -1001,11 +1001,13 @@ body {
 }
 
 .sb-tree-item:hover {
+  --sb-row-tint: var(--sb-hover);
   background: var(--sb-hover);
   color: var(--sb-fg);
 }
 
 .sb-tree-item.active {
+  --sb-row-tint: var(--sb-raised);
   background: var(--sb-raised);
   color: var(--sb-fg);
   font-weight: 600;
@@ -1016,18 +1018,57 @@ body {
   outline-offset: -2px;
 }
 
+/* Busy bar: thin sliding bar over the top of the tree while a file operation runs. */
+.sb-fb-busy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sb-fb-busy[hidden] {
+  display: none;
+}
+
+.sb-fb-busy-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: var(--vscode-progressBar-background, var(--sb-accent));
+  animation: sbBusySlide 1.2s ease-in-out infinite;
+}
+
+@keyframes sbBusySlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(340%); }
+}
+
+/* Working feedback, not decoration: keeps moving under reduced motion, slower. */
+@media (prefers-reduced-motion: reduce) {
+  .sb-root .sb-fb-busy-bar {
+    animation: sbBusySlide 2.4s linear infinite !important;
+  }
+}
+
 /* File management: selection, drag and drop, typing a name, right-click menu. */
 .sb-file-browser {
   position: relative;
 }
 
 .sb-tree-item.is-selected:not(.active) {
-  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  background: var(--sb-row-tint);
   color: var(--sb-fg);
 }
 
-.sb-tree-item.is-selected.active {
-  box-shadow: inset 2px 0 0 var(--sb-accent);
+.sb-tree-item.is-drop-target {
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 18%, transparent);
 }
 
 .sb-tree-item.is-drop-target,
@@ -1095,23 +1136,46 @@ body {
 }
 
 .sb-tree-dir:hover {
+  --sb-row-tint: var(--sb-hover);
   background: var(--sb-hover);
   color: var(--sb-fg);
 }
 
 .sb-tree-type-icon {
+  position: sticky;
+  /* Offsets are measured from the tree's padding edge, so pull them out to the very edge. */
+  left: calc(-1 * var(--space-8));
+  z-index: 2;
+  background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   color: var(--sb-muted);
-  opacity: 0.82;
-  transition: color var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out);
+  --sb-icon-opacity: 0.82;
+  transition: color var(--dur-fast) var(--curve-out);
+}
+
+.sb-tree-type-icon .sb-icon {
+  opacity: var(--sb-icon-opacity, 0.82);
+  transition: opacity var(--dur-fast) var(--curve-out);
 }
 
 /* File list change markers: a small coloured letter, as in VS Code's
    source control (A added, M modified, D deleted). Folders get a dot.
    The marker gently pulses while the file is still being written. */
+.sb-tree-badges {
+  position: sticky;
+  right: calc(-1 * var(--space-8));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  align-self: stretch;
+  background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
+}
+
 .sb-tree-change {
   --sb-change-color: var(--sb-comment-hi);
   flex-shrink: 0;
@@ -1157,7 +1221,7 @@ body {
 }
 
 .sb-tree-item.is-deleted .sb-tree-type-icon {
-  opacity: 0.5;
+  --sb-icon-opacity: 0.5;
 }
 
 /* Live activity always animates, even with reduced motion: it signals
@@ -1177,14 +1241,14 @@ body {
 
 .sb-tree-folder-icon {
   color: var(--sb-secondary);
-  opacity: 0.85;
+  --sb-icon-opacity: 0.85;
 }
 
 .sb-tree-item.active .sb-tree-file-icon,
 .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon,
 .sb-tree-dir:hover + .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading) .sb-tree-file-icon {
   color: var(--sb-accent);
-  opacity: 1;
+  --sb-icon-opacity: 1;
 }
 
 .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon .sb-icon {
@@ -1196,7 +1260,7 @@ body {
 .sb-tree-dir:hover + .sb-tree-children > .sb-tree-dir .sb-tree-folder-icon,
 .sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover) .sb-tree-folder-icon {
   color: var(--sb-folder-highlight);
-  opacity: 1;
+  --sb-icon-opacity: 1;
 }
 
 .sb-tree-children {
@@ -4963,3 +5027,141 @@ tr.sb-comment-hover > th {
   }
 }
 
+/* In-panel confirm dialog (VS Code style), shown inside the file browser or drawer. */
+.sb-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: var(--sb-z-modal);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-12);
+  box-sizing: border-box;
+  overflow: auto;
+  background: color-mix(in srgb, var(--sb-bg) 55%, transparent);
+  animation: sbDialogFade var(--dur-fast, 120ms) ease-out;
+}
+
+@keyframes sbDialogFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-dialog-backdrop {
+    animation: none;
+  }
+}
+
+.sb-dialog {
+  width: min(460px, 100%);
+  margin: auto;
+  box-sizing: border-box;
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--vscode-widget-border, var(--sb-border));
+  background: var(--vscode-editorWidget-background, var(--sb-surface));
+  color: var(--vscode-editorWidget-foreground, var(--sb-fg));
+  box-shadow: var(--vscode-widget-shadow, var(--sb-shadow-lg));
+  font-size: var(--text-sm);
+}
+
+.sb-dialog:focus {
+  outline: none;
+}
+
+.sb-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.sb-dialog-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.sb-dialog-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sb-dialog-message {
+  margin: var(--space-8) 0 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sb-dialog-section {
+  margin-top: var(--space-8);
+}
+
+.sb-dialog-section-heading {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-muted);
+}
+
+.sb-dialog-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  background: var(--vscode-textCodeBlock-background, var(--sb-raised));
+  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.sb-dialog-list li {
+  white-space: nowrap;
+}
+
+.sb-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+
+.sb-dialog-btn {
+  padding: 4px var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.sb-dialog-btn.is-primary {
+  background: var(--vscode-button-background, var(--sb-accent));
+  color: var(--vscode-button-foreground, #fff);
+}
+
+.sb-dialog-btn.is-primary:hover {
+  background: var(--vscode-button-hoverBackground, color-mix(in srgb, var(--sb-accent) 85%, #000));
+}
+
+.sb-dialog-btn.is-secondary {
+  background: var(--vscode-button-secondaryBackground, var(--sb-raised));
+  color: var(--vscode-button-secondaryForeground, var(--sb-fg));
+}
+
+.sb-dialog-btn.is-secondary:hover {
+  background: var(--vscode-button-secondaryHoverBackground, var(--sb-hover));
+}
+
+.sb-dialog-btn:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, var(--sb-accent));
+  outline-offset: 2px;
+}
