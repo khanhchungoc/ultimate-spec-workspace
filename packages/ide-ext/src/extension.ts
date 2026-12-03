@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, LINKING_EXTENSIONS, type FileOp } from './fileOps';
+import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 
 /** Dependency, build and cache folders left out of file lists (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
@@ -37,7 +38,10 @@ const PREVIEWABLE_EXTENSIONS = new Set([
 ]);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
-/** Office documents the spec browser cannot show: they open in their own app (Word, PowerPoint...). */
+/**
+ * Office documents the spec browser cannot show: they open in their own app
+ * (Word, PowerPoint...), unless VS Code has a viewer for them (see opensInVsCodeViewer).
+ */
 const OFFICE_EXTERNAL_EXTENSIONS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsm', '.pdf', '.vsd', '.vsdx']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
@@ -440,6 +444,15 @@ async function saveExpandedDirs(context: vscode.ExtensionContext, dirs: string[]
   broadcastExpandedDirs(dirs);
 }
 
+/** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
+function opensInVsCodeViewer(fsPath: string): boolean {
+  const editors = vscode.extensions.all.flatMap(
+    (ext) => (ext.packageJSON?.contributes?.customEditors ?? []) as CustomEditorContribution[]
+  );
+  const associations = vscode.workspace.getConfiguration('workbench').get('editorAssociations');
+  return hasVsCodeViewer(fsPath, associations, editors, ['baSpecBrowser.editor']);
+}
+
 /** Opens a file in its own tab: Markdown in the spec browser editor, other previewable files in a new panel. */
 async function openSpecFileInNewTab(
   context: vscode.ExtensionContext,
@@ -474,7 +487,7 @@ async function openSpecFileInNewTab(
         headingSlug,
       });
     }
-  } else if (OFFICE_EXTERNAL_EXTENSIONS.has(ext)) {
+  } else if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
     await vscode.env.openExternal(targetUri);
   } else if (isPreviewableSpecFile(target.resolved)) {
     const panel = vscode.window.createWebviewPanel(
