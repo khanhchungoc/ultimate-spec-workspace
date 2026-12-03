@@ -78,6 +78,22 @@ import {
 } from './fileMetadata.ts';
 import { getFileTreeIconName, iconSvg } from './icons.ts';
 import {
+  addReviewNote,
+  createReviewNoteId,
+  formatReviewNotesForChat,
+  moveReviewNote,
+  removeReviewNote,
+  summarizeReviewNote,
+  updateReviewNoteComment,
+  type ReviewNote,
+} from '../markdown/reviewNotes.ts';
+import {
+  createReviewTray,
+  openReviewNoteComposer,
+  type AnchorRect,
+  type ReviewTrayController,
+} from './reviewTray.ts';
+import {
   attachLeftTabInteraction,
   closeActiveMoveMenu,
   createLeftTabButton,
@@ -177,6 +193,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
   let pendingQuoteBlock: SpecBlock | null = null;
+  // Review mode: temporary notes for the agent chat. In memory only; cleared on exit.
+  let reviewMode = false;
+  let reviewNotes: ReviewNote[] = [];
+  let reviewTray: ReviewTrayController | null = null;
+  let reviewComposer: { close(): void } | null = null;
   let activePreviewHandle: PreviewMountHandle | null = null;
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
@@ -228,6 +249,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 15)}<span>Panel</span></button>
           <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
+          <button class="sb-btn" id="sb-review-btn" type="button" aria-pressed="false" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('quote', 15)}<span>Review</span></button>
           <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 15)}<span>Raw file</span></button>
         </div>
         <button class="sb-btn" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" title="Settings">${iconSvg('settings', 15)}<span>Settings</span></button>
@@ -304,6 +326,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
+  const reviewBtnEl = container.querySelector('#sb-review-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
   const drawerResizerEl = container.querySelector('#sb-drawer-resizer') as HTMLElement;
@@ -3503,55 +3526,198 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function performQuote(fallbackBlock: SpecBlock | null) {
-    if (!activePath) return;
+  interface QuoteCapture {
+    startLine: number;
+    endLine: number;
+    snippet: string;
+    tableHeaderMd?: string;
+    rect: AnchorRect;
+  }
+
+  /** Reads the current document selection as a line-anchored quote (text or table rows). */
+  function captureSelectionQuote(): QuoteCapture | null {
     const sel = window.getSelection();
     const selectedText = sel ? sel.toString().trim() : '';
-    if (selectedText && sel && sel.rangeCount > 0) {
-      const range = sel.getRangeAt(0);
-      const anchorEl = sel.anchorNode?.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode?.parentElement;
-      const focusEl = sel.focusNode?.nodeType === 1 ? (sel.focusNode as Element) : sel.focusNode?.parentElement;
-      const aLineEl = anchorEl?.closest('[data-line],[data-start-line]');
-      const bLineEl = focusEl?.closest('[data-line],[data-start-line]');
-      const startLine = Number(aLineEl?.getAttribute('data-line') || aLineEl?.getAttribute('data-start-line') || 1);
-      const endLine = Number(bLineEl?.getAttribute('data-line') || bLineEl?.getAttribute('data-end-line') || startLine);
-      const tableWrap = anchorEl?.closest('.spec-table-wrap');
-      let tableHeaderMd: string | undefined;
-      let quoteBody = selectedText;
-      if (tableWrap) {
-        const ths = Array.from(tableWrap.querySelectorAll('thead th')).map((th) => th.textContent?.trim() ?? '');
-        if (ths.length > 0) {
-          tableHeaderMd = `| ${ths.join(' | ')} |\n| ${ths.map(() => ':---').join(' | ')} |`;
-          const bodyRows = Array.from(tableWrap.querySelectorAll('tbody tr')).filter((tr) =>
-            range.intersectsNode(tr)
-          );
-          if (bodyRows.length > 0) {
-            quoteBody = bodyRows
-              .map((tr) => {
-                const cells = Array.from(tr.querySelectorAll('td')).map((td) =>
-                  (td.textContent ?? '').trim().replace(/\r?\n/g, '<br>').replace(/\|/g, '\\|')
-                );
-                return `| ${cells.join(' | ')} |`;
-              })
-              .join('\n');
-          }
-        }
+    if (!selectedText || !sel || sel.rangeCount === 0) return null;
+    const range = sel.getRangeAt(0);
+    const anchorEl = sel.anchorNode?.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode?.parentElement;
+    const focusEl = sel.focusNode?.nodeType === 1 ? (sel.focusNode as Element) : sel.focusNode?.parentElement;
+    if (!anchorEl || !docEl.contains(anchorEl)) return null;
+    const aLineEl = anchorEl.closest('[data-line],[data-start-line]');
+    const bLineEl = focusEl?.closest('[data-line],[data-start-line]');
+    const aLine = Number(aLineEl?.getAttribute('data-line') || aLineEl?.getAttribute('data-start-line') || 1);
+    const bLine = Number(bLineEl?.getAttribute('data-line') || bLineEl?.getAttribute('data-end-line') || aLine);
+    const tableWrap = anchorEl.closest('.spec-table-wrap');
+    let tableHeaderMd: string | undefined;
+    let snippet = selectedText;
+    if (tableWrap) {
+      const ths = Array.from(tableWrap.querySelectorAll('thead th')).map((th) => th.textContent?.trim() ?? '');
+      if (ths.length > 0) {
+        tableHeaderMd = `| ${ths.join(' | ')} |\n| ${ths.map(() => ':---').join(' | ')} |`;
+        const bodyRows = Array.from(tableWrap.querySelectorAll('tbody tr')).filter((tr) => range.intersectsNode(tr));
+        if (bodyRows.length > 0) snippet = bodyRows.map(tableRowToMarkdown).join('\n');
       }
-      const payload = formatQuoteForChat(
-        activePath,
-        Math.min(startLine, endLine),
-        Math.max(startLine, endLine),
-        quoteBody,
-        tableHeaderMd
-      );
-      void adapter.copyToClipboard(payload, `${activePath}:L${Math.min(startLine, endLine)}-L${Math.max(startLine, endLine)}`);
+    }
+    const r = range.getBoundingClientRect();
+    return {
+      startLine: Math.min(aLine, bLine),
+      endLine: Math.max(aLine, bLine),
+      snippet,
+      tableHeaderMd,
+      rect: { top: r.top, left: r.left, bottom: r.bottom, right: r.right },
+    };
+  }
+
+  function tableRowToMarkdown(tr: Element): string {
+    const cells = Array.from(tr.querySelectorAll('td')).map((td) =>
+      (td.textContent ?? '').trim().replace(/\r?\n/g, '<br>').replace(/\|/g, '\\|')
+    );
+    return `| ${cells.join(' | ')} |`;
+  }
+
+  function performQuote(fallbackBlock: SpecBlock | null) {
+    if (!activePath) return;
+    const cap = captureSelectionQuote();
+    if (cap) {
+      const payload = formatQuoteForChat(activePath, cap.startLine, cap.endLine, cap.snippet, cap.tableHeaderMd);
+      void adapter.copyToClipboard(payload, `${activePath}:L${cap.startLine}-L${cap.endLine}`);
       return;
     }
-
     if (fallbackBlock) {
       const payload = formatQuoteForChat(activePath, fallbackBlock.startLine, fallbackBlock.endLine, fallbackBlock.raw);
       void adapter.copyToClipboard(payload, `${activePath}:L${fallbackBlock.startLine}-L${fallbackBlock.endLine}`);
     }
+  }
+
+  // ── Review mode ───────────────────────────────────────────────────────────
+
+  function copyReviewNotes(label?: string) {
+    const text = formatReviewNotesForChat(reviewNotes);
+    if (text) void adapter.copyToClipboard(text, label);
+  }
+
+  function renderReviewTray() {
+    reviewTray?.render(
+      reviewNotes.map((n) => ({ id: n.id, ...summarizeReviewNote(n), comment: n.comment }))
+    );
+  }
+
+  /** Every change re-copies the whole list, so one paste always carries every note. */
+  function commitReviewNotes(next: ReviewNote[]) {
+    reviewNotes = next;
+    renderReviewTray();
+    copyReviewNotes();
+  }
+
+  function setReviewMode(on: boolean) {
+    if (on === reviewMode) return;
+    reviewMode = on;
+    reviewComposer?.close();
+    reviewComposer = null;
+    rootEl.classList.toggle('sb-review-mode', on);
+    reviewBtnEl.setAttribute('aria-pressed', String(on));
+    if (on) {
+      hideSelectionBar();
+      reviewTray = createReviewTray(document, {
+        onEditComment: (id, comment) => commitReviewNotes(updateReviewNoteComment(reviewNotes, id, comment)),
+        onRemove: (id) => commitReviewNotes(removeReviewNote(reviewNotes, id)),
+        onMove: (id, delta) => commitReviewNotes(moveReviewNote(reviewNotes, id, delta)),
+        onReveal: (id) => void revealReviewNote(id),
+        onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
+        onExit: () => setReviewMode(false),
+      });
+      rootEl.appendChild(reviewTray.el);
+      renderReviewTray();
+    } else {
+      reviewTray?.destroy();
+      reviewTray = null;
+      reviewNotes = [];
+    }
+  }
+
+  function openReviewComposerFor(draft: Omit<ReviewNote, 'id' | 'comment'>, rect: AnchorRect) {
+    reviewComposer?.close();
+    const summary = summarizeReviewNote({ ...draft, id: '', comment: '' });
+    reviewComposer = openReviewNoteComposer(document, {
+      anchorRect: rect,
+      host: rootEl,
+      location: summary.location,
+      preview: summary.preview,
+      onSubmit: (comment) => {
+        reviewComposer = null;
+        window.getSelection()?.removeAllRanges();
+        commitReviewNotes(addReviewNote(reviewNotes, { ...draft, id: createReviewNoteId(), comment }));
+      },
+      onCancel: () => {
+        reviewComposer = null;
+      },
+    });
+  }
+
+  function addReviewNoteFromSelection(): boolean {
+    if (!activePath) return false;
+    const cap = captureSelectionQuote();
+    if (!cap) return false;
+    openReviewComposerFor(
+      {
+        path: activePath,
+        kind: cap.tableHeaderMd ? 'table' : 'text',
+        startLine: cap.startLine,
+        endLine: cap.endLine,
+        snippet: cap.snippet,
+        tableHeaderMd: cap.tableHeaderMd,
+      },
+      cap.rect
+    );
+    return true;
+  }
+
+  /** Click without a selection: a table body row becomes a row note, anything else a whole-block note. */
+  function addReviewNoteFromClick(target: HTMLElement): boolean {
+    if (!activePath) return false;
+    const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
+    if (!blockEl) return false;
+    const rowEl = target.closest('tbody tr[data-line]');
+    const tableWrap = rowEl?.closest('.spec-table-wrap');
+    if (rowEl && tableWrap) {
+      const ths = Array.from(tableWrap.querySelectorAll('thead th')).map((th) => th.textContent?.trim() ?? '');
+      const line = Number(rowEl.getAttribute('data-line'));
+      const r = rowEl.getBoundingClientRect();
+      openReviewComposerFor(
+        {
+          path: activePath,
+          kind: 'table',
+          startLine: line,
+          endLine: line,
+          snippet: tableRowToMarkdown(rowEl),
+          tableHeaderMd: `| ${ths.join(' | ')} |\n| ${ths.map(() => ':---').join(' | ')} |`,
+        },
+        { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
+      );
+      return true;
+    }
+    const block = parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId);
+    if (!block) return false;
+    const r = blockEl.getBoundingClientRect();
+    openReviewComposerFor(
+      { path: activePath, kind: 'block', startLine: block.startLine, endLine: block.endLine, snippet: block.raw },
+      { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
+    );
+    return true;
+  }
+
+  async function revealReviewNote(id: string) {
+    const note = reviewNotes.find((n) => n.id === id);
+    if (!note) return;
+    if (note.path !== activePath) await loadFile(note.path);
+    if (note.startLine === undefined) return;
+    const line = note.startLine;
+    const target = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]')).find((el) => {
+      const s = Number(el.dataset.startLine);
+      const e = Number(el.dataset.endLine ?? s);
+      return s <= line && line <= e;
+    });
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function navigateBack() {
@@ -3763,6 +3929,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activateTreeFileItem(target.dataset.openPath, target.dataset.openHeading ?? null);
     }
   });
+
+  // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
+  // instead of opening editors; links and section collapse still work.
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"]';
+  const isReviewIntercept = (e: Event) =>
+    reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
+  docEl.addEventListener(
+    'mousedown',
+    (e) => {
+      if (isReviewIntercept(e)) e.stopPropagation();
+    },
+    true
+  );
+  docEl.addEventListener(
+    'mouseup',
+    (e) => {
+      if (!isReviewIntercept(e)) return;
+      e.stopPropagation();
+      requestAnimationFrame(() => addReviewNoteFromSelection());
+    },
+    true
+  );
+  docEl.addEventListener(
+    'click',
+    (e) => {
+      if (!isReviewIntercept(e)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (window.getSelection()?.toString().trim()) return; // handled on mouseup
+      addReviewNoteFromClick(e.target as HTMLElement);
+    },
+    true
+  );
+  reviewBtnEl.addEventListener('click', () => setReviewMode(!reviewMode));
 
   docEl.addEventListener('click', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
@@ -4875,7 +5075,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void toggleDrawer();
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
       e.preventDefault();
-      performQuote(null);
+      // With a selection: quick quote (or a note in review mode). Without one: toggle review mode.
+      if (reviewMode) {
+        if (!addReviewNoteFromSelection()) setReviewMode(false);
+      } else if (window.getSelection()?.toString().trim()) {
+        performQuote(null);
+      } else {
+        setReviewMode(true);
+      }
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       const target = e.target as HTMLElement | null;
       const isEditingText = Boolean(
@@ -4914,6 +5121,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else navigateForward();
       }
     } else if (e.key === 'Escape') {
+      if (reviewMode && !(e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) {
+        setReviewMode(false);
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (ctxMenuEl.style.display === 'block') {
         ctxMenuEl.style.display = 'none';
         e.preventDefault();
