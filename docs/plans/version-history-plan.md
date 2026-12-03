@@ -1,6 +1,6 @@
 # Plan: Version History (compare a spec with any earlier commit)
 
-Status: **Draft** (2026-12-03). Not started.
+Status: **Implemented** (2026-12-03). Decisions 1–3 taken as recommended.
 Packages: `packages/ide-ext` (Git access), `packages/ui-core` (History tab + compare mode). `packages/web` is unchanged (no Git in the browser).
 Builds on: the visual diff engine (`diff/diffEngine.ts`, `diff/diffUi.ts`), the right panel tabs (Outline / Comments in `ui/app.ts`), and the `gitHistory` capability flag that already exists in `adapter.ts` (today always `false`).
 Roadmap item: `project-summary.md` §3.E **Version History Drawer** (Should, Planned).
@@ -28,11 +28,12 @@ VS Code (and Cursor / Kiro / Antigravity) only. The browser version keeps `gitHi
 
 ### 3.1 History tab
 
-- Third tab in the right panel: **Outline · Comments · History**. Shown only when the host reports `gitHistory: true` and the open file is Markdown (`.md`). Other file types: tab hidden (the diff engine is Markdown-only).
+- Third tab in the right panel: **Outline · Comments · History**. Shown only when the host reports `gitHistory: true` and the open file is Markdown (`.md`). Other file types: tab hidden (the diff engine is Markdown-only). VS Code always reports `gitHistory: true`; a missing Git shows the "Git isn't available" message in the tab.
 - The tab loads the list the first time it is opened for a file (not on every file open, so browsing stays fast).
 - Each row: commit message (first line), author name, relative date ("3 days ago", full date on hover), short hash.
 - Top row, only when the file on disk differs from the last commit: **"Changes since last commit"**. Clicking it compares with the last commit (`HEAD`). This is the most common question, so it gets its own row.
-- Shows the latest **50** commits; a **Show more** button loads the next 50.
+- Shows the latest **50** commits; a **Show more** button loads the next 50 (up to 1,000; Git's `--skip` does not work with `--follow`, so each page re-reads from the newest commit).
+- The list is re-read each time the History tab is picked again (a commit may have happened meanwhile).
 - History follows renames (a spec renamed with the file manager keeps its older history).
 - Empty / error states, in plain words:
   - Not in a Git folder: "This file isn't in a Git repository, so there's no history."
@@ -94,7 +95,7 @@ export interface StorageAdapter {
 }
 ```
 
-`capabilities.gitHistory` becomes `true` in the VS Code adapter when the Git helper finds a usable `git`. A file outside any repository returns a typed "not a repository" error, which the panel turns into the empty state.
+`capabilities.gitHistory` is `true` in the VS Code spec browser adapter. A file outside any repository returns `{ status: 'not-repo' }` and missing Git `{ status: 'no-git' }`; the panel shows plain-language messages for both.
 
 ### 4.2 Host side (`ide-ext/src/gitHistory.ts`, new)
 
@@ -111,6 +112,8 @@ export interface StorageAdapter {
 - The log parser is a pure function (`parseGitLog(stdout)`) so it can be unit-tested without Git.
 
 ### 4.3 Viewer side
+
+*As built:* instead of swapping `lastReviewedText`, the diff base comes from `diffBaseText(compareSession, lastReviewedText)` (`diff/compareSession.ts`), so the AI-review snapshot is never stashed or restored. User edits while comparing keep the AI-review snapshot in sync only if nothing was waiting for review (`editKeepsReviewInSync`).
 
 **`ui-core/src/ui/historyPanel.ts` (new)** — renders the History tab: rows, relative dates, Show more, empty/error states, selected row, keyboard (Up/Down between rows, Enter to compare). Exposes `createHistoryPanel(host, { load, onSelect })` and `setSelected(hash | null)`. No knowledge of the diff engine.
 

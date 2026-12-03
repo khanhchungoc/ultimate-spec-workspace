@@ -24,6 +24,7 @@ A visual workspace for Markdown specifications in VS Code, Cursor, Kiro, and Ant
 - Table changes show old and new cell values.
 - Changed diagrams receive an update marker.
 - Jump between changes and accept or reject individual blocks or all changes.
+- **Version History:** the right panel's History tab lists the commits that changed the open spec (following renames). Pick one to see the differences from it, hide them one by one, or restore old parts as unsaved edits.
 
 ### Cite to Chat
 

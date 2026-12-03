@@ -44,6 +44,7 @@ When an agent, script, or another editor changes a file, Ultimate Spec Explorer 
 - Changed diagrams receive an update marker.
 - A floating change navigator jumps between updates.
 - Accept or reject a block, row change, or all changes.
+- **Version History** (IDE): pick any earlier commit in the right panel's History tab to see what changed since then, in the same view. Restore old parts as unsaved edits.
 
 You review business meaning, not raw file noise.
 
@@ -116,7 +117,7 @@ The editor uses surgical source updates so untouched Markdown stays byte-for-byt
 |---|---|---|
 | **Best for** | Daily work beside VS Code, Cursor, Kiro, Antigravity, and AI chat | Quick local review without installing an extension |
 | **Files** | Workspace files through VS Code | A folder you choose through the browser File System Access API |
-| **Git** | Works alongside your IDE's Git tools | No browser-side Git history, fetch, or push |
+| **Git** | Version History tab (compare with any earlier commit); works alongside your IDE's Git tools | No browser-side Git history, fetch, or push |
 | **File management** | Full Spec Files sidebar and browser | Browse, open, edit, and save selected local files |
 | **Privacy** | Files stay in your workspace | Files stay on your computer; nothing is uploaded |
 | **Browser support** | VS Code 1.85 or later | Chrome or Edge on desktop |

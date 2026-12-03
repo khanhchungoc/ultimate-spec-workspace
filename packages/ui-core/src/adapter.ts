@@ -23,10 +23,39 @@ export interface UserSettings {
   drawerWidth?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
-  rightPanelTab?: 'outline' | 'comments';
+  rightPanelTab?: 'outline' | 'comments' | 'history';
   fileMetadataCollapsed?: boolean;
   detailsCollapsed?: boolean;
   expandedDirs?: string[];
+}
+
+export interface GitCommitInfo {
+  hash: string;
+  shortHash: string;
+  /** First line of the commit message. */
+  subject: string;
+  authorName: string;
+  /** ISO 8601. */
+  authorDate: string;
+}
+
+/** History of one file. `not-repo`: not in a Git repository; `no-git`: Git is not available. */
+export type GitLogResult =
+  | {
+      status: 'ok';
+      /** Newest first; follows renames. */
+      commits: GitCommitInfo[];
+      /** The file on disk differs from the last commit. */
+      changedSinceHead: boolean;
+      hasMore: boolean;
+    }
+  | { status: 'not-repo' }
+  | { status: 'no-git' };
+
+/** Read-only Git access (present when `capabilities.gitHistory` is true). */
+export interface GitHistoryAccess {
+  getLog(relativePath: string, opts?: { skip?: number; limit?: number }): Promise<GitLogResult>;
+  getFileAtCommit(relativePath: string, hash: string): Promise<string>;
 }
 
 export interface StorageCapabilities {
@@ -139,4 +168,6 @@ export interface StorageAdapter {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Files were moved, created or deleted by a file list: reload the tree. */
   onTreeChanged?(callback: () => void): () => void;
+  /** Version history (VS Code only). */
+  git?: GitHistoryAccess;
 }
