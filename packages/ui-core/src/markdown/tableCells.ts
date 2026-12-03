@@ -140,6 +140,86 @@ export function computeFitToWidthColumnWidths(
   return fixed;
 }
 
+export interface AutoTableColumnWidthOptions {
+  isSpotlight?: boolean;
+  minColWidth?: number;
+  maxSingleLineWidth?: number;
+  wrapFloorWidth?: number;
+}
+
+function visibleCellLineLength(cellMd: string): number {
+  const cleaned = cellMd
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*_~]{1,3}/g, '');
+  let maxLen = 0;
+  for (const line of splitCellLines(cleaned)) {
+    const len = line.trim().length;
+    if (len > maxLen) maxLen = len;
+  }
+  return maxLen;
+}
+
+/**
+ * Computes compact, content-hugging column widths that keep short/medium cells
+ * on one row when container space allows and wrap long cells neatly.
+ */
+export function computeAutoTableColumnWidths(
+  headers: string[],
+  rows: string[][],
+  containerWidth: number,
+  opts: AutoTableColumnWidthOptions = {}
+): number[] {
+  const count = headers.length;
+  if (count === 0) return [];
+
+  const minColWidth = opts.minColWidth ?? 56;
+  const wrapFloorWidth = opts.wrapFloorWidth ?? 140;
+  const maxSingleLineWidth =
+    opts.maxSingleLineWidth ??
+    (opts.isSpotlight ? 420 : Math.min(320, Math.max(240, Math.floor(containerWidth * 0.45))));
+  const charPx = 7.8;
+  const cellPadPx = 30;
+
+  const desired = headers.map((header, colIdx) => {
+    let maxChars = visibleCellLineLength(header);
+    for (const row of rows) {
+      const len = visibleCellLineLength(row[colIdx] ?? '');
+      if (len > maxChars) maxChars = len;
+    }
+    const rawPx = Math.ceil(maxChars * charPx + cellPadPx);
+    return Math.max(minColWidth, Math.min(maxSingleLineWidth, rawPx));
+  });
+
+  const safeContainer = Math.max(count * minColWidth, Math.floor(containerWidth));
+  const total = desired.reduce((a, b) => a + b, 0);
+  if (total <= safeContainer) {
+    return desired;
+  }
+
+  // First try shrinking only wide columns (>= wrapFloorWidth) so short columns stay on 1 line.
+  let excess = total - safeContainer;
+  const shrinkable = desired.map((w) => Math.max(0, w - wrapFloorWidth));
+  const totalShrinkable = shrinkable.reduce((a, b) => a + b, 0);
+
+  if (totalShrinkable > 0) {
+    const ratio = Math.min(1, excess / totalShrinkable);
+    const afterWideShrink = desired.map((w, i) => Math.round(w - shrinkable[i] * ratio));
+    const afterSum = afterWideShrink.reduce((a, b) => a + b, 0);
+    if (afterSum <= safeContainer) {
+      return afterWideShrink;
+    }
+    desired.splice(0, desired.length, ...afterWideShrink);
+    excess = afterSum - safeContainer;
+  }
+
+  // For many-column tables that still exceed containerWidth, keep a readable minimum floor (horizontal scroll handles overflow).
+  const readableFloor = Math.max(minColWidth, 88);
+  return desired.map((w) => Math.max(readableFloor, Math.round(w - Math.min(w - readableFloor, excess / count))));
+}
+
 /** Splits cell markdown on `<br>` / newlines, but never inside a backtick code span. */
 export function splitCellLines(cellMd: string): string[] {
   const out: string[] = [];
