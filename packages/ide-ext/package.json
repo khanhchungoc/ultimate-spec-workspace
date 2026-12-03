@@ -2,7 +2,7 @@
   "name": "ba-spec-browser",
   "displayName": "BA Spec Browser",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "0.2.40",
+  "version": "0.2.41",
   "publisher": "ba-spec-browser",
   "license": "MIT",
   "repository": {
