@@ -50,6 +50,7 @@ import {
   type SelectedBlockConversionInput,
 } from '../markdown/syntaxTransform.ts';
 import {
+  computeAutoTableColumnWidths,
   computeFitToWidthColumnWidths,
   serializeTableConfigComment,
 } from '../markdown/tableCells.ts';
@@ -142,6 +143,7 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
+import { openTableSpotlightDialog, type TableSpotlightHandle } from './tableSpotlight.ts';
 import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
@@ -199,6 +201,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activePreviewHandle: PreviewMountHandle | null = null;
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
+  let activeSpotlight: { blockId: string; startLine: number; handle: TableSpotlightHandle } | null = null;
   let isRawDocMode = false;
   let drawerPinned = false;
   let drawerWidth = 280;
@@ -407,6 +410,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function setEditingToolbar(editing: boolean) {
+    if (activeSpotlight?.handle.isOpen()) {
+      activeSpotlight.handle.setEditing(editing);
+      toolbarEl.classList.remove('is-editing');
+      editHostEl.hidden = true;
+      editSepEl.hidden = true;
+      editHostEl.innerHTML = '';
+      return;
+    }
     toolbarEl.classList.toggle('is-editing', editing);
     editHostEl.hidden = !editing;
     editSepEl.hidden = !editing;
@@ -865,6 +876,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activePreviewHandle = null;
     closeInlineLightbox?.();
     closeInlineLightbox = null;
+    if (activeSpotlight?.handle.isOpen()) {
+      activeSpotlight.handle.close();
+    }
+    activeSpotlight = null;
     activePath = relPath;
     fileBrowser.setActivePath(relPath);
     editingBlockId = null;
@@ -1887,11 +1902,193 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let closeActiveTableViewMenu: (() => void) | null = null;
 
+  function resolveTableDisplayWidths(
+    blocks: SpecBlock[],
+    blockIdx: number,
+    containerWidth: number,
+    isSpotlight = false
+  ): number[] {
+    const block = blocks[blockIdx];
+    const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
+    if (explicit?.length) return explicit;
+    if (!block.table) return [];
+    return computeAutoTableColumnWidths(block.table.headers, block.table.rows, containerWidth, {
+      isSpotlight,
+    });
+  }
+
+  function findTableSpotlightTitle(blocks: SpecBlock[], blockIdx: number): string {
+    for (let i = blockIdx - 1; i >= 0; i--) {
+      const b = blocks[i];
+      if (b.type === 'heading') {
+        const cleaned = b.raw.replace(/^#{1,6}\s+/, '').trim();
+        if (cleaned) return cleaned;
+      }
+    }
+    return 'Table';
+  }
+
+  function refreshActiveSpotlight() {
+    if (!activeSpotlight?.handle.isOpen()) return;
+    const blocks = parseSpecBlocks(currentText);
+    let idx = blocks.findIndex((b) => b.type === 'table' && b.id === activeSpotlight!.blockId);
+    if (idx < 0) {
+      idx = blocks.findIndex((b) => b.type === 'table' && b.startLine === activeSpotlight!.startLine);
+    }
+    if (idx < 0) {
+      activeSpotlight.handle.close();
+      return;
+    }
+    const block = blocks[idx];
+    activeSpotlight.blockId = block.id;
+    activeSpotlight.startLine = block.startLine;
+    const table = block.table;
+    if (table) {
+      activeSpotlight.handle.setMeta(`${table.rows.length} rows \u00d7 ${table.headers.length} cols`);
+    }
+    const bodyEl = activeSpotlight.handle.bodyEl;
+    bodyEl.innerHTML = '';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'sb-block sb-spotlight-table-block';
+    wrapper.setAttribute('data-block-id', block.id);
+    wrapper.setAttribute('data-block-idx', String(idx));
+    wrapper.setAttribute('data-block-type', block.type);
+    wrapper.setAttribute('data-start-line', String(block.startLine));
+    wrapper.setAttribute('data-end-line', String(block.endLine));
+    bodyEl.appendChild(wrapper);
+    const spotlightWidth = Math.max(
+      480,
+      Math.floor((bodyEl.clientWidth || Math.min(window.innerWidth * 0.94, 1560)) - 48)
+    );
+    mountInteractiveTable(wrapper, block, blocks, idx, {
+      isSpotlight: true,
+      containerWidth: spotlightWidth,
+      toolbarHost: activeSpotlight.handle.toolbarHostEl,
+    });
+  }
+
+  function openTableSpotlight(blocks: SpecBlock[], blockIdx: number) {
+    const block = blocks[blockIdx];
+    if (!block?.table) return;
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    if (activeSpotlight?.handle.isOpen()) {
+      activeSpotlight.handle.close();
+    }
+    const title = findTableSpotlightTitle(blocks, blockIdx);
+    const meta = `${block.table.rows.length} rows \u00d7 ${block.table.headers.length} cols`;
+    const handle = openTableSpotlightDialog(document, {
+      title,
+      meta,
+      onBeforeClose: (reason) => {
+        if (reason === 'cancel' && activeSpotlight?.handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
+          return false;
+        }
+        if (activeEditor && activeSpotlight?.handle.dialog.contains(activeEditor.el)) {
+          if (activeEditorDirty) {
+            activeEditor.handle.commit();
+          } else {
+            const ed = activeEditor;
+            activeEditor = null;
+            editingBlockId = null;
+            activeEditorDirty = false;
+            setEditingToolbar(false);
+            ed.handle.cancel();
+          }
+        }
+      },
+      onAfterClose: () => {
+        activeSpotlight = null;
+        setEditingToolbar(false);
+      },
+    });
+    activeSpotlight = { blockId: block.id, startLine: block.startLine, handle };
+    refreshActiveSpotlight();
+  }
+
+  function mountInteractiveTable(
+    wrapper: HTMLElement,
+    block: SpecBlock,
+    blocks: SpecBlock[],
+    blockIdx: number,
+    opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
+  ) {
+    if (!block.table) return;
+    const widthFallback = opts.containerWidth ?? Math.max(320, Math.floor((docEl.clientWidth || 760) - 84));
+    const displayWidths = resolveTableDisplayWidths(blocks, blockIdx, widthFallback, Boolean(opts.isSpotlight));
+    const renderBlock =
+      displayWidths.length > 0
+        ? { ...block, table: { ...block.table, colWidths: displayWidths } }
+        : block;
+    wrapper.innerHTML = renderBlockHtml(renderBlock);
+
+    if (!opts.isSpotlight) {
+      const spotlightBtn = document.createElement('button');
+      spotlightBtn.type = 'button';
+      spotlightBtn.className = 'sb-btn sb-btn-icon sb-table-spotlight-btn';
+      spotlightBtn.setAttribute('aria-label', 'Open table in Spotlight');
+      spotlightBtn.title = 'Open table in Spotlight';
+      spotlightBtn.innerHTML = iconSvg('maximize', 13);
+      spotlightBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      spotlightBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTableSpotlight(blocks, blockIdx);
+      });
+      wrapper.appendChild(spotlightBtn);
+    }
+
+    const range = getTableLineRange(blocks, blockIdx);
+    wrapper.addEventListener('click', (e) => {
+      if (suppressNextClickBlockId === block.id) {
+        suppressNextClickBlockId = null;
+        return;
+      }
+      const target = e.target as HTMLElement;
+      if (
+        target.closest('.sb-left-tab') ||
+        target.closest('.sb-col-handle-btn') ||
+        target.closest('.sb-row-handle-btn') ||
+        target.closest('.sb-table-ctx-menu') ||
+        target.closest('.sb-table-spotlight-btn') ||
+        target.closest('.sb-comment-body-badge') ||
+        target.closest('a[data-spec-link="true"]') ||
+        activeEditor?.el === wrapper
+      ) {
+        return;
+      }
+      if (window.getSelection()?.toString().trim()) return;
+      const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+      const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
+      let initialCell: { row: number; col: number } | undefined;
+      if (cellEl && trEl) {
+        const isHeader = Boolean(trEl.closest('thead'));
+        const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
+        initialCell = { row: rowIdx, col: cellEl.cellIndex };
+      }
+      openBlockEditor(
+        wrapper,
+        blocks,
+        blockIdx,
+        range,
+        initialCell,
+        undefined,
+        opts.toolbarHost,
+        Boolean(opts.isSpotlight)
+      );
+    });
+    attachTableViewHeaderHandles(wrapper, block, blocks, blockIdx, Boolean(opts.isSpotlight));
+  }
+
   function attachTableViewHeaderHandles(
     wrapper: HTMLElement,
     block: SpecBlock,
     blocks: SpecBlock[],
-    blockIdx: number
+    blockIdx: number,
+    isSpotlight = false
   ) {
     if (!block.table) return;
     const wrapEl = wrapper.querySelector('.spec-table-wrap') as HTMLElement | null;
@@ -2061,6 +2258,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           ${freezeHtml}
           ${unfreezeHtml}
           <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${iconSvg('copy', 14)}<span>Copy Col TSV</span></button>
+          ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
           <div class="sb-ctx-sep" role="separator"></div>
@@ -2212,6 +2410,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const colValues = [nextHeaders[idx] ?? '', ...nextRows.map((r) => r[idx] ?? '')];
         void adapter.copyToClipboard(colValues.join('\n'), `Column ${nextHeaders[idx] || idx + 1}`);
         closeMenu();
+      } else if (act === 'table-spotlight') {
+        closeMenu();
+        openTableSpotlight(blocks, blockIdx);
       } else if (act === 'table-fit') {
         closeMenu();
         fitTable();
@@ -2466,7 +2667,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blockIdx: number,
     tableRange?: { startLine: number; endLine: number },
     initialCell?: { row: number; col: number },
-    initialCaret?: 'start' | 'end'
+    initialCaret?: 'start' | 'end',
+    toolbarHostOverride?: HTMLElement,
+    isSpotlight = false
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
@@ -2478,12 +2681,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditorDirty = false;
     setEditingToolbar(true);
     if (block.type === 'table') {
-      const initialWidths = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
+      const containerWidth = Math.max(
+        320,
+        Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - (isSpotlight ? 48 : 84))
+      );
+      const initialWidths = resolveTableDisplayWidths(blocks, blockIdx, containerWidth, isSpotlight);
       const handle = mountTableEditor(
         blockEl,
         block,
         {
-          toolbarHost: editHostEl,
+          toolbarHost: toolbarHostOverride ?? editHostEl,
           onDirtyChange: (dirty) => {
             activeEditorDirty = dirty;
             updateSaveUi();
@@ -2949,46 +3156,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           wireDiffActions(wrapper, activeDiff);
         }
       } else {
-        let renderBlock = block;
-        if (block.type === 'table' && block.table) {
-          const localWidths = getPersonalTableWidths(blocks, i);
-          if (localWidths?.length) {
-            renderBlock = { ...block, table: { ...block.table, colWidths: localWidths } };
-          }
-        }
-        wrapper.innerHTML = renderBlockHtml(renderBlock);
         if (block.type === 'table') {
-          const range = getTableLineRange(blocks, i);
-          wrapper.addEventListener('click', (e) => {
-            if (suppressNextClickBlockId === block.id) {
-              suppressNextClickBlockId = null;
-              return;
-            }
-            const target = e.target as HTMLElement;
-            if (
-              target.closest('.sb-left-tab') ||
-              target.closest('.sb-col-handle-btn') ||
-              target.closest('.sb-row-handle-btn') ||
-              target.closest('.sb-table-ctx-menu') ||
-              target.closest('.sb-comment-body-badge') ||
-              target.closest('a[data-spec-link="true"]') ||
-              activeEditor?.el === wrapper
-            ) {
-              return;
-            }
-            if (window.getSelection()?.toString().trim()) return;
-            const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
-            const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
-            let initialCell: { row: number; col: number } | undefined;
-            if (cellEl && trEl) {
-              const isHeader = Boolean(trEl.closest('thead'));
-              const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
-              initialCell = { row: rowIdx, col: cellEl.cellIndex };
-            }
-            openBlockEditor(wrapper, blocks, i, range, initialCell);
-          });
-          attachTableViewHeaderHandles(wrapper, block, blocks, i);
+          mountInteractiveTable(wrapper, block, blocks, i);
         } else {
+          wrapper.innerHTML = renderBlockHtml(block);
           if (block.type === 'heading') {
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
             if (collapseBtn) {
@@ -3075,6 +3246,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
+    refreshActiveSpotlight();
     requestAnimationFrame(() => {
       applyStickyOffsets();
       updateStickyHeaders();
@@ -4793,6 +4965,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor &&
       !activeEditor.el.contains(target) &&
       !editHostEl.contains(target) &&
+      !target.closest('.sb-table-spotlight-toolbar') &&
+      !target.closest('.sb-table-spotlight-close') &&
       !saveBtnEl.contains(target) &&
       !actionBar.contains(target) &&
       !target.closest('.sb-block-gutter') &&
