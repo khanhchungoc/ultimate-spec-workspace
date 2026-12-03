@@ -1,0 +1,155 @@
+import { mountSpecBrowser } from '../../ui-core/src/index.ts';
+import { createFsAccessStore } from './fsAccessStore.ts';
+import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
+import { forgetFolder, loadFolder, saveFolder } from './savedFolder.ts';
+
+const SETTINGS_KEY = 'ultimate-spec-browser.settings';
+const MIME: Record<string, string> = {
+  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', pdf: 'application/pdf',
+  md: 'text/plain', markdown: 'text/plain', mmd: 'text/plain', mermaid: 'text/plain', html: 'text/plain',
+  txt: 'text/plain', csv: 'text/plain', tsv: 'text/plain', json: 'text/plain',
+};
+
+const appEl = document.getElementById('app')!;
+const startEl = document.getElementById('start')!;
+const reopenBtn = document.getElementById('reopen') as HTMLButtonElement;
+const openBtn = document.getElementById('open') as HTMLButtonElement;
+const messageEl = document.getElementById('message')!;
+
+function readAddress(): { path: string; heading: string | null } {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return { path: params.get('file') ?? '', heading: params.get('h') };
+}
+
+function addressFor(path: string, heading?: string | null): string {
+  const params = new URLSearchParams();
+  if (path) params.set('file', path);
+  if (heading) params.set('h', heading);
+  const hash = params.toString();
+  return `${location.pathname}${location.search}${hash ? `#${hash}` : ''}`;
+}
+
+function blobUrl(name: string, bytes: Uint8Array): string {
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  const type = MIME[ext] ?? 'application/octet-stream';
+  return URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type }));
+}
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const assetUrls = new Map<string, string>();
+
+function startBrowser(folder: FileSystemDirectoryHandle) {
+  startEl.hidden = true;
+  appEl.hidden = false;
+  const { path, heading } = readAddress();
+  const env: WebHostEnv = {
+    initialPath: path,
+    initialHeading: heading,
+    loadSettings: () => {
+      try {
+        return localStorage.getItem(SETTINGS_KEY);
+      } catch {
+        return null;
+      }
+    },
+    storeSettings: (json) => {
+      try {
+        localStorage.setItem(SETTINGS_KEY, json);
+      } catch {
+        // Private window or blocked storage: settings last for this visit only.
+      }
+    },
+    getTheme: () => (dark.matches ? 'dark' : 'light'),
+    onThemeChange: (cb) => dark.addEventListener('change', () => cb(dark.matches ? 'dark' : 'light')),
+    copyText: (text) => navigator.clipboard.writeText(text),
+    showingFile: (file) => {
+      document.title = file ? `${file.split('/').pop()} · Ultimate Spec Browser` : 'Ultimate Spec Browser';
+      if (readAddress().path !== file) history.pushState(null, '', addressFor(file));
+    },
+    openTab: (file, slug) => void window.open(addressFor(file, slug), '_blank'),
+    openRaw: (name, bytes) => void window.open(blobUrl(name, bytes), '_blank'),
+    assetUrl: (name, bytes) => {
+      // One live address per file name; the old one is released.
+      const old = assetUrls.get(name);
+      if (old) URL.revokeObjectURL(old);
+      const url = blobUrl(name, bytes);
+      assetUrls.set(name, url);
+      return url;
+    },
+  };
+  const adapter = createWebAdapter(createFsAccessStore(folder), env);
+  mountSpecBrowser(appEl, adapter);
+
+  window.addEventListener('popstate', () => {
+    const next = readAddress();
+    adapter.navigate(next.path, next.heading);
+  });
+  // Browsers cannot watch files. The open file is checked every 2 seconds while
+  // the page is visible (agents edit it beside the browser); the whole file list
+  // only when the tab comes back, as large folders are slow to re-read.
+  let checking = false;
+  const check = async (withTree: boolean) => {
+    if (checking || document.visibilityState !== 'visible') return;
+    checking = true;
+    try {
+      await adapter.checkForChanges(withTree);
+    } catch (err) {
+      console.warn('Could not check the folder for changes', err);
+    } finally {
+      checking = false;
+    }
+  };
+  window.addEventListener('focus', () => void check(true));
+  document.addEventListener('visibilitychange', () => void check(true));
+  setInterval(() => void check(false), 2000);
+}
+
+async function useFolder(folder: FileSystemDirectoryHandle) {
+  const permission = await folder.requestPermission({ mode: 'readwrite' });
+  if (permission !== 'granted') {
+    messageEl.textContent = 'The browser needs permission to read and save files in that folder.';
+    return;
+  }
+  await saveFolder(folder);
+  startBrowser(folder);
+}
+
+async function showStart() {
+  if (!('showDirectoryPicker' in window)) {
+    openBtn.hidden = true;
+    messageEl.textContent =
+      'This browser cannot open folders from your computer. Please use Chrome or Edge on a desktop computer.';
+    return;
+  }
+  openBtn.addEventListener('click', async () => {
+    try {
+      const folder = await window.showDirectoryPicker({ id: 'spec-folder', mode: 'readwrite' });
+      await useFolder(folder);
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') messageEl.textContent = String(err);
+    }
+  });
+
+  const saved = await loadFolder();
+  if (!saved) return;
+  // Another tab of this site may already have permission: open straight away.
+  if ((await saved.queryPermission({ mode: 'readwrite' })) === 'granted') {
+    startBrowser(saved);
+    return;
+  }
+  reopenBtn.hidden = false;
+  openBtn.classList.remove('primary');
+  reopenBtn.textContent = `Reopen “${saved.name}”`;
+  reopenBtn.addEventListener('click', () =>
+    useFolder(saved).catch(async (err) => {
+      // The folder was moved or deleted since last time.
+      await forgetFolder();
+      reopenBtn.hidden = true;
+      openBtn.classList.add('primary');
+      messageEl.textContent = `Could not reopen that folder (${String(err)}). Please open it again.`;
+    })
+  );
+}
+
+void showStart();
