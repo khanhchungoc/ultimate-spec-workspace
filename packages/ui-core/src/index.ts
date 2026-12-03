@@ -23,4 +23,6 @@ export {
 } from './markdown/parser.js';
 export { mountSpecBrowser } from './ui/app.js';
 export { mountFileBrowserView } from './ui/fileBrowserView.js';
+export { showConfirmDialog } from './ui/confirmDialog.js';
+export type { ConfirmDialogRequest } from './ui/confirmDialog.js';
 export type { FileBrowserViewHost, ActivityLogEntry } from './ui/fileBrowserView.js';
