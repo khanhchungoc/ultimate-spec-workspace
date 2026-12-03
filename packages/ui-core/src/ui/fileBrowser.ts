@@ -38,6 +38,15 @@ export interface FileBrowserHost {
   saveExpandedDirs(dirs: string[]): void;
   /** Activity changed (lets the host refresh things like an "Updating" badge). */
   onActivityChange?(): void;
+  /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
+  onAddFileNote?(path: string, anchor: { top: number; left: number; bottom: number; right: number }): void;
+}
+
+/** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
+export interface FileBrowserReviewState {
+  active: boolean;
+  /** Notes per file path. Folders show the sum of their files. */
+  counts: ReadonlyMap<string, number>;
 }
 
 export interface FileBrowserController {
@@ -56,6 +65,7 @@ export interface FileBrowserController {
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   isUpdating(path: string): boolean;
+  setReviewState(state: FileBrowserReviewState): void;
 }
 
 type Heading = { depth: number; text: string; slug: string };
@@ -92,6 +102,7 @@ function collectDirPaths(nodes: FileTreeNode[]): string[] {
 }
 
 export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBrowserController {
+  let review: FileBrowserReviewState = { active: false, counts: new Map() };
   const el = doc.createElement('div');
   el.className = 'sb-file-browser';
   el.innerHTML = `
@@ -269,6 +280,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
+  function reviewCountHtml(path: string, isDir: boolean): string {
+    let n = 0;
+    if (isDir) {
+      const prefix = `${path}/`;
+      for (const [p, c] of review.counts) if (p.startsWith(prefix)) n += c;
+    } else {
+      n = review.counts.get(path) ?? 0;
+    }
+    if (n === 0) return '';
+    const label = `${n} review ${n === 1 ? 'note' : 'notes'}`;
+    return `<span class="sb-tree-note-count" title="${label}" aria-label="${label}">${n}</span>`;
+  }
+
+  function reviewAddBtnHtml(path: string): string {
+    if (!review.active || !host.onAddFileNote) return '';
+    // Mouse affordance only; keyboard users press N on the focused row.
+    return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this whole file">${iconSvg('comment', 12)}</button>`;
+  }
+
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
@@ -285,7 +315,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           const childrenWrap = isCollapsed
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${dirMarker.html}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, true)}${dirMarker.html}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -311,7 +341,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             )
             .join('');
         }
-        return `<div class="sb-tree-item${activeCls}${marker.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>${headingsHtml}`;
+        const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
+        return `<div class="sb-tree-item${activeCls}${marker.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, false)}${reviewAddBtnHtml(n.path)}${marker.html}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -498,10 +529,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     findDirEl(dirPath)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
+  function requestFileNote(path: string, anchorEl: Element) {
+    const r = anchorEl.getBoundingClientRect();
+    host.onAddFileNote?.(path, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
+  }
+
   treeEl.addEventListener('click', (e) => {
+    const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
+    if (noteBtn?.dataset.addFileNote) {
+      e.stopPropagation();
+      requestFileNote(noteBtn.dataset.addFileNote, noteBtn.closest('.sb-tree-item') ?? noteBtn);
+      return;
+    }
     activateFromEvent(e.target as HTMLElement);
   });
   treeEl.addEventListener('keydown', (e) => {
+    if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]:not(.sb-tree-heading)') as HTMLElement | null;
+      if (row?.dataset.openPath) {
+        e.preventDefault();
+        requestFileNote(row.dataset.openPath, row);
+        return;
+      }
+    }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();
   });
@@ -534,5 +584,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     recordActivity,
     isUpdating: (path) => fileActivity.isUpdating(path),
+    setReviewState(state) {
+      review = state;
+      render();
+    },
   };
 }

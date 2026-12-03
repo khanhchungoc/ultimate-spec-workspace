@@ -74,6 +74,7 @@ import {
 import { iconSvg } from './icons.ts';
 import {
   addReviewNote,
+  countReviewNotesByPath,
   createReviewNoteId,
   formatReviewNotesForChat,
   moveReviewNote,
@@ -318,6 +319,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.saveSettings(settings);
     },
     onActivityChange: () => updateFileActivityUi(),
+    onAddFileNote: (path, anchor) =>
+      openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
   });
   drawerEl.appendChild(fileBrowser.el);
   fileBrowser.headerActionsEl.insertAdjacentHTML(
@@ -3368,6 +3371,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewTray?.render(
       reviewNotes.map((n) => ({ id: n.id, ...summarizeReviewNote(n), comment: n.comment }))
     );
+    fileBrowser.setReviewState({ active: reviewMode, counts: countReviewNotesByPath(reviewNotes) });
   }
 
   /** Every change re-copies the whole list, so one paste always carries every note. */
@@ -3400,6 +3404,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       reviewTray?.destroy();
       reviewTray = null;
       reviewNotes = [];
+      renderReviewTray();
     }
   }
 

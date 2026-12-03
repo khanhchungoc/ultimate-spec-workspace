@@ -120,7 +120,7 @@ export function createReviewTray(doc: Document, callbacks: ReviewTrayCallbacks):
     doc,
     'p',
     'sb-review-tray-hint',
-    'Notes copy to clipboard automatically. Select text or click a block to add one.'
+    'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.'
   );
   const list = el(doc, 'ol', 'sb-review-list');
   root.append(header, hint, list);
