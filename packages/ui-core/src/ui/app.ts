@@ -30,7 +30,6 @@ import {
   spliceBlockLines,
   type SpecBlock,
 } from '../markdown/parser.ts';
-import { parseFrontmatterLineMeta, spliceFrontmatterValue } from '../markdown/frontmatter.ts';
 import {
   escapeHtml,
   parseYamlFrontmatter,
@@ -249,7 +248,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 16)}</button>
         </div>
-        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Page menu" title="Page menu">${iconSvg('more', 16)}</button>
+        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
@@ -559,8 +558,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateRightPanelMetadata() {
     if (!activePath || !isMarkdownFile(activePath)) return;
-    const grid = rightPanelEl.querySelector('.sb-file-meta-grid') as HTMLElement | null;
-    if (!grid) return;
+    const grids = container.querySelectorAll<HTMLElement>('.sb-file-meta-grid');
+    if (grids.length === 0) return;
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const entries = buildFileMetadataEntries({
       relativePath: activePath,
@@ -568,7 +567,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fileMeta: metaForActive,
       loadState: activeFileMetaState,
     });
-    grid.innerHTML = renderFileMetadataRowsHtml(entries);
+    const html = renderFileMetadataRowsHtml(entries);
+    grids.forEach((grid) => {
+      grid.innerHTML = html;
+    });
   }
 
   async function refreshActiveFileMetadata(relPath: string) {
@@ -720,7 +722,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const headings = Array.from(docEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) as HTMLElement[];
       const match = headings.find((h) => {
         const clone = h.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('.sb-collapse-btn, .sb-heading-copy-btn').forEach((b) => b.remove());
+        clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
         return slugifyHeading(clone.textContent ?? '') === headingSlug;
       });
       match?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1107,18 +1109,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function setActiveOutlineItem(headingId: string, force = false) {
     if (!force && headingId === activeOutlineId) return;
     activeOutlineId = headingId;
-    const listEl = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
-    if (!listEl) return;
+    const listEls = container.querySelectorAll<HTMLElement>('.sb-outline-list');
+    if (listEls.length === 0) return;
+    const rightPanelList = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
     let activeItem: HTMLElement | null = null;
-    listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
-      const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
-      item.classList.toggle('is-active', isActive);
-      if (isActive) {
-        item.setAttribute('aria-current', 'location');
-        activeItem = item;
-      } else {
-        item.removeAttribute('aria-current');
-      }
+    listEls.forEach((listEl) => {
+      listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
+        const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
+        item.classList.toggle('is-active', isActive);
+        if (isActive) {
+          item.setAttribute('aria-current', 'location');
+          if (listEl === rightPanelList) {
+            activeItem = item;
+          }
+        } else {
+          item.removeAttribute('aria-current');
+        }
+      });
     });
     const item = activeItem as HTMLElement | null;
     const paneEl = activeOutlineHostEl;
@@ -1781,7 +1788,44 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     });
 
-    gutterEl.append(addBtn, tabBtn);
+    const actionsBtn = document.createElement('button');
+    actionsBtn.type = 'button';
+    actionsBtn.className = 'sb-section-actions-btn';
+    actionsBtn.setAttribute('aria-label', 'Block actions');
+    actionsBtn.title = 'Block actions';
+    actionsBtn.innerHTML = iconSvg('more', 13);
+    actionsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activeEditor) {
+        activeEditor.handle.commit();
+      }
+      const afterLine =
+        block.type === 'heading' && collapsedHeadings.has(block.id)
+          ? sectionRange.endLine
+          : block.endLine;
+      const target: CommentTarget =
+        block.type === 'heading'
+          ? {
+              kind: 'section',
+              quote: block.raw.replace(/^#{1,6}\s+/, '').trim(),
+              line: block.startLine,
+            }
+          : block.type === 'table'
+            ? {
+                kind: 'table',
+                quote: block.table?.headers.filter(Boolean).join(' | '),
+                line: block.startLine,
+              }
+            : { kind: 'block', line: block.startLine };
+      actionBarAnchor = { blockId: block.id, afterLine, target };
+      const refreshedBtn =
+        (docEl.querySelector(
+          `[data-block-id="${CSS.escape(block.id)}"] .sb-section-actions-btn`
+        ) as HTMLElement | null) ?? actionsBtn;
+      actionBar.openAtElement(refreshedBtn, buildBlockActionContext(block, 'block'));
+    });
+
+    gutterEl.append(tabBtn, addBtn, actionsBtn);
     wrapper.appendChild(gutterEl);
 
     const resolveCandidates = () =>
@@ -1840,35 +1884,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             moveRangeAfter(sectionRange.startLine, sectionRange.endLine, afterLine);
           },
         };
-      },
-      onClickMenu: () => {
-        if (activeEditor) {
-          activeEditor.handle.commit();
-        }
-        const afterLine =
-          block.type === 'heading' && collapsedHeadings.has(block.id)
-            ? sectionRange.endLine
-            : block.endLine;
-        const target: CommentTarget =
-          block.type === 'heading'
-            ? {
-                kind: 'section',
-                quote: block.raw.replace(/^#{1,6}\s+/, '').trim(),
-                line: block.startLine,
-              }
-            : block.type === 'table'
-              ? {
-                  kind: 'table',
-                  quote: block.table?.headers.filter(Boolean).join(' | '),
-                  line: block.startLine,
-                }
-              : { kind: 'block', line: block.startLine };
-        actionBarAnchor = { blockId: block.id, afterLine, target };
-        const refreshedTab =
-          (docEl.querySelector(
-            `[data-block-id="${CSS.escape(block.id)}"] .sb-section-tab`
-          ) as HTMLElement | null) ?? tabBtn;
-        actionBar.openAtElement(refreshedTab, buildBlockActionContext(block, 'block'));
       },
     });
   }
@@ -2518,23 +2533,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return true;
       },
       onExtendSelection: (dir) => extendSelectionFromActiveEditor(dir),
-      onSlashCommand: {
-        onOpen: (query, anchorRect) => {
-          actionBarAnchor = { afterLine: block.endLine };
-          const anchorEl = anchorRect
-            ? ({
-                getBoundingClientRect: () => anchorRect,
-              } as unknown as HTMLElement)
-            : blockEl;
-          actionBar.openAtElement(anchorEl, { mode: 'insert', target: 'empty' }, { filterQuery: query });
-        },
-        onFilter: (query) => {
-          actionBar.setMenuFilter(query);
-        },
-        onClose: () => {
-          if (actionBar.isMenuOpen()) actionBar.close();
-        },
-      },
       onDirtyChange: (dirty) => {
         activeEditorDirty = dirty;
         updateSaveUi();
@@ -2720,6 +2718,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
     docEl.innerHTML = '';
+
+    const topAccordionsEl = document.createElement('div');
+    topAccordionsEl.className = 'sb-doc-top-accordions';
+    docEl.appendChild(topAccordionsEl);
 
     if (blocks.length === 0) {
       const emptyAddWrap = document.createElement('div');
@@ -2986,25 +2988,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 applyHeadingCollapse();
               });
             }
-            const copyHeadingBtn = wrapper.querySelector('.sb-heading-copy-btn') as HTMLButtonElement | null;
-            if (copyHeadingBtn) {
-              copyHeadingBtn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const slug = copyHeadingBtn.dataset.headingSlug ?? '';
-                const linkText = activePath ? `@${activePath}#${slug}` : `#${slug}`;
-                try {
-                  await adapter.copyToClipboard(linkText);
-                  copyHeadingBtn.classList.add('is-copied');
-                  copyHeadingBtn.setAttribute('title', 'Copied!');
-                  setTimeout(() => {
-                    copyHeadingBtn.classList.remove('is-copied');
-                    copyHeadingBtn.setAttribute('title', 'Copy link to section');
-                  }, 1500);
-                } catch {
-                  // Ignore clipboard failures when host denies access.
-                }
-              });
-            }
           }
           if (block.type !== 'thematicBreak' && block.type !== 'htmlComment') {
             wrapper.addEventListener('click', (e) => {
@@ -3015,7 +2998,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               const target = e.target as HTMLElement;
               if (
                 target.closest('.sb-collapse-btn') ||
-                target.closest('.sb-heading-copy-btn') ||
                 target.closest('.sb-left-tab') ||
                 target.closest('.sb-comment-body-badge') ||
                 target.closest('.spec-frontmatter-summary') ||
@@ -3071,7 +3053,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.appendChild(wrapper);
     }
 
-    renderRightPanel(jiraFrontmatter, outlineHeadings);
+    renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
+    renderRightPanel(outlineHeadings);
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
@@ -3081,10 +3064,175 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function renderRightPanel(
+  function buildOutlineList(outlineHeadings: Array<{ id: string; depth: number; title: string }>): HTMLElement {
+    const listEl = document.createElement('div');
+    listEl.className = 'sb-outline-list';
+
+    for (const h of outlineHeadings) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sb-outline-item';
+      btn.setAttribute('data-depth', String(h.depth));
+      btn.dataset.outlineId = h.id;
+      btn.textContent = h.title;
+      btn.title = h.title;
+      btn.addEventListener('click', () => {
+        const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
+        if (!target) return;
+        if (target.classList.contains('sb-section-hidden')) {
+          collapsedHeadings.clear();
+          applyHeadingCollapse();
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      listEl.appendChild(btn);
+    }
+
+    return listEl;
+  }
+
+  function createDetailsAccordion(jiraFrontmatter: {
+    block: SpecBlock;
+    blockIdx: number;
+    gridHtml: string;
+  }): HTMLDetailsElement {
+    const card = document.createElement('details');
+    card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
+    card.open = !detailsCollapsed;
+    card.setAttribute('aria-label', 'Document details');
+    let detailsLastOpen = card.open;
+    card.addEventListener('toggle', () => {
+      if (card.open === detailsLastOpen) return;
+      detailsLastOpen = card.open;
+      setDetailsCollapsed(!card.open);
+    });
+
+    const header = document.createElement('summary');
+    header.className = 'sb-file-meta-summary sb-jira-panel-header';
+    header.innerHTML = `
+      <span class="sb-file-meta-title">Details</span>
+      <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'sb-jira-panel-body';
+    body.innerHTML = jiraFrontmatter.gridHtml;
+
+    card.append(header, body);
+
+    const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
+    editBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      card.open = true;
+      const val = jiraFrontmatter.block.value ?? '';
+      body.innerHTML = '';
+      const textarea = document.createElement('textarea');
+      textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
+      textarea.value = val;
+      textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
+
+      const actions = document.createElement('div');
+      actions.className = 'sb-jira-edit-actions';
+      actions.innerHTML = `
+        <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
+        <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
+      `;
+
+      body.append(textarea, actions);
+      editBtn.hidden = true;
+      textarea.focus();
+
+      const saveFm = () => {
+        const nextMd = `---\n${textarea.value}\n---`;
+        if (nextMd !== jiraFrontmatter.block.raw) {
+          applyDocumentMutation(
+            spliceBlockLines(
+              currentText,
+              jiraFrontmatter.block.startLine,
+              jiraFrontmatter.block.endLine,
+              nextMd
+            )
+          );
+          recomputeDiffs();
+          updateSaveUi();
+        }
+        renderDocument();
+      };
+
+      actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
+      actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
+      textarea.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          saveFm();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          renderDocument();
+        }
+      });
+    });
+
+    return card;
+  }
+
+  function renderDocumentTopAccordions(
+    hostEl: HTMLElement,
     jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null,
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
+    hostEl.innerHTML = '';
+    if (!activePath) {
+      hostEl.hidden = true;
+      return;
+    }
+    hostEl.hidden = false;
+    hostEl.classList.toggle('is-narrow-only', !jiraFrontmatter);
+
+    if (jiraFrontmatter) {
+      hostEl.appendChild(createDetailsAccordion(jiraFrontmatter));
+    }
+
+    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const narrowFileMeta = createFileMetadataSection(document, {
+      entries: buildFileMetadataEntries({
+        relativePath: activePath,
+        text: currentText,
+        fileMeta: metaForActive,
+        loadState: activeFileMetaState,
+      }),
+      open: !fileMetadataCollapsed,
+      onToggle: (isOpen) => {
+        setFileMetadataCollapsed(!isOpen);
+        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
+          if (el !== narrowFileMeta && el.open !== isOpen) {
+            el.open = isOpen;
+          }
+        });
+      },
+    });
+    narrowFileMeta.classList.add('sb-narrow-only');
+    hostEl.appendChild(narrowFileMeta);
+
+    if (outlineHeadings.length > 0) {
+      const narrowOutline = document.createElement('details');
+      narrowOutline.className = 'sb-file-meta-panel sb-doc-outline-panel sb-narrow-only';
+      narrowOutline.open = false;
+      narrowOutline.setAttribute('aria-label', 'Document outline');
+
+      const summary = document.createElement('summary');
+      summary.className = 'sb-file-meta-summary';
+      summary.innerHTML = '<span class="sb-file-meta-title">Outline</span>';
+
+      const body = document.createElement('div');
+      body.className = 'sb-doc-outline-body';
+      body.appendChild(buildOutlineList(outlineHeadings));
+
+      narrowOutline.append(summary, body);
+      hostEl.appendChild(narrowOutline);
+    }
+  }
+
+  function renderRightPanel(outlineHeadings: Array<{ id: string; depth: number; title: string }>) {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
@@ -3094,11 +3242,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const outlineLabel = jiraFrontmatter
-      ? 'Details &amp; Outline'
-      : outlineHeadings.length > 0
-        ? 'Outline'
-        : 'Details';
+    const outlineLabel = outlineHeadings.length > 0 ? 'Outline' : 'File info';
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
 
@@ -3146,204 +3290,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.append(outlineHost, commentsHost);
     applyRightPanelLayout();
 
-    // Details and File metadata share one card (two collapsible sections), above the outline.
     const infoCard = document.createElement('div');
     infoCard.className = 'sb-info-card';
     outlineHost.appendChild(infoCard);
-
-    if (jiraFrontmatter) {
-      const card = document.createElement('details');
-      card.className = 'sb-jira-panel sb-file-meta-panel';
-      card.open = !detailsCollapsed;
-      card.setAttribute('aria-label', 'Document metadata');
-      let detailsLastOpen = card.open;
-      card.addEventListener('toggle', () => {
-        if (card.open === detailsLastOpen) return;
-        detailsLastOpen = card.open;
-        setDetailsCollapsed(!card.open);
-      });
-
-      const header = document.createElement('summary');
-      header.className = 'sb-file-meta-summary sb-jira-panel-header';
-      header.innerHTML = `
-        <span class="sb-file-meta-title">Details</span>
-        <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
-      `;
-
-      const body = document.createElement('div');
-      body.className = 'sb-jira-panel-body';
-      body.innerHTML = jiraFrontmatter.gridHtml;
-
-      card.append(header, body);
-      infoCard.appendChild(card);
-
-      const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
-      const openRawFmEditor = () => {
-        card.open = true;
-        const val = jiraFrontmatter.block.value ?? '';
-        body.innerHTML = '';
-        const textarea = document.createElement('textarea');
-        textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
-        textarea.value = val;
-        textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
-
-        const actions = document.createElement('div');
-        actions.className = 'sb-jira-edit-actions';
-        actions.innerHTML = `
-          <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
-          <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
-        `;
-
-        body.append(textarea, actions);
-        editBtn.hidden = true;
-        textarea.focus();
-
-        const saveFm = () => {
-          const nextMd = `---\n${textarea.value}\n---`;
-          if (nextMd !== jiraFrontmatter.block.raw) {
-            applyDocumentMutation(
-              spliceBlockLines(
-                currentText,
-                jiraFrontmatter.block.startLine,
-                jiraFrontmatter.block.endLine,
-                nextMd
-              )
-            );
-            recomputeDiffs();
-            updateSaveUi();
-          }
-          renderDocument();
-        };
-
-        actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
-        actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
-        textarea.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-            e.preventDefault();
-            saveFm();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            renderDocument();
-          }
-        });
-      };
-
-      const fmMetaList = parseFrontmatterLineMeta(currentText);
-      const fmMetaByKey = new Map(fmMetaList.map((m) => [m.key, m]));
-      const keyEls = Array.from(body.querySelectorAll('.spec-frontmatter-key')) as HTMLElement[];
-      const valEls = Array.from(body.querySelectorAll('.spec-frontmatter-val')) as HTMLElement[];
-      keyEls.forEach((keyEl, idx) => {
-        const keyName = (keyEl.textContent ?? '').trim();
-        const valEl = valEls[idx];
-        if (!keyName || !valEl) return;
-        const meta = fmMetaByKey.get(keyName);
-        valEl.dataset.fmKey = keyName;
-        valEl.tabIndex = 0;
-        valEl.setAttribute('role', 'button');
-        valEl.setAttribute('aria-label', `Edit ${keyName}`);
-        valEl.classList.add('sb-fm-val-editable');
-
-        const startInlineEdit = () => {
-          if (!meta || !meta.scalarEditable) {
-            openRawFmEditor();
-            return;
-          }
-          if (valEl.querySelector('input')) return;
-          const initial = (valEl.textContent ?? '').trim();
-          const input = document.createElement('input');
-          input.type = 'text';
-          input.className = 'sb-fm-inline-input';
-          input.value = initial;
-          input.setAttribute('aria-label', `Value for ${keyName}`);
-          valEl.textContent = '';
-          valEl.appendChild(input);
-          input.focus();
-          input.select();
-
-          let done = false;
-          const commit = () => {
-            if (done) return;
-            done = true;
-            const nextText = spliceFrontmatterValue(currentText, keyName, input.value);
-            if (nextText !== null && nextText !== currentText) {
-              applyDocumentMutation(nextText);
-              recomputeDiffs();
-              updateSaveUi();
-            }
-            renderDocument();
-          };
-          const cancel = () => {
-            if (done) return;
-            done = true;
-            renderDocument();
-          };
-          input.addEventListener('blur', commit);
-          input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commit();
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              e.stopPropagation();
-              cancel();
-            }
-          });
-        };
-
-        valEl.addEventListener('click', (e) => {
-          e.stopPropagation();
-          startInlineEdit();
-        });
-        valEl.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            startInlineEdit();
-          }
-        });
-      });
-
-      editBtn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        openRawFmEditor();
-      });
-    }
-
-    if (outlineHeadings.length > 0) {
-      const outlineSection = document.createElement('nav');
-      outlineSection.className = 'sb-outline-panel';
-      outlineSection.setAttribute('aria-label', 'Document headings');
-
-      const titleEl = document.createElement('div');
-      titleEl.className = 'sb-outline-title';
-      titleEl.textContent = 'Outline';
-      outlineSection.appendChild(titleEl);
-
-      const listEl = document.createElement('div');
-      listEl.className = 'sb-outline-list';
-
-      for (const h of outlineHeadings) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sb-outline-item';
-        btn.setAttribute('data-depth', String(h.depth));
-        btn.dataset.outlineId = h.id;
-        btn.textContent = h.title;
-        btn.title = h.title;
-        btn.addEventListener('click', () => {
-          const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
-          if (!target) return;
-          if (target.classList.contains('sb-section-hidden')) {
-            collapsedHeadings.clear();
-            applyHeadingCollapse();
-          }
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-        listEl.appendChild(btn);
-      }
-
-      outlineSection.appendChild(listEl);
-      outlineHost.appendChild(outlineSection);
-    }
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const fileMetaSection = createFileMetadataSection(document, {
@@ -3354,9 +3303,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         loadState: activeFileMetaState,
       }),
       open: !fileMetadataCollapsed,
-      onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
+      onToggle: (isOpen) => {
+        setFileMetadataCollapsed(!isOpen);
+        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
+          if (el !== fileMetaSection && el.open !== isOpen) {
+            el.open = isOpen;
+          }
+        });
+      },
     });
     infoCard.appendChild(fileMetaSection);
+
+    if (outlineHeadings.length > 0) {
+      const outlineSection = document.createElement('nav');
+      outlineSection.className = 'sb-outline-panel';
+      outlineSection.setAttribute('aria-label', 'Document headings');
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'sb-outline-title';
+      titleEl.textContent = 'Outline';
+      outlineSection.appendChild(titleEl);
+      outlineSection.appendChild(buildOutlineList(outlineHeadings));
+
+      outlineHost.appendChild(outlineSection);
+    }
+
     setActiveOutlineItem(activeOutlineId, true);
   }
 
@@ -3873,7 +3844,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"]';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"]';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
@@ -4575,7 +4546,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-table-insert-marker, .sb-collapse-btn, .sb-heading-copy-btn, .sb-diagram-floating-toolbar, .sb-comment-body-badge'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
       )
     ) {
       return;
@@ -4589,7 +4560,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
         const activeTarget = document.activeElement as HTMLElement | null;
-        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn')) {
+        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')) {
           hideSelectionBar();
         }
       }
@@ -4737,7 +4708,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       actionBar.isOpen() &&
       !actionBar.contains(target) &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn')
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')
     ) {
       actionBar.close();
     }
@@ -4780,7 +4751,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !saveBtnEl.contains(target) &&
       !actionBar.contains(target) &&
       !target.closest('.sb-block-gutter') &&
-      !target.closest('.sb-section-add-btn, .sb-empty-add-btn') &&
+      !target.closest('.sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn') &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
       !target.closest('.sb-link-action-popover') &&
@@ -4793,7 +4764,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-heading-copy-btn, .sb-left-tab, .sb-section-add-btn, .sb-table-insert-marker, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-floating-toolbar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-bar')
       );
 
       // Shift+Click from an active editor into another block extends selection across blocks.
