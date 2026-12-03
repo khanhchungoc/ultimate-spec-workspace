@@ -72,6 +72,15 @@ function wasRecentlySaved(resolvedPath: string): boolean {
 
 let specFilesView: SpecFilesView | undefined;
 
+function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
+  const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(stored && typeof stored === 'object' ? stored : {}),
+    ideTheme: getIdeThemeKind(),
+  };
+}
+
 const DEFAULT_SETTINGS = {
   fontSize: 'medium',
   theme: 'auto',
@@ -454,7 +463,6 @@ function bindSpecBrowserWebview(
           break;
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
-          specFilesView?.markSeen(rel); // opened in the browser: clear its sidebar marker
           const target = resolveWorkspacePath(rel, fallbackRootDir);
           if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -555,6 +563,7 @@ function bindSpecBrowserWebview(
           lastHtmlDiagramDoc = '';
           lastHtmlDiagramPaths = [];
           webviewPanel.title = path.basename(currentRelPath);
+          specFilesView?.setActiveFile(currentRelPath);
           reply(true);
           break;
         }
@@ -686,17 +695,12 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
-        case 'getSettings': {
-          const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
-          reply(true, {
-            ...DEFAULT_SETTINGS,
-            ...(stored && typeof stored === 'object' ? stored : {}),
-            ideTheme: getIdeThemeKind(),
-          });
+        case 'getSettings':
+          reply(true, readSettings(context));
           break;
-        }
         case 'saveSettings':
           await context.globalState.update('baSpecBrowser.settings', msg.settings);
+          specFilesView?.settingsChanged();
           reply(true);
           break;
         case 'getTheme':
@@ -710,7 +714,13 @@ function bindSpecBrowserWebview(
     }
   });
 
+  // Switching between spec browser tabs moves the sidebar's highlight too.
+  const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
+    if (e.webviewPanel.active && currentRelPath) specFilesView?.setActiveFile(currentRelPath);
+  });
+
   webviewPanel.onDidDispose(() => {
+    viewStateSub.dispose();
     watcherSub.dispose();
     createSub.dispose();
     deleteSub.dispose();
@@ -755,7 +765,7 @@ export function activate(context: vscode.ExtensionContext) {
     )
   );
 
-  const openOrRevealPanel = (targetUri?: vscode.Uri) => {
+  const openOrRevealPanel = (targetUri?: vscode.Uri, headingSlug?: string | null) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const fallbackRoot = workspaceFolder
       ? workspaceFolder.uri.fsPath
@@ -771,10 +781,11 @@ export function activate(context: vscode.ExtensionContext) {
       standalonePanel.reveal(vscode.ViewColumn.One);
       if (initialRel) {
         standalonePanel.title = path.basename(initialRel);
-        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel });
+        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel, headingSlug });
       }
       return;
     }
+    if (targetUri && headingSlug) pendingHeadingByPath.set(normalizeFsKey(targetUri.fsPath), headingSlug);
 
     standalonePanel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
@@ -791,15 +802,21 @@ export function activate(context: vscode.ExtensionContext) {
   const sidebarRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
+    readFile: (relPath) => {
+      const target = resolveWorkspacePath(relPath, sidebarRoot());
+      return target && fs.existsSync(target.resolved) ? fs.readFileSync(target.resolved, 'utf8') : null;
+    },
     toRelPath: (uri) => {
       const rel = toWorkspaceRelPath(uri, sidebarRoot());
       return rel && !hasSkippedDirSegment(rel) ? rel : '';
     },
     wasRecentlySaved,
-    openInBrowser: (relPath) => {
+    openInBrowser: (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
-      if (target) openOrRevealPanel(vscode.Uri.file(target.resolved));
+      if (target) openOrRevealPanel(vscode.Uri.file(target.resolved), headingSlug);
     },
+    getSettings: () => readSettings(context),
+    getTheme: getIdeThemeKind,
     watchGlob: WATCH_GLOB,
   });
 

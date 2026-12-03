@@ -641,6 +641,22 @@ body {
   margin-right: 0;
 }
 
+/* Shared file browser (Files drawer and VS Code sidebar view): fills its host. */
+.sb-file-browser {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* VS Code sidebar view: the same component, filling the view. */
+.sb-root.sb-file-browser-view {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sb-surface);
+}
+
 .sb-drawer-header {
   display: flex;
   align-items: center;
@@ -808,7 +824,7 @@ body {
   );
 }
 
-.sb-drawer:hover .sb-tree-item::before,
+.sb-file-browser:hover .sb-tree-item::before,
 .sb-tree:focus-within .sb-tree-item::before {
   opacity: 0.65;
 }

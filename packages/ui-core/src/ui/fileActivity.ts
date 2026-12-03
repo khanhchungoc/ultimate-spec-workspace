@@ -1,7 +1,4 @@
 /**
- * Shared by the web UI and the VS Code sidebar view (copied into the extension
- * at build time by ide-ext/scripts/copy-ui.mjs), so it must stay free of imports.
- *
  * Tracks files written, created or deleted outside the browser (an agent, a
  * script, another editor). The host only reports single events, so "being
  * updated" means "an event within the last UPDATING_WINDOW_MS".
