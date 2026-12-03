@@ -262,27 +262,44 @@
 
 /* File browser: per-file note counts and the whole-file note button (review mode only). */
 .sb-tree-note-count,
-.sb-tree-note-btn {
+.sb-tree-note-slot {
   flex-shrink: 0;
   margin-left: auto;
 }
 
-.sb-tree-note-count ~ .sb-tree-note-btn,
 .sb-tree-note-count ~ .sb-tree-change,
-.sb-tree-note-btn ~ .sb-tree-change {
+.sb-tree-note-slot ~ .sb-tree-change {
   margin-left: 0;
 }
 
+/* Count pill and add-note button share one slot: hovering the row swaps the
+   count for the button, so the row never changes width. */
+.sb-tree-note-slot {
+  display: inline-grid;
+  place-items: center;
+}
+
+.sb-tree-note-slot > * {
+  grid-area: 1 / 1;
+}
+
 .sb-tree-note-count {
+  box-sizing: border-box;
   min-width: 16px;
-  padding: 0 var(--space-4);
+  height: 16px;
+  padding: 0 5px;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--sb-fg) 8%, transparent);
-  color: var(--sb-muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+  color: var(--sb-accent);
+  font-size: 11px;
+  font-weight: 600;
   line-height: 16px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-tree-note-slot > .sb-tree-note-count {
+  margin-left: 0;
 }
 
 .sb-tree-note-btn {
@@ -290,7 +307,7 @@
   align-items: center;
   justify-content: center;
   width: 20px;
-  height: 20px;
+  height: 18px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -301,8 +318,14 @@
 }
 
 .sb-tree-item:hover .sb-tree-note-btn,
-.sb-tree-item:focus-visible .sb-tree-note-btn {
+.sb-tree-item:focus-visible .sb-tree-note-btn,
+.sb-tree-item:focus-within .sb-tree-note-btn {
   opacity: 1;
+}
+
+.sb-tree-item:hover .sb-tree-note-slot > .sb-tree-note-count,
+.sb-tree-item:focus-within .sb-tree-note-slot > .sb-tree-note-count {
+  visibility: hidden;
 }
 
 .sb-tree-note-btn:hover {
