@@ -98,3 +98,13 @@ export function formatReviewNotesForChat(notes: readonly ReviewNote[]): string {
   const header = `Review notes (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
   return [header, ...notes.map(formatNote)].join('\n\n');
 }
+
+/** Notes per normalised file path (drives the file browser count badges). */
+export function countReviewNotesByPath(notes: readonly ReviewNote[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const n of notes) {
+    const p = normalizePath(n.path);
+    counts.set(p, (counts.get(p) ?? 0) + 1);
+  }
+  return counts;
+}

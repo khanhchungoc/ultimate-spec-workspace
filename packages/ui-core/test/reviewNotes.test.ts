@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countReviewNotesByPath,
   addReviewNote,
   createReviewNoteId,
   formatReviewNoteLocation,
@@ -127,4 +128,16 @@ test('snippet cap', () => {
   assert.equal(out[out.length - 1], '   > … (5 more lines)');
   const table = formatReviewNotesForChat([mk({ kind: 'table', snippet })]).split('\n');
   assert.equal(table[table.length - 1], '   … (5 more lines)');
+});
+
+test('countReviewNotesByPath counts notes per normalised path', () => {
+  const base = { kind: 'text' as const, snippet: 's', comment: '' };
+  const counts = countReviewNotesByPath([
+    { ...base, id: 'a', path: 'specs/a.md' },
+    { ...base, id: 'b', path: 'specs\\a.md' },
+    { ...base, id: 'c', path: 'specs/b.md', kind: 'file' as const, snippet: '' },
+  ]);
+  assert.equal(counts.get('specs/a.md'), 2);
+  assert.equal(counts.get('specs/b.md'), 1);
+  assert.equal(counts.size, 2);
 });
