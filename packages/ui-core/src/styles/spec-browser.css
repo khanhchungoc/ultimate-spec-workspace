@@ -858,59 +858,70 @@ body {
   transition: color var(--dur-fast) var(--curve-out), opacity var(--dur-fast) var(--curve-out);
 }
 
-/* File list: pulsing icon while a file is being written, dot once it changed unseen. */
-.sb-tree-item.is-updating .sb-tree-type-icon {
-  color: var(--sb-accent);
-  opacity: 1;
-  animation: sbActivityPulse 1.2s ease-in-out infinite;
-}
-
-@keyframes sbActivityPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.35; transform: scale(0.85); }
-}
-
-.sb-tree-change-dot {
-  display: none;
+/* File list change markers: one per row, coloured by kind (same colours as
+   change highlights). The marker pulses a halo while the file is still being written. */
+.sb-tree-change {
+  --sb-change-color: var(--sb-comment-hi);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  width: 6px;
-  height: 6px;
+  width: 16px;
+  height: 16px;
   margin-left: auto;
   border-radius: 50%;
-  background: var(--sb-accent);
+  color: var(--sb-change-color);
+  background: color-mix(in srgb, var(--sb-change-color) 18%, transparent);
 }
 
-.sb-tree-item.has-unseen-change .sb-tree-change-dot,
-.sb-tree-item.is-updating .sb-tree-change-dot {
-  display: inline-block;
+.sb-tree-change[data-kind="created"] {
+  --sb-change-color: var(--sb-add);
 }
 
-/* While updating, the dot pulses a halo so the row reads as "in progress"
-   even where the icon is already accent-coloured (the open file). */
-.sb-tree-item.is-updating .sb-tree-change-dot {
+.sb-tree-change[data-kind="deleted"] {
+  --sb-change-color: var(--sb-remove);
+}
+
+/* Folders: a small dot saying "something inside changed". */
+.sb-tree-change[data-kind="folder"] {
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  background: var(--sb-change-color);
+}
+
+.sb-tree-item.is-updating .sb-tree-change {
   animation: sbActivityHalo 1.2s ease-out infinite;
 }
 
 @keyframes sbActivityHalo {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sb-accent) 55%, transparent); }
-  100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sb-accent) 0%, transparent); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sb-change-color) 60%, transparent); }
+  100% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sb-change-color) 0%, transparent); }
 }
 
-/* Reduced motion: keep a gentle fade (no movement) so activity stays visible. */
+/* Deleted files stay listed, crossed out, until dismissed. */
+.sb-tree-item.is-deleted .sb-tree-item-label {
+  text-decoration: line-through;
+  color: var(--sb-muted);
+}
+
+.sb-tree-item.is-deleted .sb-tree-type-icon {
+  opacity: 0.5;
+}
+
+/* Live activity always animates, even with reduced motion: it signals
+   work in progress (product decision). Overrides the global reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
-  .sb-root .sb-tree-item.is-updating .sb-tree-type-icon,
-  .sb-root .sb-tree-item.is-updating .sb-tree-change-dot,
-  .sb-root .sb-file-activity-dots span {
-    animation-name: sbActivityFade !important;
-    animation-duration: 1.6s !important;
-    animation-timing-function: ease-in-out !important;
-    animation-iteration-count: infinite !important;
+  .sb-root .sb-tree-item.is-updating .sb-tree-change {
+    animation: sbActivityHalo 1.2s ease-out infinite !important;
   }
-}
 
-@keyframes sbActivityFade {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+  .sb-root .sb-file-activity-dots span {
+    animation: sbActivityDot 1.1s ease-in-out infinite !important;
+  }
+
+  .sb-root .sb-file-activity-dots span:nth-child(2) { animation-delay: 0.15s !important; }
+  .sb-root .sb-file-activity-dots span:nth-child(3) { animation-delay: 0.3s !important; }
 }
 
 .sb-tree-folder-icon {
