@@ -14,6 +14,7 @@ export interface LeftMoveTabOptions {
   onMoveDown: () => void;
   getDragPlan: () => DragReorderPlan | null;
   onMenuOpenChange?: (open: boolean) => void;
+  onClickMenu?: (tabEl: HTMLButtonElement) => void;
 }
 
 let activeMenuCleanup: (() => void) | null = null;
@@ -30,7 +31,7 @@ export function createLeftTabButton(label: string, extraClass = ''): HTMLButtonE
   btn.setAttribute('aria-label', label);
   btn.setAttribute('aria-haspopup', 'menu');
   btn.setAttribute('aria-expanded', 'false');
-  btn.title = `${label} — Drag to move, click for Up/Down`;
+  btn.title = `${label} — Drag to move, click for actions`;
   btn.innerHTML = '<span class="sb-left-tab-grip" aria-hidden="true">⋮⋮</span>';
   return btn;
 }
@@ -139,8 +140,25 @@ function openMoveMenu(
 }
 
 export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => void {
-  const { tabEl, rootEl, canMoveUp, canMoveDown, onMoveUp, onMoveDown, getDragPlan, onMenuOpenChange } =
-    options;
+  const {
+    tabEl,
+    rootEl,
+    canMoveUp,
+    canMoveDown,
+    onMoveUp,
+    onMoveDown,
+    getDragPlan,
+    onMenuOpenChange,
+    onClickMenu,
+  } = options;
+
+  const triggerMenu = () => {
+    if (onClickMenu) {
+      onClickMenu(tabEl);
+    } else {
+      openMoveMenu(tabEl, canMoveUp(), canMoveDown(), onMoveUp, onMoveDown, onMenuOpenChange);
+    }
+  };
 
   let suppressNextClick = false;
   let activeDragCleanup: (() => void) | null = null;
@@ -254,14 +272,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
       const wasDragging = isDragging;
       endDrag(wasDragging);
       if (!wasDragging) {
-        openMoveMenu(
-          tabEl,
-          canMoveUp(),
-          canMoveDown(),
-          onMoveUp,
-          onMoveDown,
-          onMenuOpenChange
-        );
+        triggerMenu();
         suppressNextClick = true;
       }
     };
@@ -300,7 +311,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
       suppressNextClick = false;
       return;
     }
-    openMoveMenu(tabEl, canMoveUp(), canMoveDown(), onMoveUp, onMoveDown, onMenuOpenChange);
+    triggerMenu();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -315,7 +326,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
-      openMoveMenu(tabEl, canMoveUp(), canMoveDown(), onMoveUp, onMoveDown, onMenuOpenChange);
+      triggerMenu();
     }
   };
 

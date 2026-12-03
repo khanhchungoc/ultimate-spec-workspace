@@ -87,6 +87,46 @@ export function bindTableOverflowFade(scrollEl: HTMLElement, hostEl: HTMLElement
   return update;
 }
 
+/**
+ * Finds the nearest row or column border to `pointer` within `thresholdPx`.
+ * Returns `index` in `0..rowRects.length` for rows or `0..colRects.length` for columns.
+ */
+export function findNearestTableBorder(
+  pointer: { x: number; y: number },
+  rowRects: Array<{ top: number; bottom: number }>,
+  colRects: Array<{ left: number; right: number }>,
+  thresholdPx = 10
+): { axis: 'row' | 'col'; index: number; pos: number } | null {
+  let best: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
+  let bestDist = Infinity;
+
+  const check = (axis: 'row' | 'col', index: number, pos: number, coord: number) => {
+    const dist = Math.abs(coord - pos);
+    if (dist <= thresholdPx && dist < bestDist) {
+      bestDist = dist;
+      best = { axis, index, pos };
+    }
+  };
+
+  if (rowRects.length > 0) {
+    check('row', 0, rowRects[0].top, pointer.y);
+    for (let i = 1; i < rowRects.length; i++) {
+      check('row', i, (rowRects[i - 1].bottom + rowRects[i].top) / 2, pointer.y);
+    }
+    check('row', rowRects.length, rowRects[rowRects.length - 1].bottom, pointer.y);
+  }
+
+  if (colRects.length > 0) {
+    check('col', 0, colRects[0].left, pointer.x);
+    for (let i = 1; i < colRects.length; i++) {
+      check('col', i, (colRects[i - 1].right + colRects[i].left) / 2, pointer.x);
+    }
+    check('col', colRects.length, colRects[colRects.length - 1].right, pointer.x);
+  }
+
+  return best;
+}
+
 export function mountTableEditor(
   blockEl: HTMLElement,
   block: SpecBlock,
@@ -132,6 +172,7 @@ export function mountTableEditor(
   let rangeEnd: CellPos | null = null;
   let editingCell: HTMLElement | null = null;
   let dragSelecting = false;
+  let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
   let isCurrentlyDirty = false;
   let cleanedUp = false;
 
@@ -181,13 +222,23 @@ export function mountTableEditor(
   colHandleBtn.style.position = 'absolute';
   colHandleBtn.style.display = 'none';
 
+  const insertMarkerBtn = document.createElement('button');
+  insertMarkerBtn.type = 'button';
+  insertMarkerBtn.className = 'sb-table-insert-marker';
+  insertMarkerBtn.setAttribute('aria-label', 'Insert row or column');
+  insertMarkerBtn.title = 'Insert';
+  insertMarkerBtn.innerHTML = ICON_PLUS;
+  insertMarkerBtn.style.position = 'absolute';
+  insertMarkerBtn.style.display = 'none';
+  insertMarkerBtn.style.transform = 'translate(-50%, -50%)';
+
   const ctxMenu = document.createElement('div');
   ctxMenu.className = 'sb-table-ctx-menu';
   ctxMenu.setAttribute('role', 'menu');
   ctxMenu.style.position = 'absolute';
   ctxMenu.style.display = 'none';
 
-  wrap.append(gridWrap, rawTextarea, rowHandleBtn, colHandleBtn, ctxMenu);
+  wrap.append(gridWrap, rawTextarea, rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
   blockEl.appendChild(wrap);
   const fadeUpdate = bindTableOverflowFade(gridWrap, wrap);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
@@ -326,11 +377,18 @@ export function mountTableEditor(
     renderSelection();
   };
 
+  const hideInsertMarker = () => {
+    activeInsertMarker = null;
+    insertMarkerBtn.style.display = 'none';
+    delete insertMarkerBtn.dataset.axis;
+  };
+
   const hideHandles = () => {
     rowHandleBtn.classList.remove('visible');
     colHandleBtn.classList.remove('visible');
     rowHandleBtn.style.display = 'none';
     colHandleBtn.style.display = 'none';
+    hideInsertMarker();
   };
 
   const closeCtxMenu = () => {
@@ -420,6 +478,7 @@ export function mountTableEditor(
 
   const renderGrid = (focusTarget?: { row: number; col: number }) => {
     closeCtxMenu();
+    hideInsertMarker();
     editingCell = null;
     activeCell = null;
     rangeEnd = null;
@@ -726,6 +785,44 @@ export function mountTableEditor(
     }
   });
 
+  const insertRowAt = (insertIdx: number, focusCol = 0) => {
+    const idx = Math.max(0, Math.min(rows.length, insertIdx));
+    rows.splice(idx, 0, headers.map(() => ''));
+    renderGrid({ row: idx, col: focusCol });
+    checkDirty();
+  };
+
+  const insertColAt = (insertIdx: number, focusRow = -1) => {
+    const idx = Math.max(0, Math.min(headers.length, insertIdx));
+    headers.splice(idx, 0, `Col ${headers.length + 1}`);
+    alignments.splice(idx, 0, 'left');
+    if (hasColWidths) colWidths.splice(idx, 0, 140);
+    rows.forEach((r) => r.splice(idx, 0, ''));
+    renderGrid({ row: focusRow, col: idx });
+    checkDirty();
+  };
+
+  const onInsertMarkerMouseDown = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onInsertMarkerClick = (e: MouseEvent) => {
+    e.stopPropagation();
+    if (!activeInsertMarker) return;
+    const hit = activeInsertMarker;
+    syncStateFromDom();
+    if (hit.axis === 'row') {
+      const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
+      insertRowAt(hit.index, activeCol);
+    } else {
+      insertColAt(hit.index, -1);
+    }
+  };
+
+  insertMarkerBtn.addEventListener('mousedown', onInsertMarkerMouseDown);
+  insertMarkerBtn.addEventListener('click', onInsertMarkerClick);
+
   ctxMenu.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button[data-menu-act]') as HTMLButtonElement | null;
     if (!btn || btn.disabled || !menuState) return;
@@ -744,13 +841,9 @@ export function mountTableEditor(
       renderGrid({ row: lo + 1, col: activeCol });
       checkDirty();
     } else if (act === 'row-insert-above') {
-      rows.splice(lo, 0, headers.map(() => ''));
-      renderGrid({ row: lo, col: activeCol });
-      checkDirty();
+      insertRowAt(lo, activeCol);
     } else if (act === 'row-insert-below') {
-      rows.splice(hi + 1, 0, headers.map(() => ''));
-      renderGrid({ row: hi + 1, col: activeCol });
-      checkDirty();
+      insertRowAt(hi + 1, activeCol);
     } else if (act === 'row-freeze') {
       freezeRows = hi + 2;
       applyEditStickyOffsets();
@@ -770,19 +863,9 @@ export function mountTableEditor(
       renderGrid({ row: Math.min(lo, rows.length - 1), col: activeCol });
       checkDirty();
     } else if (act === 'col-insert-left') {
-      headers.splice(lo, 0, `Col ${headers.length + 1}`);
-      alignments.splice(lo, 0, 'left');
-      if (hasColWidths) colWidths.splice(lo, 0, 140);
-      rows.forEach((r) => r.splice(lo, 0, ''));
-      renderGrid({ row: -1, col: lo });
-      checkDirty();
+      insertColAt(lo, -1);
     } else if (act === 'col-insert-right') {
-      headers.splice(hi + 1, 0, `Col ${headers.length + 1}`);
-      alignments.splice(hi + 1, 0, 'left');
-      if (hasColWidths) colWidths.splice(hi + 1, 0, 140);
-      rows.forEach((r) => r.splice(hi + 1, 0, ''));
-      renderGrid({ row: -1, col: hi + 1 });
-      checkDirty();
+      insertColAt(hi + 1, -1);
     } else if (act === 'col-freeze') {
       freezeCols = hi + 1;
       applyEditStickyOffsets();
@@ -817,7 +900,7 @@ export function mountTableEditor(
     colHandleBtn.style.display = 'none';
   };
 
-  gridWrap.addEventListener('mousemove', (e) => {
+  const onGridMouseMove = (e: MouseEvent) => {
     if (isRawMode) return;
     const target = e.target as HTMLElement;
     const tr = target.closest('tbody tr') as HTMLElement | null;
@@ -836,20 +919,78 @@ export function mountTableEditor(
     } else if (menuState?.kind !== 'col') {
       hideColHandle();
     }
-  });
 
-  gridWrap.addEventListener('scroll', () => {
+    if (menuState || dragSelecting) {
+      hideInsertMarker();
+      return;
+    }
+    const table = gridWrap.querySelector('table');
+    if (!table) {
+      hideInsertMarker();
+      return;
+    }
+    const tableRect = table.getBoundingClientRect();
+    const gridRect = gridWrap.getBoundingClientRect();
+    const threshold = 10;
+    if (
+      e.clientX < tableRect.left - threshold ||
+      e.clientX > tableRect.right + threshold ||
+      e.clientY < tableRect.top - threshold ||
+      e.clientY > tableRect.bottom + threshold
+    ) {
+      hideInsertMarker();
+      return;
+    }
+    const rowRects = Array.from(table.querySelectorAll('tbody tr')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    const colRects = Array.from(table.querySelectorAll('thead th')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right };
+    });
+    const hit = findNearestTableBorder({ x: e.clientX, y: e.clientY }, rowRects, colRects, threshold);
+    if (!hit) {
+      hideInsertMarker();
+      return;
+    }
+    const wrapRect = wrap.getBoundingClientRect();
+    if (hit.axis === 'col' && (hit.pos < gridRect.left - 4 || hit.pos > gridRect.right + 4)) {
+      hideInsertMarker();
+      return;
+    }
+    activeInsertMarker = hit;
+    insertMarkerBtn.dataset.axis = hit.axis;
+    insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
+    insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
+    insertMarkerBtn.style.display = 'inline-flex';
+    if (hit.axis === 'row') {
+      insertMarkerBtn.style.top = `${Math.round(hit.pos - wrapRect.top)}px`;
+      insertMarkerBtn.style.left = `${Math.round(gridRect.left - wrapRect.left)}px`;
+    } else {
+      insertMarkerBtn.style.top = `${Math.round(tableRect.top - wrapRect.top)}px`;
+      insertMarkerBtn.style.left = `${Math.round(hit.pos - wrapRect.left)}px`;
+    }
+  };
+
+  const onGridScroll = () => {
     if (activeRowIdx !== null && rowHandleBtn.style.display !== 'none') {
       positionRowHandle(activeRowIdx);
     }
     if (activeColIdx !== null && colHandleBtn.style.display !== 'none') {
       positionColHandle(activeColIdx);
     }
-  });
+    hideInsertMarker();
+  };
 
-  wrap.addEventListener('mouseleave', () => {
+  const onWrapMouseLeave = () => {
     if (!menuState) hideHandles();
-  });
+    else hideInsertMarker();
+  };
+
+  gridWrap.addEventListener('mousemove', onGridMouseMove);
+  gridWrap.addEventListener('scroll', onGridScroll);
+  wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
   gridWrap.addEventListener('input', () => {
     checkDirty();
@@ -998,6 +1139,12 @@ export function mountTableEditor(
     cleanedUp = true;
     activeResizeCleanup?.();
     closeActiveMoveMenu();
+    gridWrap.removeEventListener('mousemove', onGridMouseMove);
+    gridWrap.removeEventListener('scroll', onGridScroll);
+    wrap.removeEventListener('mouseleave', onWrapMouseLeave);
+    insertMarkerBtn.removeEventListener('mousedown', onInsertMarkerMouseDown);
+    insertMarkerBtn.removeEventListener('click', onInsertMarkerClick);
+    insertMarkerBtn.remove();
     window.removeEventListener('resize', onWindowResize);
     document.removeEventListener('mousedown', onDocMouseDown);
     document.removeEventListener('keydown', onDocKeyDown, true);

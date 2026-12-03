@@ -53,6 +53,8 @@ class MockElement {
   listeners = new Map<string, Array<(ev: unknown) => void>>();
   style: Record<string, string> = {};
   classList = new MockClassList();
+  hidden = false;
+  tabIndex = 0;
   type = '';
   srcdoc = '';
   href = '';
@@ -145,6 +147,12 @@ class MockElement {
 
   select(): void {}
 
+  focus(): void {}
+
+  contains(node: unknown): boolean {
+    return this === node || this.children.some((c) => c.contains(node));
+  }
+
   findAll(predicate: (el: MockElement) => boolean): MockElement[] {
     const out: MockElement[] = [];
     if (predicate(this)) out.push(this);
@@ -158,14 +166,27 @@ class MockElement {
 class MockDocument {
   body: MockElement;
   fullscreenElement: MockElement | null = null;
+  private listeners = new Map<string, Array<(ev: unknown) => void>>();
   constructor() {
     this.body = new MockElement('body', this);
   }
   createElement(tag: string): MockElement {
     return new MockElement(tag, this);
   }
-  addEventListener(): void {}
-  removeEventListener(): void {}
+  addEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, listener: (ev: unknown) => void): void {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    this.listeners.set(type, list.filter((l) => l !== listener));
+  }
+  dispatchEvent(type: string, event: Record<string, unknown> = {}): void {
+    const list = this.listeners.get(type) ?? [];
+    for (const fn of list) fn({ preventDefault: () => {}, ...event });
+  }
 }
 
 test('classifyDiagramEmbed recognizes all supported diagram extensions (case-insensitive)', () => {
@@ -477,22 +498,58 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
   assert.deepEqual(saved, []);
 });
 
-test('mountDiagramCard omits header bar for embedded fenced mermaid diagrams', () => {
+test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-diagram-floating-toolbar only when selected', () => {
   const doc = new MockDocument();
-  const host = doc.createElement('div') as unknown as HTMLElement;
+  const outside = doc.createElement('p') as unknown as MockElement;
 
-  const handle = mountDiagramCard(
-    host,
-    { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' },
-    undefined,
-    { theme: 'light' }
-  );
+  for (const [descriptor, content, standalone] of [
+    [{ kind: 'html', source: 'embed', title: 'Seq', path: './seq.html' }, '<html><body>Hi</body></html>', false],
+    [{ kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' }, 'stateDiagram-v2\n[*] --> Active', false],
+    [{ kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' }, undefined, true],
+    [{ kind: 'drawio', source: 'embed', title: 'Arch', path: './arch.drawio.svg' }, '<svg></svg>', false],
+  ] as const) {
+    const host = doc.createElement('div') as unknown as HTMLElement;
+    const handle = mountDiagramCard(host, descriptor, content, { standalone });
 
-  const hostMock = host as unknown as MockElement;
-  const card = hostMock.children[0];
-  assert.ok(card.classList.contains('sb-diagram-no-header'));
-  const bars = hostMock.findAll((el) => el.className.includes('sb-diagram-bar'));
-  assert.equal(bars.length, 0);
+    const hostMock = host as unknown as MockElement;
+    const card = hostMock.children[0];
+    assert.equal(hostMock.findAll((el) => el.classList.contains('sb-diagram-bar')).length, 0);
 
-  handle.destroy();
+    const toolbar = hostMock.findAll((el) => el.classList.contains('sb-diagram-floating-toolbar'))[0];
+    assert.ok(toolbar, `expected floating toolbar for ${descriptor.kind}`);
+    assert.equal(toolbar.hidden, true);
+    assert.equal(card.classList.contains('is-diagram-active'), false);
+    assert.equal(card.classList.contains('is-diagram-selected'), false);
+
+    const shield = hostMock.findAll((el) => el.classList.contains('sb-diagram-shield'))[0];
+    assert.ok(shield);
+    shield.click();
+
+    assert.equal(card.classList.contains('is-diagram-active'), true);
+    assert.equal(card.classList.contains('is-diagram-selected'), true);
+    assert.equal(toolbar.hidden, false);
+
+    // Clicking a button inside the floating toolbar keeps the card selected.
+    const firstBtn = toolbar.findAll((el) => el.tagName === 'BUTTON')[0];
+    if (firstBtn) {
+      doc.dispatchEvent('pointerdown', { target: firstBtn });
+      assert.equal(toolbar.hidden, false);
+    }
+
+    // Clicking outside deselects the card and hides the floating toolbar.
+    doc.dispatchEvent('pointerdown', { target: outside });
+    assert.equal(card.classList.contains('is-diagram-active'), false);
+    assert.equal(card.classList.contains('is-diagram-selected'), false);
+    assert.equal(toolbar.hidden, true);
+
+    // Re-select then press Escape to deselect and hide.
+    shield.click();
+    assert.equal(toolbar.hidden, false);
+    doc.dispatchEvent('keydown', { key: 'Escape' });
+    assert.equal(card.classList.contains('is-diagram-active'), false);
+    assert.equal(card.classList.contains('is-diagram-selected'), false);
+    assert.equal(toolbar.hidden, true);
+
+    handle.destroy();
+  }
 });
