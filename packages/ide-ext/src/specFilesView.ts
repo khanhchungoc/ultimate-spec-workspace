@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
-import type { ConfirmFn, FileOp, FileOpResult } from './fileOps';
-import { confirmInWebview, settleConfirm } from './webviewConfirm';
+import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
 
 /**
  * "Spec Files" view in its own activity bar container (left bar, like the
@@ -12,6 +11,39 @@ import { confirmInWebview, settleConfirm } from './webviewConfirm';
 const VIEW_ID = 'baSpecBrowser.files';
 /** Events kept from startup so the view shows changes made before it was first opened. */
 const LOG_LIMIT = 1000;
+const MODAL_ITEM_CAP = 15;
+const MENU_ACTIONS = [
+  'newFile',
+  'newFolder',
+  'addFiles',
+  'cut',
+  'copy',
+  'paste',
+  'duplicate',
+  'copyPath',
+  'copyRelativePath',
+  'reveal',
+  'rename',
+  'delete',
+] as const;
+
+/** Native VS Code modal confirmation for the sidebar (not clipped to sidebar bounds). */
+async function confirmInVsCodeModal(req: ConfirmDialogRequest): Promise<string | null> {
+  const hasSections = Boolean(req.sections?.length);
+  const headline = hasSections ? req.message : req.title;
+  const detailParts: string[] = [];
+  if (!hasSections && req.message) detailParts.push(req.message);
+  for (const s of req.sections ?? []) {
+    const shown = s.items.slice(0, MODAL_ITEM_CAP).map((item) => `• ${item}`);
+    if (s.items.length > MODAL_ITEM_CAP) shown.push(`… and ${s.items.length - MODAL_ITEM_CAP} more`);
+    detailParts.push(`${s.heading}:\n${shown.join('\n')}`);
+  }
+  const detail = detailParts.join('\n\n') || undefined;
+  type ModalItem = vscode.MessageItem & { id: string };
+  const items: ModalItem[] = req.buttons.map((b) => ({ title: b.label, id: b.id }));
+  const picked = await vscode.window.showWarningMessage(headline, { modal: true, detail }, ...items);
+  return picked?.id ?? null;
+}
 
 type FileActivityKind = 'created' | 'changed' | 'deleted';
 
@@ -102,10 +134,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
             case 'fileOp':
               return void deps
-                .fileOp(msg.op as FileOp, (req) => confirmInWebview(webviewView.webview, req))
+                .fileOp(msg.op as FileOp, confirmInVsCodeModal)
                 .then((result) => reply(true, result));
-            case 'confirmDialogResult':
-              return settleConfirm(msg.dialogId, msg.choice);
             case 'open':
               return void deps
                 .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
@@ -143,7 +173,13 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     vscode.workspace.onDidChangeWorkspaceFolders(() => post({ type: 'reload' })),
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
       webviewOptions: { retainContextWhenHidden: true },
-    })
+    }),
+    ...MENU_ACTIONS.map((action) =>
+      vscode.commands.registerCommand(`baSpecBrowser.ctx.${action}`, (ctx?: { targetPath?: unknown }) => {
+        const targetPath = typeof ctx?.targetPath === 'string' ? ctx.targetPath : null;
+        post({ type: 'menuAction', action, targetPath });
+      })
+    )
   );
 
   return {
@@ -188,7 +224,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
 <body>
   <div id="app"></div>
   <script type="module">
-    import { mountFileBrowserView, showConfirmDialog } from '${jsUri}';
+    import { mountFileBrowserView } from '${jsUri}';
 
     const vscode = acquireVsCodeApi();
     let reqId = 0;
@@ -234,11 +270,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.reviewState.forEach((cb) => cb(msg.state));
       } else if (msg.type === 'reload') {
         browser?.reload();
-      } else if (msg.type === 'confirmDialog') {
-        const host = document.querySelector('.sb-root') || document.body;
-        showConfirmDialog(host, msg.request).then((choice) =>
-          vscode.postMessage({ type: 'confirmDialogResult', dialogId: msg.dialogId, choice })
-        );
+      } else if (msg.type === 'menuAction') {
+        browser?.runMenuAction(msg.action, msg.targetPath);
       }
     });
 
@@ -259,6 +292,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onReviewState: on('reviewState'),
       addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
       fileOp: (op) => callHost('fileOp', { op }),
+      nativeContextMenu: true,
     });
     callHost('getActiveFile').then((a) => a?.path && listeners.activeFile.forEach((cb) => cb(a.path, a.shown)));
   </script>

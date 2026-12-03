@@ -78,6 +78,20 @@ export function placeMenu(a: { x: number; y: number; w: number; h: number; boxW:
   };
 }
 
+export type FileMenuAction =
+  | 'newFile'
+  | 'newFolder'
+  | 'addFiles'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'duplicate'
+  | 'copyPath'
+  | 'copyRelativePath'
+  | 'reveal'
+  | 'rename'
+  | 'delete';
+
 export interface FileManageContext {
   doc: Document;
   /** The file browser element (menus are placed inside it). */
@@ -92,6 +106,8 @@ export interface FileManageContext {
   isExpanded(dirPath: string): boolean;
   expandDir(dirPath: string): void;
   open(path: string): void;
+  /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
+  nativeContextMenu?: boolean;
 }
 
 export interface FileManageController {
@@ -99,6 +115,8 @@ export interface FileManageController {
   handleClick(e: MouseEvent): boolean;
   /** True while a name is being typed (the tree must not re-render). */
   isEditing(): boolean;
+  /** Run a context menu action (used by VS Code's native `webview/context` commands). */
+  runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
 
 type Row = { el: HTMLElement; path: string; isDir: boolean };
@@ -467,8 +485,67 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   doc.defaultView?.addEventListener('blur', closeMenu);
   treeEl.addEventListener('scroll', closeMenu, { passive: true });
 
+  function findRowByPath(targetPath: string): Row | null {
+    return visibleRows().find((r) => r.path === targetPath) ?? null;
+  }
+
+  function runMenuAction(action: FileMenuAction, targetPath?: string | null): void {
+    const row = targetPath ? findRowByPath(targetPath) : null;
+    if (targetPath && !row) return;
+    switch (action) {
+      case 'newFile':
+      case 'newFolder':
+      case 'addFiles':
+      case 'paste':
+        actions[action](row);
+        return;
+      case 'cut':
+      case 'copy':
+      case 'duplicate':
+      case 'copyPath':
+      case 'copyRelativePath':
+      case 'reveal':
+      case 'rename':
+      case 'delete':
+        if (row) actions[action](row);
+        return;
+    }
+  }
+
+  function prepareNativeContext(target: EventTarget | null): void {
+    const row = rowOf(target);
+    if (!row) {
+      if ((target as HTMLElement | null)?.closest?.('.sb-tree-item')) return;
+      select([]);
+      return;
+    }
+    if (!selection.has(row.path)) select([row.path]);
+    row.el.dataset.vscodeContext = JSON.stringify({
+      webviewSection: 'row',
+      targetPath: row.path,
+      isDir: row.isDir,
+      multiSelect: selection.size > 1,
+      preventDefaultContextMenuItems: true,
+    });
+  }
+
+  if (ctx.nativeContextMenu) {
+    treeEl.dataset.vscodeContext = JSON.stringify({
+      webviewSection: 'empty',
+      preventDefaultContextMenuItems: true,
+    });
+    treeEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 2 || editing) return;
+      prepareNativeContext(e.target);
+    });
+  }
+
   treeEl.addEventListener('contextmenu', (e) => {
     if (editing) return;
+    if (ctx.nativeContextMenu) {
+      prepareNativeContext(e.target);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const row = rowOf(e.target);
@@ -639,5 +716,6 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   return {
     handleClick,
     isEditing: () => editing,
+    runMenuAction,
   };
 }

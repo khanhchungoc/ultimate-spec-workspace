@@ -123,14 +123,3 @@ export function removeIndices<T>(items: T[], idxs: number[]): T[] {
   const drop = new Set(idxs);
   return items.filter((_, i) => !drop.has(i));
 }
-
-/** Which horizontal edge fades to show for a scroll container. */
-export function overflowFadeState(
-  scrollLeft: number,
-  clientWidth: number,
-  scrollWidth: number
-): { left: boolean; right: boolean } {
-  const max = scrollWidth - clientWidth;
-  if (max <= 1) return { left: false, right: false };
-  return { left: scrollLeft > 1, right: scrollLeft < max - 1 };
-}

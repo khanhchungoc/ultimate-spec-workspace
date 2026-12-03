@@ -50,3 +50,377 @@ test('placeMenu: below-right when it fits, else flips above / left, else clamps'
   // taller than the box: scrolls
   assert.equal(placeMenu({ x: 10, y: 10, w: 100, h: 500, ...box }).maxHeight, 392);
 });
+
+// ---- Minimal DOM harness for attachFileManagement -----------------------------
+
+class StubElement {
+  tagName: string;
+  children: StubElement[] = [];
+  parentElement: StubElement | null = null;
+  dataset: Record<string, string> = {};
+  attrs = new Map<string, string>();
+  classes = new Set<string>();
+  listeners = new Map<string, Array<(e: unknown) => void>>();
+  hidden = false;
+  tabIndex = 0;
+  type = '';
+  value = '';
+  placeholder = '';
+  spellcheck = true;
+  draggable = false;
+  focused = false;
+  selectionRange: [number, number] | null = null;
+  textContent = '';
+  private _innerHTML = '';
+  style = {
+    paddingLeft: '',
+    left: '',
+    top: '',
+    maxHeight: '',
+    overflowY: '',
+    props: new Map<string, string>(),
+    setProperty: (k: string, v: string) => { this.style.props.set(k, v); },
+    getPropertyValue: (k: string) => this.style.props.get(k) ?? '',
+  };
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  set className(v: string) {
+    this.classes = new Set(v.split(/\s+/).filter(Boolean));
+  }
+  get className(): string {
+    return [...this.classes].join(' ');
+  }
+
+  get classList() {
+    return {
+      add: (...names: string[]) => names.forEach((n) => this.classes.add(n)),
+      remove: (...names: string[]) => names.forEach((n) => this.classes.delete(n)),
+      toggle: (name: string, force?: boolean) => {
+        const next = force ?? !this.classes.has(name);
+        if (next) this.classes.add(name);
+        else this.classes.delete(name);
+        return next;
+      },
+      contains: (name: string) => this.classes.has(name),
+    };
+  }
+
+  set innerHTML(v: string) {
+    this._innerHTML = v;
+    this.children = [];
+    const re = /<(span|kbd|div|button)([^>]*)>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(v)) !== null) {
+      const child = new StubElement(m[1]);
+      const clsMatch = m[2].match(/class="([^"]*)"/);
+      if (clsMatch) child.className = clsMatch[1];
+      child.parentElement = this;
+      this.children.push(child);
+    }
+  }
+  get innerHTML(): string {
+    return this._innerHTML;
+  }
+
+  get firstElementChild(): StubElement | null {
+    return this.children[0] ?? null;
+  }
+  get lastElementChild(): StubElement | null {
+    return this.children[this.children.length - 1] ?? null;
+  }
+
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, v);
+  }
+  getAttribute(k: string) {
+    return this.attrs.get(k) ?? null;
+  }
+
+  append(...nodes: StubElement[]) {
+    for (const n of nodes) {
+      n.parentElement = this;
+      this.children.push(n);
+    }
+  }
+  appendChild(node: StubElement) {
+    this.append(node);
+    return node;
+  }
+  prepend(node: StubElement) {
+    node.parentElement = this;
+    this.children.unshift(node);
+  }
+  replaceChildren(...nodes: StubElement[]) {
+    this.children = [];
+    this.append(...nodes);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+    this.parentElement = null;
+  }
+  contains(node: StubElement | null): boolean {
+    if (!node) return false;
+    if (node === this) return true;
+    return this.children.some((c) => c.contains(node));
+  }
+
+  addEventListener(type: string, fn: (e: unknown) => void) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  dispatch(type: string, event: Record<string, unknown> = {}) {
+    let stopped = false;
+    let prevented = false;
+    const ev = {
+      target: this,
+      stopPropagation: () => { stopped = true; },
+      preventDefault: () => { prevented = true; },
+      ...event,
+    };
+    let cur: StubElement | null = this;
+    while (cur && !stopped) {
+      for (const fn of cur.listeners.get(type) ?? []) fn(ev);
+      cur = cur.parentElement;
+    }
+    return { prevented, stopped };
+  }
+
+  focus() {
+    this.focused = true;
+  }
+  setSelectionRange(start: number, end: number) {
+    this.selectionRange = [start, end];
+  }
+  setCustomValidity() {}
+  reportValidity() {}
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 200, bottom: 20, width: 200, height: 300 };
+  }
+
+  matches(sel: string): boolean {
+    return sel.split(',').some((part) => {
+      const s = part.trim();
+      if (s === '.sb-tree-item') return this.classes.has('sb-tree-item');
+      if (s === '.sb-tree-item-label') return this.classes.has('sb-tree-item-label');
+      if (s === '.sb-tree-inner') return this.classes.has('sb-tree-inner');
+      if (s === '.sb-tree-item[data-toggle-dir]') return this.classes.has('sb-tree-item') && this.dataset.toggleDir !== undefined;
+      if (s === '.sb-tree-item[data-open-path]:not(.sb-tree-heading)') {
+        return this.classes.has('sb-tree-item') && this.dataset.openPath !== undefined && !this.classes.has('sb-tree-heading');
+      }
+      const dirMatch = s.match(/^\.sb-tree-dir\[data-toggle-dir="(.+)"\]$/);
+      if (dirMatch) return this.classes.has('sb-tree-dir') && this.dataset.toggleDir === dirMatch[1];
+      const childMatch = s.match(/^\.sb-tree-children\[data-dir-children="(.+)"\]$/);
+      if (childMatch) return this.classes.has('sb-tree-children') && this.dataset.dirChildren === childMatch[1];
+      return false;
+    });
+  }
+
+  closest(sel: string): StubElement | null {
+    let cur: StubElement | null = this;
+    while (cur) {
+      if (cur.matches(sel)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  querySelectorAll(sel: string): StubElement[] {
+    const out: StubElement[] = [];
+    const walk = (node: StubElement) => {
+      for (const c of node.children) {
+        if (c.matches(sel)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  querySelector(sel: string): StubElement | null {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+}
+
+function createTreeHarness(nativeContextMenu: boolean) {
+  if (typeof globalThis.CSS === 'undefined') {
+    (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
+  }
+  const doc = {
+    activeElement: null as StubElement | null,
+    defaultView: { addEventListener: () => {} },
+    createElement: (tag: string) => new StubElement(tag),
+    addEventListener: () => {},
+  };
+  const hostEl = new StubElement('div');
+  const treeEl = new StubElement('div');
+  const innerEl = new StubElement('div');
+  innerEl.className = 'sb-tree-inner';
+  treeEl.appendChild(innerEl);
+  hostEl.appendChild(treeEl);
+
+  const makeRow = (path: string, isDir: boolean) => {
+    const row = new StubElement('div');
+    row.className = isDir ? 'sb-tree-item sb-tree-dir' : 'sb-tree-item';
+    if (isDir) row.dataset.toggleDir = path;
+    else row.dataset.openPath = path;
+    const label = new StubElement('span');
+    label.className = 'sb-tree-item-label';
+    label.textContent = path.split('/').pop() ?? path;
+    row.appendChild(label);
+    return row;
+  };
+
+  const dirRow = makeRow('docs', true);
+  const dirChildren = new StubElement('div');
+  dirChildren.className = 'sb-tree-children';
+  dirChildren.dataset.dirChildren = 'docs';
+  const fileA = makeRow('docs/a.md', false);
+  const fileB = makeRow('docs/b.md', false);
+  dirChildren.append(fileA, fileB);
+  innerEl.append(dirRow, dirChildren);
+
+  const ops: unknown[] = [];
+  const expanded = new Set<string>(['docs']);
+  const selection = new Set<string>();
+  let rendered = 0;
+  let reloaded = 0;
+  const opened: string[] = [];
+
+  return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
+    const ctrl = attachFileManagement({
+      doc: doc as unknown as Document,
+      hostEl: hostEl as unknown as HTMLElement,
+      treeEl: treeEl as unknown as HTMLElement,
+      fileOp: async (op) => {
+        ops.push(op);
+        return { paths: [] };
+      },
+      selection,
+      activePath: () => 'spec.md',
+      render: () => { rendered++; },
+      reload: async () => { reloaded++; },
+      isExpanded: (d) => expanded.has(d),
+      expandDir: (d) => { expanded.add(d); },
+      open: (p) => { opened.push(p); },
+      nativeContextMenu,
+    });
+    const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
+    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened };
+  });
+}
+
+test('nativeContextMenu stamps vscodeContext on right-click mousedown and lets contextmenu bubble', async () => {
+  const h = await createTreeHarness(true);
+  assert.deepEqual(JSON.parse(h.treeEl.dataset.vscodeContext), {
+    webviewSection: 'empty',
+    preventDefaultContextMenuItems: true,
+  });
+
+  // Right-click a single file row: selects it and stamps row context.
+  h.fileA.dispatch('mousedown', { button: 2 });
+  assert.deepEqual([...h.selection], ['docs/a.md']);
+  assert.deepEqual(JSON.parse(h.fileA.dataset.vscodeContext), {
+    webviewSection: 'row',
+    targetPath: 'docs/a.md',
+    isDir: false,
+    multiSelect: false,
+    preventDefaultContextMenuItems: true,
+  });
+
+  // contextmenu does NOT preventDefault and does NOT open the HTML menu.
+  const ctxRes = h.fileA.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(ctxRes.prevented, false);
+  assert.equal(h.menuEl.hidden, true);
+
+  // Right-clicking a row already inside a multi-selection preserves selection and sets multiSelect: true.
+  h.selection.clear();
+  h.selection.add('docs/a.md');
+  h.selection.add('docs/b.md');
+  h.fileB.dispatch('mousedown', { button: 2 });
+  assert.deepEqual([...h.selection], ['docs/a.md', 'docs/b.md']);
+  assert.deepEqual(JSON.parse(h.fileB.dataset.vscodeContext), {
+    webviewSection: 'row',
+    targetPath: 'docs/b.md',
+    isDir: false,
+    multiSelect: true,
+    preventDefaultContextMenuItems: true,
+  });
+
+  // Right-clicking a folder stamps isDir: true and replaces selection since it wasn't selected.
+  h.dirRow.dispatch('mousedown', { button: 2 });
+  assert.deepEqual([...h.selection], ['docs']);
+  assert.deepEqual(JSON.parse(h.dirRow.dataset.vscodeContext), {
+    webviewSection: 'row',
+    targetPath: 'docs',
+    isDir: true,
+    multiSelect: false,
+    preventDefaultContextMenuItems: true,
+  });
+
+  // Right-clicking empty tree space clears selection.
+  h.treeEl.dispatch('mousedown', { button: 2 });
+  assert.equal(h.selection.size, 0);
+});
+
+test('non-native context menu keeps HTML menu behavior', async () => {
+  const h = await createTreeHarness(false);
+  assert.equal(h.treeEl.dataset.vscodeContext, undefined);
+  const ctxRes = h.fileA.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(ctxRes.prevented, true);
+  assert.equal(h.menuEl.hidden, false);
+});
+
+test('runMenuAction routes context actions to fileOp and inline editing', async () => {
+  const h = await createTreeHarness(true);
+  h.selection.add('docs/a.md');
+  h.selection.add('docs/b.md');
+
+  h.ctrl.runMenuAction('cut', 'docs/a.md');
+  h.ctrl.runMenuAction('copy', 'docs/a.md');
+  h.ctrl.runMenuAction('paste', null);
+  h.ctrl.runMenuAction('duplicate', 'docs/a.md');
+  h.ctrl.runMenuAction('copyPath', 'docs/a.md');
+  h.ctrl.runMenuAction('copyRelativePath', 'docs/a.md');
+  h.ctrl.runMenuAction('reveal', 'docs/a.md');
+  h.ctrl.runMenuAction('addFiles', 'docs');
+  h.ctrl.runMenuAction('delete', 'docs/a.md');
+
+  // Row-only actions with missing/unknown targetPath are safe no-ops.
+  const countBefore = h.ops.length;
+  h.ctrl.runMenuAction('delete', null);
+  h.ctrl.runMenuAction('rename', 'missing.md');
+  assert.equal(h.ops.length, countBefore);
+
+  assert.deepEqual(h.ops, [
+    { op: 'clipboard', paths: ['docs/a.md', 'docs/b.md'], cut: true },
+    { op: 'clipboard', paths: ['docs/a.md', 'docs/b.md'], cut: false },
+    { op: 'paste', targetDir: '' },
+    { op: 'duplicate', paths: ['docs/a.md', 'docs/b.md'] },
+    { op: 'copyPath', paths: ['docs/a.md', 'docs/b.md'] },
+    { op: 'copyText', text: '[a.md](./docs/a.md)\n[b.md](./docs/b.md)' },
+    { op: 'reveal', path: 'docs/a.md' },
+    { op: 'pickImport', targetDir: 'docs' },
+    { op: 'delete', paths: ['docs/a.md', 'docs/b.md'] },
+  ]);
+
+  // Inline create in folder ('docs/a.md' targets parent dir 'docs').
+  h.ctrl.runMenuAction('newFile', 'docs/a.md');
+  assert.equal(h.ctrl.isEditing(), true);
+  assert.equal(h.dirChildren.firstElementChild?.classes.has('sb-fb-new-row'), true);
+  // Simulate Escape to finish creating before starting rename.
+  const createInput = h.dirChildren.firstElementChild?.querySelector('.sb-tree-item-label')?.firstElementChild;
+  createInput?.dispatch('keydown', { key: 'Escape' });
+  assert.equal(h.ctrl.isEditing(), false);
+
+  // Inline rename on row.
+  h.ctrl.runMenuAction('rename', 'docs/a.md');
+  assert.equal(h.ctrl.isEditing(), true);
+  const renameInput = h.fileA.querySelector('.sb-tree-item-label')?.firstElementChild;
+  assert.equal(renameInput?.value, 'a.md');
+  assert.deepEqual(renameInput?.selectionRange, [0, 1]);
+});

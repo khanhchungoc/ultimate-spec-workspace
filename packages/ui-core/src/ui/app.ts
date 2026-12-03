@@ -3,6 +3,7 @@ import {
   classifyDiagramEmbed,
   isMermaidFile,
   mountDiagramCard,
+  type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
 import { pulseElement } from './motion.ts';
@@ -142,7 +143,13 @@ import {
   resolveSavedTableWidths,
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
-import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
+import { mountTableEditor } from './tableEditor.ts';
+import {
+  captureScrollAnchor,
+  computeDiagramCacheKey,
+  findRestoreTarget,
+  type BlockRect,
+} from './scrollAnchor.ts';
 import { openTableSpotlightDialog, type TableSpotlightHandle } from './tableSpotlight.ts';
 import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
@@ -164,6 +171,37 @@ import {
   UI_CHROME_SELECTOR,
   type SelectedBlockSlice,
 } from './crossBlockSelection.ts';
+
+export interface ToolbarSaveUiState {
+  canSave: boolean;
+  canDiscard: boolean;
+  showHistory: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  showSaveDot: boolean;
+  dirtyStatusText: string;
+}
+
+/** Pure state derivation for the top bar's edit cluster (Undo/Redo, Discard, Save). */
+export function computeSaveUiState(input: {
+  activePath: string;
+  isMarkdown: boolean;
+  effectiveDirty: boolean;
+  hasActiveEditor: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+}): ToolbarSaveUiState {
+  const dirty = Boolean(input.activePath) && input.effectiveDirty;
+  return {
+    canSave: dirty,
+    canDiscard: dirty,
+    showHistory: input.isMarkdown && (input.effectiveDirty || input.hasActiveEditor),
+    canUndo: input.isMarkdown && input.canUndo,
+    canRedo: input.isMarkdown && input.canRedo,
+    showSaveDot: dirty,
+    dirtyStatusText: dirty ? 'Unsaved changes' : '',
+  };
+}
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   let activePath = '';
@@ -188,6 +226,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let suppressNextClickBlockId: string | null = null;
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
+  interface RenderedDiagramEntry {
+    key: string;
+    card: HTMLElement;
+    handle: DiagramMountHandle;
+  }
+  let renderedDiagrams: RenderedDiagramEntry[] = [];
+  let lastRenderedPath = '';
+  let renderDocSeq = 0;
   let pendingQuoteBlock: SpecBlock | null = null;
   // Review mode: temporary notes for the agent chat. In memory only; cleared on exit.
   let reviewMode = false;
@@ -234,26 +280,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" aria-label="Files" title="Files (Ctrl+B)">${iconSvg('files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
-          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 14)}</button>
-          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 14)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
         </div>
+        <span class="sb-toolbar-sep" aria-hidden="true"></span>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
-        <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled>${iconSvg('save', 15)}<span>Save</span></button>
-        <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled>Cancel</button>
-        <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
-          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 14)}</button>
-          <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 14)}</button>
-        </div>
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
+        <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
+        <div class="sb-toolbar-edit-cluster" id="sb-toolbar-edit-cluster">
+          <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
+            <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
+            <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 16)}</button>
+          </div>
+          <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
+          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span>${iconSvg('save', 16)}<span>Save</span></button>
+        </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
-          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
         </div>
+        <span class="sb-toolbar-sep" aria-hidden="true"></span>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
@@ -314,6 +365,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const undoBtnEl = container.querySelector('#sb-undo-btn') as HTMLButtonElement;
   const redoBtnEl = container.querySelector('#sb-redo-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
+  const dirtyStatusEl = container.querySelector('#sb-dirty-status') as HTMLElement;
+  const editClusterEl = container.querySelector('#sb-toolbar-edit-cluster') as HTMLElement;
   const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
@@ -408,21 +461,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
   });
 
+  function syncEditSep() {
+    const clusterVisible = !historyGroupEl.hidden || !cancelBtnEl.hidden || !saveBtnEl.hidden;
+    editClusterEl.hidden = !clusterVisible;
+    editSepEl.hidden = editHostEl.hidden && !clusterVisible;
+  }
+
   function setEditingToolbar(editing: boolean) {
     if (activeSpotlight?.handle.isOpen()) {
       activeSpotlight.handle.setEditing(editing);
       toolbarEl.classList.remove('is-editing');
       editHostEl.hidden = true;
-      editSepEl.hidden = true;
       editHostEl.innerHTML = '';
+      syncEditSep();
       return;
     }
     toolbarEl.classList.toggle('is-editing', editing);
     editHostEl.hidden = !editing;
-    editSepEl.hidden = !editing;
     if (!editing) {
       editHostEl.innerHTML = '';
     }
+    syncEditSep();
   }
 
   function setReadOnlyBinaryToolbar(isBinary: boolean) {
@@ -430,7 +489,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     cancelBtnEl.hidden = isBinary;
     historyGroupEl.hidden = isBinary || !activePath;
     saveStatusEl.hidden = isBinary;
+    dirtyStatusEl.hidden = isBinary;
     rawDocBtnEl.hidden = isBinary;
+    syncEditSep();
     if (isBinary) {
       setEditingToolbar(false);
       hasRightPanelContent = false;
@@ -933,6 +994,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
+      renderedDiagrams = [];
+      lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
@@ -990,6 +1053,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
+      renderedDiagrams = [];
+      lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
@@ -1047,6 +1112,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
+      renderedDiagrams = [];
+      lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
@@ -1292,26 +1359,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function updateSaveUi() {
-    const effectiveDirty = isDirty || activeEditorDirty;
-    const canSave = Boolean(activePath) && effectiveDirty;
-    const canCancel = Boolean(activePath) && effectiveDirty;
-    const isEditableDoc = Boolean(activePath) && isMarkdownFile(activePath);
-    // Save/Cancel only appear when something actually changed; Esc exits a clean editor.
-    saveBtnEl.hidden = !canSave;
-    saveBtnEl.disabled = !canSave;
-    saveBtnEl.classList.toggle('primary', canSave);
-    cancelBtnEl.hidden = !canCancel;
-    cancelBtnEl.disabled = !canCancel;
-    historyGroupEl.hidden = !isEditableDoc || !(effectiveDirty || activeEditor !== null);
-    undoBtnEl.disabled = !isEditableDoc || !docHistory.canUndo();
-    redoBtnEl.disabled = !isEditableDoc || !docHistory.canRedo();
-    if (effectiveDirty) {
-      saveStatusEl.textContent = 'Unsaved';
-      saveStatusEl.classList.add('dirty');
-    } else if (saveStatusEl.textContent === 'Unsaved') {
-      saveStatusEl.textContent = '';
-      saveStatusEl.classList.remove('dirty');
-    }
+    const state = computeSaveUiState({
+      activePath,
+      isMarkdown: Boolean(activePath) && isMarkdownFile(activePath),
+      effectiveDirty: isDirty || activeEditorDirty,
+      hasActiveEditor: activeEditor !== null,
+      canUndo: docHistory.canUndo(),
+      canRedo: docHistory.canRedo(),
+    });
+    // Save/Discard only appear when something actually changed; Esc exits a clean editor.
+    saveBtnEl.hidden = !state.canSave;
+    saveBtnEl.disabled = !state.canSave;
+    saveBtnEl.classList.toggle('primary', state.canSave);
+    saveBtnEl.classList.toggle('is-dirty', state.showSaveDot);
+    cancelBtnEl.hidden = !state.canDiscard;
+    cancelBtnEl.disabled = !state.canDiscard;
+    historyGroupEl.hidden = !state.showHistory;
+    undoBtnEl.disabled = !state.canUndo;
+    redoBtnEl.disabled = !state.canRedo;
+    dirtyStatusEl.textContent = state.dirtyStatusText;
+    syncEditSep();
   }
 
   function applyDocumentMutation(nextText: string) {
@@ -1413,8 +1480,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Loads `text` as the new on-disk version (clean change, "Use theirs", or after a merge). */
   function applyDiskVersion(text: string, diagrams?: Record<string, string>, nextBuffer = text) {
-    const scrollY = window.scrollY;
-    const docScroll = docEl.scrollTop;
     const removed = findRemovedNotes(savedText, text);
     if (activeEditor) {
       const editorToCancel = activeEditor;
@@ -1445,10 +1510,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
     renderNotices();
     void refreshActiveFileMetadata(activePath);
-    requestAnimationFrame(() => {
-      window.scrollTo(0, scrollY);
-      docEl.scrollTop = docScroll;
-    });
   }
 
   function restoreRemovedNotes() {
@@ -2137,7 +2198,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ctxMenu.style.display = 'none';
 
     wrapper.append(rowHandleBtn, colHandleBtn, ctxMenu);
-    bindTableOverflowFade(wrapEl, wrapper);
 
     const fitTable = () => {
       const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
@@ -2878,16 +2938,54 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
+  function collectVisibleBlockRects(root: HTMLElement): BlockRect[] {
+    const out: BlockRect[] = [];
+    const els = root.querySelectorAll('.sb-block[data-block-id]');
+    for (const node of els) {
+      const el = node as HTMLElement;
+      if (el.classList.contains('sb-section-hidden')) continue;
+      const id = el.dataset.blockId;
+      if (!id) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0) continue;
+      out.push({ id, top: rect.top, bottom: rect.bottom });
+    }
+    return out;
+  }
+
+  function moveElementPreservingState(
+    parent: HTMLElement,
+    node: HTMLElement,
+    before: Node | null
+  ): void {
+    if ('moveBefore' in Element.prototype) {
+      (parent as HTMLElement & { moveBefore(n: Node, ref: Node | null): void }).moveBefore(node, before);
+    } else {
+      parent.insertBefore(node, before);
+    }
+  }
+
   function renderDocument() {
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
     if (suppressRender) return;
+    const seq = ++renderDocSeq;
+    const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
+    const prevScrollY = window.scrollY;
+    const prevDocScrollTop = docEl.scrollTop;
+    const destroyAllDiagrams = () => {
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      renderedDiagrams = [];
+    };
+
     setFilepath(activePath || 'No file selected');
-    diagramEntries = [];
-    diagramHandles.forEach((h) => h.destroy());
-    diagramHandles = [];
 
     if (!activePath) {
+      destroyAllDiagrams();
+      docEl.style.minHeight = '';
+      lastRenderedPath = '';
       conflictHostEl.innerHTML = '';
       hasRightPanelContent = false;
       activeOutlineHostEl = null;
@@ -2907,6 +3005,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (detectMergeConflict(currentText)) {
+      destroyAllDiagrams();
+      docEl.style.minHeight = '';
       hasRightPanelContent = false;
       activeOutlineHostEl = null;
       activeCommentsHostEl = null;
@@ -2924,6 +3024,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void adapter.openMergeEditor(activePath);
       });
       docEl.innerHTML = `<pre class="spec-code">${escapeHtml(currentText)}</pre>`;
+      if (sameFile) {
+        if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
+        if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;
+      }
+      lastRenderedPath = activePath;
       scheduleStickyUpdate();
       return;
     }
@@ -2933,6 +3038,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     conflictHostEl.innerHTML = '';
 
     if (isRawDocMode) {
+      destroyAllDiagrams();
+      docEl.style.minHeight = '';
       hasRightPanelContent = false;
       activeOutlineHostEl = null;
       activeCommentsHostEl = null;
@@ -2951,6 +3058,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         updateSaveUi();
       });
       docEl.appendChild(rawEditor);
+      if (sameFile) {
+        if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
+        if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;
+      }
+      lastRenderedPath = activePath;
       scheduleStickyUpdate();
       return;
     }
@@ -2958,11 +3070,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const blocks = parseSpecBlocks(currentText);
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
-    docEl.innerHTML = '';
+
+    const anchor = sameFile
+      ? captureScrollAnchor(
+          collectVisibleBlockRects(docEl),
+          window.innerHeight || document.documentElement.clientHeight
+        )
+      : null;
+    const prevHeight = sameFile ? docEl.getBoundingClientRect().height : 0;
+    if (prevHeight > 0) {
+      docEl.style.minHeight = `${Math.ceil(prevHeight)}px`;
+    }
+
+    const reusablePool = new Map<string, RenderedDiagramEntry[]>();
+    if (sameFile) {
+      const pooledHandles = new Set<DiagramMountHandle>();
+      for (const entry of renderedDiagrams) {
+        pooledHandles.add(entry.handle);
+        if (entry.card.isConnected) {
+          const list = reusablePool.get(entry.key) ?? [];
+          list.push(entry);
+          reusablePool.set(entry.key, list);
+        } else {
+          entry.handle.destroy();
+        }
+      }
+      for (const h of diagramHandles) {
+        if (!pooledHandles.has(h)) h.destroy();
+      }
+      diagramHandles = [];
+      diagramEntries = [];
+      renderedDiagrams = [];
+    } else {
+      destroyAllDiagrams();
+    }
+
+    const oldChildren = Array.from(docEl.childNodes);
+    const nextChildren: Node[] = [];
+    const pendingDiagramMoves: Array<{
+      wrapper: HTMLElement;
+      card: HTMLElement;
+      beforeNode: Node | null;
+    }> = [];
 
     const topAccordionsEl = document.createElement('div');
     topAccordionsEl.className = 'sb-doc-top-accordions';
-    docEl.appendChild(topAccordionsEl);
+    nextChildren.push(topAccordionsEl);
 
     if (blocks.length === 0) {
       const emptyAddWrap = document.createElement('div');
@@ -2977,7 +3130,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         actionBar.openAtElement(emptyAddBtn, { mode: 'insert', target: 'empty' });
       });
       emptyAddWrap.appendChild(emptyAddBtn);
-      docEl.appendChild(emptyAddWrap);
+      nextChildren.push(emptyAddWrap);
     }
 
     const diffByNewId = new Map<string, BlockDiffEntry>();
@@ -2995,7 +3148,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       removedEl.className = 'sb-block sb-diff-block sb-diff-removed';
       removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown);
       wireDiffActions(removedEl, entry);
-      docEl.appendChild(removedEl);
+      nextChildren.push(removedEl);
     }
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null = null;
@@ -3069,7 +3222,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
           });
         }
-        docEl.appendChild(wrapper);
+        nextChildren.push(wrapper);
         continue;
       }
 
@@ -3084,10 +3237,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (!activeDiff) {
           attachSectionLeftTab(wrapper, blocks, i);
         }
-        docEl.appendChild(wrapper);
+        nextChildren.push(wrapper);
         continue;
       }
 
+      let reusedCard: HTMLElement | null = null;
       if ((block.type === 'htmlDiagram' || block.type === 'diagram') && block.diagram) {
         const initialContent =
           block.diagram.source === 'fence'
@@ -3095,8 +3249,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : block.diagramPath
               ? htmlDiagrams[block.diagramPath]
               : undefined;
-        const handle = mountDiagramCard(wrapper, block.diagram, initialContent, {
-          theme: resolveEffectiveTheme(),
+        const theme = resolveEffectiveTheme();
+        const cacheKey = computeDiagramCacheKey({
+          kind: block.diagram.kind,
+          source: block.diagram.source,
+          path: block.diagramPath ?? block.diagram.path ?? '',
+          title: block.diagram.title,
+          content: initialContent,
+          theme,
+        });
+        const callbacks: DiagramMountCallbacks = {
+          theme,
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
           onSaveHtmlDiagram: (relPath, html) => void adapter.saveHtmlDiagram(activePath, relPath, html),
           onSaveMermaidDiagram: (nextMermaid) => {
@@ -3139,24 +3302,39 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             block.type === 'diagram' && block.diagram.source === 'fence'
               ? () => openBlockEditor(wrapper, blocks, i)
               : undefined,
-        });
-        diagramHandles.push(handle);
-        const iframe = handle.getIframe();
-        if (iframe && block.diagramPath) {
-          diagramEntries.push({ iframe, relativePath: block.diagramPath });
-        }
-        if (
-          block.type === 'diagram' &&
-          block.diagram.source === 'embed' &&
-          block.diagramPath &&
-          adapter.readTextFile
-        ) {
-          void adapter
-            .readTextFile(block.diagramPath, activePath)
-            .then((text) => handle.updateContent(text))
-            .catch(() => {
-              // Keep metadata fallback card if file cannot be read
-            });
+        };
+
+        const cached = reusablePool.get(cacheKey)?.shift();
+        if (cached) {
+          cached.handle.updateCallbacks(callbacks);
+          diagramHandles.push(cached.handle);
+          renderedDiagrams.push(cached);
+          const iframe = cached.handle.getIframe();
+          if (iframe && block.diagramPath) {
+            diagramEntries.push({ iframe, relativePath: block.diagramPath });
+          }
+          reusedCard = cached.card;
+        } else {
+          const handle = mountDiagramCard(wrapper, block.diagram, initialContent, callbacks);
+          diagramHandles.push(handle);
+          renderedDiagrams.push({ key: cacheKey, card: handle.getCard(), handle });
+          const iframe = handle.getIframe();
+          if (iframe && block.diagramPath) {
+            diagramEntries.push({ iframe, relativePath: block.diagramPath });
+          }
+          if (
+            block.type === 'diagram' &&
+            block.diagram.source === 'embed' &&
+            block.diagramPath &&
+            adapter.readTextFile
+          ) {
+            void adapter
+              .readTextFile(block.diagramPath, activePath)
+              .then((text) => handle.updateContent(text))
+              .catch(() => {
+                // Keep metadata fallback card if file cannot be read
+              });
+          }
         }
         if (activeDiff?.isDiagram) {
           wrapper.classList.add('sb-diff-block', 'sb-diff-diagram-updated');
@@ -3222,6 +3400,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         attachSectionLeftTab(wrapper, blocks, i);
       }
 
+      if (reusedCard) {
+        pendingDiagramMoves.push({
+          wrapper,
+          card: reusedCard,
+          beforeNode: wrapper.querySelector('.sb-insert-line, .sb-left-gutter'),
+        });
+      }
+
       wrapper.addEventListener('dragover', (e) => {
         const types = e.dataTransfer?.types;
         if (types?.includes('application/x-sb-new-table') || types?.includes('application/x-sb-move-block')) {
@@ -3255,7 +3441,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         pendingQuoteBlock = block;
       });
 
-      docEl.appendChild(wrapper);
+      nextChildren.push(wrapper);
+    }
+
+    for (const child of nextChildren) {
+      docEl.appendChild(child);
+    }
+    for (const move of pendingDiagramMoves) {
+      moveElementPreservingState(move.wrapper, move.card, move.beforeNode);
+    }
+    for (const oldChild of oldChildren) {
+      if (oldChild.parentNode === docEl) {
+        docEl.removeChild(oldChild);
+      }
+    }
+    for (const leftoverList of reusablePool.values()) {
+      for (const leftover of leftoverList) {
+        leftover.handle.destroy();
+      }
     }
 
     renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
@@ -3264,7 +3467,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
     refreshActiveSpotlight();
+
+    if (sameFile) {
+      if (anchor) {
+        const nextRects = collectVisibleBlockRects(docEl);
+        const target = findRestoreTarget(anchor, nextRects);
+        if (target) {
+          const delta = target.top - anchor.offsetTop;
+          if (Math.abs(delta) > 0.5) {
+            window.scrollTo(0, Math.max(0, window.scrollY + delta));
+          }
+        } else {
+          window.scrollTo(0, prevScrollY);
+        }
+      } else if (prevScrollY > 0) {
+        window.scrollTo(0, prevScrollY);
+      }
+      if (prevDocScrollTop > 0 && docEl.scrollTop !== prevDocScrollTop) {
+        docEl.scrollTop = prevDocScrollTop;
+      }
+    }
+    lastRenderedPath = activePath;
+
     requestAnimationFrame(() => {
+      if (seq === renderDocSeq) {
+        docEl.style.minHeight = '';
+      }
       applyStickyOffsets();
       updateStickyHeaders();
     });
