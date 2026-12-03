@@ -1,4 +1,4 @@
-import { iconSvg, type IconName } from './icons.ts';
+import { CALLOUT_ICON, iconSvg, type IconName } from './icons.ts';
 import type { ConvertSyntaxKind, InsertSyntaxKind } from '../markdown/syntaxTransform.ts';
 
 export type ActionBarMode = 'insert' | 'selection' | 'block';
@@ -67,6 +67,8 @@ export interface ActionBarItem {
   danger?: boolean;
   hasSubmenu?: boolean;
   hasPopupMenu?: boolean;
+  /** Dropdown that shows only its icon and caret (label stays in the tooltip). */
+  compactDropdown?: boolean;
 }
 
 export interface ActionBarGroup {
@@ -89,6 +91,17 @@ export interface ActionBarCallbacks {
   onDeleteSelection?: () => void;
   onOpenInsertBelow: (anchorEl: HTMLElement) => void;
 }
+
+export type CalloutKind = 'alertNote' | 'alertTip' | 'alertImportant' | 'alertWarning' | 'alertCaution';
+
+/** Callout types in menu order (icon + label). */
+export const CALLOUT_KINDS: Array<{ kind: CalloutKind; label: string; icon: IconName }> = [
+  { kind: 'alertNote', label: 'Note', icon: CALLOUT_ICON.NOTE },
+  { kind: 'alertTip', label: 'Tip', icon: CALLOUT_ICON.TIP },
+  { kind: 'alertImportant', label: 'Important', icon: CALLOUT_ICON.IMPORTANT },
+  { kind: 'alertWarning', label: 'Warning', icon: CALLOUT_ICON.WARNING },
+  { kind: 'alertCaution', label: 'Caution', icon: CALLOUT_ICON.CAUTION },
+];
 
 export interface ActionBarController {
   element: HTMLElement;
@@ -158,30 +171,37 @@ export function filterBlockMenuOptions(
 export function getBlockMenuItems(isInsert: boolean): {
   textAndHeadings: BlockMenuOption[];
   lists: BlockMenuOption[];
-  blocksBeforeCallout: BlockMenuOption[];
-  blocksAfterCallout: BlockMenuOption[];
+  blocks: BlockMenuOption[];
 } {
   return {
     textAndHeadings: [
-      { kind: 'paragraph', label: 'Paragraph', keywords: ['text', 'p', 'body'], badge: 'T' },
-      { kind: 'heading1', label: 'Heading 1', keywords: ['h1', 'title'], badge: 'H1' },
-      { kind: 'heading2', label: 'Heading 2', keywords: ['h2', 'subtitle'], badge: 'H2' },
-      { kind: 'heading3', label: 'Heading 3', keywords: ['h3', 'section'], badge: 'H3' },
+      { kind: 'paragraph', label: 'Paragraph', keywords: ['text', 'p', 'body'], icon: 'text' },
+      { kind: 'heading1', label: 'Heading 1', keywords: ['h1', 'title'], icon: 'heading-1' },
+      { kind: 'heading2', label: 'Heading 2', keywords: ['h2', 'subtitle'], icon: 'heading-2' },
+      { kind: 'heading3', label: 'Heading 3', keywords: ['h3', 'section'], icon: 'heading-3' },
+      { kind: 'heading4', label: 'Heading 4', keywords: ['h4'], icon: 'heading-4' },
+      { kind: 'heading5', label: 'Heading 5', keywords: ['h5'], icon: 'heading-5' },
+      { kind: 'heading6', label: 'Heading 6', keywords: ['h6'], icon: 'heading-6' },
     ],
     lists: [
       { kind: 'bulletList', label: 'Bullet list', keywords: ['ul', 'unordered', 'bullets'], icon: 'list-ul' },
       { kind: 'orderedList', label: 'Numbered list', keywords: ['ol', 'ordered', 'numbers'], icon: 'list-ol' },
-      { kind: 'taskList', label: 'Task list', keywords: ['todo', 'checkbox', 'checklist'], icon: 'task' },
+      { kind: 'taskList', label: 'Task list', keywords: ['todo', 'checkbox', 'checklist'], icon: 'list-todo' },
     ],
-    blocksBeforeCallout: [
+    blocks: [
       ...(isInsert ? [{ kind: 'table' as const, label: 'Table', keywords: ['grid', 'columns', 'rows'], icon: 'table' as const }] : []),
-      { kind: 'blockquote', label: 'Blockquote', keywords: ['quote', 'cite'], icon: 'quote' },
-    ],
-    blocksAfterCallout: [
+      { kind: 'blockquote', label: 'Quote', keywords: ['blockquote', 'cite'], icon: 'blockquote' },
+      // One Callout entry: it starts as a Note; the type is changed afterwards from the callout's own bar.
+      {
+        kind: 'alertNote',
+        label: 'Callout',
+        keywords: ['alert', 'note', 'tip', 'important', 'warning', 'caution', 'admonition'],
+        icon: 'callout',
+      },
       { kind: 'code', label: 'Code block', keywords: ['fence', 'snippet', 'pre'], icon: 'code' },
       ...(isInsert
         ? [
-            { kind: 'mermaid' as const, label: 'Mermaid', keywords: ['diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
+            { kind: 'mermaid' as const, label: 'Mermaid diagram', keywords: ['diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
             { kind: 'divider' as const, label: 'Divider', keywords: ['hr', 'separator', 'line'], icon: 'minus' as const },
           ]
         : []),
@@ -282,6 +302,79 @@ function isConvertibleTextTarget(target: ActionBarTarget): boolean {
   return target === 'prose' || target === 'heading' || target === 'list' || target === 'blockquote';
 }
 
+function getTextStyleIcon(ctx: ActionBarContext): IconName {
+  if (ctx.target === 'heading') {
+    const depth = Math.min(6, Math.max(1, ctx.headingDepth ?? 1));
+    return `heading-${depth}` as IconName;
+  }
+  return 'text';
+}
+
+/** Maps a callout keyword (`NOTE`, `TIP`...) to its menu entry. */
+export function getCalloutKindInfo(alertKind?: string): (typeof CALLOUT_KINDS)[number] {
+  const key = alertKind ? `alert${alertKind.charAt(0).toUpperCase()}${alertKind.slice(1).toLowerCase()}` : '';
+  return CALLOUT_KINDS.find((c) => c.kind === key) ?? CALLOUT_KINDS[0];
+}
+
+/**
+ * Three "turn into" dropdowns: Text & headings, Lists, Blocks — plus a callout type
+ * dropdown when the block is a callout.
+ */
+function getBlockTypeGroup(ctx: ActionBarContext): ActionBarGroup {
+  const isList = ctx.target === 'list';
+  const isBlock = ctx.target === 'blockquote';
+  const textLabel = ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}` : 'Text';
+  const listIcon: IconName =
+    isList && ctx.listKind === 'ol' ? 'list-ol' : isList && ctx.listKind === 'task' ? 'list-todo' : 'list-ul';
+  const blockIcon: IconName = isBlock ? (ctx.alertKind ? 'callout' : 'blockquote') : 'blocks';
+  const items: ActionBarItem[] = [
+    {
+      id: 'submenu:block-type',
+      label: textLabel,
+      ariaLabel: `Text style: ${getBlockTypeLabel(ctx)}`,
+      icon: getTextStyleIcon(ctx),
+      isDropdown: true,
+      hasSubmenu: true,
+      hasPopupMenu: true,
+    },
+    {
+      id: 'submenu:list-type',
+      label: 'List',
+      ariaLabel: 'Turn into list',
+      icon: listIcon,
+      isDropdown: true,
+      compactDropdown: true,
+      pressed: isList,
+      hasSubmenu: true,
+      hasPopupMenu: true,
+    },
+    {
+      id: 'submenu:block-kind',
+      label: 'Block',
+      ariaLabel: 'Turn into quote, callout or code',
+      icon: blockIcon,
+      isDropdown: true,
+      compactDropdown: true,
+      pressed: isBlock,
+      hasSubmenu: true,
+      hasPopupMenu: true,
+    },
+  ];
+  if (ctx.alertKind) {
+    const current = getCalloutKindInfo(ctx.alertKind);
+    items.push({
+      id: 'submenu:callout-type',
+      label: current.label,
+      ariaLabel: `Callout type: ${current.label}`,
+      icon: current.icon,
+      isDropdown: true,
+      hasSubmenu: true,
+      hasPopupMenu: true,
+    });
+  }
+  return { id: 'block-type', ariaLabel: 'Block type', items };
+}
+
 /**
  * Computes the context-filtered toolbar groups for the ActionBar.
  * Pure function so it can be unit-tested without a browser DOM.
@@ -314,6 +407,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           label: 'Comment',
           ariaLabel: 'Add comment',
           icon: 'comment',
+          iconOnly: true,
           hasSubmenu: true,
         },
       ],
@@ -355,9 +449,10 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
             label: 'Comment',
             ariaLabel: 'Add comment',
             icon: 'comment',
+            iconOnly: true,
             hasSubmenu: true,
           },
-          { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
+          { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
         ],
       });
       groups.push({
@@ -369,6 +464,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
             label: 'Delete',
             ariaLabel: 'Delete selected content',
             icon: 'trash',
+            iconOnly: true,
             danger: true,
           },
         ],
@@ -397,28 +493,14 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
     const isTextEditable = convertible || ctx.target === 'tableCell';
 
     if (convertible) {
-      const typeLabel = getBlockTypeLabel(ctx);
-      groups.push({
-        id: 'block-type',
-        ariaLabel: 'Block type',
-        items: [
-          {
-            id: 'submenu:block-type',
-            label: typeLabel,
-            ariaLabel: `Block type: ${typeLabel}`,
-            isDropdown: true,
-            hasSubmenu: true,
-            hasPopupMenu: true,
-          },
-        ],
-      });
+      groups.push(getBlockTypeGroup(ctx));
     } else if (ctx.target === 'code' || ctx.target === 'diagram') {
       groups.push({
         id: 'code-diagram',
         ariaLabel: 'Diagram and code actions',
         items: [
-          { id: 'block:edit', label: 'Edit', ariaLabel: 'Edit source', icon: 'edit' },
-          { id: 'block:delete', label: 'Delete', ariaLabel: 'Delete block', icon: 'trash', danger: true },
+          { id: 'block:edit', label: 'Edit source', ariaLabel: 'Edit source', icon: 'edit', iconOnly: true },
+          { id: 'block:delete', label: 'Delete', ariaLabel: 'Delete block', icon: 'trash', iconOnly: true, danger: true },
         ],
       });
     }
@@ -440,9 +522,10 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           label: 'Comment',
           ariaLabel: 'Add comment',
           icon: 'comment',
+          iconOnly: true,
           hasSubmenu: true,
         },
-        { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
+        { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       ],
     });
 
@@ -473,8 +556,8 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       id: 'table-ops',
       ariaLabel: 'Table actions',
       items: [
-        { id: 'table:add-row-below', label: '+ Row', ariaLabel: 'Add table row' },
-        { id: 'table:add-col-right', label: '+ Col', ariaLabel: 'Add table column' },
+        { id: 'table:add-row-below', label: 'Add row', ariaLabel: 'Add table row', icon: 'row-add', iconOnly: true },
+        { id: 'table:add-col-right', label: 'Add column', ariaLabel: 'Add table column', icon: 'col-add', iconOnly: true },
         {
           id: 'submenu:freeze',
           label: 'Freeze',
@@ -488,24 +571,10 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
     groups.push({
       id: 'diagram-ops',
       ariaLabel: 'Diagram and code actions',
-      items: [{ id: 'block:edit', label: 'Edit', ariaLabel: 'Edit source', icon: 'edit' }],
+      items: [{ id: 'block:edit', label: 'Edit source', ariaLabel: 'Edit source', icon: 'edit', iconOnly: true }],
     });
   } else if (isConvertibleTextTarget(ctx.target)) {
-    const typeLabel = getBlockTypeLabel(ctx);
-    groups.push({
-      id: 'block-type',
-      ariaLabel: 'Block type',
-      items: [
-        {
-          id: 'submenu:block-type',
-          label: typeLabel,
-          ariaLabel: `Block type: ${typeLabel}`,
-          isDropdown: true,
-          hasSubmenu: true,
-          hasPopupMenu: true,
-        },
-      ],
-    });
+    groups.push(getBlockTypeGroup(ctx));
   }
 
   groups.push({
@@ -517,9 +586,10 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         label: 'Comment',
         ariaLabel: 'Add comment',
         icon: 'comment',
+        iconOnly: true,
         hasSubmenu: true,
       },
-      { id: 'action:quote', label: 'Cite', ariaLabel: 'Cite to Chat', icon: 'quote' },
+      { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
     ],
   });
 
@@ -554,6 +624,7 @@ function renderItemHtml(item: ActionBarItem): string {
   const classes = ['sb-btn', 'sb-btn-compact', 'sb-actionbar-btn'];
   if (item.iconOnly) classes.push('sb-actionbar-icon-btn');
   if (item.isDropdown) classes.push('sb-actionbar-dropdown-btn');
+  if (item.compactDropdown) classes.push('sb-actionbar-compact-dropdown');
   if (item.danger) classes.push('sb-btn-danger');
   const pressedAttr = item.pressed !== undefined ? ` aria-pressed="${String(item.pressed)}"` : '';
   const hasPopupAttr = item.hasSubmenu
@@ -566,12 +637,13 @@ function renderItemHtml(item: ActionBarItem): string {
 
   let content: string;
   if (item.isDropdown) {
-    const leadingIcon = item.icon ? `${iconSvg(item.icon, 13)}` : '';
-    content = `${leadingIcon}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span><span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
+    const leadingIcon = item.icon ? `${iconSvg(item.icon, 16)}` : '';
+    const label = item.compactDropdown ? '' : `<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
+    content = `${leadingIcon}${label}<span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
   } else if (item.iconOnly && item.icon) {
-    content = iconSvg(item.icon, 14);
+    content = iconSvg(item.icon, 16);
   } else if (item.icon) {
-    content = `${iconSvg(item.icon, 14)}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
+    content = `${iconSvg(item.icon, 16)}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
   } else {
     content = `<span class="sb-actionbar-badge">${escapeHtmlAttr(item.textBadge ?? item.label)}</span>`;
   }
@@ -625,7 +697,12 @@ export function createActionBar(
     clearHintPopovers();
     if (!supportsHintTooltip) return;
     bar.querySelectorAll<HTMLButtonElement>('button[data-act-id][title]').forEach((btn) => {
-      if (!btn.classList.contains('sb-actionbar-icon-btn')) return;
+      if (
+        !btn.classList.contains('sb-actionbar-icon-btn') &&
+        !btn.classList.contains('sb-actionbar-compact-dropdown')
+      ) {
+        return;
+      }
       const tipLabel = btn.dataset.tipLabel ?? btn.getAttribute('aria-label') ?? '';
       const shortcut = btn.dataset.shortcut ?? '';
       if (!tipLabel) return;
@@ -782,84 +859,56 @@ export function createActionBar(
     return false;
   };
 
+  const BLOCK_MENU_IDS = new Set([
+    'submenu:insert-block',
+    'submenu:block-type',
+    'submenu:list-type',
+    'submenu:block-kind',
+  ]);
+
   const renderBlockMenu = (submenuId: string, triggerBtn: HTMLElement, autoFocus: boolean) => {
     const isInsert = submenuId === 'submenu:insert-block';
     const menuGroups = getBlockMenuItems(isInsert);
     const q = menuFilterQuery.trim().toLowerCase();
-    const textAndHeadings = filterBlockMenuOptions(menuGroups.textAndHeadings, q);
-    const lists = filterBlockMenuOptions(menuGroups.lists, q);
-    const blocksBeforeCallout = filterBlockMenuOptions(menuGroups.blocksBeforeCallout, q);
-    const blocksAfterCallout = filterBlockMenuOptions(menuGroups.blocksAfterCallout, q);
+    // A typed filter (slash command) searches every block type, whichever dropdown it opened.
+    const showAll = isInsert || Boolean(q);
+    const pick = (id: string, opts: BlockMenuOption[]) =>
+      showAll || submenuId === id ? filterBlockMenuOptions(opts, q) : [];
+    const textAndHeadings = pick('submenu:block-type', menuGroups.textAndHeadings);
+    const lists = pick('submenu:list-type', menuGroups.lists);
+    const blocks = pick('submenu:block-kind', menuGroups.blocks);
 
     const renderMenuBtn = (item: BlockMenuOption) => {
-      const active = !isInsert && isActiveBlockChoice(item.kind as ConvertSyntaxKind, currentCtx);
-      const leading = item.icon
-        ? `<span class="sb-actionbar-menu-icon">${iconSvg(item.icon, 14)}</span>`
-        : `<span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">${escapeHtmlAttr(item.badge ?? '')}</span>`;
-      const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
+      const active =
+        !isInsert &&
+        (item.kind === 'alertNote'
+          ? Boolean(currentCtx?.alertKind)
+          : isActiveBlockChoice(item.kind as ConvertSyntaxKind, currentCtx));
+      const leading = `<span class="sb-actionbar-menu-icon">${item.icon ? iconSvg(item.icon, 16) : ''}</span>`;
+      const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 14)}</span>` : '';
       return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${item.kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(item.label)}</span>${check}</button>`;
     };
 
-    const alerts: Array<{ id: ConvertSyntaxKind; label: string }> = [
-      { id: 'alertNote', label: 'Note' },
-      { id: 'alertTip', label: 'Tip' },
-      { id: 'alertImportant', label: 'Important' },
-      { id: 'alertWarning', label: 'Warning' },
-      { id: 'alertCaution', label: 'Caution' },
-    ];
-    const matchingAlerts = q ? alerts.filter((a) => a.label.toLowerCase().includes(q)) : alerts;
-    const showCallout = !q || 'callout'.includes(q) || matchingAlerts.length > 0;
-    const isAlertActive = !isInsert && Boolean(currentCtx?.alertKind);
-    const expandCallout = isAlertActive || (Boolean(q) && matchingAlerts.length > 0 && !'callout'.includes(q));
-
     const sections: string[] = [];
-    if (textAndHeadings.length > 0) {
-      sections.push(
-        `<div class="sb-actionbar-menu-group-label" role="presentation">Text &amp; Headings</div>`,
-        textAndHeadings.map(renderMenuBtn).join('')
-      );
-    }
-    if (lists.length > 0) {
+    const addSection = (label: string, items: BlockMenuOption[]) => {
+      if (items.length === 0) return;
       if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
-      sections.push(
-        `<div class="sb-actionbar-menu-group-label" role="presentation">Lists</div>`,
-        lists.map(renderMenuBtn).join('')
-      );
-    }
-    if (blocksBeforeCallout.length > 0 || showCallout || blocksAfterCallout.length > 0) {
-      if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
-      sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">Blocks</div>`);
-      if (blocksBeforeCallout.length > 0) {
-        sections.push(blocksBeforeCallout.map(renderMenuBtn).join(''));
+      if (showAll) {
+        sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">${label}</div>`);
       }
-      if (showCallout) {
-        sections.push(`
-          <button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${isAlertActive ? ' is-active' : ''}" data-callout-toggle="true" aria-expanded="${String(expandCallout)}">
-            <span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">!</span>
-            <span class="sb-actionbar-menu-label">Callout</span>
-            <span class="sb-actionbar-menu-check">${iconSvg('chevron-right', 12)}</span>
-          </button>
-          <div class="sb-actionbar-callout-sub" id="sb-actionbar-callout-sub" ${expandCallout ? '' : 'hidden'}>
-            ${matchingAlerts
-              .map((a) => {
-                const active = !isInsert && isActiveBlockChoice(a.id, currentCtx);
-                return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-callout-pill${active ? ' is-active' : ''}" data-sub-kind="${a.id}">${a.label}</button>`;
-              })
-              .join('')}
-          </div>
-        `);
-      }
-      if (blocksAfterCallout.length > 0) {
-        sections.push(blocksAfterCallout.map(renderMenuBtn).join(''));
-      }
-    }
+      sections.push(items.map(renderMenuBtn).join(''));
+    };
+    addSection('Text &amp; Headings', textAndHeadings);
+    addSection('Lists', lists);
+    addSection('Blocks', blocks);
 
     if (sections.length === 0) {
       sections.push('<div class="sb-actionbar-menu-empty" role="presentation">No matching blocks</div>');
     }
 
+    const menuLabel = isInsert ? 'Add block' : (triggerBtn.getAttribute('aria-label') ?? 'Block type');
     subPop.innerHTML = `
-      <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${isInsert ? 'Add block' : 'Block type'}">
+      <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${escapeHtmlAttr(menuLabel)}">
         ${sections.join('')}
       </div>
     `;
@@ -869,31 +918,41 @@ export function createActionBar(
     subPop.hidden = false;
     positionSubPopover(triggerBtn);
 
-    const calloutToggle = subPop.querySelector('[data-callout-toggle="true"]') as HTMLButtonElement | null;
-    const calloutSub = subPop.querySelector('#sb-actionbar-callout-sub') as HTMLElement | null;
-    calloutToggle?.addEventListener('click', () => {
-      if (!calloutSub) return;
-      const expanded = calloutSub.hidden;
-      calloutSub.hidden = !expanded;
-      calloutToggle.setAttribute('aria-expanded', String(expanded));
-      positionSubPopover(triggerBtn);
-      if (expanded) {
-        (calloutSub.querySelector('button') as HTMLButtonElement | null)?.focus();
-      }
-    });
-
     subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
       b.addEventListener('click', () => {
         const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
+        // Picking the active list type again turns the list back into plain text.
+        const toggleOff =
+          !isInsert && submenuId === 'submenu:list-type' && b.classList.contains('is-active');
         close();
         if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
-        else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
+        else callbacks.onConvertSyntax(toggleOff ? 'paragraph' : (kind as ConvertSyntaxKind));
       });
     });
 
     if (autoFocus) {
       (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
     }
+  };
+
+  const renderCalloutTypeMenu = (triggerBtn: HTMLElement) => {
+    const current = getCalloutKindInfo(currentCtx?.alertKind).kind;
+    subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="Callout type">${CALLOUT_KINDS.map((c) => {
+      const active = c.kind === current;
+      return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-callout-choice${active ? ' is-active' : ''}" data-callout-kind="${c.kind}" data-alert="${c.label.toLowerCase()}"${active ? ' aria-current="true"' : ''}><span class="sb-actionbar-menu-icon">${iconSvg(c.icon, 16)}</span><span class="sb-actionbar-menu-label">${c.label}</span>${active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 14)}</span>` : ''}</button>`;
+    }).join('')}</div>`;
+    const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
+    wireMenuKeyboardNav(menuEl);
+    subPop.hidden = false;
+    positionSubPopover(triggerBtn);
+    subPop.querySelectorAll<HTMLButtonElement>('[data-callout-kind]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const kind = b.dataset.calloutKind as CalloutKind;
+        close();
+        callbacks.onConvertSyntax(kind);
+      });
+    });
+    (menuEl.querySelector('.is-active, button') as HTMLButtonElement | null)?.focus();
   };
 
   const openSubmenu = (submenuId: string, triggerBtn: HTMLElement, autoFocus = true) => {
@@ -908,8 +967,13 @@ export function createActionBar(
     lastTriggerBtn = triggerBtn;
     triggerBtn.setAttribute('aria-expanded', 'true');
 
-    if (submenuId === 'submenu:block-type' || submenuId === 'submenu:insert-block') {
+    if (BLOCK_MENU_IDS.has(submenuId)) {
       renderBlockMenu(submenuId, triggerBtn, autoFocus);
+      return;
+    }
+
+    if (submenuId === 'submenu:callout-type') {
+      renderCalloutTypeMenu(triggerBtn);
       return;
     }
 
@@ -928,37 +992,24 @@ export function createActionBar(
 
       if (isSelection && isTextEditable) {
         sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="clear-formatting"><span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">Tx</span><span class="sb-actionbar-menu-label">Clear formatting</span></button>`
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="clear-formatting"><span class="sb-actionbar-menu-icon">${iconSvg('clear-format', 16)}</span><span class="sb-actionbar-menu-label">Clear formatting</span></button>`
         );
-      }
-
-      if (convertible || isInsert) {
-        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
-        sections.push('<div class="sb-actionbar-menu-group-label" role="presentation">More headings</div>');
-        for (const depth of [4, 5, 6] as const) {
-          const kind = `heading${depth}` as ConvertSyntaxKind;
-          const active = !isInsert && isActiveBlockChoice(kind, currentCtx);
-          const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 13)}</span>` : '';
-          sections.push(
-            `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${kind}"><span class="sb-actionbar-menu-icon sb-actionbar-menu-badge">H${depth}</span><span class="sb-actionbar-menu-label">Heading ${depth}</span>${check}</button>`
-          );
-        }
       }
 
       if (isSelection && convertible) {
         if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
         sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="edit-block"><span class="sb-actionbar-menu-icon">${iconSvg('edit', 14)}</span><span class="sb-actionbar-menu-label">Edit block</span></button>`
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="edit-block"><span class="sb-actionbar-menu-icon">${iconSvg('edit', 16)}</span><span class="sb-actionbar-menu-label">Edit block</span></button>`
         );
       }
 
       if (isBlockMode) {
         if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
         sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 14)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 16)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
         );
         sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-btn-danger" data-overflow-act="delete-block"><span class="sb-actionbar-menu-icon">${iconSvg('trash', 14)}</span><span class="sb-actionbar-menu-label">Delete block</span></button>`
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-btn-danger" data-overflow-act="delete-block"><span class="sb-actionbar-menu-icon">${iconSvg('trash', 16)}</span><span class="sb-actionbar-menu-label">Delete block</span></button>`
         );
       }
 
@@ -1225,7 +1276,8 @@ export function createActionBar(
       if (
         !bar.hidden &&
         !subPop.hidden &&
-        (openSubmenuId === 'submenu:insert-block' || openSubmenuId === 'submenu:block-type') &&
+        openSubmenuId !== null &&
+        BLOCK_MENU_IDS.has(openSubmenuId) &&
         lastTriggerBtn
       ) {
         renderBlockMenu(openSubmenuId, lastTriggerBtn, false);

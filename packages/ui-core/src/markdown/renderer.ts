@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
-import { iconSvg } from '../ui/icons.ts';
+import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
 import { slugifyHeading } from './linkSlicer.ts';
 
@@ -81,7 +81,9 @@ function renderBlockquote(block: SpecBlock): string {
 
   if (kind) {
     const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
-    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title">${kind.charAt(0)}${kind.slice(1).toLowerCase()}</div><div>${body}</div></div>`;
+    const icon = CALLOUT_ICON[kind as keyof typeof CALLOUT_ICON] ?? 'info';
+    // The title holds the icon; its label stays for screen readers and the serializer fallback.
+    return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title" contenteditable="false"><span class="spec-alert-icon" aria-hidden="true">${iconSvg(icon, 18)}</span><span class="spec-alert-label">${kind.charAt(0)}${kind.slice(1).toLowerCase()}</span></div><div class="spec-alert-body">${body}</div></div>`;
   }
 
   return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
@@ -129,7 +131,12 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
       const itemAttr =
         !isOrdered && itemBullet && itemBullet !== listBullet ? ` data-bullet="${itemBullet}"` : '';
       const isTask = typeof item.checked === 'boolean';
-      const checkedAttr = item.checked ? 'checked' : '';
+      // Clickable checkbox: data-task-line is the item's line inside the block (1-based),
+      // so a click toggles exactly that `[ ]` / `[x]` in the source.
+      const taskLine = item?.position?.start?.line;
+      const checkedAttr = `${item.checked ? 'checked ' : ''}class="spec-task-check" aria-label="Done"${
+        typeof taskLine === 'number' ? ` data-task-line="${taskLine}"` : ''
+      }`;
       const children = Array.isArray(item.children) ? item.children : [];
 
       let renderedPrimaryInline = false;
@@ -145,7 +152,7 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
             renderedPrimaryInline = true;
             if (isTask) {
               parts.push(
-                `<span class="spec-task-row"><input type="checkbox" disabled ${checkedAttr} /> <span>${inlineHtml}</span></span>`
+                `<span class="spec-task-row"><input type="checkbox" ${checkedAttr} /> <span>${inlineHtml}</span></span>`
               );
             } else {
               parts.push(inlineHtml);
@@ -172,7 +179,7 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
 
       if (isTask && !renderedPrimaryInline) {
         parts.unshift(
-          `<span class="spec-task-row"><input type="checkbox" disabled ${checkedAttr} /> <span></span></span>`
+          `<span class="spec-task-row"><input type="checkbox" ${checkedAttr} /> <span></span></span>`
         );
       }
 
@@ -365,6 +372,27 @@ export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
   return { entries, isPurePairs };
 }
 
+const TAG_TONES = 6;
+
+/** Stable colour slot (0–5) per tag text, so the same tag always gets the same colour. */
+export function tagTone(text: string): number {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.toLowerCase().charCodeAt(i)) >>> 0;
+  return h % TAG_TONES;
+}
+
+const STATUS_KEY_RE = /^(status|state|stage|priority)$/i;
+
+/** Colour for a status-like value: done (green), active (blue), blocked (red), waiting (amber), else neutral. */
+export function statusTone(value: string): 'done' | 'active' | 'blocked' | 'waiting' | 'neutral' {
+  const v = value.toLowerCase();
+  if (/\b(done|complete|completed|approved|accepted|released|closed|signed)\b/.test(v)) return 'done';
+  if (/\b(block|blocked|rejected|cancel|cancelled|high|critical|urgent)\b/.test(v)) return 'blocked';
+  if (/\b(review|in progress|progress|active|doing|wip|medium)\b/.test(v)) return 'active';
+  if (/\b(pending|waiting|on hold|hold|proposed)\b/.test(v)) return 'waiting';
+  return 'neutral';
+}
+
 export function renderFrontmatterGridHtml(entries: FrontmatterEntry[]): string {
   const rows = entries
     .map((entry) => {
@@ -373,11 +401,13 @@ export function renderFrontmatterGridHtml(entries: FrontmatterEntry[]): string {
         valHtml =
           entry.items.length > 0
             ? `<span class="spec-frontmatter-tags">${entry.items
-                .map((item) => `<span class="spec-frontmatter-tag">${escapeHtml(item)}</span>`)
+                .map((item) => `<span class="spec-frontmatter-tag" data-tone="${tagTone(item)}">${escapeHtml(item)}</span>`)
                 .join('')}</span>`
             : '<span class="spec-frontmatter-empty">—</span>';
       } else if (entry.multiline) {
         valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
+      } else if (entry.text && STATUS_KEY_RE.test(entry.key)) {
+        valHtml = `<span class="spec-frontmatter-status" data-status="${statusTone(entry.text)}">${escapeHtml(entry.text)}</span>`;
       } else {
         valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
       }
