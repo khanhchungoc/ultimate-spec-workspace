@@ -23,19 +23,84 @@ body {
   --sb-ide-link: var(--vscode-textLink-foreground);
   --sb-ide-secondary-bg: var(--vscode-button-secondaryBackground);
   --sb-ide-secondary-fg: var(--vscode-button-secondaryForeground);
+  /* Theme-aware (often translucent) VS Code tokens: surfaces layer over the editor instead of boxing it. */
+  --sb-ide-raised: var(--vscode-textCodeBlock-background);
+  --sb-ide-code-bg: var(--vscode-textPreformat-background);
+  --sb-ide-code-fg: var(--vscode-textPreformat-foreground);
+  --sb-ide-quote-border: var(--vscode-textBlockQuote-border);
+  --sb-ide-action-hover: var(--vscode-toolbar-hoverBackground);
+  --sb-ide-toggle-bg: var(--vscode-inputOption-activeBackground);
+  --sb-ide-toggle-border: var(--vscode-inputOption-activeBorder);
+  --sb-ide-toggle-fg: var(--vscode-inputOption-activeForeground);
+  --sb-ide-focus: var(--vscode-focusBorder);
+  --sb-ide-widget-bg: var(--vscode-editorWidget-background);
+  --sb-ide-widget-border: var(--vscode-editorWidget-border);
+  --sb-ide-widget-shadow: var(--vscode-widget-shadow);
+  --sb-ide-input-bg: var(--vscode-input-background);
+  --sb-ide-input-border: var(--vscode-input-border);
+  --sb-ide-badge-bg: var(--vscode-badge-background);
+  --sb-ide-badge-fg: var(--vscode-badge-foreground);
+  --sb-ide-error: var(--vscode-errorForeground);
+  --sb-ide-tab-active-border: var(--vscode-panelTitle-activeBorder);
+  --sb-ide-selection: var(--vscode-editor-selectionBackground);
+  --sb-ide-info: var(--vscode-editorInfo-foreground);
+  --sb-ide-tip: var(--vscode-charts-green);
+  --sb-ide-important: var(--vscode-charts-purple);
+  --sb-ide-warning: var(--vscode-editorWarning-foreground);
+  --sb-ide-caution: var(--vscode-editorError-foreground);
+  --sb-ide-syn-keyword: var(--vscode-debugTokenExpression-boolean);
+  --sb-ide-syn-string: var(--vscode-debugTokenExpression-string);
+  --sb-ide-syn-number: var(--vscode-debugTokenExpression-number);
+  --sb-ide-syn-name: var(--vscode-debugTokenExpression-name);
+  --sb-ide-syn-type: var(--vscode-symbolIcon-classForeground);
+  --sb-ide-syn-attr: var(--vscode-symbolIcon-variableForeground);
+  --sb-ide-syn-func: var(--vscode-symbolIcon-functionForeground);
+  --sb-ide-syn-added: var(--vscode-gitDecoration-addedResourceForeground);
+  --sb-ide-syn-deleted: var(--vscode-gitDecoration-deletedResourceForeground);
 
   --sb-bg: var(--sb-ide-bg, var(--bg-page, #ffffff));
   --sb-surface: var(--sb-ide-surface, var(--bg-panel, #f8fafc));
-  --sb-raised: var(--bg-soft, #f1f5f9);
+  --sb-raised: var(--sb-ide-raised, var(--bg-soft, #f1f5f9));
   --sb-fg: var(--sb-ide-fg, var(--text-main, #0f172a));
-  --sb-secondary: var(--text-soft, #475569);
+  --sb-secondary: var(--sb-ide-muted, var(--text-soft, #475569));
   --sb-muted: var(--sb-ide-muted, var(--text-muted, #64748b));
   --sb-border: var(--sb-ide-border, var(--border-color, rgba(15, 23, 42, 0.1)));
   --sb-hover: var(--sb-ide-hover, var(--bg-hover, rgba(15, 23, 42, 0.04)));
   --sb-accent: var(--sb-ide-accent, var(--primary, #2563eb));
   --sb-accent-fg: var(--sb-ide-accent-fg, var(--on-primary, #ffffff));
   --sb-link: var(--sb-ide-link, var(--primary, #1d4ed8));
-  --sb-danger: var(--danger, #dc2626);
+  --sb-danger: var(--sb-ide-error, var(--danger, #dc2626));
+  --sb-code-bg: var(--sb-ide-code-bg, rgba(15, 23, 42, 0.07));
+  --sb-code-fg: var(--sb-ide-code-fg, inherit);
+  --sb-quote-border: var(--sb-ide-quote-border, rgba(15, 23, 42, 0.22));
+  --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
+  --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(37, 99, 235, 0.14));
+  --sb-toggle-border: var(--sb-ide-toggle-border, rgba(37, 99, 235, 0.55));
+  --sb-toggle-fg: var(--sb-ide-toggle-fg, var(--sb-fg));
+  --sb-focus: var(--sb-ide-focus, var(--sb-accent));
+  --sb-popover-bg: var(--sb-ide-widget-bg, var(--sb-bg));
+  --sb-popover-border: var(--sb-ide-widget-border, var(--sb-border));
+  --sb-input-bg: var(--sb-ide-input-bg, var(--sb-bg));
+  --sb-input-border: var(--sb-ide-input-border, var(--sb-border));
+  --sb-badge-bg: var(--sb-ide-badge-bg, rgba(15, 23, 42, 0.08));
+  --sb-badge-fg: var(--sb-ide-badge-fg, var(--sb-fg));
+  --sb-tab-active-border: var(--sb-ide-tab-active-border, var(--sb-accent));
+  --sb-selection: var(--sb-ide-selection, rgba(37, 99, 235, 0.18));
+  --sb-alert-note: var(--sb-ide-info, #2563eb);
+  --sb-alert-tip: var(--sb-ide-tip, #16a34a);
+  --sb-alert-important: var(--sb-ide-important, #7c3aed);
+  --sb-alert-warning: var(--sb-ide-warning, #b45309);
+  --sb-alert-caution: var(--sb-ide-caution, #dc2626);
+  --sb-syn-keyword: var(--sb-ide-syn-keyword, #0000ff);
+  --sb-syn-string: var(--sb-ide-syn-string, #a31515);
+  --sb-syn-number: var(--sb-ide-syn-number, #098658);
+  --sb-syn-name: var(--sb-ide-syn-name, #af00db);
+  --sb-syn-type: var(--sb-ide-syn-type, #267f99);
+  --sb-syn-attr: var(--sb-ide-syn-attr, #0451a5);
+  --sb-syn-func: var(--sb-ide-syn-func, #795e26);
+  --sb-syn-comment: var(--sb-muted);
+  --sb-syn-added: var(--sb-ide-syn-added, #16a34a);
+  --sb-syn-deleted: var(--sb-ide-syn-deleted, #dc2626);
   --sb-danger-fg: var(--on-danger, #ffffff);
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #f1f5f9));
   --sb-secondary-fg: var(--sb-ide-secondary-fg, var(--text-main, #0f172a));
@@ -67,8 +132,9 @@ body {
 
   /* Neutral shadows */
   --sb-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --sb-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.24);
-  --sb-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.22);
+  /* Floating widgets reuse VS Code's widget shadow colour when hosted in the IDE. */
+  --sb-shadow-md: 0 2px 8px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.24));
+  --sb-shadow-lg: 0 4px 16px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.22));
   --sb-shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.35);
   --sb-shadow-drawer: 4px 0 16px rgba(0, 0, 0, 0.18);
   --sb-shadow-col: 2px 0 6px rgba(0, 0, 0, 0.08);
@@ -107,14 +173,35 @@ body {
   color-scheme: dark;
   --sb-bg: var(--sb-ide-bg, var(--bg-page, #141415));
   --sb-surface: var(--sb-ide-surface, var(--bg-panel, #19191b));
-  --sb-raised: var(--bg-soft, #232325);
+  --sb-raised: var(--sb-ide-raised, var(--bg-soft, #232325));
   --sb-fg: var(--sb-ide-fg, var(--text-main, #ededed));
-  --sb-secondary: var(--text-soft, #a1a1a6);
+  --sb-secondary: var(--sb-ide-muted, var(--text-soft, #a1a1a6));
   --sb-muted: var(--sb-ide-muted, var(--text-muted, #85858b));
   --sb-border: var(--sb-ide-border, var(--border-color, rgba(237, 237, 237, 0.11)));
   --sb-hover: var(--sb-ide-hover, var(--bg-hover, rgba(237, 237, 237, 0.06)));
   --sb-link: var(--sb-ide-link, var(--primary, #60a5fa));
-  --sb-danger: var(--danger, #f87171);
+  --sb-danger: var(--sb-ide-error, var(--danger, #f87171));
+  --sb-code-bg: var(--sb-ide-code-bg, rgba(237, 237, 237, 0.1));
+  --sb-quote-border: var(--sb-ide-quote-border, rgba(237, 237, 237, 0.28));
+  --sb-action-hover: var(--sb-ide-action-hover, rgba(237, 237, 237, 0.09));
+  --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(96, 165, 250, 0.18));
+  --sb-toggle-border: var(--sb-ide-toggle-border, rgba(96, 165, 250, 0.6));
+  --sb-badge-bg: var(--sb-ide-badge-bg, rgba(237, 237, 237, 0.12));
+  --sb-selection: var(--sb-ide-selection, rgba(96, 165, 250, 0.3));
+  --sb-alert-note: var(--sb-ide-info, #60a5fa);
+  --sb-alert-tip: var(--sb-ide-tip, #4ade80);
+  --sb-alert-important: var(--sb-ide-important, #c084fc);
+  --sb-alert-warning: var(--sb-ide-warning, #fbbf24);
+  --sb-alert-caution: var(--sb-ide-caution, #f87171);
+  --sb-syn-keyword: var(--sb-ide-syn-keyword, #569cd6);
+  --sb-syn-string: var(--sb-ide-syn-string, #ce9178);
+  --sb-syn-number: var(--sb-ide-syn-number, #b5cea8);
+  --sb-syn-name: var(--sb-ide-syn-name, #c586c0);
+  --sb-syn-type: var(--sb-ide-syn-type, #4ec9b0);
+  --sb-syn-attr: var(--sb-ide-syn-attr, #9cdcfe);
+  --sb-syn-func: var(--sb-ide-syn-func, #dcdcaa);
+  --sb-syn-added: var(--sb-ide-syn-added, #81b88b);
+  --sb-syn-deleted: var(--sb-ide-syn-deleted, #c74e39);
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--sb-ide-secondary-fg, var(--text-main, #ededed));
   --sb-folder-highlight: #facc15;
@@ -139,6 +226,39 @@ body {
   --sb-ide-link: initial;
   --sb-ide-secondary-bg: initial;
   --sb-ide-secondary-fg: initial;
+  --sb-ide-raised: initial;
+  --sb-ide-code-bg: initial;
+  --sb-ide-code-fg: initial;
+  --sb-ide-quote-border: initial;
+  --sb-ide-action-hover: initial;
+  --sb-ide-toggle-bg: initial;
+  --sb-ide-toggle-border: initial;
+  --sb-ide-toggle-fg: initial;
+  --sb-ide-focus: initial;
+  --sb-ide-widget-bg: initial;
+  --sb-ide-widget-border: initial;
+  --sb-ide-widget-shadow: initial;
+  --sb-ide-input-bg: initial;
+  --sb-ide-input-border: initial;
+  --sb-ide-badge-bg: initial;
+  --sb-ide-badge-fg: initial;
+  --sb-ide-error: initial;
+  --sb-ide-tab-active-border: initial;
+  --sb-ide-selection: initial;
+  --sb-ide-info: initial;
+  --sb-ide-tip: initial;
+  --sb-ide-important: initial;
+  --sb-ide-warning: initial;
+  --sb-ide-caution: initial;
+  --sb-ide-syn-keyword: initial;
+  --sb-ide-syn-string: initial;
+  --sb-ide-syn-number: initial;
+  --sb-ide-syn-name: initial;
+  --sb-ide-syn-type: initial;
+  --sb-ide-syn-attr: initial;
+  --sb-ide-syn-func: initial;
+  --sb-ide-syn-added: initial;
+  --sb-ide-syn-deleted: initial;
 }
 
 /* Shared thin themed scrollbars for every scroll container inside the app. */
@@ -183,9 +303,9 @@ body {
   align-items: center;
   gap: var(--space-8);
   height: 44px;
-  padding: 0 var(--space-16);
+  padding: 0 var(--space-12);
   box-sizing: border-box;
-  background: var(--sb-surface);
+  background: var(--sb-bg);
   border-bottom: 1px solid var(--sb-border);
 }
 
@@ -198,9 +318,8 @@ body {
   /* Overlay content instead of pushing it, so showing/hiding the bar never shifts the page. */
   margin-bottom: calc(-1 * var(--sb-breadcrumb-height, 30px));
   box-sizing: border-box;
-  background: var(--sb-surface);
+  background: var(--vscode-breadcrumb-background, var(--sb-bg));
   border-bottom: 1px solid var(--sb-border);
-  box-shadow: var(--sb-shadow-sm);
 }
 
 .sb-heading-breadcrumbs[hidden] {
@@ -249,13 +368,13 @@ body {
 }
 
 .sb-breadcrumb-item:hover {
-  background: var(--sb-hover);
+  background: var(--sb-action-hover);
   color: var(--sb-fg);
 }
 
 .sb-breadcrumb-item:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 1px;
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 .sb-breadcrumb-item.is-current {
@@ -273,10 +392,10 @@ body {
 }
 
 .sb-btn {
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--vscode-button-border, transparent);
   background: var(--sb-secondary-bg);
   color: var(--sb-secondary-fg);
   cursor: pointer;
@@ -297,7 +416,7 @@ body {
 }
 
 .sb-btn:hover:not(:disabled) {
-  background: var(--sb-hover);
+  background: var(--vscode-button-secondaryHoverBackground, color-mix(in srgb, var(--sb-secondary-bg) 85%, var(--sb-fg)));
 }
 
 .sb-btn:active:not(:disabled) {
@@ -311,20 +430,40 @@ body {
 }
 
 .sb-btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sb-accent) 88%, black);
+  background: var(--vscode-button-hoverBackground, color-mix(in srgb, var(--sb-accent) 88%, black));
 }
 
-/* Single "on" style for every toggle button. */
+/* Single "on" style for every toggle button (VS Code input-option toggle). */
 .sb-btn.active,
 .sb-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-surface));
-  border-color: color-mix(in srgb, var(--sb-accent) 45%, transparent);
-  color: var(--sb-fg);
+  background: var(--sb-toggle-bg);
+  border-color: var(--sb-toggle-border);
+  color: var(--sb-toggle-fg);
 }
 
 .sb-btn.active:hover:not(:disabled),
 .sb-btn[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sb-accent) 20%, var(--sb-surface));
+  background: var(--sb-toggle-bg);
+}
+
+/* Toolbar / panel actions: VS Code title-bar style, transparent until hovered. */
+.sb-toolbar .sb-btn:not(.primary),
+.sb-btn-icon:not(.primary) {
+  background: transparent;
+  color: var(--sb-fg);
+}
+
+.sb-toolbar .sb-btn:not(.primary):hover:not(:disabled),
+.sb-btn-icon:not(.primary):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+}
+
+.sb-toolbar .sb-btn[aria-pressed="true"],
+.sb-toolbar .sb-btn.active,
+.sb-btn-icon[aria-pressed="true"] {
+  background: var(--sb-toggle-bg);
+  border-color: var(--sb-toggle-border);
+  color: var(--sb-toggle-fg);
 }
 
 .sb-btn[hidden] {
@@ -332,8 +471,8 @@ body {
 }
 
 .sb-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--sb-accent));
-  outline-offset: 2px;
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 .sb-btn:disabled {
@@ -1001,9 +1140,9 @@ body {
   top: 48px;
   right: 16px;
   z-index: var(--sb-z-popover);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
+  background: var(--sb-popover-bg);
+  border: 1px solid var(--sb-popover-border);
+  border-radius: var(--radius-md);
   padding: var(--space-12);
   box-shadow: var(--sb-shadow-lg);
   display: none;
@@ -1104,7 +1243,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-2) 0 6px;
+  padding: 0;
   background: var(--sb-bg);
   border-bottom: 1px solid var(--sb-border);
 }
@@ -1119,11 +1258,13 @@ body {
 
 .sb-right-panel-tab {
   appearance: none;
-  border: 1px solid transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  margin-bottom: -1px;
   background: transparent;
   color: var(--sb-muted);
-  border-radius: var(--radius-md);
-  padding: var(--space-4) var(--space-8);
+  border-radius: 0;
+  padding: 6px var(--space-8);
   font-family: inherit;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -1138,19 +1279,17 @@ body {
 }
 
 .sb-right-panel-tab:hover {
-  background: var(--sb-hover);
   color: var(--sb-fg);
 }
 
 .sb-right-panel-tab.is-active {
-  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-surface));
   color: var(--sb-fg);
-  border-color: color-mix(in srgb, var(--sb-accent) 45%, transparent);
+  border-bottom-color: var(--sb-tab-active-border);
 }
 
 .sb-right-panel-tab:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--sb-accent));
-  outline-offset: 2px;
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 .sb-right-panel-tab-count {
@@ -1161,8 +1300,8 @@ body {
   height: 16px;
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
+  background: var(--sb-badge-bg);
+  color: var(--sb-badge-fg);
   font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 1;
@@ -1187,13 +1326,9 @@ body {
   height: calc(100vh - 98px);
 }
 
-/* Details + File metadata: one card, two collapsible sections. */
+/* Details + File metadata: two flat collapsible sections, no card around them. */
 .sb-info-card {
   flex: 0 0 auto;
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
 }
 
 .sb-info-card:empty {
@@ -1215,7 +1350,7 @@ body {
 }
 
 .sb-jira-panel-body {
-  padding: 10px var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-8) 24px;
 }
 
 .sb-jira-panel-body .spec-frontmatter-grid {
@@ -1328,10 +1463,6 @@ body {
 
 .sb-file-meta-panel {
   flex: 0 0 auto;
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
   font-size: var(--text-md);
 }
 
@@ -1340,8 +1471,8 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: var(--space-8) var(--space-12);
-  background: var(--sb-raised);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   user-select: none;
   border-bottom: 1px solid transparent;
@@ -1352,7 +1483,7 @@ body {
 }
 
 .sb-file-meta-panel[open] > .sb-file-meta-summary {
-  border-bottom-color: var(--sb-border);
+  border-bottom-color: transparent;
 }
 
 .sb-file-meta-summary::before {
@@ -1371,7 +1502,7 @@ body {
 }
 
 .sb-file-meta-summary:hover {
-  background: var(--sb-hover);
+  background: var(--sb-action-hover);
 }
 
 .sb-file-meta-summary:focus-visible {
@@ -1409,7 +1540,7 @@ body {
 }
 
 .sb-file-meta-body {
-  padding: 10px var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-8) 24px;
 }
 
 .sb-file-meta-grid {
@@ -1500,20 +1631,22 @@ a[data-spec-link]:focus-visible,
   font-size: 0.9em;
   padding: 1px var(--space-4);
   border-radius: var(--radius-sm);
-  background: var(--sb-raised);
+  background: var(--sb-code-bg);
+  color: var(--sb-code-fg);
 }
 
-.sb-doc pre.spec-code code {
+.sb-doc pre code {
   padding: 0;
   background: transparent;
+  color: inherit;
   font-size: inherit;
   border-radius: 0;
 }
 
 .sb-doc blockquote {
   margin: var(--space-4) 0;
-  padding: var(--space-4) var(--space-12);
-  border-left: 3px solid var(--sb-border);
+  padding: 0 var(--space-12);
+  border-left: 3px solid var(--sb-quote-border);
   color: var(--sb-secondary);
 }
 
@@ -1680,35 +1813,69 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-alert {
-  border-left: 4px solid var(--sb-accent);
-  background: var(--sb-surface);
-  padding: var(--space-8) var(--space-12);
-  border-radius: var(--radius-sm);
+  --sb-alert-color: var(--sb-alert-note);
+  border-left: 3px solid var(--sb-alert-color);
+  padding: 0 var(--space-12);
 }
 
-.spec-alert-warning,
-.spec-alert-caution {
-  border-left-color: var(--sb-comment);
-}
+.spec-alert-tip { --sb-alert-color: var(--sb-alert-tip); }
+.spec-alert-important { --sb-alert-color: var(--sb-alert-important); }
+.spec-alert-warning { --sb-alert-color: var(--sb-alert-warning); }
+.spec-alert-caution { --sb-alert-color: var(--sb-alert-caution); }
 
 .spec-alert-title {
   font-weight: 600;
-  font-size: var(--text-xs);
-  margin-bottom: var(--space-4);
-  color: var(--sb-secondary);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-2);
+  color: var(--sb-alert-color);
 }
 
+/* Code blocks: one surface (VS Code text code block), never a border box on top. */
 .spec-code {
   margin: 0;
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
+  background: var(--sb-raised);
+  border: none;
+  border-radius: var(--radius-sm);
   padding: 10px var(--space-12);
   overflow-x: auto;
-  font-size: var(--text-sm);
+  font-size: var(--vscode-editor-font-size, var(--text-sm));
   line-height: 1.5;
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
+
+/* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
+.spec-code .hljs-keyword,
+.spec-code .hljs-built_in,
+.spec-code .hljs-literal,
+.spec-code .hljs-meta,
+.spec-code .hljs-selector-tag { color: var(--sb-syn-keyword); }
+.spec-code .hljs-string,
+.spec-code .hljs-regexp,
+.spec-code .hljs-template-string,
+.spec-code .hljs-symbol { color: var(--sb-syn-string); }
+.spec-code .hljs-number,
+.spec-code .hljs-bullet { color: var(--sb-syn-number); }
+.spec-code .hljs-type,
+.spec-code .hljs-class .hljs-title,
+.spec-code .hljs-title.class_ { color: var(--sb-syn-type); }
+.spec-code .hljs-attr,
+.spec-code .hljs-attribute,
+.spec-code .hljs-variable,
+.spec-code .hljs-property,
+.spec-code .hljs-params { color: var(--sb-syn-attr); }
+.spec-code .hljs-title,
+.spec-code .hljs-title.function_,
+.spec-code .hljs-section { color: var(--sb-syn-func); }
+.spec-code .hljs-name,
+.spec-code .hljs-tag,
+.spec-code .hljs-selector-class,
+.spec-code .hljs-selector-id { color: var(--sb-syn-name); }
+.spec-code .hljs-comment,
+.spec-code .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
+.spec-code .hljs-addition { color: var(--sb-syn-added); }
+.spec-code .hljs-deletion { color: var(--sb-syn-deleted); }
+.spec-code .hljs-emphasis { font-style: italic; }
+.spec-code .hljs-strong { font-weight: 600; }
 
 .spec-comment-pill {
   display: inline-block;
@@ -1830,38 +1997,42 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-seamless-raw:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
+  outline: none;
 }
 
-.sb-seamless-raw {
+/* The block's left editing rule marks edit mode; the textarea itself adds no box. */
+.sb-doc .sb-raw-textarea.sb-seamless-raw {
   width: 100%;
   box-sizing: border-box;
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--text-md);
   line-height: 1.5;
-  background: var(--sb-surface);
+  background: transparent;
   color: var(--sb-fg);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-8) 10px;
+  border: none;
+  border-radius: 0;
+  padding: 0;
   outline: none;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
+  overflow: hidden;
 }
 
-.sb-code-edit-textarea {
+/* Editing a code block keeps the exact look of the rendered block. */
+.sb-doc .sb-raw-textarea.sb-code-edit-textarea {
   width: 100%;
   box-sizing: border-box;
   padding: 10px var(--space-12);
-  font-size: var(--text-sm);
+  font-size: var(--vscode-editor-font-size, var(--text-sm));
   line-height: 1.5;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--sb-raised);
   color: var(--sb-fg);
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
+  overflow-x: auto;
   outline: none;
   margin: 0;
   display: block;
@@ -1869,8 +2040,7 @@ a[data-spec-link]:focus-visible,
 
 .sb-code-edit-textarea:focus,
 .sb-code-edit-textarea:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 
 .sb-image-missing-card {
@@ -1931,7 +2101,7 @@ a[data-spec-link]:focus-visible,
   padding: 10px var(--space-12);
   border: 1px solid var(--sb-border);
   border-radius: 0 0 var(--radius-md) var(--radius-md);
-  background: var(--sb-bg);
+  background: var(--sb-input-bg);
   color: var(--sb-fg);
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: var(--text-sm);
@@ -1940,8 +2110,8 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-raw-textarea:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 2px;
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
 }
 
 .sb-floating-bar {
@@ -1968,8 +2138,6 @@ a[data-spec-link]:focus-visible,
 .spec-table-wrap {
   position: relative;
   overflow-x: auto;
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
   margin: 6px 0;
   background: var(--sb-bg);
 }
@@ -2437,7 +2605,7 @@ th:focus-within .sb-col-handle-btn,
 /* Diagram Cards & Fullscreen */
 .sb-diagram-card {
   border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   overflow: hidden;
   margin: var(--space-8) 0;
   background: var(--sb-bg);
@@ -2491,31 +2659,19 @@ th:focus-within .sb-col-handle-btn,
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-8) var(--space-12);
-  background: var(--sb-surface);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12);
+  background: transparent;
   border-bottom: 1px solid var(--sb-border);
   font-size: var(--text-sm);
-  flex-wrap: wrap;
 }
 
 .sb-diagram-meta {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-8);
   min-width: 0;
-  flex-wrap: wrap;
-}
-
-.sb-diagram-badge {
-  padding: var(--space-2, 2px) var(--space-8, 8px);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  background: var(--sb-raised);
-  border: 1px solid var(--sb-border);
-  color: var(--sb-secondary);
-  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
-              color var(--dur-base, 180ms) var(--curve-inout, ease);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .sb-diagram-title {
@@ -2536,15 +2692,28 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* Card actions read as quiet title-bar actions, not a row of filled buttons. */
+.sb-diagram-actions .sb-btn:not([aria-pressed="true"]) {
+  background: transparent;
+  color: var(--sb-muted);
+  height: 24px;
+}
+
+.sb-diagram-actions .sb-btn:not([aria-pressed="true"]):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
 }
 
 .sb-diagram-card iframe {
   width: 100%;
   height: 280px;
   border: none;
-  background: var(--sb-paper);
+  background: transparent;
+  color-scheme: normal;
   display: block;
 }
 
@@ -2597,8 +2766,8 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-offline {
-  padding: var(--space-12) var(--space-16);
-  background: var(--sb-bg);
+  padding: 10px var(--space-12);
+  background: var(--sb-raised);
   color: var(--sb-fg);
   font-size: var(--text-sm);
   display: flex;
@@ -2626,10 +2795,9 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-source {
   margin: 0;
-  padding: 10px var(--space-12);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
+  padding: 0;
+  border: none;
+  background: transparent;
   overflow-x: auto;
   font-size: var(--text-sm);
   line-height: 1.5;
@@ -2776,7 +2944,7 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-btn-icon {
-  width: 28px;
+  width: 26px;
   padding: 0;
 }
 
@@ -3132,8 +3300,8 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-nav-btn {
-  min-inline-size: 28px;
-  height: 28px;
+  min-inline-size: 26px;
+  height: 26px;
   padding: 0 6px;
   font-weight: 600;
   line-height: 1;
@@ -3733,21 +3901,22 @@ th:focus-within .sb-col-handle-btn,
 .sb-raw-doc-textarea {
   width: 100%;
   min-height: calc(100vh - 140px);
-  padding: var(--space-16);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  background: var(--sb-bg);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--sb-fg);
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: var(--text-md);
+  font-size: var(--vscode-editor-font-size, var(--text-md));
   line-height: 1.55;
-  resize: vertical;
+  resize: none;
+  /* Grows with the file so the page keeps a single scrollbar. */
+  field-sizing: content;
+  overflow: hidden;
   box-sizing: border-box;
 }
-
 .sb-raw-doc-textarea:focus {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 2px;
+  outline: none;
 }
 
 /* Comments Pane & Body Highlights */
