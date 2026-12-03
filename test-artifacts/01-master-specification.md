@@ -9,7 +9,7 @@ reviewers:
   - "Lead Business Analyst"
   - "Core UI Architect"
   - "QA Automation Guild"
-tags: [spec-browser, controlled-test, tables, diagrams, breadcrumbs, usecase, c4, gantt, erd]
+tags: [spec-browser, controlled-test, markdown-syntax, tables, diagrams, breadcrumbs, usecase, c4, gantt, erd, mermaid-fallback]
 ---
 
 # 1. Master Specification Overview
@@ -529,6 +529,355 @@ flowchart TB
 ![Sample Flow Diagram](./assets/sample-flow.svg)
 
 ![Sample Badge](./assets/sample-badge.png)
+
+---
+
+## 4.8 Mermaid Compatibility Gallery — Standard Renderer Fallbacks
+
+> [!IMPORTANT]
+> These diagrams intentionally cover Mermaid types outside the Ultimate Diagram renderer. Supported types should use Ultimate Diagram; all others should render through the standard Mermaid runtime with strict security.
+
+### 4.8.1 Class Diagram
+
+```mermaid
+classDiagram
+  class Account {
+    +UUID id
+    +String email
+    +activate()
+    +deactivate()
+  }
+  class BusinessAccount {
+    +String companyName
+    +inviteMember()
+  }
+  Account <|-- BusinessAccount
+  Account "1" --> "many" Session : owns
+```
+
+### 4.8.2 State Diagram
+
+```mermaid
+stateDiagram-v2
+  [*] --> Draft
+  Draft --> InReview : submit
+  InReview --> Approved : approve
+  InReview --> Draft : request changes
+  Approved --> Published : release
+  Published --> Archived : archive
+  Archived --> [*]
+```
+
+### 4.8.3 Mindmap
+
+```mermaid
+mindmap
+  root((Spec Browser))
+    Authoring
+      Markdown
+      Tables
+      Comments
+    Review
+      Diff
+      Merge guard
+      Approval
+    Previews
+      Mermaid
+      Images
+      Spreadsheets
+```
+
+### 4.8.4 Pie Chart
+
+```mermaid
+pie showData
+  title Requirement Status
+  "Completed" : 18
+  "Active" : 8
+  "Planned" : 6
+  "Blocked" : 2
+```
+
+### 4.8.5 Git Graph
+
+```mermaid
+gitGraph
+  commit id: "main-001"
+  branch feature/spec-preview
+  checkout feature/spec-preview
+  commit id: "feat-001"
+  commit id: "feat-002" type: HIGHLIGHT tag: "review"
+  checkout main
+  merge feature/spec-preview id: "merge-001" tag: "v0.3.0"
+```
+
+### 4.8.6 User Journey
+
+```mermaid
+journey
+  title Business analyst reviews a specification
+  section Discover
+    Open workspace: 5: Analyst
+    Find master specification: 5: Analyst
+  section Review
+    Inspect diagrams: 4: Analyst, Reviewer
+    Compare changes: 3: Reviewer
+  section Approve
+    Resolve comments: 4: Reviewer
+    Approve release: 5: Reviewer
+```
+
+### 4.8.7 Quadrant Chart
+
+```mermaid
+quadrantChart
+  title Preview capability assessment
+  x-axis Low effort --> High effort
+  y-axis Low value --> High value
+  quadrant-1 Strategic investment
+  quadrant-2 Quick wins
+  quadrant-3 Defer
+  quadrant-4 Automate
+  Mermaid fallback: [0.72, 0.82]
+  Table freeze: [0.34, 0.76]
+  BPMN handoff: [0.68, 0.42]
+  Image preview: [0.20, 0.58]
+```
+
+### 4.8.8 Timeline
+
+```mermaid
+timeline
+  title Controlled test release history
+  2026-10 : Parser baseline
+         : Table freeze prototype
+  2026-11 : Diagram cards
+         : Diff review workflow
+  2026-12 : Standard Mermaid fallback
+         : Release candidate validation
+```
+
+### 4.8.9 Sankey Chart
+
+```mermaid
+sankey-beta
+  Authoring,Markdown,40
+  Authoring,Tables,25
+  Authoring,Diagrams,35
+  Markdown,Review,30
+  Tables,Review,20
+  Diagrams,Review,30
+  Review,Approved,55
+  Review,Changes requested,25
+```
+
+### 4.8.10 XY Chart
+
+```mermaid
+xychart-beta
+  title "Preview render time by diagram size"
+  x-axis ["Small", "Medium", "Large", "XL"]
+  y-axis "Milliseconds" 0 --> 1000
+  bar [120, 260, 540, 880]
+  line [100, 240, 500, 820]
+```
+
+### 4.8.11 Block Diagram
+
+```mermaid
+block-beta
+  columns 3
+  Client space Gateway
+  space:2 Core
+  Database Cache Queue
+```
+
+### 4.8.12 Packet Diagram
+
+```mermaid
+packet-beta
+  0-3: "Version"
+  4-7: "Flags"
+  8-15: "Length"
+  16-31: "Payload"
+```
+
+### 4.8.13 Radar Chart
+
+```mermaid
+radar-beta
+  title "Viewer capability profile"
+  axis Markdown,Tables,Mermaid,Diffs,Links
+  curve Core[0.95, 0.90, 0.92, 0.88, 0.86]
+  curve Fallback[0.90, 0.78, 0.98, 0.55, 0.70]
+```
+
+### 4.8.14 Kanban Board
+
+```mermaid
+kanban
+  Todo
+    item1[Add diagram fixture]
+    item2[Run browser smoke test]
+  In Progress
+    item3[Verify standard Mermaid fallback]
+  Done
+    item4[Keep strict security mode]
+```
+
+### 4.8.15 Architecture Diagram
+
+```mermaid
+architecture-beta
+  group api(cloud)[Spec Browser]
+  service ui(server)[Viewer] in api
+  service renderer(server)[Mermaid Renderer] in api
+  service storage(database)[Workspace Files] in api
+  ui:R --> L renderer
+  renderer:B --> T storage
+```
+
+### 4.8.16 Requirement Traceability Flowchart
+
+```mermaid
+flowchart LR
+  A[Markdown source] --> B{Diagram type}
+  B -->|Ultimate supported| C[Ultimate Diagram iframe]
+  B -->|Other Mermaid type| D[Standard Mermaid runtime]
+  B -->|Invalid source| E[Escaped source fallback]
+  C --> F[Interactive preview]
+  D --> F
+  E --> G[Copy Mermaid / Open Source]
+```
+
+## 4.9 Markdown Syntax Compatibility Gallery
+
+This section exercises Markdown forms used in real specifications. Check source fidelity, safe rendering, links, images, code highlighting, and round-trip behavior.
+
+### 4.9.1 Inline Formatting and Links
+
+Plain text, **strong text**, *emphasis*, ***strong emphasis***, ~~deleted text~~, <u>underlined text</u>, and `inline code` appear together.
+
+Use an [inline relative link](./references/config/spec-settings.json), an [anchored link](#markdown-syntax-compatibility-gallery), and an image link: [![Sample badge](./assets/sample-badge.png)](./assets/sample-badge.png).
+
+Autolink-style text: <https://example.com/spec> and <mailto:qa@example.com>.
+
+### 4.9.2 Headings, Breaks, Quotes, and Alerts
+
+# H1 fixture heading
+
+## H2 fixture heading
+
+### H3 fixture heading
+
+#### H4 fixture heading
+
+##### H5 fixture heading
+
+###### H6 fixture heading
+
+---
+
+> A regular blockquote with **inline formatting**.
+> It spans multiple lines and preserves the quoted boundary.
+
+> [!NOTE]
+> GitHub-style note callout with a line break.<br>Second line.
+
+> [!TIP]
+> Tip callout.
+
+> [!WARNING]
+> Warning callout.
+
+> [!CAUTION]
+> Caution callout.
+
+> IMPORTANT<br>Legacy inline callout syntax.
+
+### 4.9.3 Lists and Task Checkboxes
+
+- Unordered item using a hyphen
+  - Nested item
+    - Deep nested item
+- Item with **bold**, `code`, and a [link](./references/config/spec-settings.json)
+
+* Unordered item using an asterisk
++ Unordered item using a plus sign
+
+1. Ordered item
+2. Ordered item with nested list:
+   1. Nested ordered item
+   2. Another nested ordered item
+3. Final ordered item
+
+- [ ] Open task
+- [x] Completed task
+- [X] Completed task using uppercase marker
+
+### 4.9.4 Fenced Code Blocks
+
+```text
+Plain text fence
+with <literal> markup and no language-specific assumptions.
+```
+
+```typescript
+export function normalizePath(path: string): string {
+  return path.replaceAll('\\\\', '/').replace(/^\\.\\//, '');
+}
+```
+
+```json
+{"name":"spec-browser","enabled":true,"limits":{"maxBytes":10485760}}
+```
+
+```yaml
+name: spec-browser
+features:
+  - markdown
+  - mermaid
+strictSecurity: true
+```
+
+```sql
+SELECT req_id, status FROM requirements WHERE priority = 'Must';
+```
+
+```gherkin
+Feature: Mermaid fallback
+  Scenario: Render unsupported diagram
+    Given a Mermaid class diagram
+    When the viewer opens the specification
+    Then the standard Mermaid renderer displays the diagram
+```
+
+### 4.9.5 Tables, Escaping, and HTML
+
+<!-- table-config: freeze=1 rows=2 widths=180,260,180,180 -->
+| Syntax | Example | Expected result | Safety |
+| :--- | :--- | :--- | :--- |
+| Pipe | `a \| b` | Pipe stays inside cell | Escaped |
+| Inline | **bold** and `code` | Formatting stays visible | Safe |
+| Break | Line one<br>Line two | Two visual lines | Safe |
+| Link | [settings](./references/config/spec-settings.json) | Relative link | Safe |
+
+<details open>
+<summary>Expandable Markdown details</summary>
+
+Details content is hidden or shown by the native disclosure control.
+
+</details>
+
+Raw-looking markup must stay safe: `<script>alert('xss')</script>` and `&lt;not-an-element&gt;`.
+
+### 4.9.6 Images and Reference Links
+
+![SVG asset](./assets/sample-flow.svg)
+
+![PNG asset](./assets/sample-badge.png)
+
+Reference links: [Validation Rules][ref-validation] and [PKCE Flow][ref-pkce].
 
 ---
 
