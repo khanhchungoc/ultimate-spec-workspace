@@ -5,6 +5,8 @@ import {
   cellsInRect,
   clampPos,
   clearRect,
+  computeColHandlePosition,
+  computeRowHandlePosition,
   isContiguous,
   moveBlock,
   normalizeRect,
@@ -88,4 +90,58 @@ test('moveBlock moves a contiguous block up and down', () => {
 
 test('removeIndices drops several entries', () => {
   assert.deepEqual(removeIndices(['a', 'b', 'c', 'd'], [0, 2]), ['b', 'd']);
+});
+
+test('computeColHandlePosition centers horizontally along the visible top border', () => {
+  assert.deepEqual(
+    computeColHandlePosition({
+      thLeft: 100,
+      thRight: 200,
+      thTop: 40,
+      containerLeft: 50,
+      containerRight: 400,
+      wrapLeft: 50,
+      wrapTop: 30,
+    }),
+    { left: 89, top: 2 }
+  );
+  // Clamps to visible portion when partially scrolled off left edge.
+  assert.deepEqual(
+    computeColHandlePosition({
+      thLeft: 0,
+      thRight: 100,
+      thTop: 40,
+      containerLeft: 60,
+      containerRight: 400,
+      wrapLeft: 50,
+      wrapTop: 30,
+    }),
+    { left: 19, top: 2 }
+  );
+  // Hidden when scrolled completely out of view.
+  assert.equal(
+    computeColHandlePosition({
+      thLeft: 0,
+      thRight: 60,
+      thTop: 40,
+      containerLeft: 60,
+      containerRight: 400,
+      wrapLeft: 50,
+      wrapTop: 30,
+    }),
+    null
+  );
+});
+
+test('computeRowHandlePosition straddles the left border vertically centered', () => {
+  assert.deepEqual(
+    computeRowHandlePosition({
+      trTop: 80,
+      trHeight: 36,
+      gridLeft: 60,
+      wrapLeft: 60,
+      wrapTop: 30,
+    }),
+    { left: -9, top: 57 }
+  );
 });

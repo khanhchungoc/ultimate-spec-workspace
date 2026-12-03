@@ -123,3 +123,44 @@ export function removeIndices<T>(items: T[], idxs: number[]): T[] {
   const drop = new Set(idxs);
   return items.filter((_, i) => !drop.has(i));
 }
+
+export const ROW_HANDLE_SIZE = { width: 18, height: 22 } as const;
+export const COL_HANDLE_SIZE = { width: 22, height: 16 } as const;
+
+/** Centers the column 3-dots handle along the top edge of the visible header cell. */
+export function computeColHandlePosition(a: {
+  thLeft: number;
+  thRight: number;
+  thTop: number;
+  containerLeft: number;
+  containerRight: number;
+  wrapLeft: number;
+  wrapTop: number;
+}): { left: number; top: number } | null {
+  const thWidth = a.thRight - a.thLeft;
+  const hasContainer = a.containerRight - a.containerLeft > 0;
+  if (thWidth > 0 && hasContainer && (a.thRight < a.containerLeft + 12 || a.thLeft > a.containerRight - 12)) {
+    return null;
+  }
+  const visLeft = hasContainer ? Math.max(a.containerLeft, a.thLeft) : a.thLeft;
+  const visRight = hasContainer ? Math.min(a.containerRight, a.thRight) : a.thRight;
+  const centerX = (visLeft + visRight) / 2;
+  return {
+    left: Math.round(centerX - a.wrapLeft - COL_HANDLE_SIZE.width / 2),
+    top: Math.round(a.thTop - a.wrapTop - COL_HANDLE_SIZE.height / 2),
+  };
+}
+
+/** Centers the row 3-dots handle vertically on the left border (straddling it so there is no hover gap). */
+export function computeRowHandlePosition(a: {
+  trTop: number;
+  trHeight: number;
+  gridLeft: number;
+  wrapLeft: number;
+  wrapTop: number;
+}): { left: number; top: number } {
+  return {
+    left: Math.round(a.gridLeft - a.wrapLeft - ROW_HANDLE_SIZE.width / 2),
+    top: Math.round(a.trTop - a.wrapTop + (a.trHeight - ROW_HANDLE_SIZE.height) / 2),
+  };
+}

@@ -21,6 +21,8 @@ import {
   cellsInRect,
   clampPos,
   clearRect,
+  computeColHandlePosition,
+  computeRowHandlePosition,
   gridToTsv,
   isContiguous,
   moveBlock,
@@ -143,6 +145,8 @@ export function mountTableEditor(
   let rangeEnd: CellPos | null = null;
   let editingCell: HTMLElement | null = null;
   let dragSelecting = false;
+  let pendingClickEdit: { cell: HTMLElement; pos: CellPos; x: number; y: number } | null = null;
+  let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
   let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
   let isCurrentlyDirty = false;
   let cleanedUp = false;
@@ -189,7 +193,7 @@ export function mountTableEditor(
   colHandleBtn.className = 'sb-col-handle-btn';
   colHandleBtn.setAttribute('aria-label', 'Column actions');
   colHandleBtn.title = 'Column actions';
-  colHandleBtn.innerHTML = ICON_MORE_VERT;
+  colHandleBtn.innerHTML = iconSvg('more', 14);
   colHandleBtn.style.position = 'absolute';
   colHandleBtn.style.display = 'none';
 
@@ -323,7 +327,7 @@ export function mountTableEditor(
     checkDirty();
   };
 
-  const startEdit = (cell: HTMLElement, replace = false) => {
+  const startEdit = (cell: HTMLElement, replace = false, point?: { x: number; y: number }) => {
     if (editingCell === cell) return;
     stopEdit();
     editingCell = cell;
@@ -333,9 +337,32 @@ export function mountTableEditor(
     cell.focus({ preventScroll: true });
     const sel = window.getSelection();
     if (sel) {
-      const range = document.createRange();
-      range.selectNodeContents(cell);
-      range.collapse(false);
+      let range: Range | null = null;
+      if (point && !replace) {
+        const docAny = document as Document & {
+          caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+          caretRangeFromPoint?: (x: number, y: number) => Range | null;
+        };
+        if (docAny.caretPositionFromPoint) {
+          const hit = docAny.caretPositionFromPoint(point.x, point.y);
+          if (hit && cell.contains(hit.offsetNode)) {
+            range = document.createRange();
+            range.setStart(hit.offsetNode, hit.offset);
+            range.collapse(true);
+          }
+        } else if (docAny.caretRangeFromPoint) {
+          const hit = docAny.caretRangeFromPoint(point.x, point.y);
+          if (hit && cell.contains(hit.startContainer)) {
+            range = hit;
+            range.collapse(true);
+          }
+        }
+      }
+      if (!range) {
+        range = document.createRange();
+        range.selectNodeContents(cell);
+        range.collapse(false);
+      }
       sel.removeAllRanges();
       sel.addRange(range);
     }
@@ -353,12 +380,32 @@ export function mountTableEditor(
     delete insertMarkerBtn.dataset.axis;
   };
 
+  const cancelHideHandles = () => {
+    if (hideHandlesTimer !== null) {
+      clearTimeout(hideHandlesTimer);
+      hideHandlesTimer = null;
+    }
+  };
+
   const hideHandles = () => {
+    cancelHideHandles();
     rowHandleBtn.classList.remove('visible');
     colHandleBtn.classList.remove('visible');
     rowHandleBtn.style.display = 'none';
     colHandleBtn.style.display = 'none';
     hideInsertMarker();
+  };
+
+  const scheduleHideHandles = () => {
+    if (menuState) {
+      hideInsertMarker();
+      return;
+    }
+    cancelHideHandles();
+    hideHandlesTimer = setTimeout(() => {
+      hideHandlesTimer = null;
+      if (!menuState) hideHandles();
+    }, 180);
   };
 
   const closeCtxMenu = () => {
@@ -386,10 +433,17 @@ export function mountTableEditor(
     const wrapRect = wrap.getBoundingClientRect();
     const trRect = tr.getBoundingClientRect();
     const gridRect = gridWrap.getBoundingClientRect();
+    const pos = computeRowHandlePosition({
+      trTop: trRect.top,
+      trHeight: trRect.height,
+      gridLeft: gridRect.left,
+      wrapLeft: wrapRect.left,
+      wrapTop: wrapRect.top,
+    });
     rowHandleBtn.style.display = 'inline-flex';
     rowHandleBtn.classList.add('visible');
-    rowHandleBtn.style.top = `${Math.round(trRect.top - wrapRect.top + Math.max(2, (trRect.height - 20) / 2))}px`;
-    rowHandleBtn.style.left = `${Math.round(gridRect.left - wrapRect.left - 22)}px`;
+    rowHandleBtn.style.top = `${pos.top}px`;
+    rowHandleBtn.style.left = `${pos.left}px`;
   };
 
   const positionColHandle = (colIdx: number) => {
@@ -407,16 +461,24 @@ export function mountTableEditor(
     const wrapRect = wrap.getBoundingClientRect();
     const thRect = th.getBoundingClientRect();
     const gridRect = gridWrap.getBoundingClientRect();
-    if (thRect.width > 0 && (thRect.right < gridRect.left + 12 || thRect.left > gridRect.right - 12)) {
+    const pos = computeColHandlePosition({
+      thLeft: thRect.left,
+      thRight: thRect.right,
+      thTop: thRect.top,
+      containerLeft: gridRect.left,
+      containerRight: gridRect.right,
+      wrapLeft: wrapRect.left,
+      wrapTop: wrapRect.top,
+    });
+    if (!pos) {
       colHandleBtn.classList.remove('visible');
       colHandleBtn.style.display = 'none';
       return;
     }
     colHandleBtn.style.display = 'inline-flex';
     colHandleBtn.classList.add('visible');
-    colHandleBtn.style.top = `${Math.round(thRect.top - wrapRect.top + 3)}px`;
-    const visibleRight = gridRect.width > 0 ? Math.min(gridRect.right, thRect.right) : thRect.right;
-    colHandleBtn.style.left = `${Math.round(visibleRight - wrapRect.left - 24)}px`;
+    colHandleBtn.style.top = `${pos.top}px`;
+    colHandleBtn.style.left = `${pos.left}px`;
   };
 
   const selectCell = (pos: CellPos, extend = false) => {
@@ -615,6 +677,10 @@ export function mountTableEditor(
   };
 
   renderGrid(initialCell);
+  if (initialCell) {
+    const startCell = cellAt({ row: initialCell.row + 1, col: initialCell.col });
+    if (startCell) startEdit(startCell);
+  }
 
   const selSummary = (sel: number[]) => ({ lo: sel[0], hi: sel[sel.length - 1], n: sel.length });
 
@@ -868,24 +934,31 @@ export function mountTableEditor(
     colHandleBtn.style.display = 'none';
   };
 
-  const onGridMouseMove = (e: MouseEvent) => {
+  const onWrapMouseMove = (e: MouseEvent) => {
     if (isRawMode) return;
     const target = e.target as HTMLElement;
+    if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+      cancelHideHandles();
+      hideInsertMarker();
+      return;
+    }
     const tr = target.closest('tbody tr') as HTMLElement | null;
+    const headCell = target.closest('thead th') as HTMLElement | null;
     if (tr && tr.dataset.rowIdx !== undefined) {
+      cancelHideHandles();
       activeRowIdx = Number(tr.dataset.rowIdx);
       positionRowHandle(activeRowIdx);
-    } else if (!menuState) {
-      rowHandleBtn.classList.remove('visible');
-      rowHandleBtn.style.display = 'none';
-    }
-    // Only the hovered header cell shows a column handle.
-    const headCell = target.closest('thead th') as HTMLElement | null;
-    if (headCell && headCell.dataset.colIdx !== undefined) {
+      if (menuState?.kind !== 'col') hideColHandle();
+    } else if (headCell && headCell.dataset.colIdx !== undefined) {
+      cancelHideHandles();
       activeColIdx = Number(headCell.dataset.colIdx);
       positionColHandle(activeColIdx);
-    } else if (menuState?.kind !== 'col') {
-      hideColHandle();
+      if (!menuState) {
+        rowHandleBtn.classList.remove('visible');
+        rowHandleBtn.style.display = 'none';
+      }
+    } else if (!menuState) {
+      scheduleHideHandles();
     }
 
     if (menuState || dragSelecting) {
@@ -952,11 +1025,13 @@ export function mountTableEditor(
   };
 
   const onWrapMouseLeave = () => {
-    if (!menuState) hideHandles();
-    else hideInsertMarker();
+    if (!menuState) scheduleHideHandles();
+    hideInsertMarker();
   };
 
-  gridWrap.addEventListener('mousemove', onGridMouseMove);
+  rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
+  colHandleBtn.addEventListener('mouseenter', cancelHideHandles);
+  wrap.addEventListener('mousemove', onWrapMouseMove);
   gridWrap.addEventListener('scroll', onGridScroll);
   wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
@@ -968,8 +1043,8 @@ export function mountTableEditor(
     checkDirty();
   });
 
-  // Mouse: first click selects a cell, Shift+click or drag extends a rectangular range,
-  // double-click edits. Clicks inside the cell being edited keep native caret/text selection.
+  // Mouse: single-click edits a cell; Shift+click or dragging across cells selects a range.
+  // Clicks inside the cell being edited keep native caret/text selection.
   const cellPosOf = (el: HTMLElement): CellPos | null => {
     const cell = el.closest('th, td')?.querySelector('.sb-cell-editable') as HTMLElement | null;
     if (!cell) return null;
@@ -982,24 +1057,35 @@ export function mountTableEditor(
     const pos = cellPosOf(target);
     if (!pos) return;
     const cell = target.closest('th, td') as HTMLElement;
+    const editableEl = cell.querySelector('.sb-cell-editable') as HTMLElement | null;
     if (editingCell && editingCell.parentElement === cell) return;
     e.preventDefault();
     gridWrap.focus({ preventScroll: true });
     stopEdit();
     selectCell(pos, e.shiftKey);
     dragSelecting = true;
+    pendingClickEdit =
+      !e.shiftKey && editableEl ? { cell: editableEl, pos, x: e.clientX, y: e.clientY } : null;
   });
 
   const onDocMouseMove = (e: MouseEvent) => {
     if (!dragSelecting) return;
     const pos = cellPosOf(e.target as HTMLElement);
     if (!pos || !gridWrap.contains(e.target as Node)) return;
+    if (pendingClickEdit && (pos.row !== pendingClickEdit.pos.row || pos.col !== pendingClickEdit.pos.col)) {
+      pendingClickEdit = null;
+    }
     const end = rangeEnd ?? activeCell;
     if (end && end.row === pos.row && end.col === pos.col) return;
     selectCell(pos, true);
   };
   const onDocMouseUp = () => {
     dragSelecting = false;
+    if (pendingClickEdit) {
+      const hit = pendingClickEdit;
+      pendingClickEdit = null;
+      startEdit(hit.cell, false, { x: hit.x, y: hit.y });
+    }
   };
   document.addEventListener('mousemove', onDocMouseMove);
   document.addEventListener('mouseup', onDocMouseUp);
@@ -1105,9 +1191,12 @@ export function mountTableEditor(
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    cancelHideHandles();
     activeResizeCleanup?.();
     closeActiveMoveMenu();
-    gridWrap.removeEventListener('mousemove', onGridMouseMove);
+    rowHandleBtn.removeEventListener('mouseenter', cancelHideHandles);
+    colHandleBtn.removeEventListener('mouseenter', cancelHideHandles);
+    wrap.removeEventListener('mousemove', onWrapMouseMove);
     gridWrap.removeEventListener('scroll', onGridScroll);
     wrap.removeEventListener('mouseleave', onWrapMouseLeave);
     insertMarkerBtn.removeEventListener('mousedown', onInsertMarkerMouseDown);

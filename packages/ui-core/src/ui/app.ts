@@ -144,6 +144,7 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor } from './tableEditor.ts';
+import { computeColHandlePosition, computeRowHandlePosition } from './tableSelection.ts';
 import {
   captureScrollAnchor,
   computeDiagramCacheKey,
@@ -2177,10 +2178,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     colHandleBtn.setAttribute('aria-label', 'Column actions');
     colHandleBtn.setAttribute('aria-expanded', 'false');
     colHandleBtn.title = 'Column actions';
-    colHandleBtn.innerHTML = iconSvg('more', 14).replace(
-      /<circle cx="12" cy="12" r="1"\/>.*$/,
-      '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>'
-    );
+    colHandleBtn.innerHTML = iconSvg('more', 14);
     colHandleBtn.style.display = 'none';
 
     const rowHandleBtn = document.createElement('button');
@@ -2189,7 +2187,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rowHandleBtn.setAttribute('aria-label', 'Row actions');
     rowHandleBtn.setAttribute('aria-expanded', 'false');
     rowHandleBtn.title = 'Row actions';
-    rowHandleBtn.innerHTML = colHandleBtn.innerHTML;
+    rowHandleBtn.innerHTML = iconSvg('more', 14).replace(
+      /<circle cx="12" cy="12" r="1"\/>.*$/,
+      '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>'
+    );
     rowHandleBtn.style.display = 'none';
 
     const ctxMenu = document.createElement('div');
@@ -2214,6 +2215,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let activeRowIdx: number | null = null;
     let activeColIdx: number | null = null;
     let menuState: { kind: 'row' | 'col'; idx: number } | null = null;
+    let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cancelHideHandles = () => {
+      if (hideHandlesTimer !== null) {
+        clearTimeout(hideHandlesTimer);
+        hideHandlesTimer = null;
+      }
+    };
 
     const clearHighlights = () => {
       tableEl
@@ -2234,11 +2243,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
 
     const hideHandles = () => {
+      cancelHideHandles();
       if (menuState) return;
       rowHandleBtn.classList.remove('visible');
       colHandleBtn.classList.remove('visible');
       rowHandleBtn.style.display = 'none';
       colHandleBtn.style.display = 'none';
+    };
+
+    const scheduleHideHandles = () => {
+      if (menuState) return;
+      cancelHideHandles();
+      hideHandlesTimer = setTimeout(() => {
+        hideHandlesTimer = null;
+        hideHandles();
+      }, 180);
     };
 
     const positionColHandle = (colIdx: number) => {
@@ -2247,15 +2266,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const wrapperRect = wrapper.getBoundingClientRect();
       const thRect = th.getBoundingClientRect();
       const wrapRect = wrapEl.getBoundingClientRect();
-      if (thRect.width > 0 && (thRect.right < wrapRect.left + 12 || thRect.left > wrapRect.right - 12)) {
+      const pos = computeColHandlePosition({
+        thLeft: thRect.left,
+        thRight: thRect.right,
+        thTop: thRect.top,
+        containerLeft: wrapRect.left,
+        containerRight: wrapRect.right,
+        wrapLeft: wrapperRect.left,
+        wrapTop: wrapperRect.top,
+      });
+      if (!pos) {
+        colHandleBtn.classList.remove('visible');
         colHandleBtn.style.display = 'none';
         return;
       }
       colHandleBtn.style.display = 'inline-flex';
       colHandleBtn.classList.add('visible');
-      colHandleBtn.style.top = `${Math.round(thRect.top - wrapperRect.top + 3)}px`;
-      const visibleRight = wrapRect.width > 0 ? Math.min(wrapRect.right, thRect.right) : thRect.right;
-      colHandleBtn.style.left = `${Math.round(visibleRight - wrapperRect.left - 24)}px`;
+      colHandleBtn.style.top = `${pos.top}px`;
+      colHandleBtn.style.left = `${pos.left}px`;
     };
 
     const positionRowHandle = (rowIdx: number) => {
@@ -2264,10 +2292,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const wrapperRect = wrapper.getBoundingClientRect();
       const trRect = tr.getBoundingClientRect();
       const wrapRect = wrapEl.getBoundingClientRect();
+      const pos = computeRowHandlePosition({
+        trTop: trRect.top,
+        trHeight: trRect.height,
+        gridLeft: wrapRect.left,
+        wrapLeft: wrapperRect.left,
+        wrapTop: wrapperRect.top,
+      });
       rowHandleBtn.style.display = 'inline-flex';
       rowHandleBtn.classList.add('visible');
-      rowHandleBtn.style.top = `${Math.round(trRect.top - wrapperRect.top + Math.max(2, (trRect.height - 20) / 2))}px`;
-      rowHandleBtn.style.left = `${Math.round(wrapRect.left - wrapperRect.left - 22)}px`;
+      rowHandleBtn.style.top = `${pos.top}px`;
+      rowHandleBtn.style.left = `${pos.left}px`;
     };
 
     const toTsv = (data: string[][]) =>
@@ -2347,34 +2382,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ctxMenu.style.left = `${Math.round(clampedLeft)}px`;
     };
 
+    rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
+    colHandleBtn.addEventListener('mouseenter', cancelHideHandles);
+
     wrapper.addEventListener('mousemove', (e) => {
       if (activeEditor?.el === wrapper || menuState) return;
       const target = e.target as HTMLElement;
-      if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) return;
+      if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+        cancelHideHandles();
+        return;
+      }
       const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
+      const cellEl = target.closest('thead th') as HTMLTableCellElement | null;
       if (tr && tableEl.contains(tr)) {
+        cancelHideHandles();
         const rIdx = Array.from(tr.parentElement?.children ?? []).indexOf(tr);
         if (rIdx >= 0) {
           activeRowIdx = rIdx;
           positionRowHandle(rIdx);
         }
-      } else {
-        rowHandleBtn.classList.remove('visible');
-        rowHandleBtn.style.display = 'none';
-      }
-      // Only the hovered header cell shows a column handle.
-      const cellEl = target.closest('thead th') as HTMLTableCellElement | null;
-      if (cellEl && tableEl.contains(cellEl)) {
-        activeColIdx = cellEl.cellIndex;
-        positionColHandle(activeColIdx);
-      } else {
         colHandleBtn.classList.remove('visible');
         colHandleBtn.style.display = 'none';
+      } else if (cellEl && tableEl.contains(cellEl)) {
+        cancelHideHandles();
+        activeColIdx = cellEl.cellIndex;
+        positionColHandle(activeColIdx);
+        rowHandleBtn.classList.remove('visible');
+        rowHandleBtn.style.display = 'none';
+      } else {
+        scheduleHideHandles();
       }
     });
 
     wrapper.addEventListener('mouseleave', () => {
-      hideHandles();
+      scheduleHideHandles();
     });
 
     colHandleBtn.addEventListener('mousedown', (e) => {
