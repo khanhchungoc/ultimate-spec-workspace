@@ -5,6 +5,7 @@ import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } f
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { iconSvg } from '../ui/icons.ts';
+import { highlightCode } from './codeHighlight.ts';
 
 export function escapeHtml(input: string): string {
   return input
@@ -15,10 +16,20 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Single source for every fenced/code-file block: `<pre class="spec-code">` with syntax colors when the language is known. */
+export function renderCodeBlockHtml(code: string, lang: string | null | undefined): string {
+  const highlighted = highlightCode(code, lang);
+  const langAttr = escapeHtml(lang ?? '');
+  const cls = highlighted ? ' class="hljs"' : '';
+  return `<pre class="spec-code" data-lang="${langAttr}"><code${cls}>${highlighted ?? escapeHtml(code)}</code></pre>`;
+}
+
 export function renderInlineMarkdown(text: string, allowLineBreakTag = false): string {
   const codeSpans: string[] = [];
   let out = escapeHtml(text);
-  out = out.replace(/`([^`]+)`/g, (_, inner: string) => {
+  // CommonMark code spans: a backtick run closes only on a run of the same length (`` `a` `` keeps inner backticks).
+  out = out.replace(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks: string, raw: string) => {
+    const inner = /^ [\s\S]* $/.test(raw) && raw.trim() ? raw.slice(1, -1) : raw;
     const idx = codeSpans.push(`<code>${inner}</code>`) - 1;
     return `\u0000CODE${idx}\u0000`;
   });
@@ -123,7 +134,10 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
 
       for (const child of children) {
         if (child.type === 'paragraph') {
-          const inlineHtml = renderListParagraphInline(getAstSlice(parseSource, child));
+          let paragraphSlice = getAstSlice(parseSource, child);
+          // The checkbox is drawn separately; drop the `[x]` marker when the slice still carries it.
+          if (isTask && !renderedPrimaryInline) paragraphSlice = paragraphSlice.replace(/^\[[ xX]\][ \t]*/, '');
+          const inlineHtml = renderListParagraphInline(paragraphSlice);
           if (!renderedPrimaryInline) {
             renderedPrimaryInline = true;
             if (isTask) {
@@ -139,9 +153,7 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
         } else if (child.type === 'list') {
           parts.push(renderListNode(child, parseSource, rawLines));
         } else if (child.type === 'code') {
-          parts.push(
-            `<pre class="spec-code" data-lang="${escapeHtml(child.lang ?? '')}"><code>${escapeHtml(child.value ?? '')}</code></pre>`
-          );
+          parts.push(renderCodeBlockHtml(child.value ?? '', child.lang));
         } else if (child.type === 'blockquote') {
           const quoteLines = getAstSlice(parseSource, child)
             .split(/\r?\n/)
@@ -401,7 +413,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'list':
       return renderList(block);
     case 'code':
-      return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? '')}"><code>${escapeHtml(block.value ?? '')}</code></pre>`;
+      return renderCodeBlockHtml(block.value ?? '', block.lang);
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':

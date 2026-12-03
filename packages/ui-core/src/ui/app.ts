@@ -35,6 +35,7 @@ import {
   parseYamlFrontmatter,
   renderBlockHtml,
   renderFrontmatterGridHtml,
+  renderCodeBlockHtml,
   renderInlineMarkdown,
   renderMarkdownDocument,
 } from '../markdown/renderer.ts';
@@ -218,7 +219,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   container.innerHTML = `
     <div class="sb-root" data-font-size="medium">
       <div class="sb-toolbar">
-        <button class="sb-btn" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" title="Toggle Folder Drawer (Ctrl+B)">${iconSvg('files', 15)}<span>Files</span></button>
+        <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" aria-label="Files" title="Files (Ctrl+B)">${iconSvg('files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 14)}</button>
           <button class="sb-btn sb-btn-compact sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 14)}</button>
@@ -236,12 +237,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 15)}<span>Panel</span></button>
-          <button class="sb-btn" id="sb-width-btn" type="button" aria-pressed="false" title="Toggle Content Width (Centered / Full Width)">${iconSvg('maximize', 15)}<span>Full Width</span></button>
-          <button class="sb-btn" id="sb-review-btn" type="button" aria-pressed="false" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('quote', 15)}<span>Review</span></button>
-          <button class="sb-btn" id="sb-raw-doc-btn" type="button" aria-pressed="false" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 15)}<span>Raw file</span></button>
+          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('quote', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 16)}</button>
         </div>
-        <button class="sb-btn" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" title="Settings">${iconSvg('settings', 15)}<span>Settings</span></button>
+        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
@@ -259,6 +259,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
           <button class="sb-btn" data-theme-opt="light" type="button">Light</button>
           <button class="sb-btn" data-theme-opt="dark" type="button">Dark</button>
+        </div>
+        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Content width</div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <button class="sb-btn" data-width-opt="centered" type="button">Centered</button>
+          <button class="sb-btn" data-width-opt="full" type="button">Full</button>
         </div>
         <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights</div>
         <div style="display:flex;gap:6px;">
@@ -336,7 +341,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
-  const widthBtnEl = container.querySelector('#sb-width-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
@@ -470,9 +474,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function applyContentWidthLayout() {
     const isFull = contentWidth === 'full';
     rootEl.classList.toggle('sb-content-full', isFull);
-    widthBtnEl.setAttribute('aria-pressed', String(isFull));
-    widthBtnEl.innerHTML = `${iconSvg(isFull ? 'minimize' : 'maximize', 15)}<span>${isFull ? 'Centered' : 'Full Width'}</span>`;
-    widthBtnEl.title = isFull ? 'Switch to Centered Width' : 'Switch to Full Width';
+    settingsPopEl.querySelectorAll('[data-width-opt]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.widthOpt === contentWidth))
+    );
   }
 
   function applyRightPanelLayout() {
@@ -1034,7 +1038,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         diagramHandles.push(handle);
       } else {
         const ext = getFileExtension(relPath).replace(/^\./, '');
-        docEl.innerHTML = `<pre class="spec-code" data-lang="${escapeHtml(ext)}"><code>${escapeHtml(currentText)}</code></pre>`;
+        docEl.innerHTML = renderCodeBlockHtml(currentText, ext);
       }
       scheduleStickyUpdate();
       return;
@@ -3063,7 +3067,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
         <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
       </div>
-      <button type="button" class="sb-btn sb-btn-compact sb-right-panel-collapse" aria-label="Collapse right panel" title="Collapse panel">${iconSvg('chevron-right', 14)}</button>
     `;
     const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
     tabBtns.forEach((btn) => {
@@ -3081,9 +3084,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           nextBtn.focus();
         }
       });
-    });
-    topBar.querySelector('.sb-right-panel-collapse')?.addEventListener('click', () => {
-      setRightPanelCollapsed(true);
     });
     rightPanelEl.appendChild(topBar);
 
@@ -3591,11 +3591,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setRightPanelCollapsed(!rightPanelCollapsed);
   });
 
-  widthBtnEl.addEventListener('click', () => {
-    contentWidth = contentWidth === 'full' ? 'centered' : 'full';
-    settings = { ...settings, contentWidth };
-    applyContentWidthLayout();
-    void adapter.saveSettings(settings);
+  settingsPopEl.querySelectorAll('[data-width-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      contentWidth = (btn as HTMLElement).dataset.widthOpt === 'full' ? 'full' : 'centered';
+      settings = { ...settings, contentWidth };
+      applyContentWidthLayout();
+      void adapter.saveSettings(settings);
+      setSettingsOpen(false);
+    });
   });
 
   rawDocBtnEl.addEventListener('click', () => {

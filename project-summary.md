@@ -44,7 +44,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | **Should** | Planned | **Quote to Chat — Diagrams, Images & Binaries** | Toolbar button copying `@relative/path/to/file` (plus active sheet name for `.xlsx`, page number for `.pdf`, or optional PNG snapshot to clipboard for images/diagrams). |
 | **Should** | Planned | **Drag-and-Drop File Import** | Drag files from OS File Explorer into any folder in the drawer, checking name collisions (**Overwrite / Keep Both / Skip**) and triggering the >10 MB repo-bloat warning if oversized. |
 | **Should** | Completed | **Settings Panel (Core)** | Toolbar gear button opening a compact preferences panel saved as JSON (`getSettings` / `saveSettings`): font size (S / M / L or `px` slider) and theme auto-following IDE theme. |
-| **Could** | Completed | **Settings Panel (Extended)** | Explicit Light / Dark override and view/layout options (e.g., table density, default diff mode). |
+| **Could** | Completed | **Settings Panel (Extended)** | Explicit Light / Dark override and view/layout options (content width Centered / Full, table density, default diff mode). |
 | **Won't** | Planned | **Built-in AI Chat / Direct Chat Injection** | Do not rebuild AI chat or inject directly into IDE chat boxes (copy-only quote avoids cross-IDE API breakage). |
 
 ### B. WYSIWYG Markdown & Frozen-Column Tables

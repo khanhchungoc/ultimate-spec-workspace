@@ -93,10 +93,27 @@ function start(){requestAnimationFrame(function(){requestAnimationFrame(go);});}
 if(document.readyState==='complete')start();else addEventListener('load',start);
 })();</script>`;
 
-/** Adds the host script just before the final `</body>` (or at the end). */
-export function injectDiagramHostScript(html: string): string {
+/** Only plain CSS colour syntax may reach the frame (it is written into a <style>). */
+const SAFE_CSS_COLOR = /^[#a-z0-9(),.%\s-]{1,64}$/i;
+
+/**
+ * Style that paints the diagram canvas with the host editor background, so the
+ * preview sits on the page like the rest of the document instead of in a second box.
+ */
+export function diagramCanvasStyle(background: string | null | undefined): string {
+  const bg = (background ?? '').trim();
+  if (!bg || !SAFE_CSS_COLOR.test(bg)) return '';
+  const vars = ['--bg-page', '--bg-viewport', '--vignette-center', '--vignette-mid', '--vignette-edge']
+    .map((name) => `${name}:${bg}!important`)
+    .join(';');
+  return `<style data-sb-host-style>:root,:root[data-theme]{${vars}}</style>`;
+}
+
+/** Adds the host script (and optional canvas style) just before the final `</body>` (or at the end). */
+export function injectDiagramHostScript(html: string, canvasBackground?: string | null): string {
+  const extra = diagramCanvasStyle(canvasBackground) + HOST_SCRIPT;
   const idx = html.toLowerCase().lastIndexOf('</body>');
-  return idx < 0 ? html + HOST_SCRIPT : html.slice(0, idx) + HOST_SCRIPT + html.slice(idx);
+  return idx < 0 ? html + extra : html.slice(0, idx) + extra + html.slice(idx);
 }
 
 /** Hides a freshly loaded frame until its host script reports ready (or a timeout passes). */
