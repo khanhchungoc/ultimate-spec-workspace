@@ -1,6 +1,6 @@
 {
   "name": "@ba-spec-browser/ui-core",
-  "version": "0.2.65",
+  "version": "0.2.67",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "highlight.js": "^11.11.1",
     "mdast-util-to-string": "^4.0.0",
     "mermaid": "^11.17.2",
+    "pdfjs-dist": "^4.10.38",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "unified": "^11.0.5",

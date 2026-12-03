@@ -4447,6 +4447,40 @@ th:focus-within .sb-col-handle-btn,
 }
 
 /* Email Metadata Card (.eml, .msg) */
+.sb-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  overflow: auto;
+  background: var(--sb-surface-muted, #f3f4f6);
+}
+
+.sb-pdf-page {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 8px;
+  background: var(--sb-bg, #fff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+}
+
+.sb-pdf-page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 4px 8px;
+  color: var(--sb-muted, #666);
+  font-size: 12px;
+}
+
+.sb-pdf-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 .sb-email-card {
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-lg);
