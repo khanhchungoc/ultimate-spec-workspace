@@ -57,9 +57,22 @@ test('diagram canvas style only accepts plain colour values', () => {
 test('gherkin blocks color keywords and hang wrapped lines after the keyword', () => {
   const html = renderCodeBlockHtml('Scenario: A\n  Then it works\n\n# note', 'gherkin');
   assert.match(html, /<span class="gh-kw">Scenario:<\/span> A/);
-  assert.match(html, /--gh-indent:7ch">  <span class="gh-kw">Then<\/span> it works/);
+  assert.match(html, /--gh-indent:7ch">  <span class="gh-kw gh-then">Then<\/span> it works/);
   assert.match(html, /<div class="gh-line" style="--gh-indent:0ch"><br><\/div>/);
   assert.match(html, /<span class="gh-comment"># note<\/span>/);
+});
+
+test('gherkin steps take their phase colour; And / But follow the step above; tags get their own', () => {
+  const html = renderCodeBlockHtml(
+    '@FT @Car\nScenario: A\n  Given x\n  And y\n  When z\n  But w\n  Then ok\n  And done\nScenario: B\n  And loose',
+    'gherkin'
+  );
+  assert.match(html, /<span class="gh-tag">@FT @Car<\/span>/);
+  assert.match(html, /<span class="gh-kw gh-given">Given<\/span> x/);
+  assert.match(html, /<span class="gh-kw gh-given">And<\/span> y/);
+  assert.match(html, /<span class="gh-kw gh-when">But<\/span> w/);
+  assert.match(html, /<span class="gh-kw gh-then">And<\/span> done/);
+  assert.match(html, /<span class="gh-kw">And<\/span> loose/, 'a new scenario resets the phase');
 });
 
 test('gherkin rendering also matches bdd, cucumber, and unlabeled gherkin blocks', () => {
