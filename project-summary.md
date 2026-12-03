@@ -16,7 +16,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | Target Environment | Runtime | File System Adapter | Git & Capabilities |
 | :--- | :--- | :--- | :--- |
 | **VS Code / Cursor / Kiro / Antigravity** | Single `.vsix` (Standalone Webview Panel + `CustomTextEditorProvider` **Open With...**) | `vscode.workspace` via `postMessage()` | `gitHistory: true`, `gitFetch: true`, `gitPush: true` (`vscode.git`) |
-| **Claude Code / Codex CLI** | Local/hosted Web App (Chrome / Edge) — *optional local companion server later if Git/watching needed* | File System Access API (`showDirectoryPicker`, folder handle cached in IndexedDB for 1-click reconnect) + 1s `lastModified` polling | `gitHistory: false`, `gitFetch: false`, `gitPush: false` *(no `isomorphic-git` in browser)* |
+| **Claude Code / Codex CLI** | Web App on GitHub Pages (`packages/web`, Chrome / Edge) — *optional local companion server later if Git/watching needed* | File System Access API (`showDirectoryPicker`, folder handle cached in IndexedDB for 1-click reconnect) + 2s `lastModified` check of the open file and its diagrams; file list re-read when the tab regains focus. No file management (`fileOp`) yet. | `gitHistory: false`, `gitFetch: false`, `gitPush: false` *(no `isomorphic-git` in browser)* |
 
 *(Dropped single-file Claude Artifact target: conflicts with lazy-loading heavy viewers and lacks disk/Git access.)*
 

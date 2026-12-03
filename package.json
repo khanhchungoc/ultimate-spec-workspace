@@ -4,11 +4,12 @@
   "private": true,
   "workspaces": [
     "packages/ui-core",
-    "packages/ide-ext"
+    "packages/ide-ext",
+    "packages/web"
   ],
   "scripts": {
-    "test": "npm test --workspace=packages/ui-core && npm test --workspace=packages/ide-ext",
-    "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext",
+    "test": "npm test --workspace=packages/ui-core && npm test --workspace=packages/ide-ext && npm test --workspace=packages/web",
+    "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext && npm run build --workspace=packages/web",
     "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py"
   },
   "devDependencies": {

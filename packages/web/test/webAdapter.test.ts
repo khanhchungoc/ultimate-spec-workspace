@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { StorageAdapter } from '../../ui-core/src/adapter.ts';
+import { joinPath, normalizePath } from '../src/folderStore.ts';
+import { createMemoryStore } from '../src/memoryStore.ts';
+import { createWebAdapter, type WebHostEnv } from '../src/webAdapter.ts';
+
+function setup(files: Record<string, string>, envOverrides: Partial<WebHostEnv> = {}) {
+  const store = createMemoryStore(files);
+  const calls = { shown: [] as string[], tabs: [] as [string, string | null][], raw: [] as string[], copied: [] as string[] };
+  let settings: string | null = null;
+  const env: WebHostEnv = {
+    initialPath: '',
+    initialHeading: null,
+    loadSettings: () => settings,
+    storeSettings: (json) => void (settings = json),
+    getTheme: () => 'dark',
+    onThemeChange: () => {},
+    copyText: async (t) => void calls.copied.push(t),
+    showingFile: (p) => void calls.shown.push(p),
+    openTab: (p, h) => void calls.tabs.push([p, h]),
+    openRaw: (name) => void calls.raw.push(name),
+    assetUrl: (name) => `blob:${name}`,
+    ...envOverrides,
+  };
+  return { store, calls, adapter: createWebAdapter(store, env) };
+}
+
+const enc = new TextEncoder();
+
+test('paths never leave the opened folder', () => {
+  assert.equal(normalizePath('docs/./a/../b.md'), 'docs/b.md');
+  assert.equal(normalizePath('docs\\b.md'), 'docs/b.md');
+  assert.equal(normalizePath('../secret.md'), null);
+  assert.equal(normalizePath('/etc/passwd'), null);
+  assert.equal(normalizePath('C:/x.md'), null);
+  assert.equal(joinPath('docs', '../../x.md'), null);
+  assert.equal(joinPath('docs/a', '../img/p.png'), 'docs/img/p.png');
+});
+
+test('keeps the shared viewer contract: every required method is present', () => {
+  const { adapter } = setup({});
+  const required: (keyof StorageAdapter)[] = [
+    'getActivePath', 'listTree', 'readFile', 'saveFile', 'openFile', 'readHtmlDiagrams',
+    'saveHtmlDiagram', 'copyToClipboard', 'openMergeEditor', 'getSettings', 'saveSettings', 'onExternalChange',
+  ];
+  for (const name of required) assert.equal(typeof adapter[name], 'function', name);
+  assert.deepEqual(adapter.capabilities, { gitHistory: false, gitFetch: false, gitPush: false });
+});
+
+test('file list: folders first, sorted, build and hidden folders skipped', async () => {
+  const { adapter } = setup({
+    'z.md': '',
+    'a.md': '',
+    'docs/spec.md': '',
+    'node_modules/pkg/readme.md': '',
+    '.git/HEAD': '',
+    '.spec-review/snips/x.png': '',
+  });
+  assert.deepEqual(await adapter.listTree(), [
+    { name: 'docs', path: 'docs', kind: 'dir', children: [{ name: 'spec.md', path: 'docs/spec.md', kind: 'file' }] },
+    { name: 'a.md', path: 'a.md', kind: 'file' },
+    { name: 'z.md', path: 'z.md', kind: 'file' },
+  ]);
+});
+
+test('read and save a file; outside paths are refused', async () => {
+  const { adapter, store } = setup({ 'docs/a.md': '# A' });
+  assert.equal(await adapter.readFile('docs/a.md'), '# A');
+  await adapter.saveFile('docs/a.md', '# A2');
+  assert.equal(new TextDecoder().decode(await store.readBytes('docs/a.md')), '# A2');
+  await assert.rejects(adapter.saveFile('../evil.md', 'x'), /outside/);
+  await assert.rejects(adapter.readFile('missing.md'), /not found/i);
+});
+
+test('linked files resolve next to the document first, then from the folder top', async () => {
+  const { adapter } = setup({
+    'docs/a.md': '',
+    'docs/img.txt': 'near',
+    'img.txt': 'top',
+    'shared/b.txt': 'b',
+  });
+  assert.equal(await adapter.readTextFile!('img.txt', 'docs/a.md'), 'near');
+  assert.equal(await adapter.readTextFile!('shared/b.txt', 'docs/a.md'), 'b');
+  await assert.rejects(adapter.readTextFile!('../../etc/passwd', 'docs/a.md'), /not found/i);
+  const info = await adapter.getFileInfo!('img.txt', 'docs/a.md');
+  assert.equal(info.name, 'img.txt');
+  assert.equal(info.size, 4);
+  assert.equal(await adapter.getAssetUrl!('img.txt', 'docs/a.md'), 'blob:img.txt');
+});
+
+test('opening a file updates the page address; new tabs only for viewable files', async () => {
+  const { adapter, calls } = setup({ 'docs/a.md': '', 'docs/b.md': '', 'docs/brief.docx': '' });
+  await adapter.openFile('docs/a.md');
+  assert.equal(await adapter.getActivePath(), 'docs/a.md');
+  assert.deepEqual(calls.shown, ['docs/a.md']);
+  await adapter.openInNewTab!('b.md', 'intro', 'docs/a.md');
+  await adapter.openInNewTab!('brief.docx', null, 'docs/a.md');
+  assert.deepEqual(calls.tabs, [['docs/b.md', 'intro']]);
+  assert.deepEqual(calls.raw, ['brief.docx']);
+});
+
+test('file and heading from the page address open first, heading only once', async () => {
+  const { adapter } = setup({ 'docs/a.md': '' }, { initialPath: 'docs/a.md', initialHeading: 'scope' });
+  assert.equal(await adapter.getActivePath(), 'docs/a.md');
+  assert.equal(await adapter.consumeInitialHeading!('docs/a.md'), 'scope');
+  assert.equal(await adapter.consumeInitialHeading!('docs/a.md'), null);
+});
+
+test('back/forward switches file, but not to the file already shown', async () => {
+  const { adapter } = setup({ 'a.md': '', 'b.md': '' });
+  const seen: [string, string | null | undefined][] = [];
+  adapter.onSwitchFile!((p, h) => seen.push([p, h]));
+  await adapter.openFile('a.md');
+  adapter.navigate('a.md', null);
+  adapter.navigate('b.md', 'x');
+  adapter.navigate('../out.md', null);
+  assert.deepEqual(seen, [['b.md', 'x']]);
+});
+
+test('settings: defaults, saved values, broken saved text ignored', async () => {
+  const { adapter } = setup({});
+  assert.deepEqual(await adapter.getSettings(), { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', ideTheme: 'dark' });
+  await adapter.saveSettings({ fontSize: 'large', theme: 'light' });
+  assert.equal((await adapter.getSettings()).fontSize, 'large');
+  const broken = setup({}, { loadSettings: () => '{oops' }).adapter;
+  assert.equal((await broken.getSettings()).fontSize, 'medium');
+});
+
+test('HTML diagrams read and save next to the document, never outside', async () => {
+  const { adapter, store } = setup({ 'docs/a.md': '', 'docs/d/flow.html': '<svg/>' });
+  const saved: string[] = [];
+  adapter.onDiagramSaved!((p) => saved.push(p));
+  assert.deepEqual(await adapter.readHtmlDiagrams('docs/a.md', ['d/flow.html', 'd/missing.html']), {
+    'd/flow.html': '<svg/>',
+  });
+  await adapter.saveHtmlDiagram('docs/a.md', 'd/flow.html', '<svg id="2"/>');
+  assert.equal(new TextDecoder().decode(await store.readBytes('docs/d/flow.html')), '<svg id="2"/>');
+  assert.deepEqual(saved, ['d/flow.html']);
+  await assert.rejects(adapter.saveHtmlDiagram('docs/a.md', '../../x.html', ''), /outside/);
+});
+
+test('review snips: saved in an ignored folder, bad names refused, cleared', async () => {
+  const { adapter, store } = setup({});
+  const path = await adapter.saveReviewSnip!('snip-1.png', btoa('png'));
+  assert.equal(path, '.spec-review/snips/snip-1.png');
+  assert.equal(new TextDecoder().decode(await store.readBytes(path)), 'png');
+  assert.equal(new TextDecoder().decode(await store.readBytes('.spec-review/.gitignore')), '*\n');
+  await assert.rejects(adapter.saveReviewSnip!('../x.png', ''), /Invalid/);
+  await adapter.clearReviewSnips!();
+  assert.equal(await store.info(path), null);
+});
+
+test('outside edits to the open file are reported when the tab comes back', async () => {
+  const { adapter, store } = setup({ 'a.md': 'one' });
+  const events: { path: string; content: string }[] = [];
+  const activity: [string, string][] = [];
+  adapter.onExternalChange((e) => events.push(e));
+  adapter.onFileActivity!((p, k) => activity.push([p, k ?? 'changed']));
+  await adapter.listTree();
+  await adapter.openFile('a.md');
+  await adapter.readFile('a.md');
+
+  await adapter.checkForChanges();
+  assert.equal(events.length, 0, 'no change, no event');
+
+  await adapter.saveFile('a.md', 'mine');
+  await adapter.checkForChanges();
+  assert.equal(events.length, 0, 'own saves are not outside edits');
+
+  await store.writeBytes('a.md', enc.encode('theirs'));
+  await adapter.checkForChanges();
+  assert.deepEqual(events, [{ path: 'a.md', content: 'theirs' }]);
+  assert.deepEqual(activity, [['a.md', 'changed']]);
+});
+
+test('outside edits to a diagram of the open document resend the diagrams', async () => {
+  const { adapter, store } = setup({ 'docs/a.md': 'doc', 'docs/flow.html': 'v1' });
+  const events: { htmlDiagrams?: Record<string, string> }[] = [];
+  adapter.onExternalChange((e) => events.push(e));
+  await adapter.openFile('docs/a.md');
+  await adapter.readFile('docs/a.md');
+  await adapter.readHtmlDiagrams('docs/a.md', ['flow.html']);
+  await store.writeBytes('docs/flow.html', enc.encode('v2'));
+  await adapter.checkForChanges();
+  assert.deepEqual(events[0].htmlDiagrams, { 'flow.html': 'v2' });
+});
+
+test('new and deleted files refresh the file list', async () => {
+  const { adapter, store } = setup({ 'a.md': '', 'b.md': '' });
+  let reloads = 0;
+  const activity: [string, string][] = [];
+  adapter.onTreeChanged!(() => reloads++);
+  adapter.onFileActivity!((p, k) => activity.push([p, k ?? 'changed']));
+  await adapter.listTree();
+  await adapter.checkForChanges();
+  assert.equal(reloads, 0);
+  await store.writeBytes('c.md', enc.encode(''));
+  await store.remove('b.md');
+  await adapter.checkForChanges(false);
+  assert.equal(reloads, 0, 'quick check leaves the file list alone');
+  await adapter.checkForChanges();
+  assert.equal(reloads, 1);
+  assert.deepEqual(activity, [['c.md', 'created'], ['b.md', 'deleted']]);
+});
