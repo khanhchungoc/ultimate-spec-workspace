@@ -8,7 +8,8 @@
 .sb-review-copied {
   border: 0;
   background: transparent;
-  color: var(--sb-muted);
+  color: var(--success, #4f7942);
+  font-weight: 600;
   font: inherit;
   font-size: var(--text-xs);
   padding: var(--space-4) var(--space-8);
@@ -21,8 +22,7 @@
 }
 
 .sb-review-copied:hover {
-  color: var(--sb-fg);
-  background: color-mix(in srgb, var(--sb-fg) 8%, transparent);
+  background: color-mix(in srgb, var(--success, #4f7942) 14%, transparent);
 }
 
 .sb-review-copied:focus-visible {
@@ -55,6 +55,11 @@ img.sb-review-noted,
   outline: 2px solid color-mix(in srgb, var(--sb-warning, #d9a000) 70%, transparent);
   outline-offset: 2px;
   box-shadow: none;
+}
+
+/* The text being noted while the note box is open (focus hides the real selection). */
+::highlight(sb-review-pending) {
+  background-color: var(--sb-selection, color-mix(in srgb, var(--sb-accent) 30%, transparent));
 }
 
 ::highlight(sb-review-noted) {
@@ -337,4 +342,19 @@ img.sb-review-noted,
 .sb-tree-note-btn:hover {
   background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
   color: var(--sb-accent);
+}
+
+/* Toolbar Review button: filled call-to-action with a label. */
+.sb-review-cta {
+  gap: var(--space-4);
+}
+
+/* Delete-all sits at the right of the "Show copied text" row; floats so the disclosure arrow stays. */
+.sb-review-clear {
+  float: right;
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.sb-review-clear:hover:not(:disabled) {
+  color: var(--sb-danger, #c0392b);
 }

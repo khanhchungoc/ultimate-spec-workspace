@@ -301,7 +301,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}</button>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}<span>Review</span></button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
         </div>
@@ -3964,6 +3964,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewMode = on;
     reviewComposer?.close();
     reviewComposer = null;
+    setPendingReviewRange(null);
     reviewSnipSelection?.cancel();
     reviewSnipSelection = null;
     clearReviewHover();
@@ -3977,6 +3978,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       reviewTray = createReviewTray(document, {
         onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
+        onClear: () => commitReviewNotes([]),
         onCopyImage: (id) => void copyReviewSnipImage(id),
       }, { supportsSnips: true });
       rootEl.appendChild(reviewTray.el);
@@ -3992,12 +3994,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** Keeps a text selection visibly marked while the note box has focus (focus hides the real selection). */
+  function setPendingReviewRange(range: Range | null) {
+    const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+    const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!highlights) return;
+    if (range && HighlightCtor) highlights.set('sb-review-pending', new HighlightCtor(range));
+    else highlights.delete('sb-review-pending');
+  }
+
   function openReviewComposerFor(
     draft: Omit<ReviewNote, 'id' | 'comment'>,
     rect: AnchorRect,
-    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>
+    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>,
+    pendingRange?: Range
   ) {
     reviewComposer?.close();
+    setPendingReviewRange(pendingRange ?? null);
     reviewComposer = openReviewNoteComposer(document, {
       anchorRect: rect,
       host: rootEl,
@@ -4005,6 +4018,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ...(draft.kind === 'file' ? { label: getFileBasename(draft.path) } : {}),
       onSubmit: (comment) => {
         reviewComposer = null;
+        setPendingReviewRange(null);
         clearReviewHover();
         window.getSelection()?.removeAllRanges();
         const note: ReviewNote = { ...draft, id: createReviewNoteId(), comment };
@@ -4018,6 +4032,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onCancel: () => {
         reviewComposer = null;
+        setPendingReviewRange(null);
         clearReviewHover();
       },
     });
@@ -4131,6 +4146,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!activePath) return false;
     const cap = captureSelectionQuote();
     if (!cap) return false;
+    const sel = window.getSelection();
+    const pendingRange = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : undefined;
     openReviewComposerFor(
       {
         path: activePath,
@@ -4140,7 +4157,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         snippet: cap.snippet,
         tableHeaderMd: cap.tableHeaderMd,
       },
-      cap.rect
+      cap.rect,
+      undefined,
+      pendingRange
     );
     return true;
   }
