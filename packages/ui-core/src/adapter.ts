@@ -66,8 +66,10 @@ export interface StorageAdapter {
   saveSettings(settings: UserSettings): Promise<void>;
   getTheme?(): Promise<'light' | 'dark'>;
   onExternalChange(callback: (event: ExternalChangeEvent) => void): () => void;
-  /** Fires whenever any watched file is written outside the browser. */
-  onFileActivity?(callback: (relativePath: string) => void): () => void;
+  /** Fires whenever a watched file is written, created or deleted outside the browser. */
+  onFileActivity?(
+    callback: (relativePath: string, kind?: 'created' | 'changed' | 'deleted') => void
+  ): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;

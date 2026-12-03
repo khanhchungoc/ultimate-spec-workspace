@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UPDATING_WINDOW_MS, createFileActivityTracker } from '../src/ui/fileActivity.ts';
+import {
+  UPDATING_WINDOW_MS,
+  createFileActivityTracker,
+  mergeDeletedFiles,
+} from '../src/ui/fileActivity.ts';
+import type { FileTreeNode } from '../src/adapter.ts';
 
-test('file activity: updating only within the window after the last write', () => {
+test('file activity: updating only within the window after the last event', () => {
   let t = 1000;
   const tracker = createFileActivityTracker(() => t);
   assert.equal(tracker.isUpdating('a.md'), false);
   tracker.record('a.md', 'a.md');
   assert.equal(tracker.isUpdating('a.md'), true);
   t += UPDATING_WINDOW_MS - 1;
-  assert.equal(tracker.isUpdating('a.md'), true);
   tracker.record('a.md', 'a.md'); // a burst of writes extends the window
   t += UPDATING_WINDOW_MS - 1;
   assert.equal(tracker.isUpdating('a.md'), true);
@@ -17,26 +21,67 @@ test('file activity: updating only within the window after the last write', () =
   assert.equal(tracker.isUpdating('a.md'), false);
 });
 
-test('file activity: files changed while not open stay flagged until opened', () => {
-  const tracker = createFileActivityTracker(() => 0);
+test('file activity: the open file is marked only while updating', () => {
+  let t = 0;
+  const tracker = createFileActivityTracker(() => t);
   tracker.record('open.md', 'open.md');
-  tracker.record('other.md', 'open.md');
-  assert.equal(tracker.hasUnseenChange('open.md'), false);
-  assert.equal(tracker.hasUnseenChange('other.md'), true);
-  tracker.markSeen('other.md');
-  assert.equal(tracker.hasUnseenChange('other.md'), false);
+  assert.deepEqual(tracker.stateOf('open.md'), { kind: 'changed', updating: true });
+  t += UPDATING_WINDOW_MS;
+  assert.equal(tracker.stateOf('open.md'), null);
 });
 
-test('file activity: folders reflect changes to files inside them', () => {
+test('file activity: other files keep their marker until opened', () => {
+  let t = 0;
+  const tracker = createFileActivityTracker(() => t);
+  tracker.record('other.md', 'open.md');
+  t += UPDATING_WINDOW_MS;
+  assert.deepEqual(tracker.stateOf('other.md'), { kind: 'changed', updating: false });
+  tracker.markSeen('other.md');
+  assert.equal(tracker.stateOf('other.md'), null);
+});
+
+test('file activity: kinds merge so delete-and-recreate reads as updated', () => {
+  const tracker = createFileActivityTracker(() => 0);
+  tracker.record('new.md', '', 'created');
+  tracker.record('new.md', '', 'changed');
+  assert.equal(tracker.stateOf('new.md')?.kind, 'created');
+
+  tracker.record('saved.md', '', 'deleted');
+  tracker.record('saved.md', '', 'created');
+  assert.equal(tracker.stateOf('saved.md')?.kind, 'changed');
+
+  tracker.record('gone.md', '', 'deleted');
+  assert.equal(tracker.stateOf('gone.md')?.kind, 'deleted');
+  assert.deepEqual(tracker.deletedPaths(), ['gone.md']);
+
+  tracker.record('temp.md', '', 'created');
+  tracker.record('temp.md', '', 'deleted'); // came and went: no trace
+  assert.equal(tracker.stateOf('temp.md'), null);
+});
+
+test('file activity: folders reflect files inside them', () => {
   let t = 0;
   const tracker = createFileActivityTracker(() => t);
   tracker.record('docs/api/spec.md', 'readme.md');
-  assert.equal(tracker.isUpdatingUnder('docs'), true);
-  assert.equal(tracker.isUpdatingUnder('docs/api'), true);
-  assert.equal(tracker.isUpdatingUnder('doc'), false); // prefix of a name, not a folder
+  assert.deepEqual(tracker.stateUnder('docs'), { updating: true });
+  assert.deepEqual(tracker.stateUnder('docs/api'), { updating: true });
+  assert.equal(tracker.stateUnder('doc'), null); // prefix of a name, not a folder
   t += UPDATING_WINDOW_MS;
-  assert.equal(tracker.isUpdatingUnder('docs'), false);
-  assert.equal(tracker.hasUnseenChangeUnder('docs'), true);
+  assert.deepEqual(tracker.stateUnder('docs'), { updating: false });
   tracker.markSeen('docs/api/spec.md');
-  assert.equal(tracker.hasUnseenChangeUnder('docs'), false);
+  assert.equal(tracker.stateUnder('docs'), null);
+});
+
+test('mergeDeletedFiles keeps deleted files where they were', () => {
+  const tree: FileTreeNode[] = [
+    { name: 'docs', path: 'docs', kind: 'dir', children: [{ name: 'a.md', path: 'docs/a.md', kind: 'file' }] },
+    { name: 'root.md', path: 'root.md', kind: 'file' },
+  ];
+  const merged = mergeDeletedFiles(tree, ['docs/b.md', 'gone/dir/c.md', 'docs/a.md']);
+  assert.deepEqual(
+    merged[0].children?.map((n) => n.path),
+    ['docs/a.md', 'docs/b.md'] // a.md exists again, so no duplicate
+  );
+  assert.equal(merged.at(-1)?.name, 'gone/dir/c.md');
+  assert.equal(tree[0].children?.length, 1); // input untouched
 });

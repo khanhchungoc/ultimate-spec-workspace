@@ -133,7 +133,12 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
-import { UPDATING_WINDOW_MS, createFileActivityTracker } from './fileActivity.ts';
+import {
+  UPDATING_WINDOW_MS,
+  createFileActivityTracker,
+  mergeDeletedFiles,
+  type FileActivityKind,
+} from './fileActivity.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 import {
   replaceCrossBlockSelection,
@@ -408,24 +413,67 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  function fileActivityClass(path: string, isDir = false): string {
-    const updating = isDir ? fileActivity.isUpdatingUnder(path) : fileActivity.isUpdating(path);
-    if (updating) return ' is-updating';
-    const unseen = isDir ? fileActivity.hasUnseenChangeUnder(path) : fileActivity.hasUnseenChange(path);
-    return unseen ? ' has-unseen-change' : '';
+  const FILE_CHANGE_MARKERS: Record<FileActivityKind, { icon: 'plus' | 'edit' | 'minus'; label: string }> = {
+    created: { icon: 'plus', label: 'New file' },
+    changed: { icon: 'edit', label: 'Updated' },
+    deleted: { icon: 'minus', label: 'Deleted' },
+  };
+  let renderedDeletedKey = '';
+
+  /** Row class and marker for a file-list row (file or folder). */
+  function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string } {
+    if (isDir) {
+      const state = fileActivity.stateUnder(path);
+      if (!state) return { cls: '', html: '' };
+      return {
+        cls: state.updating ? ' has-change is-updating' : ' has-change',
+        html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
+      };
+    }
+    const state = fileActivity.stateOf(path);
+    if (!state) return { cls: '', html: '' };
+    const { icon, label } = FILE_CHANGE_MARKERS[state.kind];
+    const text = state.updating ? `${label}, updating now` : label;
+    return {
+      cls: state.updating ? ' has-change is-updating' : ' has-change',
+      html: `<span class="sb-tree-change" data-kind="${state.kind}" title="${text}">${iconSvg(icon, 10)}<span class="sb-sr-only">${text}</span></span>`,
+    };
   }
 
-  /** Syncs the header badge and file-list markers without re-rendering the tree. */
+  /** Syncs the header badge and file-list markers, in place unless deleted rows changed. */
   function updateFileActivityUi() {
     fileActivityEl.hidden = !activePath || !fileActivity.isUpdating(activePath);
+    const deletedKey = fileActivity.deletedPaths().sort().join('\n');
+    if (deletedKey !== renderedDeletedKey) {
+      renderTreeView();
+      return;
+    }
     treeEl
-      .querySelectorAll<HTMLElement>('.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir]')
+      .querySelectorAll<HTMLElement>(
+        '.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+      )
       .forEach((node) => {
         const isDir = node.dataset.toggleDir !== undefined;
-        const cls = fileActivityClass((isDir ? node.dataset.toggleDir : node.dataset.openPath) ?? '', isDir);
-        node.classList.toggle('is-updating', cls === ' is-updating');
-        node.classList.toggle('has-unseen-change', cls === ' has-unseen-change');
+        const path = node.dataset.toggleDir ?? node.dataset.openPath ?? node.dataset.dismissDeleted ?? '';
+        const marker = fileActivityMarker(path, isDir);
+        node.classList.toggle('has-change', marker.cls.includes('has-change'));
+        node.classList.toggle('is-updating', marker.cls.includes('is-updating'));
+        node.querySelector(':scope > .sb-tree-change')?.remove();
+        if (marker.html) node.insertAdjacentHTML('beforeend', marker.html);
       });
+  }
+
+  let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** New or deleted files change the tree itself: reload it (debounced for bursts). */
+  function scheduleTreeRefresh() {
+    if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
+    treeRefreshTimer = setTimeout(() => {
+      treeRefreshTimer = null;
+      void adapter.listTree().then((tree) => {
+        cachedTree = tree;
+        renderTreeView();
+      });
+    }, 300);
   }
 
   function setFilepath(path: string) {
@@ -933,15 +981,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
           const activeParentCls = isActiveParent ? ' is-active-parent' : '';
           const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
+          const dirMarker = fileActivityMarker(n.path, true);
           const childrenWrap = isCollapsed
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${fileActivityClass(n.path, true)}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Has files changed since you last opened them" aria-label="Changed"></span></div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${dirMarker.html}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
         const activeCls = isActive ? ' active' : '';
-        const activityCls = fileActivityClass(n.path);
+        const marker = fileActivityMarker(n.path, false);
+        if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
+          // Ghost row: the file is gone from disk; click dismisses it.
+          const ghostIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>`;
+        }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const isMd = isMarkdownFile(n.path);
         const isExpanded = isMd && expandedHeadingFiles.has(n.path);
@@ -957,7 +1011,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             )
             .join('');
         }
-        return `<div class="sb-tree-item${activeCls}${activityCls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Changed since you last opened it" aria-label="Changed"></span></div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -1012,7 +1066,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderTreeView(expandedDirPath?: string) {
-    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(cachedTree, drawerSearchEl.value)}</div>`;
+    const deleted = fileActivity.deletedPaths();
+    renderedDeletedKey = [...deleted].sort().join('\n');
+    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(mergeDeletedFiles(cachedTree, deleted), drawerSearchEl.value)}</div>`;
     if (expandedDirPath) {
       const childrenEl = treeEl.querySelector(
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
@@ -3745,8 +3801,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
 
+  function dismissDeletedRow(rawTarget: HTMLElement): boolean {
+    const ghost = rawTarget.closest('[data-dismiss-deleted]') as HTMLElement | null;
+    if (!ghost?.dataset.dismissDeleted) return false;
+    fileActivity.markSeen(ghost.dataset.dismissDeleted);
+    renderTreeView();
+    return true;
+  }
+
   treeEl.addEventListener('click', (e) => {
     const rawTarget = e.target as HTMLElement;
+    if (dismissDeletedRow(rawTarget)) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
@@ -3760,6 +3825,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   treeEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const rawTarget = e.target as HTMLElement;
+    if (dismissDeletedRow(rawTarget)) {
+      e.preventDefault();
+      return;
+    }
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       e.preventDefault();
@@ -5040,8 +5109,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   // Live "being updated" signal: any write the host reports, for any file.
-  adapter.onFileActivity?.((path) => {
-    fileActivity.record(path, activePath);
+  adapter.onFileActivity?.((path, kind = 'changed') => {
+    fileActivity.record(path, activePath, kind);
+    if (kind !== 'changed') scheduleTreeRefresh();
     updateFileActivityUi();
     clearTimeout(fileActivityTimers.get(path));
     fileActivityTimers.set(

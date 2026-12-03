@@ -321,11 +321,21 @@ function bindSpecBrowserWebview(
   const watcher = vscode.workspace.createFileSystemWatcher(
     '**/*.{md,html,mmd,mermaid,xlsx,csv,tsv,eml,msg,png,jpg,jpeg,webp,gif,svg,avif,bmp,ico}'
   );
+  // New and deleted files: report them so the file list can mark them and refresh.
+  const postFileEvent = (uri: vscode.Uri, kind: 'created' | 'deleted') => {
+    if (kind === 'created' && wasRecentlySaved(uri.fsPath)) return;
+    const rel = toWorkspaceRelPath(uri, fallbackRootDir);
+    if (!rel || hasSkippedDirSegment(rel)) return;
+    webviewPanel.webview.postMessage({ type: 'fileActivity', path: rel, kind });
+  };
+  const createSub = watcher.onDidCreate((uri) => postFileEvent(uri, 'created'));
+  const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
+
   const watcherSub = watcher.onDidChange((uri) => {
     if (wasRecentlySaved(uri.fsPath)) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
-    webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel });
+    webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel, kind: 'changed' });
 
     const ext = path.extname(uri.fsPath).toLowerCase();
     try {
@@ -696,6 +706,8 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     watcherSub.dispose();
+    createSub.dispose();
+    deleteSub.dispose();
     watcher.dispose();
     themeSub.dispose();
     msgSub.dispose();
@@ -824,7 +836,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       } else if (msg.type === 'externalChange') {
         externalListeners.forEach((cb) => cb(msg));
       } else if (msg.type === 'fileActivity') {
-        fileActivityListeners.forEach((cb) => cb(msg.path));
+        fileActivityListeners.forEach((cb) => cb(msg.path, msg.kind));
       } else if (msg.type === 'switchFile') {
         switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug));
       } else if (msg.type === 'diagramSaved') {
