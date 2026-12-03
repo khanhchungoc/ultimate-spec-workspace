@@ -1,0 +1,241 @@
+export interface FrontmatterLineMeta {
+  key: string;
+  /** 0-based line index in the markdown document. */
+  lineIndex: number;
+  scalarEditable: boolean;
+  rawValue: string;
+}
+
+interface LineSegment {
+  text: string;
+  eol: string;
+}
+
+const KEY_LINE_RE = /^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')(\s*:)(.*)$/;
+
+function splitLineSegments(markdown: string): LineSegment[] {
+  const segments: LineSegment[] = [];
+  const re = /\r\n|\n/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(markdown)) !== null) {
+    segments.push({
+      text: markdown.slice(lastIndex, match.index),
+      eol: match[0],
+    });
+    lastIndex = match.index + match[0].length;
+  }
+
+  segments.push({
+    text: markdown.slice(lastIndex),
+    eol: '',
+  });
+
+  return segments;
+}
+
+function unquoteYamlScalar(value: string): string {
+  const s = value.trim();
+  if (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+function findFrontmatterBounds(lines: string[]): { startIdx: number; endIdx: number } | null {
+  const firstLine = (lines[0] ?? '').replace(/^\uFEFF/, '');
+  if (!/^---[ \t]*$/.test(firstLine)) return null;
+
+  let closingIdx = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+      closingIdx = i;
+      break;
+    }
+  }
+  if (closingIdx === -1) return null;
+
+  const value = lines.slice(1, closingIdx).join('\n');
+  const trimmed = value.trim();
+  // Guard against a leading thematic break `---` followed later by another `---`
+  if (trimmed !== '' && !/^[A-Za-z0-9_."'-][^:\n]*:/m.test(value)) {
+    return null;
+  }
+
+  return { startIdx: 1, endIdx: closingIdx };
+}
+
+/**
+ * Splits the portion after `key:` into leading whitespace, raw value token,
+ * and any trailing whitespace + inline `# comment`.
+ */
+function splitValueAndComment(afterColon: string): {
+  leadingWs: string;
+  rawValue: string;
+  trailing: string;
+} {
+  const wsMatch = afterColon.match(/^([ \t]*)(.*)$/);
+  const leadingWs = wsMatch ? wsMatch[1] : '';
+  const body = wsMatch ? wsMatch[2] : '';
+
+  if (!body) {
+    return { leadingWs, rawValue: '', trailing: '' };
+  }
+
+  if (body.startsWith('"') || body.startsWith("'")) {
+    const quote = body[0];
+    let i = 1;
+    while (i < body.length) {
+      const ch = body[i];
+      if (quote === '"' && ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (quote === "'" && ch === "'" && body[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        i++;
+        break;
+      }
+      i++;
+    }
+    const rawValue = body.slice(0, i);
+    const trailing = body.slice(i);
+    return { leadingWs, rawValue, trailing };
+  }
+
+  if (body.startsWith('#')) {
+    return { leadingWs, rawValue: '', trailing: body };
+  }
+
+  const commentMatch = body.match(/^([\s\S]*?)([ \t]+#.*)$/);
+  if (commentMatch) {
+    return {
+      leadingWs,
+      rawValue: commentMatch[1].trimEnd(),
+      trailing: commentMatch[2],
+    };
+  }
+
+  const trailWsMatch = body.match(/^([\s\S]*?)([ \t]*)$/);
+  return {
+    leadingWs,
+    rawValue: trailWsMatch ? trailWsMatch[1] : body,
+    trailing: trailWsMatch ? trailWsMatch[2] : '',
+  };
+}
+
+function formatYamlScalar(value: string): string {
+  if (value === '') return '""';
+  const needsQuotes =
+    value.includes(': ') ||
+    value.endsWith(':') ||
+    value.includes('#') ||
+    /^\s|\s$/.test(value) ||
+    /[\r\n]/.test(value) ||
+    /^["'[\]{}&*!%@`|>?-]/.test(value);
+
+  if (!needsQuotes) return value;
+
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n');
+  return `"${escaped}"`;
+}
+
+export function parseFrontmatterLineMeta(markdown: string): FrontmatterLineMeta[] {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return [];
+
+  const result: FrontmatterLineMeta[] = [];
+
+  for (let i = bounds.startIdx; i < bounds.endIdx; i++) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+
+    const match = line.match(KEY_LINE_RE);
+    if (!match) continue;
+
+    const key = unquoteYamlScalar(match[1]);
+    const { rawValue } = splitValueAndComment(match[3]);
+    const isBlockScalar = /^[|>][+-]?$/.test(rawValue);
+    const isInlineList = rawValue.startsWith('[') && rawValue.endsWith(']');
+
+    if (rawValue && !isBlockScalar) {
+      result.push({
+        key,
+        lineIndex: i,
+        scalarEditable: !isInlineList,
+        rawValue,
+      });
+      continue;
+    }
+
+    const keyLineIndex = i;
+    let hasChildLines = false;
+    while (i + 1 < bounds.endIdx) {
+      const next = lines[i + 1];
+      if (!next.trim()) {
+        i++;
+        continue;
+      }
+      if (/^(?:\s+|-\s+)/.test(next)) {
+        hasChildLines = true;
+        i++;
+        continue;
+      }
+      break;
+    }
+
+    result.push({
+      key,
+      lineIndex: keyLineIndex,
+      scalarEditable: !isBlockScalar && !hasChildLines,
+      rawValue,
+    });
+  }
+
+  return result;
+}
+
+export function spliceFrontmatterValue(
+  markdown: string,
+  key: string,
+  newValue: string
+): string | null {
+  const metas = parseFrontmatterLineMeta(markdown);
+  const meta = metas.find((m) => m.key === key);
+  if (!meta || !meta.scalarEditable) return null;
+
+  const segments = splitLineSegments(markdown);
+  const targetSegment = segments[meta.lineIndex];
+  const match = targetSegment.text.match(KEY_LINE_RE);
+  if (!match) return null;
+
+  const [, rawKey, colonPart, afterColon] = match;
+  const { leadingWs, rawValue, trailing } = splitValueAndComment(afterColon);
+
+  const formatted = formatYamlScalar(newValue);
+  if (rawValue === formatted || (rawValue !== '' && unquoteYamlScalar(rawValue) === newValue)) {
+    return markdown;
+  }
+  if (rawValue === '' && newValue === '') {
+    return markdown;
+  }
+
+  const effectiveLeadingWs = leadingWs || ' ';
+  const needsSpaceBeforeComment = trailing.startsWith('#') ? ' ' : '';
+  targetSegment.text = `${rawKey}${colonPart}${effectiveLeadingWs}${formatted}${needsSpaceBeforeComment}${trailing}`;
+
+  return segments.map((s) => s.text + s.eol).join('');
+}

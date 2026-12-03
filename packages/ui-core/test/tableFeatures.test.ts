@@ -8,6 +8,7 @@ import {
   serializeTableCellHtml,
 } from '../src/markdown/tableCells.ts';
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
+import { findNearestTableBorder } from '../src/ui/tableEditor.ts';
 
 interface MockNode {
   nodeType: number;
@@ -282,4 +283,68 @@ test('computeFitToWidthColumnWidths scales columns proportionally to container w
   const manyCols = computeFitToWidthColumnWidths(new Array(10).fill(150), 300, 40);
   assert.equal(manyCols.length, 10);
   assert.equal(manyCols.reduce((a, b) => a + b, 0), 300);
+});
+
+test('findNearestTableBorder detects row and column borders within threshold', () => {
+  const rowRects = [
+    { top: 100, bottom: 140 },
+    { top: 140, bottom: 180 },
+  ];
+  const colRects = [
+    { left: 50, right: 150 },
+    { left: 150, right: 250 },
+  ];
+
+  // Row borders: top (0), between (1), bottom (2)
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 103 }, rowRects, colRects), {
+    axis: 'row',
+    index: 0,
+    pos: 100,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 138 }, rowRects, colRects), {
+    axis: 'row',
+    index: 1,
+    pos: 140,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 185 }, rowRects, colRects), {
+    axis: 'row',
+    index: 2,
+    pos: 180,
+  });
+
+  // Column borders: left (0), between (1), right (2)
+  assert.deepEqual(findNearestTableBorder({ x: 54, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 0,
+    pos: 50,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 147, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 1,
+    pos: 150,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 256, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 2,
+    pos: 250,
+  });
+
+  // Picks closest axis near an intersection
+  assert.deepEqual(findNearestTableBorder({ x: 148, y: 135 }, rowRects, colRects), {
+    axis: 'col',
+    index: 1,
+    pos: 150,
+  });
+
+  // Outside threshold returns null
+  assert.equal(findNearestTableBorder({ x: 100, y: 120 }, rowRects, colRects), null);
+  assert.equal(findNearestTableBorder({ x: 100, y: 111 }, rowRects, colRects, 10), null);
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 110 }, rowRects, colRects, 10), {
+    axis: 'row',
+    index: 0,
+    pos: 100,
+  });
+
+  // Empty rects
+  assert.equal(findNearestTableBorder({ x: 100, y: 100 }, [], []), null);
 });
