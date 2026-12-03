@@ -107,12 +107,13 @@ body {
   --sb-h1: var(--sb-fg);
   --sb-h2: var(--sb-fg);
   --sb-h3: var(--sb-fg);
-  --sb-h4: var(--sb-secondary);
+  --sb-h4: var(--sb-fg);
   --sb-h5: var(--sb-secondary);
   --sb-h6: var(--sb-muted);
   --sb-folder-highlight: #eab308;
   --sb-guide-highlight: #475569;
   --sb-font-size: 14px;
+  --sb-font-mono: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace));
 
   /* Semantic palettes: comments (amber), diff add/remove, overlays. Raw values live only here. */
   --sb-comment: #d97706;
@@ -1369,7 +1370,7 @@ body {
   border-radius: var(--radius-pill);
   background: var(--sb-badge-bg);
   color: var(--sb-badge-fg);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 700;
   line-height: 1;
 }
@@ -1515,12 +1516,12 @@ body {
 
 .sb-outline-item[data-depth="3"] {
   padding-left: 28px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .sb-outline-item[data-depth="4"] {
   padding-left: 38px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   color: var(--sb-muted);
 }
 
@@ -1807,6 +1808,7 @@ a[data-spec-link]:focus-visible,
   font-size: 1.75em;
   font-weight: 600;
   color: var(--sb-h1);
+  text-align: center;
   border-bottom: 1px solid var(--sb-border);
   padding-bottom: var(--space-4);
 }
@@ -1824,20 +1826,20 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-h4 {
-  font-size: 1em;
-  font-weight: 600;
+  font-size: 1.04em;
+  font-weight: 700;
   color: var(--sb-h4);
 }
 
 .spec-h5 {
   font-size: 0.925em;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--sb-h5);
 }
 
 .spec-h6 {
   font-size: 0.875em;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--sb-h6);
 }
 
@@ -3812,7 +3814,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-actionbar-menu-group-label {
   padding: var(--space-4) var(--space-8) var(--space-2);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--sb-muted);
 }
@@ -4285,7 +4287,7 @@ tr.sb-comment-hover > th {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--sb-comment-hi) 16%, transparent);
   color: var(--sb-comment-text);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -4294,8 +4296,8 @@ tr.sb-comment-hover > th {
 }
 
 .sb-comment-line-badge {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-2xs);
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
   color: var(--sb-muted);
 }
 
@@ -4305,7 +4307,7 @@ tr.sb-comment-hover > th {
   border-radius: var(--radius-pill);
   background: var(--sb-raised);
   color: var(--sb-muted);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -4322,7 +4324,7 @@ tr.sb-comment-hover > th {
 }
 
 .sb-comment-body-text {
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.45;
   color: var(--sb-fg);
   white-space: pre-wrap;
