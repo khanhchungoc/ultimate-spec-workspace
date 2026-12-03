@@ -434,7 +434,10 @@ export function createFloatingToolbar(
   buttonsHtml: string,
   mountTarget: HTMLElement = document.body
 ): HTMLElement {
-  document.querySelectorAll('.sb-floating-bar').forEach((el) => el.remove());
+  document.querySelectorAll<HTMLElement>('.sb-floating-bar').forEach((el) => {
+    untrackFloatingToolbar(el);
+    el.remove();
+  });
   const bar = document.createElement('div');
   bar.className = 'sb-floating-bar';
   bar.innerHTML = buttonsHtml;
@@ -446,13 +449,46 @@ export function createFloatingToolbar(
   return bar;
 }
 
+type FloatingToolbarPositioner = {
+  onViewportChange: () => void;
+  frame: number | null;
+};
+
+const floatingToolbarPositioners = new WeakMap<HTMLElement, FloatingToolbarPositioner>();
+
+function trackFloatingToolbar(toolbar: HTMLElement, anchorEl: HTMLElement): void {
+  const state: FloatingToolbarPositioner = { onViewportChange: () => {}, frame: null };
+  const position = () => {
+    state.frame = null;
+    if (toolbar.isConnected) positionFloatingToolbar(toolbar, anchorEl);
+  };
+  state.onViewportChange = () => {
+    if (state.frame === null) state.frame = requestAnimationFrame(position);
+  };
+  window.addEventListener('scroll', state.onViewportChange, { capture: true, passive: true });
+  window.addEventListener('resize', state.onViewportChange, { passive: true });
+  floatingToolbarPositioners.set(toolbar, state);
+}
+
+export function untrackFloatingToolbar(toolbar: HTMLElement): void {
+  const state = floatingToolbarPositioners.get(toolbar);
+  if (!state) return;
+  window.removeEventListener('scroll', state.onViewportChange, { capture: true });
+  window.removeEventListener('resize', state.onViewportChange);
+  if (state.frame !== null) cancelAnimationFrame(state.frame);
+  floatingToolbarPositioners.delete(toolbar);
+}
+
 export function createEditorToolbar(
   buttonsHtml: string,
   blockEl: HTMLElement,
   toolbarHost?: HTMLElement
 ): HTMLElement {
   if (toolbarHost) {
-    document.querySelectorAll('.sb-floating-bar').forEach((el) => el.remove());
+    document.querySelectorAll<HTMLElement>('.sb-floating-bar').forEach((el) => {
+    untrackFloatingToolbar(el);
+    el.remove();
+  });
     toolbarHost.innerHTML = '';
     const bar = document.createElement('div');
     bar.className = 'sb-edit-toolbar';
@@ -465,10 +501,13 @@ export function createEditorToolbar(
     return bar;
   }
   const fallbackHost = (blockEl.closest('.sb-root') as HTMLElement | null) ?? document.body;
-  return createFloatingToolbar(buttonsHtml, fallbackHost);
+  const bar = createFloatingToolbar(buttonsHtml, fallbackHost);
+  trackFloatingToolbar(bar, blockEl);
+  return bar;
 }
 
 function cleanupToolbar(toolbar: HTMLElement, toolbarHost?: HTMLElement): void {
+  untrackFloatingToolbar(toolbar);
   (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
   toolbar.remove();
   if (toolbarHost) {
