@@ -5,6 +5,7 @@ export type {
   ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
+  ReviewSyncState,
   StorageAdapter,
   StorageCapabilities,
   UserSettings,
