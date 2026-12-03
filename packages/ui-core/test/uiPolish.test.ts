@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseYamlFrontmatter, renderBlockHtml, statusTone, tagTone } from '../src/markdown/renderer.ts';
+import { applyRootTheme } from '../src/ui/rootTheme.ts';
 import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
 import {
   getSectionLineRange,
@@ -299,4 +300,21 @@ test('front matter tags get a stable colour and status values a lozenge tone', (
     value: 'status: In Review',
   });
   assert.ok(html.includes('<span class="spec-frontmatter-status" data-status="active">In Review</span>'));
+});
+
+test('applyRootTheme sets the reading font on the root and <html> (Inter by default)', () => {
+  const attrs = (): { map: Record<string, string>; setAttribute(k: string, v: string): void } => ({
+    map: {},
+    setAttribute(k, v) {
+      this.map[k] = v;
+    },
+  });
+  const html = attrs();
+  const root = { ...attrs(), ownerDocument: { documentElement: html } };
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium' }, 'light');
+  assert.equal(root.map['data-font'], 'inter');
+  assert.equal(html.map['data-font'], 'inter');
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', fontFamily: 'vscode' }, 'dark');
+  assert.equal(root.map['data-font'], 'vscode');
+  assert.equal(html.map['data-font'], 'vscode');
 });

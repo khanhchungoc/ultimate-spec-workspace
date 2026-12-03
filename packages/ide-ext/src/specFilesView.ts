@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import type { FileOp, FileOpResult } from './fileOps';
+import type { ConfirmFn, FileOp, FileOpResult } from './fileOps';
+import { confirmInWebview, settleConfirm } from './webviewConfirm';
 
 /**
  * "Spec Files" view in its own activity bar container (left bar, like the
@@ -25,7 +26,7 @@ export interface SpecFilesViewDeps {
   wasOwnChange(fsPath: string): boolean;
   /** Event for a folder, not a file (the list reloads instead of marking it). */
   isFolderEvent(fsPath: string, kind: FileActivityKind): boolean;
-  fileOp(op: FileOp): Promise<FileOpResult>;
+  fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
@@ -40,6 +41,8 @@ export interface SpecFilesViewDeps {
 export interface SpecFilesView {
   /** The file now shown in a spec browser panel (highlighted, marker cleared). */
   setActiveFile(relPath: string): void;
+  /** Whether that file's tab is visible (false once hidden or closed). */
+  setActiveShown(relPath: string, shown: boolean): void;
   settingsChanged(): void;
   expandedDirsChanged(dirs: unknown): void;
   /** Files were moved, created or deleted by a file list: reload the tree. */
@@ -50,6 +53,7 @@ export interface SpecFilesView {
 export function registerSpecFilesView(context: vscode.ExtensionContext, deps: SpecFilesViewDeps): SpecFilesView {
   let view: vscode.WebviewView | undefined;
   let activeFile = '';
+  let activeShown = false;
   const log: { path: string; kind: FileActivityKind | 'seen'; at: number }[] = [];
   const addToLog = (path: string, kind: FileActivityKind | 'seen') => {
     log.push({ path, kind, at: Date.now() });
@@ -84,7 +88,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'getTheme':
               return reply(true, deps.getTheme());
             case 'getActiveFile':
-              return reply(true, activeFile);
+              return reply(true, { path: activeFile, shown: activeShown });
             case 'getActivityLog': {
               const now = Date.now();
               return reply(true, log.map((e) => ({ path: e.path, kind: e.kind, ageMs: now - e.at })));
@@ -97,7 +101,11 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'saveExpandedDirs':
               return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
             case 'fileOp':
-              return void deps.fileOp(msg.op as FileOp).then((result) => reply(true, result));
+              return void deps
+                .fileOp(msg.op as FileOp, (req) => confirmInWebview(webviewView.webview, req))
+                .then((result) => reply(true, result));
+            case 'confirmDialogResult':
+              return settleConfirm(msg.dialogId, msg.choice);
             case 'open':
               return void deps
                 .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
@@ -141,8 +149,14 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   return {
     setActiveFile(relPath) {
       activeFile = relPath;
+      activeShown = true;
       addToLog(relPath, 'seen');
-      post({ type: 'activeFile', path: relPath });
+      post({ type: 'activeFile', path: relPath, shown: true });
+    },
+    setActiveShown(relPath, shown) {
+      if (relPath !== activeFile || shown === activeShown) return;
+      activeShown = shown;
+      post({ type: 'activeFile', path: relPath, shown });
     },
     settingsChanged() {
       post({ type: 'settingsChanged', settings: deps.getSettings() });
@@ -166,7 +180,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data:; font-src ${webview.cspSource};" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data:; font-src ${webview.cspSource} data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="${cssUri}" />
   <style>html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }</style>
@@ -174,7 +188,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
 <body>
   <div id="app"></div>
   <script type="module">
-    import { mountFileBrowserView } from '${jsUri}';
+    import { mountFileBrowserView, showConfirmDialog } from '${jsUri}';
 
     const vscode = acquireVsCodeApi();
     let reqId = 0;
@@ -209,7 +223,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       } else if (msg.type === 'fileActivity') {
         listeners.fileActivity.forEach((cb) => cb(msg.path, msg.kind));
       } else if (msg.type === 'activeFile') {
-        listeners.activeFile.forEach((cb) => cb(msg.path));
+        listeners.activeFile.forEach((cb) => cb(msg.path, msg.shown));
       } else if (msg.type === 'themeChanged') {
         listeners.themeChanged.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'settingsChanged') {
@@ -220,6 +234,11 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.reviewState.forEach((cb) => cb(msg.state));
       } else if (msg.type === 'reload') {
         browser?.reload();
+      } else if (msg.type === 'confirmDialog') {
+        const host = document.querySelector('.sb-root') || document.body;
+        showConfirmDialog(host, msg.request).then((choice) =>
+          vscode.postMessage({ type: 'confirmDialogResult', dialogId: msg.dialogId, choice })
+        );
       }
     });
 
@@ -241,7 +260,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
       fileOp: (op) => callHost('fileOp', { op }),
     });
-    callHost('getActiveFile').then((path) => path && listeners.activeFile.forEach((cb) => cb(path)));
+    callHost('getActiveFile').then((a) => a?.path && listeners.activeFile.forEach((cb) => cb(a.path, a.shown)));
   </script>
 </body>
 </html>`;
