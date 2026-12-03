@@ -13,6 +13,6 @@
     "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py"
   },
   "devDependencies": {
-    "ultimate-diagram": "^1.6.0"
+    "ultimate-diagram": "^1.6.2"
   }
 }
