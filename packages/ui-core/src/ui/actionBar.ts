@@ -250,7 +250,7 @@ export function getVisibleBlockMenuSections(
   const currentIsSecondaryHeading =
     !isInsert && ctx?.target === 'heading' && (ctx.headingDepth ?? 1) >= 4;
   const showSecondary =
-    headingsExpanded || Boolean(q) || currentIsSecondaryHeading || !hasSecondaryHeadings;
+    isInsert || headingsExpanded || Boolean(q) || currentIsSecondaryHeading || !hasSecondaryHeadings;
 
   return {
     isInsert,
@@ -728,6 +728,9 @@ export function createActionBar(
   let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
   // Where the bar sits relative to the text it acts on; menus open away from that text.
   let barPlacement: 'above' | 'below' = 'above';
+  let floatingAnchorEl: HTMLElement | null = null;
+  let floatingAnchorRect: DOMRect | null = null;
+  let positionFrame: number | null = null;
   const hintPopovers: HTMLElement[] = [];
   let hintSeq = 0;
 
@@ -815,14 +818,68 @@ export function createActionBar(
     if (restoreFocus && prevTrigger && prevTrigger.isConnected) {
       prevTrigger.focus();
     }
+    if (bar.hidden) {
+      setViewportListening(false);
+    }
+  };
+
+  const cancelPositionFrame = () => {
+    if (positionFrame !== null) {
+      cancelAnimationFrame(positionFrame);
+      positionFrame = null;
+    }
+  };
+
+  const positionFloating = () => {
+    positionFrame = null;
+    if (bar.hidden && subPop.hidden) return;
+    if (!bar.hidden) {
+      let rect: DOMRect | null = null;
+      if (floatingAnchorEl?.isConnected) {
+        rect = floatingAnchorEl.getBoundingClientRect();
+      } else if (currentCtx?.mode === 'selection') {
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+          const selRect = sel.getRangeAt(0).getBoundingClientRect();
+          if (selRect.width > 0 || selRect.height > 0) rect = selRect;
+        }
+      }
+      if (!rect) rect = floatingAnchorRect;
+      if (rect) positionFloatingBox(bar, rect);
+    }
+    if (!subPop.hidden && lastTriggerBtn?.isConnected) positionSubPopover(lastTriggerBtn);
+  };
+
+  const schedulePosition = () => {
+    if (bar.hidden && subPop.hidden) return;
+    if (positionFrame === null) positionFrame = requestAnimationFrame(positionFloating);
+  };
+
+  const onViewportChange = () => schedulePosition();
+  let viewportListening = false;
+
+  const setViewportListening = (active: boolean) => {
+    if (active === viewportListening) return;
+    viewportListening = active;
+    if (active) {
+      window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
+      window.addEventListener('resize', onViewportChange, { passive: true });
+    } else {
+      window.removeEventListener('scroll', onViewportChange, { capture: true });
+      window.removeEventListener('resize', onViewportChange);
+      cancelPositionFrame();
+    }
   };
 
   const close = () => {
     hoveredTrigger = null;
+    setViewportListening(false);
     closeSubmenu(false);
     clearHintPopovers();
     bar.hidden = true;
     bar.classList.remove('open');
+    floatingAnchorEl = null;
+    floatingAnchorRect = null;
     currentCtx = null;
   };
 
@@ -872,6 +929,12 @@ export function createActionBar(
       if (menuEl && menuEl.dataset.orderedUp !== 'true') {
         reorderMenuForUpwardOpen(menuEl);
         menuEl.dataset.orderedUp = 'true';
+      }
+    } else {
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement | null;
+      if (menuEl?.dataset.orderedUp === 'true') {
+        reorderMenuForUpwardOpen(menuEl);
+        menuEl.dataset.orderedUp = 'false';
       }
     }
     const top = openUp
@@ -1073,11 +1136,8 @@ export function createActionBar(
         sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">${label}</div>`);
       }
       if (isInsert) {
-        const more = includeMoreHeadings
-          ? `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile sb-actionbar-menu-more" data-menu-more="headings" aria-label="More headings" title="More headings">${iconSvg('more', 18)}</button>`
-          : '';
         const cls = asTiles ? 'sb-insert-tiles' : 'sb-insert-grid';
-        sections.push(`<div class="${cls}" role="presentation">${items.map(asTiles ? renderTile : renderMenuBtn).join('')}${more}</div>`);
+        sections.push(`<div class="${cls}" role="presentation">${items.map(asTiles ? renderTile : renderMenuBtn).join('')}</div>`);
         return;
       }
       sections.push(items.map(renderMenuBtn).join(''));
@@ -1434,18 +1494,24 @@ export function createActionBar(
     openAtRect: (rect, ctx) => {
       closeSubmenu(false);
       currentCtx = ctx;
+      floatingAnchorEl = ctx.anchorEl ?? null;
+      floatingAnchorRect = rect;
       renderBar(ctx);
       bar.hidden = false;
       bar.classList.add('open');
       positionFloatingBox(bar, rect);
+      setViewportListening(true);
     },
     openAtElement: (el, ctx, opts) => {
       closeSubmenu(false);
       currentCtx = { ...ctx, anchorEl: el };
+      floatingAnchorEl = el;
+      floatingAnchorRect = null;
       renderBar(currentCtx);
       bar.hidden = false;
       bar.classList.add('open');
       positionFloatingBox(bar, el.getBoundingClientRect());
+      setViewportListening(true);
       if (opts?.filterQuery !== undefined) {
         menuFilterQuery = opts.filterQuery;
         const submenuId = ctx.mode === 'insert' ? 'submenu:insert-block' : 'submenu:block-type';
@@ -1458,10 +1524,13 @@ export function createActionBar(
     openCommentAtElement: (el, ctx) => {
       closeSubmenu(false);
       currentCtx = { ...ctx, anchorEl: el };
+      floatingAnchorEl = el;
+      floatingAnchorRect = null;
       renderBar(currentCtx);
       bar.hidden = false;
       bar.classList.add('open');
       positionFloatingBox(bar, el.getBoundingClientRect());
+      setViewportListening(true);
       const commentBtn = bar.querySelector('[data-act-id="submenu:comment"]') as HTMLElement | null;
       if (commentBtn) {
         openSubmenu('submenu:comment', commentBtn);
@@ -1470,8 +1539,11 @@ export function createActionBar(
     openInsertMenu: (anchorEl) => {
       close();
       currentCtx = { mode: 'insert', target: 'empty', anchorEl };
+      floatingAnchorEl = anchorEl;
+      floatingAnchorRect = null;
       barPlacement = 'below';
       openSubmenu('submenu:insert-block', anchorEl, false);
+      setViewportListening(true);
     },
     setMenuFilter: (query) => {
       menuFilterQuery = query;
@@ -1501,6 +1573,7 @@ export function createActionBar(
     contains: (node) => Boolean(node && (bar.contains(node) || subPop.contains(node))),
     destroy: () => {
       hoveredTrigger = null;
+      setViewportListening(false);
       clearHoverTimers();
       document.removeEventListener('keydown', onKeyDown);
       clearHintPopovers();

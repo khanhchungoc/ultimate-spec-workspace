@@ -12,6 +12,7 @@ import {
   createEditorToolbar,
   openLinkPopover,
   positionFloatingToolbar,
+  untrackFloatingToolbar,
   type EditorHandle,
 } from './blockEditor.ts';
 import { iconSvg } from './icons.ts';
@@ -1194,6 +1195,7 @@ export function mountTableEditor(
     document.removeEventListener('mousemove', onDocMouseMove);
     document.removeEventListener('mouseup', onDocMouseUp);
     (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
+    untrackFloatingToolbar(toolbar);
     toolbar.remove();
     if (callbacks.toolbarHost) {
       callbacks.toolbarHost.innerHTML = '';

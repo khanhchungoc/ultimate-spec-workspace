@@ -400,9 +400,9 @@ test('getVisibleBlockMenuSections collapses H4-H6 behind More headings unless ex
   const insertUnfiltered = getVisibleBlockMenuSections('submenu:insert-block', { mode: 'insert', target: 'empty' });
   assert.deepEqual(
     insertUnfiltered.textAndHeadings.map((o) => o.kind),
-    ['paragraph', 'heading1', 'heading2', 'heading3']
+    ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
   );
-  assert.equal(insertUnfiltered.showMoreHeadings, true);
+  assert.equal(insertUnfiltered.showMoreHeadings, false);
 
   const insertFiltered = getVisibleBlockMenuSections('submenu:insert-block', { mode: 'insert', target: 'empty' }, 'heading 6');
   assert.deepEqual(
