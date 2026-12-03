@@ -188,6 +188,12 @@ body {
   font-family: var(--sb-font-ui);
 }
 
+/* Browsers give form controls their own default font; make them follow the
+   reading font. Zero specificity, so any explicit font-family (e.g. code) wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: inherit;
+}
+
 :root {
   scroll-padding-top: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts */
 }
