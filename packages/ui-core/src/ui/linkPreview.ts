@@ -130,8 +130,8 @@ export function createLinkActionController(
     modalScrollLocked = locked;
     const root = doc.documentElement;
     const body = doc.body;
-    root?.classList.toggle('sb-link-modal-open', locked);
-    body?.classList.toggle('sb-link-modal-open', locked);
+    if (root?.classList?.toggle) root.classList.toggle('sb-link-modal-open', locked);
+    if (body?.classList?.toggle) body.classList.toggle('sb-link-modal-open', locked);
   }
 
   function removeAccordion(el: HTMLElement): void {

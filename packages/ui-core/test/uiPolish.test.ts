@@ -109,7 +109,7 @@ test('iconSvg emits accessible SVG without emojis', () => {
   assert.ok(!svg.includes('🗑'));
 });
 
-test('mountDiagramCard adds Edit Source action for offline mermaid fallback when onEditSource provided', () => {
+test('mountDiagramCard omits Edit Source action for offline mermaid fallback', () => {
   const listeners = new Map<string, Array<(evt?: unknown) => void>>();
   const makeEl = (tag: string): any => {
     const classes = new Set<string>();
@@ -195,7 +195,7 @@ test('mountDiagramCard adds Edit Source action for offline mermaid fallback when
 
   const buttons = findButtons(host);
   const labels = buttons.map((b) => b.textContent);
-  assert.ok(labels.includes('Edit Source'));
+  assert.ok(!labels.includes('Edit Source'));
   assert.equal(edited, 0);
   handle.destroy();
 });
