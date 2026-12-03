@@ -1,0 +1,343 @@
+import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs';
+import { makeMover, rewriteLinks, type Move } from './linkRewrite';
+
+/**
+ * File management for both file lists (the spec browser's Files drawer and
+ * the VS Code sidebar): rename, move, copy, paste, duplicate, delete, new
+ * file / folder, add files from the computer, copy path, reveal.
+ * Moves and renames offer to fix links in other specs (plain text rewrite).
+ *
+ * Paths from the webview are workspace-relative ('' = the workspace root).
+ */
+export type FileOp =
+  | { op: 'rename'; path: string; newName: string }
+  | { op: 'move'; paths: string[]; targetDir: string }
+  | { op: 'copy'; paths: string[]; targetDir: string }
+  | { op: 'duplicate'; paths: string[] }
+  | { op: 'clipboard'; paths: string[]; cut: boolean }
+  | { op: 'paste'; targetDir: string }
+  | { op: 'delete'; paths: string[] }
+  | { op: 'newFile'; dir: string; name: string }
+  | { op: 'newFolder'; dir: string; name: string }
+  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[] }
+  | { op: 'pickImport'; targetDir: string }
+  | { op: 'copyPath'; paths: string[] }
+  | { op: 'copyText'; text: string }
+  | { op: 'reveal'; path: string };
+
+/** Paths (workspace-relative) of what the operation created or moved to. */
+export interface FileOpResult {
+  paths: string[];
+}
+
+export interface FileOpsDeps {
+  /** Absolute path for a workspace-relative path ('' = the root), or null when outside. */
+  resolve(relPath: string): string | null;
+  toRel(absPath: string): string;
+  /** Root folder that holds an absolute path. */
+  rootOf(absPath: string): string;
+  /** Text files whose links may need fixing (absolute paths). */
+  listLinkingFiles(): string[];
+  /** Files and folders the browser changes itself: no "changed outside" markers. */
+  markOwnChange(absPath: string): void;
+  /** Tell every file list to reload, and open tabs to follow moved files. */
+  afterChange(moves: { from: string; to: string }[]): void;
+}
+
+const isWin = process.platform === 'win32';
+const slash = (p: string) => p.replace(/\\/g, '/');
+/** Files whose links are kept up to date on moves. */
+export const LINKING_EXTENSIONS = new Set(['.md', '.html']);
+
+let clipboard: { abs: string[]; cut: boolean } = { abs: [], cut: false };
+
+export function createFileOps(deps: FileOpsDeps) {
+  const mustResolve = (rel: string): string => {
+    const abs = deps.resolve(rel);
+    if (!abs) throw new Error(rel ? `Outside the workspace: ${rel}` : 'Choose a folder first');
+    return abs;
+  };
+  const exists = (abs: string) => fs.existsSync(abs);
+  const isDir = (abs: string) => {
+    try {
+      return fs.statSync(abs).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const samePath = (a: string, b: string) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const isInside = (child: string, parent: string) => {
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+
+  /** "name copy.md", "name copy 2.md", ... when the name is taken. */
+  function freeName(dir: string, name: string, suffix = ' copy'): string {
+    if (!exists(path.join(dir, name))) return path.join(dir, name);
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    for (let i = 1; ; i++) {
+      const candidate = path.join(dir, `${stem}${suffix}${i > 1 ? ` ${i}` : ''}${ext}`);
+      if (!exists(candidate)) return candidate;
+    }
+  }
+
+  function checkName(name: string) {
+    const n = name.trim();
+    if (!n || n === '.' || n === '..' || /[\\/:*?"<>|]/.test(n)) {
+      throw new Error(`"${name}" is not a valid file name`);
+    }
+    return n;
+  }
+
+  // ---- link updates -----------------------------------------------------------
+
+  type LinkPlan = { oldAbs: string; newAbs: string; text: string }[];
+
+  /** Which files link to the moved ones (or are moved and link elsewhere), and their new text. */
+  function planLinkUpdates(moves: Move[]): LinkPlan {
+    const slashed = moves.map((m) => ({ from: slash(m.from), to: slash(m.to) }));
+    const mover = makeMover(slashed, isWin);
+    const plan: LinkPlan = [];
+    for (const file of deps.listLinkingFiles()) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      const oldS = slash(file);
+      const newS = mover(oldS) ?? oldS;
+      const next = rewriteLinks(text, oldS, newS, mover, {
+        root: slash(deps.rootOf(file)),
+        exists: (p) => fs.existsSync(p),
+      });
+      if (next !== null) plan.push({ oldAbs: file, newAbs: path.normalize(newS), text: next });
+    }
+    return plan;
+  }
+
+  /** Asks before moving when links would break. Returns null when cancelled. */
+  async function confirmLinkUpdates(moves: Move[]): Promise<LinkPlan | null> {
+    const plan = planLinkUpdates(moves);
+    if (plan.length === 0) return plan;
+    const names = plan.map((p) => deps.toRel(p.newAbs) || path.basename(p.newAbs));
+    const shown = names.slice(0, 15).map((n) => `• ${n}`);
+    if (names.length > 15) shown.push(`…and ${names.length - 15} more`);
+    const update = 'Update links';
+    const skip = 'Move without updating';
+    const what = moves.length === 1 ? `"${path.basename(moves[0].from)}"` : `${moves.length} items`;
+    const pick = await vscode.window.showWarningMessage(
+      `Moving ${what} affects links in ${names.length} ${names.length === 1 ? 'file' : 'files'}. Update the links?`,
+      { modal: true, detail: shown.join('\n') },
+      update,
+      skip
+    );
+    if (pick === update) return plan;
+    if (pick === skip) return [];
+    return null;
+  }
+
+  function writeLinkPlan(plan: LinkPlan) {
+    for (const p of plan) fs.writeFileSync(p.newAbs, p.text, 'utf8');
+  }
+
+  // ---- operations -------------------------------------------------------------
+
+  async function moveAll(sources: string[], targetDirAbs: string): Promise<string[]> {
+    const moves: Move[] = [];
+    for (const src of sources) {
+      const dest = path.join(targetDirAbs, path.basename(src));
+      if (samePath(src, dest)) continue;
+      if (isInside(targetDirAbs, src)) throw new Error(`Cannot move "${path.basename(src)}" into itself`);
+      if (exists(dest)) throw new Error(`"${path.basename(src)}" already exists in that folder`);
+      moves.push({ from: src, to: dest });
+    }
+    return applyMoves(moves);
+  }
+
+  async function applyMoves(moves: Move[]): Promise<string[]> {
+    if (moves.length === 0) return [];
+    const plan = await confirmLinkUpdates(moves);
+    if (!plan) return [];
+    for (const m of moves) {
+      deps.markOwnChange(m.from);
+      deps.markOwnChange(m.to);
+      await vscode.workspace.fs.rename(vscode.Uri.file(m.from), vscode.Uri.file(m.to), { overwrite: false });
+    }
+    writeLinkPlan(plan);
+    deps.afterChange(moves);
+    return moves.map((m) => deps.toRel(m.to));
+  }
+
+  /**
+   * Copies. A copy's own relative links are fixed so they still point at the
+   * same files (not for files added from outside the workspace).
+   */
+  async function copyAll(sources: string[], targetDirAbs: string, fixLinks = true): Promise<string[]> {
+    const copies: Move[] = [];
+    for (const src of sources) {
+      if (isInside(targetDirAbs, src) && isDir(src) && !samePath(targetDirAbs, path.dirname(src))) {
+        throw new Error(`Cannot copy "${path.basename(src)}" into itself`);
+      }
+      const dest = freeName(targetDirAbs, path.basename(src));
+      deps.markOwnChange(dest);
+      await vscode.workspace.fs.copy(vscode.Uri.file(src), vscode.Uri.file(dest), { overwrite: false });
+      copies.push({ from: src, to: dest });
+    }
+    if (fixLinks) fixCopiedLinks(copies);
+    deps.afterChange([]);
+    return copies.map((c) => deps.toRel(c.to));
+  }
+
+  function fixCopiedLinks(copies: Move[]) {
+    const mover = makeMover(
+      copies.map((c) => ({ from: slash(c.from), to: slash(c.to) })),
+      isWin
+    );
+    for (const c of copies) {
+      for (const dest of listFilesUnder(c.to)) {
+        const src = path.join(c.from, path.relative(c.to, dest));
+        const text = fs.readFileSync(dest, 'utf8');
+        const next = rewriteLinks(text, slash(src), slash(dest), mover, {
+          root: slash(deps.rootOf(src)),
+          exists: (p) => fs.existsSync(p),
+        });
+        if (next !== null) fs.writeFileSync(dest, next, 'utf8');
+      }
+    }
+  }
+
+  function listFilesUnder(abs: string): string[] {
+    if (!isDir(abs)) return LINKING_EXTENSIONS.has(path.extname(abs).toLowerCase()) ? [abs] : [];
+    return fs.readdirSync(abs).flatMap((name) => listFilesUnder(path.join(abs, name)));
+  }
+
+  async function remove(sources: string[]) {
+    const where = isWin ? 'Recycle Bin' : 'Trash';
+    const what = sources.length === 1 ? `"${path.basename(sources[0])}"` : `${sources.length} items`;
+    const ok = await vscode.window.showWarningMessage(
+      `Delete ${what}?`,
+      { modal: true, detail: `You can restore it from the ${where}.` },
+      `Move to ${where}`
+    );
+    if (!ok) return;
+    for (const src of sources) {
+      deps.markOwnChange(src);
+      await vscode.workspace.fs.delete(vscode.Uri.file(src), { recursive: true, useTrash: true });
+    }
+    deps.afterChange([]);
+  }
+
+  async function writeNew(dirAbs: string, files: { name: string; data: Uint8Array }[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const f of files) {
+      const dest = freeName(dirAbs, checkName(f.name), '');
+      deps.markOwnChange(dest);
+      await vscode.workspace.fs.writeFile(vscode.Uri.file(dest), f.data);
+      out.push(deps.toRel(dest));
+    }
+    deps.afterChange([]);
+    return out;
+  }
+
+  async function run(op: FileOp): Promise<FileOpResult> {
+    switch (op.op) {
+      case 'rename': {
+        const src = mustResolve(op.path);
+        const dest = path.join(path.dirname(src), checkName(op.newName));
+        if (samePath(src, dest) && path.basename(src) === path.basename(dest)) return { paths: [op.path] };
+        if (exists(dest) && !samePath(src, dest)) throw new Error(`"${op.newName}" already exists`);
+        return { paths: await applyMoves([{ from: src, to: dest }]) };
+      }
+      case 'move':
+        return { paths: await moveAll(op.paths.map(mustResolve), mustResolve(op.targetDir)) };
+      case 'copy':
+        return { paths: await copyAll(op.paths.map(mustResolve), mustResolve(op.targetDir)) };
+      case 'duplicate': {
+        const out: string[] = [];
+        for (const rel of op.paths) {
+          const src = mustResolve(rel);
+          out.push(...(await copyAll([src], path.dirname(src))));
+        }
+        return { paths: out };
+      }
+      case 'clipboard':
+        clipboard = { abs: op.paths.map(mustResolve), cut: op.cut };
+        return { paths: [] };
+      case 'paste': {
+        const target = mustResolve(op.targetDir);
+        const sources = clipboard.abs.filter(exists);
+        if (sources.length === 0) return { paths: [] };
+        if (!clipboard.cut) return { paths: await copyAll(sources, target) };
+        const moved = await moveAll(sources, target);
+        clipboard = { abs: [], cut: false };
+        return { paths: moved };
+      }
+      case 'delete':
+        await remove(op.paths.map(mustResolve));
+        return { paths: [] };
+      case 'newFile': {
+        let name = checkName(op.name);
+        if (!path.extname(name)) name += '.md';
+        const dir = mustResolve(op.dir);
+        const dest = path.join(dir, name);
+        if (exists(dest)) throw new Error(`"${name}" already exists`);
+        const title = path.basename(name, path.extname(name));
+        const body = path.extname(name).toLowerCase() === '.md' ? `# ${title}\n` : '';
+        return { paths: await writeNew(dir, [{ name, data: Buffer.from(body, 'utf8') }]) };
+      }
+      case 'newFolder': {
+        const dest = path.join(mustResolve(op.dir), checkName(op.name));
+        if (exists(dest)) throw new Error(`"${op.name}" already exists`);
+        deps.markOwnChange(dest);
+        await vscode.workspace.fs.createDirectory(vscode.Uri.file(dest));
+        deps.afterChange([]);
+        return { paths: [deps.toRel(dest)] };
+      }
+      case 'import':
+        return {
+          paths: await writeNew(
+            mustResolve(op.targetDir),
+            op.files.map((f) => ({ name: f.name, data: Buffer.from(f.base64, 'base64') }))
+          ),
+        };
+      case 'pickImport': {
+        const target = mustResolve(op.targetDir);
+        const picked = await vscode.window.showOpenDialog({
+          canSelectMany: true,
+          canSelectFiles: true,
+          canSelectFolders: false,
+          openLabel: 'Add to folder',
+        });
+        if (!picked?.length) return { paths: [] };
+        return { paths: await copyAll(picked.map((u) => u.fsPath), target, false) };
+      }
+      case 'copyPath':
+        await vscode.env.clipboard.writeText(op.paths.map(mustResolve).join('\n'));
+        return { paths: [] };
+      case 'copyText':
+        await vscode.env.clipboard.writeText(op.text);
+        return { paths: [] };
+      case 'reveal':
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(mustResolve(op.path)));
+        return { paths: [] };
+      default:
+        throw new Error('Unknown file operation');
+    }
+  }
+
+  /** Runs an operation; problems are shown to the user, never thrown at the webview. */
+  return async function runFileOp(op: FileOp): Promise<FileOpResult> {
+    try {
+      return await run(op);
+    } catch (err) {
+      void vscode.window.showErrorMessage(err instanceof Error ? err.message : String(err));
+      return { paths: [] };
+    }
+  };
+}
+

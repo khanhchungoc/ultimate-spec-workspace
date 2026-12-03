@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { FileOp, FileOpResult } from './fileOps';
 
 /**
  * "Spec Files" view in its own activity bar container (left bar, like the
@@ -20,6 +21,9 @@ export interface SpecFilesViewDeps {
   toRelPath(uri: vscode.Uri): string;
   /** True for files the browser itself just saved (not an outside change). */
   wasRecentlySaved(fsPath: string): boolean;
+  /** True for files the file list itself moved, created or deleted. */
+  wasOwnChange(fsPath: string): boolean;
+  fileOp(op: FileOp): Promise<FileOpResult>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
@@ -36,6 +40,8 @@ export interface SpecFilesView {
   setActiveFile(relPath: string): void;
   settingsChanged(): void;
   expandedDirsChanged(dirs: unknown): void;
+  /** Files were moved, created or deleted by a file list: reload the tree. */
+  treeChanged(): void;
   reviewStateChanged(state: unknown): void;
 }
 
@@ -88,6 +94,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return reply(true);
             case 'saveExpandedDirs':
               return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
+            case 'fileOp':
+              return void deps.fileOp(msg.op as FileOp).then((result) => reply(true, result));
             case 'open':
               return void deps
                 .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
@@ -103,6 +111,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   };
 
   const onFileEvent = (uri: vscode.Uri, kind: FileActivityKind) => {
+    if (deps.wasOwnChange(uri.fsPath)) return;
     if (kind !== 'deleted' && deps.wasRecentlySaved(uri.fsPath)) return;
     const rel = deps.toRelPath(uri);
     if (!rel) return;
@@ -134,6 +143,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     },
     expandedDirsChanged(dirs) {
       post({ type: 'expandedDirs', dirs });
+    },
+    treeChanged() {
+      post({ type: 'reload' });
     },
     reviewStateChanged(state) {
       post({ type: 'reviewState', state });
@@ -221,6 +233,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       getReviewState: () => callHost('getReviewState'),
       onReviewState: on('reviewState'),
       addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
+      fileOp: (op) => callHost('fileOp', { op }),
     });
     callHost('getActiveFile').then((path) => path && listeners.activeFile.forEach((cb) => cb(path)));
   </script>

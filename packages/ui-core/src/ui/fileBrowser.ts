@@ -1,4 +1,5 @@
-import type { FileTreeNode } from '../adapter.ts';
+import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
+import { attachFileManagement } from './fileManage.ts';
 import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
@@ -40,6 +41,8 @@ export interface FileBrowserHost {
   onActivityChange?(): void;
   /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
   onAddFileNote?(path: string, anchor: { top: number; left: number; bottom: number; right: number }): void;
+  /** File management (rename, move, copy, delete, add files...). Without it the list is read-only. */
+  fileOp?(op: FileOp): Promise<FileOpResult>;
 }
 
 /** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
@@ -135,6 +138,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let renderedDeletedKey = '';
+  const selection = new Set<string>();
   let lastTreeBreadcrumbKey = '';
 
   // ---- change markers -------------------------------------------------------
@@ -299,6 +303,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this whole file">${iconSvg('comment', 12)}</button>`;
   }
 
+  /** Selection and drag attributes for a file or folder row (file management only). */
+  function manageAttrs(path: string): { cls: string; attrs: string } {
+    if (!host.fileOp) return { cls: '', attrs: '' };
+    const sel = selection.has(path);
+    return { cls: sel ? ' is-selected' : '', attrs: ` draggable="true" aria-selected="${String(sel)}"` };
+  }
+
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
@@ -315,7 +326,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           const childrenWrap = isCollapsed
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, true)}${dirMarker.html}</div>${childrenWrap}`;
+          const dirManage = manageAttrs(n.path);
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, true)}${dirMarker.html}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -342,7 +354,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             .join('');
         }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
-        return `<div class="sb-tree-item${activeCls}${marker.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, false)}${reviewAddBtnHtml(n.path)}${marker.html}</div>${headingsHtml}`;
+        const fileManage = manageAttrs(n.path);
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, false)}${reviewAddBtnHtml(n.path)}${marker.html}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -401,9 +414,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function render(expandedDirPath?: string) {
+    // While a name is typed in the list, wait: re-rendering would drop it (it re-renders when done).
+    if (manage?.isEditing()) return;
     const deleted = fileActivity.deletedPaths();
     renderedDeletedKey = [...deleted].sort().join('\n');
+    // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
+    const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
+    const focusKey = focused
+      ? (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+          .map((k) => focused.dataset[k] ?? '')
+          .join('\u0000')
+      : null;
     treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value)}</div>`;
+    if (focusKey !== null) {
+      const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
+        (node) =>
+          (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+            .map((k) => node.dataset[k] ?? '')
+            .join('\u0000') === focusKey
+      );
+      again?.focus({ preventScroll: true });
+    }
     if (expandedDirPath) {
       const childrenEl = treeEl.querySelector(
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
@@ -541,6 +572,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       requestFileNote(noteBtn.dataset.addFileNote, noteBtn.closest('.sb-tree-item') ?? noteBtn);
       return;
     }
+    if (manage?.handleClick(e)) return;
     activateFromEvent(e.target as HTMLElement);
   });
   treeEl.addEventListener('keydown', (e) => {
@@ -555,6 +587,28 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();
   });
+
+  const manage = host.fileOp
+    ? attachFileManagement({
+        doc,
+        hostEl: el,
+        treeEl,
+        fileOp: (op) => host.fileOp!(op),
+        selection,
+        activePath: () => activePath,
+        render: () => render(),
+        reload,
+        isExpanded: (dir) => expandedDirs.has(dir),
+        expandDir(dir) {
+          if (expandedDirs.has(dir)) return;
+          expandedDirs.add(dir);
+          persistExpandedDirs();
+          updateCollapseAllButton();
+          render(dir);
+        },
+        open: (path) => activateFile(path, null),
+      })
+    : null;
 
   return {
     el,
