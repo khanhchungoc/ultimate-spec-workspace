@@ -4,13 +4,16 @@ import {
   formatShortcutHint,
   getActionBarGroups,
   getBlockMenuItems,
+  getCalloutKindInfo,
   getBlockTypeLabel,
 } from '../src/ui/actionBar.ts';
 import {
   buildCommentMarkdown,
   buildSyntaxSnippet,
+  changeCalloutKind,
   convertBlockSyntax,
   convertSelectedPartInBlock,
+  toggleTaskAtLine,
 } from '../src/markdown/syntaxTransform.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { renderBlockHtml } from '../src/markdown/renderer.ts';
@@ -125,6 +128,7 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
 
   const blockTypeItem = findItem(groups, 'submenu:block-type');
   assert.equal(blockTypeItem?.label, 'H2');
+  assert.equal(blockTypeItem?.icon, 'heading-2');
   assert.equal(blockTypeItem?.isDropdown, true);
 
   const boldItem = findItem(groups, 'fmt:bold');
@@ -133,8 +137,9 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   assert.equal(boldItem?.shortcut, '⌘B');
 
   const citeItem = findItem(groups, 'action:quote');
-  assert.equal(citeItem?.label, 'Cite');
-  assert.equal(citeItem?.icon, 'quote');
+  assert.equal(citeItem?.label, 'Cite to Chat');
+  assert.equal(citeItem?.icon, 'cite');
+  assert.equal(citeItem?.iconOnly, true);
 
   assert.equal(formatShortcutHint('⌘B', true), '⌘B');
   assert.equal(formatShortcutHint('⌘⇧X', false), 'Ctrl+Shift+X');
@@ -145,8 +150,7 @@ test('getBlockMenuItems omits mermaid, table, and divider when converting and in
   const convertKinds = [
     ...convertMenu.textAndHeadings,
     ...convertMenu.lists,
-    ...convertMenu.blocksBeforeCallout,
-    ...convertMenu.blocksAfterCallout,
+    ...convertMenu.blocks,
   ].map((o) => o.kind);
   assert.ok(!convertKinds.includes('mermaid'));
   assert.ok(!convertKinds.includes('table'));
@@ -157,8 +161,7 @@ test('getBlockMenuItems omits mermaid, table, and divider when converting and in
   const insertKinds = [
     ...insertMenu.textAndHeadings,
     ...insertMenu.lists,
-    ...insertMenu.blocksBeforeCallout,
-    ...insertMenu.blocksAfterCallout,
+    ...insertMenu.blocks,
   ].map((o) => o.kind);
   assert.ok(insertKinds.includes('mermaid'));
   assert.ok(insertKinds.includes('table'));
@@ -309,4 +312,56 @@ test('getActionBarGroups supports multiBlock selection with formatting, review, 
   assert.ok(!nonTextIds.includes('fmt:bold'));
   assert.ok(!nonTextIds.includes('submenu:overflow'));
   assert.ok(nonTextIds.includes('selection:delete'));
+});
+
+test('getActionBarGroups splits turn-into into Text, List and Block dropdowns, plus callout type on callouts', () => {
+  const para = getActionBarGroups({ mode: 'selection', target: 'prose' });
+  assert.deepEqual(
+    para.find((g) => g.id === 'block-type')?.items.map((i) => i.id),
+    ['submenu:block-type', 'submenu:list-type', 'submenu:block-kind']
+  );
+  const list = getActionBarGroups({ mode: 'block', target: 'list', listKind: 'task' });
+  const listBtn = findItem(list, 'submenu:list-type');
+  assert.equal(listBtn?.pressed, true);
+  assert.equal(listBtn?.icon, 'list-todo');
+  assert.equal(listBtn?.compactDropdown, true);
+
+  const callout = getActionBarGroups({ mode: 'selection', target: 'blockquote', alertKind: 'WARNING' });
+  const typeBtn = findItem(callout, 'submenu:callout-type');
+  assert.equal(typeBtn?.label, 'Warning');
+  assert.equal(typeBtn?.icon, 'alert-warning');
+  assert.ok(!collectIds(para).includes('submenu:callout-type'));
+});
+
+test('getBlockMenuItems lists H1-H6 and a single Callout entry that inserts a Note', () => {
+  const menu = getBlockMenuItems(true);
+  assert.deepEqual(
+    menu.textAndHeadings.map((o) => o.kind),
+    ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
+  );
+  const callouts = menu.blocks.filter((o) => String(o.kind).startsWith('alert'));
+  assert.deepEqual(callouts.map((o) => [o.kind, o.label]), [['alertNote', 'Callout']]);
+  assert.ok([...menu.textAndHeadings, ...menu.lists, ...menu.blocks].every((o) => o.icon));
+});
+
+test('getCalloutKindInfo maps callout keywords to labels and icons', () => {
+  assert.equal(getCalloutKindInfo('TIP').label, 'Tip');
+  assert.equal(getCalloutKindInfo('caution').icon, 'alert-caution');
+  assert.equal(getCalloutKindInfo(undefined).kind, 'alertNote');
+});
+
+test('changeCalloutKind swaps only the type keyword and keeps the body byte-for-byte', () => {
+  assert.equal(changeCalloutKind('> [!NOTE]\n> Body **x**\n> more', 'alertWarning'), '> [!WARNING]\n> Body **x**\n> more');
+  assert.equal(changeCalloutKind('> TIP<br>Inline body', 'alertCaution'), '> CAUTION<br>Inline body');
+  assert.equal(changeCalloutKind('> plain quote', 'alertTip'), null);
+  assert.equal(changeCalloutKind('> [!NOTE]\n> x', 'paragraph'), null);
+});
+
+test('toggleTaskAtLine flips only that task marker', () => {
+  const text = 'Intro\n- [ ] one\n  - [x] two\n1. [ ] three\n- plain';
+  assert.equal(toggleTaskAtLine(text, 2), 'Intro\n- [x] one\n  - [x] two\n1. [ ] three\n- plain');
+  assert.equal(toggleTaskAtLine(text, 3), 'Intro\n- [ ] one\n  - [ ] two\n1. [ ] three\n- plain');
+  assert.equal(toggleTaskAtLine(text, 4), 'Intro\n- [ ] one\n  - [x] two\n1. [x] three\n- plain');
+  assert.equal(toggleTaskAtLine(text, 5), text);
+  assert.equal(toggleTaskAtLine(text, 99), text);
 });

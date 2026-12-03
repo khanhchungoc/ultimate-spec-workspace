@@ -3,6 +3,7 @@ import {
   sliceMarkdownByHeading,
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
+import { iconSvg } from './icons.ts';
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
@@ -175,7 +176,7 @@ export function createLinkActionController(
     modal.innerHTML = `
       <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
         <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(targetLabel)}</span>
-        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">×</button>
+        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
       </div>
       <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);">
         <div class="sb-link-loading" style="color:var(--sb-muted);font-size:12px;">Loading preview...</div>
@@ -470,7 +471,7 @@ export function createLinkActionController(
     modal.innerHTML = `
       <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
         <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title)}</span>
-        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">×</button>
+        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
       </div>
       <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);"></div>
       <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface);border-top:1px solid var(--sb-border);">
