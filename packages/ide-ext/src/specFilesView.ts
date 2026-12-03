@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
+import { safePostMessage } from './webviewPost';
 
 /**
  * "Spec Files" view in its own activity bar container (left bar, like the
@@ -91,7 +92,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     log.push({ path, kind, at: Date.now() });
     if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
   };
-  const post = (msg: Record<string, unknown>) => void view?.webview.postMessage(msg);
+  const post = (msg: Record<string, unknown>) => safePostMessage(view, msg);
 
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(webviewView) {
@@ -106,7 +107,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       });
       webviewView.webview.onDidReceiveMessage((msg) => {
         const reply = (ok: boolean, data?: unknown, error?: string) =>
-          webviewView.webview.postMessage({ type: 'response', id: msg.id, ok, data, error });
+          safePostMessage(webviewView, { type: 'response', id: msg.id, ok, data, error });
         try {
           switch (msg.type) {
             case 'listTree':

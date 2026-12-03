@@ -6,6 +6,7 @@ import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { makeExcludeMatcher } from './explorerExclude';
+import { safePostMessage } from './webviewPost';
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
@@ -385,7 +386,7 @@ const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>()
 
 /** After a file operation: every file list reloads; tabs showing a moved file follow it. */
 function afterFileOp(moves: { from: string; to: string }[]) {
-  for (const webview of specBrowserWebviews) void webview.postMessage({ type: 'reload' });
+  for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reload' });
   specFilesView?.treeChanged();
   if (moves.length) moveFollowers.forEach((follow) => follow(moves));
 }
@@ -458,13 +459,13 @@ function setReviewSync(panel: vscode.WebviewPanel, state: unknown) {
 function requestFileNote(relPath: string) {
   if (!reviewOwner || !relPath) return;
   reviewOwner.reveal(undefined, false);
-  void reviewOwner.webview.postMessage({ type: 'addFileNote', path: relPath });
+  safePostMessage(reviewOwner, { type: 'addFileNote', path: relPath });
 }
 
 /** Folders opened or closed in one file list: show the same in every other one. */
 function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
   for (const webview of specBrowserWebviews) {
-    if (webview !== except) void webview.postMessage({ type: 'expandedDirs', dirs });
+    if (webview !== except) safePostMessage(webview, { type: 'expandedDirs', dirs });
   }
   specFilesView?.expandedDirsChanged(dirs);
 }
@@ -504,14 +505,14 @@ async function openSpecFileInNewTab(
   if (owner) {
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
       owner.reveal(undefined, false);
-      void owner.webview.postMessage({ type: 'switchFile', path: targetRel, headingSlug });
+      safePostMessage(owner, { type: 'switchFile', path: targetRel, headingSlug });
     } else {
       if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
         await vscode.env.openExternal(targetUri);
       } else {
         await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
       }
-      void owner.webview.postMessage({ type: 'reviewNotice', path: targetRel });
+      safePostMessage(owner, { type: 'reviewNotice', path: targetRel });
     }
     return;
   }
@@ -529,7 +530,7 @@ async function openSpecFileInNewTab(
     );
     if (existingPanel && headingSlug) {
       pendingHeadingByPath.delete(fsKey);
-      existingPanel.webview.postMessage({
+      safePostMessage(existingPanel, {
         type: 'switchFile',
         path: targetRel,
         headingSlug,
@@ -593,7 +594,7 @@ function bindSpecBrowserWebview(
     const dest = target ? movedTo(target.resolved, moves) : null;
     if (!dest) return;
     const rel = toWorkspaceRelPath(vscode.Uri.file(dest), fallbackRootDir);
-    if (rel) void webviewPanel.webview.postMessage({ type: 'switchFile', path: rel });
+    if (rel) safePostMessage(webviewPanel, { type: 'switchFile', path: rel });
   };
   moveFollowers.add(followMoves);
 
@@ -605,10 +606,10 @@ function bindSpecBrowserWebview(
     const rel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!rel || hasSkippedDirSegment(rel)) return;
     if (isFolderEvent(uri.fsPath, kind)) {
-      webviewPanel.webview.postMessage({ type: 'reload' });
+      safePostMessage(webviewPanel, { type: 'reload' });
       return;
     }
-    webviewPanel.webview.postMessage({ type: 'fileActivity', path: rel, kind });
+    safePostMessage(webviewPanel, { type: 'fileActivity', path: rel, kind });
   };
   const createSub = watcher.onDidCreate((uri) => postFileEvent(uri, 'created'));
   const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
@@ -617,13 +618,13 @@ function bindSpecBrowserWebview(
     if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath) || isFolderEvent(uri.fsPath, 'changed')) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
-    webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel, kind: 'changed' });
+    safePostMessage(webviewPanel, { type: 'fileActivity', path: changedRel, kind: 'changed' });
 
     const ext = path.extname(uri.fsPath).toLowerCase();
     try {
       if (currentRelPath && changedRel === currentRelPath) {
         if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
-          webviewPanel.webview.postMessage({
+          safePostMessage(webviewPanel, {
             type: 'externalChange',
             path: currentRelPath,
             content: '',
@@ -642,7 +643,7 @@ function bindSpecBrowserWebview(
             );
           }
         }
-        webviewPanel.webview.postMessage({
+        safePostMessage(webviewPanel, {
           type: 'externalChange',
           path: currentRelPath,
           content,
@@ -669,7 +670,7 @@ function bindSpecBrowserWebview(
               docTarget.rootDir,
               lastHtmlDiagramPaths
             );
-            webviewPanel.webview.postMessage({
+            safePostMessage(webviewPanel, {
               type: 'externalChange',
               path: currentRelPath,
               content,
@@ -682,7 +683,7 @@ function bindSpecBrowserWebview(
 
       if (ext === '.mmd' || ext === '.mermaid' || ext === '.html') {
         const content = fs.readFileSync(uri.fsPath, 'utf8');
-        webviewPanel.webview.postMessage({
+        safePostMessage(webviewPanel, {
           type: 'externalChange',
           path: changedRel,
           content,
@@ -694,7 +695,7 @@ function bindSpecBrowserWebview(
   });
 
   const themeSub = vscode.window.onDidChangeActiveColorTheme(() => {
-    webviewPanel.webview.postMessage({
+    safePostMessage(webviewPanel, {
       type: 'themeChanged',
       theme: getIdeThemeKind(),
     });
@@ -703,7 +704,7 @@ function bindSpecBrowserWebview(
   const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
     const id = msg.id;
     const reply = (ok: boolean, data?: unknown, error?: string) => {
-      webviewPanel.webview.postMessage({ type: 'response', id, ok, data, error });
+      safePostMessage(webviewPanel, { type: 'response', id, ok, data, error });
     };
 
     try {
@@ -903,7 +904,7 @@ function bindSpecBrowserWebview(
           markRecentlySaved(resolved);
           fs.writeFileSync(resolved, String(msg.html ?? ''), 'utf8');
           vscode.window.showInformationMessage(`Saved HTML diagram: ${rel}`);
-          webviewPanel.webview.postMessage({ type: 'diagramSaved', relativePath: rel });
+          safePostMessage(webviewPanel, { type: 'diagramSaved', relativePath: rel });
           reply(true);
           break;
         }
@@ -982,7 +983,10 @@ function bindSpecBrowserWebview(
 
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
+  let disposed = false;
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
+    // A closed panel's `active` / `visible` throw "Webview is disposed".
+    if (disposed) return;
     if (e.webviewPanel.active) promoteReviewOwner(webviewPanel);
     if (!currentRelPath) return;
     if (e.webviewPanel.active) specFilesView?.setActiveFile(currentRelPath);
@@ -990,6 +994,7 @@ function bindSpecBrowserWebview(
   });
 
   webviewPanel.onDidDispose(() => {
+    disposed = true;
     specBrowserWebviews.delete(webviewPanel.webview);
     cancelConfirms(webviewPanel.webview);
     if (currentRelPath) specFilesView?.setActiveShown(currentRelPath, false);
@@ -1056,7 +1061,7 @@ export function activate(context: vscode.ExtensionContext) {
           });
           if (redirect) {
             owner.reveal(undefined, false);
-            void owner.webview.postMessage({ type: 'switchFile', path: relPath, headingSlug: null });
+            safePostMessage(owner, { type: 'switchFile', path: relPath, headingSlug: null });
             setTimeout(() => webviewPanel.dispose(), 0);
           }
         },
@@ -1084,7 +1089,7 @@ export function activate(context: vscode.ExtensionContext) {
       standalonePanel.reveal(vscode.ViewColumn.One);
       if (initialRel) {
         standalonePanel.title = path.basename(initialRel);
-        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel });
+        safePostMessage(standalonePanel, { type: 'switchFile', path: initialRel });
       }
       return;
     }
