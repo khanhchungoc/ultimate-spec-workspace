@@ -5,6 +5,35 @@
   display: none;
 }
 
+.sb-review-copied {
+  border: 0;
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.sb-review-copied::before {
+  content: '\2713\00a0';
+}
+
+.sb-review-copied:hover {
+  color: var(--sb-fg);
+  background: color-mix(in srgb, var(--sb-fg) 8%, transparent);
+}
+
+.sb-review-copied:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--sb-accent));
+  outline-offset: 1px;
+}
+
+.sb-review-copied[hidden] {
+  display: none;
+}
+
 .sb-review-hover {
   background: color-mix(in srgb, var(--sb-accent) 10%, transparent);
   border-radius: 3px;
