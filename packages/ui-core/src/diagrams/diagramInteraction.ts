@@ -161,13 +161,25 @@ export interface DiagramInteraction {
   destroy(): void;
 }
 
+export interface DiagramInteractionOptions {
+  toolbar?: HTMLElement;
+  onActiveChange?: (active: boolean) => void;
+}
+
 /** Wires the shield, focus states and iframe messages for one diagram card. */
 export function attachDiagramInteraction(
   doc: Document,
   card: HTMLElement,
-  getTarget: () => HTMLElement | null
+  getTarget: () => HTMLElement | null,
+  options?: DiagramInteractionOptions
 ): DiagramInteraction {
   let state = INITIAL_FOCUS_STATE;
+  const toolbar = options?.toolbar ?? null;
+  if (toolbar) {
+    toolbar.hidden = true;
+    toolbar.classList.remove('is-visible');
+  }
+
   const shield = doc.createElement('div');
   shield.className = 'sb-diagram-shield';
   shield.tabIndex = 0;
@@ -212,7 +224,13 @@ export function attachDiagramInteraction(
     state = nextFocusState(state, event);
     if (state.active === prev) return;
     card.classList.toggle('is-diagram-active', state.active);
+    card.classList.toggle('is-diagram-selected', state.active);
     shield.classList.toggle('is-off', state.active);
+    if (toolbar) {
+      toolbar.hidden = !state.active;
+      toolbar.classList.toggle('is-visible', state.active);
+    }
+    options?.onActiveChange?.(state.active);
     if (state.active) {
       const target = getTarget();
       try {
@@ -225,6 +243,11 @@ export function attachDiagramInteraction(
   };
 
   const onShieldClick = () => apply('activate');
+  const onCardClick = (e: Event) => {
+    if (!state.active && !(toolbar && toolbar.contains(e.target as Node))) {
+      apply('activate');
+    }
+  };
   const onShieldKey = (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -253,6 +276,7 @@ export function attachDiagramInteraction(
 
   shield.addEventListener('click', onShieldClick);
   shield.addEventListener('keydown', onShieldKey);
+  card.addEventListener('click', onCardClick);
   card.addEventListener('pointerenter', onPointerEnter);
   card.addEventListener('pointerleave', onPointerLeave);
   doc.addEventListener('pointerdown', onDocPointerDown, true);
@@ -270,6 +294,9 @@ export function attachDiagramInteraction(
     sync,
     destroy() {
       ro?.disconnect();
+      card.removeEventListener('click', onCardClick);
+      card.removeEventListener('pointerenter', onPointerEnter);
+      card.removeEventListener('pointerleave', onPointerLeave);
       doc.removeEventListener('pointerdown', onDocPointerDown, true);
       doc.removeEventListener('keydown', onDocKeyDown);
       doc.removeEventListener('focusin', onFocusIn);

@@ -179,3 +179,90 @@ export function convertBlockSyntax(block: SpecBlock, target: ConvertSyntaxKind):
       return ['```mermaid', ...contentLines, '```'].join(eol);
   }
 }
+
+export interface SelectedBlockConversionInput {
+  selectedText?: string;
+  selectedListItemIndices?: number[];
+}
+
+const LIST_ITEM_START_RE = /^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+)/;
+
+function normalizeWs(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Converts only the selected subset of a block (selected list items, selected
+ * lines, or a selected inline substring) when the selection does not cover the
+ * entire block; otherwise converts the whole block.
+ */
+export function convertSelectedPartInBlock(
+  block: SpecBlock,
+  target: ConvertSyntaxKind,
+  opts: SelectedBlockConversionInput
+): string {
+  const eol = block.raw.includes('\r\n') ? '\r\n' : '\n';
+
+  if (block.type === 'list' && opts.selectedListItemIndices && opts.selectedListItemIndices.length > 0) {
+    const rawLines = block.raw.replace(/\r\n/g, '\n').split('\n');
+    const items: string[][] = [];
+    for (const line of rawLines) {
+      if (LIST_ITEM_START_RE.test(line) || items.length === 0) {
+        items.push([line]);
+      } else {
+        items[items.length - 1].push(line);
+      }
+    }
+    const valid = opts.selectedListItemIndices.filter((idx) => idx >= 0 && idx < items.length);
+    if (valid.length > 0 && valid.length < items.length) {
+      const minIdx = Math.min(...valid);
+      const maxIdx = Math.max(...valid);
+      const before = items.slice(0, minIdx).flat().join(eol);
+      const selectedRaw = items.slice(minIdx, maxIdx + 1).flat().join(eol);
+      const after = items.slice(maxIdx + 1).flat().join(eol);
+      const converted = convertBlockSyntax({ ...block, raw: selectedRaw }, target);
+      return [before, converted, after].filter((part) => part.trim().length > 0).join(`${eol}${eol}`);
+    }
+  }
+
+  const selectedText = (opts.selectedText ?? '').trim();
+  if (selectedText && (block.type === 'paragraph' || block.type === 'blockquote')) {
+    const rawLines = block.raw.replace(/\r\n/g, '\n').split('\n');
+    const strippedLines =
+      block.type === 'blockquote' ? rawLines.map((l) => l.replace(/^>\s?/, '')) : rawLines;
+    const normSelected = normalizeWs(selectedText);
+    const normFull = normalizeWs(strippedLines.join(' '));
+
+    if (normSelected && normSelected !== normFull) {
+      // Try contiguous line slice match first (e.g. selecting one line of a multi-line paragraph).
+      for (let start = 0; start < strippedLines.length; start++) {
+        for (let end = start; end < strippedLines.length; end++) {
+          if (start === 0 && end === strippedLines.length - 1) continue;
+          const sliceNorm = normalizeWs(strippedLines.slice(start, end + 1).join(' '));
+          if (sliceNorm === normSelected) {
+            const before = rawLines.slice(0, start).join(eol);
+            const selectedRaw = rawLines.slice(start, end + 1).join(eol);
+            const after = rawLines.slice(end + 1).join(eol);
+            const converted = convertBlockSyntax({ ...block, raw: selectedRaw }, target);
+            return [before, converted, after].filter((part) => part.trim().length > 0).join(`${eol}${eol}`);
+          }
+        }
+      }
+
+      // Fall back to exact substring split within a paragraph.
+      if (block.type === 'paragraph') {
+        const idx = block.raw.indexOf(selectedText);
+        if (idx >= 0) {
+          const before = block.raw.slice(0, idx).trimEnd();
+          const after = block.raw.slice(idx + selectedText.length).trimStart();
+          if (before.length > 0 || after.length > 0) {
+            const converted = convertBlockSyntax({ ...block, raw: selectedText }, target);
+            return [before, converted, after].filter((part) => part.trim().length > 0).join(`${eol}${eol}`);
+          }
+        }
+      }
+    }
+  }
+
+  return convertBlockSyntax(block, target);
+}

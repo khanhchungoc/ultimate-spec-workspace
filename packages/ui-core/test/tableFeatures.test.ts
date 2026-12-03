@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeAutoTableColumnWidths,
   computeFitToWidthColumnWidths,
   parseTableConfigComment,
   serializeTableConfigComment,
@@ -8,6 +9,8 @@ import {
   serializeTableCellHtml,
 } from '../src/markdown/tableCells.ts';
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
+import { findNearestTableBorder } from '../src/ui/tableEditor.ts';
+import { openTableSpotlightDialog } from '../src/ui/tableSpotlight.ts';
 
 interface MockNode {
   nodeType: number;
@@ -282,4 +285,177 @@ test('computeFitToWidthColumnWidths scales columns proportionally to container w
   const manyCols = computeFitToWidthColumnWidths(new Array(10).fill(150), 300, 40);
   assert.equal(manyCols.length, 10);
   assert.equal(manyCols.reduce((a, b) => a + b, 0), 300);
+});
+
+test('computeAutoTableColumnWidths keeps short tables compact, preserves 1-row short cols, and wraps long cols', () => {
+  assert.deepEqual(computeAutoTableColumnWidths([], [], 800), []);
+
+  // Short table does not stretch to full 800px container width.
+  const shortWidths = computeAutoTableColumnWidths(['ID', 'Status'], [['1', 'Open'], ['2', 'Done']], 800);
+  assert.equal(shortWidths.length, 2);
+  assert.ok(shortWidths[0] + shortWidths[1] < 240, `Expected compact width, got ${shortWidths.join('+')}`);
+
+  // Wide container keeps medium text on 1 line; narrow container wraps long column while preserving short column.
+  const longText = 'This is a long specification description that should wrap cleanly inside narrow containers';
+  const wideWidths = computeAutoTableColumnWidths(['ID', 'Notes'], [['A1', longText]], 900, { isSpotlight: true });
+  assert.ok(wideWidths[1] >= 360 && wideWidths[1] <= 420);
+
+  const narrowWidths = computeAutoTableColumnWidths(
+    ['ID', 'Owner', 'Description', 'Notes'],
+    [['A1', 'Alex', longText, longText]],
+    480
+  );
+  assert.ok(narrowWidths[0] < 90, 'Short ID column stays compact');
+  assert.ok(narrowWidths[2] < 220 && narrowWidths[3] < 220, 'Long columns shrink to wrap');
+});
+
+test('findNearestTableBorder detects row and column borders within threshold', () => {
+  const rowRects = [
+    { top: 100, bottom: 140 },
+    { top: 140, bottom: 180 },
+  ];
+  const colRects = [
+    { left: 50, right: 150 },
+    { left: 150, right: 250 },
+  ];
+
+  // Row borders: top (0), between (1), bottom (2)
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 103 }, rowRects, colRects), {
+    axis: 'row',
+    index: 0,
+    pos: 100,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 138 }, rowRects, colRects), {
+    axis: 'row',
+    index: 1,
+    pos: 140,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 185 }, rowRects, colRects), {
+    axis: 'row',
+    index: 2,
+    pos: 180,
+  });
+
+  // Column borders: left (0), between (1), right (2)
+  assert.deepEqual(findNearestTableBorder({ x: 54, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 0,
+    pos: 50,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 147, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 1,
+    pos: 150,
+  });
+  assert.deepEqual(findNearestTableBorder({ x: 256, y: 120 }, rowRects, colRects), {
+    axis: 'col',
+    index: 2,
+    pos: 250,
+  });
+
+  // Picks closest axis near an intersection
+  assert.deepEqual(findNearestTableBorder({ x: 148, y: 135 }, rowRects, colRects), {
+    axis: 'col',
+    index: 1,
+    pos: 150,
+  });
+
+  // Outside threshold returns null
+  assert.equal(findNearestTableBorder({ x: 100, y: 120 }, rowRects, colRects), null);
+  assert.equal(findNearestTableBorder({ x: 100, y: 111 }, rowRects, colRects, 10), null);
+  assert.deepEqual(findNearestTableBorder({ x: 100, y: 110 }, rowRects, colRects, 10), {
+    axis: 'row',
+    index: 0,
+    pos: 100,
+  });
+
+  // Empty rects
+  assert.equal(findNearestTableBorder({ x: 100, y: 100 }, [], []), null);
+});
+
+test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, and guards cancel when requested', () => {
+  const makeEl = (tag: string): any => {
+    const attrs = new Map<string, string>();
+    const listeners = new Map<string, Array<(ev: any) => void>>();
+    const children: any[] = [];
+    const el: any = {
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      hidden: false,
+      open: false,
+      isConnected: true,
+      textContent: '',
+      innerHTML: '',
+      children,
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      append: (...nodes: any[]) => {
+        children.push(...nodes);
+      },
+      appendChild: (node: any) => {
+        children.push(node);
+        return node;
+      },
+      addEventListener: (ev: string, fn: (ev: any) => void) => {
+        const list = listeners.get(ev) ?? [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+      dispatchEvent: (ev: any) => {
+        for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+      },
+      showModal: () => {
+        el.open = true;
+      },
+      close: () => {
+        el.open = false;
+      },
+      remove: () => {
+        el.isConnected = false;
+      },
+      focus: () => {},
+    };
+    return el;
+  };
+
+  const body = makeEl('body');
+  const mockDoc: any = {
+    body,
+    documentElement: body,
+    createElement: (tag: string) => makeEl(tag),
+  };
+
+  let allowCancel = false;
+  let afterClosed = false;
+  const handle = openTableSpotlightDialog(mockDoc, {
+    title: 'API Contract',
+    meta: '4 rows × 3 cols',
+    onBeforeClose: (reason) => (reason === 'cancel' ? allowCancel : true),
+    onAfterClose: () => {
+      afterClosed = true;
+    },
+  });
+
+  assert.equal(handle.dialog.tagName, 'DIALOG');
+  assert.equal(handle.dialog.getAttribute('aria-labelledby'), 'sb-table-spotlight-title');
+  assert.equal(handle.dialog.getAttribute('role'), null);
+  assert.equal(handle.isOpen(), true);
+
+  handle.setEditing(true);
+  assert.equal(handle.toolbarHostEl.hidden, false);
+  handle.setEditing(false);
+  assert.equal(handle.toolbarHostEl.hidden, true);
+
+  // Blocked cancel keeps dialog open
+  let prevented = false;
+  handle.dialog.dispatchEvent({ type: 'cancel', preventDefault: () => { prevented = true; } } as unknown as Event);
+  assert.equal(prevented, true);
+  assert.equal(handle.isOpen(), true);
+  assert.equal(afterClosed, false);
+
+  // Explicit close runs onAfterClose and removes dialog
+  handle.close();
+  assert.equal(handle.isOpen(), false);
+  assert.equal(afterClosed, true);
 });
