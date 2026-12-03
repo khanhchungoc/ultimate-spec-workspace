@@ -122,7 +122,17 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let modalReqId = 0;
+  let modalScrollLocked = false;
   const accordionCleanups = new Map<HTMLElement, () => void>();
+
+  function setModalScrollLock(locked: boolean): void {
+    if (modalScrollLocked === locked) return;
+    modalScrollLocked = locked;
+    const root = doc.documentElement;
+    const body = doc.body;
+    root?.classList.toggle('sb-link-modal-open', locked);
+    body?.classList.toggle('sb-link-modal-open', locked);
+  }
 
   function removeAccordion(el: HTMLElement): void {
     accordionCleanups.get(el)?.();
@@ -157,6 +167,7 @@ export function createLinkActionController(
     modalCleanup = null;
     activeModalBackdrop?.remove();
     activeModalBackdrop = null;
+    setModalScrollLock(false);
     if (restoreFocus) {
       restoreFocusTarget(prevFocus);
     }
@@ -200,6 +211,7 @@ export function createLinkActionController(
     backdrop.appendChild(modal);
     getOverlayHost().appendChild(backdrop);
     activeModalBackdrop = backdrop;
+    setModalScrollLock(true);
 
     const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
     closeBtn?.focus?.();
@@ -473,6 +485,7 @@ export function createLinkActionController(
     backdrop.appendChild(modal);
     getOverlayHost().appendChild(backdrop);
     activeModalBackdrop = backdrop;
+    setModalScrollLock(true);
 
     const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
     const extraCleanup = buildBody(bodyEl);
@@ -543,7 +556,11 @@ export function createLinkActionController(
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
       return true;
     }
-    showActionPopover(anchor, parsed, insideAccordion || insideTable);
+    if (insideAccordion || insideTable) {
+      showActionPopover(anchor, parsed, insideAccordion || insideTable);
+    } else {
+      void openModal(parsed, anchor);
+    }
     return true;
   }
 
