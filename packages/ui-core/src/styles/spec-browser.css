@@ -3478,7 +3478,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-shield-hint {
   position: absolute;
-  right: 8px;
+  right: 44px; /* clear of the corner fullscreen button */
   bottom: 8px;
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-sm);
@@ -3561,6 +3561,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-card iframe.sb-diagram-ultimate-iframe {
   height: 540px;
+  max-height: 540px;
 }
 
 .sb-standalone-diagram-host {
@@ -3594,13 +3595,64 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-viewport {
+  box-sizing: border-box;
   position: relative;
   overflow: hidden;
-  min-height: 200px;
   max-height: 480px;
   padding: var(--space-16);
   background: var(--sb-bg);
   cursor: grab;
+}
+
+/* Box height hugs the diagram at its default zoom (set inline from JS); max-height caps large ones. */
+.sb-diagram-stage svg {
+  display: block;
+}
+
+/* Corner fullscreen button: quiet until the card is hovered or focused. */
+.sb-diagram-fullscreen-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 7;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: var(--text-sm);
+  line-height: 1;
+  color: var(--sb-muted);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-diagram-card:hover .sb-diagram-fullscreen-btn,
+.sb-diagram-card:focus-within .sb-diagram-fullscreen-btn,
+.sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 0.85;
+}
+
+.sb-diagram-fullscreen-btn:hover,
+.sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 1;
+  color: var(--sb-fg);
+}
+
+.sb-diagram-fullscreen-btn:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .sb-diagram-fullscreen-btn {
+    opacity: 0.7;
+  }
 }
 
 .sb-diagram-viewport.is-dragging {
@@ -3662,7 +3714,14 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-fullscreen iframe {
   flex: 1;
-  height: auto;
+  height: auto !important;
+  max-height: none;
+}
+
+.sb-diagram-fullscreen .sb-diagram-viewport {
+  flex: 1;
+  height: auto !important;
+  max-height: none;
 }
 
 /* Visual Diffs: no box. The word highlights carry the change; a margin bar
