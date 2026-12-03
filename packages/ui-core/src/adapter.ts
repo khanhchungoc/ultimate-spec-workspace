@@ -13,6 +13,8 @@ export interface FileMetadata {
 
 export interface UserSettings {
   fontSize: 'small' | 'medium' | 'large';
+  /** Reading font: bundled Inter (default) or the VS Code UI font. */
+  fontFamily?: 'inter' | 'vscode';
   theme?: 'auto' | 'light' | 'dark';
   diffMode?: 'sticky' | 'flash';
   ideTheme?: 'light' | 'dark';

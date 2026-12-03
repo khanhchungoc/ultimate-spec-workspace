@@ -157,12 +157,32 @@ body {
   --sb-z-modal: 1100;
 }
 
+/*
+ * Reading font: Inter by default (clear letter shapes; `cv05`/`cv08` give l and I distinct
+ * shapes so IDs like REQ-011 read unambiguously). Settings → Font → "VS Code" switches back
+ * to the editor's own UI font. The choice is set on <html> so body-level popovers follow it.
+ */
+:root {
+  --sb-font-vscode: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif));
+  --sb-font-ui: "Inter Variable", var(--sb-font-vscode);
+  font-feature-settings: "cv05", "cv08";
+}
+
+:root[data-font="vscode"] {
+  --sb-font-ui: var(--sb-font-vscode);
+  font-feature-settings: normal;
+}
+
+body {
+  font-family: var(--sb-font-ui);
+}
+
 :root {
   scroll-padding-top: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts */
 }
 
 .sb-root {
-  font-family: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, sans-serif));
+  font-family: var(--sb-font-ui);
   font-size: var(--sb-font-size);
   color: var(--sb-fg);
   background: var(--sb-bg);
