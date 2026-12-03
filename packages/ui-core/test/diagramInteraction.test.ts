@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  attachDiagramInteraction,
   INITIAL_FOCUS_STATE,
   injectDiagramHostScript,
   nextFocusState,
@@ -51,4 +52,113 @@ test('injectDiagramHostScript removes the exit toast right after the automatic P
 
 test('injectDiagramHostScript appends when there is no body tag', () => {
   assert.ok(injectDiagramHostScript('<svg></svg>').startsWith('<svg></svg><script'));
+});
+
+test('attachDiagramInteraction toggles selection classes and floating toolbar on click, outside click, and Escape', () => {
+  class MiniClassList {
+    private set = new Set<string>();
+    add(...tokens: string[]) { for (const t of tokens) this.set.add(t); }
+    remove(...tokens: string[]) { for (const t of tokens) this.set.delete(t); }
+    toggle(token: string, force?: boolean) {
+      if (force === true) { this.set.add(token); return true; }
+      if (force === false) { this.set.delete(token); return false; }
+      if (this.set.has(token)) { this.set.delete(token); return false; }
+      this.set.add(token); return true;
+    }
+    contains(token: string) { return this.set.has(token); }
+  }
+  class MiniEl {
+    tagName: string;
+    children: MiniEl[] = [];
+    parentNode: MiniEl | null = null;
+    classList = new MiniClassList();
+    style: Record<string, string> = {};
+    hidden = false;
+    tabIndex = 0;
+    textContent = '';
+    private _className = '';
+    private listeners = new Map<string, Array<(e: unknown) => void>>();
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    get className() { return this._className; }
+    set className(v: string) {
+      this._className = v;
+      for (const t of v.split(/\s+/).filter(Boolean)) this.classList.add(t);
+    }
+    setAttribute() {}
+    appendChild(c: MiniEl) { c.parentNode = this; this.children.push(c); return c; }
+    contains(node: unknown): boolean {
+      return this === node || this.children.some((c) => c.contains(node));
+    }
+    focus() {}
+    addEventListener(type: string, fn: (e: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    removeEventListener(type: string, fn: (e: unknown) => void) {
+      this.listeners.set(type, (this.listeners.get(type) ?? []).filter((f) => f !== fn));
+    }
+    dispatch(type: string, ev: Record<string, unknown> = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn({ preventDefault: () => {}, ...ev });
+    }
+  }
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const mockDoc = {
+    defaultView: null,
+    createElement: (tag: string) => new MiniEl(tag),
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      const list = docListeners.get(type) ?? [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => {
+      docListeners.set(type, (docListeners.get(type) ?? []).filter((f) => f !== fn));
+    },
+  };
+  const dispatchDoc = (type: string, ev: Record<string, unknown> = {}) => {
+    for (const fn of docListeners.get(type) ?? []) fn({ preventDefault: () => {}, ...ev });
+  };
+
+  const card = new MiniEl('div');
+  const toolbar = new MiniEl('div');
+  toolbar.className = 'sb-diagram-floating-toolbar';
+  const target = new MiniEl('div');
+  const outside = new MiniEl('p');
+  card.appendChild(toolbar);
+  card.appendChild(target);
+
+  const interaction = attachDiagramInteraction(
+    mockDoc as unknown as Document,
+    card as unknown as HTMLElement,
+    () => target as unknown as HTMLElement,
+    { toolbar: toolbar as unknown as HTMLElement }
+  );
+
+  assert.equal(toolbar.hidden, true);
+  assert.equal(card.classList.contains('is-diagram-active'), false);
+  assert.equal(card.classList.contains('is-diagram-selected'), false);
+
+  const shield = card.children.find((c) => c.classList.contains('sb-diagram-shield'));
+  assert.ok(shield);
+  shield.dispatch('click');
+
+  assert.equal(interaction.isActive(), true);
+  assert.equal(toolbar.hidden, false);
+  assert.equal(toolbar.classList.contains('is-visible'), true);
+  assert.equal(card.classList.contains('is-diagram-active'), true);
+  assert.equal(card.classList.contains('is-diagram-selected'), true);
+
+  dispatchDoc('pointerdown', { target: outside });
+  assert.equal(interaction.isActive(), false);
+  assert.equal(toolbar.hidden, true);
+  assert.equal(card.classList.contains('is-diagram-active'), false);
+  assert.equal(card.classList.contains('is-diagram-selected'), false);
+
+  shield.dispatch('click');
+  assert.equal(toolbar.hidden, false);
+  dispatchDoc('keydown', { key: 'Escape' });
+  assert.equal(interaction.isActive(), false);
+  assert.equal(toolbar.hidden, true);
+
+  interaction.destroy();
 });

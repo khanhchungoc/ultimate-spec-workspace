@@ -29,6 +29,12 @@ export interface BlockEditorCallbacks {
   onExtendSelection?: (dir: BlockNavDirection) => boolean;
   /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
   initialCaret?: 'start' | 'end';
+  /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
+  onSlashCommand?: {
+    onOpen: (query: string, anchorRect: DOMRect | null, close: () => void) => void;
+    onFilter: (query: string) => void;
+    onClose: () => void;
+  };
 }
 
 function getClosestCode(node: Node | null, boundary: HTMLElement): HTMLElement | null {
@@ -359,17 +365,62 @@ export function openLinkPopover(
   void anchorBtn;
 }
 
+export function computeFloatingToolbarPosition(
+  rect: { top: number; bottom: number; left: number; width: number },
+  barSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  minTop = 48
+): { top: number; left: number; flipped: boolean } {
+  const above = rect.top - barSize.height - 8;
+  const flipped = above < minTop;
+  const rawTop = flipped ? rect.bottom + 8 : above;
+  const top = Math.max(8, Math.min(viewport.height - barSize.height - 8, rawTop));
+  const rawLeft = rect.left + rect.width / 2 - barSize.width / 2;
+  const left = Math.max(8, Math.min(viewport.width - barSize.width - 8, rawLeft));
+  return { top, left, flipped };
+}
+
+export function detectSlashQuery(textBeforeCaret: string): string | null {
+  const match = textBeforeCaret.match(/(?:^|\s)\/([^\s]*)$/);
+  return match ? match[1] : null;
+}
+
+function getTextBeforeCaret(root: HTMLElement): { text: string; rect: DOMRect | null } | null {
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer)) return null;
+  const preRange = document.createRange();
+  preRange.selectNodeContents(root);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const caretRect = range.getBoundingClientRect();
+  const rect =
+    caretRect && (caretRect.width > 0 || caretRect.height > 0 || caretRect.top > 0 || caretRect.left > 0)
+      ? caretRect
+      : root.getBoundingClientRect();
+  return { text: preRange.toString(), rect };
+}
+
 export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElement): void {
   if (!bar.classList.contains('sb-floating-bar')) return;
-  // Anchor to the whole block, never the caret line, so the bar cannot cover the text being edited.
-  const rect = fallbackEl.getBoundingClientRect();
-  const barH = bar.offsetHeight || 34;
-  const above = rect.top - barH - 8;
-  // First block near the top of the view: no room above, so sit below the block instead.
-  const top = above >= 48 ? above : Math.min(rect.bottom + 8, window.innerHeight - barH - 8);
-  const left = Math.max(8, Math.min(window.innerWidth - (bar.offsetWidth || 320) - 8, rect.left));
-  bar.style.top = `${top}px`;
-  bar.style.left = `${left}px`;
+  let rect = fallbackEl.getBoundingClientRect();
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+    const range = sel.getRangeAt(0);
+    if (fallbackEl.contains(range.commonAncestorContainer)) {
+      const selRect = range.getBoundingClientRect();
+      if (selRect.width > 0 || selRect.height > 0) {
+        rect = selRect;
+      }
+    }
+  }
+  const pos = computeFloatingToolbarPosition(
+    rect,
+    { width: bar.offsetWidth || 320, height: bar.offsetHeight || 34 },
+    { width: window.innerWidth, height: window.innerHeight }
+  );
+  bar.style.top = `${pos.top}px`;
+  bar.style.left = `${pos.left}px`;
 }
 
 export function createFloatingToolbar(
@@ -761,11 +812,35 @@ export function mountVisualBlockEditor(
   targetEl.addEventListener('keyup', updatePos);
   targetEl.addEventListener('mouseup', updatePos);
 
+  let slashMenuOpen = false;
+  const closeSlashMenu = () => {
+    if (!slashMenuOpen) return;
+    slashMenuOpen = false;
+    callbacks.onSlashCommand?.onClose();
+  };
+
   const checkVisualDirty = () => {
     notifyDirty(htmlToMarkdown(blockEl, block.type) !== block.raw);
   };
 
-  targetEl.addEventListener('input', checkVisualDirty);
+  const onVisualInput = () => {
+    checkVisualDirty();
+    if (!callbacks.onSlashCommand || isRawMode) return;
+    const caretInfo = getTextBeforeCaret(targetEl);
+    const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
+    if (query !== null) {
+      if (!slashMenuOpen) {
+        slashMenuOpen = true;
+        callbacks.onSlashCommand.onOpen(query, caretInfo?.rect ?? null, closeSlashMenu);
+      } else {
+        callbacks.onSlashCommand.onFilter(query);
+      }
+    } else if (slashMenuOpen) {
+      closeSlashMenu();
+    }
+  };
+
+  targetEl.addEventListener('input', onVisualInput);
   rawTextarea.addEventListener('input', () => {
     notifyDirty(rawTextarea.value !== block.raw);
   });
@@ -779,6 +854,7 @@ export function mountVisualBlockEditor(
       b.disabled = isRawMode;
     });
     if (isRawMode) {
+      closeSlashMenu();
       (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
       currentRaw = htmlToMarkdown(blockEl, block.type);
       rawTextarea.value = currentRaw;
@@ -801,9 +877,10 @@ export function mountVisualBlockEditor(
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    closeSlashMenu();
     targetEl.removeEventListener('keyup', updatePos);
     targetEl.removeEventListener('mouseup', updatePos);
-    targetEl.removeEventListener('input', checkVisualDirty);
+    targetEl.removeEventListener('input', onVisualInput);
     targetEl.removeEventListener('keydown', onKeyDown);
     cleanupToolbar(toolbar, callbacks.toolbarHost);
     rawTextarea.remove();
@@ -836,6 +913,10 @@ export function mountVisualBlockEditor(
     }
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (slashMenuOpen) {
+        closeSlashMenu();
+        return;
+      }
       cancel();
       return;
     }
