@@ -4944,6 +4944,68 @@ th:focus-within .sb-col-handle-btn,
   color: var(--sb-muted);
 }
 
+.sb-actionbar-popover.sb-insert-popover {
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Add block dropdown: text styles as icon tiles, lists and blocks in two columns. */
+.sb-insert-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: 0 var(--space-4);
+}
+
+.sb-insert-tile {
+  inline-size: 36px;
+  block-size: 32px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sb-secondary);
+}
+
+.sb-insert-tile:hover:not(:disabled),
+.sb-insert-tile:focus-visible {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+  outline: none;
+}
+
+.sb-insert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.sb-insert-grid .sb-actionbar-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* New blank line from "Add content here": typed text becomes a paragraph. */
+.sb-insert-draft {
+  padding: var(--space-4) var(--space-8);
+  margin-bottom: var(--space-8);
+}
+
+.sb-insert-draft-input {
+  margin: 0;
+  min-block-size: 1.6em;
+  outline: none;
+  color: var(--sb-fg);
+}
+
+.sb-insert-draft-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--sb-muted);
+  pointer-events: none;
+}
+
 .sb-actionbar-menu-sep {
   width: 100%;
   border: none;
