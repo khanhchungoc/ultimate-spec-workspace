@@ -1,0 +1,20 @@
+/* Snip capture: drag-a-box overlay used in review mode. */
+
+.sb-snip-overlay {
+  position: fixed;
+  z-index: calc(var(--sb-z-popover, 950) + 1);
+  cursor: crosshair;
+  background: color-mix(in srgb, var(--sb-accent, #2563eb) 6%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--sb-accent, #2563eb) 45%, transparent);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sb-snip-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--sb-accent, #2563eb);
+  background: color-mix(in srgb, var(--sb-accent, #2563eb) 14%, transparent);
+  pointer-events: none;
+}

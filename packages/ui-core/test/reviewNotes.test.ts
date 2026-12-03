@@ -141,3 +141,39 @@ test('countReviewNotesByPath counts notes per normalised path', () => {
   assert.equal(counts.get('specs/b.md'), 1);
   assert.equal(counts.size, 2);
 });
+
+test('snip note: path, lines, context and region', () => {
+  const n = {
+    id: 's1', path: 'specs/a.md', kind: 'snip' as const, startLine: 20, endLine: 35, snippet: '',
+    context: 'diagram "Checkout"', snipPath: '.spec-review/snips/03-wireframe.png',
+    region: { x: 10, y: 0, width: 300, height: 120 }, comment: 'Fix arrow',
+  };
+  assert.equal(formatReviewNoteLocation(n), '@specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)');
+  assert.equal(
+    formatReviewNotesForChat([n]),
+    'Review notes (1 item, 1 file)\n\n1. @specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)\n   Snip: @.spec-review/snips/03-wireframe.png\n   Note: Fix arrow'
+  );
+  assert.equal(summarizeReviewNote(n).preview, 'Snip 300×120');
+});
+
+test('snip note: image path with region only, not saved', () => {
+  const n = {
+    id: 's2', path: 'assets/login.png', kind: 'snip' as const, snippet: '',
+    region: { x: 120, y: 340, width: 400, height: 180 }, comment: '',
+  };
+  assert.equal(formatReviewNoteLocation(n), '@assets/login.png (region x=120 y=340 w=400 h=180)');
+  assert.equal(
+    formatReviewNotesForChat([n]),
+    'Review notes (1 item, 1 file)\n\n1. @assets/login.png (region x=120 y=340 w=400 h=180)\n   Snip: not saved — copy it from the review tray and paste it separately'
+  );
+});
+
+test('snip note without region; counts by path; non-snip unchanged', () => {
+  const n = { id: 's3', path: 'a.png', kind: 'snip' as const, snippet: '', comment: '' };
+  assert.equal(formatReviewNoteLocation(n), '@a.png');
+  assert.equal(summarizeReviewNote(n).preview, 'Snip');
+  assert.equal(countReviewNotesByPath([n]).get('a.png'), 1);
+  const t = { id: 't', path: 'a.md', kind: 'text' as const, startLine: 1, snippet: 'hi', context: 'ctx', region: { x: 1, y: 2, width: 3, height: 4 }, comment: 'c' };
+  assert.equal(formatReviewNoteLocation(t), '@a.md:L1 (ctx)');
+  assert.equal(formatReviewNotesForChat([t]), 'Review notes (1 item, 1 file)\n\n1. @a.md:L1 (ctx)\n   > hi\n   Note: c');
+});

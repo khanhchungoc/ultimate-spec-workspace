@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeComposerPosition } from '../src/ui/reviewTray.ts';
+import { computeComposerPosition, formatTrayHint } from '../src/ui/reviewTray.ts';
 
 const vp = { width: 1000, height: 800 };
 const size = { width: 300, height: 200 };
@@ -27,4 +27,12 @@ test('clamps inside viewport when neither side fits', () => {
   assert.equal(pos.top, 292);
   const tiny = computeComposerPosition({ top: 50, left: 50, bottom: 80, right: 100 }, size, { width: 1000, height: 150 });
   assert.equal(tiny.top, 8);
+});
+
+test('formatTrayHint mentions snips only when supported', () => {
+  assert.equal(
+    formatTrayHint(false),
+    'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.'
+  );
+  assert.match(formatTrayHint(true), /drag a box on an image or diagram/);
 });
