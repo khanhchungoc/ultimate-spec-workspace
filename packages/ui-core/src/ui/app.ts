@@ -326,6 +326,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onActivityChange: () => updateFileActivityUi(),
     onAddFileNote: (path, anchor) =>
       openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
+    fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
   });
   drawerEl.appendChild(fileBrowser.el);
   fileBrowser.headerActionsEl.insertAdjacentHTML(
@@ -5091,6 +5092,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Live "being updated" signal: any write the host reports, for any file.
   adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+  adapter.onTreeChanged?.(() => void fileBrowser.reload());
   adapter.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
     fileBrowser.setExpandedDirs(dirs);

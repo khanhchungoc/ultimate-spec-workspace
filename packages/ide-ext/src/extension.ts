@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
+import { createFileOps, LINKING_EXTENSIONS, type FileOp } from './fileOps';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test', '.spec-review']);
 /** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
@@ -74,6 +75,31 @@ function wasRecentlySaved(resolvedPath: string): boolean {
   if (ts === undefined) return false;
   if (Date.now() - ts < 1000) return true;
   recentlySaved.delete(key);
+  return false;
+}
+
+/**
+ * Files and folders the browser itself moved, created or deleted (by absolute
+ * path; anything inside a folder counts). Their watcher events are not
+ * "outside changes", so they get no markers; the lists reload instead.
+ */
+const ownChanges = new Map<string, number>();
+const OWN_CHANGE_MS = 3000;
+
+function markOwnChange(absPath: string) {
+  ownChanges.set(savedKey(path.resolve(absPath)), Date.now());
+}
+
+function wasOwnChange(fsPath: string): boolean {
+  const key = savedKey(path.resolve(fsPath));
+  const now = Date.now();
+  for (const [p, ts] of ownChanges) {
+    if (now - ts > OWN_CHANGE_MS) {
+      ownChanges.delete(p);
+      continue;
+    }
+    if (key === p || key.startsWith(p + path.sep)) return true;
+  }
   return false;
 }
 
@@ -157,7 +183,8 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       const children = walkSpecTree(fullPath, rootPath, prefix);
-      if (children.length > 0) {
+      // Empty folders show too, so a folder made in the file list appears.
+      if (children.length > 0 || isEmptyDir(fullPath)) {
         dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
       }
     } else if (entry.isFile() && isSpecFile(entry.name)) {
@@ -168,6 +195,51 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
   dirs.sort((a, b) => a.name.localeCompare(b.name));
   files.sort((a, b) => a.name.localeCompare(b.name));
   return [...dirs, ...files];
+}
+
+function isEmptyDir(dirPath: string): boolean {
+  try {
+    return fs.readdirSync(dirPath).length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Every Markdown / HTML file in the workspace (absolute paths), for link updates. */
+function listLinkingFiles(fallbackRootDir: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name)) walk(full);
+      } else if (entry.isFile() && LINKING_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        out.push(full);
+      }
+    }
+  };
+  const folders = vscode.workspace.workspaceFolders;
+  if (folders?.length) folders.forEach((f) => walk(f.uri.fsPath));
+  else walk(fallbackRootDir);
+  return out;
+}
+
+/** Like resolveWorkspacePath, but '' (and a bare folder name in a multi-root workspace) is a root folder. */
+function resolveWorkspaceDirOrPath(relPath: string, fallbackRootDir: string): string | null {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (!relPath) return folders.length > 1 ? null : (folders[0]?.uri.fsPath ?? fallbackRootDir);
+  if (folders.length > 1) {
+    const root = folders.find((f) => f.name === relPath);
+    if (root) return root.uri.fsPath;
+  }
+  return resolveWorkspacePath(relPath, fallbackRootDir)?.resolved ?? null;
 }
 
 function listWorkspaceTree(fallbackRootDir: string): FileTreeNode[] {
@@ -316,6 +388,26 @@ const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
 const pendingHeadingByPath = new Map<string, string>();
 /** Every open spec browser webview, to keep their file lists in step. */
 const specBrowserWebviews = new Set<vscode.Webview>();
+/** Each open panel's "show this file at its new place" hook, for moves and renames. */
+const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>();
+
+/** After a file operation: every file list reloads; tabs showing a moved file follow it. */
+function afterFileOp(moves: { from: string; to: string }[]) {
+  for (const webview of specBrowserWebviews) void webview.postMessage({ type: 'reload' });
+  specFilesView?.treeChanged();
+  if (moves.length) moveFollowers.forEach((follow) => follow(moves));
+}
+
+/** Where a moved file went (a file itself, or inside a moved folder), or null. */
+function movedTo(absPath: string, moves: { from: string; to: string }[]): string | null {
+  const key = normalizeFsKey(absPath);
+  for (const m of moves) {
+    const from = normalizeFsKey(m.from);
+    if (key === from) return m.to;
+    if (key.startsWith(from + path.sep)) return path.join(m.to, path.relative(m.from, absPath));
+  }
+  return null;
+}
 
 /**
  * Review mode lives in one spec browser panel at a time (the last one that
@@ -435,10 +527,19 @@ function bindSpecBrowserWebview(
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
   specBrowserWebviews.add(webviewPanel.webview);
+  const followMoves = (moves: { from: string; to: string }[]) => {
+    const target = currentRelPath ? resolveWorkspacePath(currentRelPath, fallbackRootDir) : null;
+    const dest = target ? movedTo(target.resolved, moves) : null;
+    if (!dest) return;
+    const rel = toWorkspaceRelPath(vscode.Uri.file(dest), fallbackRootDir);
+    if (rel) void webviewPanel.webview.postMessage({ type: 'switchFile', path: rel });
+  };
+  moveFollowers.add(followMoves);
 
   const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
   // New and deleted files: report them so the file list can mark them and refresh.
   const postFileEvent = (uri: vscode.Uri, kind: 'created' | 'deleted') => {
+    if (wasOwnChange(uri.fsPath)) return;
     if (kind === 'created' && wasRecentlySaved(uri.fsPath)) return;
     const rel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!rel || hasSkippedDirSegment(rel)) return;
@@ -448,7 +549,7 @@ function bindSpecBrowserWebview(
   const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
 
   const watcherSub = watcher.onDidChange((uri) => {
-    if (wasRecentlySaved(uri.fsPath)) return;
+    if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath)) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
     webviewPanel.webview.postMessage({ type: 'fileActivity', path: changedRel, kind: 'changed' });
@@ -800,6 +901,9 @@ function bindSpecBrowserWebview(
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;
+        case 'fileOp':
+          reply(true, await runFileOp(msg.op as FileOp));
+          break;
         default:
           reply(false, undefined, `Unknown message type: ${msg.type}`);
       }
@@ -815,6 +919,7 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     specBrowserWebviews.delete(webviewPanel.webview);
+    moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
     viewStateSub.dispose();
     watcherSub.dispose();
@@ -828,6 +933,19 @@ function bindSpecBrowserWebview(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+
+/** Root for paths when no workspace folder is open (shared by the sidebar and file operations). */
+const primaryRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+
+/** File management for every file list (drawer and sidebar). */
+const runFileOp = createFileOps({
+  resolve: (rel) => resolveWorkspaceDirOrPath(rel, primaryRoot()),
+  toRel: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()),
+  rootOf: (abs) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(abs))?.uri.fsPath ?? primaryRoot(),
+  listLinkingFiles: () => listLinkingFiles(primaryRoot()),
+  markOwnChange,
+  afterChange: afterFileOp,
+});
 
 export function activate(context: vscode.ExtensionContext) {
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -894,7 +1012,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
   };
 
-  const sidebarRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+  const sidebarRoot = primaryRoot;
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     readFile: (relPath) => {
@@ -906,6 +1024,8 @@ export function activate(context: vscode.ExtensionContext) {
       return rel && !hasSkippedDirSegment(rel) ? rel : '';
     },
     wasRecentlySaved,
+    wasOwnChange,
+    fileOp: runFileOp,
     openInBrowser: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug);
@@ -962,6 +1082,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const fileActivityListeners = new Set();
     const expandedDirsListeners = new Set();
     const addFileNoteListeners = new Set();
+    const treeChangedListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -985,6 +1106,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
         addFileNoteListeners.forEach((cb) => cb(msg.path));
+      } else if (msg.type === 'reload') {
+        treeChangedListeners.forEach((cb) => cb());
       }
     });
 
@@ -1059,6 +1182,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onAddFileNoteRequest: (cb) => {
         addFileNoteListeners.add(cb);
         return () => addFileNoteListeners.delete(cb);
+      },
+      fileOp: (op) => callHost('fileOp', { op }),
+      onTreeChanged: (cb) => {
+        treeChangedListeners.add(cb);
+        return () => treeChangedListeners.delete(cb);
       }
     };
 
