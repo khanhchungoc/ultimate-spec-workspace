@@ -1,16 +1,11 @@
-import type { FileMetadata, FileTreeNode, StorageAdapter, UserSettings } from '../adapter.ts';
+import type { FileMetadata, StorageAdapter, UserSettings } from '../adapter.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
   mountDiagramCard,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
-import {
-  animateFolderCollapse,
-  animateFolderExpand,
-  animateScrollLeft,
-  pulseElement,
-} from './motion.ts';
+import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -76,7 +71,7 @@ import {
   renderFileMetadataRowsHtml,
   type FileMetaLoadState,
 } from './fileMetadata.ts';
-import { getFileTreeIconName, iconSvg } from './icons.ts';
+import { iconSvg } from './icons.ts';
 import {
   addReviewNote,
   createReviewNoteId,
@@ -111,14 +106,6 @@ import {
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
 import {
-  collapseMiddleBreadcrumbSegments,
-  computeExpandedFolderScrollLeft,
-  computeTreeBreadcrumbTrail,
-  getDirectParentDir,
-  isTreeDirCollapsed,
-  restoreExpandedDirs,
-} from './treeScroll.ts';
-import {
   addReplyInMarkdown,
   deleteCommentInMarkdown,
   deleteReplyInMarkdown,
@@ -149,7 +136,8 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { bindTableOverflowFade, mountTableEditor } from './tableEditor.ts';
-import { UPDATING_WINDOW_MS, createFileActivityTracker } from './fileActivity.ts';
+import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
+import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 import {
   replaceCrossBlockSelection,
@@ -219,10 +207,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeFileMetaState: FileMetaLoadState = 'idle';
   let activeFileMetaSeq = 0;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
+  /** VS Code: hover the Files button (not the left edge) to peek at the drawer. */
+  const hoverFromFilesButton = adapter.capabilities.sidebarFileBrowser === true;
+  /** Drawer was opened by hovering, so it closes again when the pointer leaves. */
+  let drawerOpenedByHover = false;
   const collapsedHeadings = new Set<string>();
-  const expandedDirs = new Set<string>();
-  const expandedHeadingFiles = new Set<string>();
-  const fileHeadingsCache = new Map<string, Array<{ depth: number; text: string; slug: string }>>();
   const navHistory = createNavigationHistory();
   const docHistory = createDocumentHistory();
 
@@ -257,21 +246,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
         <div class="sb-drawer-resizer" id="sb-drawer-resizer" aria-hidden="true"></div>
-        <div class="sb-drawer-header">
-          <span>Workspace Files</span>
-          <div class="sb-drawer-header-actions">
-            <button class="sb-btn sb-btn-compact" id="sb-drawer-collapse-all" type="button" aria-label="Collapse or expand all folders" title="Collapse / Expand All">${iconSvg('chevrons-down-up', 14)}</button>
-            <button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
-            <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>
-          </div>
-        </div>
-        <input class="sb-drawer-search" id="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
-        <div class="sb-tree-wrap">
-          <nav class="sb-tree-breadcrumbs" id="sb-tree-breadcrumbs" aria-label="Folder hierarchy" hidden>
-            <div class="sb-tree-breadcrumbs-inner"></div>
-          </nav>
-          <div class="sb-tree" id="sb-tree"></div>
-        </div>
       </div>
       <div class="sb-settings-pop" id="sb-settings-pop">
         <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
@@ -330,12 +304,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
   const drawerResizerEl = container.querySelector('#sb-drawer-resizer') as HTMLElement;
+  // The file browser is the shared component (also the VS Code sidebar view).
+  // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
+  const fileBrowser = createFileBrowser(document, {
+    listTree: () => adapter.listTree(),
+    readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
+    open: (path, headingSlug) => {
+      if (!drawerPinned) void toggleDrawer(false);
+      void loadFile(path, headingSlug);
+    },
+    saveExpandedDirs: (dirs) => {
+      settings = { ...settings, expandedDirs: dirs };
+      void adapter.saveSettings(settings);
+    },
+    onActivityChange: () => updateFileActivityUi(),
+  });
+  drawerEl.appendChild(fileBrowser.el);
+  fileBrowser.headerActionsEl.insertAdjacentHTML(
+    'beforeend',
+    `<button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
+     <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>`
+  );
   const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement;
-  const drawerCollapseAllBtnEl = container.querySelector('#sb-drawer-collapse-all') as HTMLButtonElement;
-  const drawerSearchEl = container.querySelector('#sb-drawer-search') as HTMLInputElement;
-  const treeBreadcrumbsEl = container.querySelector('#sb-tree-breadcrumbs') as HTMLElement;
-  const treeBreadcrumbsInnerEl = treeBreadcrumbsEl.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
-  const treeEl = container.querySelector('#sb-tree') as HTMLElement;
+  const drawerSearchEl = fileBrowser.searchEl;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
@@ -428,27 +419,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * Shows the path with the directory part truncating first so the file name
    * always reads left-to-right and stays visible; full path goes in the tooltip.
    */
-  const fileActivity = createFileActivityTracker();
-  const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-  function fileActivityClass(path: string, isDir = false): string {
-    const updating = isDir ? fileActivity.isUpdatingUnder(path) : fileActivity.isUpdating(path);
-    if (updating) return ' is-updating';
-    const unseen = isDir ? fileActivity.hasUnseenChangeUnder(path) : fileActivity.hasUnseenChange(path);
-    return unseen ? ' has-unseen-change' : '';
-  }
-
-  /** Syncs the header badge and file-list markers without re-rendering the tree. */
+  /** Header "Updating" badge for the open file (markers live in the file browser). */
   function updateFileActivityUi() {
-    fileActivityEl.hidden = !activePath || !fileActivity.isUpdating(activePath);
-    treeEl
-      .querySelectorAll<HTMLElement>('.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir]')
-      .forEach((node) => {
-        const isDir = node.dataset.toggleDir !== undefined;
-        const cls = fileActivityClass((isDir ? node.dataset.toggleDir : node.dataset.openPath) ?? '', isDir);
-        node.classList.toggle('is-updating', cls === ' is-updating');
-        node.classList.toggle('has-unseen-change', cls === ' has-unseen-change');
-      });
+    fileActivityEl.hidden = !activePath || !fileBrowser.isUpdating(activePath);
   }
 
   function setFilepath(path: string) {
@@ -478,11 +451,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : 'Forward (Alt+Right)';
   }
 
-  let cachedTree: FileTreeNode[] = [];
 
   function resolveEffectiveTheme(): 'light' | 'dark' {
-    if (settings.theme === 'light' || settings.theme === 'dark') return settings.theme;
-    return settings.ideTheme ?? ideTheme;
+    return resolveRootTheme(settings, ideTheme);
   }
 
   function applyDrawerLayout() {
@@ -614,11 +585,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function persistExpandedDirs() {
-    settings = { ...settings, expandedDirs: Array.from(expandedDirs) };
-    void adapter.saveSettings(settings);
-  }
-
   function applySettings(s: UserSettings) {
     settings = {
       fontSize: s.fontSize ?? 'medium',
@@ -635,12 +601,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
     };
-    if (Array.isArray(s.expandedDirs)) {
-      expandedDirs.clear();
-      for (const dir of restoreExpandedDirs(s.expandedDirs)) {
-        expandedDirs.add(dir);
-      }
-    }
+    if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
@@ -665,9 +626,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyRightPanelLayout();
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
-    rootEl.setAttribute('data-font-size', settings.fontSize);
-    rootEl.setAttribute('data-theme', resolveEffectiveTheme());
-    rootEl.setAttribute('data-theme-source', settings.theme === 'light' || settings.theme === 'dark' ? 'user' : 'auto');
+    applyRootTheme(rootEl, settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
     );
@@ -846,207 +805,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
   });
 
-  function isMarkdownFile(filePath: string): boolean {
-    return /\.(md|markdown)$/i.test(filePath);
-  }
 
-  function extractHeadingsUpToH3(md: string): Array<{ depth: number; text: string; slug: string }> {
-    return parseSpecBlocks(md)
-      .filter((b) => b.type === 'heading' && (b.depth ?? 1) <= 3)
-      .map((b) => {
-        const text = b.raw.replace(/^#{1,6}\s+/, '').trim();
-        return { depth: b.depth ?? 1, text, slug: slugifyHeading(text) };
-      });
-  }
 
-  function collectDirPaths(nodes: FileTreeNode[]): string[] {
-    const dirs: string[] = [];
-    for (const n of nodes) {
-      if (n.kind === 'dir') {
-        dirs.push(n.path);
-        if (n.children?.length) dirs.push(...collectDirPaths(n.children));
-      }
-    }
-    return dirs;
-  }
 
-  function updateCollapseAllButton() {
-    const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
-    drawerCollapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
-    drawerCollapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
-    drawerCollapseAllBtnEl.setAttribute('aria-label', drawerCollapseAllBtnEl.title);
-  }
 
-  let lastTreeBreadcrumbKey = '';
 
-  function updateTreeBreadcrumbs() {
-    const treeRect = treeEl.getBoundingClientRect();
-    const items: Array<{ path: string; bottom: number }> = [];
-    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
-      const el = node as HTMLElement;
-      const path = el.dataset.toggleDir || el.dataset.openPath || '';
-      if (!path) return;
-      items.push({ path, bottom: el.getBoundingClientRect().bottom });
-    });
-    const curHeight = treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight || 26;
-    const barOverlap = treeBreadcrumbsEl.hidden ? 0 : Math.min(curHeight, treeEl.scrollTop);
-    let trail = computeTreeBreadcrumbTrail(items, treeRect.top + barOverlap, treeEl.scrollTop);
-    if (!treeBreadcrumbsEl.hidden && curHeight > 28) {
-      const minOverlap = Math.min(26, treeEl.scrollTop);
-      const minTrail = computeTreeBreadcrumbTrail(items, treeRect.top + minOverlap, treeEl.scrollTop);
-      if (minTrail.length > trail.length) {
-        trail = minTrail;
-      }
-    }
-    if (trail.length === 0) {
-      if (!treeBreadcrumbsEl.hidden) {
-        treeBreadcrumbsEl.hidden = true;
-        treeBreadcrumbsInnerEl.innerHTML = '';
-        lastTreeBreadcrumbKey = '';
-        treeEl.style.scrollPaddingTop = '';
-      }
-      return;
-    }
-    treeBreadcrumbsEl.hidden = false;
-    const key = trail.map((s) => s.path).join('\u0000');
-    if (key !== lastTreeBreadcrumbKey) {
-      lastTreeBreadcrumbKey = key;
-      const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
-        segs
-          .map((seg, idx) => {
-            const isLast = idx === segs.length - 1;
-            const sep =
-              idx > 0
-                ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
-                : '';
-            const currentCls = isLast ? ' is-current' : '';
-            const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
-            const title = seg.isEllipsis ? seg.path : seg.path;
-            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(title)}">${escapeHtml(seg.name)}</button>`;
-          })
-          .join('');
 
-      treeBreadcrumbsInnerEl.innerHTML = renderSegments(trail);
-      const maxMiddle = Math.max(0, trail.length - 2);
-      for (let collapse = 1; collapse <= maxMiddle; collapse++) {
-        const innerH = treeBreadcrumbsInnerEl.scrollHeight;
-        const boxH = treeBreadcrumbsEl.clientHeight;
-        if (boxH <= 0 || innerH <= boxH - 8) break;
-        treeBreadcrumbsInnerEl.innerHTML = renderSegments(
-          collapseMiddleBreadcrumbSegments(trail, collapse)
-        );
-      }
-    }
-    const headerHeight = treeBreadcrumbsEl.offsetHeight;
-    if (headerHeight > 0) {
-      treeEl.style.scrollPaddingTop = `${headerHeight + 4}px`;
-    }
-  }
 
-  function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
-    const q = filter.trim().toLowerCase();
-    const activeParentDir = getDirectParentDir(activePath);
-    return nodes
-      .map((n) => {
-        if (n.kind === 'dir') {
-          const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
-          if (!childrenHtml && q) return '';
-          const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
-          const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
-          const activeParentCls = isActiveParent ? ' is-active-parent' : '';
-          const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
-          const childrenWrap = isCollapsed
-            ? ''
-            : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${fileActivityClass(n.path, true)}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Has files changed since you last opened them" aria-label="Changed"></span></div>${childrenWrap}`;
-        }
-        if (q && !n.path.toLowerCase().includes(q)) return '';
-        const isActive = n.path === activePath;
-        const activeCls = isActive ? ' active' : '';
-        const activityCls = fileActivityClass(n.path);
-        const ariaCurrent = isActive ? ' aria-current="page"' : '';
-        const isMd = isMarkdownFile(n.path);
-        const isExpanded = isMd && expandedHeadingFiles.has(n.path);
-        const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
-        const fileIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
-        let headingsHtml = '';
-        if (isExpanded) {
-          const headings = fileHeadingsCache.get(n.path) ?? [];
-          headingsHtml = headings
-            .map(
-              (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px;--sb-depth:${depth}"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
-            )
-            .join('');
-        }
-        return `<div class="sb-tree-item${activeCls}${activityCls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span><span class="sb-tree-change-dot" title="Changed since you last opened it" aria-label="Changed"></span></div>${headingsHtml}`;
-      })
-      .join('');
-  }
 
-  function measureTreeItemTextRight(labelEl: Element | null, treeRectLeft: number, scrollLeft: number): number {
-    if (!labelEl) return 0;
-    if (typeof document.createRange === 'function') {
-      const range = document.createRange();
-      range.selectNodeContents(labelEl);
-      const right = range.getBoundingClientRect().right;
-      if (right > 0) return right - treeRectLeft + scrollLeft;
-    }
-    return labelEl.getBoundingClientRect().right - treeRectLeft + scrollLeft;
-  }
 
-  function scrollTreeForExpandedFolder(dirPath: string) {
-    const dirEl = Array.from(treeEl.querySelectorAll('.sb-tree-dir')).find(
-      (el) => (el as HTMLElement).dataset.toggleDir === dirPath
-    ) as HTMLElement | undefined;
-    if (!dirEl) {
-      animateScrollLeft(treeEl, 0);
-      return;
-    }
-    const treeRect = treeEl.getBoundingClientRect();
-    const curScroll = treeEl.scrollLeft;
-    const parentAnchor =
-      dirEl.querySelector('.sb-tree-type-icon') ?? dirEl.querySelector('.sb-tree-item-label');
-    const parentLabelLeft = parentAnchor
-      ? parentAnchor.getBoundingClientRect().left - treeRect.left + curScroll
-      : 0;
-    const prefix = `${dirPath}/`;
-    let maxChildTextRight = 0;
-    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
-      const el = node as HTMLElement;
-      const itemPath = el.dataset.openPath || el.dataset.toggleDir || '';
-      if (!itemPath.startsWith(prefix)) return;
-      const textRight = measureTreeItemTextRight(
-        el.querySelector('.sb-tree-item-label'),
-        treeRect.left,
-        curScroll
-      );
-      if (textRight > maxChildTextRight) maxChildTextRight = textRight;
-    });
-    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
-    const targetScrollLeft = computeExpandedFolderScrollLeft({
-      treeClientWidth: treeEl.clientWidth,
-      parentLabelLeft,
-      maxChildTextRight,
-      maxScrollLeft,
-    });
-    animateScrollLeft(treeEl, targetScrollLeft);
-  }
-
-  function renderTreeView(expandedDirPath?: string) {
-    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(cachedTree, drawerSearchEl.value)}</div>`;
-    if (expandedDirPath) {
-      const childrenEl = treeEl.querySelector(
-        `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
-      ) as HTMLElement | null;
-      animateFolderExpand(childrenEl);
-      requestAnimationFrame(() => scrollTreeForExpandedFolder(expandedDirPath));
-    } else {
-      animateScrollLeft(treeEl, 0);
-    }
-    updateTreeBreadcrumbs();
-  }
 
   function setSettingsOpen(open: boolean) {
     settingsPopEl.classList.toggle('open', open);
@@ -1060,14 +827,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function toggleDrawer(forceOpen?: boolean) {
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
     if (!opening && drawerPinned && forceOpen !== false) return;
+    if (!opening) drawerOpenedByHover = false;
     drawerEl.classList.toggle('open', opening);
     drawerBtnEl.classList.toggle('active', opening);
     drawerBtnEl.setAttribute('aria-expanded', String(opening));
     if (opening) {
       setSettingsOpen(false);
-      cachedTree = await adapter.listTree();
-      updateCollapseAllButton();
-      renderTreeView();
+      await fileBrowser.reload();
     }
   }
 
@@ -1085,8 +851,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     closeInlineLightbox?.();
     closeInlineLightbox = null;
     activePath = relPath;
-    fileActivity.markSeen(relPath);
-    updateFileActivityUi();
+    fileBrowser.setActivePath(relPath);
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -1100,9 +865,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     removedNotice = null;
     renderNotices();
     collapsedHeadings.clear();
-    if (drawerEl.classList.contains('open')) {
-      renderTreeView();
-    }
     if (!relPath) {
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
@@ -1278,10 +1040,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    fileHeadingsCache.set(relPath, extractHeadingsUpToH3(currentText));
-    if (drawerEl.classList.contains('open') && expandedHeadingFiles.has(relPath)) {
-      renderTreeView();
-    }
+    fileBrowser.updateHeadings(relPath, currentText);
 
     const blocks = parseSpecBlocks(currentText);
     const diagramPaths = blocks
@@ -1326,7 +1085,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /**
    * Marks the outline item for the current heading (same id that drives the
-   * heading breadcrumbs) and keeps it visible inside the outline list only.
+   * heading breadcrumbs) and keeps it visible by scrolling the panel pane only.
    */
   function setActiveOutlineItem(headingId: string, force = false) {
     if (!force && headingId === activeOutlineId) return;
@@ -1345,14 +1104,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     });
     const item = activeItem as HTMLElement | null;
-    if (!item || listEl.clientHeight === 0) return;
+    const paneEl = activeOutlineHostEl;
+    if (!item || !paneEl || paneEl.clientHeight === 0) return;
+    const itemTop = item.getBoundingClientRect().top - paneEl.getBoundingClientRect().top + paneEl.scrollTop;
     const next = computeNearestScrollTop(
-      item.offsetTop,
-      item.offsetTop + item.offsetHeight,
-      listEl.scrollTop,
-      listEl.clientHeight
+      itemTop,
+      itemTop + item.offsetHeight,
+      paneEl.scrollTop,
+      paneEl.clientHeight
     );
-    if (next !== null) listEl.scrollTop = next;
+    if (next !== null) paneEl.scrollTop = next;
   }
 
   function updateStickyHeaders() {
@@ -3135,8 +2896,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           diffBar.setAttribute('data-diff-entry', activeDiff.id);
           diffBar.innerHTML =
             `<span class="sb-diff-badge">Updated externally</span>` +
-            `<button type="button" class="sb-btn sb-diff-accept" data-diff-act="accept">Accept</button>` +
-            `<button type="button" class="sb-btn sb-diff-reject" data-diff-act="reject">Reject</button>`;
+            `<div class="sb-diff-actions">` +
+            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-accept" data-diff-act="accept" title="Accept change" aria-label="Accept change">${iconSvg('check', 14)}</button>` +
+            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-reject" data-diff-act="reject" title="Reject change" aria-label="Reject change">${iconSvg('close', 14)}</button>` +
+            `</div>`;
           wrapper.prepend(diffBar);
           wireDiffActions(wrapper, activeDiff);
         }
@@ -3341,6 +3104,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.append(outlineHost, commentsHost);
     applyRightPanelLayout();
 
+    // Details and File metadata share one card (two collapsible sections), above the outline.
+    const infoCard = document.createElement('div');
+    infoCard.className = 'sb-info-card';
+    outlineHost.appendChild(infoCard);
+
     if (jiraFrontmatter) {
       const card = document.createElement('details');
       card.className = 'sb-jira-panel sb-file-meta-panel';
@@ -3365,7 +3133,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       body.innerHTML = jiraFrontmatter.gridHtml;
 
       card.append(header, body);
-      outlineHost.appendChild(card);
+      infoCard.appendChild(card);
 
       const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
       editBtn.addEventListener('click', (ev) => {
@@ -3468,7 +3236,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       open: !fileMetadataCollapsed,
       onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
     });
-    outlineHost.appendChild(fileMetaSection);
+    infoCard.appendChild(fileMetaSection);
     setActiveOutlineItem(activeOutlineId, true);
   }
 
@@ -3740,7 +3508,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
-  drawerBtnEl.addEventListener('click', () => void toggleDrawer());
+  drawerBtnEl.addEventListener('click', () => {
+    // A click on a hover-opened drawer keeps it open instead of closing it.
+    if (drawerOpenedByHover && drawerEl.classList.contains('open')) {
+      drawerOpenedByHover = false;
+      return;
+    }
+    void toggleDrawer();
+  });
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
     if (drawerPinned) {
       drawerPinned = false;
@@ -3757,45 +3532,42 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(settings);
     applyDrawerLayout();
   });
-  drawerCollapseAllBtnEl.addEventListener('click', () => {
-    const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
-    if (anyExpanded) {
-      expandedDirs.clear();
-    } else {
-      allDirs.forEach((d) => expandedDirs.add(d));
-    }
-    persistExpandedDirs();
-    updateCollapseAllButton();
-    renderTreeView();
-  });
-
-  drawerHoverZoneEl.addEventListener('mouseenter', () => {
+  function openDrawerOnHover() {
     if (drawerHoverTimer) {
       clearTimeout(drawerHoverTimer);
       drawerHoverTimer = null;
     }
-    if (!drawerPinned) void toggleDrawer(true);
-  });
+    if (drawerPinned || drawerEl.classList.contains('open')) return;
+    drawerOpenedByHover = hoverFromFilesButton;
+    void toggleDrawer(true);
+  }
+
+  function scheduleDrawerHoverClose() {
+    if (drawerPinned || drawerEl.classList.contains('is-resizing') || document.activeElement === drawerSearchEl) {
+      return;
+    }
+    if (hoverFromFilesButton && !drawerOpenedByHover) return; // opened by click: stays open
+    drawerHoverTimer = setTimeout(() => {
+      if (!drawerPinned && !drawerEl.matches(':hover') && !drawerBtnEl.matches(':hover')) {
+        void toggleDrawer(false);
+      }
+    }, 240);
+  }
+
+  if (hoverFromFilesButton) {
+    drawerHoverZoneEl.hidden = true;
+    drawerBtnEl.addEventListener('mouseenter', openDrawerOnHover);
+    drawerBtnEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
+  } else {
+    drawerHoverZoneEl.addEventListener('mouseenter', openDrawerOnHover);
+  }
   drawerEl.addEventListener('mouseenter', () => {
     if (drawerHoverTimer) {
       clearTimeout(drawerHoverTimer);
       drawerHoverTimer = null;
     }
   });
-  drawerEl.addEventListener('mouseleave', () => {
-    if (
-      !drawerPinned &&
-      !drawerEl.classList.contains('is-resizing') &&
-      document.activeElement !== drawerSearchEl
-    ) {
-      drawerHoverTimer = setTimeout(() => {
-        if (!drawerPinned && !drawerEl.matches(':hover')) {
-          void toggleDrawer(false);
-        }
-      }, 240);
-    }
-  });
+  drawerEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
 
   drawerResizerEl.addEventListener('mousedown', (e) => {
     e.preventDefault();
@@ -3835,99 +3607,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
     actionBar.close();
     renderDocument();
-  });
-
-  drawerSearchEl.addEventListener('input', () => {
-    renderTreeView();
-  });
-
-  function activateTreeFileItem(filePath: string, headingSlug: string | null) {
-    if (!headingSlug && isMarkdownFile(filePath)) {
-      if (filePath === activePath) {
-        if (expandedHeadingFiles.has(filePath)) {
-          expandedHeadingFiles.delete(filePath);
-        } else {
-          fileHeadingsCache.set(filePath, extractHeadingsUpToH3(currentText));
-          expandedHeadingFiles.add(filePath);
-        }
-        renderTreeView();
-        return;
-      }
-      expandedHeadingFiles.add(filePath);
-    }
-    if (!drawerPinned) void toggleDrawer(false);
-    void loadFile(filePath, headingSlug);
-  }
-
-  function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
-    const expanding = !expandedDirs.has(dirPath);
-    if (expanding) {
-      expandedDirs.add(dirPath);
-      persistExpandedDirs();
-      updateCollapseAllButton();
-      renderTreeView(dirPath);
-      return;
-    }
-    expandedDirs.delete(dirPath);
-    persistExpandedDirs();
-    updateCollapseAllButton();
-    if (dirEl) {
-      dirEl.setAttribute('aria-expanded', 'false');
-      const iconHost = dirEl.querySelector('.sb-tree-folder-icon');
-      if (iconHost) iconHost.innerHTML = iconSvg('folder', 13);
-    }
-    const childrenEl = treeEl.querySelector(
-      `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
-    ) as HTMLElement | null;
-    animateFolderCollapse(childrenEl, () => {
-      if (!expandedDirs.has(dirPath)) {
-        renderTreeView();
-      }
-    });
-  }
-
-  treeEl.addEventListener('scroll', () => {
-    updateTreeBreadcrumbs();
-  }, { passive: true });
-
-  treeBreadcrumbsInnerEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('[data-tree-breadcrumb-path]') as HTMLElement | null;
-    const dirPath = btn?.dataset.treeBreadcrumbPath;
-    if (!dirPath) return;
-    const dirEl = Array.from(treeEl.querySelectorAll('.sb-tree-dir')).find(
-      (el) => (el as HTMLElement).dataset.toggleDir === dirPath
-    ) as HTMLElement | undefined;
-    if (dirEl) {
-      dirEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
-
-  treeEl.addEventListener('click', (e) => {
-    const rawTarget = e.target as HTMLElement;
-    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
-    if (dirTarget?.dataset.toggleDir) {
-      toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
-      return;
-    }
-    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
-    if (target?.dataset.openPath) {
-      activateTreeFileItem(target.dataset.openPath, target.dataset.openHeading ?? null);
-    }
-  });
-  treeEl.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const rawTarget = e.target as HTMLElement;
-    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
-    if (dirTarget?.dataset.toggleDir) {
-      e.preventDefault();
-      toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
-      return;
-    }
-    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
-    if (target?.dataset.openPath) {
-      e.preventDefault();
-      activateTreeFileItem(target.dataset.openPath, target.dataset.openHeading ?? null);
-    }
   });
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
@@ -5244,17 +4923,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   // Live "being updated" signal: any write the host reports, for any file.
-  adapter.onFileActivity?.((path) => {
-    fileActivity.record(path, activePath);
-    updateFileActivityUi();
-    clearTimeout(fileActivityTimers.get(path));
-    fileActivityTimers.set(
-      path,
-      setTimeout(() => {
-        fileActivityTimers.delete(path);
-        updateFileActivityUi();
-      }, UPDATING_WINDOW_MS + 50)
-    );
+  adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+  adapter.onExpandedDirsChanged?.((dirs) => {
+    settings = { ...settings, expandedDirs: dirs };
+    fileBrowser.setExpandedDirs(dirs);
+    fileBrowser.render();
   });
 
   adapter.onExternalChange((evt) => {
