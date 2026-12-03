@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseFrontmatterLineMeta,
+  spliceFrontmatterValue,
+} from '../src/markdown/frontmatter.ts';
+
+test('spliceFrontmatterValue preserves all other lines and LF/CRLF byte-for-byte', () => {
+  const lf = [
+    '---',
+    '# header comment',
+    'title: Old Title',
+    'status: draft  # workflow state',
+    'owner: Alice',
+    '---',
+    '',
+    '# Body Heading',
+    'status: should-not-change',
+    '',
+  ].join('\n');
+
+  const updatedLf = spliceFrontmatterValue(lf, 'status', 'approved');
+  assert.equal(
+    updatedLf,
+    [
+      '---',
+      '# header comment',
+      'title: Old Title',
+      'status: approved  # workflow state',
+      'owner: Alice',
+      '---',
+      '',
+      '# Body Heading',
+      'status: should-not-change',
+      '',
+    ].join('\n')
+  );
+
+  const crlf = lf.replace(/\n/g, '\r\n');
+  const updatedCrlf = spliceFrontmatterValue(crlf, 'title', 'New Title');
+  assert.equal(
+    updatedCrlf,
+    [
+      '---',
+      '# header comment',
+      'title: New Title',
+      'status: draft  # workflow state',
+      'owner: Alice',
+      '---',
+      '',
+      '# Body Heading',
+      'status: should-not-change',
+      '',
+    ].join('\r\n')
+  );
+});
+
+test('spliceFrontmatterValue returns identical markdown on no-op', () => {
+  const md = [
+    '---',
+    'title: "Alpha: Beta"',
+    'status: draft',
+    'empty:',
+    '---',
+    '',
+    'Body',
+  ].join('\n');
+
+  assert.equal(spliceFrontmatterValue(md, 'status', 'draft'), md);
+  assert.equal(spliceFrontmatterValue(md, 'title', 'Alpha: Beta'), md);
+  assert.equal(spliceFrontmatterValue(md, 'empty', ''), md);
+});
+
+test('nested objects, block scalars, and lists are marked non-editable and return null on splice', () => {
+  const md = [
+    '---',
+    'title: Spec',
+    'meta:',
+    '  author: Bob',
+    '  team: Core',
+    'summary: |',
+    '  Line 1',
+    '  Line 2',
+    'abstract: >',
+    '  Folded line',
+    'tags:',
+    '  - api',
+    '  - v2',
+    'inlineTags: [one, two]',
+    '---',
+    '',
+    '# Doc',
+  ].join('\n');
+
+  const metas = parseFrontmatterLineMeta(md);
+  const byKey = new Map(metas.map((m) => [m.key, m]));
+
+  assert.equal(byKey.get('title')?.scalarEditable, true);
+  assert.equal(byKey.get('meta')?.scalarEditable, false);
+  assert.equal(byKey.get('summary')?.scalarEditable, false);
+  assert.equal(byKey.get('abstract')?.scalarEditable, false);
+  assert.equal(byKey.get('tags')?.scalarEditable, false);
+  assert.equal(byKey.get('inlineTags')?.scalarEditable, false);
+  assert.equal(byKey.has('author'), false);
+
+  assert.equal(spliceFrontmatterValue(md, 'meta', 'x'), null);
+  assert.equal(spliceFrontmatterValue(md, 'summary', 'x'), null);
+  assert.equal(spliceFrontmatterValue(md, 'abstract', 'x'), null);
+  assert.equal(spliceFrontmatterValue(md, 'tags', 'x'), null);
+  assert.equal(spliceFrontmatterValue(md, 'inlineTags', 'x'), null);
+  assert.equal(spliceFrontmatterValue(md, 'missing', 'x'), null);
+});
+
+test('spliceFrontmatterValue safely quotes values with special characters', () => {
+  const md = ['---', 'title: Plain', 'note: OK', '---', '', 'Text'].join('\n');
+
+  const withColon = spliceFrontmatterValue(md, 'title', 'Auth: Login Flow');
+  assert.equal(withColon, ['---', 'title: "Auth: Login Flow"', 'note: OK', '---', '', 'Text'].join('\n'));
+
+  const withHash = spliceFrontmatterValue(md, 'note', 'See #123');
+  assert.equal(withHash, ['---', 'title: Plain', 'note: "See #123"', '---', '', 'Text'].join('\n'));
+
+  const withSpaces = spliceFrontmatterValue(md, 'note', ' padded ');
+  assert.equal(withSpaces, ['---', 'title: Plain', 'note: " padded "', '---', '', 'Text'].join('\n'));
+});
+
+test('returns empty meta and null splice when document has no valid frontmatter', () => {
+  const noFm = '---\nJust a thematic break\n---\n';
+  assert.deepEqual(parseFrontmatterLineMeta(noFm), []);
+  assert.equal(spliceFrontmatterValue(noFm, 'title', 'X'), null);
+});

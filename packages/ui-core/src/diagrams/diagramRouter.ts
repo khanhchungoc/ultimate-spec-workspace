@@ -296,45 +296,21 @@ function exportSvgToPng(doc: Document, svgMarkup: string, filename: string): voi
 
 function buildDiagramCardShell(
   doc: Document,
-  descriptor: DiagramDescriptor,
-  showHeader = true
+  descriptor: DiagramDescriptor
 ): { card: HTMLElement; actionsEl: HTMLElement } {
   const card = doc.createElement('div');
-  card.className = showHeader
-    ? `sb-diagram-card sb-diagram-kind-${descriptor.kind}`
-    : `sb-diagram-card sb-diagram-kind-${descriptor.kind} sb-diagram-no-header`;
+  card.className = `sb-diagram-card sb-diagram-kind-${descriptor.kind} sb-diagram-no-header`;
   card.setAttribute('data-diagram-kind', descriptor.kind);
   if (descriptor.path) {
     card.setAttribute('data-diagram-path', descriptor.path);
   }
 
   const actionsEl = doc.createElement('div');
-  actionsEl.className = 'sb-diagram-actions';
-
-  if (showHeader) {
-    const bar = doc.createElement('div');
-    bar.className = 'sb-diagram-bar';
-
-    const meta = doc.createElement('div');
-    meta.className = 'sb-diagram-meta';
-
-    const titleEl = doc.createElement('span');
-    titleEl.className = 'sb-diagram-title';
-    titleEl.textContent = descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`;
-
-    meta.appendChild(titleEl);
-
-    if (descriptor.path && descriptor.title && descriptor.title !== descriptor.path) {
-      const pathEl = doc.createElement('span');
-      pathEl.className = 'sb-diagram-path';
-      pathEl.textContent = descriptor.path;
-      meta.appendChild(pathEl);
-    }
-
-    bar.appendChild(meta);
-    bar.appendChild(actionsEl);
-    card.appendChild(bar);
-  }
+  actionsEl.className = 'sb-diagram-floating-toolbar sb-diagram-actions';
+  actionsEl.setAttribute('role', 'toolbar');
+  actionsEl.setAttribute('aria-label', `${KIND_LABELS[descriptor.kind]} diagram actions`);
+  actionsEl.hidden = true;
+  card.appendChild(actionsEl);
 
   return { card, actionsEl };
 }
@@ -416,7 +392,7 @@ function mountHtmlDiagram(
   );
 
   card.appendChild(iframe);
-  const interaction = attachDiagramInteraction(doc, card, () => iframe);
+  const interaction = attachDiagramInteraction(doc, card, () => iframe, { toolbar: actionsEl });
 
   const onMessage = (event: MessageEvent) => {
     const msg = event.data as { type?: string; html?: unknown } | null;
@@ -508,7 +484,7 @@ function mountMermaidDiagram(
   card.appendChild(viewport);
 
   const fsCtrl = setupFullscreenControl(doc, card);
-  const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport);
+  const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport, { toolbar: actionsEl });
 
   const win = typeof window !== 'undefined' ? window : null;
   const onMessage = (event: MessageEvent) => {
@@ -956,15 +932,18 @@ function mountOfflineDiagram(
   );
 
   card.appendChild(body);
+  const interaction = attachDiagramInteraction(doc, card, () => body, { toolbar: actionsEl });
 
   return {
     updateContent(nextContent: string) {
       body.innerHTML = renderOfflineCardHtml(descriptor, nextContent);
+      interaction.sync();
     },
     getIframe() {
       return null;
     },
     destroy() {
+      interaction.destroy();
       card.remove();
     },
   };
@@ -978,8 +957,7 @@ export function mountDiagramCard(
   callbacks: DiagramMountCallbacks = {}
 ): DiagramMountHandle {
   const doc = hostEl.ownerDocument ?? document;
-  const showHeader = Boolean(callbacks.standalone) || !(descriptor.kind === 'mermaid' && descriptor.source === 'fence');
-  const { card, actionsEl } = buildDiagramCardShell(doc, descriptor, showHeader);
+  const { card, actionsEl } = buildDiagramCardShell(doc, descriptor);
   if (callbacks.standalone) {
     card.classList.add('sb-diagram-standalone');
   }
