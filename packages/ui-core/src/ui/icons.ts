@@ -68,7 +68,9 @@ export type IconName =
   | 'row-add'
   | 'search'
   | 'col-add'
-  | 'blocks';
+  | 'blocks'
+  | 'review'
+  | 'panel-right';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -161,6 +163,8 @@ const ICON_PATHS: Record<IconName, string> = {
   'row-add': '<rect width="18" height="12" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M12 17v4"/><path d="M10 19h4"/>',
   'col-add': '<rect width="12" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M17 12h4"/><path d="M19 10v4"/>',
   blocks: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  review: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="m9 10 2 2 4-4"/>',
+  'panel-right': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
 };
 
 /** Icon per callout (GitHub alert) type; shared by the renderer and the action bar. */

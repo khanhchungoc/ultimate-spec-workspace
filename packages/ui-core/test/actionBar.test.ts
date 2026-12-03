@@ -4,8 +4,10 @@ import {
   formatShortcutHint,
   getActionBarGroups,
   getBlockMenuItems,
+  getVisibleBlockMenuSections,
   getCalloutKindInfo,
   getBlockTypeLabel,
+  renderItemHtml,
 } from '../src/ui/actionBar.ts';
 import {
   buildCommentMarkdown,
@@ -30,16 +32,16 @@ function findItem(groups: ReturnType<typeof getActionBarGroups>, id: string) {
   return groups.flatMap((g) => g.items).find((i) => i.id === id);
 }
 
-test('getActionBarGroups shares compact Add block dropdown, Comment, and Overflow in insert mode', () => {
+test('getActionBarGroups shares compact Add block dropdown and Comment without empty overflow in insert mode', () => {
   const groups = getActionBarGroups({ mode: 'insert', target: 'empty' });
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['block-type', 'review', 'overflow']
+    ['block-type', 'review']
   );
   const ids = collectIds(groups);
   assert.ok(ids.includes('submenu:insert-block'));
   assert.ok(ids.includes('submenu:comment'));
-  assert.ok(ids.includes('submenu:overflow'));
+  assert.ok(!ids.includes('submenu:overflow'));
   assert.ok(!ids.includes('fmt:bold'));
   assert.ok(!ids.includes('action:quote'));
   assert.ok(!ids.includes('block:delete'));
@@ -73,9 +75,10 @@ test('getActionBarGroups hides block dropdown, freeze, and add/remove col/row in
   assert.ok(ids.includes('fmt:link'));
   assert.ok(ids.includes('fmt:ul'));
   assert.ok(ids.includes('fmt:ol'));
+  assert.ok(ids.includes('fmt:clear'));
   assert.ok(ids.includes('submenu:comment'));
   assert.ok(ids.includes('action:quote'));
-  assert.ok(ids.includes('submenu:overflow'));
+  assert.ok(!ids.includes('submenu:overflow'));
 
   // Irrelevant or forbidden inside a table cell:
   assert.ok(!ids.includes('submenu:block-type'));
@@ -102,11 +105,12 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   const ids = collectIds(groups);
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['block-type', 'text-style', 'review', 'overflow']
+    ['block-type', 'text-style', 'review']
   );
 
   // Old separate block conversion buttons are consolidated into submenu:block-type
   assert.ok(ids.includes('submenu:block-type'));
+  assert.ok(!ids.includes('submenu:overflow'));
   assert.ok(!ids.includes('submenu:convert-heading'));
   assert.ok(!ids.includes('convert:bulletList'));
   assert.ok(!ids.includes('convert:orderedList'));
@@ -123,13 +127,22 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   const textStyleGroup = groups.find((g) => g.id === 'text-style');
   assert.deepEqual(
     textStyleGroup?.items.map((i) => i.id),
-    ['fmt:bold', 'fmt:italic', 'fmt:underline', 'fmt:strikethrough', 'fmt:code', 'fmt:link']
+    ['fmt:bold', 'fmt:italic', 'fmt:underline', 'fmt:strikethrough', 'fmt:code', 'fmt:link', 'fmt:clear']
   );
 
+  const clearItem = findItem(groups, 'fmt:clear');
+  assert.equal(clearItem?.icon, 'clear-format');
+  assert.equal(clearItem?.iconOnly, true);
+  assert.equal(clearItem?.pressed, undefined);
+
   const blockTypeItem = findItem(groups, 'submenu:block-type');
-  assert.equal(blockTypeItem?.label, 'H2');
+  assert.equal(blockTypeItem?.ariaLabel, 'Text style: H2');
   assert.equal(blockTypeItem?.icon, 'heading-2');
   assert.equal(blockTypeItem?.isDropdown, true);
+  assert.equal(blockTypeItem?.compactDropdown, true);
+  const blockTypeHtml = renderItemHtml(blockTypeItem!);
+  assert.ok(blockTypeHtml.includes('sb-actionbar-compact-dropdown'));
+  assert.ok(!blockTypeHtml.includes('sb-actionbar-label'));
 
   const boldItem = findItem(groups, 'fmt:bold');
   assert.equal(boldItem?.iconOnly, true);
@@ -286,16 +299,17 @@ test('getActionBarGroups supports multiBlock selection with formatting, review, 
   const textIds = collectIds(withText);
   assert.deepEqual(
     withText.map((g) => g.id),
-    ['text-style', 'review', 'selection-ops', 'overflow']
+    ['text-style', 'review', 'selection-ops']
   );
   assert.ok(textIds.includes('fmt:bold'));
   assert.ok(textIds.includes('fmt:italic'));
   assert.ok(textIds.includes('fmt:code'));
+  assert.ok(textIds.includes('fmt:clear'));
   assert.ok(!textIds.includes('fmt:link'));
   assert.ok(textIds.includes('submenu:comment'));
   assert.ok(textIds.includes('action:quote'));
   assert.ok(textIds.includes('selection:delete'));
-  assert.ok(textIds.includes('submenu:overflow'));
+  assert.ok(!textIds.includes('submenu:overflow'));
   assert.equal(findItem(withText, 'fmt:bold')?.pressed, true);
   assert.equal(findItem(withText, 'selection:delete')?.danger, true);
 
@@ -333,15 +347,67 @@ test('getActionBarGroups splits turn-into into Text, List and Block dropdowns, p
   assert.ok(!collectIds(para).includes('submenu:callout-type'));
 });
 
-test('getBlockMenuItems lists H1-H6 and a single Callout entry that inserts a Note', () => {
+test('getBlockMenuItems lists H1-H6 with secondary on H4-H6 and a single Callout entry that inserts a Note', () => {
   const menu = getBlockMenuItems(true);
   assert.deepEqual(
     menu.textAndHeadings.map((o) => o.kind),
     ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
   );
+  assert.deepEqual(
+    menu.textAndHeadings.filter((o) => o.secondary).map((o) => o.kind),
+    ['heading4', 'heading5', 'heading6']
+  );
   const callouts = menu.blocks.filter((o) => String(o.kind).startsWith('alert'));
   assert.deepEqual(callouts.map((o) => [o.kind, o.label]), [['alertNote', 'Callout']]);
   assert.ok([...menu.textAndHeadings, ...menu.lists, ...menu.blocks].every((o) => o.icon));
+});
+
+test('getVisibleBlockMenuSections collapses H4-H6 behind More headings unless expanded, active H4-H6, or filtered', () => {
+  const paraDefault = getVisibleBlockMenuSections('submenu:block-type', { mode: 'selection', target: 'prose' });
+  assert.deepEqual(
+    paraDefault.textAndHeadings.map((o) => o.kind),
+    ['paragraph', 'heading1', 'heading2', 'heading3']
+  );
+  assert.equal(paraDefault.showMoreHeadings, true);
+
+  const paraExpanded = getVisibleBlockMenuSections('submenu:block-type', { mode: 'selection', target: 'prose' }, '', true);
+  assert.deepEqual(
+    paraExpanded.textAndHeadings.map((o) => o.kind),
+    ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
+  );
+  assert.equal(paraExpanded.showMoreHeadings, false);
+
+  const h5Active = getVisibleBlockMenuSections('submenu:block-type', {
+    mode: 'selection',
+    target: 'heading',
+    headingDepth: 5,
+  });
+  assert.deepEqual(
+    h5Active.textAndHeadings.map((o) => o.kind),
+    ['paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5', 'heading6']
+  );
+  assert.equal(h5Active.showMoreHeadings, false);
+
+  const filtered = getVisibleBlockMenuSections('submenu:block-type', { mode: 'selection', target: 'prose' }, 'h5');
+  assert.deepEqual(
+    filtered.textAndHeadings.map((o) => o.kind),
+    ['heading5']
+  );
+  assert.equal(filtered.showMoreHeadings, false);
+
+  const insertUnfiltered = getVisibleBlockMenuSections('submenu:insert-block', { mode: 'insert', target: 'empty' });
+  assert.deepEqual(
+    insertUnfiltered.textAndHeadings.map((o) => o.kind),
+    ['paragraph', 'heading1', 'heading2', 'heading3']
+  );
+  assert.equal(insertUnfiltered.showMoreHeadings, true);
+
+  const insertFiltered = getVisibleBlockMenuSections('submenu:insert-block', { mode: 'insert', target: 'empty' }, 'heading 6');
+  assert.deepEqual(
+    insertFiltered.textAndHeadings.map((o) => o.kind),
+    ['heading6']
+  );
+  assert.equal(insertFiltered.showMoreHeadings, false);
 });
 
 test('getCalloutKindInfo maps callout keywords to labels and icons', () => {

@@ -1,5 +1,6 @@
 import type { FileOp, FileOpResult, FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
-import { createFileBrowser, type FileBrowserController } from './fileBrowser.ts';
+import { createFileBrowser, type FileBrowserController, type FileMenuAction } from './fileBrowser.ts';
+export type { FileMenuAction };
 import type { FileActivityKind } from './fileActivity.ts';
 import { applyRootTheme } from './rootTheme.ts';
 
@@ -31,6 +32,8 @@ export interface FileBrowserViewHost {
   addFileNote?(relativePath: string): void;
   /** File management (same as the Files drawer). */
   fileOp?(op: FileOp): Promise<FileOpResult>;
+  /** Delegate right-click menu to VS Code's native `webview/context` menu. */
+  nativeContextMenu?: boolean;
 }
 
 export interface ActivityLogEntry {
@@ -54,6 +57,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
+    nativeContextMenu: host.nativeContextMenu,
   });
   const applyReviewState = (state: ReviewSyncState | undefined) =>
     browser.setReviewState({

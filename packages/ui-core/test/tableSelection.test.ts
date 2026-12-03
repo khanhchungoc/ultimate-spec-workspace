@@ -8,7 +8,6 @@ import {
   isContiguous,
   moveBlock,
   normalizeRect,
-  overflowFadeState,
   rangeIndices,
   rectCellCount,
   rectToTsv,
@@ -89,11 +88,4 @@ test('moveBlock moves a contiguous block up and down', () => {
 
 test('removeIndices drops several entries', () => {
   assert.deepEqual(removeIndices(['a', 'b', 'c', 'd'], [0, 2]), ['b', 'd']);
-});
-
-test('overflowFadeState reflects scroll position', () => {
-  assert.deepEqual(overflowFadeState(0, 500, 500), { left: false, right: false });
-  assert.deepEqual(overflowFadeState(0, 500, 900), { left: false, right: true });
-  assert.deepEqual(overflowFadeState(200, 500, 900), { left: true, right: true });
-  assert.deepEqual(overflowFadeState(400, 500, 900), { left: true, right: false });
 });
