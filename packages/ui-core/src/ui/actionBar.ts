@@ -677,6 +677,8 @@ export function createActionBar(
   let openSubmenuId: string | null = null;
   let lastTriggerBtn: HTMLElement | null = null;
   let menuFilterQuery = '';
+  // Where the bar sits relative to the text it acts on; menus open away from that text.
+  let barPlacement: 'above' | 'below' = 'above';
   const hintPopovers: HTMLElement[] = [];
   let hintSeq = 0;
 
@@ -761,8 +763,9 @@ export function createActionBar(
       8,
       Math.min(window.innerWidth - boxW - 8, anchorRect.left + anchorRect.width / 2 - boxW / 2)
     );
-    const top =
-      anchorRect.top >= boxH + 56 ? anchorRect.top - boxH - 8 : anchorRect.bottom + 8;
+    const fitsAbove = anchorRect.top >= boxH + 56;
+    const top = fitsAbove ? anchorRect.top - boxH - 8 : anchorRect.bottom + 8;
+    barPlacement = fitsAbove ? 'above' : 'below';
     box.style.left = `${Math.round(left)}px`;
     box.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - boxH - 8, top)))}px`;
   };
@@ -774,8 +777,14 @@ export function createActionBar(
     const alignRight = triggerBtn.dataset.actId === 'submenu:overflow';
     const rawLeft = alignRight ? tRect.right - pW : tRect.left;
     const left = Math.max(8, Math.min(window.innerWidth - pW - 8, rawLeft));
+    // Open away from the text: upward when the bar is above it, downward when below.
+    // Flip only when the preferred side has no room.
     const fitsBelow = tRect.bottom + 6 + pH <= window.innerHeight - 8;
-    const top = fitsBelow ? tRect.bottom + 6 : Math.max(8, tRect.top - pH - 6);
+    const fitsAbove = tRect.top - pH - 6 >= 8;
+    const openUp = barPlacement === 'above' ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
+    const top = openUp
+      ? Math.max(8, tRect.top - pH - 6)
+      : Math.min(tRect.bottom + 6, Math.max(8, window.innerHeight - pH - 8));
     subPop.style.left = `${Math.round(left)}px`;
     subPop.style.top = `${Math.round(top)}px`;
   };
