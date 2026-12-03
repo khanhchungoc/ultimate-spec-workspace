@@ -61,3 +61,10 @@ test('gherkin blocks color keywords and hang wrapped lines after the keyword', (
   assert.match(html, /<div class="gh-line" style="--gh-indent:0ch"><br><\/div>/);
   assert.match(html, /<span class="gh-comment"># note<\/span>/);
 });
+
+test('gherkin rendering also matches bdd, cucumber, and unlabeled gherkin blocks', () => {
+  assert.match(renderCodeBlockHtml('Scenario: A\n  Given x', 'bdd'), /spec-gherkin/);
+  assert.match(renderCodeBlockHtml('Scenario: A\n  Given x', 'cucumber'), /spec-gherkin/);
+  assert.match(renderCodeBlockHtml('Scenario: A\n  Given x', ''), /spec-gherkin/);
+  assert.equal(renderCodeBlockHtml('const x = 1;', ''), '<pre class="spec-code" data-lang=""><code>const x = 1;</code></pre>');
+});

@@ -6,7 +6,7 @@ import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
-import { gherkinLinesHtml, isGherkinLang } from './gherkin.ts';
+import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
 
 export function escapeHtml(input: string): string {
@@ -20,7 +20,7 @@ export function escapeHtml(input: string): string {
 
 /** Single source for every fenced/code-file block: `<pre class="spec-code">` with syntax colors when the language is known. */
 export function renderCodeBlockHtml(code: string, lang: string | null | undefined): string {
-  if (isGherkinLang(lang)) {
+  if (isGherkinBlock(code, lang)) {
     return `<pre class="spec-code spec-gherkin" data-lang="${escapeHtml(lang ?? '')}"><code>${gherkinLinesHtml(code)}</code></pre>`;
   }
   const highlighted = highlightCode(code, lang);
