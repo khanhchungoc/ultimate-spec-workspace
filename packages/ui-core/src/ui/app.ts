@@ -6,6 +6,8 @@ import {
   type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
+import { wrapHighlighted } from './highlightedTextarea.ts';
+import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
@@ -3177,7 +3179,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         recomputeDiffs();
         updateSaveUi();
       });
-      docEl.appendChild(rawEditor);
+      docEl.appendChild(wrapHighlighted(rawEditor, (code) => highlightMarkdownSource(code), 'sb-hl-md sb-hl-doc'));
       if (sameFile) {
         if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
         if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;

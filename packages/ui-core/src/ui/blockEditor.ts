@@ -1,6 +1,8 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
+import { highlightCode } from '../markdown/codeHighlight.ts';
+import { wrapHighlighted } from './highlightedTextarea.ts';
 import {
   blockNavDirection,
   handleEditorFormattingShortcut,
@@ -498,10 +500,18 @@ export function mountVisualBlockEditor(
     let cleanedUp = false;
 
     blockEl.innerHTML = '';
-    const codeTextarea =
-      !isFrontmatter && isGherkinBlock(initialVal, lang) ? createGherkinEditor(initialVal) : document.createElement('textarea');
+    const isGherkin = !isFrontmatter && isGherkinBlock(initialVal, lang);
+    const codeTextarea = isGherkin ? createGherkinEditor(initialVal) : document.createElement('textarea');
     codeTextarea.classList.add('sb-raw-textarea', 'sb-code-edit-textarea');
     codeTextarea.value = initialVal;
+    // Live colours: other languages colour a copy behind the textarea (so native undo and caret stay intact).
+    const codeBox: HTMLElement = isGherkin
+      ? codeTextarea
+      : wrapHighlighted(
+          codeTextarea,
+          (code) => highlightCode(code, isFrontmatter ? 'yaml' : lang),
+          /^(md|markdown)$/i.test(lang) ? 'sb-hl-md' : ''
+        );
     const syncCodeRows = () => {
       codeTextarea.rows = Math.max(1, codeTextarea.value.split(/\r?\n/).length);
     };
@@ -513,7 +523,7 @@ export function mountVisualBlockEditor(
     rawTextarea.rows = Math.max(3, block.raw.split(/\r?\n/).length);
     rawTextarea.style.display = 'none';
 
-    blockEl.append(codeTextarea, rawTextarea);
+    blockEl.append(codeBox, rawTextarea);
 
     const toolbar = createEditorToolbar(
       `
@@ -576,7 +586,7 @@ export function mountVisualBlockEditor(
               ? block.raw
               : wrapValue(codeTextarea.value);
           rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
-          codeTextarea.style.display = 'none';
+          codeBox.style.display = 'none';
           rawTextarea.style.display = 'block';
           rawToggleBtn.setAttribute('aria-pressed', 'true');
           rawTextarea.focus();
@@ -590,7 +600,7 @@ export function mountVisualBlockEditor(
             syncCodeRows();
           }
           rawTextarea.style.display = 'none';
-          codeTextarea.style.display = 'block';
+          codeBox.style.display = '';
           rawToggleBtn.setAttribute('aria-pressed', 'false');
           codeTextarea.focus();
           positionFloatingToolbar(toolbar, codeTextarea);
