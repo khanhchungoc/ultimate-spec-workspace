@@ -29,7 +29,8 @@
     "onStartupFinished",
     "onCustomEditor:baSpecBrowser.editor",
     "onCommand:baSpecBrowser.open",
-    "onCommand:baSpecBrowser.focusMode"
+    "onCommand:baSpecBrowser.focusMode",
+    "onCommand:baSpecBrowser.installDiagramSkill"
   ],
   "main": "./out/extension.js",
   "files": [
@@ -62,6 +63,10 @@
       {
         "command": "baSpecBrowser.focusMode",
         "title": "Ultimate Spec Explorer: Focus Mode"
+      },
+      {
+        "command": "baSpecBrowser.installDiagramSkill",
+        "title": "Ultimate Spec Explorer: Install Ultimate Diagram Skill"
       },
       {
         "command": "baSpecBrowser.ctx.newFile",
@@ -250,10 +255,20 @@
           "type": "webview"
         }
       ]
+    },
+    "configuration": {
+      "title": "Ultimate Spec Explorer",
+      "properties": {
+        "baSpecBrowser.promptDiagramSkillInstall": {
+          "type": "boolean",
+          "default": true,
+          "description": "Prompt on startup to install or update the bundled Ultimate Diagram skill for your AI coding assistants."
+        }
+      }
     }
   },
   "scripts": {
-    "build": "node scripts/copy-ui.mjs && tsc -p ./",
+    "build": "node scripts/copy-ui.mjs && node scripts/copy-skill.mjs && tsc -p ./",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "package": "vsce package --no-dependencies"
   },
