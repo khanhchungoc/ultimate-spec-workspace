@@ -3,11 +3,22 @@ import { escapeHtml } from './renderer.ts';
 /** Fence tags that get Gherkin rendering (colored keywords, wrapped lines hang under the text). */
 export function isGherkinLang(lang: string | null | undefined): boolean {
   const key = (lang ?? '').trim().toLowerCase();
-  return key === 'gherkin' || key === 'feature';
+  return key === 'gherkin' || key === 'feature' || key === 'bdd' || key === 'cucumber';
 }
 
 const STRUCTURE = /^(\s*)(Feature|Background|Scenario Outline|Scenario Template|Scenario|Rule|Examples|Example):[ \t]?/;
 const STEP = /^(\s*)(Given|When|Then|And|But|\*)(?=\s|$)[ \t]?/;
+const STEP_WORD = /^(\s*)(Given|When|Then|And|But)(?=\s|$)/;
+
+/**
+ * True when the block is tagged as Gherkin or is an unlabeled block with Gherkin structure + steps.
+ */
+export function isGherkinBlock(code: string, lang: string | null | undefined): boolean {
+  if (isGherkinLang(lang)) return true;
+  if ((lang ?? '').trim()) return false;
+  const lines = code.split(/\r?\n/);
+  return lines.some((l) => STRUCTURE.test(l)) && lines.some((l) => STEP_WORD.test(l));
+}
 
 /** One line as HTML. `--gh-indent` is the width up to the text after the keyword; wrapped lines hang there. */
 function lineHtml(line: string): string {

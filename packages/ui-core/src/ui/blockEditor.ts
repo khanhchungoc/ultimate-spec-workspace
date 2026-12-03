@@ -1,6 +1,6 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
-import { createGherkinEditor, isGherkinLang } from '../markdown/gherkin.ts';
+import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import {
   blockNavDirection,
   handleEditorFormattingShortcut,
@@ -499,7 +499,7 @@ export function mountVisualBlockEditor(
 
     blockEl.innerHTML = '';
     const codeTextarea =
-      !isFrontmatter && isGherkinLang(lang) ? createGherkinEditor(initialVal) : document.createElement('textarea');
+      !isFrontmatter && isGherkinBlock(initialVal, lang) ? createGherkinEditor(initialVal) : document.createElement('textarea');
     codeTextarea.classList.add('sb-raw-textarea', 'sb-code-edit-textarea');
     codeTextarea.value = initialVal;
     const syncCodeRows = () => {
