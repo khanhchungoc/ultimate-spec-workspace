@@ -327,6 +327,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function copyPathBtnHtml(path: string): string {
+    // Review mode has its own row button (add a note); one button per row is enough.
+    if (review.active) return '';
     return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Copy Markdown path">${iconSvg('copy', 12)}</button>`;
   }
 
