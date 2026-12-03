@@ -2436,7 +2436,7 @@ a[data-spec-link]:focus-visible,
 }
 .gh-kw { color: var(--sb-accent); font-weight: 600; }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
-.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
+.sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
 /* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
 .spec-code .hljs-keyword,
