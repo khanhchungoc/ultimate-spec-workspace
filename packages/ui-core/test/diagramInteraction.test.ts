@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   attachDiagramInteraction,
+  centerOffset,
+  DEFAULT_DIAGRAM_ZOOM,
+  scaledContentHeight,
   INITIAL_FOCUS_STATE,
+  iframeFitHeight,
   injectDiagramHostScript,
   nextFocusState,
   type DiagramFocusEvent,
@@ -161,4 +165,20 @@ test('attachDiagramInteraction toggles selection classes and floating toolbar on
   assert.equal(toolbar.hidden, true);
 
   interaction.destroy();
+});
+
+test('scaledContentHeight scales the natural height and rounds up', () => {
+  assert.equal(scaledContentHeight(100, DEFAULT_DIAGRAM_ZOOM), 80);
+  assert.equal(scaledContentHeight(101, DEFAULT_DIAGRAM_ZOOM), 81);
+  assert.equal(scaledContentHeight(-5, 0.8), 0);
+});
+
+test('centerOffset centres a scaled diagram and never goes negative', () => {
+  assert.equal(centerOffset(500, 250, 0.8), 150);
+  assert.equal(centerOffset(100, 400, 0.8), 0);
+});
+
+test("iframeFitHeight leaves room for the app padding and chrome around the 80% diagram", () => {
+  assert.equal(iframeFitHeight(124, 54), Math.ceil(124 * 0.8 + 80 + 54));
+  assert.equal(iframeFitHeight(100, 0, 1), 180);
 });
