@@ -102,9 +102,6 @@ export function extractHeadingsUpToH3(md: string): Heading[] {
     });
 }
 
-// Magnifier, drawn like the other 24-grid stroke icons (icons.ts has no search icon).
-const SEARCH_ICON =
-  '<svg class="sb-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
 
 function collectDirPaths(nodes: FileTreeNode[]): string[] {
   const dirs: string[] = [];
@@ -131,7 +128,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       </div>
     </div>
     <div class="sb-fb-filter">
-      <span class="sb-fb-filter-icon" aria-hidden="true">${SEARCH_ICON}</span>
+      <span class="sb-fb-filter-icon" aria-hidden="true">${iconSvg('search', 14)}</span>
       <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false" />
       <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
     </div>
