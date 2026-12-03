@@ -104,7 +104,13 @@ body {
   --sb-syn-type: var(--sb-ide-syn-type, #267f99);
   --sb-syn-attr: var(--sb-ide-syn-attr, #0451a5);
   --sb-syn-func: var(--sb-ide-syn-func, #795e26);
-  --sb-syn-comment: var(--sb-muted);
+  --sb-syn-comment: var(--sb-ide-syn-comment, var(--sb-muted));
+  --sb-syn-literal: var(--sb-ide-syn-literal, var(--sb-syn-keyword));
+  --sb-syn-prop: var(--sb-ide-syn-prop, var(--sb-syn-attr));
+  --sb-syn-heading: var(--sb-ide-syn-heading, #800000);
+  --sb-syn-bold: var(--sb-ide-syn-bold, var(--sb-syn-keyword));
+  --sb-syn-link: var(--sb-ide-syn-link, #0451a5);
+  --sb-syn-code: var(--sb-ide-syn-code, var(--sb-syn-string));
   --sb-syn-added: var(--sb-ide-syn-added, #16a34a);
   --sb-syn-deleted: var(--sb-ide-syn-deleted, #dc2626);
   --sb-danger-fg: var(--on-danger, #ffffff);
@@ -257,6 +263,8 @@ body {
   --sb-syn-type: var(--sb-ide-syn-type, #4ec9b0);
   --sb-syn-attr: var(--sb-ide-syn-attr, #9cdcfe);
   --sb-syn-func: var(--sb-ide-syn-func, #dcdcaa);
+  --sb-syn-heading: var(--sb-ide-syn-heading, #569cd6);
+  --sb-syn-link: var(--sb-ide-syn-link, #3794ff);
   --sb-syn-added: var(--sb-ide-syn-added, #81b88b);
   --sb-syn-deleted: var(--sb-ide-syn-deleted, #c74e39);
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
@@ -2558,38 +2566,94 @@ a[data-spec-link]:focus-visible,
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
 /* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
-.spec-code .hljs-keyword,
-.spec-code .hljs-built_in,
-.spec-code .hljs-literal,
-.spec-code .hljs-meta,
-.spec-code .hljs-selector-tag { color: var(--sb-syn-keyword); }
-.spec-code .hljs-string,
-.spec-code .hljs-regexp,
-.spec-code .hljs-template-string,
-.spec-code .hljs-symbol { color: var(--sb-syn-string); }
-.spec-code .hljs-number,
-.spec-code .hljs-bullet { color: var(--sb-syn-number); }
-.spec-code .hljs-type,
-.spec-code .hljs-class .hljs-title,
-.spec-code .hljs-title.class_ { color: var(--sb-syn-type); }
-.spec-code .hljs-attr,
-.spec-code .hljs-attribute,
-.spec-code .hljs-variable,
-.spec-code .hljs-property,
-.spec-code .hljs-params { color: var(--sb-syn-attr); }
-.spec-code .hljs-title,
-.spec-code .hljs-title.function_,
-.spec-code .hljs-section { color: var(--sb-syn-func); }
-.spec-code .hljs-name,
-.spec-code .hljs-tag,
-.spec-code .hljs-selector-class,
-.spec-code .hljs-selector-id { color: var(--sb-syn-name); }
-.spec-code .hljs-comment,
-.spec-code .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
-.spec-code .hljs-addition { color: var(--sb-syn-added); }
-.spec-code .hljs-deletion { color: var(--sb-syn-deleted); }
-.spec-code .hljs-emphasis { font-style: italic; }
-.spec-code .hljs-strong { font-weight: 600; }
+:is(.spec-code, .sb-hl-under) .hljs-keyword,
+:is(.spec-code, .sb-hl-under) .hljs-built_in,
+:is(.spec-code, .sb-hl-under) .hljs-meta,
+:is(.spec-code, .sb-hl-under) .hljs-selector-tag { color: var(--sb-syn-keyword); }
+:is(.spec-code, .sb-hl-under) .hljs-string,
+:is(.spec-code, .sb-hl-under) .hljs-regexp,
+:is(.spec-code, .sb-hl-under) .hljs-template-string,
+:is(.spec-code, .sb-hl-under) .hljs-symbol { color: var(--sb-syn-string); }
+:is(.spec-code, .sb-hl-under) .hljs-number,
+:is(.spec-code, .sb-hl-under) .hljs-bullet { color: var(--sb-syn-number); }
+:is(.spec-code, .sb-hl-under) .hljs-type,
+:is(.spec-code, .sb-hl-under) .hljs-class .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.class_ { color: var(--sb-syn-type); }
+:is(.spec-code, .sb-hl-under) .hljs-literal { color: var(--sb-syn-literal); }
+:is(.spec-code, .sb-hl-under) .hljs-attr,
+:is(.spec-code, .sb-hl-under) .hljs-attribute,
+:is(.spec-code, .sb-hl-under) .hljs-property { color: var(--sb-syn-prop); }
+:is(.spec-code, .sb-hl-under) .hljs-variable,
+:is(.spec-code, .sb-hl-under) .hljs-params { color: var(--sb-syn-attr); }
+:is(.spec-code, .sb-hl-under) .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.function_,
+:is(.spec-code, .sb-hl-under) .hljs-section { color: var(--sb-syn-func); }
+:is(.spec-code, .sb-hl-under) .hljs-name,
+:is(.spec-code, .sb-hl-under) .hljs-tag,
+:is(.spec-code, .sb-hl-under) .hljs-selector-class,
+:is(.spec-code, .sb-hl-under) .hljs-selector-id { color: var(--sb-syn-name); }
+:is(.spec-code, .sb-hl-under) .hljs-comment,
+:is(.spec-code, .sb-hl-under) .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-addition { color: var(--sb-syn-added); }
+:is(.spec-code, .sb-hl-under) .hljs-deletion { color: var(--sb-syn-deleted); }
+:is(.spec-code, .sb-hl-under) .hljs-emphasis { font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-strong { font-weight: 600; }
+
+/* Markdown grammar (raw view, markdown fences): headings, bold, links and code take the theme's markup colours. */
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-section { color: var(--sb-syn-heading); font-weight: 600; }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-strong { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-emphasis { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-link { color: var(--sb-syn-link); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-code { color: var(--sb-syn-code); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-bullet { color: var(--sb-syn-keyword); }
+
+/* Editable code with live colours: a coloured copy sits behind a textarea whose own text is invisible. */
+.sb-hl-wrap {
+  display: grid;
+  position: relative;
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+  --sb-hl-pad: 10px var(--space-12);
+}
+.sb-hl-wrap.sb-hl-doc { line-height: 1.55; --sb-hl-pad: 0; }
+.sb-hl-wrap > .sb-hl-under,
+.sb-hl-wrap > textarea.sb-hl-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sb-hl-pad);
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  overflow: hidden;
+}
+.sb-hl-wrap > .sb-hl-under {
+  color: var(--sb-fg);
+  background: var(--sb-raised);
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+}
+.sb-hl-wrap.sb-hl-doc > .sb-hl-under { background: transparent; border-radius: 0; }
+.sb-doc .sb-hl-wrap > textarea.sb-hl-input,
+.sb-hl-wrap > textarea.sb-raw-doc-textarea {
+  position: relative;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--sb-fg);
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+}
+.sb-hl-wrap.sb-hl-doc > textarea.sb-raw-doc-textarea { min-height: calc(100vh - 140px); }
 
 .spec-comment-pill {
   display: inline-block;
