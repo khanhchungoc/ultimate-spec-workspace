@@ -68,7 +68,8 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
 
   let settings: UserSettings = { fontSize: 'medium' };
   let ideTheme: 'light' | 'dark' = 'light';
-  const applyTheme = () => applyRootTheme(rootEl, settings, ideTheme);
+  // Keep the VS Code sidebar in the IDE's native UI font so it matches the default Explorer crispness.
+  const applyTheme = () => applyRootTheme(rootEl, { ...settings, fontFamily: 'vscode' }, ideTheme);
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
   host.onActiveFile((path, shown) => {
