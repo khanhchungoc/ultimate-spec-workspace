@@ -2,7 +2,7 @@
   "name": "ba-spec-browser",
   "displayName": "BA Spec Browser",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "0.2.41",
+  "version": "0.2.42",
   "publisher": "ba-spec-browser",
   "license": "MIT",
   "repository": {
@@ -183,18 +183,54 @@
         }
       ],
       "commandPalette": [
-        { "command": "baSpecBrowser.ctx.newFile", "when": "false" },
-        { "command": "baSpecBrowser.ctx.newFolder", "when": "false" },
-        { "command": "baSpecBrowser.ctx.addFiles", "when": "false" },
-        { "command": "baSpecBrowser.ctx.cut", "when": "false" },
-        { "command": "baSpecBrowser.ctx.copy", "when": "false" },
-        { "command": "baSpecBrowser.ctx.paste", "when": "false" },
-        { "command": "baSpecBrowser.ctx.duplicate", "when": "false" },
-        { "command": "baSpecBrowser.ctx.copyPath", "when": "false" },
-        { "command": "baSpecBrowser.ctx.copyRelativePath", "when": "false" },
-        { "command": "baSpecBrowser.ctx.reveal", "when": "false" },
-        { "command": "baSpecBrowser.ctx.rename", "when": "false" },
-        { "command": "baSpecBrowser.ctx.delete", "when": "false" }
+        {
+          "command": "baSpecBrowser.ctx.newFile",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.newFolder",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.addFiles",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.cut",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.copy",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.paste",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.duplicate",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.copyPath",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.copyRelativePath",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.reveal",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.rename",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.delete",
+          "when": "false"
+        }
       ]
     },
     "viewsContainers": {
