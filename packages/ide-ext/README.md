@@ -1,6 +1,6 @@
-# BA Spec Browser
+# Ultimate Spec Explorer
 
-Browse, edit, and review specifications in VS Code. BA Spec Browser presents Markdown files in a readable view and keeps them as Markdown on disk.
+Browse, edit, and review specifications in VS Code. Ultimate Spec Explorer presents Markdown files in a readable view and keeps them as Markdown on disk.
 
 ## Features
 
@@ -13,9 +13,9 @@ Browse, edit, and review specifications in VS Code. BA Spec Browser presents Mar
 ## Getting started
 
 1. Open a folder containing your specification files in VS Code.
-2. Select **BA Spec Browser** in the activity bar, then choose a file from **Spec Files**.
-3. Alternatively, right-click a supported file in Explorer and select **BA Spec Browser: Open**.
-4. For a Markdown file, you can also use **Open With...** and choose **BA Spec Browser**.
+2. Select **Ultimate Spec Explorer** in the activity bar, then choose a file from **Spec Files**.
+3. Alternatively, right-click a supported file in Explorer and select **Ultimate Spec Explorer: Open**.
+4. For a Markdown file, you can also use **Open With...** and choose **Ultimate Spec Explorer**.
 
 Use the **Save** button or `Ctrl+S` / `Cmd+S` to save edits. The **Review** button opens a review session; copied notes can be pasted into your preferred chat.
 
