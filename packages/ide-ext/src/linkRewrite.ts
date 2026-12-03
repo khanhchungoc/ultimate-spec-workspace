@@ -1,0 +1,120 @@
+/**
+ * Rewrites file links in Markdown / HTML text after files or folders move.
+ * Pure text work (no VS Code API), so it is unit tested on its own.
+ *
+ * All paths here are absolute with forward slashes ("C:/repo/a.md" or
+ * "/repo/a.md"). A link is only touched when it points at a file that
+ * exists (or is being moved), so unrelated text is never changed.
+ */
+import * as path from 'path';
+
+const posix = path.posix;
+
+export interface Move {
+  from: string;
+  to: string;
+}
+
+/** Maps an old absolute path to its new one (files, or anything inside a moved folder). */
+export type Mover = (absPath: string) => string | null;
+
+export function makeMover(moves: Move[], caseInsensitive = false): Mover {
+  const key = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
+  const list = moves.map((m) => ({ from: key(m.from), fromRaw: m.from, to: m.to }));
+  return (absPath) => {
+    const k = key(absPath);
+    for (const m of list) {
+      if (k === m.from) return m.to;
+      if (k.startsWith(`${m.from}/`)) return m.to + absPath.slice(m.fromRaw.length);
+    }
+    return null;
+  };
+}
+
+export interface RewriteOptions {
+  /** Workspace root that holds the file (links may also be written from the root). */
+  root: string;
+  /** True when the path exists on disk (checked before anything is moved). */
+  exists(absPath: string): boolean;
+}
+
+// [text](target "title")  -- target may be <wrapped in angle brackets>
+const INLINE_LINK = /(\]\(\s*)(<[^>\n]*>|[^)\s]+)/g;
+// [id]: target
+const REFERENCE_DEF = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm;
+// src="target" / href='target'
+const HTML_ATTR = /(\b(?:src|href)\s*=\s*)(["'])([^"'\n]*)\2/gi;
+
+/**
+ * Returns the text with links fixed, or null when nothing changed.
+ * `fileOld` / `fileNew` are where the file containing the links was and will
+ * be (the same when only its targets move).
+ */
+export function rewriteLinks(
+  text: string,
+  fileOld: string,
+  fileNew: string,
+  mover: Mover,
+  opts: RewriteOptions
+): string | null {
+  const fix = (target: string) => rewriteTarget(target, fileOld, fileNew, mover, opts) ?? target;
+  let changed = false;
+  const track = (before: string, after: string) => {
+    if (before !== after) changed = true;
+    return after;
+  };
+  let out = text.replace(INLINE_LINK, (m, lead: string, target: string) => track(m, lead + fix(target)));
+  out = out.replace(REFERENCE_DEF, (m, lead: string, target: string) => track(m, lead + fix(target)));
+  out = out.replace(HTML_ATTR, (m, lead: string, q: string, target: string) => track(m, `${lead}${q}${fix(target)}${q}`));
+  return changed ? out : null;
+}
+
+/** The new spelling of one link target, or null to leave it as it is. */
+export function rewriteTarget(
+  rawTarget: string,
+  fileOld: string,
+  fileNew: string,
+  mover: Mover,
+  opts: RewriteOptions
+): string | null {
+  const bracketed = rawTarget.startsWith('<') && rawTarget.endsWith('>');
+  const target = bracketed ? rawTarget.slice(1, -1) : rawTarget;
+  if (!target || target.startsWith('#') || target.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(target)) {
+    return null;
+  }
+  const cut = target.search(/[?#]/);
+  const pathPart = cut === -1 ? target : target.slice(0, cut);
+  const suffix = cut === -1 ? '' : target.slice(cut);
+  if (!pathPart) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURI(pathPart);
+  } catch {
+    decoded = pathPart;
+  }
+  decoded = decoded.replace(/\\/g, '/');
+
+  // Same lookup order as the spec browser: next to the document, then from the root.
+  const fromDoc = posix.join(posix.dirname(fileOld), decoded);
+  const fromRoot = posix.join(opts.root, decoded);
+  let oldTarget: string;
+  let base: string;
+  if (mover(fromDoc) !== null || opts.exists(fromDoc)) {
+    oldTarget = fromDoc;
+    base = posix.dirname(fileNew);
+  } else if (mover(fromRoot) !== null || opts.exists(fromRoot)) {
+    oldTarget = fromRoot;
+    base = opts.root;
+  } else {
+    return null;
+  }
+  const newTarget = mover(oldTarget) ?? oldTarget;
+  let rel = posix.relative(base, newTarget) || posix.basename(newTarget);
+  if (pathPart.startsWith('./') && !rel.startsWith('../')) rel = `./${rel}`;
+  if (decoded.endsWith('/') && !rel.endsWith('/')) rel += '/';
+
+  let written = rel;
+  if (!bracketed && (pathPart !== decoded || /\s/.test(rel))) written = encodeURI(rel);
+  const result = bracketed ? `<${written}${suffix}>` : `${written}${suffix}`;
+  return result === rawTarget ? null : result;
+}

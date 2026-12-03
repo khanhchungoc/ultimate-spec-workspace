@@ -52,6 +52,21 @@ export function classifyPreviewFile(relativePath: string): PreviewFileKind {
   return 'markdown';
 }
 
+/** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams). */
+export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html'] as const;
+
+/**
+ * True for files the spec browser shows when picked in a file list. Anything
+ * else (code, JSON, logs, Word / PDF...) opens in the editor's own viewer.
+ * Links and embeds inside a spec are not affected.
+ */
+export function isSpecBrowserFile(relativePath: string): boolean {
+  return (
+    classifyPreviewFile(relativePath) !== 'markdown' ||
+    (SPEC_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(relativePath))
+  );
+}
+
 export function isBinaryOrReferencePreview(relativePath: string): boolean {
   return classifyPreviewFile(relativePath) !== 'markdown';
 }
