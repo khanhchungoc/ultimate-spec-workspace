@@ -2703,8 +2703,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const targetStartLine = idx + prefix.length + 1;
     const refreshedBlocks = parseSpecBlocks(currentText);
-    const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
-    if (targetIdx >= 0) {
+    let targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
+    // A new accordion opens, and editing starts in its content.
+    if (refreshedBlocks[targetIdx]?.details === 'open') {
+      toggledDetails.add(refreshedBlocks[targetIdx].id);
+      applyHeadingCollapse();
+      do targetIdx += 1;
+      while (refreshedBlocks[targetIdx]?.details === 'summary');
+    }
+    if (targetIdx >= 0 && targetIdx < refreshedBlocks.length) {
       const targetBlock = refreshedBlocks[targetIdx];
       const targetEl = docEl.querySelector(
         `[data-block-id="${CSS.escape(targetBlock.id)}"]`
@@ -3015,6 +3022,57 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const line = Number(el.dataset.startLine);
       if (closed.some(([from, to]) => line > from && line < to)) el.classList.add('sb-section-hidden');
     }
+  }
+
+  /** Renames an accordion in place: its `<summary>` line is rewritten on Enter or blur; Escape cancels. */
+  function editDetailsSummary(toggle: HTMLElement, block: SpecBlock) {
+    const before = block.summary ?? '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'spec-details-rename';
+    input.value = before;
+    input.setAttribute('aria-label', 'Accordion title');
+    toggle.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      const next = input.value.replace(/\s+/g, ' ').trim();
+      if (!save || !next || next === before) {
+        input.replaceWith(toggle);
+        return;
+      }
+      const lines = currentText.split(/\r?\n/);
+      const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+      const last = Math.min(lines.length, block.detailsEndLine ?? lines.length);
+      const summaryIdx = lines.findIndex((l, i) => i >= block.startLine - 1 && i < last && /<summary[^>]*>[\s\S]*?<\/summary>/i.test(l));
+      if (summaryIdx >= 0) {
+        lines[summaryIdx] = lines[summaryIdx].replace(
+          /(<summary[^>]*>)[\s\S]*?(<\/summary>)/i,
+          (_m, open, close) => `${open}${escapeHtml(next)}${close}`
+        );
+      } else {
+        lines.splice(block.startLine, 0, `<summary>${escapeHtml(next)}</summary>`); // none yet: add under <details>
+      }
+      applyDocumentMutation(lines.join(eol));
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('blur', () => finish(true));
   }
 
   function isDetailsOpen(el: HTMLElement): boolean {
@@ -3520,11 +3578,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (block.details === 'open') {
             wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
             if (block.startsOpen) wrapper.dataset.detailsStartsOpen = 'true';
-            wrapper.querySelector('.spec-details-toggle')?.addEventListener('click', (e) => {
+            const toggle = wrapper.querySelector('.spec-details-toggle') as HTMLElement | null;
+            toggle?.addEventListener('click', (e) => {
               e.stopPropagation();
               if (toggledDetails.has(block.id)) toggledDetails.delete(block.id);
               else toggledDetails.add(block.id);
               applyHeadingCollapse();
+            });
+            toggle?.addEventListener('dblclick', (e) => {
+              e.stopPropagation();
+              // Its two clicks toggled twice, so the accordion is back as it was.
+              editDetailsSummary(toggle, block);
             });
           }
           if (block.type === 'heading') {
