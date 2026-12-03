@@ -89,7 +89,7 @@ export function formatReviewNoteParts(notes: readonly ReviewNote[]): {
 } {
   if (notes.length === 0) return { header: '', items: [] };
   const files = new Set(notes.map((n) => normalizePath(n.path))).size;
-  const header = `Prompt notes (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
+  const header = `Cited for chat (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
   return { header, items: notes.map((n, i) => ({ id: n.id, text: formatNote(n, i) })) };
 }
 

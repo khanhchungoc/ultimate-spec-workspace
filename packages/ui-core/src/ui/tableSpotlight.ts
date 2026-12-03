@@ -13,6 +13,8 @@ export interface TableSpotlightHandle {
 export interface TableSpotlightOptions {
   title: string;
   meta: string;
+  /** Element to mount in, so the dialog picks up the app's theme and spacing (default: page body). */
+  host?: HTMLElement;
   onBeforeClose?: (reason: 'close-btn' | 'cancel') => boolean | void;
   onAfterClose?: () => void;
 }
@@ -107,7 +109,7 @@ export function openTableSpotlightDialog(
     }
   });
 
-  (doc.body ?? doc.documentElement).appendChild(dialog);
+  (opts.host ?? doc.body ?? doc.documentElement).appendChild(dialog);
   if (typeof dialog.showModal === 'function') {
     dialog.showModal();
   } else {

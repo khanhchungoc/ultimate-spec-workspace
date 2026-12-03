@@ -2178,7 +2178,8 @@ a[data-spec-link]:focus-visible,
   margin: var(--space-20) 0;
 }
 
-.sb-doc code {
+.sb-doc code,
+.sb-table-spotlight-body code {
   font-family: var(--sb-font-mono);
   font-size: 0.9em;
   padding: 1px var(--space-4);
@@ -2978,8 +2979,8 @@ a[data-spec-link]:focus-visible,
 .sb-table-insert-marker {
   position: absolute;
   z-index: 8;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border-radius: 999px;
   border: 1px solid var(--sb-accent);
@@ -2994,6 +2995,13 @@ a[data-spec-link]:focus-visible,
   cursor: pointer;
   box-shadow: var(--sb-shadow-sm);
   transform: translate(-50%, -50%);
+}
+
+.sb-table-insert-marker::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 999px;
 }
 
 .sb-table-insert-marker:hover {
@@ -3012,7 +3020,9 @@ a[data-spec-link]:focus-visible,
 
 .spec-table-wrap table,
 .sb-edit-table {
-  border-collapse: collapse;
+  /* Separate (not collapsed) borders: frozen columns keep their borders and leave no see-through gaps. */
+  border-collapse: separate;
+  border-spacing: 0;
   width: auto;
   font-size: var(--text-md);
   line-height: 1.5;
@@ -3026,7 +3036,6 @@ a[data-spec-link]:focus-visible,
   z-index: 6;
   width: 24px;
   height: 24px;
-  background: var(--sb-surface);
   border: 1px solid var(--sb-border);
   box-shadow: var(--sb-shadow-sm);
   opacity: 0;
@@ -3037,6 +3046,14 @@ a[data-spec-link]:focus-visible,
 .sb-block[data-block-type="table"]:focus-within .sb-table-spotlight-btn,
 .sb-table-spotlight-btn:focus-visible {
   opacity: 1;
+}
+
+.sb-btn-icon.sb-table-spotlight-btn {
+  background: linear-gradient(var(--sb-surface), var(--sb-surface)) var(--sb-bg);
+}
+
+.sb-btn-icon.sb-table-spotlight-btn:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-raised), var(--sb-raised)) var(--sb-bg);
 }
 
 .sb-block.sb-editing[data-block-type="table"] .sb-table-spotlight-btn {
@@ -3050,10 +3067,12 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog {
-  width: min(96vw, 1600px);
-  height: 92vh;
-  max-width: none;
-  max-height: none;
+  /* Fits the table; grows up to nearly the whole view, then scrolls. */
+  width: fit-content;
+  height: fit-content;
+  min-width: min(480px, 96vw);
+  max-width: 96vw;
+  max-height: 94vh;
   margin: auto;
   padding: 0;
   border: 1px solid var(--sb-border);
@@ -3083,7 +3102,7 @@ a[data-spec-link]:focus-visible,
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100%;
+  max-height: 94vh;
   min-height: 0;
 }
 
@@ -3160,7 +3179,7 @@ a[data-spec-link]:focus-visible,
   line-height: 1.5;
   text-align: left;
   background: var(--sb-bg);
-  vertical-align: top;
+  vertical-align: middle;
   position: relative;
   box-sizing: border-box;
   overflow-wrap: break-word;
@@ -3367,7 +3386,8 @@ th:focus-within .sb-col-handle-btn,
   min-width: 180px;
   padding: var(--space-4) 0;
   border-radius: var(--radius-lg);
-  background: var(--vscode-menu-background, var(--sb-surface));
+  /* Page colour underneath, so a see-through theme menu colour never shows the table behind it. */
+  background: linear-gradient(var(--vscode-menu-background, var(--sb-surface)), var(--vscode-menu-background, var(--sb-surface))) var(--sb-bg);
   color: var(--vscode-menu-foreground, var(--sb-fg));
   border: 1px solid var(--sb-border);
   box-shadow: var(--sb-shadow-lg);

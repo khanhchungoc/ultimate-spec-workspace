@@ -64,7 +64,7 @@ test('full format with text and table, pluralisation', () => {
   assert.equal(
     out,
     [
-      'Prompt notes (2 items, 1 file)',
+      'Cited for chat (2 items, 1 file)',
       '',
       '1. @specs/payments.md:L42-L44',
       '   > Refunds MUST be processed within 5 days',
@@ -80,16 +80,16 @@ test('full format with text and table, pluralisation', () => {
 });
 
 test('pluralisation: 1 item, 3 files', () => {
-  assert.ok(formatReviewNotesForChat([mk()]).startsWith('Prompt notes (1 item, 1 file)'));
+  assert.ok(formatReviewNotesForChat([mk()]).startsWith('Cited for chat (1 item, 1 file)'));
   const three = formatReviewNotesForChat([mk({ path: 'a.md' }), mk({ path: 'b.md' }), mk({ path: 'c.md' })]);
-  assert.ok(three.startsWith('Prompt notes (3 items, 3 files)'));
+  assert.ok(three.startsWith('Cited for chat (3 items, 3 files)'));
 });
 
 test('file kind, empty comment omitted, blank snippet lines, multi-line comment', () => {
   const file = formatReviewNotesForChat([mk({ kind: 'file', startLine: undefined, endLine: undefined, snippet: '', comment: 'split it' })]);
-  assert.equal(file, 'Prompt notes (1 item, 1 file)\n\n1. @specs/a.md\n   Note: split it');
+  assert.equal(file, 'Cited for chat (1 item, 1 file)\n\n1. @specs/a.md\n   Note: split it');
   const out = formatReviewNotesForChat([mk({ snippet: 'a\n\nb', comment: '  \n' })]);
-  assert.equal(out, 'Prompt notes (1 item, 1 file)\n\n1. @specs/a.md:L12-L20\n   > a\n   >\n   > b');
+  assert.equal(out, 'Cited for chat (1 item, 1 file)\n\n1. @specs/a.md:L12-L20\n   > a\n   >\n   > b');
   const multi = formatReviewNotesForChat([mk({ snippet: 'x', comment: 'one\ntwo' })]);
   assert.ok(multi.endsWith('   Note: one\n   two'));
 });
@@ -125,7 +125,7 @@ test('snip note: path, lines, context and region', () => {
   assert.equal(formatReviewNoteLocation(n), '@specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)');
   assert.equal(
     formatReviewNotesForChat([n]),
-    'Prompt notes (1 item, 1 file)\n\n1. @specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)\n   Snip: @.spec-review/snips/03-wireframe.png\n   Note: Fix arrow'
+    'Cited for chat (1 item, 1 file)\n\n1. @specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)\n   Snip: @.spec-review/snips/03-wireframe.png\n   Note: Fix arrow'
   );
 });
 
@@ -137,7 +137,7 @@ test('snip note: image path with region only, not saved', () => {
   assert.equal(formatReviewNoteLocation(n), '@assets/login.png (region x=120 y=340 w=400 h=180)');
   assert.equal(
     formatReviewNotesForChat([n]),
-    'Prompt notes (1 item, 1 file)\n\n1. @assets/login.png (region x=120 y=340 w=400 h=180)\n   Snip: not saved — copy it from the review tray and paste it separately'
+    'Cited for chat (1 item, 1 file)\n\n1. @assets/login.png (region x=120 y=340 w=400 h=180)\n   Snip: not saved — copy it from the review tray and paste it separately'
   );
 });
 
@@ -147,7 +147,7 @@ test('snip note without region; counts by path; non-snip unchanged', () => {
   assert.equal(countReviewNotesByPath([n]).get('a.png'), 1);
   const t = { id: 't', path: 'a.md', kind: 'text' as const, startLine: 1, snippet: 'hi', context: 'ctx', region: { x: 1, y: 2, width: 3, height: 4 }, comment: 'c' };
   assert.equal(formatReviewNoteLocation(t), '@a.md:L1 (ctx)');
-  assert.equal(formatReviewNotesForChat([t]), 'Prompt notes (1 item, 1 file)\n\n1. @a.md:L1 (ctx)\n   > hi\n   Note: c');
+  assert.equal(formatReviewNotesForChat([t]), 'Cited for chat (1 item, 1 file)\n\n1. @a.md:L1 (ctx)\n   > hi\n   Note: c');
 });
 
 test('formatReviewNoteParts splits the copied text into a header and one block per note', () => {
@@ -156,7 +156,7 @@ test('formatReviewNoteParts splits the copied text into a header and one block p
     { id: 'b', path: 'specs/b.md', kind: 'file' as const, snippet: '', comment: 'y' },
   ];
   const parts = formatReviewNoteParts(notes);
-  assert.equal(parts.header, 'Prompt notes (2 items, 2 files)');
+  assert.equal(parts.header, 'Cited for chat (2 items, 2 files)');
   assert.deepEqual(parts.items.map((i) => i.id), ['a', 'b']);
   assert.equal(formatReviewNotesForChat(notes), [parts.header, ...parts.items.map((i) => i.text)].join('\n\n'));
   assert.deepEqual(formatReviewNoteParts([]), { header: '', items: [] });

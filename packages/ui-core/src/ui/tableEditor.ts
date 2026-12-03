@@ -25,13 +25,13 @@ import {
   computeColHandlePosition,
   computeRowHandlePosition,
   gridToTsv,
-  isContiguous,
-  moveBlock,
   normalizeRect,
   rangeIndices,
   rectCellCount,
   rectToTsv,
   removeIndices,
+  selectionToCsv,
+  selectionToMarkdown,
   toggleIndex,
   type CellPos,
   type CellRect,
@@ -55,8 +55,6 @@ const SVG_ATTRS =
   'width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
 
 const ICON_MORE_VERT = `<svg ${SVG_ATTRS}><circle cx="8" cy="3.5" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="12.5" r="1" fill="currentColor" stroke="none"/></svg>`;
-const ICON_ARROW_UP = `<svg ${SVG_ATTRS}><path d="M8 12V4"/><path d="M4.5 7.5L8 4l3.5 3.5"/></svg>`;
-const ICON_ARROW_DOWN = `<svg ${SVG_ATTRS}><path d="M8 4v8"/><path d="M4.5 8.5L8 12l3.5-3.5"/></svg>`;
 const ICON_PLUS = `<svg ${SVG_ATTRS}><path d="M8 3.5v9"/><path d="M3.5 8h9"/></svg>`;
 const ICON_COPY = `<svg ${SVG_ATTRS}><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1"/><path d="M10.5 3H4a1 1 0 0 0-1 1v6.5"/></svg>`;
 const ICON_TRASH = `<svg ${SVG_ATTRS}><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.2a1 1 0 0 0 1 .8h3.6a1 1 0 0 0 1-.8l.7-8.2"/></svg>`;
@@ -706,7 +704,6 @@ export function mountTableEditor(
       sel.forEach((i) =>
         gridWrap.querySelector(`tbody tr[data-row-idx="${i}"]`)?.classList.add('sb-table-row-selected')
       );
-      const contiguous = isContiguous(sel);
       const targetFreezeRows = hi + 2;
       const freezeBtnHtml =
         freezeRows !== targetFreezeRows
@@ -717,13 +714,12 @@ export function mountTableEditor(
           ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${ICON_PIN}<span>Unfreeze rows</span></button>`
           : '';
       ctxMenu.innerHTML = `
-        <button type="button" class="sb-ctx-item" data-menu-act="row-up" ${!contiguous || lo <= 0 ? 'disabled' : ''}>${ICON_ARROW_UP}<span>Move Up</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="row-down" ${!contiguous || hi >= rows.length - 1 ? 'disabled' : ''}>${ICON_ARROW_DOWN}<span>Move Down</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${ICON_PLUS}<span>Insert Above</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${ICON_PLUS}<span>Insert Below</span></button>
         ${freezeBtnHtml}
         ${unfreezeBtnHtml}
-        <button type="button" class="sb-ctx-item" data-menu-act="row-copy">${ICON_COPY}<span>${n > 1 ? 'Copy Rows TSV' : 'Copy Row TSV'}</span></button>
+        <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
+        <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
         <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del" ${rows.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
       `;
     } else {
@@ -748,7 +744,8 @@ export function mountTableEditor(
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
         ${freezeBtnHtml}
         ${unfreezeBtnHtml}
-        <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${ICON_COPY}<span>${n > 1 ? 'Copy Cols TSV' : 'Copy Col TSV'}</span></button>
+        <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
+        <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
         <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
         ${deleteTableHtml}
       `;
@@ -856,14 +853,18 @@ export function mountTableEditor(
     const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
     syncStateFromDom();
 
-    if (act === 'row-up' && isContiguous(sel) && lo > 0) {
-      rows = moveBlock(rows, lo, hi, -1);
-      renderGrid({ row: lo - 1, col: activeCol });
-      checkDirty();
-    } else if (act === 'row-down' && isContiguous(sel) && hi < rows.length - 1) {
-      rows = moveBlock(rows, lo, hi, 1);
-      renderGrid({ row: lo + 1, col: activeCol });
-      checkDirty();
+    if (act === 'copy-csv' || act === 'copy-md') {
+      const kind = menuState.kind;
+      const text =
+        act === 'copy-csv'
+          ? selectionToCsv(kind, sel, headers, rows)
+          : selectionToMarkdown(kind, sel, headers, alignments, rows);
+      const what =
+        kind === 'row'
+          ? n > 1 ? `${n} rows` : `Row ${lo + 1}`
+          : n > 1 ? `${n} columns` : `Column ${headers[lo] || lo + 1}`;
+      callbacks.onCopyTsv(text, `${what} as ${act === 'copy-csv' ? 'CSV' : 'Markdown'}`);
+      closeCtxMenu();
     } else if (act === 'row-insert-above') {
       insertRowAt(lo, activeCol);
     } else if (act === 'row-insert-below') {
@@ -878,9 +879,6 @@ export function mountTableEditor(
       applyEditStickyOffsets();
       closeCtxMenu();
       checkDirty();
-    } else if (act === 'row-copy') {
-      callbacks.onCopyTsv(toTsv(sel.map((i) => rows[i] ?? [])), n > 1 ? `${n} rows` : `Row ${lo + 1}`);
-      closeCtxMenu();
     } else if (act === 'row-del' && rows.length - n >= 1) {
       rows = removeIndices(rows, sel);
       freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
@@ -900,10 +898,6 @@ export function mountTableEditor(
       applyEditStickyOffsets();
       closeCtxMenu();
       checkDirty();
-    } else if (act === 'col-copy') {
-      const grid = [headers, ...rows].map((r) => sel.map((i) => r[i] ?? ''));
-      callbacks.onCopyTsv(toTsv(grid), n > 1 ? `${n} columns` : `Column ${headers[lo] || lo + 1}`);
-      closeCtxMenu();
     } else if (act === 'col-del' && headers.length - n >= 1) {
       headers = removeIndices(headers, sel);
       alignments = removeIndices(alignments, sel);
@@ -927,6 +921,8 @@ export function mountTableEditor(
   const onWrapMouseMove = (e: MouseEvent) => {
     if (isRawMode) return;
     const target = e.target as HTMLElement;
+    // Keep the insert button in place while the pointer is on it (its hit area reaches past the border band).
+    if (target.closest('.sb-table-insert-marker')) return;
     if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
       cancelHideHandles();
       hideInsertMarker();
@@ -962,7 +958,7 @@ export function mountTableEditor(
     }
     const tableRect = table.getBoundingClientRect();
     const gridRect = gridWrap.getBoundingClientRect();
-    const threshold = 10;
+    const threshold = 14;
     if (
       e.clientX < tableRect.left - threshold ||
       e.clientX > tableRect.right + threshold ||
