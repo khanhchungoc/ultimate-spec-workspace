@@ -3609,7 +3609,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             reviewSnips.set(id, { blob: captured.blob, url: URL.createObjectURL(captured.blob) });
             if (!adapter.saveReviewSnip) return note;
             reviewSnipSeq += 1;
-            const name = `${String(reviewSnipSeq).padStart(2, '0')}-${snipSlug(label || getFileBasename(sourcePath))}.png`;
+            const name = `${String(reviewSnipSeq).padStart(2, '0')}-${snipSlug(label || (isDiagram ? 'diagram' : getFileBasename(sourcePath)))}.png`;
             try {
               return { ...note, snipPath: await adapter.saveReviewSnip(name, await blobToBase64(captured.blob)) };
             } catch {

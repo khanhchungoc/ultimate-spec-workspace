@@ -355,6 +355,12 @@ function captureIframe(
   });
 }
 
+/** Reported regions are whole pixels (CSS px can be fractional after pan/zoom or layout). */
+function withRoundedRegion(r: { blob: Blob; region: SnipRegion }): { blob: Blob; region: SnipRegion } {
+  const { x, y, width, height } = r.region;
+  return { blob: r.blob, region: { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) } };
+}
+
 export function captureSnip(
   target: SnipTarget,
   region: SnipRegion,
@@ -365,9 +371,9 @@ export function captureSnip(
       case 'img':
         return captureImg(target.el, region, opts.imageBytes);
       case 'svg':
-        return captureSvg(target, region);
+        return captureSvg(target, region).then(withRoundedRegion);
       case 'iframe':
-        return captureIframe(target, region, opts.timeoutMs ?? DEFAULT_TIMEOUT);
+        return captureIframe(target, region, opts.timeoutMs ?? DEFAULT_TIMEOUT).then(withRoundedRegion);
     }
   } catch (err) {
     return Promise.reject(err);
