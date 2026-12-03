@@ -53,7 +53,8 @@ export interface FileBrowserController {
   /** Refresh a file's heading list (re-renders only if it is expanded). */
   updateHeadings(path: string, text: string): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
-  recordActivity(path: string, kind?: FileActivityKind): void;
+  /** `ageMs`: how long ago it happened (events replayed after the fact). */
+  recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   isUpdating(path: string): boolean;
 }
 
@@ -180,17 +181,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }, 300);
   }
 
-  function recordActivity(path: string, kind: FileActivityKind = 'changed') {
-    fileActivity.record(path, activePath, kind);
+  function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
+    fileActivity.record(path, activePath, kind, Date.now() - ageMs);
     if (kind !== 'changed') scheduleTreeRefresh();
     updateActivityUi();
+    if (ageMs >= UPDATING_WINDOW_MS) return;
     clearTimeout(fileActivityTimers.get(path));
     fileActivityTimers.set(
       path,
       setTimeout(() => {
         fileActivityTimers.delete(path);
         updateActivityUi();
-      }, UPDATING_WINDOW_MS + 50)
+      }, UPDATING_WINDOW_MS + 50 - ageMs)
     );
   }
 

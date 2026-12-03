@@ -85,3 +85,16 @@ test('mergeDeletedFiles keeps deleted files where they were', () => {
   assert.equal(merged.at(-1)?.name, 'gone/dir/c.md');
   assert.equal(tree[0].children?.length, 1); // input untouched
 });
+
+test('file activity: replayed events keep their original time', () => {
+  let t = 100_000;
+  const tracker = createFileActivityTracker(() => t);
+  tracker.record('old.md', '', 'changed', t - UPDATING_WINDOW_MS); // long finished
+  assert.deepEqual(tracker.stateOf('old.md'), { kind: 'changed', updating: false });
+  tracker.record('recent.md', '', 'created', t - 1000); // still being written
+  assert.deepEqual(tracker.stateOf('recent.md'), { kind: 'created', updating: true });
+  t += UPDATING_WINDOW_MS - 1000;
+  assert.equal(tracker.isUpdating('recent.md'), false);
+  tracker.record('recent.md', '', 'changed', t - 5 * UPDATING_WINDOW_MS); // an older event never rewinds the clock
+  assert.equal(tracker.isUpdating('recent.md'), false);
+});

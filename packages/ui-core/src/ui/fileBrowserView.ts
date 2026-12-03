@@ -14,11 +14,22 @@ export interface FileBrowserViewHost {
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   onFileActivity(callback: (relativePath: string, kind?: FileActivityKind) => void): () => void;
+  /**
+   * Activity from before this view existed, oldest first: outside changes, and
+   * files opened in the spec browser (`seen`). `ageMs` is how long ago.
+   */
+  getActivityLog?(): Promise<ActivityLogEntry[]>;
   /** The file currently open in the spec browser. */
   onActiveFile(callback: (relativePath: string) => void): () => void;
-  /** Expanded folders for this view (kept separate from the drawer's). */
-  getExpandedDirs(): string[];
+  /** Expanded folders are shared with the Files drawer (settings.expandedDirs). */
   saveExpandedDirs(dirs: string[]): void;
+  onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
+}
+
+export interface ActivityLogEntry {
+  path: string;
+  kind: FileActivityKind | 'seen';
+  ageMs: number;
 }
 
 /**
@@ -36,7 +47,6 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
   });
   rootEl.appendChild(browser.el);
-  browser.setExpandedDirs(host.getExpandedDirs());
 
   let settings: UserSettings = { fontSize: 'medium' };
   let ideTheme: 'light' | 'dark' = 'light';
@@ -44,6 +54,10 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
   host.onActiveFile((path) => browser.setActivePath(path));
+  host.onExpandedDirsChanged?.((dirs) => {
+    browser.setExpandedDirs(dirs);
+    browser.render();
+  });
   host.onThemeChanged?.((theme) => {
     ideTheme = theme;
     settings = { ...settings, ideTheme: theme };
@@ -58,7 +72,13 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (host.getTheme) ideTheme = await host.getTheme();
     settings = { ...(await host.getSettings()), ideTheme };
     applyTheme();
+    browser.setExpandedDirs(settings.expandedDirs);
     await browser.reload();
+    for (const entry of (await host.getActivityLog?.()) ?? []) {
+      if (entry.kind === 'seen') browser.setActivePath(entry.path);
+      else browser.recordActivity(entry.path, entry.kind, entry.ageMs);
+    }
+    browser.render();
   })();
 
   return browser;

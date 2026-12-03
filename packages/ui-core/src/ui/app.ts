@@ -4711,6 +4711,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Live "being updated" signal: any write the host reports, for any file.
   adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+  adapter.onExpandedDirsChanged?.((dirs) => {
+    settings = { ...settings, expandedDirs: dirs };
+    fileBrowser.setExpandedDirs(dirs);
+    fileBrowser.render();
+  });
 
   adapter.onExternalChange((evt) => {
     if (evt.path !== activePath) return;
