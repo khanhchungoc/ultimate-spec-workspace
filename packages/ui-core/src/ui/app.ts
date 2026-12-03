@@ -798,14 +798,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
         return slugifyHeading(clone.textContent ?? '') === headingSlug;
       });
-      match?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!match) return;
+      revealIfSectionHidden(match.closest('.sb-block') as HTMLElement | null);
+      match.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  }
+
+  /** A target inside a collapsed section is not scrollable: expand everything first. */
+  function revealIfSectionHidden(target: HTMLElement | null) {
+    if (!target?.classList.contains('sb-section-hidden')) return;
+    collapsedHeadings.clear();
+    applyHeadingCollapse();
   }
 
   const linkController = createLinkActionController(docEl, () => activePath, {
     readFile: (relPath) =>
       adapter.readTextFile ? adapter.readTextFile(relPath, activePath) : adapter.readFile(relPath),
     renderMarkdown: (md) => renderMarkdownDocument(md),
+    afterRender: sizePreviewTables,
     onOpenInTab: (relPath, headingSlug) => {
       if (relPath === activePath) {
         scrollToHeadingSlug(headingSlug);
@@ -2053,11 +2063,36 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
     if (explicit?.length) return explicit;
     if (!block.table) return [];
+    return computeAutoWidthsFor(block, host, containerWidth);
+  }
+
+  /** Auto column widths for a table block, measured inside `host` so fonts match. */
+  function computeAutoWidthsFor(block: SpecBlock, host: HTMLElement, containerWidth?: number): number[] {
+    if (!block.table) return [];
     const measured = measureTableLayout(block, host);
     const available =
       containerWidth ?? (measured?.available || Math.max(320, Math.floor((docEl.clientWidth || 760) - 100)));
     return computeAutoTableColumnWidths(block.table.headers, block.table.rows, available, {
       contentWidths: measured?.natural,
+    });
+  }
+
+  /** Sizes the tables of a read-only preview like the main view sizes auto-width tables. */
+  function sizePreviewTables(bodyEl: HTMLElement, markdown: string) {
+    const blocks = parseSpecBlocks(markdown).filter((b) => b.type === 'table' && b.table);
+    const tables = Array.from(bodyEl.querySelectorAll<HTMLTableElement>('.spec-table-wrap > table'));
+    tables.forEach((tableEl, i) => {
+      const block = blocks[i];
+      if (!block?.table) return;
+      const explicit = block.table.colWidths;
+      const widths = explicit?.length ? explicit : computeAutoWidthsFor(block, bodyEl);
+      const ths = tableEl.querySelectorAll<HTMLElement>('thead th');
+      if (widths.length !== ths.length) return;
+      widths.forEach((w, c) => {
+        ths[c].style.width = `${w}px`;
+        ths[c].style.minWidth = `${w}px`;
+      });
+      tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
     });
   }
 
@@ -2211,11 +2246,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (window.getSelection()?.toString().trim()) return;
       const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
       const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
-      let initialCell: { row: number; col: number } | undefined;
+      let initialCell: { row: number; col: number; x: number; y: number } | undefined;
       if (cellEl && trEl) {
         const isHeader = Boolean(trEl.closest('thead'));
         const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
-        initialCell = { row: rowIdx, col: cellEl.cellIndex };
+        initialCell = { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY };
       }
       openBlockEditor(
         wrapper,
@@ -2857,10 +2892,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[],
     blockIdx: number,
     tableRange?: { startLine: number; endLine: number },
-    initialCell?: { row: number; col: number },
+    initialCell?: { row: number; col: number; x?: number; y?: number },
     initialCaret?: 'start' | 'end',
     toolbarHostOverride?: HTMLElement,
-    isSpotlight = false
+    isSpotlight = false,
+    initialPoint?: { x: number; y: number }
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
@@ -2926,6 +2962,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
       initialCaret,
+      initialPoint,
       onNavigate: (dir) => {
         const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
         // No block at all in that direction: leave the key to the browser.
@@ -3510,7 +3547,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 return;
               }
               if (window.getSelection()?.toString().trim()) return;
-              openBlockEditor(wrapper, blocks, i);
+              openBlockEditor(wrapper, blocks, i, undefined, undefined, undefined, undefined, false, {
+                x: e.clientX,
+                y: e.clientY,
+              });
             });
           }
         }
@@ -3633,10 +3673,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       btn.addEventListener('click', () => {
         const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
         if (!target) return;
-        if (target.classList.contains('sb-section-hidden')) {
-          collapsedHeadings.clear();
-          applyHeadingCollapse();
-        }
+        revealIfSectionHidden(target);
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       listEl.appendChild(btn);
@@ -4588,6 +4625,48 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (insideTable && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);
   });
+
+  // Middle click: open a local link's file in a new tab.
+  docEl.addEventListener('auxclick', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
+    if (anchor) linkController.handleLinkAuxClick(anchor, e);
+  });
+
+  // Right click on a link: open the hyperlink editor instead of the browser menu.
+  docEl.addEventListener('contextmenu', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    editLinkInPlace(anchor);
+  });
+
+  function editLinkInPlace(anchor: HTMLAnchorElement) {
+    const href = anchor.getAttribute('href');
+    const text = anchor.textContent;
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(anchor);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const editableEl = ensureSelectionEditableEl();
+    if (!editableEl) return;
+    const live = Array.from(editableEl.querySelectorAll('a')).find(
+      (a) => a.getAttribute('href') === href && a.textContent === text
+    );
+    if (live) {
+      const liveRange = document.createRange();
+      liveRange.selectNodeContents(live);
+      sel.removeAllRanges();
+      sel.addRange(liveRange);
+    }
+    editableEl.focus();
+    // Ctrl+K is the editor's own "edit link" shortcut.
+    editableEl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    );
+  }
 
   let actionBarAnchor: {
     blockId?: string;

@@ -1,4 +1,5 @@
 import { parseSpecBlocks, serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
+import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
 import {
@@ -105,7 +106,7 @@ export function mountTableEditor(
   blockEl: HTMLElement,
   block: SpecBlock,
   callbacks: TableEditorCallbacks,
-  initialCell?: { row: number; col: number },
+  initialCell?: { row: number; col: number; x?: number; y?: number },
   initialColWidths?: number[]
 ): EditorHandle {
   blockEl.innerHTML = '';
@@ -339,24 +340,7 @@ export function mountTableEditor(
     if (sel) {
       let range: Range | null = null;
       if (point && !replace) {
-        const docAny = document as Document & {
-          caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-          caretRangeFromPoint?: (x: number, y: number) => Range | null;
-        };
-        if (docAny.caretPositionFromPoint) {
-          const hit = docAny.caretPositionFromPoint(point.x, point.y);
-          if (hit && cell.contains(hit.offsetNode)) {
-            range = document.createRange();
-            range.setStart(hit.offsetNode, hit.offset);
-            range.collapse(true);
-          }
-        } else if (docAny.caretRangeFromPoint) {
-          const hit = docAny.caretRangeFromPoint(point.x, point.y);
-          if (hit && cell.contains(hit.startContainer)) {
-            range = hit;
-            range.collapse(true);
-          }
-        }
+        range = caretRangeNearPoint(cell, point.x, point.y);
       }
       if (!range) {
         range = document.createRange();
@@ -679,7 +663,13 @@ export function mountTableEditor(
   renderGrid(initialCell);
   if (initialCell) {
     const startCell = cellAt({ row: initialCell.row + 1, col: initialCell.col });
-    if (startCell) startEdit(startCell);
+    if (startCell) {
+      startEdit(
+        startCell,
+        false,
+        initialCell.x !== undefined && initialCell.y !== undefined ? { x: initialCell.x, y: initialCell.y } : undefined
+      );
+    }
   }
 
   const selSummary = (sel: number[]) => ({ lo: sel[0], hi: sel[sel.length - 1], n: sel.length });

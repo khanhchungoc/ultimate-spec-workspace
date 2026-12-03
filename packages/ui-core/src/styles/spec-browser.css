@@ -94,6 +94,7 @@ body {
   --sb-selection: var(--sb-ide-selection, rgba(37, 99, 235, 0.18));
   --sb-alert-note: var(--sb-ide-info, #2563eb);
   --sb-alert-tip: var(--sb-ide-tip, #16a34a);
+  --sb-task-check: #2563eb;
   --sb-alert-important: var(--sb-ide-important, #7c3aed);
   --sb-alert-warning: var(--sb-ide-warning, #b45309);
   --sb-alert-caution: var(--sb-ide-caution, #dc2626);
@@ -247,6 +248,7 @@ body {
   --sb-selection: var(--sb-ide-selection, rgba(96, 165, 250, 0.3));
   --sb-alert-note: var(--sb-ide-info, #60a5fa);
   --sb-alert-tip: var(--sb-ide-tip, #4ade80);
+  --sb-task-check: #60a5fa;
   --sb-alert-important: var(--sb-ide-important, #c084fc);
   --sb-alert-warning: var(--sb-ide-warning, #fbbf24);
   --sb-alert-caution: var(--sb-ide-caution, #f87171);
@@ -2646,7 +2648,7 @@ a[data-spec-link]:focus-visible,
   margin: 0;
   flex-shrink: 0;
   transform: translateY(2px);
-  accent-color: var(--sb-alert-tip);
+  accent-color: var(--sb-task-check);
   cursor: pointer;
 }
 
@@ -3400,28 +3402,81 @@ th:focus-within .sb-col-handle-btn,
   overflow: hidden;
 }
 
+/* Link preview: bottom sheet that slides up, read-only, content styled like the main document. */
 .sb-link-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--sb-z-modal);
   background: var(--sb-overlay);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: var(--space-24);
 }
 
 .sb-link-modal {
-  width: min(820px, 92vw);
-  max-height: 84vh;
+  width: 80vw;
+  max-height: 80vh;
   display: flex;
   flex-direction: column;
   background: var(--sb-bg);
   color: var(--sb-fg);
   border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--sb-shadow-xl);
   overflow: hidden;
+  animation: sb-sheet-up 0.22s ease-out;
+}
+
+@keyframes sb-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-link-modal { animation: none; }
+}
+
+.sb-link-modal-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 10px 14px;
+  background: var(--sb-surface);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-link-modal-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-link-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-20);
+  color: var(--sb-fg);
+}
+
+/* Same typography as the document, without the page-level frame. */
+.sb-link-modal-body.sb-doc {
+  max-width: none;
+  margin: 0;
+}
+
+.sb-link-modal-body .spec-task-check {
+  pointer-events: none;
+}
+
+.sb-link-loading {
+  color: var(--sb-muted);
+  font-size: 12px;
 }
 
 /* Diagram Cards & Fullscreen */
