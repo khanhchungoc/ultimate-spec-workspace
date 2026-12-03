@@ -1,3 +1,5 @@
+import { iconSvg } from './icons.ts';
+
 export interface DragReorderPlan {
   candidates: HTMLElement[];
   sourceElements: HTMLElement[];
@@ -32,7 +34,7 @@ export function createLeftTabButton(label: string, extraClass = ''): HTMLButtonE
   btn.setAttribute('aria-haspopup', 'menu');
   btn.setAttribute('aria-expanded', 'false');
   btn.title = `${label} — Drag to move, click for actions`;
-  btn.innerHTML = '<span class="sb-left-tab-grip" aria-hidden="true">⋮⋮</span>';
+  btn.innerHTML = `<span class="sb-left-tab-grip" aria-hidden="true">${iconSvg('grip', 16)}</span>`;
   return btn;
 }
 
@@ -55,14 +57,14 @@ function openMoveMenu(
   upBtn.type = 'button';
   upBtn.className = 'sb-move-menu-item';
   upBtn.setAttribute('role', 'menuitem');
-  upBtn.textContent = '▲ Move Up';
+  upBtn.innerHTML = `${iconSvg('arrow-up', 14)}<span>Move up</span>`;
   upBtn.disabled = !canUp;
 
   const downBtn = document.createElement('button');
   downBtn.type = 'button';
   downBtn.className = 'sb-move-menu-item';
   downBtn.setAttribute('role', 'menuitem');
-  downBtn.textContent = '▼ Move Down';
+  downBtn.innerHTML = `${iconSvg('arrow-down', 14)}<span>Move down</span>`;
   downBtn.disabled = !canDown;
 
   menu.append(upBtn, downBtn);

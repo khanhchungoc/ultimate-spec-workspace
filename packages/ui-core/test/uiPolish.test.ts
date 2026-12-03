@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseYamlFrontmatter, renderBlockHtml } from '../src/markdown/renderer.ts';
+import { parseYamlFrontmatter, renderBlockHtml, statusTone, tagTone } from '../src/markdown/renderer.ts';
 import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
 import {
   getSectionLineRange,
@@ -21,7 +21,9 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
     raw: '> IMPORTANT<br>All **MUST** requirements apply.',
   });
   assert.ok(impHtml.includes('class="spec-alert spec-alert-important"'));
-  assert.ok(impHtml.includes('<div class="spec-alert-title">Important</div>'));
+  assert.ok(impHtml.includes('<span class="spec-alert-label">Important</span>'));
+  assert.ok(impHtml.includes('class="spec-alert-icon"'));
+  assert.ok(impHtml.includes('<div class="spec-alert-body">'));
   assert.ok(impHtml.includes('<strong>MUST</strong>'));
 
   const warnHtml = renderBlockHtml({
@@ -32,7 +34,7 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
     raw: '> WARNING<br>Dual control required.',
   });
   assert.ok(warnHtml.includes('class="spec-alert spec-alert-warning"'));
-  assert.ok(warnHtml.includes('<div class="spec-alert-title">Warning</div>'));
+  assert.ok(warnHtml.includes('<span class="spec-alert-label">Warning</span>'));
 });
 
 test('renderBlockHtml hides table-config HTML comments while keeping regular comments', () => {
@@ -211,8 +213,8 @@ test('renderBlockHtml renders YAML frontmatter without heading row and escapes X
   assert.ok(!html.includes('spec-frontmatter-summary'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!html.includes('<script>'));
-  assert.ok(html.includes('<span class="spec-frontmatter-tag">auth</span>'));
-  assert.ok(html.includes('<span class="spec-frontmatter-tag">bob</span>'));
+  assert.match(html, /<span class="spec-frontmatter-tag" data-tone="[0-5]">auth<\/span>/);
+  assert.match(html, /<span class="spec-frontmatter-tag" data-tone="[0-5]">bob<\/span>/);
 });
 
 test('parseYamlFrontmatter distinguishes pure key-value pairs from nested or non-pair YAML', () => {
@@ -278,4 +280,23 @@ test('moving a section or table row and moving it back produces zero diff', () =
   const movedRowBack = moveTableRowLines(movedRow, tbl.startLine, tbl.endLine, 1, 0);
   assert.equal(movedRowBack, md);
   assert.equal(computeSpecDiff(md, movedRowBack).length, 0);
+});
+
+test('front matter tags get a stable colour and status values a lozenge tone', () => {
+  assert.equal(tagTone('tables'), tagTone('TABLES'));
+  assert.ok(tagTone('x') >= 0 && tagTone('x') < 6);
+  assert.equal(statusTone('Approved'), 'done');
+  assert.equal(statusTone('In Review'), 'active');
+  assert.equal(statusTone('Blocked'), 'blocked');
+  assert.equal(statusTone('On hold'), 'waiting');
+  assert.equal(statusTone('Draft'), 'neutral');
+  const html = renderBlockHtml({
+    id: 'fm',
+    type: 'frontmatter',
+    startLine: 1,
+    endLine: 3,
+    raw: '---\nstatus: In Review\n---',
+    value: 'status: In Review',
+  });
+  assert.ok(html.includes('<span class="spec-frontmatter-status" data-status="active">In Review</span>'));
 });
