@@ -553,3 +553,14 @@ test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-
     handle.destroy();
   }
 });
+
+test('flowcharts without swimlane subgraphs lay out boxes view by default while multi-lane subgraphs use swimlane view', async () => {
+  const plain = await buildUltimateDiagramHtml('flowchart', 'flowchart TD\n  A[Start] --> B[End]');
+  assert.match(plain.html, /"bx":\s*\d+/);
+
+  const laned = await buildUltimateDiagramHtml(
+    'flowchart',
+    'flowchart TD\n  subgraph User\n    A[Start]\n  end\n  subgraph System\n    B[End]\n  end\n  A --> B'
+  );
+  assert.doesNotMatch(laned.html, /"bx":\s*\d+/);
+});
