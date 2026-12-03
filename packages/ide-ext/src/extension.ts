@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
-import { createFileOps, LINKING_EXTENSIONS, type FileOp } from './fileOps';
+import { createFileOps, type FileOp } from './fileOps';
+import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 
 /** Dependency, build and cache folders left out of file lists (hidden "." folders are too, except .github). */
@@ -184,8 +185,8 @@ function isEmptyDir(dirPath: string): boolean {
   }
 }
 
-/** Every Markdown / HTML file in the workspace (absolute paths), for link updates. */
-function listLinkingFiles(fallbackRootDir: string): string[] {
+/** Every file in the workspace (absolute paths), searched for links on moves. */
+function listWorkspaceFiles(fallbackRootDir: string): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
     let entries: fs.Dirent[];
@@ -199,7 +200,7 @@ function listLinkingFiles(fallbackRootDir: string): string[] {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) walk(full);
-      } else if (entry.isFile() && LINKING_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile()) {
         out.push(full);
       }
     }
@@ -909,7 +910,10 @@ function bindSpecBrowserWebview(
           reply(true, getIdeThemeKind());
           break;
         case 'fileOp':
-          reply(true, await runFileOp(msg.op as FileOp));
+          reply(true, await runFileOp(msg.op as FileOp, (req) => confirmInWebview(webviewPanel.webview, req)));
+          break;
+        case 'confirmDialogResult':
+          settleConfirm(msg.dialogId, msg.choice);
           break;
         default:
           reply(false, undefined, `Unknown message type: ${msg.type}`);
@@ -920,12 +924,17 @@ function bindSpecBrowserWebview(
   });
 
   // Switching between spec browser tabs moves the sidebar's highlight too.
+  // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
-    if (e.webviewPanel.active && currentRelPath) specFilesView?.setActiveFile(currentRelPath);
+    if (!currentRelPath) return;
+    if (e.webviewPanel.active) specFilesView?.setActiveFile(currentRelPath);
+    else specFilesView?.setActiveShown(currentRelPath, e.webviewPanel.visible);
   });
 
   webviewPanel.onDidDispose(() => {
     specBrowserWebviews.delete(webviewPanel.webview);
+    cancelConfirms(webviewPanel.webview);
+    if (currentRelPath) specFilesView?.setActiveShown(currentRelPath, false);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
     viewStateSub.dispose();
@@ -949,7 +958,7 @@ const runFileOp = createFileOps({
   resolve: (rel) => resolveWorkspaceDirOrPath(rel, primaryRoot()),
   toRel: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()),
   rootOf: (abs) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(abs))?.uri.fsPath ?? primaryRoot(),
-  listLinkingFiles: () => listLinkingFiles(primaryRoot()),
+  listWorkspaceFiles: () => listWorkspaceFiles(primaryRoot()),
   markOwnChange,
   afterChange: afterFileOp,
 });
@@ -1078,7 +1087,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 <body>
   <div id="app"></div>
   <script type="module">
-    import { mountSpecBrowser } from '${jsUri}';
+    import { mountSpecBrowser, showConfirmDialog } from '${jsUri}';
 
     const vscode = acquireVsCodeApi();
     let reqId = 0;
@@ -1116,6 +1125,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         addFileNoteListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {
         treeChangedListeners.forEach((cb) => cb());
+      } else if (msg.type === 'confirmDialog') {
+        const host = document.querySelector('.sb-root') || document.body;
+        showConfirmDialog(host, msg.request).then((choice) =>
+          vscode.postMessage({ type: 'confirmDialogResult', dialogId: msg.dialogId, choice })
+        );
       }
     });
 
