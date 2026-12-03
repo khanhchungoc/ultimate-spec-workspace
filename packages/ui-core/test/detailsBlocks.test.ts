@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
-import { renderBlockHtml } from '../src/markdown/renderer.ts';
+import { renderBlockHtml, renderMarkdownDocument } from '../src/markdown/renderer.ts';
 
 const md = [
   '### AC-02',
@@ -53,4 +53,10 @@ test('the Accordion insert snippet parses as one accordion with editable content
     ['open', 'paragraph', 'close']
   );
   assert.equal(blocks[0].summary, 'Details');
+});
+
+test('read-only previews render <details> as a native accordion around its blocks', () => {
+  const html = renderMarkdownDocument(md);
+  assert.match(html, /<details class="spec-details"><summary class="spec-details-toggle">Gherkin Scenarios<\/summary><div class="sb-block"><pre class="spec-code spec-gherkin"/);
+  assert.match(html, /<\/details><div class="sb-block"><p>After\.<\/p>/);
 });
