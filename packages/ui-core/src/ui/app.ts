@@ -413,10 +413,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const FILE_CHANGE_MARKERS: Record<FileActivityKind, { icon: 'plus' | 'edit' | 'minus'; label: string }> = {
-    created: { icon: 'plus', label: 'New file' },
-    changed: { icon: 'edit', label: 'Updated' },
-    deleted: { icon: 'minus', label: 'Deleted' },
+  // Same letters VS Code uses for source control: Added, Modified, Deleted.
+  const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
+    created: { letter: 'A', label: 'New file' },
+    changed: { letter: 'M', label: 'Updated' },
+    deleted: { letter: 'D', label: 'Deleted' },
   };
   let renderedDeletedKey = '';
 
@@ -432,11 +433,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const state = fileActivity.stateOf(path);
     if (!state) return { cls: '', html: '' };
-    const { icon, label } = FILE_CHANGE_MARKERS[state.kind];
+    const { letter, label } = FILE_CHANGE_MARKERS[state.kind];
     const text = state.updating ? `${label}, updating now` : label;
     return {
       cls: state.updating ? ' has-change is-updating' : ' has-change',
-      html: `<span class="sb-tree-change" data-kind="${state.kind}" title="${text}">${iconSvg(icon, 10)}<span class="sb-sr-only">${text}</span></span>`,
+      html: `<span class="sb-tree-change" data-kind="${state.kind}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
     };
   }
 
