@@ -118,7 +118,14 @@ im.onerror=function(){reply(d.id,null,'Frame could not be rendered to an image')
 im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }catch(e){reply(d.id,null,String(e&&e.message||e));}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-snip-capture'||e.source!==p)return;snip(d);});
-function start(){requestAnimationFrame(function(){requestAnimationFrame(go);});}
+function size(){try{var st=document.getElementById('stage'),k=st&&st.firstElementChild,v=document.getElementById('viewport');
+if(!k||!v||!/scale\\(/.test(st.style.transform||''))return;
+var vr=v.getBoundingClientRect(),d=document.querySelector('.dock-area'),band=0;
+if(d&&getComputedStyle(d).display!=='none')band=Math.max(0,vr.bottom-d.getBoundingClientRect().top);
+if(k.offsetHeight>0)p.postMessage({type:'sb-diagram-size',contentH:k.offsetHeight,chrome:Math.max(0,innerHeight-vr.height)+band},'*');}catch(e){}}
+addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-refit'||e.source!==p)return;
+document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles:true}));});
+function start(){requestAnimationFrame(function(){requestAnimationFrame(function(){go();size();});});}
 if(document.readyState==='complete')start();else addEventListener('load',start);
 })();</script>`;
 
@@ -153,6 +160,27 @@ export function hideUntilReady(iframe: HTMLElement): void {
   }, 2000);
 }
 
+/** Zoom an inline diagram preview opens at. */
+export const DEFAULT_DIAGRAM_ZOOM = 0.8;
+
+/** Height a diagram occupies once scaled; the box adds padding and CSS caps it at the max preview height. */
+export function scaledContentHeight(naturalHeight: number, scale: number): number {
+  return Math.max(0, Math.ceil(naturalHeight * scale));
+}
+
+/** Horizontal offset that centres a scaled diagram in its container (never negative). */
+export function centerOffset(containerWidth: number, naturalWidth: number, scale: number): number {
+  return Math.max(0, Math.round((containerWidth - naturalWidth * scale) / 2));
+}
+
+/** Room the Ultimate Diagram app keeps around the diagram when it fits it to the frame. */
+const FIT_PADDING = 80;
+
+/** Frame height that makes the app show a diagram of `contentH` at about `zoom` with no spare space. */
+export function iframeFitHeight(contentH: number, chrome: number, zoom = DEFAULT_DIAGRAM_ZOOM): number {
+  return Math.ceil(contentH * zoom + FIT_PADDING + chrome);
+}
+
 export interface DiagramInteraction {
   isActive(): boolean;
   setDragging(dragging: boolean): void;
@@ -163,6 +191,8 @@ export interface DiagramInteraction {
 
 export interface DiagramInteractionOptions {
   toolbar?: HTMLElement;
+  /** Size the frame to its diagram when the frame reports the diagram size. */
+  fitFrame?: boolean;
   onActiveChange?: (active: boolean) => void;
 }
 
@@ -270,6 +300,18 @@ export function attachDiagramInteraction(
     const type = (e.data as { type?: string } | null)?.type;
     if (type === 'sb-diagram-escape') apply('escape');
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
+    else if (type === 'sb-diagram-size' && options?.fitFrame) {
+      const { contentH, chrome } = e.data as { contentH?: unknown; chrome?: unknown };
+      if (typeof contentH !== 'number' || typeof chrome !== 'number') return;
+      if (!(contentH > 0) || !(chrome >= 0) || !isFinite(contentH + chrome)) return;
+      target.style.height = `${iframeFitHeight(contentH, chrome)}px`;
+      try {
+        target.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
+      } catch {
+        // Frame gone; nothing to refit.
+      }
+      sync();
+    }
   };
   const onPointerEnter = () => apply('pointer-enter');
   const onPointerLeave = () => apply('pointer-leave');

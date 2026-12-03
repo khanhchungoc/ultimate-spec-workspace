@@ -7,13 +7,13 @@ import {
   clearRect,
   computeColHandlePosition,
   computeRowHandlePosition,
-  isContiguous,
-  moveBlock,
   normalizeRect,
   rangeIndices,
   rectCellCount,
   rectToTsv,
   removeIndices,
+  selectionToCsv,
+  selectionToMarkdown,
   toggleIndex,
 } from '../src/ui/tableSelection.ts';
 
@@ -77,15 +77,30 @@ test('rangeIndices and toggleIndex', () => {
   assert.deepEqual(toggleIndex([1, 2, 3], 2), [1, 3]);
 });
 
-test('isContiguous', () => {
-  assert.equal(isContiguous([2, 3, 4]), true);
-  assert.equal(isContiguous([1, 3]), false);
-  assert.equal(isContiguous([5]), true);
+test('selectionToCsv copies rows as cells and columns with their header, quoting when needed', () => {
+  const headers = ['Name', 'Note'];
+  const rows = [
+    ['a', 'x, y'],
+    ['b', 'say "hi"'],
+  ];
+  assert.equal(selectionToCsv('row', [0, 1], headers, rows), 'a,"x, y"\nb,"say ""hi"""');
+  assert.equal(selectionToCsv('col', [0], headers, rows), 'Name\na\nb');
 });
 
-test('moveBlock moves a contiguous block up and down', () => {
-  assert.deepEqual(moveBlock(['a', 'b', 'c', 'd', 'e'], 2, 3, -1), ['a', 'c', 'd', 'b', 'e']);
-  assert.deepEqual(moveBlock(['a', 'b', 'c', 'd', 'e'], 1, 2, 1), ['a', 'd', 'b', 'c', 'e']);
+test('selectionToMarkdown copies the selection as its own table with a header row', () => {
+  const headers = ['Name', 'Note'];
+  const rows = [
+    ['a', 'x|y'],
+    ['b', 'z'],
+  ];
+  assert.equal(
+    selectionToMarkdown('row', [1], headers, ['left', 'right'], rows),
+    '| Name | Note |\n| :--- | ---: |\n| b | z |'
+  );
+  assert.equal(
+    selectionToMarkdown('col', [1], headers, ['left', 'right'], rows),
+    '| Note |\n| ---: |\n| x\\|y |\n| z |'
+  );
 });
 
 test('removeIndices drops several entries', () => {

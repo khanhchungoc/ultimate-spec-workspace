@@ -94,6 +94,7 @@ body {
   --sb-selection: var(--sb-ide-selection, rgba(37, 99, 235, 0.18));
   --sb-alert-note: var(--sb-ide-info, #2563eb);
   --sb-alert-tip: var(--sb-ide-tip, #16a34a);
+  --sb-task-check: #2563eb;
   --sb-alert-important: var(--sb-ide-important, #7c3aed);
   --sb-alert-warning: var(--sb-ide-warning, #b45309);
   --sb-alert-caution: var(--sb-ide-caution, #dc2626);
@@ -104,7 +105,13 @@ body {
   --sb-syn-type: var(--sb-ide-syn-type, #267f99);
   --sb-syn-attr: var(--sb-ide-syn-attr, #0451a5);
   --sb-syn-func: var(--sb-ide-syn-func, #795e26);
-  --sb-syn-comment: var(--sb-muted);
+  --sb-syn-comment: var(--sb-ide-syn-comment, var(--sb-muted));
+  --sb-syn-literal: var(--sb-ide-syn-literal, var(--sb-syn-keyword));
+  --sb-syn-prop: var(--sb-ide-syn-prop, var(--sb-syn-attr));
+  --sb-syn-heading: var(--sb-ide-syn-heading, #800000);
+  --sb-syn-bold: var(--sb-ide-syn-bold, var(--sb-syn-keyword));
+  --sb-syn-link: var(--sb-ide-syn-link, #0451a5);
+  --sb-syn-code: var(--sb-ide-syn-code, var(--sb-syn-string));
   --sb-syn-added: var(--sb-ide-syn-added, #16a34a);
   --sb-syn-deleted: var(--sb-ide-syn-deleted, #dc2626);
   --sb-danger-fg: var(--on-danger, #ffffff);
@@ -247,6 +254,7 @@ body {
   --sb-selection: var(--sb-ide-selection, rgba(96, 165, 250, 0.3));
   --sb-alert-note: var(--sb-ide-info, #60a5fa);
   --sb-alert-tip: var(--sb-ide-tip, #4ade80);
+  --sb-task-check: #60a5fa;
   --sb-alert-important: var(--sb-ide-important, #c084fc);
   --sb-alert-warning: var(--sb-ide-warning, #fbbf24);
   --sb-alert-caution: var(--sb-ide-caution, #f87171);
@@ -257,6 +265,8 @@ body {
   --sb-syn-type: var(--sb-ide-syn-type, #4ec9b0);
   --sb-syn-attr: var(--sb-ide-syn-attr, #9cdcfe);
   --sb-syn-func: var(--sb-ide-syn-func, #dcdcaa);
+  --sb-syn-heading: var(--sb-ide-syn-heading, #569cd6);
+  --sb-syn-link: var(--sb-ide-syn-link, #3794ff);
   --sb-syn-added: var(--sb-ide-syn-added, #81b88b);
   --sb-syn-deleted: var(--sb-ide-syn-deleted, #c74e39);
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
@@ -2168,7 +2178,8 @@ a[data-spec-link]:focus-visible,
   margin: var(--space-20) 0;
 }
 
-.sb-doc code {
+.sb-doc code,
+.sb-table-spotlight-body code {
   font-family: var(--sb-font-mono);
   font-size: 0.9em;
   padding: 1px var(--space-4);
@@ -2407,6 +2418,96 @@ a[data-spec-link]:focus-visible,
   display: none;
 }
 
+/* VS Code already shows the file path in its tab and breadcrumbs. */
+.sb-host-shows-path :is(.sb-filepath, .sb-filepath-sep) {
+  display: none;
+}
+
+/* Blocks inside an open accordion sit a touch in from both sides (more per nesting level). */
+.sb-block.sb-details-inner {
+  padding-left: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+  padding-right: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+}
+
+/* Hover outline drawn from the accordion's title row down to its last block. */
+.sb-details-outline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+/* `<details>` accordion written in the Markdown: a toggle row with a turning chevron. */
+.spec-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-4);
+  margin-left: calc(-1 * var(--space-4));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: 0.93em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.spec-details-rename {
+  min-width: 16em;
+  padding: 2px var(--space-4);
+  border: 1px solid var(--sb-accent);
+  border-radius: var(--radius-sm);
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  font: inherit;
+  font-size: 0.93em;
+}
+
+.spec-details-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 2px;
+  border-right: 1.5px solid var(--sb-muted);
+  border-bottom: 1.5px solid var(--sb-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-micro) var(--curve-out);
+}
+
+.spec-details-toggle[aria-expanded="true"]::before,
+.spec-details[open] > .spec-details-toggle::before {
+  transform: rotate(45deg);
+}
+
+/* Native accordion in read-only previews: same look as the document's toggle row. */
+.spec-details > summary.spec-details-toggle {
+  list-style: none;
+}
+
+.spec-details > summary.spec-details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.spec-details > .sb-block {
+  padding-left: calc(var(--space-8) + var(--space-16));
+  padding-right: calc(var(--space-8) + var(--space-16));
+}
+
+.spec-details-toggle:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.spec-details-toggle:focus-visible {
+  outline: 1px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
 .spec-alert {
   --sb-alert-color: var(--sb-alert-note);
   display: grid;
@@ -2483,38 +2584,94 @@ a[data-spec-link]:focus-visible,
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
 /* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
-.spec-code .hljs-keyword,
-.spec-code .hljs-built_in,
-.spec-code .hljs-literal,
-.spec-code .hljs-meta,
-.spec-code .hljs-selector-tag { color: var(--sb-syn-keyword); }
-.spec-code .hljs-string,
-.spec-code .hljs-regexp,
-.spec-code .hljs-template-string,
-.spec-code .hljs-symbol { color: var(--sb-syn-string); }
-.spec-code .hljs-number,
-.spec-code .hljs-bullet { color: var(--sb-syn-number); }
-.spec-code .hljs-type,
-.spec-code .hljs-class .hljs-title,
-.spec-code .hljs-title.class_ { color: var(--sb-syn-type); }
-.spec-code .hljs-attr,
-.spec-code .hljs-attribute,
-.spec-code .hljs-variable,
-.spec-code .hljs-property,
-.spec-code .hljs-params { color: var(--sb-syn-attr); }
-.spec-code .hljs-title,
-.spec-code .hljs-title.function_,
-.spec-code .hljs-section { color: var(--sb-syn-func); }
-.spec-code .hljs-name,
-.spec-code .hljs-tag,
-.spec-code .hljs-selector-class,
-.spec-code .hljs-selector-id { color: var(--sb-syn-name); }
-.spec-code .hljs-comment,
-.spec-code .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
-.spec-code .hljs-addition { color: var(--sb-syn-added); }
-.spec-code .hljs-deletion { color: var(--sb-syn-deleted); }
-.spec-code .hljs-emphasis { font-style: italic; }
-.spec-code .hljs-strong { font-weight: 600; }
+:is(.spec-code, .sb-hl-under) .hljs-keyword,
+:is(.spec-code, .sb-hl-under) .hljs-built_in,
+:is(.spec-code, .sb-hl-under) .hljs-meta,
+:is(.spec-code, .sb-hl-under) .hljs-selector-tag { color: var(--sb-syn-keyword); }
+:is(.spec-code, .sb-hl-under) .hljs-string,
+:is(.spec-code, .sb-hl-under) .hljs-regexp,
+:is(.spec-code, .sb-hl-under) .hljs-template-string,
+:is(.spec-code, .sb-hl-under) .hljs-symbol { color: var(--sb-syn-string); }
+:is(.spec-code, .sb-hl-under) .hljs-number,
+:is(.spec-code, .sb-hl-under) .hljs-bullet { color: var(--sb-syn-number); }
+:is(.spec-code, .sb-hl-under) .hljs-type,
+:is(.spec-code, .sb-hl-under) .hljs-class .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.class_ { color: var(--sb-syn-type); }
+:is(.spec-code, .sb-hl-under) .hljs-literal { color: var(--sb-syn-literal); }
+:is(.spec-code, .sb-hl-under) .hljs-attr,
+:is(.spec-code, .sb-hl-under) .hljs-attribute,
+:is(.spec-code, .sb-hl-under) .hljs-property { color: var(--sb-syn-prop); }
+:is(.spec-code, .sb-hl-under) .hljs-variable,
+:is(.spec-code, .sb-hl-under) .hljs-params { color: var(--sb-syn-attr); }
+:is(.spec-code, .sb-hl-under) .hljs-title,
+:is(.spec-code, .sb-hl-under) .hljs-title.function_,
+:is(.spec-code, .sb-hl-under) .hljs-section { color: var(--sb-syn-func); }
+:is(.spec-code, .sb-hl-under) .hljs-name,
+:is(.spec-code, .sb-hl-under) .hljs-tag,
+:is(.spec-code, .sb-hl-under) .hljs-selector-class,
+:is(.spec-code, .sb-hl-under) .hljs-selector-id { color: var(--sb-syn-name); }
+:is(.spec-code, .sb-hl-under) .hljs-comment,
+:is(.spec-code, .sb-hl-under) .hljs-quote { color: var(--sb-syn-comment); font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-addition { color: var(--sb-syn-added); }
+:is(.spec-code, .sb-hl-under) .hljs-deletion { color: var(--sb-syn-deleted); }
+:is(.spec-code, .sb-hl-under) .hljs-emphasis { font-style: italic; }
+:is(.spec-code, .sb-hl-under) .hljs-strong { font-weight: 600; }
+
+/* Markdown grammar (raw view, markdown fences): headings, bold, links and code take the theme's markup colours. */
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-section { color: var(--sb-syn-heading); font-weight: 600; }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-strong { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-emphasis { color: var(--sb-syn-bold); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-link { color: var(--sb-syn-link); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-code { color: var(--sb-syn-code); }
+:is(.sb-hl-md, .spec-code[data-lang="md"], .spec-code[data-lang="markdown"]) .hljs-bullet { color: var(--sb-syn-keyword); }
+
+/* Editable code with live colours: a coloured copy sits behind a textarea whose own text is invisible. */
+.sb-hl-wrap {
+  display: grid;
+  position: relative;
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+  --sb-hl-pad: 10px var(--space-12);
+}
+.sb-hl-wrap.sb-hl-doc { line-height: 1.55; --sb-hl-pad: 0; }
+.sb-hl-wrap > .sb-hl-under,
+.sb-hl-wrap > textarea.sb-hl-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: var(--sb-hl-pad);
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  letter-spacing: normal;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  overflow: hidden;
+}
+.sb-hl-wrap > .sb-hl-under {
+  color: var(--sb-fg);
+  background: var(--sb-raised);
+  pointer-events: none;
+  border-radius: var(--radius-sm);
+}
+.sb-hl-wrap.sb-hl-doc > .sb-hl-under { background: transparent; border-radius: 0; }
+.sb-doc .sb-hl-wrap > textarea.sb-hl-input,
+.sb-hl-wrap > textarea.sb-raw-doc-textarea {
+  position: relative;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--sb-fg);
+  resize: none;
+  field-sizing: content;
+  min-height: 0;
+}
+.sb-hl-wrap.sb-hl-doc > textarea.sb-raw-doc-textarea { min-height: calc(100vh - 140px); }
 
 .spec-comment-pill {
   display: inline-block;
@@ -2646,7 +2803,7 @@ a[data-spec-link]:focus-visible,
   margin: 0;
   flex-shrink: 0;
   transform: translateY(2px);
-  accent-color: var(--sb-alert-tip);
+  accent-color: var(--sb-task-check);
   cursor: pointer;
 }
 
@@ -2822,8 +2979,8 @@ a[data-spec-link]:focus-visible,
 .sb-table-insert-marker {
   position: absolute;
   z-index: 8;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border-radius: 999px;
   border: 1px solid var(--sb-accent);
@@ -2838,6 +2995,13 @@ a[data-spec-link]:focus-visible,
   cursor: pointer;
   box-shadow: var(--sb-shadow-sm);
   transform: translate(-50%, -50%);
+}
+
+.sb-table-insert-marker::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 999px;
 }
 
 .sb-table-insert-marker:hover {
@@ -2856,7 +3020,9 @@ a[data-spec-link]:focus-visible,
 
 .spec-table-wrap table,
 .sb-edit-table {
-  border-collapse: collapse;
+  /* Separate (not collapsed) borders: frozen columns keep their borders and leave no see-through gaps. */
+  border-collapse: separate;
+  border-spacing: 0;
   width: auto;
   font-size: var(--text-md);
   line-height: 1.5;
@@ -2870,7 +3036,6 @@ a[data-spec-link]:focus-visible,
   z-index: 6;
   width: 24px;
   height: 24px;
-  background: var(--sb-surface);
   border: 1px solid var(--sb-border);
   box-shadow: var(--sb-shadow-sm);
   opacity: 0;
@@ -2881,6 +3046,14 @@ a[data-spec-link]:focus-visible,
 .sb-block[data-block-type="table"]:focus-within .sb-table-spotlight-btn,
 .sb-table-spotlight-btn:focus-visible {
   opacity: 1;
+}
+
+.sb-btn-icon.sb-table-spotlight-btn {
+  background: linear-gradient(var(--sb-surface), var(--sb-surface)) var(--sb-bg);
+}
+
+.sb-btn-icon.sb-table-spotlight-btn:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-raised), var(--sb-raised)) var(--sb-bg);
 }
 
 .sb-block.sb-editing[data-block-type="table"] .sb-table-spotlight-btn {
@@ -2894,10 +3067,12 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog {
-  width: min(96vw, 1600px);
-  height: 92vh;
-  max-width: none;
-  max-height: none;
+  /* Fits the table; grows up to nearly the whole view, then scrolls. */
+  width: fit-content;
+  height: fit-content;
+  min-width: min(480px, 96vw);
+  max-width: 96vw;
+  max-height: 94vh;
   margin: auto;
   padding: 0;
   border: 1px solid var(--sb-border);
@@ -2927,7 +3102,7 @@ a[data-spec-link]:focus-visible,
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100%;
+  max-height: 94vh;
   min-height: 0;
 }
 
@@ -3004,7 +3179,7 @@ a[data-spec-link]:focus-visible,
   line-height: 1.5;
   text-align: left;
   background: var(--sb-bg);
-  vertical-align: top;
+  vertical-align: middle;
   position: relative;
   box-sizing: border-box;
   overflow-wrap: break-word;
@@ -3211,7 +3386,8 @@ th:focus-within .sb-col-handle-btn,
   min-width: 180px;
   padding: var(--space-4) 0;
   border-radius: var(--radius-lg);
-  background: var(--vscode-menu-background, var(--sb-surface));
+  /* Page colour underneath, so a see-through theme menu colour never shows the table behind it. */
+  background: linear-gradient(var(--vscode-menu-background, var(--sb-surface)), var(--vscode-menu-background, var(--sb-surface))) var(--sb-bg);
   color: var(--vscode-menu-foreground, var(--sb-fg));
   border: 1px solid var(--sb-border);
   box-shadow: var(--sb-shadow-lg);
@@ -3400,28 +3576,81 @@ th:focus-within .sb-col-handle-btn,
   overflow: hidden;
 }
 
+/* Link preview: bottom sheet that slides up, read-only, content styled like the main document. */
 .sb-link-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--sb-z-modal);
   background: var(--sb-overlay);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: var(--space-24);
 }
 
 .sb-link-modal {
-  width: min(820px, 92vw);
-  max-height: 84vh;
+  width: 80vw;
+  max-height: 80vh;
   display: flex;
   flex-direction: column;
   background: var(--sb-bg);
   color: var(--sb-fg);
   border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--sb-shadow-xl);
   overflow: hidden;
+  animation: sb-sheet-up 0.22s ease-out;
+}
+
+@keyframes sb-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-link-modal { animation: none; }
+}
+
+.sb-link-modal-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: 10px 14px;
+  background: var(--sb-surface);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-link-modal-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-link-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-20);
+  color: var(--sb-fg);
+}
+
+/* Same typography as the document, without the page-level frame. */
+.sb-link-modal-body.sb-doc {
+  max-width: none;
+  margin: 0;
+}
+
+.sb-link-modal-body .spec-task-check {
+  pointer-events: none;
+}
+
+.sb-link-loading {
+  color: var(--sb-muted);
+  font-size: 12px;
 }
 
 /* Diagram Cards & Fullscreen */
@@ -3478,7 +3707,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-shield-hint {
   position: absolute;
-  right: 8px;
+  right: 44px; /* clear of the corner fullscreen button */
   bottom: 8px;
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-sm);
@@ -3561,6 +3790,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-card iframe.sb-diagram-ultimate-iframe {
   height: 540px;
+  max-height: 540px;
 }
 
 .sb-standalone-diagram-host {
@@ -3594,13 +3824,64 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-viewport {
+  box-sizing: border-box;
   position: relative;
   overflow: hidden;
-  min-height: 200px;
   max-height: 480px;
   padding: var(--space-16);
   background: var(--sb-bg);
   cursor: grab;
+}
+
+/* Box height hugs the diagram at its default zoom (set inline from JS); max-height caps large ones. */
+.sb-diagram-stage svg {
+  display: block;
+}
+
+/* Corner fullscreen button: quiet until the card is hovered or focused. */
+.sb-diagram-fullscreen-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 7;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: var(--text-sm);
+  line-height: 1;
+  color: var(--sb-muted);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-diagram-card:hover .sb-diagram-fullscreen-btn,
+.sb-diagram-card:focus-within .sb-diagram-fullscreen-btn,
+.sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 0.85;
+}
+
+.sb-diagram-fullscreen-btn:hover,
+.sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 1;
+  color: var(--sb-fg);
+}
+
+.sb-diagram-fullscreen-btn:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .sb-diagram-fullscreen-btn {
+    opacity: 0.7;
+  }
 }
 
 .sb-diagram-viewport.is-dragging {
@@ -3662,7 +3943,14 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-fullscreen iframe {
   flex: 1;
-  height: auto;
+  height: auto !important;
+  max-height: none;
+}
+
+.sb-diagram-fullscreen .sb-diagram-viewport {
+  flex: 1;
+  height: auto !important;
+  max-height: none;
 }
 
 /* Visual Diffs: no box. The word highlights carry the change; a margin bar

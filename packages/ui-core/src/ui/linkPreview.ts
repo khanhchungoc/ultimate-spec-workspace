@@ -12,19 +12,27 @@ export interface LinkPreviewCallbacks {
   readFile: (relPath: string) => Promise<string>;
   renderMarkdown: (md: string) => string;
   onOpenInTab: (relPath: string, headingSlug: string | null) => void;
-  onEditInModal?: (relPath: string, headingSlug: string | null) => void;
   onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   onPreviewDiagramInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
+  /** Runs after rendered Markdown lands in a preview body (e.g. to size tables like the main view). */
+  afterRender?: (containerEl: HTMLElement, markdown: string) => void;
 }
 
 export interface LinkActionController {
   handleLinkClick: (anchor: HTMLAnchorElement, event: MouseEvent) => Promise<boolean>;
+  /** Middle click on a local link opens its file in a new tab. Returns true when handled. */
+  handleLinkAuxClick: (anchor: HTMLAnchorElement, event: MouseEvent) => boolean;
   closeAll: () => void;
 }
 
 function formatLinkTargetLabel(parsed: ParsedLocalLink): string {
   return parsed.headingSlug ? `${parsed.targetPath}#${parsed.headingSlug}` : parsed.targetPath;
+}
+
+/** A link that only moves within the open file: `#heading` or the file's own path plus `#heading`. */
+export function isHeadingJumpLink(parsed: ParsedLocalLink): boolean {
+  return parsed.isSameFile && !parsed.isExternal && Boolean(parsed.headingSlug);
 }
 
 function isDiagramPreviewPath(relPath: string): boolean {
@@ -59,6 +67,11 @@ async function mountLinkPreviewBody(
     const { html, sourceMarkdown } = await loadRenderedPreview(parsed, callbacks);
     if (isCancelled()) return;
     bodyEl.innerHTML = html;
+    // Previews are read-only: task boxes show state but cannot be toggled.
+    bodyEl.querySelectorAll<HTMLInputElement>('input.spec-task-check').forEach((box) => {
+      box.disabled = true;
+    });
+    callbacks.afterRender?.(bodyEl, sourceMarkdown);
     return callbacks.mountDiagrams?.(bodyEl, sourceMarkdown, parsed.targetPath);
   }
 
@@ -74,6 +87,18 @@ async function mountLinkPreviewBody(
   if (isCancelled()) return;
   const ext = getFileExtension(parsed.targetPath).replace(/^\./, '');
   bodyEl.innerHTML = renderCodeBlockHtml(rawText, ext);
+}
+
+/** Bottom-sheet markup: title and Open in Tab share the header; the body scrolls. */
+function sheetMarkup(title: string, bodyClass: string, bodyHtml: string, openLabel: string): string {
+  return `
+      <div class="sb-link-modal-header">
+        <span class="sb-link-modal-title">${escapeHtml(title)}</span>
+        <button class="sb-btn primary" type="button" data-link-act="open-tab">${openLabel}</button>
+        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
+      </div>
+      <div class="${bodyClass}">${bodyHtml}</div>
+    `;
 }
 
 /**
@@ -157,8 +182,6 @@ export function createLinkActionController(
 
     const backdrop = doc.createElement('div');
     backdrop.className = 'sb-link-modal-backdrop';
-    backdrop.style.cssText =
-      'position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:24px;';
 
     const modal = doc.createElement('div');
     modal.className = 'sb-link-modal';
@@ -166,26 +189,13 @@ export function createLinkActionController(
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', targetLabel);
     modal.setAttribute('data-read-only', 'true');
-    modal.style.cssText =
-      'width:min(820px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--sb-bg);color:var(--sb-fg);border:1px solid var(--sb-border);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.35);overflow:hidden;';
 
-    const editBtnHtml = callbacks.onEditInModal
-      ? `<button class="sb-btn" type="button" data-link-act="edit-modal">Edit in Modal</button>`
-      : '';
-
-    modal.innerHTML = `
-      <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
-        <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(targetLabel)}</span>
-        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
-      </div>
-      <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);">
-        <div class="sb-link-loading" style="color:var(--sb-muted);font-size:12px;">Loading preview...</div>
-      </div>
-      <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface);border-top:1px solid var(--sb-border);">
-        ${editBtnHtml}
-        <button class="sb-btn primary" type="button" data-link-act="open-tab">Open in Tab</button>
-      </div>
-    `;
+    modal.innerHTML = sheetMarkup(
+      targetLabel,
+      'sb-link-modal-body sb-doc',
+      '<div class="sb-link-loading">Loading preview...</div>',
+      'Open in Tab'
+    );
 
     backdrop.appendChild(modal);
     getOverlayHost().appendChild(backdrop);
@@ -213,11 +223,6 @@ export function createLinkActionController(
       modalPrevFocus = null;
       closeModal(false);
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
-    });
-    modal.querySelector('[data-link-act="edit-modal"]')?.addEventListener('click', () => {
-      modalPrevFocus = null;
-      closeModal(false);
-      callbacks.onEditInModal?.(parsed.targetPath, parsed.headingSlug);
     });
 
     const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
@@ -457,27 +462,14 @@ export function createLinkActionController(
     closeModal(false);
     const backdrop = doc.createElement('div');
     backdrop.className = 'sb-link-modal-backdrop';
-    backdrop.style.cssText =
-      'position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:24px;';
 
     const modal = doc.createElement('div');
     modal.className = 'sb-link-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', title);
-    modal.style.cssText =
-      'width:min(820px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--sb-bg);color:var(--sb-fg);border:1px solid var(--sb-border);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,0.35);overflow:hidden;';
 
-    modal.innerHTML = `
-      <div class="sb-link-modal-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--sb-surface);border-bottom:1px solid var(--sb-border);">
-        <span class="sb-link-modal-title" style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title)}</span>
-        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
-      </div>
-      <div class="sb-link-modal-body" style="flex:1;overflow-y:auto;padding:16px 20px;color:var(--sb-fg);"></div>
-      <div class="sb-link-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;background:var(--sb-surface);border-top:1px solid var(--sb-border);">
-        <button class="sb-btn primary" type="button" data-link-act="open-tab">Open in Tab</button>
-      </div>
-    `;
+    modal.innerHTML = sheetMarkup(title, 'sb-link-modal-body', '', 'Open in Tab');
     backdrop.appendChild(modal);
     getOverlayHost().appendChild(backdrop);
     activeModalBackdrop = backdrop;
@@ -545,12 +537,30 @@ export function createLinkActionController(
     event.stopPropagation();
 
     const insideAccordion = Boolean(anchor.closest('.sb-link-accordion'));
+    // `#heading` (or this file + `#heading`): jump straight to the section, no popup.
+    if (isHeadingJumpLink(parsed) && !insideAccordion) {
+      closePopover(false);
+      callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
+      return true;
+    }
     showActionPopover(anchor, parsed, insideAccordion || insideTable);
+    return true;
+  }
+
+  function handleLinkAuxClick(anchor: HTMLAnchorElement, event: MouseEvent): boolean {
+    if (event.button !== 1) return false;
+    const parsed = parseLocalMarkdownLink(anchor.getAttribute('href') ?? '', getCurrentPath());
+    if (parsed.isExternal || !parsed.targetPath) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    closePopover(false);
+    callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
     return true;
   }
 
   return {
     handleLinkClick,
+    handleLinkAuxClick,
     closeAll,
   };
 }

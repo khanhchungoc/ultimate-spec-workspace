@@ -38,6 +38,8 @@ export interface StorageCapabilities {
    * The drawer then opens on hovering the Files button, not the left edge.
    */
   sidebarFileBrowser?: boolean;
+  /** The host shows the open file's path itself (VS Code's tab and breadcrumbs): the toolbar leaves it out. */
+  hostShowsFilePath?: boolean;
 }
 
 export interface ExternalChangeEvent {

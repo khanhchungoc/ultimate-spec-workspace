@@ -6,6 +6,8 @@ import {
   type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
+import { wrapHighlighted } from './highlightedTextarea.ts';
+import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
@@ -25,7 +27,6 @@ import {
   getSectionLineRange,
   getSectionMoveTargets,
   moveBlockLines,
-  moveTableRowLines,
   parseSpecBlocks,
   serializeTableMarkdown,
   spliceBlockLines,
@@ -145,7 +146,12 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor } from './tableEditor.ts';
-import { computeColHandlePosition, computeRowHandlePosition } from './tableSelection.ts';
+import {
+  computeColHandlePosition,
+  computeRowHandlePosition,
+  selectionToCsv,
+  selectionToMarkdown,
+} from './tableSelection.ts';
 import {
   captureScrollAnchor,
   computeDiagramCacheKey,
@@ -275,18 +281,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Drawer was opened by hovering, so it closes again when the pointer leaves. */
   let drawerOpenedByHover = false;
   const collapsedHeadings = new Set<string>();
+  /** `<details>` accordions the reader flipped from their default (closed, or open with the `open` attribute). */
+  const toggledDetails = new Set<string>();
   const navHistory = createNavigationHistory();
   const docHistory = createDocumentHistory();
 
   container.innerHTML = `
-    <div class="sb-root" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" aria-label="Files" title="Files (Ctrl+B)">${iconSvg('files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
         </div>
-        <span class="sb-toolbar-sep" aria-hidden="true"></span>
+        <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
@@ -303,10 +311,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('review', 16)}<span>Review</span></button>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
           <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
-          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
         </div>
         <span class="sb-toolbar-sep" aria-hidden="true"></span>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
@@ -458,10 +466,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       mutateCommentsMarkdown((md) => deleteCommentInMarkdown(md, commentBlockId)),
     onJumpToTarget: (comment, resolved) => {
       let targetEl = resolved.primaryEl ?? resolved.blockEl;
-      if (resolved.blockEl?.classList.contains('sb-section-hidden')) {
-        collapsedHeadings.clear();
-        applyHeadingCollapse();
-      }
+      revealIfSectionHidden(resolved.blockEl);
       if (targetEl) {
         targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         targetEl.classList.remove('sb-comment-flash');
@@ -814,14 +819,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
         return slugifyHeading(clone.textContent ?? '') === headingSlug;
       });
-      match?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!match) return;
+      revealIfSectionHidden(match.closest('.sb-block') as HTMLElement | null);
+      match.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  }
+
+  /** A target inside a collapsed section is not scrollable: expand everything first. */
+  function revealIfSectionHidden(target: HTMLElement | null) {
+    if (target?.classList.contains('sb-section-hidden')) revealBlock(target);
   }
 
   const linkController = createLinkActionController(docEl, () => activePath, {
     readFile: (relPath) =>
       adapter.readTextFile ? adapter.readTextFile(relPath, activePath) : adapter.readFile(relPath),
     renderMarkdown: (md) => renderMarkdownDocument(md),
+    afterRender: sizePreviewTables,
     onOpenInTab: (relPath, headingSlug) => {
       if (relPath === activePath) {
         scrollToHeadingSlug(headingSlug);
@@ -870,8 +883,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
         onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
-        onQuoteDiagram: (p, title) =>
-          void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
       });
       return () => handle.destroy();
     },
@@ -891,8 +902,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
           theme: resolveEffectiveTheme(),
           onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
         });
         handles.push(handle);
         if (descriptor.source === 'embed' && block.diagramPath && adapter.readTextFile) {
@@ -1096,8 +1105,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
           onSaveMermaidDiagram: (nextMermaid) => {
             currentText = nextMermaid;
             savedText = nextMermaid;
@@ -1147,8 +1154,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onQuoteDiagram: (p, title) =>
-            void adapter.copyToClipboard(title ? `@${p} (${title})` : `@${p}`, p),
         });
         diagramHandles.push(handle);
       } else {
@@ -1835,17 +1840,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
   }
 
-  function moveTableRowInDoc(block: SpecBlock, fromRowIdx: number, toRowIdx: number) {
-    const nextText = moveTableRowLines(currentText, block.startLine, block.endLine, fromRowIdx, toRowIdx);
-    if (nextText === currentText) return;
-    editingBlockId = null;
-    activeEditor = null;
-    applyDocumentMutation(nextText);
-    recomputeDiffs();
-    updateSaveUi();
-    renderDocument();
-  }
-
   function attachSectionLeftTab(wrapper: HTMLElement, blocks: SpecBlock[], blockIdx: number) {
     const block = blocks[blockIdx];
     const sectionRange = getSectionLineRange(blocks, blockIdx);
@@ -2048,6 +2042,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
     });
+    // Frozen columns sit at offsets measured from the old widths.
+    applyStickyOffsets();
   }
 
   // Document width the tables were last sized for (the side panels can change it after a render).
@@ -2069,11 +2065,36 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
     if (explicit?.length) return explicit;
     if (!block.table) return [];
+    return computeAutoWidthsFor(block, host, containerWidth);
+  }
+
+  /** Auto column widths for a table block, measured inside `host` so fonts match. */
+  function computeAutoWidthsFor(block: SpecBlock, host: HTMLElement, containerWidth?: number): number[] {
+    if (!block.table) return [];
     const measured = measureTableLayout(block, host);
     const available =
       containerWidth ?? (measured?.available || Math.max(320, Math.floor((docEl.clientWidth || 760) - 100)));
     return computeAutoTableColumnWidths(block.table.headers, block.table.rows, available, {
       contentWidths: measured?.natural,
+    });
+  }
+
+  /** Sizes the tables of a read-only preview like the main view sizes auto-width tables. */
+  function sizePreviewTables(bodyEl: HTMLElement, markdown: string) {
+    const blocks = parseSpecBlocks(markdown).filter((b) => b.type === 'table' && b.table);
+    const tables = Array.from(bodyEl.querySelectorAll<HTMLTableElement>('.spec-table-wrap > table'));
+    tables.forEach((tableEl, i) => {
+      const block = blocks[i];
+      if (!block?.table) return;
+      const explicit = block.table.colWidths;
+      const widths = explicit?.length ? explicit : computeAutoWidthsFor(block, bodyEl);
+      const ths = tableEl.querySelectorAll<HTMLElement>('thead th');
+      if (widths.length !== ths.length) return;
+      widths.forEach((w, c) => {
+        ths[c].style.width = `${w}px`;
+        ths[c].style.minWidth = `${w}px`;
+      });
+      tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
     });
   }
 
@@ -2141,6 +2162,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const handle = openTableSpotlightDialog(document, {
       title,
       meta,
+      host: rootEl,
       onBeforeClose: (reason) => {
         if (reason === 'cancel' && activeSpotlight?.handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
           return false;
@@ -2227,11 +2249,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (window.getSelection()?.toString().trim()) return;
       const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
       const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
-      let initialCell: { row: number; col: number } | undefined;
+      let initialCell: { row: number; col: number; x: number; y: number } | undefined;
       if (cellEl && trEl) {
         const isHeader = Boolean(trEl.closest('thead'));
         const rowIdx = isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl);
-        initialCell = { row: rowIdx, col: cellEl.cellIndex };
+        initialCell = { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY };
       }
       openBlockEditor(
         wrapper,
@@ -2396,11 +2418,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rowHandleBtn.style.left = `${pos.left}px`;
     };
 
-    const toTsv = (data: string[][]) =>
-      data
-        .map((r) => r.map((c) => c.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t'))
-        .join('\n');
-
     const openMenu = (kind: 'row' | 'col', idx: number, anchorBtn: HTMLElement) => {
       if (menuState && menuState.kind === kind && menuState.idx === idx) {
         closeMenu();
@@ -2426,13 +2443,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : '';
         ctxMenu.innerHTML = `
           <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-up" ${idx <= 0 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-down" ${idx >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="row-copy">${iconSvg('copy', 14)}<span>Copy Row TSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del" ${rows.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Row</span></button>
         `;
       } else {
@@ -2454,7 +2470,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="col-copy">${iconSvg('copy', 14)}<span>Copy Col TSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
@@ -2558,12 +2575,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
         };
         actionBar.openCommentAtElement(trEl, buildBlockActionContext(block, 'block'));
-      } else if (act === 'row-up' && idx > 0) {
+      } else if (act === 'copy-csv' || act === 'copy-md') {
+        const kind = menuState.kind;
+        const text =
+          act === 'copy-csv'
+            ? selectionToCsv(kind, [idx], nextHeaders, nextRows)
+            : selectionToMarkdown(kind, [idx], nextHeaders, nextAlignments, nextRows);
+        const what = kind === 'row' ? `Row ${idx + 1}` : `Column ${nextHeaders[idx] || idx + 1}`;
+        void adapter.copyToClipboard(text, `${what} as ${act === 'copy-csv' ? 'CSV' : 'Markdown'}`);
         closeMenu();
-        moveTableRowInDoc(block, idx, idx - 1);
-      } else if (act === 'row-down' && idx < nextRows.length - 1) {
-        closeMenu();
-        moveTableRowInDoc(block, idx, idx + 1);
       } else if (act === 'row-insert-above') {
         nextRows.splice(idx, 0, nextHeaders.map(() => ''));
         closeMenu();
@@ -2578,9 +2598,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (act === 'row-unfreeze') {
         closeMenu();
         freezeTableById(block.id, freezeCols, 1);
-      } else if (act === 'row-copy') {
-        void adapter.copyToClipboard(toTsv([nextRows[idx] ?? []]), `Row ${idx + 1}`);
-        closeMenu();
       } else if (act === 'row-del' && nextRows.length > 1) {
         nextRows.splice(idx, 1);
         const clampedFreezeRows = Math.max(1, Math.min(freezeRows, nextRows.length + 1));
@@ -2609,10 +2626,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (act === 'col-unfreeze') {
         closeMenu();
         freezeTableById(block.id, 1, freezeRows);
-      } else if (act === 'col-copy') {
-        const colValues = [nextHeaders[idx] ?? '', ...nextRows.map((r) => r[idx] ?? '')];
-        void adapter.copyToClipboard(colValues.join('\n'), `Column ${nextHeaders[idx] || idx + 1}`);
-        closeMenu();
       } else if (act === 'table-spotlight') {
         closeMenu();
         openTableSpotlight(blocks, blockIdx);
@@ -2720,8 +2733,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const targetStartLine = idx + prefix.length + 1;
     const refreshedBlocks = parseSpecBlocks(currentText);
-    const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
-    if (targetIdx >= 0) {
+    let targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
+    // A new accordion opens, and editing starts in its content.
+    if (refreshedBlocks[targetIdx]?.details === 'open') {
+      toggledDetails.add(refreshedBlocks[targetIdx].id);
+      applyHeadingCollapse();
+      do targetIdx += 1;
+      while (refreshedBlocks[targetIdx]?.details === 'summary');
+    }
+    if (targetIdx >= 0 && targetIdx < refreshedBlocks.length) {
       const targetBlock = refreshedBlocks[targetIdx];
       const targetEl = docEl.querySelector(
         `[data-block-id="${CSS.escape(targetBlock.id)}"]`
@@ -2873,10 +2893,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[],
     blockIdx: number,
     tableRange?: { startLine: number; endLine: number },
-    initialCell?: { row: number; col: number },
+    initialCell?: { row: number; col: number; x?: number; y?: number },
     initialCaret?: 'start' | 'end',
     toolbarHostOverride?: HTMLElement,
-    isSpotlight = false
+    isSpotlight = false,
+    initialPoint?: { x: number; y: number }
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
@@ -2942,6 +2963,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
       initialCaret,
+      initialPoint,
       onNavigate: (dir) => {
         const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
         // No block at all in that direction: leave the key to the browser.
@@ -3013,7 +3035,132 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         el.classList.toggle('sb-section-hidden', hiddenUntilDepth !== null);
       }
     }
+    applyDetailsCollapse(blockEls);
     scheduleStickyUpdate();
+  }
+
+  /**
+   * Accordions written as `<details>`: hides the blocks inside closed ones (on top of heading
+   * collapse) and indents the blocks inside open ones (`--sb-details-depth`).
+   */
+  function applyDetailsCollapse(blockEls: HTMLElement[]) {
+    const groups = blockEls
+      .filter((el) => el.dataset.detailsEnd !== undefined)
+      .map((el) => {
+        const isOpen = isDetailsOpen(el);
+        el.querySelector('.spec-details-toggle')?.setAttribute('aria-expanded', String(isOpen));
+        return { el, from: Number(el.dataset.endLine), to: Number(el.dataset.detailsEnd), isOpen };
+      });
+    for (const el of blockEls) {
+      const line = Number(el.dataset.startLine);
+      const around = groups.filter((g) => line > g.from && line < g.to);
+      if (around.some((g) => !g.isOpen)) el.classList.add('sb-section-hidden');
+      if (around.length) el.style.setProperty('--sb-details-depth', String(around.length));
+      else el.style.removeProperty('--sb-details-depth');
+      el.classList.toggle('sb-details-inner', around.length > 0);
+    }
+  }
+
+  /** Subtle outline around an open accordion while the pointer is over it. */
+  function wireDetailsHoverOutline() {
+    let outlined: HTMLElement | null = null;
+    const clear = () => {
+      outlined?.querySelector(':scope > .sb-details-outline')?.remove();
+      outlined = null;
+    };
+    docEl.addEventListener('mouseover', (e) => {
+      const blockEl = (e.target as HTMLElement).closest('#sb-doc > .sb-block') as HTMLElement | null;
+      if (!blockEl) return clear();
+      const line = Number(blockEl.dataset.startLine);
+      // Innermost open accordion that holds (or is) this block.
+      const toggles = Array.from(docEl.querySelectorAll<HTMLElement>(':scope > .sb-block[data-details-end]')).filter(
+        (d) => isDetailsOpen(d) && (d === blockEl || (line > Number(d.dataset.endLine) && line < Number(d.dataset.detailsEnd)))
+      );
+      const group = toggles[toggles.length - 1] ?? null;
+      if (group === outlined) return;
+      clear();
+      if (!group) return;
+      const end = Number(group.dataset.detailsEnd);
+      const inner = Array.from(docEl.querySelectorAll<HTMLElement>(':scope > .sb-block:not(.sb-section-hidden)')).filter(
+        (el) => Number(el.dataset.startLine) > Number(group.dataset.endLine) && Number(el.dataset.startLine) < end
+      );
+      const last = inner[inner.length - 1] ?? group;
+      const outline = document.createElement('div');
+      outline.className = 'sb-details-outline';
+      outline.style.height = `${last.getBoundingClientRect().bottom - group.getBoundingClientRect().top}px`;
+      group.appendChild(outline);
+      outlined = group;
+    });
+    docEl.addEventListener('mouseleave', clear);
+  }
+
+  /** Renames an accordion in place: its `<summary>` line is rewritten on Enter or blur; Escape cancels. */
+  function editDetailsSummary(toggle: HTMLElement, block: SpecBlock) {
+    const before = block.summary ?? '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'spec-details-rename';
+    input.value = before;
+    input.setAttribute('aria-label', 'Accordion title');
+    toggle.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      const next = input.value.replace(/\s+/g, ' ').trim();
+      if (!save || !next || next === before) {
+        input.replaceWith(toggle);
+        return;
+      }
+      const lines = currentText.split(/\r?\n/);
+      const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+      const last = Math.min(lines.length, block.detailsEndLine ?? lines.length);
+      const summaryIdx = lines.findIndex((l, i) => i >= block.startLine - 1 && i < last && /<summary[^>]*>[\s\S]*?<\/summary>/i.test(l));
+      if (summaryIdx >= 0) {
+        lines[summaryIdx] = lines[summaryIdx].replace(
+          /(<summary[^>]*>)[\s\S]*?(<\/summary>)/i,
+          (_m, open, close) => `${open}${escapeHtml(next)}${close}`
+        );
+      } else {
+        lines.splice(block.startLine, 0, `<summary>${escapeHtml(next)}</summary>`); // none yet: add under <details>
+      }
+      applyDocumentMutation(lines.join(eol));
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('click', (e) => e.stopPropagation());
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  function isDetailsOpen(el: HTMLElement): boolean {
+    return (el.dataset.detailsStartsOpen === 'true') !== toggledDetails.has(el.dataset.blockId || '');
+  }
+
+  /** Opens collapsed headings and any `<details>` around a block so it can be shown. */
+  function revealBlock(el: HTMLElement) {
+    collapsedHeadings.clear();
+    const line = Number(el.dataset.startLine);
+    docEl.querySelectorAll<HTMLElement>('.sb-block[data-details-end]').forEach((d) => {
+      const inside = line > Number(d.dataset.endLine) && line < Number(d.dataset.detailsEnd);
+      if (!inside || isDetailsOpen(d)) return;
+      const id = d.dataset.blockId || '';
+      if (toggledDetails.has(id)) toggledDetails.delete(id);
+      else toggledDetails.add(id);
+    });
+    applyHeadingCollapse();
   }
 
   function wireDiffActions(wrapper: HTMLElement, entry: BlockDiffEntry) {
@@ -3193,7 +3340,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         recomputeDiffs();
         updateSaveUi();
       });
-      docEl.appendChild(rawEditor);
+      docEl.appendChild(wrapHighlighted(rawEditor, (code) => highlightMarkdownSource(code), 'sb-hl-md sb-hl-doc'));
       if (sameFile) {
         if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
         if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;
@@ -3319,7 +3466,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       }
 
-      if (block.type === 'htmlComment' && !activeDiff && (/table-config:/i.test(block.raw) || isSpecCommentRaw(block.raw))) {
+      if (
+        block.type === 'htmlComment' &&
+        !activeDiff &&
+        (/table-config:/i.test(block.raw) ||
+          isSpecCommentRaw(block.raw) ||
+          block.details === 'summary' ||
+          block.details === 'close')
+      ) {
         continue;
       }
 
@@ -3429,11 +3583,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               });
             }
           },
-          onQuoteDiagram: (relPath, title) =>
-            void adapter.copyToClipboard(
-              title ? `@${relPath} (${title})` : `@${relPath}`,
-              relPath
-            ),
           onEditSource:
             block.type === 'diagram' && block.diagram.source === 'fence'
               ? () => openBlockEditor(wrapper, blocks, i)
@@ -3491,6 +3640,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           mountInteractiveTable(wrapper, block, blocks, i);
         } else {
           wrapper.innerHTML = renderBlockHtml(block);
+          if (block.details === 'open') {
+            wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
+            if (block.startsOpen) wrapper.dataset.detailsStartsOpen = 'true';
+            const toggle = wrapper.querySelector('.spec-details-toggle') as HTMLElement | null;
+            toggle?.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (toggledDetails.has(block.id)) toggledDetails.delete(block.id);
+              else toggledDetails.add(block.id);
+              applyHeadingCollapse();
+            });
+            toggle?.addEventListener('dblclick', (e) => {
+              e.stopPropagation();
+              // Its two clicks toggled twice, so the accordion is back as it was.
+              editDetailsSummary(toggle, block);
+            });
+          }
           if (block.type === 'heading') {
             const collapseBtn = wrapper.querySelector('.sb-collapse-btn') as HTMLButtonElement | null;
             if (collapseBtn) {
@@ -3526,7 +3691,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 return;
               }
               if (window.getSelection()?.toString().trim()) return;
-              openBlockEditor(wrapper, blocks, i);
+              openBlockEditor(wrapper, blocks, i, undefined, undefined, undefined, undefined, false, {
+                x: e.clientX,
+                y: e.clientY,
+              });
             });
           }
         }
@@ -3649,10 +3817,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       btn.addEventListener('click', () => {
         const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
         if (!target) return;
-        if (target.classList.contains('sb-section-hidden')) {
-          collapsedHeadings.clear();
-          applyHeadingCollapse();
-        }
+        revealIfSectionHidden(target);
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
       listEl.appendChild(btn);
@@ -4071,7 +4236,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.clearReviewSnips?.().catch(() => undefined);
       reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
-        onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
+        onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -4596,6 +4761,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openReviewComposerFor({ path, kind: 'file', snippet: '' }, { top, left, bottom: top, right: left });
   });
 
+  wireDetailsHoverOutline();
+
   docEl.addEventListener('click', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
     if (!anchor) return;
@@ -4604,6 +4771,48 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (insideTable && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);
   });
+
+  // Middle click: open a local link's file in a new tab.
+  docEl.addEventListener('auxclick', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
+    if (anchor) linkController.handleLinkAuxClick(anchor, e);
+  });
+
+  // Right click on a link: open the hyperlink editor instead of the browser menu.
+  docEl.addEventListener('contextmenu', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    editLinkInPlace(anchor);
+  });
+
+  function editLinkInPlace(anchor: HTMLAnchorElement) {
+    const href = anchor.getAttribute('href');
+    const text = anchor.textContent;
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(anchor);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const editableEl = ensureSelectionEditableEl();
+    if (!editableEl) return;
+    const live = Array.from(editableEl.querySelectorAll('a')).find(
+      (a) => a.getAttribute('href') === href && a.textContent === text
+    );
+    if (live) {
+      const liveRange = document.createRange();
+      liveRange.selectNodeContents(live);
+      sel.removeAllRanges();
+      sel.addRange(liveRange);
+    }
+    editableEl.focus();
+    // Ctrl+K is the editor's own "edit link" shortcut.
+    editableEl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    );
+  }
 
   let actionBarAnchor: {
     blockId?: string;

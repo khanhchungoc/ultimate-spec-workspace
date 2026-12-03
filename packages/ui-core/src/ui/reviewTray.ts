@@ -121,10 +121,10 @@ export function createReviewTray(
 ): ReviewTrayController {
   const root = el(doc, 'section', 'sb-review-tray');
   root.setAttribute('role', 'region');
-  root.setAttribute('aria-label', 'Review notes');
+  root.setAttribute('aria-label', 'Cite for Chat');
 
   const header = el(doc, 'div', 'sb-review-tray-header');
-  const title = el(doc, 'span', 'sb-review-tray-title', 'Review mode');
+  const title = el(doc, 'span', 'sb-review-tray-title', 'Cite for Chat');
   const badge = el(doc, 'span', 'sb-review-tray-count', '0');
   badge.setAttribute('aria-label', '0 notes');
   const spacer = el(doc, 'span', 'sb-review-tray-spacer');
@@ -134,7 +134,7 @@ export function createReviewTray(
   copyBtn.title = 'All notes are on your clipboard. Click to copy again.';
   const exitBtn = el(doc, 'button', 'sb-btn sb-btn-compact', 'Exit');
   exitBtn.type = 'button';
-  exitBtn.title = 'Clear notes and leave review mode';
+  exitBtn.title = 'Clear notes and leave Cite for Chat';
   copyBtn.addEventListener('click', () => callbacks.onCopyAll());
   exitBtn.addEventListener('click', () => callbacks.onExit());
   header.append(title, badge, spacer, copyBtn, exitBtn);

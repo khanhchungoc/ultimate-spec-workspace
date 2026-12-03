@@ -1,5 +1,7 @@
 /** Pure helpers for table cell ranges and multi-row/column selection (no DOM). */
 
+import { serializeTableMarkdown } from '../markdown/parser.ts';
+
 export interface CellPos {
   row: number;
   col: number;
@@ -45,6 +47,36 @@ export function gridToTsv(data: string[][]): string {
   return data
     .map((row) => row.map((c) => c.replace(/\t/g, ' ').replace(/\r?\n/g, ' ')).join('\t'))
     .join('\n');
+}
+
+/** Comma-separated text; cells holding a comma, quote or line break are quoted (RFC 4180). */
+export function gridToCsv(data: string[][]): string {
+  const cell = (c: string) => (/[",\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
+  return data.map((row) => row.map((c) => cell(c ?? '')).join(',')).join('\n');
+}
+
+/** The chosen rows or columns as their own Markdown table, header row included. */
+export function selectionToMarkdown(
+  kind: 'row' | 'col',
+  sel: number[],
+  headers: string[],
+  alignments: Array<'left' | 'center' | 'right' | null>,
+  rows: string[][]
+): string {
+  if (kind === 'row') {
+    return serializeTableMarkdown(headers, alignments, sel.map((i) => rows[i] ?? []));
+  }
+  return serializeTableMarkdown(
+    sel.map((i) => headers[i] ?? ''),
+    sel.map((i) => alignments[i] ?? null),
+    rows.map((r) => sel.map((i) => r[i] ?? ''))
+  );
+}
+
+/** The chosen rows (cells only) or columns (header first) as CSV. */
+export function selectionToCsv(kind: 'row' | 'col', sel: number[], headers: string[], rows: string[][]): string {
+  if (kind === 'row') return gridToCsv(sel.map((i) => rows[i] ?? []));
+  return gridToCsv([headers, ...rows].map((r) => sel.map((i) => r[i] ?? '')));
 }
 
 /** TSV (Excel compatible) of the rectangle, clipped to the grid. */
@@ -106,18 +138,6 @@ export function toggleIndex(list: number[], idx: number): number[] {
   return next.sort((x, y) => x - y);
 }
 
-export function isContiguous(sortedIdxs: number[]): boolean {
-  return sortedIdxs.every((v, i) => i === 0 || v === sortedIdxs[i - 1] + 1);
-}
-
-/** Moves the block [start..end] by delta (+1/-1) positions. Returns a new array. */
-export function moveBlock<T>(items: T[], start: number, end: number, delta: number): T[] {
-  const next = items.slice();
-  const block = next.splice(start, end - start + 1);
-  const dest = Math.max(0, Math.min(next.length, start + delta));
-  next.splice(dest, 0, ...block);
-  return next;
-}
 
 export function removeIndices<T>(items: T[], idxs: number[]): T[] {
   const drop = new Set(idxs);
