@@ -19,6 +19,12 @@ import {
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
+import {
+  changeMarkerHtml,
+  groupNoteSlot,
+  noMatchHtml,
+  reviewCountPillHtml,
+} from './fileBrowserChrome.ts';
 
 /**
  * The file browser: header, filter, folder breadcrumbs, tree with heading
@@ -75,13 +81,6 @@ export interface FileBrowserController {
 
 type Heading = { depth: number; text: string; slug: string };
 
-// Same letters VS Code uses for source control: Added, Modified, Deleted.
-const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
-  created: { letter: 'A', label: 'New file' },
-  changed: { letter: 'M', label: 'Updated' },
-  deleted: { letter: 'D', label: 'Deleted' },
-};
-
 export function isMarkdownFile(filePath: string): boolean {
   return /\.(md|markdown)$/i.test(filePath);
 }
@@ -94,6 +93,10 @@ export function extractHeadingsUpToH3(md: string): Heading[] {
       return { depth: b.depth ?? 1, text, slug: slugifyHeading(text) };
     });
 }
+
+// Magnifier, drawn like the other 24-grid stroke icons (icons.ts has no search icon).
+const SEARCH_ICON =
+  '<svg class="sb-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
 
 function collectDirPaths(nodes: FileTreeNode[]): string[] {
   const dirs: string[] = [];
@@ -110,14 +113,20 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let review: FileBrowserReviewState = { active: false, counts: new Map() };
   const el = doc.createElement('div');
   el.className = 'sb-file-browser';
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', 'Workspace files');
   el.innerHTML = `
     <div class="sb-drawer-header">
-      <span>Workspace Files</span>
+      <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-drawer-header-actions">
-        <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse or expand all folders" title="Collapse / Expand All">${iconSvg('chevrons-down-up', 14)}</button>
+        <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
       </div>
     </div>
-    <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" />
+    <div class="sb-fb-filter">
+      <span class="sb-fb-filter-icon" aria-hidden="true">${SEARCH_ICON}</span>
+      <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false" />
+      <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
+    </div>
     <div class="sb-tree-wrap">
       <nav class="sb-tree-breadcrumbs" aria-label="Folder hierarchy" hidden>
         <div class="sb-tree-breadcrumbs-inner"></div>
@@ -128,6 +137,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const searchEl = el.querySelector('.sb-drawer-search') as HTMLInputElement;
+  const filterClearEl = el.querySelector('.sb-fb-filter-clear') as HTMLButtonElement;
   const treeBreadcrumbsEl = el.querySelector('.sb-tree-breadcrumbs') as HTMLElement;
   const treeBreadcrumbsInnerEl = el.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
@@ -148,22 +158,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Row class and marker for a file-list row (file or folder). */
   function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string } {
-    if (isDir) {
-      const state = fileActivity.stateUnder(path);
-      if (!state) return { cls: '', html: '' };
-      return {
-        cls: state.updating ? ' has-change is-updating' : ' has-change',
-        html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
-      };
-    }
-    const state = fileActivity.stateOf(path);
-    if (!state) return { cls: '', html: '' };
-    const { letter, label } = FILE_CHANGE_MARKERS[state.kind];
-    const text = state.updating ? `${label}, updating now` : label;
-    return {
-      cls: state.updating ? ' has-change is-updating' : ' has-change',
-      html: `<span class="sb-tree-change" data-kind="${state.kind}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
-    };
+    return changeMarkerHtml(
+      isDir,
+      isDir ? fileActivity.stateUnder(path) : fileActivity.stateOf(path)
+    );
   }
 
   /** Syncs markers in place, or re-renders when the set of deleted rows changed. */
@@ -229,6 +227,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const allDirs = collectDirPaths(cachedTree);
     const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
     collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
+    collapseAllBtnEl.disabled = allDirs.length === 0;
     collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
   }
@@ -298,7 +297,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Trailing badges stay pinned to the right edge of the visible pane when the list scrolls sideways. */
   function badgesHtml(inner: string): string {
-    return inner ? `<span class="sb-tree-badges">${inner}</span>` : '';
+    return inner ? `<span class="sb-tree-badges">${groupNoteSlot(inner)}</span>` : '';
   }
 
   function reviewCountHtml(path: string, isDir: boolean): string {
@@ -309,9 +308,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } else {
       n = review.counts.get(path) ?? 0;
     }
-    if (n === 0) return '';
-    const label = `${n} review ${n === 1 ? 'note' : 'notes'}`;
-    return `<span class="sb-tree-note-count" title="${label}" aria-label="${label}">${n}</span>`;
+    return reviewCountPillHtml(n);
   }
 
   function reviewAddBtnHtml(path: string): string {
@@ -442,7 +439,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           .map((k) => focused.dataset[k] ?? '')
           .join('\u0000')
       : null;
-    treeEl.innerHTML = `<div class="sb-tree-inner">${renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value)}</div>`;
+    const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
+    treeEl.innerHTML = `<div class="sb-tree-inner">${
+      !treeHtml && searchEl.value.trim() ? noMatchHtml(searchEl.value) : treeHtml
+    }</div>`;
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) =>
@@ -569,7 +569,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     render();
   });
 
-  searchEl.addEventListener('input', () => render());
+  function onFilterChanged() {
+    filterClearEl.hidden = searchEl.value === '';
+    render();
+  }
+  function clearFilter() {
+    if (searchEl.value === '') return;
+    searchEl.value = '';
+    onFilterChanged();
+  }
+  searchEl.addEventListener('input', onFilterChanged);
+  searchEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || searchEl.value === '') return;
+    // Clear first; a second Escape reaches the host (e.g. closes the drawer).
+    e.preventDefault();
+    e.stopPropagation();
+    clearFilter();
+  });
+  filterClearEl.addEventListener('click', () => {
+    clearFilter();
+    searchEl.focus();
+  });
 
   treeEl.addEventListener('scroll', () => updateTreeBreadcrumbs(), { passive: true });
 
