@@ -1394,6 +1394,35 @@ body {
   background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
 }
 
+.sb-tree-copy-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.sb-tree-item:hover .sb-tree-copy-btn,
+.sb-tree-item:focus-within .sb-tree-copy-btn,
+.sb-tree-copy-btn.is-copied {
+  display: inline-flex;
+}
+
+.sb-tree-copy-btn:hover {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
+}
+
+.sb-tree-copy-btn.is-copied {
+  color: var(--sb-accent);
+}
+
 .sb-tree-change {
   --sb-change-color: var(--sb-ide-git-modified, var(--sb-comment-hi));
   flex-shrink: 0;

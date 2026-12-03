@@ -123,62 +123,62 @@
       "webview/context": [
         {
           "command": "baSpecBrowser.ctx.newFile",
-          "when": "webview == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
+          "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
           "group": "1_create@1"
         },
         {
           "command": "baSpecBrowser.ctx.newFolder",
-          "when": "webview == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
+          "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
           "group": "1_create@2"
         },
         {
           "command": "baSpecBrowser.ctx.addFiles",
-          "when": "webview == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
+          "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
           "group": "1_create@3"
         },
         {
           "command": "baSpecBrowser.ctx.cut",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "2_edit@1"
         },
         {
           "command": "baSpecBrowser.ctx.copy",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "2_edit@2"
         },
         {
           "command": "baSpecBrowser.ctx.paste",
-          "when": "webview == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
+          "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
           "group": "2_edit@3"
         },
         {
           "command": "baSpecBrowser.ctx.duplicate",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "2_edit@4"
         },
         {
           "command": "baSpecBrowser.ctx.copyPath",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "3_copy@1"
         },
         {
           "command": "baSpecBrowser.ctx.copyRelativePath",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "3_copy@2"
         },
         {
           "command": "baSpecBrowser.ctx.reveal",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "4_reveal@1"
         },
         {
           "command": "baSpecBrowser.ctx.rename",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "5_modify@1"
         },
         {
           "command": "baSpecBrowser.ctx.delete",
-          "when": "webview == 'baSpecBrowser.files' && webviewSection == 'row'",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "5_modify@2"
         }
       ],
