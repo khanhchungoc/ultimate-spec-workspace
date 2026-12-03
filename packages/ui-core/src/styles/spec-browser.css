@@ -5,6 +5,11 @@ body {
   padding: 0;
 }
 
+html.sb-link-modal-open,
+body.sb-link-modal-open {
+  overflow: hidden;
+}
+
 /*
  * Theme: one light definition (`:root` too, for popovers appended to <body>) and one dark override.
  * In "auto" mode the palette follows VS Code (--sb-ide-*); an explicit Settings choice
@@ -1270,10 +1275,42 @@ body {
   background: var(--sb-hover);
 }
 
+/* Keep folder context visible while scanning its expanded contents. The tint stays
+   behind child rows, while each row still gets its own hover treatment. */
+.sb-tree-dir:is(:hover, :has(+ .sb-tree-children .sb-tree-item:hover)) + .sb-tree-children {
+  background: color-mix(in srgb, var(--sb-accent) 4%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.sb-tree-dir:is(:hover, :has(+ .sb-tree-children .sb-tree-item:hover)) + .sb-tree-children::before {
+  background: color-mix(in srgb, var(--sb-accent) 46%, var(--sb-tree-guide));
+}
+
 .sb-tree-item.active {
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   background: var(--sb-row-tint);
   color: var(--sb-fg);
+  box-shadow: inset 2px 0 0 var(--sb-accent);
+  font-weight: 600;
+}
+
+.sb-tree-item.active .sb-tree-item-label {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--sb-accent) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.sb-tree-dir.is-active-parent {
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 9%, transparent);
+  background: var(--sb-row-tint);
+  color: var(--sb-fg);
+  font-weight: 600;
+}
+
+.sb-tree-dir.is-active-parent .sb-tree-folder-icon,
+.sb-tree-dir.is-active-parent .sb-tree-chevron {
+  color: var(--sb-accent);
 }
 
 /* Row frames are drawn on a layer above the sticky icon and badge strips, so those never clip them. */
@@ -3571,6 +3608,17 @@ th:focus-within .sb-col-handle-btn,
   flex: 1;
 }
 
+.sb-link-popover .sb-link-url {
+  flex: 2 1 320px;
+  min-width: min(320px, 60vw);
+}
+
+.sb-link-popover .sb-link-apply,
+.sb-link-popover .sb-link-cancel {
+  width: 28px;
+  padding-inline: 0;
+}
+
 .sb-link-popover input:focus-visible {
   outline: 2px solid var(--sb-accent);
   outline-offset: 2px;
@@ -3609,8 +3657,9 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-link-modal {
-  width: 80vw;
-  max-height: 80vh;
+  width: min(1100px, calc(100vw - 32px));
+  height: min(90vh, 900px);
+  max-height: 90vh;
   display: flex;
   flex-direction: column;
   background: var(--sb-bg);
@@ -3950,12 +3999,12 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-fullscreen {
   position: fixed;
-  top: 44px;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   z-index: calc(var(--sb-z-modal) + 100);
+  width: 100vw;
+  height: 100vh;
   margin: 0;
+  border: 0;
   border-radius: 0;
   background: var(--sb-bg);
   display: flex;
@@ -3969,9 +4018,16 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-fullscreen .sb-diagram-viewport {
-  flex: 1;
+  flex: 1 1 auto;
+  width: 100%;
   height: auto !important;
   max-height: none;
+  min-height: 0;
+}
+
+.sb-diagram-fullscreen .sb-diagram-stage {
+  min-width: 100%;
+  min-height: 100%;
 }
 
 /* Visual Diffs: no box. The word highlights carry the change; a margin bar
@@ -4596,8 +4652,8 @@ th:focus-within .sb-col-handle-btn,
 /* "Add here" line in the gap under each block: invisible until the pointer is on it. */
 .sb-insert-line {
   position: absolute;
-  left: var(--space-8);
-  right: var(--space-8);
+  left: 0;
+  right: 0;
   bottom: calc(-1 * var(--space-8) - 1px);
   height: 10px;
   padding: 0;
@@ -4621,11 +4677,12 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-insert-line-plus {
   position: absolute;
-  left: -22px;
+  left: 50%;
   top: 50%;
   width: 16px;
   height: 16px;
   margin-top: -8px;
+  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
