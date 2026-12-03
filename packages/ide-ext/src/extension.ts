@@ -403,26 +403,57 @@ function movedTo(absPath: string, moves: { from: string; to: string }[]): string
 }
 
 /**
- * Review mode lives in one spec browser panel at a time (the last one that
- * turned it on). The sidebar mirrors its note counts and sends whole-file
- * note requests back to it.
+ * Several spec browser panels can be in review mode at once; each keeps its
+ * own state in `reviewSessions`. The "owner" is the review panel the user used
+ * most recently (turned review on, or switched to). Only the owner's note
+ * counts reach the sidebar, whole-file note requests go to it, and files
+ * opened from the sidebar, links or Explorer load inside it instead of a new
+ * tab. When the owner exits or closes, the previous review panel takes over.
  */
 type ReviewSyncState = { active: boolean; counts: Record<string, number> };
 const REVIEW_INACTIVE: ReviewSyncState = { active: false, counts: {} };
+const reviewSessions = new Map<vscode.WebviewPanel, ReviewSyncState>();
+/** Review panels, least to most recently used; the last one is the owner. */
+const reviewUseOrder: vscode.WebviewPanel[] = [];
 let reviewOwner: vscode.WebviewPanel | undefined;
-let reviewSync: ReviewSyncState = REVIEW_INACTIVE;
+let snipSessionCounter = 0;
+
+function syncReviewOwner() {
+  const next = reviewUseOrder[reviewUseOrder.length - 1];
+  const changed = next !== reviewOwner;
+  reviewOwner = next;
+  return changed;
+}
+
+function pushOwnerState() {
+  specFilesView?.reviewStateChanged(reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE);
+}
+
+/** Makes a review-active panel the owner (no-op for panels not in review). */
+function promoteReviewOwner(panel: vscode.WebviewPanel) {
+  if (!reviewSessions.has(panel)) return;
+  const i = reviewUseOrder.indexOf(panel);
+  if (i >= 0) reviewUseOrder.splice(i, 1);
+  reviewUseOrder.push(panel);
+  if (syncReviewOwner()) pushOwnerState();
+}
 
 function setReviewSync(panel: vscode.WebviewPanel, state: unknown) {
   const s = state as Partial<ReviewSyncState> | undefined;
   if (s?.active) {
-    reviewOwner = panel;
-    reviewSync = { active: true, counts: s.counts && typeof s.counts === 'object' ? s.counts : {} };
+    const wasActive = reviewSessions.has(panel);
+    reviewSessions.set(panel, { active: true, counts: s.counts && typeof s.counts === 'object' ? s.counts : {} });
+    if (!wasActive) {
+      reviewUseOrder.push(panel);
+      syncReviewOwner();
+    }
   } else {
-    if (panel !== reviewOwner) return;
-    reviewOwner = undefined;
-    reviewSync = REVIEW_INACTIVE;
+    if (!reviewSessions.delete(panel)) return;
+    const i = reviewUseOrder.indexOf(panel);
+    if (i >= 0) reviewUseOrder.splice(i, 1);
+    syncReviewOwner();
   }
-  specFilesView?.reviewStateChanged(reviewSync);
+  if (panel === reviewOwner || !s?.active) pushOwnerState();
 }
 
 function requestFileNote(relPath: string) {
@@ -469,6 +500,23 @@ async function openSpecFileInNewTab(
     normalizeSlashes(fallbackRel);
   const fsKey = normalizeFsKey(target.resolved);
 
+  // A review session is open: previewable files load inside it, others open as usual plus a notice there.
+  const owner = reviewOwner;
+  if (owner) {
+    if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
+      owner.reveal(undefined, false);
+      void owner.webview.postMessage({ type: 'switchFile', path: targetRel, headingSlug });
+    } else {
+      if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
+        await vscode.env.openExternal(targetUri);
+      } else {
+        await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
+      }
+      void owner.webview.postMessage({ type: 'reviewNotice', path: targetRel });
+    }
+    return;
+  }
+
   if (ext === '.md') {
     if (headingSlug) {
       pendingHeadingByPath.set(fsKey, headingSlug);
@@ -513,6 +561,16 @@ function bindSpecBrowserWebview(
   onDispose?: () => void
 ): void {
   let currentRelPath = initialRelPath;
+  // Each panel saves review snips in its own folder so sessions never clear each other's images.
+  const snipDirRel = `${reviewSnipDirRel()}/s${++snipSessionCounter}`;
+  const removeSnipFolder = () => {
+    try {
+      const dir = resolveWorkspacePath(snipDirRel, fallbackRootDir);
+      if (dir) fs.rmSync(dir.resolved, { recursive: true, force: true });
+    } catch {
+      /* best effort */
+    }
+  };
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
   const localResourceRoots = [vscode.Uri.joinPath(context.extensionUri, 'media')];
@@ -860,23 +918,23 @@ function bindSpecBrowserWebview(
         }
         case 'saveReviewSnip': {
           const name = String(msg.fileName ?? '');
-          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
+          const dirTarget = resolveWorkspacePath(snipDirRel, fallbackRootDir);
           if (!/^[\w.-]+\.png$/.test(name) || !dirTarget) {
             reply(false, undefined, 'Invalid snip name');
             break;
           }
           fs.mkdirSync(dirTarget.resolved, { recursive: true });
-          const ignoreFile = path.join(path.dirname(dirTarget.resolved), '.gitignore');
+          // .gitignore sits in .spec-review/ (two levels above this session's folder).
+          const ignoreFile = path.join(path.dirname(path.dirname(dirTarget.resolved)), '.gitignore');
           if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
           const filePath = path.join(dirTarget.resolved, name);
           markRecentlySaved(filePath);
           fs.writeFileSync(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
-          reply(true, `${reviewSnipDirRel()}/${name}`);
+          reply(true, `${snipDirRel}/${name}`);
           break;
         }
         case 'clearReviewSnips': {
-          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
-          if (dirTarget) fs.rmSync(dirTarget.resolved, { recursive: true, force: true });
+          removeSnipFolder();
           reply(true);
           break;
         }
@@ -926,6 +984,7 @@ function bindSpecBrowserWebview(
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
+    if (e.webviewPanel.active) promoteReviewOwner(webviewPanel);
     if (!currentRelPath) return;
     if (e.webviewPanel.active) specFilesView?.setActiveFile(currentRelPath);
     else specFilesView?.setActiveShown(currentRelPath, e.webviewPanel.visible);
@@ -937,6 +996,7 @@ function bindSpecBrowserWebview(
     if (currentRelPath) specFilesView?.setActiveShown(currentRelPath, false);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
+    removeSnipFolder();
     viewStateSub.dispose();
     watcherSub.dispose();
     createSub.dispose();
@@ -980,12 +1040,20 @@ export function activate(context: vscode.ExtensionContext) {
           const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
           const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
           const fsKey = normalizeFsKey(document.uri.fsPath);
-          openCustomEditorPanels.set(fsKey, webviewPanel);
+          // A review session is open elsewhere: load the file there and drop this new tab.
+          const owner = reviewOwner;
+          const redirect = owner && owner !== webviewPanel;
+          if (!redirect) openCustomEditorPanels.set(fsKey, webviewPanel);
           bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, () => {
             if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
               openCustomEditorPanels.delete(fsKey);
             }
           });
+          if (redirect) {
+            owner.reveal(undefined, false);
+            void owner.webview.postMessage({ type: 'switchFile', path: relPath, headingSlug: null });
+            setTimeout(() => webviewPanel.dispose(), 0);
+          }
         },
       },
       {
@@ -1050,7 +1118,7 @@ export function activate(context: vscode.ExtensionContext) {
     getSettings: () => readSettings(context),
     saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
     getTheme: getIdeThemeKind,
-    getReviewState: () => reviewSync,
+    getReviewState: () => (reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE),
     addFileNote: requestFileNote,
     watchGlob: WATCH_GLOB,
   });
@@ -1099,6 +1167,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const fileActivityListeners = new Set();
     const expandedDirsListeners = new Set();
     const addFileNoteListeners = new Set();
+    const reviewNoticeListeners = new Set();
     const treeChangedListeners = new Set();
 
     window.addEventListener('message', (event) => {
@@ -1123,6 +1192,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
         addFileNoteListeners.forEach((cb) => cb(msg.path));
+      } else if (msg.type === 'reviewNotice') {
+        reviewNoticeListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {
         treeChangedListeners.forEach((cb) => cb());
       } else if (msg.type === 'confirmDialog') {
@@ -1204,6 +1275,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onAddFileNoteRequest: (cb) => {
         addFileNoteListeners.add(cb);
         return () => addFileNoteListeners.delete(cb);
+      },
+      onReviewNotice: (cb) => {
+        reviewNoticeListeners.add(cb);
+        return () => reviewNoticeListeners.delete(cb);
       },
       fileOp: (op) => callHost('fileOp', { op }),
       onTreeChanged: (cb) => {
