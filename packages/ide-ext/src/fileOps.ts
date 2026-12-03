@@ -144,7 +144,7 @@ export function createFileOps(deps: FileOpsDeps) {
    * links only in those. Other files that merely mention the name are listed.
    */
   async function planLinkUpdates(moves: Move[]): Promise<LinkCheck> {
-    const slashed = moves.map((m) => ({ from: slash(m.from), to: slash(m.to) }));
+    const slashed = moves.map((m) => ({ from: slash(m.from), to: slash(m.to), isDir: isDir(m.from) }));
     const mover = makeMover(slashed, isWin);
     const seen = new Map<string, boolean>();
     const cachedExists = (p: string) => {

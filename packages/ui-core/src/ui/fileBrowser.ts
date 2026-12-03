@@ -1,5 +1,6 @@
 import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
-import { attachFileManagement } from './fileManage.ts';
+import { attachFileManagement, type FileMenuAction } from './fileManage.ts';
+export type { FileMenuAction };
 import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
@@ -57,6 +58,8 @@ export interface FileBrowserHost {
   onAddFileNote?(path: string, anchor: { top: number; left: number; bottom: number; right: number }): void;
   /** File management (rename, move, copy, delete, add files...). Without it the list is read-only. */
   fileOp?(op: FileOp): Promise<FileOpResult>;
+  /** Delegate right-click menu to VS Code's native `webview/context` menu (sidebar only). */
+  nativeContextMenu?: boolean;
 }
 
 /** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
@@ -85,6 +88,7 @@ export interface FileBrowserController {
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   isUpdating(path: string): boolean;
   setReviewState(state: FileBrowserReviewState): void;
+  runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
 
 type Heading = { depth: number; text: string; slug: string };
@@ -654,6 +658,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           render(dir);
         },
         open: (path) => activateFile(path, null),
+        nativeContextMenu: host.nativeContextMenu,
       })
     : null;
 
@@ -691,6 +696,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     setReviewState(state) {
       review = state;
       render();
+    },
+    runMenuAction(action, targetPath) {
+      manage?.runMenuAction(action, targetPath);
     },
   };
 }

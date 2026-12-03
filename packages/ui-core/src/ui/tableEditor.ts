@@ -25,7 +25,6 @@ import {
   isContiguous,
   moveBlock,
   normalizeRect,
-  overflowFadeState,
   rangeIndices,
   rectCellCount,
   rectToTsv,
@@ -59,33 +58,6 @@ const ICON_PLUS = `<svg ${SVG_ATTRS}><path d="M8 3.5v9"/><path d="M3.5 8h9"/></s
 const ICON_COPY = `<svg ${SVG_ATTRS}><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1"/><path d="M10.5 3H4a1 1 0 0 0-1 1v6.5"/></svg>`;
 const ICON_TRASH = `<svg ${SVG_ATTRS}><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.2a1 1 0 0 0 1 .8h3.6a1 1 0 0 0 1-.8l.7-8.2"/></svg>`;
 const ICON_PIN = iconSvg('pin', 14);
-
-/**
- * Toggles `has-overflow-left/right` on `hostEl` from the scroll position of `scrollEl` and
- * publishes the geometry its edge-fade pseudo-elements need. The left fade starts after the
- * frozen columns so it never covers them. Returns the update function.
- */
-export function bindTableOverflowFade(scrollEl: HTMLElement, hostEl: HTMLElement): () => void {
-  const update = () => {
-    const { left, right } = overflowFadeState(scrollEl.scrollLeft, scrollEl.clientWidth, scrollEl.scrollWidth);
-    hostEl.classList.toggle('has-overflow-left', left);
-    hostEl.classList.toggle('has-overflow-right', right);
-    if (!left && !right) return;
-    const frozen = Array.from(scrollEl.querySelectorAll('thead th.freeze-col')) as HTMLElement[];
-    const last = frozen[frozen.length - 1];
-    const frozenW = last ? last.getBoundingClientRect().right - scrollEl.getBoundingClientRect().left : 0;
-    hostEl.style.setProperty('--sb-fade-top', `${scrollEl.offsetTop}px`);
-    hostEl.style.setProperty('--sb-fade-h', `${scrollEl.offsetHeight}px`);
-    hostEl.style.setProperty('--sb-fade-l', `${scrollEl.offsetLeft}px`);
-    hostEl.style.setProperty('--sb-fade-w', `${scrollEl.offsetWidth}px`);
-    hostEl.style.setProperty('--sb-freeze-w', `${Math.max(0, Math.round(frozenW))}px`);
-  };
-  scrollEl.addEventListener('scroll', update, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(update).observe(scrollEl);
-  update();
-  requestAnimationFrame(update);
-  return update;
-}
 
 /**
  * Finds the nearest row or column border to `pointer` within `thresholdPx`.
@@ -136,7 +108,6 @@ export function mountTableEditor(
 ): EditorHandle {
   blockEl.innerHTML = '';
   blockEl.classList.add('sb-editing');
-  blockEl.classList.remove('has-overflow-left', 'has-overflow-right');
 
   const initialHeaders = [...(block.table?.headers ?? ['Col 1', 'Col 2'])];
   const initialAlignments = [...(block.table?.alignments ?? initialHeaders.map(() => 'left' as const))];
@@ -240,7 +211,6 @@ export function mountTableEditor(
 
   wrap.append(gridWrap, rawTextarea, rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
   blockEl.appendChild(wrap);
-  const fadeUpdate = bindTableOverflowFade(gridWrap, wrap);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
 
   const haveWidthsChanged = () => {
@@ -581,7 +551,6 @@ export function mountTableEditor(
           const totalWidth = colWidths.reduce((sum, w) => sum + (w > 0 ? w : 140), 0);
           table.style.width = `${totalWidth}px`;
           applyEditStickyOffsets();
-          fadeUpdate();
           if (activeColIdx === colIdx) positionColHandle(colIdx);
           checkDirty();
         };
@@ -639,7 +608,6 @@ export function mountTableEditor(
     applyEditStickyOffsets();
     requestAnimationFrame(() => applyEditStickyOffsets());
 
-    fadeUpdate();
     if (focusTarget) {
       selectCell({ row: focusTarget.row + 1, col: focusTarget.col });
       gridWrap.focus({ preventScroll: true });

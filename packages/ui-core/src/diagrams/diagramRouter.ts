@@ -37,6 +37,8 @@ export function isMermaidFile(relativePath: string): boolean {
 
 export interface DiagramMountHandle {
   updateContent: (nextContent: string) => void;
+  updateCallbacks: (nextCallbacks: DiagramMountCallbacks) => void;
+  getCard: () => HTMLElement;
   getIframe: () => HTMLIFrameElement | null;
   destroy: () => void;
 }
@@ -332,6 +334,7 @@ function mountHtmlDiagram(
   initialContent: string | undefined,
   callbacks: DiagramMountCallbacks
 ): DiagramMountHandle {
+  let currentCallbacks = callbacks;
   const iframe = doc.createElement('iframe');
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
@@ -353,7 +356,7 @@ function mountHtmlDiagram(
         'Open Source',
         'sb-diagram-open-btn',
         () => {
-          callbacks.onOpenSource?.(relPath);
+          currentCallbacks.onOpenSource?.(relPath);
         },
         'Open diagram source'
       )
@@ -382,7 +385,7 @@ function mountHtmlDiagram(
       'Quote',
       'sb-diagram-quote-btn',
       () => {
-        callbacks.onQuoteDiagram?.(
+        currentCallbacks.onQuoteDiagram?.(
           descriptor.path ?? '',
           descriptor.title || descriptor.path || 'HTML Diagram'
         );
@@ -402,12 +405,12 @@ function mountHtmlDiagram(
       descriptor.path &&
       event.source === iframe.contentWindow
     ) {
-      callbacks.onSaveHtmlDiagram?.(descriptor.path, String(msg.html ?? ''));
+      currentCallbacks.onSaveHtmlDiagram?.(descriptor.path, String(msg.html ?? ''));
     }
   };
 
   const win = typeof window !== 'undefined' ? window : null;
-  if (win && callbacks.onSaveHtmlDiagram && descriptor.path) {
+  if (win && descriptor.path) {
     win.addEventListener('message', onMessage);
   }
 
@@ -416,13 +419,19 @@ function mountHtmlDiagram(
       hideUntilReady(iframe);
       iframe.srcdoc = injectDiagramHostScript(nextContent);
     },
+    updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
+      currentCallbacks = nextCallbacks;
+    },
+    getCard() {
+      return card;
+    },
     getIframe() {
       return iframe;
     },
     destroy() {
       interaction.destroy();
       fsCtrl.destroy();
-      if (win && callbacks.onSaveHtmlDiagram && descriptor.path) {
+      if (win && descriptor.path) {
         win.removeEventListener('message', onMessage);
       }
       card.remove();
@@ -460,6 +469,7 @@ function mountMermaidDiagram(
   initialContent: string | undefined,
   callbacks: DiagramMountCallbacks
 ): DiagramMountHandle {
+  let currentCallbacks = callbacks;
   let sourceCode = initialContent ?? descriptor.code ?? '';
   let renderedSvg = '';
   let destroyed = false;
@@ -497,7 +507,7 @@ function mountMermaidDiagram(
     ) {
       const nextMermaid = String(msg.mermaid ?? '');
       sourceCode = nextMermaid;
-      callbacks.onSaveMermaidDiagram?.(nextMermaid);
+      currentCallbacks.onSaveMermaidDiagram?.(nextMermaid);
     }
   };
   if (win) {
@@ -598,14 +608,14 @@ function mountMermaidDiagram(
       );
     }
 
-    if (callbacks.onEditSource) {
+    if (currentCallbacks.onEditSource) {
       actionsEl.appendChild(
         createActionButton(
           doc,
           'Edit Source',
           'sb-diagram-edit-btn',
           () => {
-            callbacks.onEditSource?.();
+            currentCallbacks.onEditSource?.();
           },
           'Edit Mermaid source'
         )
@@ -620,21 +630,21 @@ function mountMermaidDiagram(
           'Open Source',
           'sb-diagram-open-btn',
           () => {
-            callbacks.onOpenSource?.(relPath);
+            currentCallbacks.onOpenSource?.(relPath);
           },
           'Open diagram source'
         )
       );
     }
 
-    if (callbacks.onQuoteDiagram) {
+    if (currentCallbacks.onQuoteDiagram) {
       actionsEl.appendChild(
         createActionButton(
           doc,
           'Quote',
           'sb-diagram-quote-btn',
           () => {
-            callbacks.onQuoteDiagram?.(
+            currentCallbacks.onQuoteDiagram?.(
               descriptor.path ?? '',
               descriptor.title || descriptor.path || 'Mermaid Diagram'
             );
@@ -709,9 +719,9 @@ function mountMermaidDiagram(
     clearUltimateIframe();
     renderedSvg = '';
     resetView();
-    const editableClass = callbacks.onEditSource ? ' is-editable' : '';
+    const editableClass = currentCallbacks.onEditSource ? ' is-editable' : '';
     stage.innerHTML = `<div class="sb-diagram-offline sb-diagram-mermaid-offline"><div class="sb-diagram-offline-note">${escapeHtml(reason)}</div><pre class="sb-diagram-source sb-diagram-fallback-code${editableClass}"><code>${escapeHtml(sourceCode)}</code></pre></div>`;
-    if (callbacks.onEditSource && typeof stage.querySelector === 'function') {
+    if (currentCallbacks.onEditSource && typeof stage.querySelector === 'function') {
       const codeEl = stage.querySelector('.sb-diagram-fallback-code') as HTMLElement | null;
       if (codeEl) {
         codeEl.style.cursor = 'pointer';
@@ -727,7 +737,7 @@ function mountMermaidDiagram(
                 ? window.getSelection()
                 : null;
           if (sel && sel.toString().length > 0) return;
-          callbacks.onEditSource?.();
+          currentCallbacks.onEditSource?.();
         };
         codeEl.addEventListener('click', triggerEdit);
         codeEl.addEventListener('keydown', (e) => {
@@ -753,7 +763,7 @@ function mountMermaidDiagram(
       mermaidApi.initialize?.({
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: callbacks.theme === 'dark' ? 'dark' : 'default',
+        theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
       });
       const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
       Promise.resolve(mermaidApi.render(renderId, sourceCode))
@@ -812,7 +822,7 @@ function mountMermaidDiagram(
       }
       void buildUltimateDiagramHtml(kind, cleanText, {
         title: descriptor.title,
-        theme: callbacks.theme,
+        theme: currentCallbacks.theme,
       })
         .then((built) => {
           if (destroyed || seq !== renderSeq) return;
@@ -834,6 +844,12 @@ function mountMermaidDiagram(
     updateContent(nextContent: string) {
       sourceCode = nextContent;
       renderCurrent();
+    },
+    updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
+      currentCallbacks = nextCallbacks;
+    },
+    getCard() {
+      return card;
     },
     getIframe() {
       return ultimateIframe;
@@ -897,6 +913,7 @@ function mountOfflineDiagram(
   initialContent: string | undefined,
   callbacks: DiagramMountCallbacks
 ): DiagramMountHandle {
+  let currentCallbacks = callbacks;
   const body = doc.createElement('div');
   body.className = 'sb-diagram-offline-wrap';
   body.innerHTML = renderOfflineCardHtml(descriptor, initialContent);
@@ -909,7 +926,7 @@ function mountOfflineDiagram(
         'Open in IDE Extension',
         'sb-diagram-open-ide-btn',
         () => {
-          callbacks.onOpenSource?.(relPath);
+          currentCallbacks.onOpenSource?.(relPath);
         },
         'Open diagram in IDE Extension'
       )
@@ -922,7 +939,7 @@ function mountOfflineDiagram(
       'Quote',
       'sb-diagram-quote-btn',
       () => {
-        callbacks.onQuoteDiagram?.(
+        currentCallbacks.onQuoteDiagram?.(
           descriptor.path ?? '',
           descriptor.title || descriptor.path || `${KIND_LABELS[descriptor.kind]} Diagram`
         );
@@ -938,6 +955,12 @@ function mountOfflineDiagram(
     updateContent(nextContent: string) {
       body.innerHTML = renderOfflineCardHtml(descriptor, nextContent);
       interaction.sync();
+    },
+    updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
+      currentCallbacks = nextCallbacks;
+    },
+    getCard() {
+      return card;
     },
     getIframe() {
       return null;

@@ -152,6 +152,7 @@ export interface BlockMenuOption {
   keywords?: string[];
   icon?: IconName;
   badge?: string;
+  secondary?: boolean;
 }
 
 export function filterBlockMenuOptions(
@@ -179,9 +180,9 @@ export function getBlockMenuItems(isInsert: boolean): {
       { kind: 'heading1', label: 'Heading 1', keywords: ['h1', 'title'], icon: 'heading-1' },
       { kind: 'heading2', label: 'Heading 2', keywords: ['h2', 'subtitle'], icon: 'heading-2' },
       { kind: 'heading3', label: 'Heading 3', keywords: ['h3', 'section'], icon: 'heading-3' },
-      { kind: 'heading4', label: 'Heading 4', keywords: ['h4'], icon: 'heading-4' },
-      { kind: 'heading5', label: 'Heading 5', keywords: ['h5'], icon: 'heading-5' },
-      { kind: 'heading6', label: 'Heading 6', keywords: ['h6'], icon: 'heading-6' },
+      { kind: 'heading4', label: 'Heading 4', keywords: ['h4'], icon: 'heading-4', secondary: true },
+      { kind: 'heading5', label: 'Heading 5', keywords: ['h5'], icon: 'heading-5', secondary: true },
+      { kind: 'heading6', label: 'Heading 6', keywords: ['h6'], icon: 'heading-6', secondary: true },
     ],
     lists: [
       { kind: 'bulletList', label: 'Bullet list', keywords: ['ul', 'unordered', 'bullets'], icon: 'list-ul' },
@@ -206,6 +207,48 @@ export function getBlockMenuItems(isInsert: boolean): {
           ]
         : []),
     ],
+  };
+}
+
+export interface BlockMenuRenderState {
+  isInsert: boolean;
+  showAll: boolean;
+  textAndHeadings: BlockMenuOption[];
+  showMoreHeadings: boolean;
+  lists: BlockMenuOption[];
+  blocks: BlockMenuOption[];
+}
+
+export function getVisibleBlockMenuSections(
+  submenuId: string,
+  ctx: ActionBarContext | null,
+  filterQuery = '',
+  headingsExpanded = false
+): BlockMenuRenderState {
+  const isInsert = submenuId === 'submenu:insert-block';
+  const menuGroups = getBlockMenuItems(isInsert);
+  const q = filterQuery.trim().toLowerCase();
+  // A typed filter (slash command) searches every block type, whichever dropdown it opened.
+  const showAll = isInsert || Boolean(q);
+  const pick = (id: string, opts: BlockMenuOption[]) =>
+    showAll || submenuId === id ? filterBlockMenuOptions(opts, q) : [];
+
+  const matchedTextAndHeadings = pick('submenu:block-type', menuGroups.textAndHeadings);
+  const hasSecondaryHeadings = matchedTextAndHeadings.some((opt) => opt.secondary);
+  const currentIsSecondaryHeading =
+    !isInsert && ctx?.target === 'heading' && (ctx.headingDepth ?? 1) >= 4;
+  const showSecondary =
+    headingsExpanded || Boolean(q) || currentIsSecondaryHeading || !hasSecondaryHeadings;
+
+  return {
+    isInsert,
+    showAll,
+    textAndHeadings: showSecondary
+      ? matchedTextAndHeadings
+      : matchedTextAndHeadings.filter((opt) => !opt.secondary),
+    showMoreHeadings: !showSecondary && hasSecondaryHeadings,
+    lists: pick('submenu:list-type', menuGroups.lists),
+    blocks: pick('submenu:block-kind', menuGroups.blocks),
   };
 }
 
@@ -295,6 +338,13 @@ function getInlineFormatItems(
       }
     );
   }
+  items.push({
+    id: 'fmt:clear',
+    label: 'Clear formatting',
+    ariaLabel: 'Clear formatting',
+    icon: 'clear-format',
+    iconOnly: true,
+  });
   return items;
 }
 
@@ -323,17 +373,18 @@ export function getCalloutKindInfo(alertKind?: string): (typeof CALLOUT_KINDS)[n
 function getBlockTypeGroup(ctx: ActionBarContext): ActionBarGroup {
   const isList = ctx.target === 'list';
   const isBlock = ctx.target === 'blockquote';
-  const textLabel = ctx.target === 'heading' ? `H${ctx.headingDepth ?? 1}` : 'Text';
+  const textStyleLabel = `Text style: ${getBlockTypeLabel(ctx)}`;
   const listIcon: IconName =
     isList && ctx.listKind === 'ol' ? 'list-ol' : isList && ctx.listKind === 'task' ? 'list-todo' : 'list-ul';
   const blockIcon: IconName = isBlock ? (ctx.alertKind ? 'callout' : 'blockquote') : 'blocks';
   const items: ActionBarItem[] = [
     {
       id: 'submenu:block-type',
-      label: textLabel,
-      ariaLabel: `Text style: ${getBlockTypeLabel(ctx)}`,
+      label: textStyleLabel,
+      ariaLabel: textStyleLabel,
       icon: getTextStyleIcon(ctx),
       isDropdown: true,
+      compactDropdown: true,
       hasSubmenu: true,
       hasPopupMenu: true,
     },
@@ -412,21 +463,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         },
       ],
     });
-    groups.push({
-      id: 'overflow',
-      ariaLabel: 'More actions',
-      items: [
-        {
-          id: 'submenu:overflow',
-          label: 'More actions',
-          ariaLabel: 'More actions',
-          icon: 'more',
-          iconOnly: true,
-          hasSubmenu: true,
-          hasPopupMenu: true,
-        },
-      ],
-    });
     return groups;
   }
 
@@ -469,23 +505,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           },
         ],
       });
-      if (hasText) {
-        groups.push({
-          id: 'overflow',
-          ariaLabel: 'More actions',
-          items: [
-            {
-              id: 'submenu:overflow',
-              label: 'More actions',
-              ariaLabel: 'More actions',
-              icon: 'more',
-              iconOnly: true,
-              hasSubmenu: true,
-              hasPopupMenu: true,
-            },
-          ],
-        });
-      }
       return groups;
     }
 
@@ -528,24 +547,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       ],
     });
-
-    if (isTextEditable) {
-      groups.push({
-        id: 'overflow',
-        ariaLabel: 'More actions',
-        items: [
-          {
-            id: 'submenu:overflow',
-            label: 'More actions',
-            ariaLabel: 'More actions',
-            icon: 'more',
-            iconOnly: true,
-            hasSubmenu: true,
-            hasPopupMenu: true,
-          },
-        ],
-      });
-    }
 
     return groups;
   }
@@ -620,7 +621,7 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function renderItemHtml(item: ActionBarItem): string {
+export function renderItemHtml(item: ActionBarItem): string {
   const classes = ['sb-btn', 'sb-btn-compact', 'sb-actionbar-btn'];
   if (item.iconOnly) classes.push('sb-actionbar-icon-btn');
   if (item.isDropdown) classes.push('sb-actionbar-dropdown-btn');
@@ -677,10 +678,19 @@ export function createActionBar(
   let openSubmenuId: string | null = null;
   let lastTriggerBtn: HTMLElement | null = null;
   let menuFilterQuery = '';
+  let headingsExpanded = false;
+  let openedByHover = false;
+  let hoveredTrigger: HTMLElement | null = null;
+  let hoveredPopover = false;
+  let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
+  let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
   // Where the bar sits relative to the text it acts on; menus open away from that text.
   let barPlacement: 'above' | 'below' = 'above';
   const hintPopovers: HTMLElement[] = [];
   let hintSeq = 0;
+
+  const HOVER_OPEN_DELAY_MS = 150;
+  const HOVER_CLOSE_DELAY_MS = 250;
 
   const supportsFocusGroup =
     typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
@@ -733,11 +743,26 @@ export function createActionBar(
     }, 20);
   };
 
+  const clearHoverTimers = () => {
+    if (hoverOpenTimer !== null) {
+      clearTimeout(hoverOpenTimer);
+      hoverOpenTimer = null;
+    }
+    if (hoverCloseTimer !== null) {
+      clearTimeout(hoverCloseTimer);
+      hoverCloseTimer = null;
+    }
+  };
+
   const closeSubmenu = (restoreFocus = false) => {
     const prevTrigger = lastTriggerBtn;
+    clearHoverTimers();
     openSubmenuId = null;
     lastTriggerBtn = null;
     menuFilterQuery = '';
+    headingsExpanded = false;
+    openedByHover = false;
+    hoveredPopover = false;
     subPop.hidden = true;
     subPop.innerHTML = '';
     bar.querySelectorAll<HTMLElement>('[aria-expanded="true"]').forEach((btn) => {
@@ -749,6 +774,7 @@ export function createActionBar(
   };
 
   const close = () => {
+    hoveredTrigger = null;
     closeSubmenu(false);
     clearHintPopovers();
     bar.hidden = true;
@@ -797,7 +823,40 @@ export function createActionBar(
     });
   };
 
+  const isMenuPopup = (submenuId: string | null): boolean =>
+    submenuId === 'submenu:callout-type' ||
+    submenuId === 'submenu:overflow' ||
+    (submenuId !== null && BLOCK_MENU_IDS.has(submenuId));
+
+  const scheduleHoverClose = () => {
+    if (!openedByHover || subPop.hidden || !isMenuPopup(openSubmenuId)) return;
+    if (hoveredTrigger !== null || hoveredPopover) return;
+    if (hoverCloseTimer !== null) clearTimeout(hoverCloseTimer);
+    hoverCloseTimer = setTimeout(() => {
+      hoverCloseTimer = null;
+      if (!openedByHover || subPop.hidden || !isMenuPopup(openSubmenuId)) return;
+      if (hoveredTrigger !== null || hoveredPopover) return;
+      closeSubmenu(false);
+    }, HOVER_CLOSE_DELAY_MS);
+  };
+
+  subPop.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch') return;
+    hoveredPopover = true;
+    if (hoverCloseTimer !== null) {
+      clearTimeout(hoverCloseTimer);
+      hoverCloseTimer = null;
+    }
+  });
+
+  subPop.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'touch') return;
+    hoveredPopover = false;
+    scheduleHoverClose();
+  });
+
   const renderBar = (ctx: ActionBarContext) => {
+    hoveredTrigger = null;
     const groups = getActionBarGroups(ctx);
     const parts: string[] = [];
     groups.forEach((g, idx) => {
@@ -813,6 +872,45 @@ export function createActionBar(
     bar.innerHTML = parts.join('');
     syncRovingTabindex();
     wireHintTooltips();
+
+    bar.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]').forEach((btn) => {
+      btn.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'touch' || bar.hidden) return;
+        // Keep input forms (Comment, Freeze) click-only so typing is never discarded on hover.
+        if (!subPop.hidden && !isMenuPopup(openSubmenuId)) return;
+
+        hoveredTrigger = btn;
+        clearHoverTimers();
+
+        const actId = btn.dataset.actId ?? '';
+        if (!actId) return;
+        if (!subPop.hidden && openSubmenuId === actId) return;
+
+        if (!subPop.hidden && isMenuPopup(openSubmenuId)) {
+          openSubmenu(actId, btn, false, true);
+          return;
+        }
+
+        hoverOpenTimer = setTimeout(() => {
+          hoverOpenTimer = null;
+          if (bar.hidden || !btn.isConnected || hoveredTrigger !== btn) return;
+          if (!subPop.hidden && !isMenuPopup(openSubmenuId)) return;
+          openSubmenu(actId, btn, false, true);
+        }, HOVER_OPEN_DELAY_MS);
+      });
+
+      btn.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'touch') return;
+        if (hoveredTrigger === btn) {
+          hoveredTrigger = null;
+        }
+        if (hoverOpenTimer !== null) {
+          clearTimeout(hoverOpenTimer);
+          hoverOpenTimer = null;
+        }
+        scheduleHoverClose();
+      });
+    });
   };
 
   const wireMenuKeyboardNav = (menuEl: HTMLElement) => {
@@ -876,16 +974,14 @@ export function createActionBar(
   ]);
 
   const renderBlockMenu = (submenuId: string, triggerBtn: HTMLElement, autoFocus: boolean) => {
-    const isInsert = submenuId === 'submenu:insert-block';
-    const menuGroups = getBlockMenuItems(isInsert);
-    const q = menuFilterQuery.trim().toLowerCase();
-    // A typed filter (slash command) searches every block type, whichever dropdown it opened.
-    const showAll = isInsert || Boolean(q);
-    const pick = (id: string, opts: BlockMenuOption[]) =>
-      showAll || submenuId === id ? filterBlockMenuOptions(opts, q) : [];
-    const textAndHeadings = pick('submenu:block-type', menuGroups.textAndHeadings);
-    const lists = pick('submenu:list-type', menuGroups.lists);
-    const blocks = pick('submenu:block-kind', menuGroups.blocks);
+    const {
+      isInsert,
+      showAll,
+      textAndHeadings,
+      showMoreHeadings,
+      lists,
+      blocks,
+    } = getVisibleBlockMenuSections(submenuId, currentCtx, menuFilterQuery, headingsExpanded);
 
     const renderMenuBtn = (item: BlockMenuOption) => {
       const active =
@@ -899,15 +995,20 @@ export function createActionBar(
     };
 
     const sections: string[] = [];
-    const addSection = (label: string, items: BlockMenuOption[]) => {
-      if (items.length === 0) return;
+    const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false) => {
+      if (items.length === 0 && !includeMoreHeadings) return;
       if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
       if (showAll) {
         sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">${label}</div>`);
       }
       sections.push(items.map(renderMenuBtn).join(''));
+      if (includeMoreHeadings) {
+        sections.push(
+          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-actionbar-menu-more" data-menu-more="headings"><span class="sb-actionbar-menu-icon">${iconSvg('chevron-right', 16)}</span><span class="sb-actionbar-menu-label">More headings</span></button>`
+        );
+      }
     };
-    addSection('Text &amp; Headings', textAndHeadings);
+    addSection('Text &amp; Headings', textAndHeadings, showMoreHeadings);
     addSection('Lists', lists);
     addSection('Blocks', blocks);
 
@@ -927,6 +1028,12 @@ export function createActionBar(
     subPop.hidden = false;
     positionSubPopover(triggerBtn);
 
+    subPop.querySelector<HTMLButtonElement>('[data-menu-more="headings"]')?.addEventListener('click', () => {
+      headingsExpanded = true;
+      renderBlockMenu(submenuId, triggerBtn, false);
+      subPop.querySelector<HTMLButtonElement>('[data-sub-kind="heading4"]')?.focus();
+    });
+
     subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
       b.addEventListener('click', () => {
         const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
@@ -944,7 +1051,7 @@ export function createActionBar(
     }
   };
 
-  const renderCalloutTypeMenu = (triggerBtn: HTMLElement) => {
+  const renderCalloutTypeMenu = (triggerBtn: HTMLElement, autoFocus = true) => {
     const current = getCalloutKindInfo(currentCtx?.alertKind).kind;
     subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="Callout type">${CALLOUT_KINDS.map((c) => {
       const active = c.kind === current;
@@ -961,11 +1068,30 @@ export function createActionBar(
         callbacks.onConvertSyntax(kind);
       });
     });
-    (menuEl.querySelector('.is-active, button') as HTMLButtonElement | null)?.focus();
+    if (autoFocus) {
+      (menuEl.querySelector('.is-active, button') as HTMLButtonElement | null)?.focus();
+    }
   };
 
-  const openSubmenu = (submenuId: string, triggerBtn: HTMLElement, autoFocus = true) => {
+  const openSubmenu = (
+    submenuId: string,
+    triggerBtn: HTMLElement,
+    autoFocus = true,
+    fromHover = false
+  ) => {
     if (openSubmenuId === submenuId && !subPop.hidden) {
+      if (fromHover) {
+        return;
+      }
+      if (openedByHover) {
+        // Clicking a hover-opened menu's trigger pins it open instead of toggling it shut.
+        openedByHover = false;
+        if (hoverCloseTimer !== null) {
+          clearTimeout(hoverCloseTimer);
+          hoverCloseTimer = null;
+        }
+        return;
+      }
       closeSubmenu(true);
       return;
     }
@@ -974,6 +1100,7 @@ export function createActionBar(
     menuFilterQuery = preservedFilter;
     openSubmenuId = submenuId;
     lastTriggerBtn = triggerBtn;
+    openedByHover = fromHover;
     triggerBtn.setAttribute('aria-expanded', 'true');
 
     if (BLOCK_MENU_IDS.has(submenuId)) {
@@ -982,38 +1109,15 @@ export function createActionBar(
     }
 
     if (submenuId === 'submenu:callout-type') {
-      renderCalloutTypeMenu(triggerBtn);
+      renderCalloutTypeMenu(triggerBtn, autoFocus);
       return;
     }
 
     if (submenuId === 'submenu:overflow') {
-      const isInsert = currentCtx?.mode === 'insert';
-      const convertible = currentCtx ? isConvertibleTextTarget(currentCtx.target) : false;
-      const isTextEditable = Boolean(
-        convertible ||
-          currentCtx?.target === 'tableCell' ||
-          (currentCtx?.target === 'multiBlock' && currentCtx?.hasTextBlocks)
-      );
-      const isSelection = currentCtx?.mode === 'selection';
       const isBlockMode = currentCtx?.mode === 'block';
-
       const sections: string[] = [];
 
-      if (isSelection && isTextEditable) {
-        sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="clear-formatting"><span class="sb-actionbar-menu-icon">${iconSvg('clear-format', 16)}</span><span class="sb-actionbar-menu-label">Clear formatting</span></button>`
-        );
-      }
-
-      if (isSelection && convertible) {
-        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
-        sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="edit-block"><span class="sb-actionbar-menu-icon">${iconSvg('edit', 16)}</span><span class="sb-actionbar-menu-label">Edit block</span></button>`
-        );
-      }
-
       if (isBlockMode) {
-        if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
         sections.push(
           `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 16)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
         );
@@ -1028,25 +1132,12 @@ export function createActionBar(
       subPop.hidden = false;
       positionSubPopover(triggerBtn);
 
-      subPop.querySelectorAll<HTMLButtonElement>('[data-sub-kind]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const kind = b.dataset.subKind as InsertSyntaxKind | ConvertSyntaxKind;
-          close();
-          if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
-          else callbacks.onConvertSyntax(kind as ConvertSyntaxKind);
-        });
-      });
       subPop.querySelectorAll<HTMLButtonElement>('[data-overflow-act]').forEach((b) => {
         b.addEventListener('click', () => {
           const act = b.dataset.overflowAct;
           const anchor = currentCtx?.anchorEl ?? triggerBtn;
           close();
-          if (act === 'clear-formatting') {
-            callbacks.onClearFormatting?.();
-            announce('Formatting cleared');
-          } else if (act === 'edit-block') {
-            callbacks.onEditBlock();
-          } else if (act === 'add-below') {
+          if (act === 'add-below') {
             callbacks.onOpenInsertBelow(anchor);
           } else if (act === 'delete-block') {
             callbacks.onDeleteBlock();
@@ -1054,7 +1145,9 @@ export function createActionBar(
         });
       });
 
-      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+      if (autoFocus) {
+        (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+      }
       return;
     }
 
@@ -1167,6 +1260,12 @@ export function createActionBar(
     }
 
     if (actId.startsWith('fmt:')) {
+      if (actId === 'fmt:clear') {
+        callbacks.onClearFormatting?.();
+        announce('Formatting cleared');
+        close();
+        return;
+      }
       const cmd = actId.slice(4) as InlineFormatCommand;
       if (cmd === 'link') {
         // Keep bar open or let link popover anchor to btn; callback handles closing
@@ -1298,6 +1397,8 @@ export function createActionBar(
     getMode: () => (bar.hidden ? null : currentCtx?.mode ?? null),
     contains: (node) => Boolean(node && (bar.contains(node) || subPop.contains(node))),
     destroy: () => {
+      hoveredTrigger = null;
+      clearHoverTimers();
       document.removeEventListener('keydown', onKeyDown);
       clearHintPopovers();
       bar.remove();
