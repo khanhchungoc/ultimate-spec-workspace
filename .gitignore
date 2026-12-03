@@ -5,4 +5,3 @@ out/
 !/*.vsix
 .vscode-test/
 packages/ide-ext/media/
-packages/ide-ext/src/generated/
