@@ -34,3 +34,19 @@ test('file list opens only spec files in the spec browser', async () => {
     assert.equal(isSpecBrowserFile(p), false, p);
   }
 });
+
+test('placeMenu: below-right when it fits, else flips above / left, else clamps', async () => {
+  const { placeMenu } = await import('../src/ui/fileManage.ts');
+  const box = { boxW: 300, boxH: 400 };
+  assert.deepEqual(placeMenu({ x: 20, y: 30, w: 100, h: 120, ...box }), { left: 20, top: 30, maxHeight: undefined });
+  // no room below: bottom-left corner at the mouse
+  assert.equal(placeMenu({ x: 20, y: 350, w: 100, h: 120, ...box }).top, 230);
+  // no room right: right edge at the mouse
+  assert.equal(placeMenu({ x: 280, y: 30, w: 100, h: 120, ...box }).left, 180);
+  // fits neither way: clamped with margin
+  const r = placeMenu({ x: 150, y: 200, w: 290, h: 390, ...box });
+  assert.equal(r.left, 6);
+  assert.equal(r.top, 6);
+  // taller than the box: scrolls
+  assert.equal(placeMenu({ x: 10, y: 10, w: 100, h: 500, ...box }).maxHeight, 392);
+});

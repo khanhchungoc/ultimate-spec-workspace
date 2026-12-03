@@ -50,6 +50,34 @@ export function nameProblem(name: string): string | null {
   return null;
 }
 
+const MENU_MARGIN = 4;
+
+/**
+ * Where a right-click menu goes inside its box (all values in box coordinates).
+ * Below-right of the pointer when it fits; otherwise flipped above and/or to the left.
+ * If it fits neither way on an axis it is clamped inside the box, and `maxHeight` is set
+ * when it is taller than the box so it scrolls.
+ */
+export function placeMenu(a: { x: number; y: number; w: number; h: number; boxW: number; boxH: number }): {
+  left: number;
+  top: number;
+  maxHeight?: number;
+} {
+  const m = MENU_MARGIN;
+  const axis = (p: number, size: number, box: number) => {
+    if (p + size <= box - m) return p;
+    if (p - size >= m) return p - size;
+    return Math.max(m, box - size - m);
+  };
+  const maxH = a.boxH - 2 * m;
+  const h = Math.min(a.h, maxH);
+  return {
+    left: axis(a.x, a.w, a.boxW),
+    top: axis(a.y, h, a.boxH),
+    maxHeight: a.h > maxH ? Math.max(0, maxH) : undefined,
+  };
+}
+
 export interface FileManageContext {
   doc: Document;
   /** The file browser element (menus are placed inside it). */
@@ -109,6 +137,37 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   let editing = false;
   let dragPaths: string[] = [];
 
+  // ---- busy bar: thin sliding bar at the top of the tree while any operation is pending ----
+
+  const busyEl = doc.createElement('div');
+  busyEl.className = 'sb-fb-busy';
+  busyEl.setAttribute('role', 'progressbar');
+  busyEl.setAttribute('aria-label', 'Working');
+  busyEl.hidden = true;
+  busyEl.innerHTML = '<div class="sb-fb-busy-bar"></div>';
+  (treeEl.parentElement ?? ctx.hostEl).appendChild(busyEl);
+  let pending = 0;
+
+  function fileOp(op: FileOp): Promise<FileOpResult> {
+    pending++;
+    busyEl.hidden = false;
+    const done = () => {
+      if (--pending <= 0) {
+        pending = 0;
+        busyEl.hidden = true;
+      }
+    };
+    let p: Promise<FileOpResult>;
+    try {
+      p = ctx.fileOp(op);
+    } catch (err) {
+      done();
+      throw err;
+    }
+    p.then(done, done);
+    return p;
+  }
+
   // ---- selection ------------------------------------------------------------
 
   const visibleRows = (): Row[] =>
@@ -165,7 +224,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   // ---- running operations -----------------------------------------------------
 
   async function run(op: FileOp, after?: (paths: string[]) => void) {
-    const result = await ctx.fileOp(op).catch(() => ({ paths: [] as string[] }));
+    const result = await fileOp(op).catch(() => ({ paths: [] as string[] }));
     await ctx.reload();
     if (result.paths.length) {
       result.paths.forEach((p) => {
@@ -178,7 +237,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   const copyRelative = (paths: string[]) =>
-    void ctx.fileOp({ op: 'copyText', text: paths.map((p) => markdownLinkFor(p, ctx.activePath())).join('\n') });
+    void fileOp({ op: 'copyText', text: paths.map((p) => markdownLinkFor(p, ctx.activePath())).join('\n') });
 
   // ---- typing a name in place -----------------------------------------------
 
@@ -286,13 +345,13 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
     newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
     addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
-    cut: (row: Row) => void ctx.fileOp({ op: 'clipboard', paths: pathsFor(row), cut: true }),
-    copy: (row: Row) => void ctx.fileOp({ op: 'clipboard', paths: pathsFor(row), cut: false }),
+    cut: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: true }),
+    copy: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: false }),
     paste: (row: Row | null) => void run({ op: 'paste', targetDir: targetDirOf(row) }),
     duplicate: (row: Row) => void run({ op: 'duplicate', paths: pathsFor(row) }),
-    copyPath: (row: Row) => void ctx.fileOp({ op: 'copyPath', paths: pathsFor(row) }),
+    copyPath: (row: Row) => void fileOp({ op: 'copyPath', paths: pathsFor(row) }),
     copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
-    reveal: (row: Row) => void ctx.fileOp({ op: 'reveal', path: row.path }),
+    reveal: (row: Row) => void fileOp({ op: 'reveal', path: row.path }),
     rename: (row: Row) => startRename(row),
     delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
   };
@@ -373,10 +432,18 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     menuEl.hidden = false;
     // Placed inside the file browser so it stays in the drawer / sidebar.
     const box = ctx.hostEl.getBoundingClientRect();
-    const w = menuEl.offsetWidth;
-    const h = menuEl.offsetHeight;
-    menuEl.style.left = `${Math.max(4, Math.min(x - box.left, box.width - w - 4))}px`;
-    menuEl.style.top = `${Math.max(4, Math.min(y - box.top, box.height - h - 4))}px`;
+    const pos = placeMenu({
+      x: x - box.left,
+      y: y - box.top,
+      w: menuEl.offsetWidth,
+      h: menuEl.offsetHeight,
+      boxW: box.width,
+      boxH: box.height,
+    });
+    menuEl.style.left = `${pos.left}px`;
+    menuEl.style.top = `${pos.top}px`;
+    menuEl.style.maxHeight = pos.maxHeight === undefined ? '' : `${pos.maxHeight}px`;
+    menuEl.style.overflowY = pos.maxHeight === undefined ? '' : 'auto';
     (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
   }
 

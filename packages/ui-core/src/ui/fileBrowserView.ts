@@ -20,7 +20,7 @@ export interface FileBrowserViewHost {
    */
   getActivityLog?(): Promise<ActivityLogEntry[]>;
   /** The file currently open in the spec browser. */
-  onActiveFile(callback: (relativePath: string) => void): () => void;
+  onActiveFile(callback: (relativePath: string, shown?: boolean) => void): () => void;
   /** Expanded folders are shared with the Files drawer (settings.expandedDirs). */
   saveExpandedDirs(dirs: string[]): void;
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
@@ -67,7 +67,11 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   const applyTheme = () => applyRootTheme(rootEl, settings, ideTheme);
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
-  host.onActiveFile((path) => browser.setActivePath(path));
+  host.onActiveFile((path, shown) => {
+    browser.setActivePath(path);
+    // Not shown (tab hidden or closed): a click opens the file instead of toggling its headings.
+    browser.setActiveShown(shown !== false);
+  });
   host.onReviewState?.(applyReviewState);
   host.onExpandedDirsChanged?.((dirs) => {
     browser.setExpandedDirs(dirs);
