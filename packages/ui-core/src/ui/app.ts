@@ -3007,21 +3007,59 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
-  /** Hides the blocks inside closed `<details>` accordions (on top of heading collapse). */
+  /**
+   * Accordions written as `<details>`: hides the blocks inside closed ones (on top of heading
+   * collapse) and indents the blocks inside open ones (`--sb-details-depth`).
+   */
   function applyDetailsCollapse(blockEls: HTMLElement[]) {
-    const closed: Array<[number, number]> = [];
-    for (const el of blockEls) {
-      if (el.dataset.detailsEnd === undefined) continue;
-      const isOpen = isDetailsOpen(el);
-      const toggle = el.querySelector('.spec-details-toggle');
-      toggle?.setAttribute('aria-expanded', String(isOpen));
-      if (!isOpen) closed.push([Number(el.dataset.endLine), Number(el.dataset.detailsEnd)]);
-    }
-    if (closed.length === 0) return;
+    const groups = blockEls
+      .filter((el) => el.dataset.detailsEnd !== undefined)
+      .map((el) => {
+        const isOpen = isDetailsOpen(el);
+        el.querySelector('.spec-details-toggle')?.setAttribute('aria-expanded', String(isOpen));
+        return { el, from: Number(el.dataset.endLine), to: Number(el.dataset.detailsEnd), isOpen };
+      });
     for (const el of blockEls) {
       const line = Number(el.dataset.startLine);
-      if (closed.some(([from, to]) => line > from && line < to)) el.classList.add('sb-section-hidden');
+      const around = groups.filter((g) => line > g.from && line < g.to);
+      if (around.some((g) => !g.isOpen)) el.classList.add('sb-section-hidden');
+      if (around.length) el.style.setProperty('--sb-details-depth', String(around.length));
+      else el.style.removeProperty('--sb-details-depth');
+      el.classList.toggle('sb-details-inner', around.length > 0);
     }
+  }
+
+  /** Subtle outline around an open accordion while the pointer is over it. */
+  function wireDetailsHoverOutline() {
+    let outlined: HTMLElement | null = null;
+    const clear = () => {
+      outlined?.querySelector(':scope > .sb-details-outline')?.remove();
+      outlined = null;
+    };
+    docEl.addEventListener('mouseover', (e) => {
+      const blockEl = (e.target as HTMLElement).closest('#sb-doc > .sb-block') as HTMLElement | null;
+      if (!blockEl) return clear();
+      const line = Number(blockEl.dataset.startLine);
+      // Innermost open accordion that holds (or is) this block.
+      const toggles = Array.from(docEl.querySelectorAll<HTMLElement>(':scope > .sb-block[data-details-end]')).filter(
+        (d) => isDetailsOpen(d) && (d === blockEl || (line > Number(d.dataset.endLine) && line < Number(d.dataset.detailsEnd)))
+      );
+      const group = toggles[toggles.length - 1] ?? null;
+      if (group === outlined) return;
+      clear();
+      if (!group) return;
+      const end = Number(group.dataset.detailsEnd);
+      const inner = Array.from(docEl.querySelectorAll<HTMLElement>(':scope > .sb-block:not(.sb-section-hidden)')).filter(
+        (el) => Number(el.dataset.startLine) > Number(group.dataset.endLine) && Number(el.dataset.startLine) < end
+      );
+      const last = inner[inner.length - 1] ?? group;
+      const outline = document.createElement('div');
+      outline.className = 'sb-details-outline';
+      outline.style.height = `${last.getBoundingClientRect().bottom - group.getBoundingClientRect().top}px`;
+      group.appendChild(outline);
+      outlined = group;
+    });
+    docEl.addEventListener('mouseleave', clear);
   }
 
   /** Renames an accordion in place: its `<summary>` line is rewritten on Enter or blur; Escape cancels. */
@@ -4692,6 +4730,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const left = Math.max(8, Math.round(window.innerWidth / 2 - 160));
     openReviewComposerFor({ path, kind: 'file', snippet: '' }, { top, left, bottom: top, right: left });
   });
+
+  wireDetailsHoverOutline();
 
   docEl.addEventListener('click', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
