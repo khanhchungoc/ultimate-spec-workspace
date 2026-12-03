@@ -24,6 +24,10 @@ export interface SpecFilesViewDeps {
   getSettings(): Record<string, unknown>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
   getTheme(): 'light' | 'dark';
+  /** Review mode state of the spec browser panel that owns it. */
+  getReviewState(): unknown;
+  /** Forward a whole-file note request to the spec browser in review mode. */
+  addFileNote(relPath: string): void;
   watchGlob: string;
 }
 
@@ -32,6 +36,7 @@ export interface SpecFilesView {
   setActiveFile(relPath: string): void;
   settingsChanged(): void;
   expandedDirsChanged(dirs: unknown): void;
+  reviewStateChanged(state: unknown): void;
 }
 
 export function registerSpecFilesView(context: vscode.ExtensionContext, deps: SpecFilesViewDeps): SpecFilesView {
@@ -76,6 +81,11 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               const now = Date.now();
               return reply(true, log.map((e) => ({ path: e.path, kind: e.kind, ageMs: now - e.at })));
             }
+            case 'getReviewState':
+              return reply(true, deps.getReviewState());
+            case 'addFileNote':
+              deps.addFileNote(String(msg.relativePath ?? ''));
+              return reply(true);
             case 'saveExpandedDirs':
               return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
             case 'open':
@@ -125,6 +135,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     expandedDirsChanged(dirs) {
       post({ type: 'expandedDirs', dirs });
     },
+    reviewStateChanged(state) {
+      post({ type: 'reviewState', state });
+    },
   };
 }
 
@@ -154,6 +167,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       themeChanged: new Set(),
       settingsChanged: new Set(),
       expandedDirs: new Set(),
+      reviewState: new Set(),
     };
     const on = (name) => (cb) => {
       listeners[name].add(cb);
@@ -184,6 +198,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.settingsChanged.forEach((cb) => cb(msg.settings));
       } else if (msg.type === 'expandedDirs') {
         listeners.expandedDirs.forEach((cb) => cb(msg.dirs));
+      } else if (msg.type === 'reviewState') {
+        listeners.reviewState.forEach((cb) => cb(msg.state));
       } else if (msg.type === 'reload') {
         browser?.reload();
       }
@@ -202,6 +218,9 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       getActivityLog: () => callHost('getActivityLog'),
       saveExpandedDirs: (dirs) => void callHost('saveExpandedDirs', { dirs }),
       onExpandedDirsChanged: on('expandedDirs'),
+      getReviewState: () => callHost('getReviewState'),
+      onReviewState: on('reviewState'),
+      addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
     });
     callHost('getActiveFile').then((path) => path && listeners.activeFile.forEach((cb) => cb(path)));
   </script>

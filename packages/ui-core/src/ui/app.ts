@@ -3371,7 +3371,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewTray?.render(
       reviewNotes.map((n) => ({ id: n.id, ...summarizeReviewNote(n), comment: n.comment }))
     );
-    fileBrowser.setReviewState({ active: reviewMode, counts: countReviewNotesByPath(reviewNotes) });
+    const counts = countReviewNotesByPath(reviewNotes);
+    fileBrowser.setReviewState({ active: reviewMode, counts });
+    adapter.reviewStateChanged?.({ active: reviewMode, counts: Object.fromEntries(counts) });
   }
 
   /** Every change re-copies the whole list, so one paste always carries every note. */
@@ -3647,6 +3649,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     true
   );
   reviewBtnEl.addEventListener('click', () => setReviewMode(!reviewMode));
+  // Whole-file note asked for from the VS Code sidebar: the note box opens here, near the top third.
+  adapter.onAddFileNoteRequest?.((path) => {
+    if (!reviewMode || !path) return;
+    const top = Math.round(window.innerHeight / 3);
+    const left = Math.max(8, Math.round(window.innerWidth / 2 - 160));
+    openReviewComposerFor({ path, kind: 'file', snippet: '' }, { top, left, bottom: top, right: left });
+  });
 
   docEl.addEventListener('click', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;

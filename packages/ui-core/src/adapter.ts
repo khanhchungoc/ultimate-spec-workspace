@@ -44,6 +44,13 @@ export interface ExternalChangeEvent {
   htmlDiagrams?: Record<string, string>;
 }
 
+/** Review mode state shared with other file lists (the VS Code sidebar). */
+export interface ReviewSyncState {
+  active: boolean;
+  /** Notes per relative file path. */
+  counts: Record<string, number>;
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
@@ -80,4 +87,8 @@ export interface StorageAdapter {
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
+  /** Review mode turned on/off or its notes changed (so the sidebar can show counts). */
+  reviewStateChanged?(state: ReviewSyncState): void;
+  /** Another file list (the VS Code sidebar) asked for a whole-file review note. */
+  onAddFileNoteRequest?(callback: (relativePath: string) => void): () => void;
 }
