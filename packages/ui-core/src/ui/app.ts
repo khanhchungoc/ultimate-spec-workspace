@@ -810,10 +810,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }, 5000);
   }
 
+  function syncFocusModeClasses() {
+    const isMarkdownDoc = Boolean(activePath) && isMarkdownFile(activePath);
+    docEl.classList.toggle('sb-doc-markdown', isMarkdownDoc);
+    rootEl.classList.toggle('sb-diff-focus-mode', isMarkdownDoc && diffEntries.length > 0);
+  }
+
   function recomputeDiffs() {
     diffEntries = lastReviewedText && currentText !== lastReviewedText
       ? computeSpecDiff(lastReviewedText, currentText)
       : [];
+    syncFocusModeClasses();
     jumpPill.update(diffEntries);
     if (diffMode === 'flash' && diffEntries.length > 0) {
       scheduleFlashClear();
@@ -1012,6 +1019,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       savedText = '';
       lastReviewedText = '';
       diffEntries = [];
+      syncFocusModeClasses();
       htmlDiagrams = {};
       docHistory.reset('');
       jumpPill.update(diffEntries);
@@ -1036,6 +1044,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       savedText = '';
       lastReviewedText = '';
       diffEntries = [];
+      syncFocusModeClasses();
       htmlDiagrams = {};
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
@@ -1095,6 +1104,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       savedText = currentText;
       lastReviewedText = currentText;
       diffEntries = [];
+      syncFocusModeClasses();
       htmlDiagrams = {};
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
@@ -1149,6 +1159,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
+    syncFocusModeClasses();
 
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
@@ -1720,6 +1731,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     savedText = currentText;
     lastReviewedText = currentText;
     diffEntries = [];
+    syncFocusModeClasses();
     jumpPill.update(diffEntries);
     isDirty = false;
     activeEditorDirty = false;
@@ -3352,6 +3364,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function renderDocument() {
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
+    syncFocusModeClasses();
     if (suppressRender) return;
     discardInsertDraft();
     const seq = ++renderDocSeq;

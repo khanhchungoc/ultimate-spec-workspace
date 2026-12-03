@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseYamlFrontmatter, renderBlockHtml, statusTone, tagTone } from '../src/markdown/renderer.ts';
 import { applyRootTheme } from '../src/ui/rootTheme.ts';
 import { mountDiagramCard } from '../src/diagrams/diagramRouter.ts';
@@ -317,4 +318,27 @@ test('applyRootTheme sets the reading font on the root and <html> (Inter by defa
   applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', fontFamily: 'vscode' }, 'dark');
   assert.equal(root.map['data-font'], 'vscode');
   assert.equal(html.map['data-font'], 'vscode');
+});
+
+test('review and diff focus modes mute markdown decoration tokens while keeping diff and citation highlights vivid', () => {
+  const reviewCss = readFileSync(new URL('../src/styles/review-mode.css', import.meta.url), 'utf8');
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+
+  assert.match(reviewCss, /:is\(\.sb-review-mode,\s*\.sb-diff-focus-mode\)\s+\.sb-doc-markdown\s*\{/);
+  for (const token of [
+    '--sb-heading-hue:',
+    '--sb-h1:',
+    '--sb-link:',
+    '--sb-alert-note:',
+    '--sb-syn-keyword:',
+    '--sb-tone-0:',
+    '--sb-gh-given:',
+    '--sb-comment-hi:',
+  ]) {
+    assert.ok(reviewCss.includes(token), `expected ${token} override in review-mode.css`);
+  }
+  assert.doesNotMatch(reviewCss, /:is\(\.sb-review-mode,\s*\.sb-diff-focus-mode\)\s+\.sb-doc-markdown[\s\S]*?\b--sb-(?:add|remove|warning|accent):/);
+  assert.match(reviewCss, /\.sb-block\.sb-diff-block\s*\{[\s\S]*--sb-comment-hi:\s*#f59e0b/);
+  assert.match(appTs, /docEl\.classList\.toggle\('sb-doc-markdown',\s*isMarkdownDoc\)/);
+  assert.match(appTs, /rootEl\.classList\.toggle\('sb-diff-focus-mode',\s*isMarkdownDoc && diffEntries\.length > 0\)/);
 });

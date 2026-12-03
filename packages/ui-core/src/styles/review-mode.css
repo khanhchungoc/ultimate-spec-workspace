@@ -1,5 +1,76 @@
 /* Review mode: temporary notes tray, note composer, and document hover affordance. */
 
+/* Lower markdown decoration while citing or reviewing diffs so citation highlights and diff colors stand out. */
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown {
+  --sb-heading-hue: var(--sb-fg);
+  --sb-h1: var(--sb-fg);
+  --sb-h2: var(--sb-fg);
+  --sb-h3: var(--sb-fg);
+  --sb-h4: var(--sb-secondary);
+  --sb-h5: var(--sb-secondary);
+  --sb-h6: var(--sb-muted);
+  --sb-link: var(--sb-secondary);
+  --sb-task-check: var(--sb-secondary);
+  --sb-code-bg: color-mix(in srgb, var(--sb-fg) 6%, transparent);
+  --sb-code-fg: var(--sb-secondary);
+  --sb-quote-border: color-mix(in srgb, var(--sb-fg) 22%, transparent);
+  --sb-alert-note: var(--sb-secondary);
+  --sb-alert-tip: var(--sb-secondary);
+  --sb-alert-important: var(--sb-secondary);
+  --sb-alert-warning: var(--sb-secondary);
+  --sb-alert-caution: var(--sb-secondary);
+  --sb-syn-keyword: var(--sb-secondary);
+  --sb-syn-string: var(--sb-secondary);
+  --sb-syn-number: var(--sb-secondary);
+  --sb-syn-name: var(--sb-secondary);
+  --sb-syn-type: var(--sb-secondary);
+  --sb-syn-attr: var(--sb-secondary);
+  --sb-syn-func: var(--sb-secondary);
+  --sb-syn-comment: var(--sb-secondary);
+  --sb-syn-literal: var(--sb-secondary);
+  --sb-syn-prop: var(--sb-secondary);
+  --sb-syn-heading: var(--sb-secondary);
+  --sb-syn-bold: var(--sb-secondary);
+  --sb-syn-link: var(--sb-secondary);
+  --sb-syn-code: var(--sb-secondary);
+  --sb-syn-added: var(--sb-secondary);
+  --sb-syn-deleted: var(--sb-secondary);
+  --sb-tone-0: var(--sb-secondary);
+  --sb-tone-1: var(--sb-secondary);
+  --sb-tone-2: var(--sb-secondary);
+  --sb-tone-3: var(--sb-secondary);
+  --sb-tone-4: var(--sb-secondary);
+  --sb-tone-5: var(--sb-secondary);
+  --sb-gh-given: var(--sb-secondary);
+  --sb-gh-when: var(--sb-secondary);
+  --sb-gh-then: var(--sb-secondary);
+  --sb-gh-tag: var(--sb-secondary);
+  --sb-comment: var(--sb-muted);
+  --sb-comment-hi: var(--sb-muted);
+  --sb-comment-text: var(--sb-secondary);
+  --sb-comment-badge-bg: color-mix(in srgb, var(--sb-fg) 8%, transparent);
+  --sb-comment-badge-fg: var(--sb-secondary);
+  --sb-comment-badge-bg-hover: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  --sb-comment-badge-border: color-mix(in srgb, var(--sb-fg) 18%, transparent);
+  --sb-guide-highlight: var(--sb-muted);
+}
+
+/* Keep diagrams and embedded images visually calmer too unless highlighted as noted or changed. */
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img):not(.sb-review-noted) {
+  filter: saturate(0.28);
+}
+
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-diff-block :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img),
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-review-noted :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img) {
+  filter: none;
+}
+
+/* Diff modified bar and table row highlight stay amber even while comment tokens are muted. */
+.sb-diff-focus-mode .sb-doc-markdown .sb-block.sb-diff-block,
+.sb-review-mode .sb-doc-markdown .sb-block.sb-diff-block {
+  --sb-comment-hi: #f59e0b;
+}
+
 /* Editing controls (drag, add, block menu) are hidden while reviewing; clicks add notes instead. */
 .sb-review-mode .sb-block-gutter {
   display: none;
