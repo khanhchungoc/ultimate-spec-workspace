@@ -66,6 +66,7 @@ export type IconName =
   | 'cite'
   | 'clear-format'
   | 'row-add'
+  | 'search'
   | 'col-add'
   | 'blocks';
 
@@ -156,6 +157,7 @@ const ICON_PATHS: Record<IconName, string> = {
   'alert-caution': '<path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/>',
   cite: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 12a2 2 0 0 0 2-2V8H8"/><path d="M14 12a2 2 0 0 0 2-2V8h-2"/>',
   'clear-format': '<path d="M4 7V4h16v3"/><path d="M5 20h6"/><path d="M13 4 8 20"/><path d="m15 15 5 5"/><path d="m20 15-5 5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   'row-add': '<rect width="18" height="12" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M12 17v4"/><path d="M10 19h4"/>',
   'col-add': '<rect width="12" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M17 12h4"/><path d="M19 10v4"/>',
   blocks: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
@@ -224,6 +226,27 @@ export function getFileTreeIconName(filePath: string): IconName {
   return FILE_TYPE_ICONS[ext] ?? 'file';
 }
 
+export type FileTreeIconTone = 'doc' | 'data' | 'diagram' | 'code' | 'image' | 'other';
+
+const FILE_TREE_TONES: Record<string, FileTreeIconTone> = {
+  md: 'doc', markdown: 'doc', mdx: 'doc', txt: 'doc', eml: 'doc', msg: 'doc',
+  csv: 'data', tsv: 'data', xlsx: 'data', xls: 'data', json: 'data', yaml: 'data', yml: 'data',
+  bpmn: 'diagram', dmn: 'diagram', drawio: 'diagram', mmd: 'diagram', mermaid: 'diagram',
+  puml: 'diagram', excalidraw: 'diagram',
+  html: 'code', proto: 'code', ts: 'code', tsx: 'code', js: 'code', jsx: 'code', py: 'code',
+  css: 'code', sh: 'code', sql: 'code', xml: 'code', toml: 'code',
+  png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', svg: 'image',
+  avif: 'image', bmp: 'image', ico: 'image',
+};
+
+/** Colour group for a file's tree icon (CSS maps each tone to a theme colour via `data-tone`). */
+export function getFileTreeIconTone(filePath: string): FileTreeIconTone {
+  const base = filePath.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx <= 0) return 'other';
+  return FILE_TREE_TONES[base.slice(dotIdx + 1).toLowerCase()] ?? 'other';
+}
+
 /**
  * Renders a crisp single-stroke Lucide-style inline SVG icon.
  */
@@ -231,4 +254,33 @@ export function iconSvg(name: IconName, size = 16): string {
   const safeSize = Number.isFinite(size) && size > 0 ? Math.round(size) : 16;
   const body = ICON_PATHS[name];
   return `<svg width="${safeSize}" height="${safeSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon">${body}</svg>`;
+}
+
+/** Tree geometry in px: 16px per depth level, 16px icon, 16px chevron box, 4px gaps. */
+export const TREE_INDENT = 16;
+export const TREE_BASE_PAD = 4;
+export const TREE_ICON = 16;
+const TREE_GAP = 4;
+
+/** Left padding of a file/folder row at this depth. */
+export function treeRowPadding(depth: number): number {
+  return TREE_BASE_PAD + depth * TREE_INDENT;
+}
+
+/** Left padding of a heading row: its label starts exactly where the file name label starts. */
+export function treeHeadingPadding(depth: number, headingDepth: number): number {
+  return treeRowPadding(depth) + 2 * TREE_ICON + 2 * TREE_GAP + (Math.max(1, headingDepth) - 1) * TREE_INDENT;
+}
+
+/** Folder chevron (right when collapsed, down when expanded) in a 16px box. */
+export function treeChevronHtml(expanded: boolean): string {
+  return `<span class="sb-tree-chevron" aria-hidden="true">${iconSvg(expanded ? 'chevron-down' : 'chevron-right', TREE_ICON)}</span>`;
+}
+
+/** Empty 16px box so file icons line up under folder icons. */
+export const TREE_SPACER_HTML = '<span class="sb-tree-chevron sb-tree-spacer" aria-hidden="true"></span>';
+
+/** Tinted file-type icon for file and ghost rows. */
+export function treeFileIconHtml(path: string): string {
+  return `<span class="sb-tree-type-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(path), TREE_ICON)}</span>`;
 }

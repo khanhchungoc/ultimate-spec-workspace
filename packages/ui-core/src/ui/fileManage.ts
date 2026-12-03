@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult } from '../adapter.ts';
-import { getFileTreeIconName, iconSvg } from './icons.ts';
+import { TREE_ICON, TREE_SPACER_HTML, getFileTreeIconName, iconSvg, treeRowPadding } from './icons.ts';
 
 /**
  * File management for the shared file browser: multi-select, right-click
@@ -316,10 +316,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const depth = dirRow ? Number(dirRow.style.getPropertyValue('--sb-depth') || 0) + 1 : 0;
     const row = doc.createElement('div');
     row.className = 'sb-tree-item sb-fb-new-row';
-    row.style.paddingLeft = `${8 + depth * 12}px`;
+    row.style.paddingLeft = `${treeRowPadding(depth)}px`;
     row.style.setProperty('--sb-depth', String(depth));
     const icon = kind === 'folder' ? 'folder' : getFileTreeIconName('new.md');
-    row.innerHTML = `<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, 13)}</span><span class="sb-tree-item-label"></span>`;
+    row.innerHTML = `${TREE_SPACER_HTML}<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, TREE_ICON)}</span><span class="sb-tree-item-label"></span>`;
     editing = true;
     const input = nameInput('', (value) => {
       row.remove();
