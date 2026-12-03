@@ -44,6 +44,8 @@ import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
 import {
   buildCommentMarkdown,
   buildSyntaxSnippet,
+  changeCalloutKind,
+  toggleTaskAtLine,
   convertBlockSyntax,
   convertSelectedPartInBlock,
   type ConvertSyntaxKind,
@@ -253,7 +255,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('quote', 16)}</button>
+          <button class="sb-btn sb-btn-icon" id="sb-review-btn" type="button" aria-pressed="false" aria-label="Review mode" title="Review mode: collect notes for the agent chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('list-ul', 16)}</button>
         </div>
@@ -295,12 +297,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-main-layout" id="sb-main-layout">
         <div class="sb-doc" id="sb-doc"></div>
         <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details, outline, and comments" hidden></aside>
-      </div>
-      <div class="sb-ctx-menu" id="sb-ctx-menu">
-        <button class="sb-ctx-item" id="sb-ctx-quote" type="button">
-          <span>Quote to Chat</span>
-          <kbd class="sb-kbd">Ctrl+Shift+Q</kbd>
-        </button>
       </div>
     </div>
   `;
@@ -360,7 +356,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
-  const ctxMenuEl = container.querySelector('#sb-ctx-menu') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
 
@@ -1804,14 +1799,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     });
 
-    const actionsBtn = document.createElement('button');
-    actionsBtn.type = 'button';
-    actionsBtn.className = 'sb-section-actions-btn';
-    actionsBtn.setAttribute('aria-label', 'Block actions');
-    actionsBtn.title = 'Block actions';
-    actionsBtn.innerHTML = iconSvg('more', 13);
-    actionsBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    // Clicking the drag handle opens the block menu (Notion-style); dragging it moves the block.
+    const openBlockActions = (anchorEl: HTMLElement) => {
       if (activeEditor) {
         activeEditor.handle.commit();
       }
@@ -1836,12 +1825,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       actionBarAnchor = { blockId: block.id, afterLine, target };
       const refreshedBtn =
         (docEl.querySelector(
-          `[data-block-id="${CSS.escape(block.id)}"] .sb-section-actions-btn`
-        ) as HTMLElement | null) ?? actionsBtn;
+          `[data-block-id="${CSS.escape(block.id)}"] .sb-section-tab`
+        ) as HTMLElement | null) ?? anchorEl;
       actionBar.openAtElement(refreshedBtn, buildBlockActionContext(block, 'block'));
-    });
+    };
 
-    gutterEl.append(tabBtn, addBtn, actionsBtn);
+    // Thin "add here" line under the block: hover shows it, click opens the insert menu.
+    const insertLine = document.createElement('button');
+    insertLine.type = 'button';
+    insertLine.className = 'sb-insert-line';
+    insertLine.setAttribute('aria-label', 'Add content here');
+    insertLine.title = 'Add content here';
+    insertLine.innerHTML = `<span class="sb-insert-line-plus" aria-hidden="true">${iconSvg('plus', 12)}</span>`;
+    insertLine.addEventListener('click', (e) => {
+      e.stopPropagation();
+      addBtn.click();
+    });
+    wrapper.appendChild(insertLine);
+
+    gutterEl.append(addBtn, tabBtn);
     wrapper.appendChild(gutterEl);
 
     const resolveCandidates = () =>
@@ -1870,6 +1872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     attachLeftTabInteraction({
       tabEl: tabBtn,
       rootEl,
+      onClickMenu: (el) => openBlockActions(el),
       canMoveUp: () => targets.upAfterLine !== null,
       canMoveDown: () => targets.downAfterLine !== null,
       onMoveUp: () => {
@@ -2565,9 +2568,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const blocks = parseSpecBlocks(currentText);
     const block = blocks.find((b) => b.id === blockId);
     if (!block) return;
-    const replacement = selectionInput
-      ? convertSelectedPartInBlock(block, kind, selectionInput)
-      : convertBlockSyntax(block, kind);
+    // Callout → another callout type: swap only the type keyword, keep the body as is.
+    const calloutSwap = block.type === 'blockquote' ? changeCalloutKind(block.raw, kind) : null;
+    const replacement =
+      calloutSwap ??
+      (selectionInput
+        ? convertSelectedPartInBlock(block, kind, selectionInput)
+        : convertBlockSyntax(block, kind));
     saveBlockReplacement(block, replacement);
   }
 
@@ -4816,7 +4823,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
       )
     ) {
       return;
@@ -4830,7 +4837,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
         const activeTarget = document.activeElement as HTMLElement | null;
-        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')) {
+        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn')) {
           hideSelectionBar();
         }
       }
@@ -4887,21 +4894,91 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   });
 
-  docEl.addEventListener('contextmenu', (e) => {
-    if (!activePath) return;
-    e.preventDefault();
-    ctxMenuEl.style.display = 'block';
-    const menuW = ctxMenuEl.offsetWidth || 190;
-    const menuH = ctxMenuEl.offsetHeight || 40;
-    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, e.clientX));
-    const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, e.clientY));
-    ctxMenuEl.style.left = `${left}px`;
-    ctxMenuEl.style.top = `${top}px`;
-  });
+  // Task checkboxes are clickable in both reading and editing. Reading: flip that one
+  // `[ ]` / `[x]` in the source. Editing: the live editor saves the box's new state.
+  docEl.addEventListener(
+    'click',
+    (e) => {
+      const box = (e.target as HTMLElement | null)?.closest('input.spec-task-check') as HTMLInputElement | null;
+      if (!box || reviewMode || isRawDocMode) return;
+      e.stopPropagation();
+      const blockEl = box.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      if (!blockEl) return;
+      if (blockEl.classList.contains('sb-editing')) {
+        box.toggleAttribute('checked', box.checked);
+        box.closest('[contenteditable="true"]')?.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      const startLine = Number(blockEl.dataset.startLine || '0');
+      const rel = Number(box.dataset.taskLine || '0');
+      if (!startLine || !rel) return;
+      const nextText = toggleTaskAtLine(currentText, startLine + rel - 1);
+      if (nextText === currentText) return;
+      applyDocumentMutation(nextText);
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+    },
+    true
+  );
 
-  container.querySelector('#sb-ctx-quote')?.addEventListener('click', () => {
-    ctxMenuEl.style.display = 'none';
-    performQuote(pendingQuoteBlock);
+  // Right-click opens the same action bar as a text selection. With nothing highlighted,
+  // the whole line under the pointer is selected first, so actions apply to that line.
+  let hadSelectionAtContextDown = false;
+  docEl.addEventListener(
+    'mousedown',
+    (e) => {
+      if (e.button !== 2) return;
+      const sel = window.getSelection();
+      hadSelectionAtContextDown = Boolean(sel && !sel.isCollapsed && sel.toString().trim());
+    },
+    true
+  );
+
+  function selectLineAt(target: HTMLElement, blockEl: HTMLElement): boolean {
+    const lineEl = target.closest(
+      '.spec-task-row > span:last-child, li, td, th, h1, h2, h3, h4, h5, h6, p, .spec-alert-body, blockquote'
+    ) as HTMLElement | null;
+    const root =
+      lineEl && blockEl.contains(lineEl)
+        ? lineEl
+        : (blockEl.querySelector('.sb-seamless-editable, .sb-block-content') as HTMLElement | null);
+    if (!root || !root.textContent?.trim()) return false;
+    const range = document.createRange();
+    const taskText = root.tagName === 'LI' ? root.querySelector(':scope > .spec-task-row > span:last-child') : null;
+    range.selectNodeContents(taskText ?? root);
+    // A list item's own line only: stop before any nested list.
+    const nested = root.tagName === 'LI' && !taskText ? root.querySelector(':scope > ul, :scope > ol') : null;
+    if (nested) range.setEndBefore(nested);
+    const sel = window.getSelection();
+    if (!sel) return false;
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return Boolean(sel.toString().trim());
+  }
+
+  docEl.addEventListener('contextmenu', (e) => {
+    if (!activePath || isRawDocMode || reviewMode) return;
+    const target = e.target as HTMLElement;
+    // Raw text boxes and diagram frames keep the browser's own menu (copy / paste).
+    if (target.closest('textarea, input, iframe, .sb-raw-textarea, .sb-code-edit-textarea')) return;
+    const blockEl = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
+    if (!blockEl || blockEl.classList.contains('sb-diff-block')) return;
+    e.preventDefault();
+    const blocks = parseSpecBlocks(currentText);
+    const block = blocks.find((b) => b.id === blockEl.dataset.blockId);
+    if (!block) return;
+    pendingQuoteBlock = block;
+    const sel = window.getSelection();
+    const keepSelection =
+      hadSelectionAtContextDown && Boolean(sel && sel.rangeCount > 0 && blockEl.contains(sel.anchorNode));
+    if (keepSelection || selectLineAt(target, blockEl)) {
+      updateSelectionBar();
+      return;
+    }
+    // Nothing to select (diagram, image, divider): show the block's own actions at the pointer.
+    actionBarAnchor = { blockId: block.id, afterLine: block.endLine, target: { kind: 'block', line: block.startLine } };
+    actionBar.openAtRect(new DOMRect(e.clientX, e.clientY, 0, 0), buildBlockActionContext(block, 'block'));
   });
 
   type CrossDragState =
@@ -4978,7 +5055,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       actionBar.isOpen() &&
       !actionBar.contains(target) &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn')
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn')
     ) {
       actionBar.close();
     }
@@ -5023,7 +5100,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !saveBtnEl.contains(target) &&
       !actionBar.contains(target) &&
       !target.closest('.sb-block-gutter') &&
-      !target.closest('.sb-section-add-btn, .sb-section-actions-btn, .sb-empty-add-btn') &&
+      !target.closest('.sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn') &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
       !target.closest('.sb-link-action-popover') &&
@@ -5036,7 +5113,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-section-actions-btn, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-bar')
+        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-bar')
       );
 
       // Shift+Click from an active editor into another block extends selection across blocks.
@@ -5230,10 +5307,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
 
-  document.addEventListener('click', (e) => {
-    if (!ctxMenuEl.contains(e.target as Node)) ctxMenuEl.style.display = 'none';
-  });
-
   document.addEventListener('cut', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor')) return;
@@ -5324,12 +5397,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         reviewSnipSelection.cancel();
         reviewSnipSelection = null;
         e.preventDefault();
-        return;
-      }
-      if (ctxMenuEl.style.display === 'block') {
-        ctxMenuEl.style.display = 'none';
-        e.preventDefault();
-        e.stopPropagation();
         return;
       }
       if (settingsPopEl.classList.contains('open')) {

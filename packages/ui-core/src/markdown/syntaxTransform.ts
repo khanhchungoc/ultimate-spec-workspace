@@ -180,6 +180,40 @@ export function convertBlockSyntax(block: SpecBlock, target: ConvertSyntaxKind):
   }
 }
 
+const ALERT_FIRST_LINE_RE = /^(\s*>\s*)(?:\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)(?=\s*<br\s*\/?>))/i;
+
+/**
+ * Changes only a callout's type keyword on its first line (`[!NOTE]` → `[!TIP]`, or the
+ * inline `NOTE<br>` form), leaving the body byte-for-byte. Returns null when the block
+ * is not a callout.
+ */
+export function changeCalloutKind(raw: string, target: ConvertSyntaxKind): string | null {
+  if (!target.startsWith('alert')) return null;
+  const word = target.slice(5).toUpperCase();
+  const eolIdx = raw.indexOf('\n');
+  const first = eolIdx >= 0 ? raw.slice(0, eolIdx) : raw;
+  const m = first.match(ALERT_FIRST_LINE_RE);
+  if (!m) return null;
+  const isGh = m[0].includes('[!');
+  const nextFirst = m[1] + (isGh ? `[!${word}]` : word) + first.slice(m[0].length);
+  return nextFirst + (eolIdx >= 0 ? raw.slice(eolIdx) : '');
+}
+
+/**
+ * Flips the task checkbox (`[ ]` ↔ `[x]`) on one line of the document (1-based).
+ * Only that marker changes; returns the text unchanged when the line is not a task item.
+ */
+export function toggleTaskAtLine(text: string, lineNumber: number): string {
+  const lines = text.split('\n');
+  const idx = lineNumber - 1;
+  const line = lines[idx];
+  if (line === undefined) return text;
+  const m = line.match(/^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/);
+  if (!m) return text;
+  lines[idx] = m[1] + (m[2] === ' ' ? 'x' : ' ') + m[3] + line.slice(m[0].length);
+  return lines.join('\n');
+}
+
 export interface SelectedBlockConversionInput {
   selectedText?: string;
   selectedListItemIndices?: number[];
