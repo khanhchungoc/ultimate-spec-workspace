@@ -124,8 +124,8 @@ export function formatReviewNotice(relPath: string): string {
 
 export function formatTrayHint(supportsSnips: boolean): string {
   return supportsSnips
-    ? 'Notes copy to clipboard automatically. Select text, click a block, drag a box on an image or diagram, or use the note button on a file in Files.'
-    : 'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.';
+    ? 'Select text, click a block, or drag a box on an image.'
+    : 'Select text or click a block.';
 }
 
 export function createReviewTray(
@@ -142,8 +142,10 @@ export function createReviewTray(
   const badge = el(doc, 'span', 'sb-review-tray-count', '0');
   badge.setAttribute('aria-label', '0 notes');
   const spacer = el(doc, 'span', 'sb-review-tray-spacer');
-  const copyBtn = el(doc, 'button', 'sb-btn sb-btn-compact', 'Copy all');
+  // Notes copy on every change, so this is a status; clicking copies again (e.g. after copying something else).
+  const copyBtn = el(doc, 'button', 'sb-review-copied', 'Copied');
   copyBtn.type = 'button';
+  copyBtn.title = 'All notes are on your clipboard. Click to copy again.';
   const exitBtn = el(doc, 'button', 'sb-btn sb-btn-compact', 'Exit');
   exitBtn.type = 'button';
   exitBtn.title = 'Clear notes and leave review mode';
@@ -260,7 +262,7 @@ export function createReviewTray(
   function render(items: readonly ReviewTrayItem[]): void {
     badge.textContent = String(items.length);
     badge.setAttribute('aria-label', `${items.length} ${items.length === 1 ? 'note' : 'notes'}`);
-    copyBtn.disabled = items.length === 0;
+    copyBtn.hidden = items.length === 0;
     list.textContent = '';
     root.classList.toggle('is-empty', items.length === 0);
     if (items.length === 0) {

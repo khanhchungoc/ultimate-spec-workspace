@@ -30,11 +30,8 @@ test('clamps inside viewport when neither side fits', () => {
 });
 
 test('formatTrayHint mentions snips only when supported', () => {
-  assert.equal(
-    formatTrayHint(false),
-    'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.'
-  );
-  assert.match(formatTrayHint(true), /drag a box on an image or diagram/);
+  assert.equal(formatTrayHint(false), 'Select text or click a block.');
+  assert.match(formatTrayHint(true), /drag a box on an image/);
 });
 
 test('formatTrayHint does not promise Esc exits review mode', () => {
