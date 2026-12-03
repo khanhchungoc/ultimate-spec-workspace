@@ -455,6 +455,10 @@ export function renderBlockHtml(block: SpecBlock): string {
       return '<hr />';
     case 'htmlComment':
       if (isTableConfigComment(block.raw)) return '';
+      if (block.details === 'open') {
+        return `<button type="button" class="spec-details-toggle" aria-expanded="false" title="Double-click to rename">${escapeHtml(block.summary ?? '')}</button>`;
+      }
+      if (block.details) return '';
       return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
     case 'table':
       return renderTable(block);
@@ -464,8 +468,22 @@ export function renderBlockHtml(block: SpecBlock): string {
   }
 }
 
+/** Read-only HTML for a whole document (link previews); `<details>` accordions become native ones. */
 export function renderMarkdownDocument(markdown: string): string {
-  return parseSpecBlocks(markdown)
-    .map((block) => `<div class="sb-block">${renderBlockHtml(block)}</div>`)
+  let openAccordions = 0;
+  const html = parseSpecBlocks(markdown)
+    .map((block) => {
+      if (block.details === 'open') {
+        openAccordions += 1;
+        return `<details class="spec-details"${block.startsOpen ? ' open' : ''}><summary class="spec-details-toggle">${escapeHtml(block.summary ?? '')}</summary>`;
+      }
+      if (block.details === 'close') {
+        openAccordions -= 1;
+        return '</details>';
+      }
+      if (block.details === 'summary') return '';
+      return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
+    })
     .join('');
+  return html + '</details>'.repeat(Math.max(0, openAccordions));
 }

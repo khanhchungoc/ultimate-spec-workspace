@@ -22,7 +22,8 @@ export type InsertSyntaxKind =
   | 'alertImportant'
   | 'alertWarning'
   | 'alertCaution'
-  | 'divider';
+  | 'divider'
+  | 'accordion';
 
 export type ConvertSyntaxKind =
   | 'paragraph'
@@ -89,6 +90,8 @@ export function buildSyntaxSnippet(kind: InsertSyntaxKind): string {
       return '> [!CAUTION]\n> Caution';
     case 'divider':
       return '---';
+    case 'accordion':
+      return '<details>\n<summary>Details</summary>\n\nContent\n\n</details>';
   }
 }
 
