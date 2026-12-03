@@ -6081,3 +6081,100 @@ tr.sb-comment-hover > th {
 ::highlight(sb-find-current) {
   background-color: var(--vscode-editor-findMatchBackground, color-mix(in srgb, #f28c00 60%, transparent));
 }
+
+/* Version History tab (right panel) */
+.sb-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sb-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--sb-border);
+  margin-left: var(--space-8);
+}
+
+.sb-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+  padding: var(--space-4) var(--space-8) var(--space-4) 10px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font: inherit;
+  color: var(--sb-secondary);
+  cursor: pointer;
+}
+
+.sb-history-row:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-history-row.is-selected {
+  border-left-color: var(--sb-accent);
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-history-row:focus-visible {
+  outline: 1px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-history-subject {
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-history-since-head .sb-history-subject {
+  font-weight: 600;
+  color: var(--sb-fg);
+}
+
+.sb-history-meta {
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-history-meta code {
+  font-family: var(--sb-font-mono);
+}
+
+.sb-history-message {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}
+
+.sb-history-more,
+.sb-history-retry {
+  align-self: flex-start;
+}
+
+/* Compare mode banner (raised notice with an accent edge, not a warning) */
+.sb-conflict-banner.sb-compare-banner {
+  box-shadow: inset 3px 0 0 var(--sb-accent);
+}
+
+.sb-compare-banner code {
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}

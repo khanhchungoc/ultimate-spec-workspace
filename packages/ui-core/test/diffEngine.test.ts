@@ -8,6 +8,7 @@ import {
   rejectTableRowDiff,
 } from '../src/diff/diffEngine.ts';
 import { createJumpPillController, renderDiffBlockHtml } from '../src/diff/diffUi.ts';
+import { diffBaseText, editKeepsReviewInSync } from '../src/diff/compareSession.ts';
 import { renderInlineMarkdown } from '../src/markdown/renderer.ts';
 
 test('prose word-level diff captures additions and deletions while preserving whitespace', () => {
@@ -436,6 +437,15 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
   pill.dispatchClick(pill.querySelector('[data-jump-act="prev"]')!);
   assert.deepEqual(jumped, [entries[0].id, entries[1].id, entries[0].id]);
 
+  // Version History compare mode relabels the pill; review mode restores it.
+  ctrl.setMode('compare');
+  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 differences');
+  assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.textContent, 'Hide All');
+  assert.equal(pill.querySelector('[data-jump-act="reject-all"]')?.textContent, 'Restore All');
+  ctrl.setMode('review');
+  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 sections updated');
+  assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.textContent, 'Accept All');
+
 
   pill.dispatchClick(pill.querySelector('[data-jump-act="accept-all"]')!);
   pill.dispatchClick(pill.querySelector('[data-jump-act="reject-all"]')!);
@@ -555,4 +565,33 @@ test('computeSpecDiff ignores table column width changes in table-config comment
   const freezeDiffs = computeSpecDiff(freezeOnly, freezeChanged);
   assert.equal(freezeDiffs.length, 1);
   assert.equal(freezeDiffs[0].status, 'modified');
+});
+
+test('compare mode labels diff controls Hide / Restore for blocks and table rows', () => {
+  const oldMd = 'The system MUST log.\n\n| ID | Rule |\n| :--- | :--- |\n| R1 | Old |';
+  const newMd = 'The system SHOULD log.\n\n| ID | Rule |\n| :--- | :--- |\n| R1 | New |';
+  const diff = computeSpecDiff(oldMd, newMd);
+  const review = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(review.includes('title="Accept change"'));
+  assert.ok(review.includes('title="Reject change"'));
+  const prose = renderDiffBlockHtml(diff[0], renderInlineMarkdown, 'compare');
+  assert.ok(prose.includes('title="Hide change"'));
+  assert.ok(prose.includes('title="Restore old version"'));
+  assert.ok(prose.includes('data-diff-act="reject"'));
+  const table = renderDiffBlockHtml(diff[1], renderInlineMarkdown, 'compare');
+  assert.ok(table.includes('title="Hide row"'));
+  assert.ok(table.includes('title="Restore old row"'));
+  assert.ok(!table.includes('Reject row'));
+});
+
+test('compare session: diff base and whether user edits move the AI-review snapshot', () => {
+  const session = { hash: 'a'.repeat(40), shortHash: 'aaaaaaa', label: 'x', baseText: 'old' };
+  assert.equal(diffBaseText(null, 'reviewed'), 'reviewed');
+  assert.equal(diffBaseText(session, 'reviewed'), 'old');
+  // Normal view: in sync only when no changes are shown.
+  assert.equal(editKeepsReviewInSync(null, 'a', 'b', 0), true);
+  assert.equal(editKeepsReviewInSync(null, 'a', 'a', 2), false);
+  // Comparing: the shown diff is the old-version diff; follow the AI-review state itself.
+  assert.equal(editKeepsReviewInSync(session, 'same', 'same', 5), true);
+  assert.equal(editKeepsReviewInSync(session, 'reviewed', 'ai-edited', 0), false);
 });
