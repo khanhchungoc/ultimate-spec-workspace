@@ -1,23 +1,76 @@
 # Ultimate Spec Explorer
 
-Browse, edit, and review specifications in VS Code. Ultimate Spec Explorer presents Markdown files in a readable view and keeps them as Markdown on disk.
+**Created by a BA, for BAs (and everyone else).**
+
+A visual workspace for Markdown specifications in VS Code, Cursor, Kiro, and Antigravity. Read specs like modern documents, review AI changes visually, cite exact context into your AI chat, preview diagrams, and edit tables without losing clean Markdown on disk.
+
+[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [Try the web version](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [View the project README](https://github.com/khanhchungoc/ultimate-spec-workspace)
+
+> **Demo video coming soon:** AI citations, live file activity, visual diffs, Mermaid diagrams, linked-spec previews, and Confluence-style editing.
 
 ## Features
 
-- **Read and edit specifications:** Edit text and tables in place, format content, and save changes to your Markdown files.
-- **Navigate your workspace:** Use the Spec Files sidebar or the in-editor file drawer to find and manage files.
-- **Review changes:** See external changes highlighted and accept or reject them. Review mode lets you collect notes and copy references for a conversation with an AI assistant.
-- **Work with tables:** Scroll wide tables with the first column visible, resize columns, and rearrange rows and columns.
-- **Preview related files:** View supported images, spreadsheets, emails, and HTML diagrams alongside your specifications.
+### Navigate and understand specs
+
+- **Spec Files sidebar:** Browse the whole workspace and see files changed by an AI agent or another editor.
+- **Outline panel:** Browse the heading hierarchy, jump between sections, and track the current section.
+- **File Metadata:** See the active file's name, path, size, modified time, line count, and word count.
+- **Front matter:** Read status, priority, and tags as document metadata.
+
+### Review AI changes visually
+
+- External edits reload without losing your scroll position.
+- Prose additions and removals appear inline.
+- Table changes show old and new cell values.
+- Changed diagrams receive an update marker.
+- Jump between changes and accept or reject individual blocks or all changes.
+
+### Cite to Chat
+
+Use **Cite for Chat** or `Ctrl+Shift+Q` / `Cmd+Shift+Q` to collect context for an AI conversation:
+
+- Select text and add a note.
+- Cite table rows with header context.
+- Drag over an image or diagram to create a snippet.
+- Add a whole-file note from the Spec Files sidebar.
+- Paste the complete review package into your AI chat in one step.
+
+References include file paths and line ranges. Review snippets are saved under `.spec-review/` and ignored by Git.
+
+### Diagrams and linked specifications
+
+- Preview Mermaid flowcharts, sequence diagrams, ERDs, use cases, C4 diagrams, and Gantt charts.
+- Edit Mermaid source and save it back to Markdown or `.mmd` / `.mermaid` files.
+- Pan, zoom, and open diagrams fullscreen.
+- Preview standalone HTML diagrams in a sandbox with source opening, export, and save support.
+- Open linked Markdown files and heading-specific sections in a read-only bottom-sheet preview.
+- Open a linked file in its own tab or edit it in a modal.
+
+### Confluence-like Markdown editing
+
+- Edit paragraphs and blocks in place.
+- Insert headings, lists, quotes, callouts, code, links, and task checkboxes.
+- Freeze the first table column while scrolling.
+- Resize and reorder table columns and rows.
+- Copy and paste rows, columns, and cell ranges from Excel or TSV.
+- Edit lists inside table cells.
+- Open wide tables in a fullscreen spotlight view.
+- Save with the button or `Ctrl+S` / `Cmd+S`.
+
+Surgical source updates keep unrelated Markdown stable, so visual editing does not create noisy Git diffs.
 
 ## Getting started
 
 1. Open a folder containing your specification files in VS Code.
 2. Select **Ultimate Spec Explorer** in the activity bar, then choose a file from **Spec Files**.
 3. Alternatively, right-click a supported file in Explorer and select **Ultimate Spec Explorer: Open**.
-4. For a Markdown file, you can also use **Open With...** and choose **Ultimate Spec Explorer**.
+4. For Markdown, use **Open With... → Ultimate Spec Explorer** when needed.
 
-Use the **Save** button or `Ctrl+S` / `Cmd+S` to save edits. The **Review** button opens a review session; copied notes can be pasted into your preferred chat.
+Use **Focus Mode** to keep the spec browser central while leaving AI Chat available beside it. Use **Save** or `Ctrl+S` / `Cmd+S` to write changes to disk.
+
+## Supported files
+
+Ultimate Spec Explorer renders Markdown, Mermaid (`.mmd`, `.mermaid`), standalone HTML diagrams, images, Excel (`.xlsx`), delimited data (`.csv`, `.tsv`), and email metadata (`.eml`, `.msg`). Other files open in VS Code's normal editor or an installed viewer.
 
 ## Requirements
 
