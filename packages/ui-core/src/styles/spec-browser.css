@@ -2407,6 +2407,46 @@ a[data-spec-link]:focus-visible,
   display: none;
 }
 
+/* `<details>` accordion written in the Markdown: a toggle row with a turning chevron. */
+.spec-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-4);
+  margin-left: calc(-1 * var(--space-4));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spec-details-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 2px;
+  border-right: 1.5px solid var(--sb-muted);
+  border-bottom: 1.5px solid var(--sb-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-micro) var(--curve-out);
+}
+
+.spec-details-toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.spec-details-toggle:hover {
+  background: var(--sb-hover);
+}
+
+.spec-details-toggle:focus-visible {
+  outline: 1px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
 .spec-alert {
   --sb-alert-color: var(--sb-alert-note);
   display: grid;
