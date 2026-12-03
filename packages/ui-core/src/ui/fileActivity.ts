@@ -24,8 +24,11 @@ export interface FileActivityState {
 }
 
 export interface FileActivityTracker {
-  /** Record an event. Files other than the open one become unseen. */
-  record(path: string, activePath: string, kind?: FileActivityKind): void;
+  /**
+   * Record an event. Files other than the open one become unseen. `at` is when
+   * it happened (default now), for events replayed after the fact.
+   */
+  record(path: string, activePath: string, kind?: FileActivityKind, at?: number): void;
   isUpdating(path: string): boolean;
   /** Marker for a file row, or null when there is nothing to show. */
   stateOf(path: string): FileActivityState | null;
@@ -62,7 +65,7 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
     return updating || unseen.has(path) ? { kind, updating } : null;
   };
   return {
-    record(path, activePath, kind = 'changed') {
+    record(path, activePath, kind = 'changed', at = now()) {
       const merged = mergeKind(kinds.get(path), kind);
       if (!merged) {
         kinds.delete(path);
@@ -71,7 +74,7 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
         return;
       }
       kinds.set(path, merged);
-      lastEvent.set(path, now());
+      lastEvent.set(path, Math.max(at, lastEvent.get(path) ?? at));
       if (path !== activePath) unseen.add(path);
     },
     isUpdating,

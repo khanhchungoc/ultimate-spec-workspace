@@ -8,6 +8,8 @@ import * as vscode from 'vscode';
  */
 
 const VIEW_ID = 'baSpecBrowser.files';
+/** Events kept from startup so the view shows changes made before it was first opened. */
+const LOG_LIMIT = 1000;
 
 type FileActivityKind = 'created' | 'changed' | 'deleted';
 
@@ -18,8 +20,9 @@ export interface SpecFilesViewDeps {
   toRelPath(uri: vscode.Uri): string;
   /** True for files the browser itself just saved (not an outside change). */
   wasRecentlySaved(fsPath: string): boolean;
-  openInBrowser(relPath: string, headingSlug: string | null): void;
+  openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
+  saveExpandedDirs(dirs: string[]): Promise<void>;
   getTheme(): 'light' | 'dark';
   watchGlob: string;
 }
@@ -28,11 +31,17 @@ export interface SpecFilesView {
   /** The file now shown in a spec browser panel (highlighted, marker cleared). */
   setActiveFile(relPath: string): void;
   settingsChanged(): void;
+  expandedDirsChanged(dirs: unknown): void;
 }
 
 export function registerSpecFilesView(context: vscode.ExtensionContext, deps: SpecFilesViewDeps): SpecFilesView {
   let view: vscode.WebviewView | undefined;
   let activeFile = '';
+  const log: { path: string; kind: FileActivityKind | 'seen'; at: number }[] = [];
+  const addToLog = (path: string, kind: FileActivityKind | 'seen') => {
+    log.push({ path, kind, at: Date.now() });
+    if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
+  };
   const post = (msg: Record<string, unknown>) => void view?.webview.postMessage(msg);
 
   const provider: vscode.WebviewViewProvider = {
@@ -63,9 +72,16 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return reply(true, deps.getTheme());
             case 'getActiveFile':
               return reply(true, activeFile);
+            case 'getActivityLog': {
+              const now = Date.now();
+              return reply(true, log.map((e) => ({ path: e.path, kind: e.kind, ageMs: now - e.at })));
+            }
+            case 'saveExpandedDirs':
+              return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
             case 'open':
-              deps.openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
-              return reply(true);
+              return void deps
+                .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
+                .then(() => reply(true));
             default:
               return reply(false, undefined, `Unknown message type: ${msg.type}`);
           }
@@ -79,7 +95,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   const onFileEvent = (uri: vscode.Uri, kind: FileActivityKind) => {
     if (kind !== 'deleted' && deps.wasRecentlySaved(uri.fsPath)) return;
     const rel = deps.toRelPath(uri);
-    if (rel) post({ type: 'fileActivity', path: rel, kind });
+    if (!rel) return;
+    addToLog(rel, kind);
+    post({ type: 'fileActivity', path: rel, kind });
   };
 
   const watcher = vscode.workspace.createFileSystemWatcher(deps.watchGlob);
@@ -98,10 +116,14 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   return {
     setActiveFile(relPath) {
       activeFile = relPath;
+      addToLog(relPath, 'seen');
       post({ type: 'activeFile', path: relPath });
     },
     settingsChanged() {
       post({ type: 'settingsChanged', settings: deps.getSettings() });
+    },
+    expandedDirsChanged(dirs) {
+      post({ type: 'expandedDirs', dirs });
     },
   };
 }
@@ -126,7 +148,13 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
     const vscode = acquireVsCodeApi();
     let reqId = 0;
     const pending = new Map();
-    const listeners = { fileActivity: new Set(), activeFile: new Set(), themeChanged: new Set(), settingsChanged: new Set() };
+    const listeners = {
+      fileActivity: new Set(),
+      activeFile: new Set(),
+      themeChanged: new Set(),
+      settingsChanged: new Set(),
+      expandedDirs: new Set(),
+    };
     const on = (name) => (cb) => {
       listeners[name].add(cb);
       return () => listeners[name].delete(cb);
@@ -154,6 +182,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.themeChanged.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'settingsChanged') {
         listeners.settingsChanged.forEach((cb) => cb(msg.settings));
+      } else if (msg.type === 'expandedDirs') {
+        listeners.expandedDirs.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'reload') {
         browser?.reload();
       }
@@ -169,8 +199,9 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onSettingsChanged: on('settingsChanged'),
       onFileActivity: on('fileActivity'),
       onActiveFile: on('activeFile'),
-      getExpandedDirs: () => (vscode.getState() || {}).expandedDirs || [],
-      saveExpandedDirs: (expandedDirs) => vscode.setState({ ...(vscode.getState() || {}), expandedDirs }),
+      getActivityLog: () => callHost('getActivityLog'),
+      saveExpandedDirs: (dirs) => void callHost('saveExpandedDirs', { dirs }),
+      onExpandedDirsChanged: on('expandedDirs'),
     });
     callHost('getActiveFile').then((path) => path && listeners.activeFile.forEach((cb) => cb(path)));
   </script>

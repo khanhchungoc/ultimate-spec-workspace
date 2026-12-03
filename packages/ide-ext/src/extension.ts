@@ -307,6 +307,71 @@ function normalizeFsKey(fsPath: string): string {
 
 const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
 const pendingHeadingByPath = new Map<string, string>();
+/** Every open spec browser webview, to keep their file lists in step. */
+const specBrowserWebviews = new Set<vscode.Webview>();
+
+/** Folders opened or closed in one file list: show the same in every other one. */
+function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
+  for (const webview of specBrowserWebviews) {
+    if (webview !== except) void webview.postMessage({ type: 'expandedDirs', dirs });
+  }
+  specFilesView?.expandedDirsChanged(dirs);
+}
+
+async function saveExpandedDirs(context: vscode.ExtensionContext, dirs: string[]) {
+  const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
+  await context.globalState.update('baSpecBrowser.settings', { ...stored, expandedDirs: dirs });
+  broadcastExpandedDirs(dirs);
+}
+
+/** Opens a file in its own tab: Markdown in the spec browser editor, other previewable files in a new panel. */
+async function openSpecFileInNewTab(
+  context: vscode.ExtensionContext,
+  target: ResolvedWorkspacePath,
+  fallbackRel: string,
+  headingSlug: string | null
+): Promise<void> {
+  const ext = path.extname(target.resolved).toLowerCase();
+  const targetUri = vscode.Uri.file(target.resolved);
+  const targetRel =
+    toWorkspaceRelPath(targetUri, target.rootDir) ||
+    normalizeSlashes(path.relative(target.rootDir, target.resolved)) ||
+    normalizeSlashes(fallbackRel);
+  const fsKey = normalizeFsKey(target.resolved);
+
+  if (ext === '.md') {
+    if (headingSlug) {
+      pendingHeadingByPath.set(fsKey, headingSlug);
+    }
+    const existingPanel = openCustomEditorPanels.get(fsKey);
+    await vscode.commands.executeCommand(
+      'vscode.openWith',
+      targetUri,
+      'baSpecBrowser.editor',
+      { preview: false }
+    );
+    if (existingPanel && headingSlug) {
+      pendingHeadingByPath.delete(fsKey);
+      existingPanel.webview.postMessage({
+        type: 'switchFile',
+        path: targetRel,
+        headingSlug,
+      });
+    }
+  } else if (isPreviewableSpecFile(target.resolved)) {
+    const panel = vscode.window.createWebviewPanel(
+      'baSpecBrowser.panel',
+      path.basename(target.resolved),
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+    bindSpecBrowserWebview(context, panel, target.rootDir, targetRel);
+  } else {
+    await vscode.commands.executeCommand('vscode.open', targetUri, {
+      preview: false,
+    });
+  }
+}
 
 function bindSpecBrowserWebview(
   context: vscode.ExtensionContext,
@@ -333,6 +398,7 @@ function bindSpecBrowserWebview(
   };
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+  specBrowserWebviews.add(webviewPanel.webview);
 
   const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
   // New and deleted files: report them so the file list can mark them and refresh.
@@ -576,46 +642,7 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          const ext = path.extname(target.resolved).toLowerCase();
-          const targetUri = vscode.Uri.file(target.resolved);
-          const targetRel =
-            toWorkspaceRelPath(targetUri, target.rootDir) ||
-            normalizeSlashes(path.relative(target.rootDir, target.resolved)) ||
-            normalizeSlashes(rel);
-          const fsKey = normalizeFsKey(target.resolved);
-
-          if (ext === '.md') {
-            if (headingSlug) {
-              pendingHeadingByPath.set(fsKey, headingSlug);
-            }
-            const existingPanel = openCustomEditorPanels.get(fsKey);
-            await vscode.commands.executeCommand(
-              'vscode.openWith',
-              targetUri,
-              'baSpecBrowser.editor',
-              { preview: false }
-            );
-            if (existingPanel && headingSlug) {
-              pendingHeadingByPath.delete(fsKey);
-              existingPanel.webview.postMessage({
-                type: 'switchFile',
-                path: targetRel,
-                headingSlug,
-              });
-            }
-          } else if (isPreviewableSpecFile(target.resolved)) {
-            const panel = vscode.window.createWebviewPanel(
-              'baSpecBrowser.panel',
-              path.basename(target.resolved),
-              { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-              { enableScripts: true, retainContextWhenHidden: true }
-            );
-            bindSpecBrowserWebview(context, panel, target.rootDir, targetRel);
-          } else {
-            await vscode.commands.executeCommand('vscode.open', targetUri, {
-              preview: false,
-            });
-          }
+          await openSpecFileInNewTab(context, target, rel, headingSlug);
           reply(true);
           break;
         }
@@ -698,11 +725,15 @@ function bindSpecBrowserWebview(
         case 'getSettings':
           reply(true, readSettings(context));
           break;
-        case 'saveSettings':
+        case 'saveSettings': {
+          const before = JSON.stringify(readSettings(context).expandedDirs ?? []);
           await context.globalState.update('baSpecBrowser.settings', msg.settings);
+          const dirs = msg.settings?.expandedDirs ?? [];
+          if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, webviewPanel.webview);
           specFilesView?.settingsChanged();
           reply(true);
           break;
+        }
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;
@@ -720,6 +751,7 @@ function bindSpecBrowserWebview(
   });
 
   webviewPanel.onDidDispose(() => {
+    specBrowserWebviews.delete(webviewPanel.webview);
     viewStateSub.dispose();
     watcherSub.dispose();
     createSub.dispose();
@@ -765,7 +797,7 @@ export function activate(context: vscode.ExtensionContext) {
     )
   );
 
-  const openOrRevealPanel = (targetUri?: vscode.Uri, headingSlug?: string | null) => {
+  const openOrRevealPanel = (targetUri?: vscode.Uri) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const fallbackRoot = workspaceFolder
       ? workspaceFolder.uri.fsPath
@@ -781,11 +813,10 @@ export function activate(context: vscode.ExtensionContext) {
       standalonePanel.reveal(vscode.ViewColumn.One);
       if (initialRel) {
         standalonePanel.title = path.basename(initialRel);
-        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel, headingSlug });
+        standalonePanel.webview.postMessage({ type: 'switchFile', path: initialRel });
       }
       return;
     }
-    if (targetUri && headingSlug) pendingHeadingByPath.set(normalizeFsKey(targetUri.fsPath), headingSlug);
 
     standalonePanel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
@@ -811,11 +842,12 @@ export function activate(context: vscode.ExtensionContext) {
       return rel && !hasSkippedDirSegment(rel) ? rel : '';
     },
     wasRecentlySaved,
-    openInBrowser: (relPath, headingSlug) => {
+    openInBrowser: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
-      if (target) openOrRevealPanel(vscode.Uri.file(target.resolved), headingSlug);
+      if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug);
     },
     getSettings: () => readSettings(context),
+    saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
     getTheme: getIdeThemeKind,
     watchGlob: WATCH_GLOB,
   });
@@ -862,6 +894,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const diagramSavedListeners = new Set();
     const themeChangedListeners = new Set();
     const fileActivityListeners = new Set();
+    const expandedDirsListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -881,6 +914,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
       } else if (msg.type === 'themeChanged') {
         themeChangedListeners.forEach((cb) => cb(msg.theme));
+      } else if (msg.type === 'expandedDirs') {
+        expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       }
     });
 
@@ -944,6 +979,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onThemeChanged: (cb) => {
         themeChangedListeners.add(cb);
         return () => themeChangedListeners.delete(cb);
+      },
+      onExpandedDirsChanged: (cb) => {
+        expandedDirsListeners.add(cb);
+        return () => expandedDirsListeners.delete(cb);
       }
     };
 

@@ -78,4 +78,6 @@ export interface StorageAdapter {
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
+  /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
+  onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
 }
