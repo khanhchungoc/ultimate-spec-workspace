@@ -108,8 +108,14 @@ export interface ActionBarController {
   openAtRect: (rect: DOMRect, ctx: ActionBarContext) => void;
   openAtElement: (el: HTMLElement, ctx: ActionBarContext, opts?: { filterQuery?: string }) => void;
   openCommentAtElement: (el: HTMLElement, ctx: ActionBarContext) => void;
+  /** Opens the Add block dropdown on its own (no toolbar), anchored under `anchorEl`. */
+  openInsertMenu: (anchorEl: HTMLElement) => void;
   setMenuFilter: (query: string) => void;
   isMenuOpen: () => boolean;
+  /** Moves keyboard focus into the open dropdown; false when no dropdown is open. */
+  focusMenu: () => boolean;
+  /** Picks the first choice in the open block dropdown; false when there is none. */
+  pickFirstMenuItem: () => boolean;
   close: () => void;
   isOpen: () => boolean;
   getMode: () => ActionBarMode | null;
@@ -801,6 +807,8 @@ export function createActionBar(
     hoveredPopover = false;
     subPop.hidden = true;
     subPop.innerHTML = '';
+    subPop.classList.remove('sb-insert-popover');
+    subPop.style.maxHeight = '';
     bar.querySelectorAll<HTMLElement>('[aria-expanded="true"]').forEach((btn) => {
       btn.setAttribute('aria-expanded', 'false');
     });
@@ -834,6 +842,20 @@ export function createActionBar(
 
   const positionSubPopover = (triggerBtn: HTMLElement): boolean => {
     const tRect = triggerBtn.getBoundingClientRect();
+    if (subPop.classList.contains('sb-insert-popover')) {
+      // Add block dropdown: open below the new line; fit the room it has and scroll the rest.
+      const gap = 6;
+      const roomBelow = window.innerHeight - tRect.bottom - gap - 8;
+      const roomAbove = tRect.top - gap - 8;
+      const up = roomBelow < 200 && roomAbove > roomBelow;
+      subPop.style.maxHeight = `${Math.round(Math.min(360, Math.max(120, up ? roomAbove : roomBelow)))}px`;
+      const w = subPop.offsetWidth || 300;
+      const h = subPop.offsetHeight || 200;
+      subPop.classList.toggle('is-open-up', up);
+      subPop.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, tRect.left)))}px`;
+      subPop.style.top = `${Math.round(up ? Math.max(8, tRect.top - gap - h) : tRect.bottom + gap)}px`;
+      return up;
+    }
     const pW = subPop.offsetWidth || 220;
     const pH = subPop.offsetHeight || 120;
     const alignRight = triggerBtn.dataset.actId === 'submenu:overflow';
@@ -974,10 +996,10 @@ export function createActionBar(
       const items = getItems();
       if (items.length === 0) return;
       const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault();
         items[(curIdx + 1 + items.length) % items.length].focus();
-      } else if (e.key === 'ArrowUp') {
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
         e.preventDefault();
         items[(curIdx - 1 + items.length) % items.length].focus();
       } else if (e.key === 'Home') {
@@ -1039,12 +1061,24 @@ export function createActionBar(
       return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${item.kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(item.label)}</span>${check}</button>`;
     };
 
+    // Add block dropdown: text styles as one row of icon tiles, lists and blocks as two-column grids.
+    const renderTile = (item: BlockMenuOption) =>
+      `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile" data-sub-kind="${item.kind}" aria-label="${escapeHtmlAttr(item.label)}" title="${escapeHtmlAttr(item.label)}">${item.icon ? iconSvg(item.icon, 18) : ''}</button>`;
+
     const sections: string[] = [];
-    const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false) => {
+    const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false, asTiles = false) => {
       if (items.length === 0 && !includeMoreHeadings) return;
       if (sections.length > 0) sections.push('<hr class="sb-actionbar-menu-sep" />');
       if (showAll) {
         sections.push(`<div class="sb-actionbar-menu-group-label" role="presentation">${label}</div>`);
+      }
+      if (isInsert) {
+        const more = includeMoreHeadings
+          ? `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile sb-actionbar-menu-more" data-menu-more="headings" aria-label="More headings" title="More headings">${iconSvg('more', 18)}</button>`
+          : '';
+        const cls = asTiles ? 'sb-insert-tiles' : 'sb-insert-grid';
+        sections.push(`<div class="${cls}" role="presentation">${items.map(asTiles ? renderTile : renderMenuBtn).join('')}${more}</div>`);
+        return;
       }
       sections.push(items.map(renderMenuBtn).join(''));
       if (includeMoreHeadings) {
@@ -1053,7 +1087,7 @@ export function createActionBar(
         );
       }
     };
-    addSection('Text &amp; Headings', textAndHeadings, showMoreHeadings);
+    addSection(isInsert ? 'Text' : 'Text &amp; Headings', textAndHeadings, showMoreHeadings, isInsert);
     addSection('Lists', lists);
     addSection('Blocks', blocks);
 
@@ -1062,8 +1096,9 @@ export function createActionBar(
     }
 
     const menuLabel = isInsert ? 'Add block' : (triggerBtn.getAttribute('aria-label') ?? 'Block type');
+    subPop.classList.toggle('sb-insert-popover', isInsert);
     subPop.innerHTML = `
-      <div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${escapeHtmlAttr(menuLabel)}">
+      <div class="sb-actionbar-menu${isInsert ? ' sb-insert-menu' : ''}" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${escapeHtmlAttr(menuLabel)}">
         ${sections.join('')}
       </div>
     `;
@@ -1383,7 +1418,7 @@ export function createActionBar(
   });
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && !bar.hidden) {
+    if (e.key === 'Escape' && (!bar.hidden || !subPop.hidden)) {
       if (!subPop.hidden) {
         e.stopPropagation();
         closeSubmenu(true);
@@ -1432,10 +1467,15 @@ export function createActionBar(
         openSubmenu('submenu:comment', commentBtn);
       }
     },
+    openInsertMenu: (anchorEl) => {
+      close();
+      currentCtx = { mode: 'insert', target: 'empty', anchorEl };
+      barPlacement = 'below';
+      openSubmenu('submenu:insert-block', anchorEl, false);
+    },
     setMenuFilter: (query) => {
       menuFilterQuery = query;
       if (
-        !bar.hidden &&
         !subPop.hidden &&
         openSubmenuId !== null &&
         BLOCK_MENU_IDS.has(openSubmenuId) &&
@@ -1444,10 +1484,20 @@ export function createActionBar(
         renderBlockMenu(openSubmenuId, lastTriggerBtn, false);
       }
     },
-    isMenuOpen: () => !bar.hidden && !subPop.hidden && openSubmenuId !== null,
+    isMenuOpen: () => !subPop.hidden && openSubmenuId !== null,
+    focusMenu: () => {
+      const first = subPop.hidden ? null : subPop.querySelector<HTMLButtonElement>('button:not(:disabled)');
+      first?.focus();
+      return Boolean(first);
+    },
+    pickFirstMenuItem: () => {
+      const first = subPop.hidden ? null : subPop.querySelector<HTMLButtonElement>('button[data-sub-kind]');
+      first?.click();
+      return Boolean(first);
+    },
     close,
-    isOpen: () => !bar.hidden,
-    getMode: () => (bar.hidden ? null : currentCtx?.mode ?? null),
+    isOpen: () => !bar.hidden || !subPop.hidden,
+    getMode: () => (bar.hidden && subPop.hidden ? null : currentCtx?.mode ?? null),
     contains: (node) => Boolean(node && (bar.contains(node) || subPop.contains(node))),
     destroy: () => {
       hoveredTrigger = null;
