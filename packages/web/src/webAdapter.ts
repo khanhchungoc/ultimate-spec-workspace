@@ -1,0 +1,310 @@
+import type {
+  ExternalChangeEvent,
+  FileMetadata,
+  FileTreeNode,
+  StorageAdapter,
+  UserSettings,
+} from '../../ui-core/src/adapter.ts';
+import {
+  getFileExtension,
+  isSpecBrowserFile,
+  SPEC_TEXT_EXTENSIONS,
+} from '../../ui-core/src/previews/previewTypes.ts';
+import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
+
+/**
+ * Folders the file list never shows or walks: the same build/tool folders the
+ * VS Code host skips, plus VS Code's default hidden files.
+ */
+const SKIP_NAMES = new Set([
+  'node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review',
+  '.svn', '.hg', 'CVS', '.DS_Store', 'Thumbs.db',
+]);
+const SNIP_DIR = '.spec-review/snips';
+const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
+
+/** Everything the web host needs from the page around it (the browser, or fakes in tests). */
+export interface WebHostEnv {
+  /** File in the page address when it loaded ('' for none). */
+  initialPath: string;
+  initialHeading: string | null;
+  /** Saved settings text (JSON) or null. */
+  loadSettings(): string | null;
+  storeSettings(json: string): void;
+  getTheme(): 'light' | 'dark';
+  onThemeChange(cb: (theme: 'light' | 'dark') => void): void;
+  copyText(text: string): Promise<void>;
+  /** The open file changed: update the page address and title. */
+  showingFile(path: string): void;
+  /** Open a file in another browser tab of this site. */
+  openTab(path: string, headingSlug: string | null): void;
+  /** Hand a file to the browser to show or download (PDF, Word...). */
+  openRaw(name: string, bytes: Uint8Array): void;
+  /** Address the page can use to show a file (images). */
+  assetUrl(name: string, bytes: Uint8Array): string;
+}
+
+export interface WebAdapter extends StorageAdapter {
+  /**
+   * Look for edits made outside the browser. The open file (and its diagrams)
+   * is cheap to check; `withTree` also re-reads the whole file list.
+   */
+  checkForChanges(withTree?: boolean): Promise<void>;
+  /** The page address changed (back/forward): show that file. */
+  navigate(path: string, headingSlug: string | null): void;
+}
+
+type Listener<A extends unknown[]> = (...args: A) => void;
+function listeners<A extends unknown[]>() {
+  const set = new Set<Listener<A>>();
+  return {
+    add(cb: Listener<A>) {
+      set.add(cb);
+      return () => void set.delete(cb);
+    },
+    emit: (...args: A) => set.forEach((cb) => cb(...args)),
+  };
+}
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+function flattenFiles(nodes: FileTreeNode[], out = new Set<string>()): Set<string> {
+  for (const n of nodes) {
+    if (n.kind === 'file') out.add(n.path);
+    else if (n.children) flattenFiles(n.children, out);
+  }
+  return out;
+}
+
+export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapter {
+  let currentPath = normalizePath(env.initialPath) ?? '';
+  let pendingHeading: { path: string; slug: string } | null =
+    currentPath && env.initialHeading ? { path: currentPath, slug: env.initialHeading } : null;
+  /** Last-modified times of files on screen, to spot outside edits. */
+  const known = new Map<string, number>();
+  let diagramDoc = '';
+  let diagramPaths: string[] = [];
+  let lastTree: Set<string> | null = null;
+
+  const external = listeners<[ExternalChangeEvent]>();
+  const activity = listeners<[string, 'created' | 'changed' | 'deleted']>();
+  const diagramSaved = listeners<[string]>();
+  const switchFile = listeners<[string, string | null]>();
+  const themeChanged = listeners<['light' | 'dark']>();
+  const treeChanged = listeners<[]>();
+  env.onThemeChange((t) => themeChanged.emit(t));
+
+  const exists = async (path: string | null) => path !== null && (await store.info(path)) !== null;
+
+  function inside(rel: string): string {
+    const path = normalizePath(rel);
+    if (path === null || !path) throw new Error(`Path outside the opened folder: ${rel}`);
+    return path;
+  }
+
+  async function remember(path: string) {
+    const info = await store.info(path);
+    if (info) known.set(path, info.modifiedAt);
+  }
+
+  async function readText(path: string): Promise<string> {
+    const text = decoder.decode(await store.readBytes(path));
+    await remember(path);
+    return text;
+  }
+
+  /** Same lookup order as the VS Code host: next to the document, then from the folder top. */
+  async function resolveReadable(rel: string, docRel?: string): Promise<string> {
+    if (/^([a-z]+:|\/|\\)/i.test(rel)) throw new Error(`File not found: ${rel}`);
+    const doc = docRel ? normalizePath(docRel) : null;
+    if (doc) {
+      const nextToDoc = joinPath(parentDir(doc), rel);
+      if (await exists(nextToDoc)) return nextToDoc!;
+    }
+    const direct = normalizePath(rel);
+    if (await exists(direct)) return direct!;
+    if (!docRel && currentPath) {
+      const nextToCurrent = joinPath(parentDir(currentPath), rel);
+      if (await exists(nextToCurrent)) return nextToCurrent!;
+    }
+    throw new Error(`File not found: ${rel}`);
+  }
+
+  async function walk(dir: string): Promise<FileTreeNode[]> {
+    let entries;
+    try {
+      entries = await store.list(dir);
+    } catch {
+      return [];
+    }
+    const dirs: FileTreeNode[] = [];
+    const files: FileTreeNode[] = [];
+    for (const e of entries) {
+      if (SKIP_NAMES.has(e.name)) continue;
+      const path = dir ? `${dir}/${e.name}` : e.name;
+      if (e.kind === 'dir') dirs.push({ name: e.name, path, kind: 'dir', children: await walk(path) });
+      else files.push({ name: e.name, path, kind: 'file' });
+    }
+    const byName = (a: FileTreeNode, b: FileTreeNode) => a.name.localeCompare(b.name);
+    return [...dirs.sort(byName), ...files.sort(byName)];
+  }
+
+  async function readDiagrams(doc: string, paths: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const rel of paths) {
+      const path = joinPath(parentDir(doc), rel);
+      if (path && (await exists(path))) out[rel] = await readText(path);
+    }
+    return out;
+  }
+
+  async function changed(path: string): Promise<boolean> {
+    const info = await store.info(path);
+    const before = known.get(path);
+    if (!info) return before !== undefined;
+    return before !== undefined && info.modifiedAt !== before;
+  }
+
+  return {
+    capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
+
+    getActivePath: async () => currentPath,
+    async listTree() {
+      const tree = await walk('');
+      lastTree = flattenFiles(tree);
+      return tree;
+    },
+    readFile: async (rel) => readText(inside(rel)),
+    readTextFile: async (rel, docRel) => readText(await resolveReadable(rel, docRel)),
+    readBinary: async (rel, docRel) => store.readBytes(await resolveReadable(rel, docRel)),
+    async getAssetUrl(rel, docRel) {
+      const path = await resolveReadable(rel, docRel);
+      return env.assetUrl(baseName(path), await store.readBytes(path));
+    },
+    async getFileInfo(rel, docRel): Promise<FileMetadata> {
+      const path = await resolveReadable(rel, docRel);
+      const info = (await store.info(path))!;
+      return { name: baseName(path), size: info.size, modifiedAt: new Date(info.modifiedAt).toISOString() };
+    },
+    async openExternal(rel, docRel) {
+      const path = await resolveReadable(rel, docRel);
+      env.openRaw(baseName(path), await store.readBytes(path));
+    },
+    async openSourceFile(rel, docRel) {
+      const path = await resolveReadable(rel, docRel);
+      env.openRaw(baseName(path), await store.readBytes(path));
+    },
+    async saveFile(rel, content) {
+      const path = inside(rel);
+      await store.writeBytes(path, encoder.encode(content));
+      await remember(path);
+    },
+    async openFile(rel) {
+      currentPath = rel ? inside(rel) : '';
+      diagramDoc = '';
+      diagramPaths = [];
+      env.showingFile(currentPath);
+    },
+    async openInNewTab(rel, headingSlug, docRel) {
+      const path = await resolveReadable(rel, docRel);
+      if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null);
+      else env.openRaw(baseName(path), await store.readBytes(path));
+    },
+    async consumeInitialHeading(rel) {
+      if (!pendingHeading || pendingHeading.path !== normalizePath(rel)) return null;
+      const slug = pendingHeading.slug;
+      pendingHeading = null;
+      return slug;
+    },
+    async readHtmlDiagrams(docRel, paths) {
+      const doc = normalizePath(docRel);
+      if (!doc) return {};
+      diagramDoc = doc;
+      diagramPaths = paths;
+      return readDiagrams(doc, paths);
+    },
+    async saveHtmlDiagram(docRel, rel, html) {
+      const doc = normalizePath(docRel);
+      const path = doc ? joinPath(parentDir(doc), rel) : null;
+      if (!path) throw new Error(`Blocked save outside the opened folder: ${rel}`);
+      await store.writeBytes(path, encoder.encode(html));
+      await remember(path);
+      diagramSaved.emit(rel);
+    },
+    copyToClipboard: (text) => env.copyText(text),
+    // No merge editor in a browser: the conflict stays in the file for the user to fix.
+    openMergeEditor: async () => {},
+    async getSettings() {
+      let stored: Partial<UserSettings> = {};
+      try {
+        const parsed = JSON.parse(env.loadSettings() ?? '{}');
+        if (parsed && typeof parsed === 'object') stored = parsed;
+      } catch {
+        // Broken saved settings: fall back to defaults.
+      }
+      return { ...DEFAULT_SETTINGS, ...stored, ideTheme: env.getTheme() };
+    },
+    async saveSettings(settings) {
+      env.storeSettings(JSON.stringify(settings));
+    },
+    getTheme: async () => env.getTheme(),
+    async saveReviewSnip(fileName, pngBase64) {
+      if (!/^[\w.-]+\.png$/.test(fileName)) throw new Error('Invalid snip name');
+      if (!(await exists('.spec-review/.gitignore'))) {
+        await store.writeBytes('.spec-review/.gitignore', encoder.encode('*\n'));
+      }
+      const bytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+      await store.writeBytes(`${SNIP_DIR}/${fileName}`, bytes);
+      return `${SNIP_DIR}/${fileName}`;
+    },
+    clearReviewSnips: () => store.remove(SNIP_DIR),
+
+    onExternalChange: external.add,
+    onFileActivity: activity.add,
+    onDiagramSaved: diagramSaved.add,
+    onSwitchFile: switchFile.add,
+    onThemeChanged: themeChanged.add,
+    onTreeChanged: treeChanged.add,
+
+    navigate(rel, headingSlug) {
+      const path = normalizePath(rel);
+      if (path === null || path === currentPath) return;
+      switchFile.emit(path, headingSlug);
+    },
+
+    async checkForChanges(withTree = true) {
+      if (withTree && lastTree) {
+        const before = lastTree;
+        const after = flattenFiles(await walk(''));
+        const added = [...after].filter((p) => !before.has(p));
+        const removed = [...before].filter((p) => !after.has(p));
+        if (added.length || removed.length) {
+          lastTree = after;
+          treeChanged.emit();
+          added.forEach((p) => activity.emit(p, 'created'));
+          removed.forEach((p) => activity.emit(p, 'deleted'));
+        }
+      }
+      if (!currentPath) return;
+      const docChanged = await changed(currentPath);
+      const watched =
+        diagramDoc === currentPath
+          ? diagramPaths.map((rel) => joinPath(parentDir(currentPath), rel)).filter((p): p is string => !!p)
+          : [];
+      let diagramsChanged = false;
+      for (const p of watched) if (await changed(p)) diagramsChanged = true;
+      if (!docChanged && !diagramsChanged) return;
+      if (docChanged) activity.emit(currentPath, 'changed');
+      if (!(await exists(currentPath))) {
+        known.delete(currentPath);
+        return;
+      }
+      const isText = (SPEC_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(currentPath));
+      const content = isText ? await readText(currentPath) : '';
+      const htmlDiagrams = watched.length ? await readDiagrams(currentPath, diagramPaths) : undefined;
+      external.emit({ path: currentPath, content, ...(htmlDiagrams ? { htmlDiagrams } : {}) });
+    },
+  };
+}
