@@ -15,7 +15,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 
 | Target Environment | Runtime | File System Adapter | Git & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **VS Code / Cursor / Kiro / Antigravity** | Single `.vsix` (Standalone Webview Panel + `CustomTextEditorProvider` **Open With...**) | `vscode.workspace` via `postMessage()` | `gitHistory: true`, `gitFetch: true`, `gitPush: true` (`vscode.git`) |
+| **VS Code / Cursor / Kiro / Antigravity** | Single `.vsix` (Standalone Webview Panel + `CustomTextEditorProvider` **Open With...**) | `vscode.workspace` via `postMessage()` | `gitHistory: true` (built: `git` program at VS Code's Git path); `gitFetch`, `gitPush` planned (`vscode.git`) |
 | **Claude Code / Codex CLI** | Web App on GitHub Pages (`packages/web`, Chrome / Edge) — *optional local companion server later if Git/watching needed* | File System Access API (`showDirectoryPicker`, folder handle cached in IndexedDB for 1-click reconnect) + 2s `lastModified` check of the open file and its diagrams; file list re-read when the tab regains focus. No file management (`fileOp`) yet. | `gitHistory: false`, `gitFetch: false`, `gitPush: false` *(no `isomorphic-git` in browser)* |
 
 *(Dropped single-file Claude Artifact target: conflicts with lazy-loading heavy viewers and lacks disk/Git access.)*
@@ -25,7 +25,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 * `readFile(path)` / `saveFile(path, content)` — Direct UTF-8 read/write to disk.
 * `readBinary(path)` / `writeBinary(path, data)` / `getAssetUrl(path)` — Binary `Uint8Array` read/write (for parsers and drag-and-drop import) and zero-copy URLs (`asWebviewUri` / `createObjectURL`) for images.
 * `onExternalChange(callback)` — Live file-change notifications from IDE or browser polling.
-* `git?` — Optional `{ getLog, getFileAtCommit, getOriginCommit, fetchRemote, commitAndPush }`.
+* `git?` — Optional. Built: `getLog(path, { skip, limit })` (commits + `changedSinceHead`, or `not-repo` / `no-git`) and `getFileAtCommit(path, hash)` (Version History). Planned: `getOriginCommit`, `fetchRemote`, `commitAndPush`.
 * `getSettings()` / `saveSettings(config)` — Read/write JSON preferences (IDE user settings JSON in `.vsix` mode; `localStorage` JSON in Browser mode so personal preferences don't dirty `git status`).
 
 ---
@@ -93,7 +93,7 @@ Build a single HTML/CSS/TypeScript web app (`packages/ui-core`) that never touch
 | Priority | Status | Feature | Specification |
 | :--- | :--- | :--- | :--- |
 | **Must** | Completed | **Merge Conflict Guard (Phase 1)** | Intercept `<<<<<<<` markers before WYSIWYG parsing so tables never corrupt; show a banner to open in the VS Code Merge Editor. |
-| **Should** | Planned | **Version History Drawer** | Auto-detected on Git folders. Lists commits for the active file; clicking any commit loads it into the **visual diff engine** against the current working file. |
+| **Should** | Completed | **Version History (Right-Panel Tab)** | VS Code only. A **History** tab beside Outline / Comments (Markdown files) lists the commits that changed the open file, newest first, following renames (`git log --follow`, run with the Git that VS Code uses): subject, author, relative date, short hash; 50 per page with **Show more**; re-read each time the tab is picked. A **Changes since last commit** row appears when the file differs from the last commit. Clicking a commit enters **compare mode**: a banner (*Comparing with* subject · author · date · hash, **Exit compare**) and the current text (including unsaved edits) diffed against that version by the **visual diff engine**; the Jump pill counts differences. Per change, **Hide** clears the mark and **Restore** puts back the old block / row as an unsaved edit (Save writes it); **Restore All** asks first. Clicking the selected row again, **Exit compare**, `Esc`, opening another file or starting review mode leaves compare mode; outside changes while comparing are re-diffed against the same version. Plain messages for no repository, no Git, and never-committed files. *Limits:* Markdown only; always old vs current (no commit-to-commit); history pages up to 1,000 commits; removed blocks show at the top of the document (same as AI-edit diffs). |
 | **Should** | Planned | **Fetch from Remote (IDE Only)** | Calls `repo.fetch()` via `vscode.git` using existing SSH/GitHub/ADO credentials; shows status pill (`↓ 2 updates`) with 1-click Pull. |
 | **Should** | Planned | **Commit & Push / Pull Modal (IDE Only)** | Toolbar button opening a confirmation modal with a **changed-files checklist** and pre-filled **commit message** (`"docs: update specs"`), staging/committing/pushing via `vscode.git`; prompts **Pull & Push** if remote is ahead and hands conflicts to the IDE Merge Conflict Editor. |
 | **Could** | Planned | **Tamper-Resistant Comments (Zero Author in File)** | Single MVP format (`<!-- @comment[open]: ... -->` or `spec.comments.yaml`) with no `author` field; async origin-commit lookup (`git log -S "<comment_id>" --reverse --format="%an\|%ae\|%aI\|%G?" -- <file>`) cached per `comment_id`; **Verified** badge for GPG/SSH-signed commits; local `git config user.name` + `"Draft"` fallback; AI agents can read and resolve open comments. |

@@ -8,6 +8,7 @@ import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociat
 import { makeExcludeMatcher } from './explorerExclude';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
+import { createGitHistory, isValidHash } from './gitHistory';
 import {
   decideSkillPrompt,
   installBundledSkill,
@@ -25,6 +26,19 @@ function reviewSnipDirRel(): string {
   const folders = vscode.workspace.workspaceFolders ?? [];
   return folders.length > 1 ? `${folders[0].name}/${REVIEW_SNIP_DIR}` : REVIEW_SNIP_DIR;
 }
+/** The `git` program VS Code itself uses (its Git extension's setting), else `git` from PATH. */
+async function resolveGitPath(): Promise<string> {
+  try {
+    const ext = vscode.extensions.getExtension<{ getAPI(v: 1): { git: { path: string } } }>('vscode.git');
+    const api = ext ? (ext.isActive ? ext.exports : await ext.activate()).getAPI(1) : undefined;
+    if (api?.git.path) return api.git.path;
+  } catch {
+    /* Git extension disabled or not ready: fall back to PATH */
+  }
+  return 'git';
+}
+const gitHistory = createGitHistory(resolveGitPath);
+
 const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
@@ -980,6 +994,25 @@ function bindSpecBrowserWebview(
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;
+        case 'gitGetLog':
+        case 'gitGetFileAtCommit': {
+          const rel = String(msg.relativePath ?? '');
+          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+            reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          if (msg.type === 'gitGetLog') {
+            reply(true, await gitHistory.getLog(target.resolved, Number(msg.skip) || 0, Number(msg.limit) || undefined));
+          } else {
+            if (!isValidHash(msg.hash)) {
+              reply(false, undefined, 'Not a valid commit id.');
+              break;
+            }
+            reply(true, await gitHistory.getFileAtCommit(target.resolved, msg.hash));
+          }
+          break;
+        }
         case 'fileOp':
           reply(true, await runFileOp(msg.op as FileOp, (req) => confirmInWebview(webviewPanel.webview, req)));
           break;
@@ -1377,7 +1410,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     }
 
     const adapter = {
-      capabilities: { gitHistory: false, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true },
+      capabilities: { gitHistory: true, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true },
+      git: {
+        getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
+        getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
+      },
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),

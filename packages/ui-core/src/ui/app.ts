@@ -1,4 +1,4 @@
-import type { FileMetadata, StorageAdapter, UserSettings } from '../adapter.ts';
+import type { FileMetadata, GitCommitInfo, StorageAdapter, UserSettings } from '../adapter.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
@@ -18,7 +18,10 @@ import {
   type BlockDiffEntry,
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
-import { createJumpPillController, renderDiffBlockHtml } from '../diff/diffUi.ts';
+import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
+import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
+import { showConfirmDialog } from './confirmDialog.ts';
+import { createHistoryPanel, describeCommit, HISTORY_PAGE_SIZE, type HistoryPanel } from './historyPanel.ts';
 import { parseLocalMarkdownLink, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   deleteBlockLines,
@@ -213,6 +216,8 @@ export function computeSaveUiState(input: {
   };
 }
 
+type RightPanelTab = NonNullable<UserSettings['rightPanelTab']>;
+
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
   let activePath = '';
   let currentText = '';
@@ -268,7 +273,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'centered';
   let rightPanelCollapsed = false;
-  let rightPanelTab: 'outline' | 'comments' = 'outline';
+  let rightPanelTab: RightPanelTab = 'outline';
+  /** Version History: the older version the document is compared with (null = normal view). */
+  let compareSession: CompareSession | null = null;
+  let compareSeq = 0;
+  let historyPanel: HistoryPanel | null = null;
+  let historyPanelPath = '';
+  let activeHistoryHostEl: HTMLElement | null = null;
   let openCommentsCount = 0;
   let fileMetadataCollapsed = true;
   let detailsCollapsed = false;
@@ -611,8 +622,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeCommentsHostEl) {
       activeCommentsHostEl.hidden = rightPanelTab !== 'comments';
     }
+    const tab = shownRightPanelTab();
+    if (activeOutlineHostEl && tab !== rightPanelTab) {
+      activeOutlineHostEl.hidden = false;
+    }
+    if (activeHistoryHostEl) {
+      activeHistoryHostEl.hidden = tab !== 'history';
+    }
+    if (visible && tab === 'history') {
+      historyPanel?.ensureLoaded();
+    }
     rightPanelEl.querySelectorAll<HTMLElement>('[data-rp-tab]').forEach((tabBtn) => {
-      const isSelected = tabBtn.dataset.rpTab === rightPanelTab;
+      const isSelected = tabBtn.dataset.rpTab === tab;
       tabBtn.setAttribute('aria-selected', String(isSelected));
       tabBtn.classList.toggle('is-active', isSelected);
       tabBtn.tabIndex = isSelected ? 0 : -1;
@@ -632,7 +653,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function setRightPanelTab(tab: 'outline' | 'comments', ensureOpen = true) {
+  function historyAvailable(): boolean {
+    return Boolean(adapter.capabilities.gitHistory && adapter.git && activePath && isMarkdownFile(activePath));
+  }
+
+  /** The saved tab, unless it is History and history is not offered for this file. */
+  function shownRightPanelTab(): RightPanelTab {
+    return rightPanelTab === 'history' && !historyAvailable() ? 'outline' : rightPanelTab;
+  }
+
+  function setRightPanelTab(tab: RightPanelTab, ensureOpen = true) {
+    // Re-read the list each time History is picked again (a commit may have happened meanwhile).
+    if (tab === 'history' && rightPanelTab !== 'history') historyPanel?.reload();
     rightPanelTab = tab;
     if (ensureOpen) {
       rightPanelCollapsed = false;
@@ -737,7 +769,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
     }
-    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
+    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments' || settings.rightPanelTab === 'history') {
       rightPanelTab = settings.rightPanelTab;
     }
     if (typeof settings.detailsCollapsed === 'boolean') {
@@ -776,11 +808,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
     onAcceptAll: () => {
-      lastReviewedText = currentText;
+      if (compareSession) compareSession.baseText = currentText;
+      else lastReviewedText = currentText;
       recomputeDiffs(); // also hides the review bar and stops the fade timer
       renderDocument();
     },
     onRejectAll: () => {
+      if (compareSession) {
+        void restoreWholeOldVersion();
+        return;
+      }
       clearFlashTimer();
       currentText = lastReviewedText;
       docHistory.push(currentText);
@@ -817,12 +854,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recomputeDiffs() {
-    diffEntries = lastReviewedText && currentText !== lastReviewedText
-      ? computeSpecDiff(lastReviewedText, currentText)
+    const base = diffBaseText(compareSession, lastReviewedText);
+    diffEntries = (base || compareSession) && currentText !== base
+      ? computeSpecDiff(base, currentText)
       : [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
-    if (diffMode === 'flash' && diffEntries.length > 0) {
+    if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
       scheduleFlashClear();
     } else if (diffEntries.length === 0) {
       clearFlashTimer();
@@ -987,6 +1025,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
+    endCompareState();
     linkController.closeAll();
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     activePreviewHandle?.destroy();
@@ -1436,7 +1475,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function applyDocumentMutation(nextText: string) {
     if (nextText !== currentText) {
-      if (diffEntries.length === 0) {
+      if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
         lastReviewedText = nextText;
       }
       currentText = nextText;
@@ -1466,7 +1505,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const prevScrollTop = docEl.scrollTop;
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
-    if (diffEntries.length === 0) {
+    if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
       lastReviewedText = targetText;
     }
     currentText = targetText;
@@ -1623,6 +1662,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     noticeHostEl.innerHTML = '';
     if (!activePath || !isMarkdownFile(activePath)) return;
 
+    if (compareSession) {
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner sb-compare-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      const strong = document.createElement('strong');
+      strong.textContent = 'Comparing with ';
+      const label = document.createElement('span');
+      label.textContent = compareSession.label;
+      const hash = document.createElement('code');
+      hash.textContent = compareSession.shortHash;
+      msg.append(strong, label, ' · ', hash);
+      const actions = document.createElement('div');
+      actions.className = 'sb-notice-actions';
+      actions.appendChild(noticeButton('Exit compare', () => exitCompare(), true));
+      banner.append(msg, actions);
+      noticeHostEl.appendChild(banner);
+    }
+
     if (pendingExternal !== null && pendingExternal !== keepMineFor) {
       const theirs = pendingExternal;
       const banner = document.createElement('div');
@@ -1733,6 +1792,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
+    if (compareSession) recomputeDiffs();
     isDirty = false;
     activeEditorDirty = false;
     setEditingToolbar(false);
@@ -3284,9 +3344,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const rowAct = btn.dataset.diffRowAct;
       if (blockAct === 'accept') {
         e.stopPropagation();
-        lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, entry.id);
+        acceptDiffEntry(entry.id);
         recomputeDiffs();
         renderDocument();
+      } else if (blockAct === 'reject' && compareSession) {
+        e.stopPropagation();
+        restoreFromOldVersion(rejectBlockDiff(compareSession.baseText, currentText, entry.id));
       } else if (blockAct === 'reject') {
         e.stopPropagation();
         if (isDirty) {
@@ -3311,9 +3374,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         const rowIndex = Number(btn.dataset.diffRow);
         if (rowAct === 'accept') {
-          lastReviewedText = acceptTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex);
+          if (compareSession) {
+            compareSession.baseText = acceptTableRowDiff(compareSession.baseText, currentText, entry.id, rowIndex);
+          } else {
+            lastReviewedText = acceptTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex);
+          }
           recomputeDiffs();
           renderDocument();
+        } else if (compareSession) {
+          restoreFromOldVersion(rejectTableRowDiff(compareSession.baseText, currentText, entry.id, rowIndex));
         } else {
           applyDocumentMutation(rejectTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex));
           recomputeDiffs();
@@ -3547,7 +3616,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     for (const entry of removedEntries) {
       const removedEl = document.createElement('div');
       removedEl.className = 'sb-block sb-diff-block sb-diff-removed';
-      removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown);
+      removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown, compareSession ? 'compare' : 'review');
       wireDiffActions(removedEl, entry);
       nextChildren.push(removedEl);
     }
@@ -3606,7 +3675,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (activeDiff && !activeDiff.isDiagram) {
         wrapper.classList.add('sb-diff-block');
-        wrapper.innerHTML = renderDiffBlockHtml(activeDiff, renderInlineMarkdown);
+        wrapper.innerHTML = renderDiffBlockHtml(activeDiff, renderInlineMarkdown, compareSession ? 'compare' : 'review');
         wireDiffActions(wrapper, activeDiff);
 
         // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode
@@ -3615,7 +3684,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const target = e.target as HTMLElement;
             if (target.closest('[data-diff-act], [data-diff-row-act], a[data-spec-link="true"]')) return;
             if (window.getSelection()?.toString().trim()) return;
-            lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, activeDiff.id);
+            acceptDiffEntry(activeDiff.id);
             recomputeDiffs();
             renderDocument();
             const refreshedEl = docEl.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`) as HTMLElement | null;
@@ -3747,8 +3816,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           diffBar.innerHTML =
             `<span class="sb-diff-badge">Updated externally</span>` +
             `<div class="sb-diff-actions">` +
-            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-accept" data-diff-act="accept" title="Accept change" aria-label="Accept change">${iconSvg('check', 14)}</button>` +
-            `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-diff-mini-btn sb-diff-reject" data-diff-act="reject" title="Reject change" aria-label="Reject change">${iconSvg('close', 14)}</button>` +
+            diffActionButtonsHtml('change', 'data-diff-act', '', '', compareSession ? 'compare' : 'review') +
             `</div>`;
           wrapper.prepend(diffBar);
           wireDiffActions(wrapper, activeDiff);
@@ -4085,10 +4153,124 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** One History list per open file, kept across re-renders of the right panel. */
+  function historyPanelForActiveFile(): HistoryPanel {
+    if (historyPanel && historyPanelPath === activePath) return historyPanel;
+    historyPanel?.destroy();
+    const path = activePath;
+    historyPanelPath = path;
+    historyPanel = createHistoryPanel(document, {
+      load: (skip) => adapter.git!.getLog(path, { skip, limit: HISTORY_PAGE_SIZE }),
+      onSelect: (commit) => {
+        if (!commit) exitCompare();
+        else void enterCompare(commit);
+      },
+    });
+    return historyPanel;
+  }
+
+  /** Close the open block editor before the document is re-rendered as a diff. */
+  function settleActiveEditor() {
+    if (!activeEditor) return;
+    if (activeEditorDirty) {
+      activeEditor.handle.commit();
+      return;
+    }
+    const editorToCancel = activeEditor;
+    activeEditor = null;
+    editingBlockId = null;
+    activeEditorDirty = false;
+    setEditingToolbar(false);
+    editorToCancel.handle.cancel();
+  }
+
+  async function enterCompare(commit: GitCommitInfo) {
+    const git = adapter.git;
+    if (!git || !activePath) return;
+    const path = activePath;
+    const seq = ++compareSeq;
+    historyPanel?.setSelected(commit.hash);
+    let baseText: string;
+    try {
+      baseText = await git.getFileAtCommit(path, commit.hash);
+    } catch (err) {
+      if (seq !== compareSeq || path !== activePath) return;
+      historyPanel?.setSelected(compareSession?.hash ?? null);
+      flashStatus(`Couldn't open that version${err instanceof Error ? `: ${err.message}` : ''}`);
+      return;
+    }
+    if (seq !== compareSeq || path !== activePath) return;
+    settleActiveEditor();
+    clearFlashTimer();
+    compareSession = {
+      hash: commit.hash,
+      shortHash: commit.shortHash,
+      label: describeCommit(commit, Date.now()),
+      baseText,
+    };
+    jumpPill.setMode('compare');
+    recomputeDiffs();
+    renderDocument();
+    renderNotices();
+    if (diffEntries.length === 0) flashStatus('Same as this version');
+  }
+
+  /** Drop compare state without re-rendering (the caller renders). */
+  function endCompareState() {
+    ++compareSeq;
+    if (!compareSession) return;
+    compareSession = null;
+    historyPanel?.setSelected(null);
+    jumpPill.setMode('review');
+  }
+
+  function exitCompare() {
+    if (!compareSession) {
+      ++compareSeq;
+      historyPanel?.setSelected(null);
+      return;
+    }
+    endCompareState();
+    recomputeDiffs();
+    renderDocument();
+    renderNotices();
+  }
+
+  /** "Accept" (review) or "Hide" (compare) one changed block. */
+  function acceptDiffEntry(entryId: string) {
+    if (compareSession) compareSession.baseText = acceptBlockDiff(compareSession.baseText, currentText, entryId);
+    else lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, entryId);
+  }
+
+  /** "Restore" in compare mode: an ordinary unsaved edit (the user saves it). */
+  function restoreFromOldVersion(nextText: string) {
+    settleActiveEditor();
+    applyDocumentMutation(nextText);
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+  }
+
+  async function restoreWholeOldVersion() {
+    if (!compareSession) return;
+    const session = compareSession;
+    const choice = await showConfirmDialog(rootEl, {
+      title: 'Restore the whole old version?',
+      message: `Every difference from "${session.label}" will be undone in this file. Nothing is saved until you press Save.`,
+      buttons: [
+        { id: 'cancel', label: 'Cancel' },
+        { id: 'restore', label: 'Restore all', primary: true },
+      ],
+    });
+    if (choice !== 'restore' || compareSession !== session) return;
+    restoreFromOldVersion(session.baseText);
+  }
+
   function renderRightPanel(outlineHeadings: Array<{ id: string; depth: number; title: string }>) {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
+    activeHistoryHostEl = null;
     hasRightPanelContent = Boolean(activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
@@ -4096,6 +4278,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const outlineLabel = outlineHeadings.length > 0 ? 'Outline' : 'File info';
+    const showHistory = historyAvailable();
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
 
@@ -4105,12 +4288,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-right-panel-tabs" role="tablist" aria-label="Right panel views">
         <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
         <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
+        ${showHistory ? `<button type="button" role="tab" id="sb-rp-tab-history" class="sb-right-panel-tab" data-rp-tab="history" aria-controls="sb-rp-pane-history" aria-selected="${String(rightPanelTab === 'history')}">History</button>` : ''}
       </div>
     `;
+    const toTab = (value: string | undefined): RightPanelTab =>
+      value === 'comments' || value === 'history' ? value : 'outline';
     const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
     tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextTab = btn.dataset.rpTab === 'comments' ? 'comments' : 'outline';
+        const nextTab = toTab(btn.dataset.rpTab);
         setRightPanelTab(nextTab, false);
       });
       btn.addEventListener('keydown', (e) => {
@@ -4118,7 +4304,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           e.preventDefault();
           const curIdx = tabBtns.indexOf(btn);
           const nextBtn = tabBtns[(curIdx + (e.key === 'ArrowRight' ? 1 : -1) + tabBtns.length) % tabBtns.length];
-          const nextTab = nextBtn.dataset.rpTab === 'comments' ? 'comments' : 'outline';
+          const nextTab = toTab(nextBtn.dataset.rpTab);
           setRightPanelTab(nextTab, false);
           nextBtn.focus();
         }
@@ -4141,6 +4327,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
     rightPanelEl.append(outlineHost, commentsHost);
+    if (showHistory) {
+      const historyHost = document.createElement('div');
+      historyHost.id = 'sb-rp-pane-history';
+      historyHost.className = 'sb-right-panel-pane sb-history-pane';
+      historyHost.setAttribute('role', 'tabpanel');
+      historyHost.setAttribute('aria-labelledby', 'sb-rp-tab-history');
+      historyHost.appendChild(historyPanelForActiveFile().el);
+      activeHistoryHostEl = historyHost;
+      rightPanelEl.appendChild(historyHost);
+    }
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -4339,6 +4535,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setReviewMode(on: boolean) {
     if (on === reviewMode) return;
+    if (on) exitCompare();
     reviewMode = on;
     reviewComposer?.close();
     reviewComposer = null;
@@ -5029,7 +5226,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (blockEl.classList.contains('sb-diff-removed')) return null;
           const activeDiff = diffEntries.find((entry) => entry.newBlock?.id === blockId);
           if (activeDiff) {
-            lastReviewedText = acceptBlockDiff(lastReviewedText, currentText, activeDiff.id);
+            acceptDiffEntry(activeDiff.id);
             recomputeDiffs();
             renderDocument();
             blockEl = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
@@ -6239,6 +6436,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         linkController.closeAll();
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      const escTarget = e.target as HTMLElement | null;
+      if (compareSession && !activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
+        exitCompare();
+        e.preventDefault();
       }
     } else if (!e.isComposing) {
       const target = e.target as HTMLElement | null;
