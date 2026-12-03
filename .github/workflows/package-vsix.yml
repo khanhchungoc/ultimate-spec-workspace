@@ -39,12 +39,18 @@ jobs:
           echo "NEW_VER=$NEW_VER" >> "$GITHUB_ENV"
 
       - name: Install vsce
-        run: npm install -g @vscode/vsce
+        run: npm install -g @vscode/vsce@4.1.1
 
       - name: Package VSIX
+        env:
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           rm -f ./*.vsix
-          npm run package --workspace=packages/ide-ext
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            npm run package --workspace=packages/ide-ext -- --pre-release
+          else
+            npm run package --workspace=packages/ide-ext
+          fi
           mv packages/ide-ext/*.vsix ./
 
       - name: Commit VSIX to repo
@@ -68,4 +74,33 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" *.vsix --clobber
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" *.vsix --clobber
+
+  publish:
+    if: github.event_name == 'release'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifact
+          merge-multiple: true
+      - name: Install vsce
+        run: npm install -g @vscode/vsce@4.1.1
+      - name: Publish to Visual Studio Marketplace
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(release-artifact/*.vsix)
+          if [ "${#packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one VSIX package; found ${#packages[@]}." >&2
+            exit 1
+          fi
+          vsce publish --oidc --packagePath "${packages[0]}"
