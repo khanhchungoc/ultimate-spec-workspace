@@ -8,6 +8,7 @@ import {
   getCalloutKindInfo,
   getBlockTypeLabel,
   renderItemHtml,
+  reorderMenuForUpwardOpen,
 } from '../src/ui/actionBar.ts';
 import {
   buildCommentMarkdown,
@@ -430,4 +431,65 @@ test('toggleTaskAtLine flips only that task marker', () => {
   assert.equal(toggleTaskAtLine(text, 4), 'Intro\n- [ ] one\n  - [x] two\n1. [x] three\n- plain');
   assert.equal(toggleTaskAtLine(text, 5), text);
   assert.equal(toggleTaskAtLine(text, 99), text);
+});
+
+test('convertSelectedPartInBlock converts only the selected child list item and preserves indent for list targets', () => {
+  const [nested] = parseSpecBlocks('- Parent\n  - Child A\n  - Child B');
+  assert.equal(
+    convertSelectedPartInBlock(nested, 'orderedList', {
+      selectedText: 'Child A',
+      selectedListItemIndices: [1],
+    }),
+    '- Parent\n  1. Child A\n  - Child B'
+  );
+  assert.equal(
+    convertSelectedPartInBlock(nested, 'paragraph', {
+      selectedText: 'Child',
+      selectedListItemIndices: [1],
+    }),
+    '- Parent\n\nChild A\n\n  - Child B'
+  );
+});
+
+test('reorderMenuForUpwardOpen reverses items and sections while keeping group labels above their group', () => {
+  const mkEl = (tag: string, label = '', cls = '') => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      label,
+      className: cls,
+      classList: { contains: (c: string) => cls.split(/\s+/).includes(c) },
+    };
+    return el;
+  };
+  const children: ReturnType<typeof mkEl>[] = [
+    mkEl('div', 'Text', 'sb-actionbar-menu-group-label'),
+    mkEl('button', 'Paragraph'),
+    mkEl('button', 'H1'),
+    mkEl('hr'),
+    mkEl('div', 'Lists', 'sb-actionbar-menu-group-label'),
+    mkEl('button', 'Bullet'),
+    mkEl('button', 'Numbered'),
+  ];
+  const menuEl = {
+    children,
+    ownerDocument: {
+      createElement: (tag: string) => mkEl(tag),
+    },
+    replaceChildren(...next: ReturnType<typeof mkEl>[]) {
+      this.children = next;
+    },
+  };
+  reorderMenuForUpwardOpen(menuEl as unknown as HTMLElement);
+  assert.deepEqual(
+    menuEl.children.map((c) => `${c.tagName}:${c.label}`),
+    [
+      'DIV:Lists',
+      'BUTTON:Numbered',
+      'BUTTON:Bullet',
+      'HR:',
+      'DIV:Text',
+      'BUTTON:H1',
+      'BUTTON:Paragraph',
+    ]
+  );
 });
