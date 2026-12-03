@@ -53,6 +53,11 @@ body {
   --sb-ide-syn-number: var(--vscode-debugTokenExpression-number);
   --sb-ide-syn-name: var(--vscode-debugTokenExpression-name);
   --sb-ide-syn-type: var(--vscode-symbolIcon-classForeground);
+  --sb-ide-ft-doc: var(--vscode-charts-blue);
+  --sb-ide-ft-data: var(--vscode-charts-green);
+  --sb-ide-ft-diagram: var(--vscode-charts-orange);
+  --sb-ide-ft-code: var(--vscode-charts-purple);
+  --sb-ide-ft-image: var(--vscode-terminal-ansiCyan);
   --sb-ide-syn-attr: var(--vscode-symbolIcon-variableForeground);
   --sb-ide-syn-func: var(--vscode-symbolIcon-functionForeground);
   --sb-ide-syn-added: var(--vscode-gitDecoration-addedResourceForeground);
@@ -119,8 +124,13 @@ body {
   --sb-tone-3: var(--sb-alert-warning);
   --sb-tone-4: var(--sb-syn-type);
   --sb-tone-5: var(--sb-alert-caution);
-  --sb-folder-highlight: #eab308;
   --sb-guide-highlight: #475569;
+  /* File-tree icon tints, one per file group (see getFileTreeIconTone). */
+  --sb-ft-doc: var(--sb-ide-ft-doc, #3b82f6);
+  --sb-ft-data: var(--sb-ide-ft-data, #16a34a);
+  --sb-ft-diagram: var(--sb-ide-ft-diagram, #ea7a1a);
+  --sb-ft-code: var(--sb-ide-ft-code, #8b5cf6);
+  --sb-ft-image: var(--sb-ide-ft-image, #0d9488);
   --sb-font-size: 14px;
   --sb-font-mono: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace));
 
@@ -234,8 +244,12 @@ body {
   --sb-syn-deleted: var(--sb-ide-syn-deleted, #c74e39);
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--sb-ide-secondary-fg, var(--text-main, #ededed));
-  --sb-folder-highlight: #facc15;
   --sb-guide-highlight: #71717a;
+  --sb-ft-doc: var(--sb-ide-ft-doc, #5aa2ff);
+  --sb-ft-data: var(--sb-ide-ft-data, #4ec27a);
+  --sb-ft-diagram: var(--sb-ide-ft-diagram, #f0933a);
+  --sb-ft-code: var(--sb-ide-ft-code, #a78bfa);
+  --sb-ft-image: var(--sb-ide-ft-image, #2dd4bf);
   --sb-comment-text: #fbbf24;
   --sb-comment-badge-bg: rgba(120, 53, 15, 0.85);
   --sb-comment-badge-fg: #fde68a;
@@ -285,6 +299,11 @@ body {
   --sb-ide-syn-number: initial;
   --sb-ide-syn-name: initial;
   --sb-ide-syn-type: initial;
+  --sb-ide-ft-doc: initial;
+  --sb-ide-ft-data: initial;
+  --sb-ide-ft-diagram: initial;
+  --sb-ide-ft-code: initial;
+  --sb-ide-ft-image: initial;
   --sb-ide-syn-attr: initial;
   --sb-ide-syn-func: initial;
   --sb-ide-syn-added: initial;
@@ -967,6 +986,7 @@ body {
 }
 
 .sb-tree {
+  --sb-tree-guide: color-mix(in srgb, var(--sb-fg) 16%, transparent);
   flex: 1;
   overflow: auto;
   scroll-padding-top: 52px;
@@ -983,37 +1003,33 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: 4px;
   width: 100%;
   box-sizing: border-box;
-  padding: 3px var(--space-8);
-  line-height: 1.25;
+  height: 22px;
+  padding: 0 var(--space-8) 0 4px;
+  line-height: 22px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
-  color: var(--sb-secondary);
+  color: var(--sb-fg);
+  font-weight: 400;
 }
 
-.sb-tree-item::before {
+/* Heading rows draw their own nesting guides (folder guides come from .sb-tree-children). */
+.sb-tree-heading::before {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 14px;
-  width: calc(var(--sb-depth, 0) * 12px);
+  left: calc(var(--sb-hx, 0px) + 8px);
+  width: calc(var(--sb-hlevel, 0) * 16px);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--curve-out);
   background-image: repeating-linear-gradient(
     to right,
-    var(--sb-border) 0 1px,
-    transparent 1px 12px
+    var(--sb-tree-guide) 0 1px,
+    transparent 1px 16px
   );
-}
-
-.sb-file-browser:hover .sb-tree-item::before,
-.sb-tree:focus-within .sb-tree-item::before {
-  opacity: 0.65;
 }
 
 .sb-tree-item-label {
@@ -1023,19 +1039,17 @@ body {
 .sb-tree-item:hover {
   --sb-row-tint: var(--sb-hover);
   background: var(--sb-hover);
-  color: var(--sb-fg);
 }
 
 .sb-tree-item.active {
-  --sb-row-tint: var(--sb-raised);
-  background: var(--sb-raised);
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+  background: var(--sb-row-tint);
   color: var(--sb-fg);
-  font-weight: 600;
 }
 
 .sb-tree-item:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: -2px;
+  outline: 1px solid var(--sb-accent);
+  outline-offset: -1px;
 }
 
 /* Busy bar: thin sliding bar over the top of the tree while a file operation runs. */
@@ -1082,8 +1096,9 @@ body {
 }
 
 .sb-tree-item.is-selected:not(.active) {
-  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 9%, transparent);
   background: var(--sb-row-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
   color: var(--sb-fg);
 }
 
@@ -1144,23 +1159,6 @@ body {
   padding: 0;
 }
 
-.sb-tree-dir {
-  font-weight: 600;
-  color: var(--sb-muted);
-  margin-top: 1px;
-  cursor: pointer;
-}
-
-.sb-tree-dir::before {
-  top: -1px;
-}
-
-.sb-tree-dir:hover {
-  --sb-row-tint: var(--sb-hover);
-  background: var(--sb-hover);
-  color: var(--sb-fg);
-}
-
 .sb-tree-type-icon {
   position: sticky;
   /* Offsets are measured from the tree's padding edge, so pull them out to the very edge. */
@@ -1172,13 +1170,29 @@ body {
   justify-content: center;
   flex-shrink: 0;
   color: var(--sb-muted);
-  --sb-icon-opacity: 0.82;
-  transition: color var(--dur-fast) var(--curve-out);
+  width: 16px;
+  height: 16px;
 }
 
 .sb-tree-type-icon .sb-icon {
-  opacity: var(--sb-icon-opacity, 0.82);
-  transition: opacity var(--dur-fast) var(--curve-out);
+  display: block;
+  stroke-width: 2;
+}
+
+/* Folder chevron box; files get an empty spacer of the same width. */
+.sb-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--sb-muted);
+}
+
+.sb-tree-chevron .sb-icon {
+  display: block;
+  stroke-width: 2;
 }
 
 /* File list change markers: a small coloured letter, as in VS Code's
@@ -1241,7 +1255,7 @@ body {
 }
 
 .sb-tree-item.is-deleted .sb-tree-type-icon {
-  --sb-icon-opacity: 0.5;
+  opacity: 0.5;
 }
 
 /* Live activity always animates, even with reduced motion: it signals
@@ -1260,58 +1274,40 @@ body {
 }
 
 .sb-tree-folder-icon {
-  color: var(--sb-secondary);
-  --sb-icon-opacity: 0.85;
+  color: var(--sb-fg);
 }
 
-.sb-tree-item.active .sb-tree-file-icon,
-.sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon,
-.sb-tree-dir:hover + .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading) .sb-tree-file-icon {
-  color: var(--sb-accent);
-  --sb-icon-opacity: 1;
-}
-
-.sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover .sb-tree-file-icon .sb-icon {
-  stroke-width: 1.9;
-}
-
-.sb-tree-item.is-active-parent .sb-tree-folder-icon,
-.sb-tree-dir:hover .sb-tree-folder-icon,
-.sb-tree-dir:hover + .sb-tree-children > .sb-tree-dir .sb-tree-folder-icon,
-.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover) .sb-tree-folder-icon {
-  color: var(--sb-folder-highlight);
-  --sb-icon-opacity: 1;
-}
+.sb-tree-file-icon[data-tone="doc"] { color: var(--sb-ft-doc); }
+.sb-tree-file-icon[data-tone="data"] { color: var(--sb-ft-data); }
+.sb-tree-file-icon[data-tone="diagram"] { color: var(--sb-ft-diagram); }
+.sb-tree-file-icon[data-tone="code"] { color: var(--sb-ft-code); }
+.sb-tree-file-icon[data-tone="image"] { color: var(--sb-ft-image); }
 
 .sb-tree-children {
   position: relative;
   will-change: height, opacity;
 }
 
+/* Indent guide: one faint line per open folder, under its chevron centre. Never changes on hover. */
 .sb-tree-children::before {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(14px + var(--sb-depth, 0) * 12px);
+  left: calc(12px + var(--sb-depth, 0) * 16px);
   width: 1px;
   pointer-events: none;
   z-index: 1;
-  background: var(--sb-guide-highlight);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--curve-out);
+  background: var(--sb-tree-guide);
 }
 
-.sb-tree-dir:hover + .sb-tree-children::before,
-.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):not(.sb-tree-heading):hover)::before {
-  opacity: 0.9;
+.sb-tree-dir.is-active-parent + .sb-tree-children::before {
+  background: var(--sb-guide-highlight);
 }
 
 .sb-tree-heading {
   font-size: var(--text-sm);
   color: var(--sb-muted);
-  padding-top: var(--space-2);
-  padding-bottom: var(--space-2);
 }
 
 .sb-settings-pop {
