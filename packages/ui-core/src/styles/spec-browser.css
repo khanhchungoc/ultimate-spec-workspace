@@ -2218,8 +2218,6 @@ a[data-spec-link]:focus-visible,
   font-weight: 600;
   color: var(--sb-h1);
   text-align: center;
-  border-bottom: 1px solid var(--sb-border);
-  padding-bottom: var(--space-4);
 }
 
 .spec-h2 {
@@ -2271,6 +2269,12 @@ a[data-spec-link]:focus-visible,
   flex: 0 1 auto;
   margin: 0;
   min-width: 0;
+}
+
+.sb-heading-row > .spec-h1 {
+  max-width: 50vw;
+  margin-inline: auto;
+  padding-block: var(--space-16);
 }
 
 .sb-heading-row > .spec-h1 + .sb-heading-copy-btn {
