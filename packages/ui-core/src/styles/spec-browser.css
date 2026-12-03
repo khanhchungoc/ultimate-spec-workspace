@@ -126,6 +126,11 @@ body {
   --sb-tone-4: var(--sb-syn-type);
   --sb-tone-5: var(--sb-alert-caution);
   --sb-guide-highlight: #475569;
+  /* Gherkin step phases and tags: four well-spaced hues at the calm weight of the rest of the UI. */
+  --sb-gh-given: #2f7a5b;
+  --sb-gh-when: #2d62a6;
+  --sb-gh-then: #8a4a87;
+  --sb-gh-tag: #8a6a3c;
   /* File-tree icon tints, one per file group (see getFileTreeIconTone). */
   --sb-ft-doc: var(--sb-ide-ft-doc, #3b82f6);
   --sb-ft-data: var(--sb-ide-ft-data, #16a34a);
@@ -133,7 +138,6 @@ body {
   --sb-ft-code: var(--sb-ide-ft-code, #8b5cf6);
   --sb-ft-image: var(--sb-ide-ft-image, #0d9488);
   --sb-font-size: 14px;
-  --sb-font-mono: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace));
 
   /* Semantic palettes: comments (amber), diff add/remove, overlays. Raw values live only here. */
   --sb-comment: #d97706;
@@ -176,11 +180,15 @@ body {
 :root {
   --sb-font-vscode: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif));
   --sb-font-ui: "Inter Variable", var(--sb-font-vscode);
+  /* Code: bundled JetBrains Mono (open letter shapes, 0/O and 1/l/I distinct); "VS Code" uses the editor font. */
+  --sb-font-mono-vscode: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  --sb-font-mono: "JetBrains Mono Variable", var(--sb-font-mono-vscode);
   font-feature-settings: "cv05", "cv08";
 }
 
 :root[data-font="vscode"] {
   --sb-font-ui: var(--sb-font-vscode);
+  --sb-font-mono: var(--sb-font-mono-vscode);
   font-feature-settings: normal;
 }
 
@@ -211,6 +219,8 @@ body {
 .sb-root[data-font-size="small"] { --sb-font-size: 13px; }
 .sb-root[data-font-size="medium"] { --sb-font-size: 14px; }
 .sb-root[data-font-size="large"] { --sb-font-size: 16px; }
+/* Code blocks scale with the font-size setting, a touch smaller than body text. */
+.sb-root { --sb-code-font-size: calc(var(--sb-font-size) * 0.9); }
 
 .sb-root[data-theme="light"] {
   color-scheme: light;
@@ -252,6 +262,10 @@ body {
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--sb-ide-secondary-fg, var(--text-main, #ededed));
   --sb-guide-highlight: #71717a;
+  --sb-gh-given: #7cc5a1;
+  --sb-gh-when: #82aee6;
+  --sb-gh-then: #d29ccf;
+  --sb-gh-tag: #c8a776;
   --sb-ft-doc: var(--sb-ide-ft-doc, #5aa2ff);
   --sb-ft-data: var(--sb-ide-ft-data, #4ec27a);
   --sb-ft-diagram: var(--sb-ide-ft-diagram, #f0933a);
@@ -2155,7 +2169,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-doc code {
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: 0.9em;
   padding: 1px var(--space-4);
   border-radius: var(--radius-sm);
@@ -2444,9 +2458,9 @@ a[data-spec-link]:focus-visible,
   border-radius: var(--radius-sm);
   padding: 10px var(--space-12);
   overflow-x: auto;
-  font-size: var(--vscode-editor-font-size, var(--text-sm));
+  font-size: var(--sb-code-font-size);
   line-height: 1.5;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
 }
 
 /* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
@@ -2461,11 +2475,10 @@ a[data-spec-link]:focus-visible,
   min-height: 1lh;
 }
 .gh-kw { color: var(--sb-fg); font-weight: 600; }
-/* Theme syntax colours blended with the text colour, so they stay as calm as the rest of the page. */
-.gh-kw.gh-given { color: color-mix(in srgb, var(--sb-syn-type) 60%, var(--sb-fg)); }
-.gh-kw.gh-when { color: color-mix(in srgb, var(--sb-syn-keyword) 50%, var(--sb-fg)); }
-.gh-kw.gh-then { color: color-mix(in srgb, var(--sb-syn-name) 55%, var(--sb-fg)); }
-.gh-tag { color: color-mix(in srgb, var(--sb-syn-func) 60%, var(--sb-muted)); }
+.gh-kw.gh-given { color: var(--sb-gh-given); }
+.gh-kw.gh-when { color: var(--sb-gh-when); }
+.gh-kw.gh-then { color: var(--sb-gh-then); }
+.gh-tag { color: var(--sb-gh-tag); }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
@@ -2534,7 +2547,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-frontmatter-key {
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--sb-secondary);
@@ -2605,7 +2618,7 @@ a[data-spec-link]:focus-visible,
 .spec-frontmatter-nested,
 .spec-frontmatter-raw {
   margin: 0;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2671,7 +2684,7 @@ a[data-spec-link]:focus-visible,
 .sb-doc .sb-raw-textarea.sb-seamless-raw {
   width: 100%;
   box-sizing: border-box;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-md);
   line-height: 1.5;
   background: transparent;
@@ -2690,13 +2703,13 @@ a[data-spec-link]:focus-visible,
   width: 100%;
   box-sizing: border-box;
   padding: 10px var(--space-12);
-  font-size: var(--vscode-editor-font-size, var(--text-sm));
+  font-size: var(--sb-code-font-size);
   line-height: 1.5;
   border-radius: var(--radius-sm);
   border: none;
   background: var(--sb-raised);
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   resize: none;
   field-sizing: content;
   overflow-x: auto;
@@ -2770,7 +2783,7 @@ a[data-spec-link]:focus-visible,
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   background: var(--sb-input-bg);
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   line-height: 1.5;
   resize: vertical;
@@ -3511,7 +3524,7 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-path {
   font-size: var(--text-xs);
   color: var(--sb-muted);
-  font-family: var(--vscode-editor-font-family, var(--font-mono, monospace));
+  font-family: var(--sb-font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3630,7 +3643,7 @@ th:focus-within .sb-col-handle-btn,
   overflow-x: auto;
   font-size: var(--text-sm);
   line-height: 1.5;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--sb-font-mono);
 }
 
 .sb-diagram-fullscreen {
@@ -4840,8 +4853,8 @@ th:focus-within .sb-col-handle-btn,
   border-radius: 0;
   background: transparent;
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: var(--vscode-editor-font-size, var(--text-md));
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
   line-height: 1.55;
   resize: none;
   /* Grows with the file so the page keeps a single scrollbar. */
@@ -5391,7 +5404,7 @@ tr.sb-comment-hover > th {
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-sm);
   background: var(--vscode-textCodeBlock-background, var(--sb-raised));
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-xs);
   line-height: 1.5;
 }
