@@ -11,6 +11,8 @@ export interface ReviewTrayState {
 export interface ReviewTrayCallbacks {
   onCopyImage?(id: string): void;
   onCopyAll(): void;
+  /** Deletes every note but stays in review mode. */
+  onClear(): void;
   onExit(): void;
 }
 
@@ -149,6 +151,11 @@ export function createReviewTray(
   // The exact text on the clipboard, collapsed by default so the tray stays small.
   const details = el(doc, 'details', 'sb-review-copied-text');
   const summary = el(doc, 'summary', '', 'Show copied text');
+  const clearBtn = iconButton(doc, 'trash', 'Delete all notes', () => callbacks.onClear());
+  clearBtn.classList.add('sb-review-clear');
+  // Inside <summary>, a click would also open or close the section.
+  clearBtn.addEventListener('click', (e) => e.preventDefault());
+  summary.append(clearBtn);
   const pre = el(doc, 'pre', 'sb-review-raw');
   const snipStrip = el(doc, 'div', 'sb-review-snips');
   details.append(summary, pre, snipStrip);
