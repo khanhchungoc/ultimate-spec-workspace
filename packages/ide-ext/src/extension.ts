@@ -5,8 +5,9 @@ import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
+import { makeExcludeMatcher } from './explorerExclude';
 
-/** Dependency, build and cache folders left out of file lists (hidden "." folders are too, except .github). */
+/** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
 /** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
 const REVIEW_SNIP_DIR = '.spec-review/snips';
@@ -143,7 +144,18 @@ function getIdeThemeKind(): 'light' | 'dark' {
     : 'dark';
 }
 
-function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeNode[] {
+/** VS Code's `files.exclude` for a folder: the file lists hide what its Explorer hides. */
+function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolean {
+  const patterns = vscode.workspace.getConfiguration('files', folderUri).get<Record<string, unknown>>('exclude');
+  return makeExcludeMatcher(patterns, process.platform === 'win32');
+}
+
+function walkSpecTree(
+  dirPath: string,
+  rootPath: string,
+  prefix = '',
+  isExcluded = explorerExcludeFor(vscode.Uri.file(rootPath))
+): FileTreeNode[] {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dirPath, { withFileTypes: true });
@@ -155,18 +167,14 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
   const files: FileTreeNode[] = [];
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') && entry.name !== '.github') continue;
     const fullPath = path.join(dirPath, entry.name);
     const rel = normalizeSlashes(path.relative(rootPath, fullPath));
+    if (isExcluded(rel)) continue;
     const nodePath = prefix ? `${prefix}/${rel}` : rel;
 
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      const children = walkSpecTree(fullPath, rootPath, prefix);
-      // Empty folders show too, so a folder made in the file list appears.
-      if (children.length > 0 || isEmptyDir(fullPath)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
-      }
+      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded);
+      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
     } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
     }
@@ -175,14 +183,6 @@ function walkSpecTree(dirPath: string, rootPath: string, prefix = ''): FileTreeN
   dirs.sort((a, b) => a.name.localeCompare(b.name));
   files.sort((a, b) => a.name.localeCompare(b.name));
   return [...dirs, ...files];
-}
-
-function isEmptyDir(dirPath: string): boolean {
-  try {
-    return fs.readdirSync(dirPath).length === 0;
-  } catch {
-    return false;
-  }
 }
 
 /** Every file in the workspace (absolute paths), searched for links on moves. */
@@ -234,14 +234,7 @@ function listWorkspaceTree(fallbackRootDir: string): FileTreeNode[] {
   const roots: FileTreeNode[] = [];
   for (const folder of folders) {
     const children = walkSpecTree(folder.uri.fsPath, folder.uri.fsPath, folder.name);
-    if (children.length > 0) {
-      roots.push({
-        name: folder.name,
-        path: folder.name,
-        kind: 'dir',
-        children,
-      });
-    }
+    roots.push({ name: folder.name, path: folder.name, kind: 'dir', children });
   }
   return roots;
 }
@@ -353,10 +346,16 @@ function readHtmlDiagramsFromDisk(
   return out;
 }
 
+/** A workspace-relative path the file lists hide (VS Code's `files.exclude`). */
 function hasSkippedDirSegment(relPath: string): boolean {
-  return normalizeSlashes(relPath)
-    .split('/')
-    .some((seg) => SKIP_DIRS.has(seg) || (seg.startsWith('.') && seg !== '.github'));
+  const rel = normalizeSlashes(relPath);
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (folders.length > 1) {
+    const [name, ...rest] = rel.split('/');
+    const folder = folders.find((f) => f.name === name);
+    return rest.length > 0 && explorerExcludeFor(folder?.uri)(rest.join('/'));
+  }
+  return explorerExcludeFor(folders[0]?.uri)(rel);
 }
 
 /**
@@ -1030,6 +1029,12 @@ export function activate(context: vscode.ExtensionContext) {
   statusBarItem.tooltip = 'Open BA Spec Browser';
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);
+  // The file lists follow VS Code's Explorer: re-list when its hidden-files setting changes.
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('files.exclude')) afterFileOp([]);
+    })
+  );
 
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(

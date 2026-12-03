@@ -126,6 +126,11 @@ body {
   --sb-tone-4: var(--sb-syn-type);
   --sb-tone-5: var(--sb-alert-caution);
   --sb-guide-highlight: #475569;
+  /* Gherkin step phases and tags: four well-spaced hues at the calm weight of the rest of the UI. */
+  --sb-gh-given: #2f7a5b;
+  --sb-gh-when: #2d62a6;
+  --sb-gh-then: #8a4a87;
+  --sb-gh-tag: #8a6a3c;
   /* File-tree icon tints, one per file group (see getFileTreeIconTone). */
   --sb-ft-doc: var(--sb-ide-ft-doc, #3b82f6);
   --sb-ft-data: var(--sb-ide-ft-data, #16a34a);
@@ -133,7 +138,6 @@ body {
   --sb-ft-code: var(--sb-ide-ft-code, #8b5cf6);
   --sb-ft-image: var(--sb-ide-ft-image, #0d9488);
   --sb-font-size: 14px;
-  --sb-font-mono: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace));
 
   /* Semantic palettes: comments (amber), diff add/remove, overlays. Raw values live only here. */
   --sb-comment: #d97706;
@@ -176,11 +180,15 @@ body {
 :root {
   --sb-font-vscode: var(--vscode-font-family, var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif));
   --sb-font-ui: "Inter Variable", var(--sb-font-vscode);
+  /* Code: bundled JetBrains Mono (open letter shapes, 0/O and 1/l/I distinct); "VS Code" uses the editor font. */
+  --sb-font-mono-vscode: var(--vscode-editor-font-family, var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace));
+  --sb-font-mono: "JetBrains Mono Variable", var(--sb-font-mono-vscode);
   font-feature-settings: "cv05", "cv08";
 }
 
 :root[data-font="vscode"] {
   --sb-font-ui: var(--sb-font-vscode);
+  --sb-font-mono: var(--sb-font-mono-vscode);
   font-feature-settings: normal;
 }
 
@@ -211,6 +219,8 @@ body {
 .sb-root[data-font-size="small"] { --sb-font-size: 13px; }
 .sb-root[data-font-size="medium"] { --sb-font-size: 14px; }
 .sb-root[data-font-size="large"] { --sb-font-size: 16px; }
+/* Code blocks scale with the font-size setting, a touch smaller than body text. */
+.sb-root { --sb-code-font-size: calc(var(--sb-font-size) * 0.9); }
 
 .sb-root[data-theme="light"] {
   color-scheme: light;
@@ -252,6 +262,10 @@ body {
   --sb-secondary-bg: var(--sb-ide-secondary-bg, var(--bg-soft, #232325));
   --sb-secondary-fg: var(--sb-ide-secondary-fg, var(--text-main, #ededed));
   --sb-guide-highlight: #71717a;
+  --sb-gh-given: #7cc5a1;
+  --sb-gh-when: #82aee6;
+  --sb-gh-then: #d29ccf;
+  --sb-gh-tag: #c8a776;
   --sb-ft-doc: var(--sb-ide-ft-doc, #5aa2ff);
   --sb-ft-data: var(--sb-ide-ft-data, #4ec27a);
   --sb-ft-diagram: var(--sb-ide-ft-diagram, #f0933a);
@@ -1231,9 +1245,22 @@ body {
   color: var(--sb-fg);
 }
 
+/* Row frames are drawn on a layer above the sticky icon and badge strips, so those never clip them. */
+.sb-tree-item:is(:focus-visible, .is-selected:not(.active), .is-drop-target)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
 .sb-tree-item:focus-visible {
-  outline: 1px solid var(--sb-accent);
-  outline-offset: -1px;
+  outline: none;
+}
+
+.sb-tree-item:focus-visible::after {
+  box-shadow: inset 0 0 0 1px var(--sb-accent);
 }
 
 /* Busy bar: thin sliding bar over the top of the tree while a file operation runs. */
@@ -1282,8 +1309,11 @@ body {
 .sb-tree-item.is-selected:not(.active) {
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 9%, transparent);
   background: var(--sb-row-tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
   color: var(--sb-fg);
+}
+
+.sb-tree-item.is-selected:not(.active):not(:focus-visible)::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
 }
 
 .sb-tree-item.is-drop-target {
@@ -1293,8 +1323,15 @@ body {
 .sb-tree-item.is-drop-target,
 .sb-tree.is-drop-root {
   background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+}
+
+.sb-tree.is-drop-root {
   outline: 1px dashed var(--sb-accent);
   outline-offset: -1px;
+}
+
+.sb-tree-item.is-drop-target::after {
+  border: 1px dashed var(--sb-accent);
 }
 
 .sb-tree.is-dragging .sb-tree-item.is-selected {
@@ -1391,6 +1428,7 @@ body {
   flex-shrink: 0;
   margin-left: auto;
   align-self: stretch;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
 }
 
@@ -2131,7 +2169,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-doc code {
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: 0.9em;
   padding: 1px var(--space-4);
   border-radius: var(--radius-sm);
@@ -2420,12 +2458,14 @@ a[data-spec-link]:focus-visible,
   border-radius: var(--radius-sm);
   padding: 10px var(--space-12);
   overflow-x: auto;
-  font-size: var(--vscode-editor-font-size, var(--text-sm));
+  font-size: var(--sb-code-font-size);
   line-height: 1.5;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
 }
 
-/* Gherkin: keywords in the accent colour; long lines wrap and hang under the text after the keyword. */
+/* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
+   with the And / But under it) and the @tags in their own theme syntax colour.
+   Long lines wrap and hang under the text after the keyword. */
 .spec-gherkin code { display: block; }
 .gh-line {
   white-space: pre-wrap;
@@ -2434,7 +2474,11 @@ a[data-spec-link]:focus-visible,
   text-indent: calc(-1 * var(--gh-indent, 0));
   min-height: 1lh;
 }
-.gh-kw { color: var(--sb-accent); font-weight: 600; }
+.gh-kw { color: var(--sb-fg); font-weight: 600; }
+.gh-kw.gh-given { color: var(--sb-gh-given); }
+.gh-kw.gh-when { color: var(--sb-gh-when); }
+.gh-kw.gh-then { color: var(--sb-gh-then); }
+.gh-tag { color: var(--sb-gh-tag); }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
@@ -2503,7 +2547,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-frontmatter-key {
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--sb-secondary);
@@ -2574,7 +2618,7 @@ a[data-spec-link]:focus-visible,
 .spec-frontmatter-nested,
 .spec-frontmatter-raw {
   margin: 0;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2640,7 +2684,7 @@ a[data-spec-link]:focus-visible,
 .sb-doc .sb-raw-textarea.sb-seamless-raw {
   width: 100%;
   box-sizing: border-box;
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-md);
   line-height: 1.5;
   background: transparent;
@@ -2659,13 +2703,13 @@ a[data-spec-link]:focus-visible,
   width: 100%;
   box-sizing: border-box;
   padding: 10px var(--space-12);
-  font-size: var(--vscode-editor-font-size, var(--text-sm));
+  font-size: var(--sb-code-font-size);
   line-height: 1.5;
   border-radius: var(--radius-sm);
   border: none;
   background: var(--sb-raised);
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--sb-font-mono);
   resize: none;
   field-sizing: content;
   overflow-x: auto;
@@ -2739,7 +2783,7 @@ a[data-spec-link]:focus-visible,
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   background: var(--sb-input-bg);
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-sm);
   line-height: 1.5;
   resize: vertical;
@@ -3480,7 +3524,7 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-path {
   font-size: var(--text-xs);
   color: var(--sb-muted);
-  font-family: var(--vscode-editor-font-family, var(--font-mono, monospace));
+  font-family: var(--sb-font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3599,7 +3643,7 @@ th:focus-within .sb-col-handle-btn,
   overflow-x: auto;
   font-size: var(--text-sm);
   line-height: 1.5;
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--sb-font-mono);
 }
 
 .sb-diagram-fullscreen {
@@ -4809,8 +4853,8 @@ th:focus-within .sb-col-handle-btn,
   border-radius: 0;
   background: transparent;
   color: var(--sb-fg);
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: var(--vscode-editor-font-size, var(--text-md));
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
   line-height: 1.55;
   resize: none;
   /* Grows with the file so the page keeps a single scrollbar. */
@@ -5360,7 +5404,7 @@ tr.sb-comment-hover > th {
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-sm);
   background: var(--vscode-textCodeBlock-background, var(--sb-raised));
-  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-xs);
   line-height: 1.5;
 }

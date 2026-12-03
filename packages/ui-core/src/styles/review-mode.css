@@ -152,7 +152,7 @@ img.sb-review-noted,
   padding: 0 var(--space-12) var(--space-8);
   max-height: 40vh;
   overflow: auto;
-  font-family: var(--font-mono);
+  font-family: var(--sb-font-mono);
   font-size: var(--text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

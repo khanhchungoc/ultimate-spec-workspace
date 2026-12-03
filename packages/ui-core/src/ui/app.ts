@@ -1976,18 +1976,88 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let closeActiveTableViewMenu: (() => void) | null = null;
 
+  /**
+   * Lays the table out once off-screen with no wrapping, inside `host` so it
+   * picks up the same fonts, to read each column's one-line width and the
+   * width a table has there.
+   */
+  function measureTableLayout(block: SpecBlock, host: HTMLElement): { natural: number[]; available: number } | null {
+    if (!block.table || !host.isConnected) return null;
+    const probe = document.createElement('div');
+    probe.className = 'sb-block';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'height:0;margin:0;overflow:hidden;visibility:hidden;contain:layout paint;';
+    probe.innerHTML = renderBlockHtml({ ...block, table: { ...block.table, colWidths: undefined } });
+    const wrapEl = probe.querySelector('.spec-table-wrap') as HTMLElement | null;
+    const tableEl = wrapEl?.querySelector('table') as HTMLTableElement | null;
+    if (!wrapEl || !tableEl) return null;
+    tableEl.style.width = 'max-content';
+    tableEl.querySelectorAll('th, td').forEach((cell) => {
+      (cell as HTMLElement).style.whiteSpace = 'nowrap';
+    });
+    host.appendChild(probe);
+    if (host === docEl) tablesSizedForWidth = docEl.clientWidth;
+    try {
+      const natural = Array.from(tableEl.querySelectorAll('thead th')).map(
+        (th) => Math.ceil(th.getBoundingClientRect().width) + 2
+      );
+      // Edit mode adds a 1px frame on each side.
+      return { natural, available: wrapEl.clientWidth - 2 };
+    } finally {
+      probe.remove();
+    }
+  }
+
+  /** Re-sizes auto-width tables in place when the document column changes width. */
+  function refitAutoTables() {
+    const wrappers = docEl.querySelectorAll<HTMLElement>(
+      ':scope > .sb-block[data-block-type="table"]:not(.sb-editing)'
+    );
+    if (wrappers.length === 0) return;
+    const blocks = parseSpecBlocks(currentText);
+    wrappers.forEach((wrapper) => {
+      const idx = Number(wrapper.dataset.blockIdx);
+      const block = blocks[idx];
+      const tableEl = wrapper.querySelector('.spec-table-wrap > table') as HTMLTableElement | null;
+      if (!block?.table || !tableEl || String(block.startLine) !== wrapper.dataset.startLine) return;
+      const widths = resolveTableDisplayWidths(blocks, idx);
+      const cols = tableEl.querySelectorAll('colgroup > col');
+      const ths = tableEl.querySelectorAll('thead th');
+      if (widths.length !== ths.length || cols.length !== ths.length) return;
+      widths.forEach((w, i) => {
+        for (const el of [cols[i], ths[i]] as HTMLElement[]) {
+          el.style.width = `${w}px`;
+          el.style.minWidth = `${w}px`;
+        }
+      });
+      tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+    });
+  }
+
+  // Document width the tables were last sized for (the side panels can change it after a render).
+  let tablesSizedForWidth = 0;
+  let refitTimer: ReturnType<typeof setTimeout> | null = null;
+  new ResizeObserver(() => {
+    if (!tablesSizedForWidth || docEl.clientWidth === tablesSizedForWidth) return;
+    if (refitTimer) clearTimeout(refitTimer);
+    refitTimer = setTimeout(refitAutoTables, 80);
+  }).observe(docEl);
+
   function resolveTableDisplayWidths(
     blocks: SpecBlock[],
     blockIdx: number,
-    containerWidth: number,
-    isSpotlight = false
+    containerWidth?: number,
+    host: HTMLElement = docEl
   ): number[] {
     const block = blocks[blockIdx];
     const explicit = pickTableWidths(getPersonalTableWidths(blocks, blockIdx), block.table?.colWidths);
     if (explicit?.length) return explicit;
     if (!block.table) return [];
-    return computeAutoTableColumnWidths(block.table.headers, block.table.rows, containerWidth, {
-      isSpotlight,
+    const measured = measureTableLayout(block, host);
+    const available =
+      containerWidth ?? (measured?.available || Math.max(320, Math.floor((docEl.clientWidth || 760) - 100)));
+    return computeAutoTableColumnWidths(block.table.headers, block.table.rows, available, {
+      contentWidths: measured?.natural,
     });
   }
 
@@ -2089,8 +2159,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
   ) {
     if (!block.table) return;
-    const widthFallback = opts.containerWidth ?? Math.max(320, Math.floor((docEl.clientWidth || 760) - 84));
-    const displayWidths = resolveTableDisplayWidths(blocks, blockIdx, widthFallback, Boolean(opts.isSpotlight));
+    const displayWidths = resolveTableDisplayWidths(
+      blocks,
+      blockIdx,
+      opts.containerWidth,
+      wrapper.parentElement ?? docEl
+    );
     const renderBlock =
       displayWidths.length > 0
         ? { ...block, table: { ...block.table, colWidths: displayWidths } }
@@ -2798,11 +2872,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditorDirty = false;
     setEditingToolbar(true);
     if (block.type === 'table') {
-      const containerWidth = Math.max(
-        320,
-        Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - (isSpotlight ? 48 : 84))
+      const spotlightWidth = isSpotlight
+        ? Math.max(320, Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - 48))
+        : undefined;
+      const initialWidths = resolveTableDisplayWidths(
+        blocks,
+        blockIdx,
+        spotlightWidth,
+        blockEl.parentElement ?? docEl
       );
-      const initialWidths = resolveTableDisplayWidths(blocks, blockIdx, containerWidth, isSpotlight);
       const handle = mountTableEditor(
         blockEl,
         block,
