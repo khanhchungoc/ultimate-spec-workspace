@@ -2210,14 +2210,25 @@ a[data-spec-link]:focus-visible,
 
 .spec-frontmatter-tag {
   --sb-tag: var(--sb-tone-0);
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 1px var(--space-8);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--sb-tag) 13%, transparent);
-  border: 1px solid color-mix(in srgb, var(--sb-tag) 28%, transparent);
+  background: var(--sb-raised);
+  border: 1px solid var(--sb-border);
   font-size: var(--text-sm);
-  font-weight: 500;
-  color: color-mix(in srgb, var(--sb-tag) 72%, var(--sb-fg));
+  color: var(--sb-fg);
+}
+
+/* Quiet colour: neutral pill, small coloured dot per tag (stays calm with many tags). */
+.spec-frontmatter-tag::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--sb-tag);
 }
 
 .spec-frontmatter-tag[data-tone="1"] { --sb-tag: var(--sb-tone-1); }
