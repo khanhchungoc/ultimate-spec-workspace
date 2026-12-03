@@ -324,3 +324,13 @@ export function convertSelectedPartInBlock(
 
   return convertBlockSyntax(block, target);
 }
+
+/**
+ * True while text typed on a new blank line could still become a block marker
+ * (`#`, `-`, `>`, `1.` …). The line waits for the next key: `- ` then starts a list,
+ * `-x` stays a paragraph.
+ */
+export function isBlockMarkerPrefix(text: string): boolean {
+  // `12 ` also waits: committing it would drop the space before the next word.
+  return /^(#{1,6}|[-*+>]|\d{1,9}[.)]?|\d{1,9} +)$/.test(text);
+}
