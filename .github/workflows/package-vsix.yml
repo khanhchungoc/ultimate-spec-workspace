@@ -32,13 +32,13 @@ jobs:
       - run: npm run build
 
       - name: Upload web version for GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: packages/web/dist
 
       - name: Bump patch version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           npm version patch --no-git-tag-version --workspaces --include-workspace-root
           NEW_VER=$(node -p "require('./packages/ide-ext/package.json').version")
@@ -60,7 +60,7 @@ jobs:
           mv packages/ide-ext/*.vsix ./
 
       - name: Commit VSIX to repo
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -85,7 +85,7 @@ jobs:
 
   pages:
     # The web version (packages/web) goes live on GitHub Pages with every main build.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: package
     runs-on: ubuntu-latest
     permissions:
