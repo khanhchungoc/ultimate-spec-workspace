@@ -161,6 +161,7 @@ import {
 import { openTableSpotlightDialog, type TableSpotlightHandle } from './tableSpotlight.ts';
 import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
+import { createFindBar } from './findReplace.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
 import {
   replaceCrossBlockSelection,
@@ -311,6 +312,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
+          <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
         </div>
@@ -421,6 +423,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
+  const findBtnEl = container.querySelector('#sb-find-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
     if (!activePath) return;
@@ -434,6 +437,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     renderDocument();
   }
+
+  const findBar = createFindBar(document, {
+    docEl,
+    rawTextarea: () => (isRawDocMode ? (docEl.querySelector('.sb-raw-doc-textarea') as HTMLTextAreaElement | null) : null),
+    canReplace: () => Boolean(activePath) && isMarkdownFile(activePath) && !detectMergeConflict(currentText),
+    prepareReplace: () => {
+      if (activeEditor) activeEditor.handle.commit();
+      return currentText;
+    },
+    applySource: (next) => mutateCommentsMarkdown(() => next),
+  });
+  rootEl.appendChild(findBar.el);
+  findBtnEl.addEventListener('click', () => (findBar.isOpen() ? findBar.close() : findBar.open(false)));
 
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -6002,7 +6018,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    const isFindKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+    const isReplaceKey =
+      (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') ||
+      (e.metaKey && e.altKey && e.code === 'KeyF');
+    if (isFindKey || isReplaceKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      findBar.open(isReplaceKey);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       e.stopPropagation();
       void saveToDisk();
