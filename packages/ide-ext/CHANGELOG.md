@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Find and replace inside the open file: `Ctrl/⌘+F` to find, `Ctrl+H` (`⌘+⌥+F` on Mac) to replace, or the search button in the toolbar.
 - Rename the extension listing to Ultimate Spec Explorer. The extension ID remains `KhanhChu.ultimate-spec-browser`.
 
 ## 0.2.40
