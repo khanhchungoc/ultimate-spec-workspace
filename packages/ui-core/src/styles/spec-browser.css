@@ -1402,14 +1402,31 @@ body {
   display: none;
 }
 
-.sb-info-card > .sb-file-meta-panel {
+.sb-info-card > .sb-file-meta-panel,
+.sb-doc-top-accordions > .sb-file-meta-panel {
   border: none;
   border-radius: 0;
   background: transparent;
 }
 
-.sb-info-card > .sb-file-meta-panel + .sb-file-meta-panel {
+.sb-info-card > .sb-file-meta-panel + .sb-file-meta-panel,
+.sb-doc-top-accordions > .sb-file-meta-panel + .sb-file-meta-panel {
   border-top: 1px solid var(--sb-border);
+}
+
+.sb-doc-top-accordions {
+  margin-bottom: var(--space-16);
+  padding-bottom: var(--space-8);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-doc-top-accordions.is-narrow-only,
+.sb-doc-top-accordions > .sb-narrow-only {
+  display: none;
+}
+
+.sb-doc-outline-body {
+  padding: var(--space-4) var(--space-4) var(--space-8) var(--space-12);
 }
 
 .sb-jira-panel-header .sb-jira-edit-btn {
@@ -1639,6 +1656,25 @@ body {
 }
 
 @media (max-width: 960px) {
+  .sb-doc-top-accordions.is-narrow-only,
+  .sb-doc-top-accordions > .sb-narrow-only {
+    display: block;
+  }
+
+  #sb-rp-tab-outline,
+  #sb-rp-pane-outline {
+    display: none;
+  }
+
+  .sb-right-panel .sb-comments-pane[hidden] {
+    display: block;
+  }
+
+  #sb-rp-tab-comments {
+    color: var(--sb-fg);
+    border-bottom-color: var(--sb-accent);
+  }
+
   .sb-main-layout {
     flex-direction: column;
     padding-right: 0;

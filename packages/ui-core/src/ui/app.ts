@@ -558,8 +558,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateRightPanelMetadata() {
     if (!activePath || !isMarkdownFile(activePath)) return;
-    const grid = rightPanelEl.querySelector('.sb-file-meta-grid') as HTMLElement | null;
-    if (!grid) return;
+    const grids = container.querySelectorAll<HTMLElement>('.sb-file-meta-grid');
+    if (grids.length === 0) return;
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const entries = buildFileMetadataEntries({
       relativePath: activePath,
@@ -567,7 +567,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fileMeta: metaForActive,
       loadState: activeFileMetaState,
     });
-    grid.innerHTML = renderFileMetadataRowsHtml(entries);
+    const html = renderFileMetadataRowsHtml(entries);
+    grids.forEach((grid) => {
+      grid.innerHTML = html;
+    });
   }
 
   async function refreshActiveFileMetadata(relPath: string) {
@@ -1106,18 +1109,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function setActiveOutlineItem(headingId: string, force = false) {
     if (!force && headingId === activeOutlineId) return;
     activeOutlineId = headingId;
-    const listEl = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
-    if (!listEl) return;
+    const listEls = container.querySelectorAll<HTMLElement>('.sb-outline-list');
+    if (listEls.length === 0) return;
+    const rightPanelList = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
     let activeItem: HTMLElement | null = null;
-    listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
-      const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
-      item.classList.toggle('is-active', isActive);
-      if (isActive) {
-        item.setAttribute('aria-current', 'location');
-        activeItem = item;
-      } else {
-        item.removeAttribute('aria-current');
-      }
+    listEls.forEach((listEl) => {
+      listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
+        const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
+        item.classList.toggle('is-active', isActive);
+        if (isActive) {
+          item.setAttribute('aria-current', 'location');
+          if (listEl === rightPanelList) {
+            activeItem = item;
+          }
+        } else {
+          item.removeAttribute('aria-current');
+        }
+      });
     });
     const item = activeItem as HTMLElement | null;
     const paneEl = activeOutlineHostEl;
@@ -2711,6 +2719,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
     docEl.innerHTML = '';
 
+    const topAccordionsEl = document.createElement('div');
+    topAccordionsEl.className = 'sb-doc-top-accordions';
+    docEl.appendChild(topAccordionsEl);
+
     if (blocks.length === 0) {
       const emptyAddWrap = document.createElement('div');
       emptyAddWrap.className = 'sb-empty-add-wrap';
@@ -3041,7 +3053,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       docEl.appendChild(wrapper);
     }
 
-    renderRightPanel(jiraFrontmatter, outlineHeadings);
+    renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
+    renderRightPanel(outlineHeadings);
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
@@ -3051,10 +3064,175 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function renderRightPanel(
+  function buildOutlineList(outlineHeadings: Array<{ id: string; depth: number; title: string }>): HTMLElement {
+    const listEl = document.createElement('div');
+    listEl.className = 'sb-outline-list';
+
+    for (const h of outlineHeadings) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sb-outline-item';
+      btn.setAttribute('data-depth', String(h.depth));
+      btn.dataset.outlineId = h.id;
+      btn.textContent = h.title;
+      btn.title = h.title;
+      btn.addEventListener('click', () => {
+        const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
+        if (!target) return;
+        if (target.classList.contains('sb-section-hidden')) {
+          collapsedHeadings.clear();
+          applyHeadingCollapse();
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      listEl.appendChild(btn);
+    }
+
+    return listEl;
+  }
+
+  function createDetailsAccordion(jiraFrontmatter: {
+    block: SpecBlock;
+    blockIdx: number;
+    gridHtml: string;
+  }): HTMLDetailsElement {
+    const card = document.createElement('details');
+    card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
+    card.open = !detailsCollapsed;
+    card.setAttribute('aria-label', 'Document details');
+    let detailsLastOpen = card.open;
+    card.addEventListener('toggle', () => {
+      if (card.open === detailsLastOpen) return;
+      detailsLastOpen = card.open;
+      setDetailsCollapsed(!card.open);
+    });
+
+    const header = document.createElement('summary');
+    header.className = 'sb-file-meta-summary sb-jira-panel-header';
+    header.innerHTML = `
+      <span class="sb-file-meta-title">Details</span>
+      <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'sb-jira-panel-body';
+    body.innerHTML = jiraFrontmatter.gridHtml;
+
+    card.append(header, body);
+
+    const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
+    editBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      card.open = true;
+      const val = jiraFrontmatter.block.value ?? '';
+      body.innerHTML = '';
+      const textarea = document.createElement('textarea');
+      textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
+      textarea.value = val;
+      textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
+
+      const actions = document.createElement('div');
+      actions.className = 'sb-jira-edit-actions';
+      actions.innerHTML = `
+        <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
+        <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
+      `;
+
+      body.append(textarea, actions);
+      editBtn.hidden = true;
+      textarea.focus();
+
+      const saveFm = () => {
+        const nextMd = `---\n${textarea.value}\n---`;
+        if (nextMd !== jiraFrontmatter.block.raw) {
+          applyDocumentMutation(
+            spliceBlockLines(
+              currentText,
+              jiraFrontmatter.block.startLine,
+              jiraFrontmatter.block.endLine,
+              nextMd
+            )
+          );
+          recomputeDiffs();
+          updateSaveUi();
+        }
+        renderDocument();
+      };
+
+      actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
+      actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
+      textarea.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          saveFm();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          renderDocument();
+        }
+      });
+    });
+
+    return card;
+  }
+
+  function renderDocumentTopAccordions(
+    hostEl: HTMLElement,
     jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null,
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
+    hostEl.innerHTML = '';
+    if (!activePath) {
+      hostEl.hidden = true;
+      return;
+    }
+    hostEl.hidden = false;
+    hostEl.classList.toggle('is-narrow-only', !jiraFrontmatter);
+
+    if (jiraFrontmatter) {
+      hostEl.appendChild(createDetailsAccordion(jiraFrontmatter));
+    }
+
+    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
+    const narrowFileMeta = createFileMetadataSection(document, {
+      entries: buildFileMetadataEntries({
+        relativePath: activePath,
+        text: currentText,
+        fileMeta: metaForActive,
+        loadState: activeFileMetaState,
+      }),
+      open: !fileMetadataCollapsed,
+      onToggle: (isOpen) => {
+        setFileMetadataCollapsed(!isOpen);
+        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
+          if (el !== narrowFileMeta && el.open !== isOpen) {
+            el.open = isOpen;
+          }
+        });
+      },
+    });
+    narrowFileMeta.classList.add('sb-narrow-only');
+    hostEl.appendChild(narrowFileMeta);
+
+    if (outlineHeadings.length > 0) {
+      const narrowOutline = document.createElement('details');
+      narrowOutline.className = 'sb-file-meta-panel sb-doc-outline-panel sb-narrow-only';
+      narrowOutline.open = false;
+      narrowOutline.setAttribute('aria-label', 'Document outline');
+
+      const summary = document.createElement('summary');
+      summary.className = 'sb-file-meta-summary';
+      summary.innerHTML = '<span class="sb-file-meta-title">Outline</span>';
+
+      const body = document.createElement('div');
+      body.className = 'sb-doc-outline-body';
+      body.appendChild(buildOutlineList(outlineHeadings));
+
+      narrowOutline.append(summary, body);
+      hostEl.appendChild(narrowOutline);
+    }
+  }
+
+  function renderRightPanel(outlineHeadings: Array<{ id: string; depth: number; title: string }>) {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
@@ -3064,11 +3242,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const outlineLabel = jiraFrontmatter
-      ? 'Details &amp; Outline'
-      : outlineHeadings.length > 0
-        ? 'Outline'
-        : 'Details';
+    const outlineLabel = outlineHeadings.length > 0 ? 'Outline' : 'File info';
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
 
@@ -3116,126 +3290,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.append(outlineHost, commentsHost);
     applyRightPanelLayout();
 
-    // Details and File metadata share one card (two collapsible sections), above the outline.
     const infoCard = document.createElement('div');
     infoCard.className = 'sb-info-card';
     outlineHost.appendChild(infoCard);
-
-    if (jiraFrontmatter) {
-      const card = document.createElement('details');
-      card.className = 'sb-jira-panel sb-file-meta-panel';
-      card.open = !detailsCollapsed;
-      card.setAttribute('aria-label', 'Document metadata');
-      let detailsLastOpen = card.open;
-      card.addEventListener('toggle', () => {
-        if (card.open === detailsLastOpen) return;
-        detailsLastOpen = card.open;
-        setDetailsCollapsed(!card.open);
-      });
-
-      const header = document.createElement('summary');
-      header.className = 'sb-file-meta-summary sb-jira-panel-header';
-      header.innerHTML = `
-        <span class="sb-file-meta-title">Details</span>
-        <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
-      `;
-
-      const body = document.createElement('div');
-      body.className = 'sb-jira-panel-body';
-      body.innerHTML = jiraFrontmatter.gridHtml;
-
-      card.append(header, body);
-      infoCard.appendChild(card);
-
-      const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
-      editBtn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        card.open = true;
-        const val = jiraFrontmatter.block.value ?? '';
-        body.innerHTML = '';
-        const textarea = document.createElement('textarea');
-        textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
-        textarea.value = val;
-        textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
-
-        const actions = document.createElement('div');
-        actions.className = 'sb-jira-edit-actions';
-        actions.innerHTML = `
-          <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
-          <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
-        `;
-
-        body.append(textarea, actions);
-        editBtn.hidden = true;
-        textarea.focus();
-
-        const saveFm = () => {
-          const nextMd = `---\n${textarea.value}\n---`;
-          if (nextMd !== jiraFrontmatter.block.raw) {
-            applyDocumentMutation(
-              spliceBlockLines(
-                currentText,
-                jiraFrontmatter.block.startLine,
-                jiraFrontmatter.block.endLine,
-                nextMd
-              )
-            );
-            recomputeDiffs();
-            updateSaveUi();
-          }
-          renderDocument();
-        };
-
-        actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
-        actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
-        textarea.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-            e.preventDefault();
-            saveFm();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            renderDocument();
-          }
-        });
-      });
-    }
-
-    if (outlineHeadings.length > 0) {
-      const outlineSection = document.createElement('nav');
-      outlineSection.className = 'sb-outline-panel';
-      outlineSection.setAttribute('aria-label', 'Document headings');
-
-      const titleEl = document.createElement('div');
-      titleEl.className = 'sb-outline-title';
-      titleEl.textContent = 'Outline';
-      outlineSection.appendChild(titleEl);
-
-      const listEl = document.createElement('div');
-      listEl.className = 'sb-outline-list';
-
-      for (const h of outlineHeadings) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sb-outline-item';
-        btn.setAttribute('data-depth', String(h.depth));
-        btn.dataset.outlineId = h.id;
-        btn.textContent = h.title;
-        btn.title = h.title;
-        btn.addEventListener('click', () => {
-          const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
-          if (!target) return;
-          if (target.classList.contains('sb-section-hidden')) {
-            collapsedHeadings.clear();
-            applyHeadingCollapse();
-          }
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-        listEl.appendChild(btn);
-      }
-
-      outlineSection.appendChild(listEl);
-      outlineHost.appendChild(outlineSection);
-    }
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const fileMetaSection = createFileMetadataSection(document, {
@@ -3246,9 +3303,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         loadState: activeFileMetaState,
       }),
       open: !fileMetadataCollapsed,
-      onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
+      onToggle: (isOpen) => {
+        setFileMetadataCollapsed(!isOpen);
+        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
+          if (el !== fileMetaSection && el.open !== isOpen) {
+            el.open = isOpen;
+          }
+        });
+      },
     });
     infoCard.appendChild(fileMetaSection);
+
+    if (outlineHeadings.length > 0) {
+      const outlineSection = document.createElement('nav');
+      outlineSection.className = 'sb-outline-panel';
+      outlineSection.setAttribute('aria-label', 'Document headings');
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'sb-outline-title';
+      titleEl.textContent = 'Outline';
+      outlineSection.appendChild(titleEl);
+      outlineSection.appendChild(buildOutlineList(outlineHeadings));
+
+      outlineHost.appendChild(outlineSection);
+    }
+
     setActiveOutlineItem(activeOutlineId, true);
   }
 
