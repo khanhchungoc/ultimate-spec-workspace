@@ -9,6 +9,7 @@ import {
 } from '../src/diff/diffEngine.ts';
 import { createJumpPillController, renderDiffBlockHtml } from '../src/diff/diffUi.ts';
 import { diffBaseText, editKeepsReviewInSync } from '../src/diff/compareSession.ts';
+import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { renderInlineMarkdown } from '../src/markdown/renderer.ts';
 
 test('prose word-level diff captures additions and deletions while preserving whitespace', () => {
@@ -594,4 +595,27 @@ test('compare session: diff base and whether user edits move the AI-review snaps
   // Comparing: the shown diff is the old-version diff; follow the AI-review state itself.
   assert.equal(editKeepsReviewInSync(session, 'same', 'same', 5), true);
   assert.equal(editKeepsReviewInSync(session, 'reviewed', 'ai-edited', 0), false);
+});
+
+test('removed blocks record the current block they stood before (or none at the end)', () => {
+  const oldMd = '# Spec\n\nKeep one.\n\nGone middle.\n\nKeep two.\n\nGone end.\n';
+  const newMd = '# Spec\n\nKeep one.\n\nKeep two.\n';
+  const entries = computeSpecDiff(oldMd, newMd);
+  const removed = entries.filter((e) => e.status === 'removed');
+  assert.equal(removed.length, 2);
+  const keepTwo = parseSpecBlocks(newMd).find((b) => b.raw === 'Keep two.');
+  assert.ok(keepTwo);
+  assert.equal(removed[0].oldBlock?.raw, 'Gone middle.');
+  assert.equal(removed[0].beforeNewBlockId, keepTwo.id);
+  assert.equal(removed[1].oldBlock?.raw, 'Gone end.');
+  assert.equal(removed[1].beforeNewBlockId, undefined);
+  assert.equal(entries.find((e) => e.status !== 'removed')?.beforeNewBlockId, undefined);
+});
+
+test('a removed block next to an added one anchors before the added block', () => {
+  const entries = computeSpecDiff('A.\n\nOld para.\n\nC.\n', 'A.\n\n| X |\n| :- |\n| new |\n\nC.\n');
+  const removed = entries.find((e) => e.status === 'removed');
+  const added = entries.find((e) => e.status === 'added');
+  assert.ok(removed && added);
+  assert.equal(removed.beforeNewBlockId, added.newBlock?.id);
 });

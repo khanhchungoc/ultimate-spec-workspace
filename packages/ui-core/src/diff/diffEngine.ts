@@ -40,6 +40,11 @@ export interface BlockDiffEntry {
   wordTokens?: WordDiffToken[];
   tableDiff?: { headers: string[]; columns?: TableColumnDiff[]; rows: TableRowDiff[] };
   isDiagram?: boolean;
+  /**
+   * Removed blocks only: id of the current-document block it stood before, so the page can
+   * show it where it used to be. Absent when it stood after the last remaining block.
+   */
+  beforeNewBlockId?: string;
 }
 
 type AlignedStep =
@@ -578,6 +583,12 @@ function analyzeSpecDiff(lastReviewedMd: string, currentMd: string) {
   steps.forEach((step, stepIdx) => {
     const entry = buildEntryFromStep(step, oldBlocks, newBlocks);
     if (entry) {
+      if (entry.status === 'removed') {
+        const next = steps
+          .slice(stepIdx + 1)
+          .find((s): s is Exclude<AlignedStep, { kind: 'removed' }> => s.kind !== 'removed');
+        if (next) entry.beforeNewBlockId = newBlocks[next.newIdx]?.id;
+      }
       entries.push(entry);
       stepToEntryId.set(stepIdx, entry.id);
     }
