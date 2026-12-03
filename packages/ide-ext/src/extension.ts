@@ -3,7 +3,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test', '.spec-review']);
+/** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
+const REVIEW_SNIP_DIR = '.spec-review/snips';
+/** Snip folder as a workspace-relative path (multi-root: under the first folder, prefixed like other paths). */
+function reviewSnipDirRel(): string {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  return folders.length > 1 ? `${folders[0].name}/${REVIEW_SNIP_DIR}` : REVIEW_SNIP_DIR;
+}
 const SPEC_FILE_EXTENSIONS = [
   '.md',
   '.mmd',
@@ -309,6 +316,35 @@ const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
 const pendingHeadingByPath = new Map<string, string>();
 /** Every open spec browser webview, to keep their file lists in step. */
 const specBrowserWebviews = new Set<vscode.Webview>();
+
+/**
+ * Review mode lives in one spec browser panel at a time (the last one that
+ * turned it on). The sidebar mirrors its note counts and sends whole-file
+ * note requests back to it.
+ */
+type ReviewSyncState = { active: boolean; counts: Record<string, number> };
+const REVIEW_INACTIVE: ReviewSyncState = { active: false, counts: {} };
+let reviewOwner: vscode.WebviewPanel | undefined;
+let reviewSync: ReviewSyncState = REVIEW_INACTIVE;
+
+function setReviewSync(panel: vscode.WebviewPanel, state: unknown) {
+  const s = state as Partial<ReviewSyncState> | undefined;
+  if (s?.active) {
+    reviewOwner = panel;
+    reviewSync = { active: true, counts: s.counts && typeof s.counts === 'object' ? s.counts : {} };
+  } else {
+    if (panel !== reviewOwner) return;
+    reviewOwner = undefined;
+    reviewSync = REVIEW_INACTIVE;
+  }
+  specFilesView?.reviewStateChanged(reviewSync);
+}
+
+function requestFileNote(relPath: string) {
+  if (!reviewOwner || !relPath) return;
+  reviewOwner.reveal(undefined, false);
+  void reviewOwner.webview.postMessage({ type: 'addFileNote', path: relPath });
+}
 
 /** Folders opened or closed in one file list: show the same in every other one. */
 function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
@@ -713,6 +749,33 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'saveReviewSnip': {
+          const name = String(msg.fileName ?? '');
+          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
+          if (!/^[\w.-]+\.png$/.test(name) || !dirTarget) {
+            reply(false, undefined, 'Invalid snip name');
+            break;
+          }
+          fs.mkdirSync(dirTarget.resolved, { recursive: true });
+          const ignoreFile = path.join(path.dirname(dirTarget.resolved), '.gitignore');
+          if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
+          const filePath = path.join(dirTarget.resolved, name);
+          markRecentlySaved(filePath);
+          fs.writeFileSync(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
+          reply(true, `${reviewSnipDirRel()}/${name}`);
+          break;
+        }
+        case 'clearReviewSnips': {
+          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
+          if (dirTarget) fs.rmSync(dirTarget.resolved, { recursive: true, force: true });
+          reply(true);
+          break;
+        }
+        case 'reviewStateChanged': {
+          setReviewSync(webviewPanel, msg.state);
+          reply(true);
+          break;
+        }
         case 'openMergeEditor': {
           const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
@@ -752,6 +815,7 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     specBrowserWebviews.delete(webviewPanel.webview);
+    setReviewSync(webviewPanel, REVIEW_INACTIVE);
     viewStateSub.dispose();
     watcherSub.dispose();
     createSub.dispose();
@@ -849,6 +913,8 @@ export function activate(context: vscode.ExtensionContext) {
     getSettings: () => readSettings(context),
     saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
     getTheme: getIdeThemeKind,
+    getReviewState: () => reviewSync,
+    addFileNote: requestFileNote,
     watchGlob: WATCH_GLOB,
   });
 
@@ -895,6 +961,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const themeChangedListeners = new Set();
     const fileActivityListeners = new Set();
     const expandedDirsListeners = new Set();
+    const addFileNoteListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -916,6 +983,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         themeChangedListeners.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
+      } else if (msg.type === 'addFileNote') {
+        addFileNoteListeners.forEach((cb) => cb(msg.path));
       }
     });
 
@@ -983,6 +1052,13 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onExpandedDirsChanged: (cb) => {
         expandedDirsListeners.add(cb);
         return () => expandedDirsListeners.delete(cb);
+      },
+      reviewStateChanged: (state) => void callHost('reviewStateChanged', { state }),
+      saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
+      clearReviewSnips: () => callHost('clearReviewSnips'),
+      onAddFileNoteRequest: (cb) => {
+        addFileNoteListeners.add(cb);
+        return () => addFileNoteListeners.delete(cb);
       }
     };
 

@@ -1,10 +1,12 @@
 import './styles/ultimate-tokens.css';
 import './styles/spec-browser.css';
 import './styles/review-mode.css';
+import './styles/snip-capture.css';
 export type {
   ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
+  ReviewSyncState,
   StorageAdapter,
   StorageCapabilities,
   UserSettings,

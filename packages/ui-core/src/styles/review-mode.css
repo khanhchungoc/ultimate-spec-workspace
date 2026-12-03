@@ -145,6 +145,22 @@
   overflow: hidden;
 }
 
+.sb-review-item-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 72px;
+  object-fit: contain;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+}
+
+/* Hint that images and diagrams can be boxed in review mode. */
+.sb-review-mode img.spec-inline-img,
+.sb-review-mode .sb-image-preview img,
+.sb-review-mode .sb-diagram-card {
+  cursor: crosshair;
+}
+
 .sb-review-item-comment {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -204,4 +220,54 @@
     bottom: 8px;
     width: auto;
   }
+}
+
+/* File browser: per-file note counts and the whole-file note button (review mode only). */
+.sb-tree-note-count,
+.sb-tree-note-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.sb-tree-note-count ~ .sb-tree-note-btn,
+.sb-tree-note-count ~ .sb-tree-change,
+.sb-tree-note-btn ~ .sb-tree-change {
+  margin-left: 0;
+}
+
+.sb-tree-note-count {
+  min-width: 16px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sb-fg) 8%, transparent);
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+}
+
+.sb-tree-note-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.sb-tree-item:hover .sb-tree-note-btn,
+.sb-tree-item:focus-visible .sb-tree-note-btn {
+  opacity: 1;
+}
+
+.sb-tree-note-btn:hover {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
 }

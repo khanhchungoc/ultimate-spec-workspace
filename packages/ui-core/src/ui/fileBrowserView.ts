@@ -1,4 +1,4 @@
-import type { FileTreeNode, UserSettings } from '../adapter.ts';
+import type { FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
 import { createFileBrowser, type FileBrowserController } from './fileBrowser.ts';
 import type { FileActivityKind } from './fileActivity.ts';
 import { applyRootTheme } from './rootTheme.ts';
@@ -24,6 +24,11 @@ export interface FileBrowserViewHost {
   /** Expanded folders are shared with the Files drawer (settings.expandedDirs). */
   saveExpandedDirs(dirs: string[]): void;
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
+  /** Review mode state of the spec browser (note counts + whole-file note button). */
+  getReviewState?(): Promise<ReviewSyncState>;
+  onReviewState?(callback: (state: ReviewSyncState) => void): () => void;
+  /** Ask the spec browser in review mode to add a whole-file note. */
+  addFileNote?(relativePath: string): void;
 }
 
 export interface ActivityLogEntry {
@@ -45,7 +50,13 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     readText: (path) => host.readFile(path),
     open: (path, headingSlug) => host.open(path, headingSlug),
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
+    onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
   });
+  const applyReviewState = (state: ReviewSyncState | undefined) =>
+    browser.setReviewState({
+      active: Boolean(state?.active),
+      counts: new Map(Object.entries(state?.counts ?? {})),
+    });
   rootEl.appendChild(browser.el);
 
   let settings: UserSettings = { fontSize: 'medium' };
@@ -54,6 +65,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
   host.onActiveFile((path) => browser.setActivePath(path));
+  host.onReviewState?.(applyReviewState);
   host.onExpandedDirsChanged?.((dirs) => {
     browser.setExpandedDirs(dirs);
     browser.render();
@@ -78,6 +90,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
       if (entry.kind === 'seen') browser.setActivePath(entry.path);
       else browser.recordActivity(entry.path, entry.kind, entry.ageMs);
     }
+    if (host.getReviewState) applyReviewState(await host.getReviewState());
     browser.render();
   })();
 
