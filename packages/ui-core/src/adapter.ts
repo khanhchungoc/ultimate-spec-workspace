@@ -31,6 +31,11 @@ export interface StorageCapabilities {
   gitHistory: boolean;
   gitFetch: boolean;
   gitPush: boolean;
+  /**
+   * The host has its own file list beside the editor (VS Code sidebar view).
+   * The drawer then opens on hovering the Files button, not the left edge.
+   */
+  sidebarFileBrowser?: boolean;
 }
 
 export interface ExternalChangeEvent {

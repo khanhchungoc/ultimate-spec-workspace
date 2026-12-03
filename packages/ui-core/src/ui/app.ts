@@ -203,6 +203,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeFileMetaState: FileMetaLoadState = 'idle';
   let activeFileMetaSeq = 0;
   let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
+  /** VS Code: hover the Files button (not the left edge) to peek at the drawer. */
+  const hoverFromFilesButton = adapter.capabilities.sidebarFileBrowser === true;
+  /** Drawer was opened by hovering, so it closes again when the pointer leaves. */
+  let drawerOpenedByHover = false;
   const collapsedHeadings = new Set<string>();
   const expandedDirs = new Set<string>();
   const expandedHeadingFiles = new Set<string>();
@@ -1094,6 +1098,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function toggleDrawer(forceOpen?: boolean) {
     const opening = forceOpen ?? !drawerEl.classList.contains('open');
     if (!opening && drawerPinned && forceOpen !== false) return;
+    if (!opening) drawerOpenedByHover = false;
     drawerEl.classList.toggle('open', opening);
     drawerBtnEl.classList.toggle('active', opening);
     drawerBtnEl.setAttribute('aria-expanded', String(opening));
@@ -3640,7 +3645,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
-  drawerBtnEl.addEventListener('click', () => void toggleDrawer());
+  drawerBtnEl.addEventListener('click', () => {
+    // A click on a hover-opened drawer keeps it open instead of closing it.
+    if (drawerOpenedByHover && drawerEl.classList.contains('open')) {
+      drawerOpenedByHover = false;
+      return;
+    }
+    void toggleDrawer();
+  });
   container.querySelector('#sb-drawer-close')?.addEventListener('click', () => {
     if (drawerPinned) {
       drawerPinned = false;
@@ -3670,32 +3682,42 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderTreeView();
   });
 
-  drawerHoverZoneEl.addEventListener('mouseenter', () => {
+  function openDrawerOnHover() {
     if (drawerHoverTimer) {
       clearTimeout(drawerHoverTimer);
       drawerHoverTimer = null;
     }
-    if (!drawerPinned) void toggleDrawer(true);
-  });
+    if (drawerPinned || drawerEl.classList.contains('open')) return;
+    drawerOpenedByHover = hoverFromFilesButton;
+    void toggleDrawer(true);
+  }
+
+  function scheduleDrawerHoverClose() {
+    if (drawerPinned || drawerEl.classList.contains('is-resizing') || document.activeElement === drawerSearchEl) {
+      return;
+    }
+    if (hoverFromFilesButton && !drawerOpenedByHover) return; // opened by click: stays open
+    drawerHoverTimer = setTimeout(() => {
+      if (!drawerPinned && !drawerEl.matches(':hover') && !drawerBtnEl.matches(':hover')) {
+        void toggleDrawer(false);
+      }
+    }, 240);
+  }
+
+  if (hoverFromFilesButton) {
+    drawerHoverZoneEl.hidden = true;
+    drawerBtnEl.addEventListener('mouseenter', openDrawerOnHover);
+    drawerBtnEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
+  } else {
+    drawerHoverZoneEl.addEventListener('mouseenter', openDrawerOnHover);
+  }
   drawerEl.addEventListener('mouseenter', () => {
     if (drawerHoverTimer) {
       clearTimeout(drawerHoverTimer);
       drawerHoverTimer = null;
     }
   });
-  drawerEl.addEventListener('mouseleave', () => {
-    if (
-      !drawerPinned &&
-      !drawerEl.classList.contains('is-resizing') &&
-      document.activeElement !== drawerSearchEl
-    ) {
-      drawerHoverTimer = setTimeout(() => {
-        if (!drawerPinned && !drawerEl.matches(':hover')) {
-          void toggleDrawer(false);
-        }
-      }, 240);
-    }
-  });
+  drawerEl.addEventListener('mouseleave', scheduleDrawerHoverClose);
 
   drawerResizerEl.addEventListener('mousedown', (e) => {
     e.preventDefault();

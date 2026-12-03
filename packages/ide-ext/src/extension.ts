@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test']);
 const SPEC_FILE_EXTENSIONS = [
@@ -49,6 +50,28 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.eml',
   '.msg',
 ]);
+const WATCH_GLOB = '**/*.{md,html,mmd,mermaid,xlsx,csv,tsv,eml,msg,png,jpg,jpeg,webp,gif,svg,avif,bmp,ico}';
+
+/** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
+const recentlySaved = new Map<string, number>();
+const savedKey = (resolvedPath: string) =>
+  process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
+
+function markRecentlySaved(resolvedPath: string) {
+  recentlySaved.set(savedKey(resolvedPath), Date.now());
+}
+
+function wasRecentlySaved(resolvedPath: string): boolean {
+  const key = savedKey(resolvedPath);
+  const ts = recentlySaved.get(key);
+  if (ts === undefined) return false;
+  if (Date.now() - ts < 1000) return true;
+  recentlySaved.delete(key);
+  return false;
+}
+
+let specFilesView: SpecFilesView | undefined;
+
 const DEFAULT_SETTINGS = {
   fontSize: 'medium',
   theme: 'auto',
@@ -286,22 +309,6 @@ function bindSpecBrowserWebview(
   let currentRelPath = initialRelPath;
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
-  const recentlySaved = new Map<string, number>();
-
-  const markRecentlySaved = (resolvedPath: string) => {
-    const key = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
-    recentlySaved.set(key, Date.now());
-  };
-
-  const wasRecentlySaved = (resolvedPath: string): boolean => {
-    const key = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
-    const ts = recentlySaved.get(key);
-    if (ts === undefined) return false;
-    if (Date.now() - ts < 1000) return true;
-    recentlySaved.delete(key);
-    return false;
-  };
-
   const localResourceRoots = [vscode.Uri.joinPath(context.extensionUri, 'media')];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     localResourceRoots.push(folder.uri);
@@ -318,9 +325,7 @@ function bindSpecBrowserWebview(
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
 
-  const watcher = vscode.workspace.createFileSystemWatcher(
-    '**/*.{md,html,mmd,mermaid,xlsx,csv,tsv,eml,msg,png,jpg,jpeg,webp,gif,svg,avif,bmp,ico}'
-  );
+  const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
   // New and deleted files: report them so the file list can mark them and refresh.
   const postFileEvent = (uri: vscode.Uri, kind: 'created' | 'deleted') => {
     if (kind === 'created' && wasRecentlySaved(uri.fsPath)) return;
@@ -449,6 +454,7 @@ function bindSpecBrowserWebview(
           break;
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
+          specFilesView?.markSeen(rel); // opened in the browser: clear its sidebar marker
           const target = resolveWorkspacePath(rel, fallbackRootDir);
           if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -782,6 +788,21 @@ export function activate(context: vscode.ExtensionContext) {
     });
   };
 
+  const sidebarRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+  specFilesView = registerSpecFilesView(context, {
+    listTree: () => listWorkspaceTree(sidebarRoot()),
+    toRelPath: (uri) => {
+      const rel = toWorkspaceRelPath(uri, sidebarRoot());
+      return rel && !hasSkippedDirSegment(rel) ? rel : '';
+    },
+    wasRecentlySaved,
+    openInBrowser: (relPath) => {
+      const target = resolveWorkspacePath(relPath, sidebarRoot());
+      if (target) openOrRevealPanel(vscode.Uri.file(target.resolved));
+    },
+    watchGlob: WATCH_GLOB,
+  });
+
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.open', (uri?: vscode.Uri) => {
       openOrRevealPanel(uri);
@@ -864,7 +885,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     }
 
     const adapter = {
-      capabilities: { gitHistory: false, gitFetch: false, gitPush: false },
+      capabilities: { gitHistory: false, gitFetch: false, gitPush: false, sidebarFileBrowser: true },
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
