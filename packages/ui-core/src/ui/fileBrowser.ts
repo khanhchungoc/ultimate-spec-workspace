@@ -62,6 +62,8 @@ export interface FileBrowserController {
   render(): void;
   /** The file open in the browser; `text` refreshes its heading list. */
   setActivePath(path: string, text?: string): void;
+  /** Whether the active file is still showing in the host (false: its tab closed or another tab has focus). Default true. */
+  setActiveShown(shown: boolean): void;
   /** Refresh a file's heading list (re-renders only if it is expanded). */
   updateHeadings(path: string, text: string): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
@@ -132,6 +134,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   let cachedTree: FileTreeNode[] = [];
   let activePath = '';
+  let activeShown = true;
   const expandedDirs = new Set<string>();
   const expandedHeadingFiles = new Set<string>();
   const fileHeadingsCache = new Map<string, Heading[]>();
@@ -181,8 +184,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         const marker = fileActivityMarker(path, isDir);
         node.classList.toggle('has-change', marker.cls.includes('has-change'));
         node.classList.toggle('is-updating', marker.cls.includes('is-updating'));
-        node.querySelector(':scope > .sb-tree-change')?.remove();
-        if (marker.html) node.insertAdjacentHTML('beforeend', marker.html);
+        let badges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
+        badges?.querySelector(':scope > .sb-tree-change')?.remove();
+        if (marker.html) {
+          if (!badges) {
+            node.insertAdjacentHTML('beforeend', '<span class="sb-tree-badges"></span>');
+            badges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
+          }
+          badges?.insertAdjacentHTML('beforeend', marker.html);
+        } else if (badges && !badges.firstElementChild) {
+          badges.remove();
+        }
       });
   }
 
@@ -284,6 +296,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
+  /** Trailing badges stay pinned to the right edge of the visible pane when the list scrolls sideways. */
+  function badgesHtml(inner: string): string {
+    return inner ? `<span class="sb-tree-badges">${inner}</span>` : '';
+  }
+
   function reviewCountHtml(path: string, isDir: boolean): string {
     let n = 0;
     if (isDir) {
@@ -327,7 +344,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, true)}${dirMarker.html}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -336,7 +353,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
           // Ghost row: the file is gone from disk; click dismisses it.
           const ghostIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
-          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${marker.html}</div>`;
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
         }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const isMd = isMarkdownFile(n.path);
@@ -355,7 +372,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${reviewCountHtml(n.path, false)}${reviewAddBtnHtml(n.path)}${marker.html}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -470,8 +487,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function activateFile(filePath: string, headingSlug: string | null) {
     if (!headingSlug && isMarkdownFile(filePath)) {
-      if (filePath === activePath) {
-        // Clicking the open file toggles its heading list.
+      if (filePath === activePath && activeShown) {
+        // Clicking the open file (still showing) toggles its heading list.
         if (expandedHeadingFiles.has(filePath)) {
           expandedHeadingFiles.delete(filePath);
         } else {
@@ -619,6 +636,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl,
     reload,
     render: () => render(),
+    setActiveShown(shown) {
+      activeShown = shown;
+    },
     setActivePath(path, text) {
       activePath = path;
       fileActivity.markSeen(path);
