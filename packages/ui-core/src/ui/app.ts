@@ -83,6 +83,7 @@ import {
   updateReviewNoteComment,
   type ReviewNote,
 } from '../markdown/reviewNotes.ts';
+import { captureSnip, findSnipTarget, startSnipSelection, type SnipTarget } from './snipCapture.ts';
 import {
   createReviewTray,
   openReviewNoteComposer,
@@ -187,6 +188,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let reviewNotes: ReviewNote[] = [];
   let reviewTray: ReviewTrayController | null = null;
   let reviewComposer: { close(): void } | null = null;
+  // Snip PNGs by note id (tray thumbnail + "Copy image"); object URLs revoked when notes go.
+  const reviewSnips = new Map<string, { blob: Blob; url: string }>();
+  let reviewSnipSeq = 0;
+  let reviewSnipSelection: { cancel(): void } | null = null;
   let activePreviewHandle: PreviewMountHandle | null = null;
   let activeLoadSeq = 0;
   let closeInlineLightbox: (() => void) | null = null;
@@ -3247,6 +3252,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl.querySelectorAll('img.spec-inline-img').forEach((node) => {
       const img = node as HTMLImageElement;
       const rawSrc = img.getAttribute('src') ?? '';
+      if (!img.dataset.rawSrc) img.dataset.rawSrc = rawSrc;
       const isRemoteOrData = /^(https?:|data:|blob:|vscode-webview-resource:)/i.test(rawSrc);
       if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && activePath) {
         void adapter
@@ -3369,7 +3375,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderReviewTray() {
     reviewTray?.render(
-      reviewNotes.map((n) => ({ id: n.id, ...summarizeReviewNote(n), comment: n.comment }))
+      reviewNotes.map((n) => ({
+        id: n.id,
+        ...summarizeReviewNote(n),
+        comment: n.comment,
+        thumbnailUrl: reviewSnips.get(n.id)?.url,
+      }))
     );
     const counts = countReviewNotesByPath(reviewNotes);
     fileBrowser.setReviewState({ active: reviewMode, counts });
@@ -3378,6 +3389,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Every change re-copies the whole list, so one paste always carries every note. */
   function commitReviewNotes(next: ReviewNote[]) {
+    for (const [id, snip] of reviewSnips) {
+      if (!next.some((n) => n.id === id)) {
+        URL.revokeObjectURL(snip.url);
+        reviewSnips.delete(id);
+      }
+    }
     reviewNotes = next;
     renderReviewTray();
     copyReviewNotes();
@@ -3388,10 +3405,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     reviewMode = on;
     reviewComposer?.close();
     reviewComposer = null;
+    reviewSnipSelection?.cancel();
+    reviewSnipSelection = null;
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     if (on) {
       hideSelectionBar();
+      // Snips from the previous review were kept until now so the agent could still read them.
+      void adapter.clearReviewSnips?.().catch(() => undefined);
+      reviewSnipSeq = 0;
       reviewTray = createReviewTray(document, {
         onEditComment: (id, comment) => commitReviewNotes(updateReviewNoteComment(reviewNotes, id, comment)),
         onRemove: (id) => commitReviewNotes(removeReviewNote(reviewNotes, id)),
@@ -3399,18 +3421,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         onReveal: (id) => void revealReviewNote(id),
         onCopyAll: () => copyReviewNotes(`Review notes (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
-      });
+        onCopyImage: (id) => void copyReviewSnipImage(id),
+      }, { supportsSnips: true });
       rootEl.appendChild(reviewTray.el);
       renderReviewTray();
     } else {
       reviewTray?.destroy();
       reviewTray = null;
+      for (const snip of reviewSnips.values()) URL.revokeObjectURL(snip.url);
+      reviewSnips.clear();
       reviewNotes = [];
       renderReviewTray();
     }
   }
 
-  function openReviewComposerFor(draft: Omit<ReviewNote, 'id' | 'comment'>, rect: AnchorRect) {
+  function openReviewComposerFor(
+    draft: Omit<ReviewNote, 'id' | 'comment'>,
+    rect: AnchorRect,
+    beforeAdd?: (id: string, note: ReviewNote) => Promise<ReviewNote>
+  ) {
     reviewComposer?.close();
     const summary = summarizeReviewNote({ ...draft, id: '', comment: '' });
     reviewComposer = openReviewNoteComposer(document, {
@@ -3421,7 +3450,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onSubmit: (comment) => {
         reviewComposer = null;
         window.getSelection()?.removeAllRanges();
-        commitReviewNotes(addReviewNote(reviewNotes, { ...draft, id: createReviewNoteId(), comment }));
+        const note: ReviewNote = { ...draft, id: createReviewNoteId(), comment };
+        if (!beforeAdd) {
+          commitReviewNotes(addReviewNote(reviewNotes, note));
+          return;
+        }
+        void beforeAdd(note.id, note).then((finalNote) => {
+          if (reviewMode) commitReviewNotes(addReviewNote(reviewNotes, finalNote));
+        });
       },
       onCancel: () => {
         reviewComposer = null;
@@ -3479,6 +3515,110 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
     );
     return true;
+  }
+
+  async function blobToBase64(blob: Blob): Promise<string> {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  async function copyReviewSnipImage(id: string) {
+    const snip = reviewSnips.get(id);
+    if (!snip) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': snip.blob })]);
+      saveStatusEl.textContent = 'Snip copied as image';
+    } catch {
+      saveStatusEl.textContent = 'This window cannot copy images; paste the snip file path instead';
+    }
+  }
+
+  function snipSlug(text: string): string {
+    return (
+      text
+        .toLowerCase()
+        .replace(/\.[a-z0-9]+$/, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || 'snip'
+    );
+  }
+
+  /** Raw (markdown) source of an inline image, kept before its src is swapped for a resolved URL. */
+  async function readSnipImageBytes(target: SnipTarget): Promise<Uint8Array | undefined> {
+    if (target.kind !== 'img' || !adapter.readBinary || !activePath) return undefined;
+    const raw = target.el.dataset.rawSrc ?? '';
+    const rel = raw && !/^(https?:|data:|blob:)/i.test(raw) ? raw : target.el.closest('.sb-image-preview') ? activePath : '';
+    if (!rel) return undefined;
+    try {
+      return rel === activePath ? await adapter.readBinary(activePath) : await adapter.readBinary(rel, activePath);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Review mode press on an image or diagram: drag a box to snip it, or click for a whole-embed note. */
+  function beginReviewSnip(target: SnipTarget, e: MouseEvent) {
+    if (!activePath) return;
+    const sourcePath = activePath;
+    const blockEl = target.el.closest('.sb-block[data-block-id]') as HTMLElement | null;
+    const block = blockEl ? parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId) : undefined;
+    const isDiagram = target.kind !== 'img';
+    const label = isDiagram
+      ? (target.el.closest('.sb-diagram-card')?.querySelector('.sb-diagram-title')?.textContent?.trim() ?? '')
+      : (target.el.getAttribute('alt') || target.el.dataset.rawSrc || getFileBasename(sourcePath)).trim();
+    const context = blockEl ? `${isDiagram ? 'diagram' : 'image'}${label ? ` "${label}"` : ''}` : undefined;
+    reviewSnipSelection?.cancel();
+    reviewSnipSelection = startSnipSelection(document, rootEl, target.el, {
+      startPoint: { clientX: e.clientX, clientY: e.clientY },
+      onClick: () => {
+        reviewSnipSelection = null;
+        if (blockEl) addReviewNoteFromClick(blockEl);
+        else {
+          const r = target.el.getBoundingClientRect();
+          openReviewComposerFor({ path: sourcePath, kind: 'file', snippet: '' }, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
+        }
+      },
+      onCancel: () => {
+        reviewSnipSelection = null;
+      },
+      onSelect: ({ region, viewportRect }) => {
+        reviewSnipSelection = null;
+        void (async () => {
+          let captured: { blob: Blob; region: { x: number; y: number; width: number; height: number } };
+          try {
+            captured = await captureSnip(target, region, { imageBytes: await readSnipImageBytes(target) });
+          } catch (err) {
+            saveStatusEl.textContent = `Snip failed: ${err instanceof Error ? err.message : String(err)}`;
+            return;
+          }
+          if (!reviewMode) return;
+          const draft: Omit<ReviewNote, 'id' | 'comment'> = {
+            path: sourcePath,
+            kind: 'snip',
+            snippet: '',
+            region: captured.region,
+            ...(block ? { startLine: block.startLine, endLine: block.endLine } : {}),
+            ...(context ? { context } : {}),
+          };
+          openReviewComposerFor(draft, viewportRect, async (id, note) => {
+            reviewSnips.set(id, { blob: captured.blob, url: URL.createObjectURL(captured.blob) });
+            if (!adapter.saveReviewSnip) return note;
+            reviewSnipSeq += 1;
+            const name = `${String(reviewSnipSeq).padStart(2, '0')}-${snipSlug(label || getFileBasename(sourcePath))}.png`;
+            try {
+              return { ...note, snipPath: await adapter.saveReviewSnip(name, await blobToBase64(captured.blob)) };
+            } catch {
+              return note;
+            }
+          });
+        })();
+      },
+    });
   }
 
   async function revealReviewNote(id: string) {
@@ -3624,7 +3764,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener(
     'mousedown',
     (e) => {
-      if (isReviewIntercept(e)) e.stopPropagation();
+      if (!isReviewIntercept(e)) return;
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      const snipTarget = findSnipTarget(e.target as Element);
+      if (snipTarget) {
+        e.preventDefault(); // no native image drag / text selection while boxing
+        beginReviewSnip(snipTarget, e);
+      }
     },
     true
   );
@@ -4814,6 +4961,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else navigateForward();
       }
     } else if (e.key === 'Escape') {
+      if (reviewSnipSelection) {
+        reviewSnipSelection.cancel();
+        reviewSnipSelection = null;
+        e.preventDefault();
+        return;
+      }
       if (reviewMode && !(e.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) {
         setReviewMode(false);
         e.preventDefault();

@@ -5,6 +5,8 @@ export interface ReviewTrayItem {
   location: string;
   preview: string;
   comment: string;
+  /** Object URL of the snip PNG. */
+  thumbnailUrl?: string;
 }
 
 export interface ReviewTrayCallbacks {
@@ -12,6 +14,7 @@ export interface ReviewTrayCallbacks {
   onRemove(id: string): void;
   onMove(id: string, delta: -1 | 1): void;
   onReveal(id: string): void;
+  onCopyImage?(id: string): void;
   onCopyAll(): void;
   onExit(): void;
 }
@@ -97,7 +100,17 @@ function bindTextareaKeys(ta: HTMLTextAreaElement, submit: () => void, cancel: (
   });
 }
 
-export function createReviewTray(doc: Document, callbacks: ReviewTrayCallbacks): ReviewTrayController {
+export function formatTrayHint(supportsSnips: boolean): string {
+  return supportsSnips
+    ? 'Notes copy to clipboard automatically. Select text, click a block, drag a box on an image or diagram, or use the note button on a file in Files.'
+    : 'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.';
+}
+
+export function createReviewTray(
+  doc: Document,
+  callbacks: ReviewTrayCallbacks,
+  options?: { supportsSnips?: boolean }
+): ReviewTrayController {
   const root = el(doc, 'section', 'sb-review-tray');
   root.setAttribute('role', 'region');
   root.setAttribute('aria-label', 'Review notes');
@@ -120,7 +133,7 @@ export function createReviewTray(doc: Document, callbacks: ReviewTrayCallbacks):
     doc,
     'p',
     'sb-review-tray-hint',
-    'Notes copy to clipboard automatically. Select text, click a block, or use the note button on a file in Files.'
+    formatTrayHint(options?.supportsSnips === true)
   );
   const list = el(doc, 'ol', 'sb-review-list');
   root.append(header, hint, list);
@@ -191,11 +204,21 @@ export function createReviewTray(doc: Document, callbacks: ReviewTrayCallbacks):
     upBtn.disabled = index === 0;
     downBtn.disabled = index === total - 1;
     const rmBtn = iconButton(doc, 'trash', 'Remove note', () => callbacks.onRemove(item.id));
+    if (item.thumbnailUrl && callbacks.onCopyImage) {
+      const copyImg = iconButton(doc, 'copy', 'Copy image', () => callbacks.onCopyImage?.(item.id));
+      actions.append(copyImg);
+    }
     actions.append(editBtn, upBtn, downBtn, rmBtn);
     top.append(num, loc, actions);
 
     li.append(top);
     if (item.preview) li.append(el(doc, 'div', 'sb-review-item-preview', item.preview));
+    if (item.thumbnailUrl) {
+      const img = el(doc, 'img', 'sb-review-item-thumb');
+      img.src = item.thumbnailUrl;
+      img.alt = 'Snip preview';
+      li.append(img);
+    }
     showComment();
     li.append(body);
     return li;

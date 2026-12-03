@@ -3,7 +3,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test']);
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', '.vscode-test', '.spec-review']);
+/** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
+const REVIEW_SNIP_DIR = '.spec-review/snips';
+/** Snip folder as a workspace-relative path (multi-root: under the first folder, prefixed like other paths). */
+function reviewSnipDirRel(): string {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  return folders.length > 1 ? `${folders[0].name}/${REVIEW_SNIP_DIR}` : REVIEW_SNIP_DIR;
+}
 const SPEC_FILE_EXTENSIONS = [
   '.md',
   '.mmd',
@@ -742,6 +749,28 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'saveReviewSnip': {
+          const name = String(msg.fileName ?? '');
+          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
+          if (!/^[\w.-]+\.png$/.test(name) || !dirTarget) {
+            reply(false, undefined, 'Invalid snip name');
+            break;
+          }
+          fs.mkdirSync(dirTarget.resolved, { recursive: true });
+          const ignoreFile = path.join(path.dirname(dirTarget.resolved), '.gitignore');
+          if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
+          const filePath = path.join(dirTarget.resolved, name);
+          markRecentlySaved(filePath);
+          fs.writeFileSync(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
+          reply(true, `${reviewSnipDirRel()}/${name}`);
+          break;
+        }
+        case 'clearReviewSnips': {
+          const dirTarget = resolveWorkspacePath(reviewSnipDirRel(), fallbackRootDir);
+          if (dirTarget) fs.rmSync(dirTarget.resolved, { recursive: true, force: true });
+          reply(true);
+          break;
+        }
         case 'reviewStateChanged': {
           setReviewSync(webviewPanel, msg.state);
           reply(true);
@@ -1025,6 +1054,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         return () => expandedDirsListeners.delete(cb);
       },
       reviewStateChanged: (state) => void callHost('reviewStateChanged', { state }),
+      saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
+      clearReviewSnips: () => callHost('clearReviewSnips'),
       onAddFileNoteRequest: (cb) => {
         addFileNoteListeners.add(cb);
         return () => addFileNoteListeners.delete(cb);
