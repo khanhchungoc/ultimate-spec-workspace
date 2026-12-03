@@ -2461,10 +2461,11 @@ a[data-spec-link]:focus-visible,
   min-height: 1lh;
 }
 .gh-kw { color: var(--sb-fg); font-weight: 600; }
-.gh-kw.gh-given { color: var(--sb-syn-type); }
-.gh-kw.gh-when { color: var(--sb-syn-keyword); }
-.gh-kw.gh-then { color: var(--sb-syn-name); }
-.gh-tag { color: var(--sb-syn-func); }
+/* Theme syntax colours blended with the text colour, so they stay as calm as the rest of the page. */
+.gh-kw.gh-given { color: color-mix(in srgb, var(--sb-syn-type) 60%, var(--sb-fg)); }
+.gh-kw.gh-when { color: color-mix(in srgb, var(--sb-syn-keyword) 50%, var(--sb-fg)); }
+.gh-kw.gh-then { color: color-mix(in srgb, var(--sb-syn-name) 55%, var(--sb-fg)); }
+.gh-tag { color: color-mix(in srgb, var(--sb-syn-func) 60%, var(--sb-muted)); }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
