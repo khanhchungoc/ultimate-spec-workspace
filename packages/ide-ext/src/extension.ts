@@ -6,6 +6,7 @@ import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { makeExcludeMatcher } from './explorerExclude';
+import { currentSyntaxCss } from './syntaxThemeLoader';
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
@@ -135,6 +136,11 @@ function isInsideRoot(targetPath: string, rootDir: string): boolean {
   }
   const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
   return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
+}
+
+function pushSyntaxColors() {
+  const css = currentSyntaxCss();
+  for (const webview of specBrowserWebviews) void webview.postMessage({ type: 'syntaxColors', css });
 }
 
 function getIdeThemeKind(): 'light' | 'dark' {
@@ -1033,7 +1039,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('files.exclude')) afterFileOp([]);
-    })
+      if (e.affectsConfiguration('workbench.colorTheme') || e.affectsConfiguration('editor.tokenColorCustomizations')) {
+        pushSyntaxColors();
+      }
+    }),
+    // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
+    vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors())
   );
 
   context.subscriptions.push(
@@ -1156,6 +1167,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BA Spec Browser</title>
   <link rel="stylesheet" href="${cssUri}" />
+  <style id="sb-syntax-theme">${currentSyntaxCss()}</style>
 </head>
 <body>
   <div id="app"></div>
@@ -1191,6 +1203,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug));
       } else if (msg.type === 'diagramSaved') {
         diagramSavedListeners.forEach((cb) => cb(msg.relativePath));
+      } else if (msg.type === 'syntaxColors') {
+        document.getElementById('sb-syntax-theme').textContent = msg.css || '';
       } else if (msg.type === 'themeChanged') {
         themeChangedListeners.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'expandedDirs') {
