@@ -1,6 +1,6 @@
 {
   "name": "ultimate-spec-browser",
-  "displayName": "BA Spec Browser",
+  "displayName": "Ultimate Spec Explorer",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
   "version": "0.2.45",
   "publisher": "KhanhChu",
@@ -45,7 +45,7 @@
     "customEditors": [
       {
         "viewType": "baSpecBrowser.editor",
-        "displayName": "BA Spec Browser",
+        "displayName": "Ultimate Spec Explorer",
         "selector": [
           {
             "filenamePattern": "*.md"
@@ -57,11 +57,11 @@
     "commands": [
       {
         "command": "baSpecBrowser.open",
-        "title": "BA Spec Browser: Open"
+        "title": "Ultimate Spec Explorer: Open"
       },
       {
         "command": "baSpecBrowser.focusMode",
-        "title": "BA Spec Browser: Focus Mode"
+        "title": "Ultimate Spec Explorer: Focus Mode"
       },
       {
         "command": "baSpecBrowser.ctx.newFile",
@@ -237,7 +237,7 @@
       "activitybar": [
         {
           "id": "baSpecBrowser",
-          "title": "BA Spec Browser",
+          "title": "Ultimate Spec Explorer",
           "icon": "resources/spec-files.svg"
         }
       ]
