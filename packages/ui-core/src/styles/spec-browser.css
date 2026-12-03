@@ -2478,8 +2478,23 @@ a[data-spec-link]:focus-visible,
   transition: transform var(--dur-micro) var(--curve-out);
 }
 
-.spec-details-toggle[aria-expanded="true"]::before {
+.spec-details-toggle[aria-expanded="true"]::before,
+.spec-details[open] > .spec-details-toggle::before {
   transform: rotate(45deg);
+}
+
+/* Native accordion in read-only previews: same look as the document's toggle row. */
+.spec-details > summary.spec-details-toggle {
+  list-style: none;
+}
+
+.spec-details > summary.spec-details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.spec-details > .sb-block {
+  padding-left: calc(var(--space-8) + var(--space-16));
+  padding-right: calc(var(--space-8) + var(--space-16));
 }
 
 .spec-details-toggle:hover {

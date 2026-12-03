@@ -468,8 +468,22 @@ export function renderBlockHtml(block: SpecBlock): string {
   }
 }
 
+/** Read-only HTML for a whole document (link previews); `<details>` accordions become native ones. */
 export function renderMarkdownDocument(markdown: string): string {
-  return parseSpecBlocks(markdown)
-    .map((block) => `<div class="sb-block">${renderBlockHtml(block)}</div>`)
+  let openAccordions = 0;
+  const html = parseSpecBlocks(markdown)
+    .map((block) => {
+      if (block.details === 'open') {
+        openAccordions += 1;
+        return `<details class="spec-details"${block.startsOpen ? ' open' : ''}><summary class="spec-details-toggle">${escapeHtml(block.summary ?? '')}</summary>`;
+      }
+      if (block.details === 'close') {
+        openAccordions -= 1;
+        return '</details>';
+      }
+      if (block.details === 'summary') return '';
+      return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
+    })
     .join('');
+  return html + '</details>'.repeat(Math.max(0, openAccordions));
 }
