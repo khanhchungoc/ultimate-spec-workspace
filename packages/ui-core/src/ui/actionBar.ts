@@ -652,6 +652,36 @@ export function renderItemHtml(item: ActionBarItem): string {
   return `<button type="button" class="${classes.join(' ')}" data-act-id="${escapeHtmlAttr(item.id)}" aria-label="${escapeHtmlAttr(item.ariaLabel)}" title="${escapeHtmlAttr(tooltipText)}"${tipLabelAttr}${shortcutAttr}${pressedAttr}${hasPopupAttr}>${content}</button>`;
 }
 
+/**
+ * Reorders menu groups and items in-place when opening upward so the most-used
+ * item (e.g. Paragraph) sits at the bottom closest to the trigger/mouse.
+ */
+export function reorderMenuForUpwardOpen(menuEl: HTMLElement): void {
+  const children = Array.from(menuEl.children);
+  if (children.length <= 1) return;
+  const groups: HTMLElement[][] = [[]];
+  for (const child of children) {
+    if (child.tagName === 'HR') {
+      groups.push([]);
+    } else {
+      groups[groups.length - 1].push(child as HTMLElement);
+    }
+  }
+  const nonEmptyGroups = groups.filter((g) => g.length > 0).reverse();
+  const next: HTMLElement[] = [];
+  nonEmptyGroups.forEach((group, idx) => {
+    if (idx > 0) {
+      const sep = menuEl.ownerDocument.createElement('hr');
+      sep.className = 'sb-actionbar-menu-sep';
+      next.push(sep);
+    }
+    const labels = group.filter((el) => el.classList.contains('sb-actionbar-menu-group-label'));
+    const items = group.filter((el) => !el.classList.contains('sb-actionbar-menu-group-label')).reverse();
+    next.push(...labels, ...items);
+  });
+  menuEl.replaceChildren(...next);
+}
+
 export function createActionBar(
   container: HTMLElement,
   callbacks: ActionBarCallbacks
@@ -796,7 +826,7 @@ export function createActionBar(
     box.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - boxH - 8, top)))}px`;
   };
 
-  const positionSubPopover = (triggerBtn: HTMLElement) => {
+  const positionSubPopover = (triggerBtn: HTMLElement): boolean => {
     const tRect = triggerBtn.getBoundingClientRect();
     const pW = subPop.offsetWidth || 220;
     const pH = subPop.offsetHeight || 120;
@@ -808,11 +838,20 @@ export function createActionBar(
     const fitsBelow = tRect.bottom + 6 + pH <= window.innerHeight - 8;
     const fitsAbove = tRect.top - pH - 6 >= 8;
     const openUp = barPlacement === 'above' ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
+    subPop.classList.toggle('is-open-up', openUp);
+    if (openUp) {
+      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement | null;
+      if (menuEl && menuEl.dataset.orderedUp !== 'true') {
+        reorderMenuForUpwardOpen(menuEl);
+        menuEl.dataset.orderedUp = 'true';
+      }
+    }
     const top = openUp
       ? Math.max(8, tRect.top - pH - 6)
       : Math.min(tRect.bottom + 6, Math.max(8, window.innerHeight - pH - 8));
     subPop.style.left = `${Math.round(left)}px`;
     subPop.style.top = `${Math.round(top)}px`;
+    return openUp;
   };
 
   const syncRovingTabindex = () => {
@@ -1026,7 +1065,7 @@ export function createActionBar(
     const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
     wireMenuKeyboardNav(menuEl);
     subPop.hidden = false;
-    positionSubPopover(triggerBtn);
+    const openUp = positionSubPopover(triggerBtn);
 
     subPop.querySelector<HTMLButtonElement>('[data-menu-more="headings"]')?.addEventListener('click', () => {
       headingsExpanded = true;
@@ -1040,14 +1079,15 @@ export function createActionBar(
         // Picking the active list type again turns the list back into plain text.
         const toggleOff =
           !isInsert && submenuId === 'submenu:list-type' && b.classList.contains('is-active');
-        close();
         if (isInsert) callbacks.onInsertSyntax(kind as InsertSyntaxKind);
         else callbacks.onConvertSyntax(toggleOff ? 'paragraph' : (kind as ConvertSyntaxKind));
+        close();
       });
     });
 
     if (autoFocus) {
-      (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
+      const btns = menuEl.querySelectorAll<HTMLButtonElement>('button');
+      (openUp ? btns[btns.length - 1] : btns[0])?.focus();
     }
   };
 
@@ -1064,8 +1104,8 @@ export function createActionBar(
     subPop.querySelectorAll<HTMLButtonElement>('[data-callout-kind]').forEach((b) => {
       b.addEventListener('click', () => {
         const kind = b.dataset.calloutKind as CalloutKind;
-        close();
         callbacks.onConvertSyntax(kind);
+        close();
       });
     });
     if (autoFocus) {
@@ -1219,6 +1259,13 @@ export function createActionBar(
   bar.addEventListener('mousedown', (e) => {
     // Keep text selection alive when clicking toolbar buttons in selection mode
     if ((e.target as HTMLElement).closest('button')) {
+      e.preventDefault();
+    }
+  });
+
+  subPop.addEventListener('mousedown', (e) => {
+    // Keep text selection alive when clicking submenu items in selection mode (allow inputs to focus).
+    if ((e.target as HTMLElement).closest('button:not([type="submit"])')) {
       e.preventDefault();
     }
   });
