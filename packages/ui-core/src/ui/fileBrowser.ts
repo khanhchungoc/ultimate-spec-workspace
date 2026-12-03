@@ -3,7 +3,15 @@ import { attachFileManagement } from './fileManage.ts';
 import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
-import { getFileTreeIconName, iconSvg } from './icons.ts';
+import {
+  TREE_ICON,
+  TREE_SPACER_HTML,
+  treeChevronHtml,
+  treeFileIconHtml,
+  treeHeadingPadding,
+  treeRowPadding,
+  iconSvg,
+} from './icons.ts';
 import { animateFolderCollapse, animateFolderExpand, animateScrollLeft } from './motion.ts';
 import {
   collapseMiddleBreadcrumbSegments,
@@ -338,13 +346,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
           const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
           const activeParentCls = isActiveParent ? ' is-active-parent' : '';
-          const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', 13)}</span>`;
+          const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
           const dirMarker = fileActivityMarker(n.path, true);
           const childrenWrap = isCollapsed
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
         const isActive = n.path === activePath;
@@ -352,27 +360,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         const marker = fileActivityMarker(n.path, false);
         if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
           // Ghost row: the file is gone from disk; click dismisses it.
-          const ghostIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
-          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
+          const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
         }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const isMd = isMarkdownFile(n.path);
         const isExpanded = isMd && expandedHeadingFiles.has(n.path);
         const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
-        const fileIcon = `<span class="sb-tree-type-icon sb-tree-file-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(n.path), 13)}</span>`;
+        const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
         let headingsHtml = '';
         if (isExpanded) {
           const headings = fileHeadingsCache.get(n.path) ?? [];
           headingsHtml = headings
             .map(
               (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${20 + depth * 12 + (h.depth - 1) * 10}px;--sb-depth:${depth}"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
+                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${treeHeadingPadding(depth, h.depth)}px;--sb-depth:${depth};--sb-hlevel:${h.depth - 1};--sb-hx:${treeHeadingPadding(depth, 1)}px"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
             )
             .join('');
         }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${8 + depth * 12}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
       })
       .join('');
   }
@@ -521,7 +529,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (dirEl) {
       dirEl.setAttribute('aria-expanded', 'false');
       const iconHost = dirEl.querySelector('.sb-tree-folder-icon');
-      if (iconHost) iconHost.innerHTML = iconSvg('folder', 13);
+      if (iconHost) iconHost.innerHTML = iconSvg('folder', TREE_ICON);
+      const chevronHost = dirEl.querySelector('.sb-tree-chevron');
+      if (chevronHost) chevronHost.innerHTML = iconSvg('chevron-right', TREE_ICON);
     }
     const childrenEl = treeEl.querySelector(
       `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
