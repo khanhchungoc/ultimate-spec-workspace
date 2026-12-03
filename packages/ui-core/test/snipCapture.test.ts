@@ -39,7 +39,7 @@ test('mapRegionToNatural scales up and down', () => {
 
 test('mapRegionToNatural rounds and clamps', () => {
   const r = mapRegionToNatural({ x: 1, y: 1, width: 1, height: 1 }, { width: 3, height: 3 }, { width: 10, height: 10 });
-  assert.deepEqual(r, { x: 3, y: 3, width: 4, height: 3 });
+  assert.deepEqual(r, { x: 3, y: 3, width: 4, height: 4 });
   const c = mapRegionToNatural({ x: 90, y: 40, width: 50, height: 50 }, B, { width: 200, height: 100 });
   assert.equal(c.x + c.width, 200);
   assert.equal(c.y + c.height, 100);
