@@ -3371,10 +3371,9 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog {
-  /* Fits the table; grows up to nearly the whole view, then scrolls. */
-  width: fit-content;
+  /* Spans nearly the whole window; the table's columns stretch to fill it. Short tables keep a short dialog. */
+  width: 96vw;
   height: fit-content;
-  min-width: min(480px, 96vw);
   max-width: 96vw;
   max-height: 94vh;
   margin: auto;

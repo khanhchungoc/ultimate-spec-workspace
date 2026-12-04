@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The full-screen table view now really fills the window and stretches the columns to fit. The "Edit as Markdown" buttons are gone everywhere, the TSV button is removed, and Fit no longer shows in full screen, where it did nothing.
 - Table controls rebuilt so nothing overlaps: the column ⋯ sits inside its header cell (above it for narrow columns), the row ⋯ in a strip left of the table, Expand beside the table's top-right corner. The Insert + sits outside the table, exactly centred on a guide line that shows where the new row or column goes; the row ⋯ steps aside while it shows. You can now resize a column by dragging any cell's border, not just the header, and the whole border lights up.
 - The preview sheet (Quick Popup) shows text files in the same editor view as the main page, read-only, and has Back / Forward buttons to retrace the links you followed inside it.
 - Text files (`.txt`, `.log`, `.json`, `.yaml`, `.xml`) open in the spec browser in an editor: edit and Save, line numbers, fold / unfold sections, find, colour-coding, and a Format JSON button in the top bar. Select text with Cite for Chat on to add a note with its line numbers. If the file is in Git, changes since the last commit show as green / red lines.

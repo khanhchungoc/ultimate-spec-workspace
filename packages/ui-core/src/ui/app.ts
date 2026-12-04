@@ -2582,7 +2582,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     bodyEl.appendChild(wrapper);
     const spotlightWidth = Math.max(
       480,
-      Math.floor((bodyEl.clientWidth || Math.min(window.innerWidth * 0.94, 1560)) - 48)
+      Math.floor((bodyEl.clientWidth || window.innerWidth * 0.96) - 64)
     );
     mountInteractiveTable(wrapper, block, blocks, idx, {
       isSpotlight: true,
@@ -2643,12 +2643,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
   ) {
     if (!block.table) return;
-    const displayWidths = resolveTableDisplayWidths(
+    const pageWidths = resolveTableDisplayWidths(
       blocks,
       blockIdx,
       opts.containerWidth,
       wrapper.parentElement ?? docEl
     );
+    // Spotlight uses the whole window: the page's (narrower) widths are stretched in proportion to fill it.
+    const displayWidths =
+      opts.isSpotlight && opts.containerWidth && pageWidths.length > 0
+        ? computeFitToWidthColumnWidths(pageWidths, opts.containerWidth)
+        : pageWidths;
     const renderBlock =
       displayWidths.length > 0
         ? { ...block, table: { ...block.table, colWidths: displayWidths } }
@@ -3666,6 +3671,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block,
         {
           toolbarHost: toolbarHostOverride ?? editHostEl,
+          showFit: !isSpotlight,
           onDirtyChange: (dirty) => {
             activeEditorDirty = dirty;
             updateSaveUi();

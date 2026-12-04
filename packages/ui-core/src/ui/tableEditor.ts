@@ -27,7 +27,6 @@ import {
   computeInsertLayout,
   computeRowHandlePosition,
   setColumnEdgeHot,
-  gridToTsv,
   normalizeRect,
   rangeIndices,
   rectCellCount,
@@ -51,6 +50,8 @@ export interface TableEditorCallbacks {
   onDelete?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
+  /** Fit only makes sense for in-page tables; the full-screen view already fills the window. */
+  showFit?: boolean;
   onWidthsChange?: (colWidths: number[]) => void;
 }
 
@@ -159,7 +160,6 @@ export function mountTableEditor(
     : [];
   let hasColWidths = normalizedInitialWidths.length > 0;
   let colWidths: number[] = [...normalizedInitialWidths];
-  let isRawMode = false;
   let activeResizeCleanup: (() => void) | null = null;
   let activeRowIdx: number | null = null;
   let activeColIdx: number | null = null;
@@ -183,11 +183,9 @@ export function mountTableEditor(
   wrap.style.position = 'relative';
 
   const toolbar = createEditorToolbar(
-    `
-    <button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>
-    <button type="button" class="sb-btn sb-btn-compact sb-copy-table" aria-label="Copy Table as TSV" title="Copy Table as TSV">TSV</button>
-    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" aria-pressed="false" title="Edit this table as raw Markdown">Edit as Markdown</button>
-    `,
+    callbacks.showFit === false
+      ? ''
+      : `<button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>`,
     blockEl,
     callbacks.toolbarHost
   );
@@ -199,12 +197,6 @@ export function mountTableEditor(
   gridWrap.setAttribute('aria-label', 'Edit specification table');
   gridWrap.setAttribute('data-freeze-cols', String(freezeCols));
   gridWrap.setAttribute('data-freeze-rows', String(freezeRows));
-
-  const rawTextarea = document.createElement('textarea');
-  rawTextarea.className = 'sb-raw-textarea sb-seamless-raw';
-  rawTextarea.value = block.raw;
-  rawTextarea.rows = Math.max(5, block.raw.split(/\r?\n/).length + 1);
-  rawTextarea.style.display = 'none';
 
   const rowHandleBtn = document.createElement('button');
   rowHandleBtn.type = 'button';
@@ -245,7 +237,7 @@ export function mountTableEditor(
   ctxMenu.style.position = 'absolute';
   ctxMenu.style.display = 'none';
 
-  wrap.append(gridWrap, rawTextarea, rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+  wrap.append(gridWrap, rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
   blockEl.appendChild(wrap);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
 
@@ -281,16 +273,10 @@ export function mountTableEditor(
   };
 
   const checkDirty = () => {
-    if (isRawMode) {
-      notifyDirty(rawTextarea.value !== block.raw);
-      return;
-    }
     syncStateFromDom();
     const md = serializeTableMarkdown(headers, alignments, rows);
     notifyDirty(md !== initialSerializedMd || haveFreezeChanged());
   };
-
-  const toTsv = gridToTsv;
 
   const applyEditStickyOffsets = () => {
     gridWrap.setAttribute('data-freeze-cols', String(freezeCols));
@@ -435,11 +421,6 @@ export function mountTableEditor(
   };
 
   const positionRowHandle = (rowIdx: number) => {
-    if (isRawMode) {
-      rowHandleBtn.classList.remove('visible');
-      rowHandleBtn.style.display = 'none';
-      return;
-    }
     const tr = gridWrap.querySelector(`tbody tr[data-row-idx="${rowIdx}"]`) as HTMLElement | null;
     if (!tr) {
       rowHandleBtn.classList.remove('visible');
@@ -463,11 +444,6 @@ export function mountTableEditor(
   };
 
   const positionColHandle = (colIdx: number) => {
-    if (isRawMode) {
-      colHandleBtn.classList.remove('visible');
-      colHandleBtn.style.display = 'none';
-      return;
-    }
     const th = gridWrap.querySelector(`thead th[data-col-idx="${colIdx}"]`) as HTMLElement | null;
     if (!th) {
       colHandleBtn.classList.remove('visible');
@@ -967,7 +943,6 @@ export function mountTableEditor(
   };
 
   const onWrapMouseMove = (e: MouseEvent) => {
-    if (isRawMode) return;
     const target = e.target as HTMLElement;
     // Keep the insert button in place while the pointer is on it (its hit area reaches past the border band).
     if (target.closest('.sb-table-insert-marker')) return;
@@ -1086,10 +1061,6 @@ export function mountTableEditor(
     checkDirty();
   });
 
-  rawTextarea.addEventListener('input', () => {
-    checkDirty();
-  });
-
   // Mouse: single-click edits a cell; Shift+click or dragging across cells selects a range.
   // Clicks inside the cell being edited keep native caret/text selection.
   const cellPosOf = (el: HTMLElement): CellPos | null => {
@@ -1099,7 +1070,7 @@ export function mountTableEditor(
   };
 
   gridWrap.addEventListener('mousedown', (e) => {
-    if (isRawMode || e.button !== 0) return;
+    if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     const pos = cellPosOf(target);
     if (!pos) return;
@@ -1138,7 +1109,6 @@ export function mountTableEditor(
   document.addEventListener('mouseup', onDocMouseUp);
 
   gridWrap.addEventListener('dblclick', (e) => {
-    if (isRawMode) return;
     const cell = (e.target as HTMLElement).closest('th, td')?.querySelector('.sb-cell-editable') as HTMLElement | null;
     if (!cell || editingCell === cell) return;
     const pos = cellPosOf(cell);
@@ -1154,7 +1124,7 @@ export function mountTableEditor(
   // Copy/paste/clear for the selected range (not while editing text inside a cell).
   gridWrap.addEventListener('copy', (e) => {
     const rect = currentRect();
-    if (isRawMode || editingCell || !rect) return;
+    if (editingCell || !rect) return;
     e.preventDefault();
     e.clipboardData?.setData('text/plain', rectToTsv(selectedGrid(), rect));
   });
@@ -1193,48 +1163,6 @@ export function mountTableEditor(
     checkDirty();
   });
 
-  const rawToggleBtn = toolbar.querySelector('.sb-raw-toggle') as HTMLButtonElement;
-  const rawDisableButtons = Array.from(
-    toolbar.querySelectorAll<HTMLButtonElement>('[data-fmt], .sb-fit-table')
-  );
-
-  const setRawMode = (nextRaw: boolean) => {
-    isRawMode = nextRaw;
-    rawDisableButtons.forEach((b) => {
-      b.disabled = isRawMode;
-    });
-    if (isRawMode) {
-      closeCtxMenu();
-      hideHandles();
-      (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
-      syncStateFromDom();
-      rawTextarea.value = serializeTableMarkdown(headers, alignments, rows);
-      rawTextarea.rows = Math.max(5, rawTextarea.value.split(/\r?\n/).length + 1);
-      gridWrap.style.display = 'none';
-      rawTextarea.style.display = 'block';
-      rawToggleBtn.setAttribute('aria-pressed', 'true');
-      rawTextarea.focus();
-      positionFloatingToolbar(toolbar, rawTextarea);
-    } else {
-      const parsed = parseSpecBlocks(rawTextarea.value);
-      const parsedTable = parsed.find((b) => b.type === 'table')?.table;
-      if (parsedTable) {
-        headers = [...parsedTable.headers];
-        alignments = [...parsedTable.alignments];
-        rows = parsedTable.rows.map((r) => [...r]);
-        if (hasColWidths) {
-          colWidths = headers.map((_, i) => colWidths[i] ?? 140);
-        }
-      }
-      rawTextarea.style.display = 'none';
-      gridWrap.style.display = 'block';
-      rawToggleBtn.setAttribute('aria-pressed', 'false');
-      renderGrid();
-      (editingCell ?? gridWrap).focus();
-      positionFloatingToolbar(toolbar, gridWrap);
-    }
-  };
-
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -1265,17 +1193,13 @@ export function mountTableEditor(
   };
 
   const commit = () => {
-    const md = isRawMode
-      ? rawTextarea.value
-      : (() => {
-          syncStateFromDom();
-          return serializeTableMarkdown(headers, alignments, rows);
-        })();
+    syncStateFromDom();
+    const md = serializeTableMarkdown(headers, alignments, rows);
     if (hasColWidths && haveWidthsChanged()) {
       callbacks.onWidthsChange?.([...colWidths]);
     }
     const freezeChanged = haveFreezeChanged();
-    const changed = isRawMode ? md !== block.raw : md !== initialSerializedMd || freezeChanged;
+    const changed = md !== initialSerializedMd || freezeChanged;
     cleanup();
     if (changed) {
       callbacks.onSave(
@@ -1298,7 +1222,6 @@ export function mountTableEditor(
     if (!btn) return;
 
     if (btn.classList.contains('sb-fit-table')) {
-      if (isRawMode) return;
       syncStateFromDom();
       const thEls = Array.from(gridWrap.querySelectorAll('thead th')) as HTMLElement[];
       const measured = headers.map((_, i) => {
@@ -1311,15 +1234,6 @@ export function mountTableEditor(
       renderGrid();
       callbacks.onWidthsChange?.([...colWidths]);
       checkDirty();
-      return;
-    }
-    if (btn.classList.contains('sb-copy-table')) {
-      if (!isRawMode) syncStateFromDom();
-      callbacks.onCopyTsv(toTsv([headers, ...rows]), 'Table');
-      return;
-    }
-    if (btn === rawToggleBtn) {
-      setRawMode(!isRawMode);
       return;
     }
   });
@@ -1368,13 +1282,13 @@ export function mountTableEditor(
         return;
       }
       // Esc steps back: editing -> selected -> nothing selected -> leave the table editor.
-      if (!isRawMode && editingCell) {
+      if (editingCell) {
         e.preventDefault();
         e.stopPropagation();
         stopEdit();
         return;
       }
-      if (!isRawMode && activeCell) {
+      if (activeCell) {
         e.preventDefault();
         e.stopPropagation();
         clearCellSelection();
@@ -1384,7 +1298,7 @@ export function mountTableEditor(
       cancel();
       return;
     }
-    if (!isRawMode) {
+    {
       const target = e.target as HTMLElement;
       const inGrid = target === gridWrap || gridWrap.contains(target);
       if (!inGrid) return;
