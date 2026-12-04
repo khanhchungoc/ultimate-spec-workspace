@@ -75,3 +75,43 @@ export function placeCaretNearPoint(root: HTMLElement, x: number, y: number): bo
   sel.addRange(range);
   return true;
 }
+
+function caretDistance(range: Range, x: number, y: number): number {
+  let r = range.getClientRects()[0] ?? null;
+  if (!r) {
+    // Collapsed ranges at a text edge can have no rect: measure the neighbouring character.
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE) return Infinity;
+    const probe = range.cloneRange();
+    const off = range.startOffset;
+    const len = (node as Text).data.length;
+    if (len === 0) return Infinity;
+    probe.setStart(node, off < len ? off : off - 1);
+    probe.setEnd(node, off < len ? off + 1 : off);
+    r = probe.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return Infinity;
+    const edge = off < len ? r.left : r.right;
+    return Math.hypot(x - edge, y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0);
+  }
+  const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+  return Math.hypot(x - r.left, dy);
+}
+
+/**
+ * After a plain click in an editable `root`, moves a collapsed caret the browser placed
+ * far from the click (e.g. at the start of a list item that holds a nested list, when
+ * clicking right of its text) to the text position nearest the click.
+ */
+export function fixCaretAfterClick(root: HTMLElement, x: number, y: number): void {
+  const sel = root.ownerDocument.defaultView?.getSelection();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
+  const native = sel.getRangeAt(0);
+  if (!root.contains(native.startContainer)) return;
+  const nearest = caretRangeNearPoint(root, x, y);
+  if (!nearest) return;
+  if (nearest.startContainer === native.startContainer && nearest.startOffset === native.startOffset) return;
+  // Only correct clear misses: the browser's spot is noticeably farther from the click.
+  if (caretDistance(native, x, y) <= caretDistance(nearest, x, y) + 4) return;
+  sel.removeAllRanges();
+  sel.addRange(nearest);
+}
