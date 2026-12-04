@@ -1358,12 +1358,15 @@ body::-webkit-scrollbar-button,
 
 /* Keep folder context visible while scanning its expanded contents. The tint stays
    behind child rows, while each row still gets its own hover treatment. */
-.sb-tree-dir:is(:hover, :has(+ .sb-tree-children .sb-tree-item:hover)) + .sb-tree-children {
+/* Only the innermost group: tinting every open ancestor stacks into a solid block in deep trees. */
+.sb-tree-dir:hover + .sb-tree-children,
+.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover) {
   background: color-mix(in srgb, var(--sb-accent) 4%, transparent);
   border-radius: var(--radius-sm);
 }
 
-.sb-tree-dir:is(:hover, :has(+ .sb-tree-children .sb-tree-item:hover)) + .sb-tree-children::before {
+.sb-tree-dir:hover + .sb-tree-children::before,
+.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover)::before {
   background: color-mix(in srgb, var(--sb-accent) 46%, var(--sb-tree-guide));
 }
 

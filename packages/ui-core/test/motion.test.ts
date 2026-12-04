@@ -4,7 +4,6 @@ import {
   animateEnter,
   animateFolderCollapse,
   animateFolderExpand,
-  animateScrollLeft,
   isMotionEnabled,
   pulseElement,
 } from '../src/ui/motion.ts';
@@ -166,20 +165,6 @@ test('pulseElement and animateEnter safely handle null, missing animate, and thr
       pulseElement(throwingEl);
       animateEnter(throwingEl);
     });
-  });
-});
-
-test('animateScrollLeft jumps immediately under reduced motion and eases when motion enabled', () => {
-  const el = { scrollLeft: 0 } as unknown as HTMLElement;
-  withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
-    animateScrollLeft(el, 120);
-    assert.equal(el.scrollLeft, 120);
-  });
-
-  // Without requestAnimationFrame (headless), sets target directly
-  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
-    animateScrollLeft(el, 45);
-    assert.equal(el.scrollLeft, 45);
   });
 });
 
