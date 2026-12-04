@@ -916,12 +916,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         selection.add(path);
       }
       activePath = path;
-      if (path) fileActivity.markSeen(path);
+      if (path) {
+        fileActivity.markSeen(path);
+        const clean = normalizePath(path).replace(/^\//, '');
+        const parts = clean.split('/').filter(Boolean);
+        let changed = false;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dir = parts.slice(0, i + 1).join('/');
+          if (!expandedDirs.has(dir)) {
+            expandedDirs.add(dir);
+            changed = true;
+          }
+        }
+        if (changed) persistExpandedDirs();
+      }
       if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
       else void loadHeadings(path);
       showOutline();
       updateActivityUi();
       render();
+      if (path) {
+        const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${CSS.escape(path)}"]`);
+        row?.scrollIntoView?.({ block: 'nearest' });
+      }
     },
     updateHeadings(path, text) {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
