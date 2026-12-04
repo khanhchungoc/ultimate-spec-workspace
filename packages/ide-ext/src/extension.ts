@@ -926,7 +926,7 @@ function bindSpecBrowserWebview(
             currentRelPath = '';
             lastHtmlDiagramDoc = '';
             lastHtmlDiagramPaths = [];
-            webviewPanel.title = 'BA Spec Browser';
+            webviewPanel.title = 'Ultimate Spec Explorer';
             reply(true);
             break;
           }
@@ -1355,7 +1355,7 @@ export function activate(context: vscode.ExtensionContext) {
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBarItem.text = '$(book) Spec Browser';
   statusBarItem.command = 'baSpecBrowser.open';
-  statusBarItem.tooltip = 'Open BA Spec Browser';
+  statusBarItem.tooltip = 'Open Ultimate Spec Explorer';
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);
   // The file lists follow VS Code's Explorer: re-list when its hidden-files setting changes.
@@ -1428,7 +1428,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     standalonePanel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
-      initialRel ? path.basename(initialRel) : 'BA Spec Browser',
+      initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
       { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
       { enableScripts: true, retainContextWhenHidden: true }
     );
@@ -1488,7 +1488,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('baSpecBrowser.home', () => {
       if (standalonePanel) {
         standalonePanel.reveal(vscode.ViewColumn.One);
-        standalonePanel.title = 'BA Spec Browser';
+        standalonePanel.title = 'Ultimate Spec Explorer';
         safePostMessage(standalonePanel, { type: 'switchFile', path: '' });
       } else {
         openOrRevealPanel();
@@ -1524,7 +1524,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BA Spec Browser</title>
+  <title>Ultimate Spec Explorer</title>
   <link rel="stylesheet" href="${cssUri}" />
   <style id="sb-syntax-theme">${currentSyntaxCss()}</style>
 </head>

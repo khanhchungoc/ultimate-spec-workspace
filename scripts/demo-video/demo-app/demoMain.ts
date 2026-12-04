@@ -16,15 +16,36 @@ import {
   INITIAL_FILES,
   PAYOUT_CONSOLE_SVG,
 } from './demoFixtures.ts';
+import {
+  README_ACTIVE_PATH,
+  README_AI_EDITS,
+  README_AI_REPLY,
+  README_CHAT_PROMPT,
+  README_FILES,
+  README_HISTORY,
+  README_SCREENS_SVG,
+  README_WORKSPACE,
+} from './readmeFixtures.ts';
 
 type ActivityKind = 'created' | 'changed' | 'deleted';
 
+// `?shots` mode: the README screenshot scenario (readmeFixtures.ts), with bookmarks, a comment
+// thread, version history and search. Without it, the payments scenario the demo video records.
+const SHOTS = new URLSearchParams(location.search).has('shots');
+const WORKSPACE = SHOTS ? README_WORKSPACE : 'payments-specs';
+const WORKSPACE_ROOT = `/work/${WORKSPACE}`;
+const IMAGE = SHOTS
+  ? { match: 'login-screens', svg: README_SCREENS_SVG, width: 1680, height: 800 }
+  : { match: 'payout-console', svg: PAYOUT_CONSOLE_SVG, width: 1680, height: 680 };
+
 const files = new Map<string, { content: string; modifiedAt: string }>();
-for (const [p, entry] of Object.entries(INITIAL_FILES)) {
+for (const [p, entry] of Object.entries(SHOTS ? README_FILES : INITIAL_FILES)) {
   files.set(p, { ...entry });
 }
 
-const svgBlob = new Blob([PAYOUT_CONSOLE_SVG], { type: 'image/svg+xml' });
+const reviewed = new Map([...files].map(([p, e]) => [p, e.content]));
+
+const svgBlob = new Blob([IMAGE.svg], { type: 'image/svg+xml' });
 const payoutConsoleUrl = URL.createObjectURL(svgBlob);
 
 // Pre-render the Payout Console SVG to a real crisp PNG (data URL + Uint8Array) so image snipping
@@ -41,8 +62,8 @@ async function preparePayoutConsolePng(): Promise<void> {
       img.onerror = () => rej(new Error('img load failed'));
     });
     const canvas = document.createElement('canvas');
-    canvas.width = 1680;
-    canvas.height = 680;
+    canvas.width = IMAGE.width;
+    canvas.height = IMAGE.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -56,7 +77,7 @@ async function preparePayoutConsolePng(): Promise<void> {
 }
 const pngReady = preparePayoutConsolePng();
 
-let activePath = 'specs/order-settlement.md';
+let activePath = SHOTS ? README_ACTIVE_PATH : 'specs/order-settlement.md';
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -69,6 +90,24 @@ let settings: UserSettings = {
   fileMetadataCollapsed: true,
   expandedDirs: ['specs', 'specs/reference'],
 };
+if (SHOTS) {
+  const abs = (rel: string) => `${WORKSPACE_ROOT}/${rel}`;
+  const t = Date.parse('2026-12-01T09:00:00Z');
+  settings = {
+    ...settings,
+    bookmarkFolders: [{ id: 'f-r1', name: 'Release 1.0', createdAt: t }],
+    bookmarks: [
+      { id: 'bm-1', absPath: abs('specs/sign-up-and-login.md'), kind: 'file', label: 'Sign-up and Login', parentId: 'f-r1', createdAt: t },
+      { id: 'bm-2', absPath: abs('specs/password-rules.md'), kind: 'file', anchor: { headingSlug: 'password-requirements' }, label: 'Password requirements', parentId: 'f-r1', createdAt: t + 1 },
+      { id: 'bm-3', absPath: abs('specs/reference/glossary.md'), kind: 'file', label: 'Glossary', createdAt: t + 2 },
+      { id: 'bm-4', absPath: abs('specs/reference'), kind: 'dir', label: 'reference', createdAt: t + 3 },
+    ],
+    recentBookmarks: ['bm-1', 'bm-2', 'bm-3'],
+    recentFiles: ['specs/sign-up-and-login.md', 'specs/password-rules.md', 'specs/release-notes.md', 'specs/reference/glossary.md'],
+    bookmarksOpen: true,
+  };
+}
+const settingsListeners = new Set<(s: UserSettings) => void>();
 let reviewState: ReviewSyncState = { active: false, counts: {} };
 let lastClipboardText = '';
 const savedSnips = new Map<string, string>();
@@ -153,14 +192,14 @@ const adapter: StorageAdapter = {
   },
   async readBinary(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
-      return payoutConsolePngBytes ?? new TextEncoder().encode(PAYOUT_CONSOLE_SVG);
+    if (relativePath.includes(IMAGE.match)) {
+      return payoutConsolePngBytes ?? new TextEncoder().encode(IMAGE.svg);
     }
     return new Uint8Array();
   },
   async getAssetUrl(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
+    if (relativePath.includes(IMAGE.match)) {
       return payoutConsolePngUrl;
     }
     return '';
@@ -210,7 +249,52 @@ const adapter: StorageAdapter = {
   },
   async saveSettings(next: UserSettings) {
     settings = { ...next };
+    settingsListeners.forEach((cb) => cb({ ...settings }));
   },
+  onSettingsChanged(callback) {
+    settingsListeners.add(callback);
+    return () => settingsListeners.delete(callback);
+  },
+  ...(SHOTS
+    ? {
+        async getWorkspaceRoot() {
+          return WORKSPACE_ROOT;
+        },
+        // Reviewed copies: every file starts reviewed, so the AI edit shows up in the Changes list.
+        async getReviewedCopy(relativePath: string) {
+          return reviewed.get(relativePath) ?? null;
+        },
+        async saveReviewedCopy(relativePath: string, text: string) {
+          reviewed.set(relativePath, text);
+        },
+        async deleteReviewedCopy(relativePath: string) {
+          reviewed.delete(relativePath);
+        },
+        async scanReviewedCopies() {
+          const changed = [...files].filter(([p, e]) => reviewed.has(p) && reviewed.get(p) !== e.content).map(([p]) => p);
+          return { changed, deleted: [], untracked: 0 };
+        },
+        async searchText(query: string, opts?: { limit?: number }) {
+          const q = query.toLowerCase();
+          const hits: { path: string; line: number; snippet: string }[] = [];
+          for (const [p, entry] of files) {
+            entry.content.split('\n').forEach((text, i) => {
+              if (text.toLowerCase().includes(q)) hits.push({ path: p, line: i + 1, snippet: text.trim() });
+            });
+          }
+          return hits.slice(0, opts?.limit ?? 50);
+        },
+        git: {
+          async getLog(relativePath: string) {
+            const commits = README_HISTORY[relativePath]?.commits ?? [];
+            return { status: 'ok' as const, commits, changedSinceHead: false, hasMore: false };
+          },
+          async getFileAtCommit(relativePath: string, hash: string) {
+            return README_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';
+          },
+        },
+      }
+    : {}),
   async getTheme() {
     return 'light';
   },
@@ -266,6 +350,15 @@ mountFileBrowserView(sidebarHost, {
     activeFileListeners.forEach((cb) => cb(p, true));
   },
   getSettings: () => adapter.getSettings(),
+  saveSettings: (next) => adapter.saveSettings(next),
+  getWorkspaceRoot: SHOTS ? () => Promise.resolve(WORKSPACE_ROOT) : undefined,
+  onSettingsChanged: (cb) => adapter.onSettingsChanged!(cb),
+  copyToClipboard: (text) => adapter.copyToClipboard(text),
+  openBookmark: (_bookmark, resolution) => {
+    if (resolution.status !== 'ok') return;
+    switchFileListeners.forEach((cb) => cb(resolution.relPath, _bookmark.anchor?.headingSlug ?? null));
+    activeFileListeners.forEach((cb) => cb(resolution.relPath, true));
+  },
   getTheme: () => Promise.resolve('light'),
   onFileActivity: (cb) => {
     fileActivityListeners.add(cb);
@@ -295,6 +388,21 @@ mountFileBrowserView(sidebarHost, {
 });
 
 mountSpecBrowser(editorHost, adapter);
+
+if (SHOTS) {
+  // The IDE frame around the spec browser names the payments demo; swap in the README scenario.
+  const tab = README_ACTIVE_PATH.split('/').pop()!;
+  document.querySelectorAll('.ide-pane-header span:last-child, .ide-statusbar span').forEach((el) => {
+    if (el.textContent?.trim() === 'payments-specs') el.textContent = WORKSPACE;
+  });
+  document.getElementById('ide-active-tab-name')!.textContent = tab;
+  const title = document.querySelector('.ide-title-center span');
+  if (title) title.textContent = `${tab} — ${WORKSPACE}`;
+  const tabs = document.querySelectorAll('.ide-tab');
+  if (tabs[1]) tabs[1].lastElementChild!.textContent = 'password-rules.md';
+  const prompt = document.querySelector('#chat-messages .chat-msg-body');
+  if (prompt) prompt.textContent = README_CHAT_PROMPT;
+}
 
 // Chat box interactions
 const chatMessagesEl = document.getElementById('chat-messages')!;
@@ -343,6 +451,18 @@ const demoApi = {
   },
   getCameraEvents: () => cameraEvents,
   triggerAiBatchEdit: () => {
+    if (SHOTS) {
+      README_AI_EDITS.forEach(({ path: p, content }, i) => {
+        setTimeout(() => {
+          files.set(p, { content, modifiedAt: new Date().toISOString() });
+          fileActivityListeners.forEach((cb) => cb(p, 'changed'));
+          if (p === activePath) externalChangeListeners.forEach((cb) => cb({ path: p, content }));
+        }, i * 550);
+      });
+      const names = README_AI_EDITS.map((e) => e.path.split('/').pop()).reverse().join(' · ');
+      appendChatMessage('assistant', `${README_AI_REPLY}<div class="chat-tool-chip"><span class="pulse-dot"></span>Edited ${names}</div>`, '09:14');
+      return;
+    }
     // 1. Mark changelog and validation-rules as edited by AI in the sidebar
     const changelog = files.get('specs/changelog.md')!;
     files.set('specs/changelog.md', {

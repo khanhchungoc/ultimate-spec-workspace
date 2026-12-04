@@ -104,7 +104,7 @@ test('renderHomePageHtml renders header, search box, recent bookmarks, tree, and
     hintText: 'Pick a file or search.',
   });
 
-  assert.match(html, /BA Spec Browser/);
+  assert.match(html, /Ultimate Spec Explorer/);
   assert.match(html, /Pick a file or search\./);
   assert.match(html, /data-home-search/);
   assert.match(html, /Recent Bookmarks/);
