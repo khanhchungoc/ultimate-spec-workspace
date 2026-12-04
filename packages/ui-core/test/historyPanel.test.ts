@@ -47,11 +47,13 @@ test('renderHistoryHtml lists commits, escapes text, marks selection and paging'
   const html = renderHistoryHtml(state, commits[1].hash, NOW);
   assert.ok(!html.includes('<script>'));
   assert.ok(html.includes('&lt;script&gt;'));
-  assert.equal((html.match(/class="sb-history-row/g) ?? []).length, 2);
+  assert.equal((html.match(/class="sb-history-row(?:\s|")/g) ?? []).length, 2);
   assert.ok(html.includes(`data-history-hash="${commits[1].hash}" aria-pressed="true"`));
   assert.ok(html.includes(`data-history-hash="${commits[0].hash}" aria-pressed="false"`));
   assert.ok(html.includes('1 day ago'));
-  assert.ok(html.includes('<code>bbbbbbb</code>'));
+  assert.ok(html.includes('<code class="sb-history-hash">bbbbbbb</code>'));
+  assert.ok(html.includes('<span class="sb-history-badge">Latest</span>'));
+  assert.ok(html.includes('class="sb-history-exit-hint"'));
   assert.match(html, /data-history-act="more">Show more</);
   assert.ok(!html.includes('Changes since last commit'));
 
