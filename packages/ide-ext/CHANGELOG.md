@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Markdown files now open in Ultimate Spec Explorer by default after install. To see the source, use "Reopen Editor With… → Text Editor"; a choice you already made for `.md` is kept. HTML files stay opt-in through "Open With".
 - The link toolbar now appears above the link (below only when there is no room) and uses icons instead of text labels; hover an icon for its name.
 - The Fit button is gone from the top bar while editing a table. "Fit table to width" is still in the table's menu.
 - Toolbars: Comment and Cite to Chat now sit at the end of the text-selection bar; on a block, Add below and Delete are icons (the "..." menu is gone). Heading collapse arrow moved to the right edge without a border, and the + and drag handles sit closer to the text.
