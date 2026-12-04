@@ -4400,7 +4400,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
-    renderRightPanel(outlineHeadings);
+    renderRightPanel();
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
@@ -4753,7 +4753,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     restoreFromOldVersion(session.baseText);
   }
 
-  function renderRightPanel(outlineHeadings: Array<{ id: string; depth: number; title: string }>) {
+  function renderRightPanel() {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
@@ -4764,7 +4764,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const outlineLabel = outlineHeadings.length > 0 ? 'Outline' : 'File info';
+    // Headings live in the file panel's Outline pane; this tab keeps the file details only.
+    const outlineLabel = 'File info';
     const showHistory = historyAvailable();
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
@@ -4849,20 +4850,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     infoCard.appendChild(fileMetaSection);
-
-    if (outlineHeadings.length > 0) {
-      const outlineSection = document.createElement('nav');
-      outlineSection.className = 'sb-outline-panel';
-      outlineSection.setAttribute('aria-label', 'Document headings');
-
-      const titleEl = document.createElement('div');
-      titleEl.className = 'sb-outline-title';
-      titleEl.textContent = 'Outline';
-      outlineSection.appendChild(titleEl);
-      outlineSection.appendChild(buildOutlineList(outlineHeadings));
-
-      outlineHost.appendChild(outlineSection);
-    }
 
     setActiveOutlineItem(activeOutlineId, true);
   }

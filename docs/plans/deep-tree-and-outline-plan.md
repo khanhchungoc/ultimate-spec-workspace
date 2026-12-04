@@ -57,6 +57,7 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 - No file open, or a file without headings (image, spreadsheet): the pane shows a short message such as "No headings in this file."
 
 ### 3.2 What goes away
+- The Outline tab in the viewer's right panel. The tab is renamed **File info** and keeps the file metadata only. The narrow-window outline at the top of the document stays (the side panel is usually hidden there).
 
 - Heading rows under files in the tree (`expandedHeadingFiles`, `treeHeadingPadding`, the heading guide lines, the expand arrow on Markdown files). Files become plain rows.
 - Check first: anything else that relies on heading rows in the tree (tests, keyboard navigation, the review-mode note buttons) and move it to the Outline or remove it.
