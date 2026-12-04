@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The preview sheet (Quick Popup) shows text files in the same editor view as the main page, read-only, and has Back / Forward buttons to retrace the links you followed inside it.
 - Text files (`.txt`, `.log`, `.json`, `.yaml`, `.xml`) open in the spec browser in an editor: edit and Save, line numbers, fold / unfold sections, find, colour-coding, and a Format JSON button in the top bar. Select text with Cite for Chat on to add a note with its line numbers. If the file is in Git, changes since the last commit show as green / red lines.
 - Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
 - Hover or right-click a link to get a toolbar: for local links, Open in Tab, Quick Popup, Expand Below and Edit Link; for web links, Edit Link only. Click and middle-click work as before.
