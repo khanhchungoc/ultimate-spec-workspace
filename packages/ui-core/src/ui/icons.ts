@@ -291,20 +291,6 @@ export function treeIndentStep(maxDepth: number, panelWidth: number): number {
   return Math.max(TREE_MIN_INDENT, Math.min(TREE_INDENT, Math.floor(treeIndentRoom(maxDepth, panelWidth))));
 }
 
-/** The shrunk indent still leaves no room: the tree may slide left (see `treeSlideAmount`). */
-export function treeNeedsSlide(maxDepth: number, panelWidth: number): boolean {
-  return maxDepth > 0 && panelWidth > 0 && treeIndentRoom(maxDepth, panelWidth) < TREE_MIN_INDENT;
-}
-
-/**
- * How far (px) the tree slides left: the levels every visible row shares, but never
- * past the icon of the shallowest visible row (it stays at the left edge with the usual gap).
- */
-export function treeSlideAmount(sharedLevels: number, shallowestDepth: number, step: number): number {
-  const iconReach = shallowestDepth * step + TREE_ICON + TREE_GAP;
-  return Math.max(0, Math.min(sharedLevels * step, iconReach));
-}
-
 /** Folder chevron (right when collapsed, down when expanded) in a 16px box. */
 export function treeChevronHtml(expanded: boolean): string {
   return `<span class="sb-tree-chevron" aria-hidden="true">${iconSvg(expanded ? 'chevron-down' : 'chevron-right', TREE_ICON)}</span>`;

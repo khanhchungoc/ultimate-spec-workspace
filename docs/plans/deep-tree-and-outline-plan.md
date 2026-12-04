@@ -25,23 +25,27 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 - One function computes it (for example `treeIndentStep(maxDepth, panelWidth)` in `ui/icons.ts`), and `treeRowPadding()` uses it. The folder guide lines read the same value (a CSS variable set on the tree), so lines stay aligned with their folders.
 - Folder guide lines are hidden until the pointer is over the files and folders, except the lines of every folder on the open file's path, which always show (its direct folder's line is darker). The open file and the outline's current heading are shown by a tint only, with no left accent bar.
 
-### 2.3 Tree slides left after scrolling (option B, fallback only)
+### 2.3 Side scroll on hover, only when needed
 
-- Only when the shrunk indent from 2.2 still does not fit (the deepest open row would get less than 140px).
-- When scrolling stops (about 150ms after the last scroll), the tree finds the folders shared by every row on screen. If moving those levels off-screen gives the rows more room, the tree slides left by that amount, with a short ease (about 150ms). Scrolling back to shallower rows slides it back.
-- **Limit:** the tree never slides further than the file or folder icon of the shallowest row on screen. That icon stays at the panel's left edge (with the normal small gap), so no visible row ever loses its icon or the start of its name. If a name is still longer than the room left after the full slide, it is cut at the end (2.4) instead of sliding further.
-- Those shared folders are already listed in the breadcrumb bar at the top (`sb-tree-breadcrumbs`), so you still see where you are, and clicking a breadcrumb goes there as today.
-- Rows never move during scrolling or hovering, only after scrolling stops. Users who ask the system for reduced motion get the change without the ease.
-- The breadcrumb bar shows one extra cue while the tree is slid: the first visible level is marked, so it is clear that levels to the left are hidden.
+- Decided by the hovered row alone (not its children or siblings). If its icon is visible and its whole name fits at the current position, nothing moves. A hidden folder arrow alone is no reason to move.
+- Otherwise the tree scrolls sideways by whole folder levels, as little as needed, and never further than putting the hovered row's own level at the left edge, so folders one level up stay in view.
+- A short pause (about 120ms) before moving, so sweeping the pointer across rows does not move anything.
+- Moving the pointer off the files scrolls back to the start. Keyboard focus brings the focused row into view the same way.
+- The frozen folder rows (2.5) scroll sideways with the list. Folders whose icon is scrolled off to the left get no frozen row.
+- Users who ask the system for reduced motion get the change without easing.
+- No sideways scrollbar ever appears.
 
-### 2.4 Names cut at the end, full name on hover
+### 2.4 Names cut at the end, scroll on hover
 
-- File and folder names that do not fit are cut at the end with "…" (no middle cut).
-- Hovering (or keyboard focus on) a row whose name is not fully shown (cut, or partly off-screen) shows a tooltip straight away, with no delay and no layout shift. It holds two lines:
-  - the **full name**, e.g. `update-adjustment-proposal-api-specification.md`;
-  - the **folder path relative to the opened folder**, e.g. `PolicyService/.agent-artifacts/api-specifications/policy-service-v2/apis/adjustment-proposals-mta/update-adjustment-proposal/`. If the path is wider than the screen it wraps onto more lines; it is never cut.
-- The tooltip sits just below the row (above it near the bottom of the screen) and stays inside the window. It hides on mouse leave or scroll. Rows whose name is fully shown show no tooltip.
-- The full name stays in the accessible label for screen readers.
+- File and folder names that do not fit are cut at the end with "…" (no middle cut). No tooltip.
+- Hovering a cut name: after a short pause the name scrolls left to show its end; it returns on leave or scroll.
+
+### 2.5 Frozen folder rows (replace the breadcrumb bar)
+
+- The parent folders of the rows at the top of the list stay frozen above them as real rows at their own indent, so guide lines run up into them (for example `overview.md`'s line reaches the frozen `PolicyService` row).
+- Every parent folder gets its own frozen row, up to 40% of the list's height. Past that, the top folder stays, the folders just below it fold into one "⋯ N more folders" row (click to show them all until the next scroll), and the folders nearest the list stay.
+- Clicking a frozen row scrolls the list to that folder.
+- Guide lines: hidden until the pointer is over the files and folders, except the lines of every folder on the open file's path, which always show (its direct folder's line is darker). Hovering a file highlights its folder's line.
 
 ## 3. Part B — Outline pane
 
@@ -70,16 +74,16 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 
 ## 4. Tests
 
-- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); one-span label (no middle cut); the tooltip shows only for rows not fully shown and holds the full name plus the relative folder path; outline heading list and collapse state saved.
+- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); one-span label (no middle cut); hover side scroll (only when needed, by whole levels, capped at the row's level); frozen rows (chain, off-left folders, fold past the cap); outline heading list and collapse state saved.
 - Existing file browser and action bar tests updated for the removed heading rows and the new layout.
-- Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, the deep file name ends with its file type, hover shows the full name and its folder path, scrolling into the deep area slides the tree and the breadcrumb shows the hidden levels; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer. Screenshots in light and dark.
+- Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, hovering a cut name scrolls it, hovering a deep row scrolls the tree sideways only when needed and back on leave, frozen folder rows appear and line up with the guide lines; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer. Screenshots in light and dark.
 
 ## 5. Order and size
 
 One PR, two steps:
 
 1. **Part B — Outline pane.** Medium. Removing heading rows from the tree first makes Part A simpler.
-2. **Part A — Deep trees.** Medium. 2.1, 2.2 and 2.4 first; 2.3 (slide left) last, in the same PR.
+2. **Part A — Deep trees.** Medium. 2.1, 2.2 and 2.4 first; 2.3 (side scroll on hover) and 2.5 (frozen folder rows) last, in the same PR.
 
 ## 6. Questions to settle while building
 

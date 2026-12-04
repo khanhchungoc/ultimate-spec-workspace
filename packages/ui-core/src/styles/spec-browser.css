@@ -1174,99 +1174,68 @@ body::-webkit-scrollbar-button,
   flex-direction: column;
 }
 
-.sb-tree-breadcrumbs {
+/* Frozen folder rows: copies of the parent folders' rows, held above the list at their own indent. */
+.sb-tree-sticky {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   z-index: 3;
-  min-height: 26px;
-  max-height: 50px;
-  padding: var(--space-4) 10px;
-  box-sizing: border-box;
-  background: var(--sb-surface);
-  border-bottom: 1px solid var(--sb-border);
-  box-shadow: var(--sb-shadow-sm);
-  display: flex;
-  align-items: flex-start;
+  padding: 0 var(--space-8);
   overflow: hidden;
+  background: var(--sb-surface);
+  box-shadow: 0 1px 0 var(--sb-border), var(--sb-shadow-sm);
 }
 
-.sb-tree-breadcrumbs[hidden] {
+.sb-tree-sticky[hidden] {
   display: none;
 }
 
-.sb-tree-breadcrumbs-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: flex-start;
-  row-gap: var(--space-2);
-  column-gap: var(--space-2);
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
+.sb-tree-sticky-inner {
+  width: calc(100% + var(--sb-slide, 0) * 1px);
+  margin-left: calc(var(--sb-slide, 0) * -1px);
+  transition: margin-left 150ms ease;
 }
 
-.sb-tree-breadcrumb-item {
-  appearance: none;
-  background: transparent;
-  border: none;
-  padding: var(--space-2) var(--space-4);
-  margin: 0;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--text-xs);
-  line-height: 1.25;
-  color: var(--sb-muted);
-  cursor: pointer;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 0 1 auto;
+.sb-tree-sticky .sb-tree-item {
+  background: var(--sb-surface);
 }
 
-.sb-tree-breadcrumb-item:hover {
+.sb-tree-sticky .sb-tree-item:hover {
   background: var(--sb-hover);
-  color: var(--sb-fg);
 }
 
-.sb-tree-breadcrumb-item:focus-visible {
-  outline: 2px solid var(--sb-accent);
-  outline-offset: 1px;
-}
-
-.sb-tree-breadcrumb-item.is-current {
-  color: var(--sb-fg);
-  font-weight: 600;
-}
-
-.sb-tree-breadcrumb-item.is-slid-away {
-  opacity: 0.6;
-}
-
-/* First folder level still visible in the list while the tree is slid left. */
-.sb-tree-breadcrumb-item.is-slide-edge {
-  box-shadow: inset 2px 0 0 var(--sb-accent);
-  color: var(--sb-fg);
-}
-
-.sb-tree-breadcrumb-item.is-ellipsis {
-  flex-shrink: 0;
-}
-
-.sb-tree-breadcrumb-sep {
-  display: inline-flex;
-  align-items: center;
+.sb-tree-sticky-more .sb-tree-item-label {
   color: var(--sb-muted);
-  opacity: 0.55;
-  flex-shrink: 0;
+}
+
+/* Guide lines inside frozen rows continue the list's lines up to their folders. */
+.sb-sticky-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  width: 1px;
+  pointer-events: none;
+  background: var(--sb-tree-guide);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sb-tree-wrap:hover .sb-sticky-guide,
+.sb-sticky-guide.is-on {
+  opacity: 1;
+}
+
+.sb-sticky-guide.is-parent {
+  background: var(--sb-guide-highlight);
+}
+
+.sb-tree-wrap {
+  --sb-tree-guide: color-mix(in srgb, var(--sb-fg) 16%, transparent);
 }
 
 .sb-tree {
-  --sb-tree-guide: color-mix(in srgb, var(--sb-fg) 16%, transparent);
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1275,7 +1244,7 @@ body::-webkit-scrollbar-button,
   font-size: var(--text-md);
 }
 
-/* No sideways scrolling. When the tree is slid left past shared folders (JS sets --sb-slide, in px),
+/* No sideways scrollbar. When a hovered row needs room, the tree scrolls sideways (JS sets --sb-slide, in px, on the wrap),
    the inner box moves left and grows by the same amount: rows still end at the panel's right edge and
    nothing overflows to the right (a transform would leave a scrollable overflow). */
 .sb-tree-inner {
@@ -1301,13 +1270,12 @@ body::-webkit-scrollbar-button,
   font-weight: 400;
 }
 
-/* Long names are cut in the middle: the head shrinks with an ellipsis, the tail stays. */
+/* Long names are cut at the end; on hover the name box scrolls left to show the rest (JS sets scrollLeft). */
 .sb-tree-item-label {
   flex: 1;
   min-width: 0;
   display: flex;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .sb-label-head {
@@ -1317,34 +1285,8 @@ body::-webkit-scrollbar-button,
   text-overflow: ellipsis;
 }
 
-/* Full name and folder path of a row whose name is not fully shown. */
-.sb-tree-tip {
-  position: fixed;
-  z-index: var(--sb-z-popover);
-  box-sizing: border-box;
-  max-width: min(420px, calc(100vw - 16px));
-  padding: var(--space-4) var(--space-8);
-  background: var(--sb-popover-bg);
-  border: 1px solid var(--sb-popover-border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--sb-shadow-lg);
-  font-size: var(--text-sm);
-  color: var(--sb-fg);
-  pointer-events: none;
-}
-
-.sb-tree-tip[hidden] {
-  display: none;
-}
-
-.sb-tree-tip-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.sb-tree-tip-path {
-  color: var(--sb-muted);
-  overflow-wrap: anywhere;
+.sb-label-head.is-running {
+  text-overflow: clip;
 }
 
 .sb-tree-item:hover {
@@ -1706,12 +1648,15 @@ body::-webkit-scrollbar-button,
   transition: opacity 120ms ease;
 }
 
-.sb-tree-inner:hover .sb-tree-children::before {
+.sb-tree-wrap:hover .sb-tree-children::before {
   opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sb-tree-children::before {
+  .sb-tree-children::before,
+  .sb-sticky-guide,
+  .sb-tree-inner,
+  .sb-tree-sticky-inner {
     transition: none;
   }
 }
