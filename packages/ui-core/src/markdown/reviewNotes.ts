@@ -9,6 +9,8 @@ export interface ReviewNote {
   snippet: string;
   tableHeaderMd?: string;
   context?: string;
+  /** Diagram item display text, e.g. `node "Approve order", id n12`. */
+  itemLabel?: string;
   /** Relative path of the saved snip PNG; undefined when it could not be saved. */
   snipPath?: string;
   /** Snip region in pixels of the source image / visible diagram. */
@@ -39,6 +41,7 @@ export function formatReviewNoteLocation(note: ReviewNote): string {
     if (note.endLine !== undefined && note.endLine !== note.startLine) loc += `-L${note.endLine}`;
   }
   const extras: string[] = [];
+  if (note.itemLabel) extras.push(note.itemLabel);
   if (note.context) extras.push(note.context);
   if (note.kind === 'snip' && note.region) {
     const r = note.region;

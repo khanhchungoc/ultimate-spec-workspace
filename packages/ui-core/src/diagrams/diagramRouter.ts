@@ -7,6 +7,7 @@ import {
   hideUntilReady,
   injectDiagramHostScript,
 } from './diagramInteraction.ts';
+import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
@@ -25,8 +26,9 @@ export interface DiagramDescriptor {
 
 export interface DiagramMountCallbacks {
   onOpenSource?: (relPath: string) => void;
-  onSaveHtmlDiagram?: (relPath: string, html: string) => void;
-  onSaveMermaidDiagram?: (mermaid: string) => void;
+  onSaveHtmlDiagram?: (relPath: string, html: string) => Promise<void> | void;
+  onSaveMermaidDiagram?: (mermaid: string) => Promise<void> | void;
+  onDirtyChange?: (dirty: boolean) => void;
   onEditSource?: () => void;
   theme?: 'light' | 'dark';
   standalone?: boolean;
@@ -37,7 +39,17 @@ export function isMermaidFile(relativePath: string): boolean {
   return clean.endsWith('.mmd') || clean.endsWith('.mermaid');
 }
 
+export interface PickedDiagramItem {
+  kind: string;
+  itemId: string;
+  label: string;
+}
+
 export interface DiagramMountHandle {
+  isDirty: () => boolean;
+  isHosted: () => boolean;
+  requestSave: () => Promise<boolean>;
+  pickItemAt: (clientX: number, clientY: number) => Promise<PickedDiagramItem | null>;
   updateContent: (nextContent: string) => void;
   updateCallbacks: (nextCallbacks: DiagramMountCallbacks) => void;
   getCard: () => HTMLElement;
@@ -329,6 +341,159 @@ function deriveDownloadName(descriptor: DiagramDescriptor, ext: 'svg'): string {
   return `${base || 'diagram'}.${ext}`;
 }
 
+/** Timeouts (ms) for host-contract round trips; mutable so tests can shorten them. */
+export const DIAGRAM_HOST_TIMEOUTS = { save: 20_000, pick: 1_000 };
+
+const MAX_HTML_SAVE_CHARS = 20 * 1024 * 1024;
+const MAX_MERMAID_SAVE_CHARS = 2 * 1024 * 1024;
+
+interface HostBridgeOptions {
+  mode: 'html' | 'mermaid';
+  getIframe: () => HTMLIFrameElement | null;
+  /** Current true file text sent in the hello (html mode only). */
+  getSource?: () => string;
+  /** Returns the refusal text when the saved payload must be rejected. */
+  validate: (text: unknown) => string | null;
+  /** Undefined when saving is unavailable. */
+  getSave: () => ((text: string) => Promise<void> | void) | undefined;
+  onSaved: (text: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+/** Host side of Host Contract v1 for one diagram iframe. */
+function createHostBridge(opts: HostBridgeOptions) {
+  let hosted = false;
+  let dirty = false;
+  let pickSeq = 0;
+  const saveWaiters = new Set<(ok: boolean) => void>();
+  const pickWaiters = new Map<string, (item: PickedDiagramItem | null) => void>();
+
+  const post = (msg: Record<string, unknown>) => {
+    opts.getIframe()?.contentWindow?.postMessage(msg, '*');
+  };
+  const settleSave = (ok: boolean) => {
+    for (const w of [...saveWaiters]) w(ok);
+  };
+
+  const handleSave = async (text: unknown) => {
+    const error = opts.validate(text);
+    if (error !== null) {
+      post({ type: 'save-failed', message: error });
+      settleSave(false);
+      return;
+    }
+    try {
+      const save = opts.getSave();
+      if (!save) throw new Error('Saving is not available here');
+      await save(text as string);
+      opts.onSaved(text as string);
+      post({ type: 'save-confirmed' });
+      settleSave(true);
+    } catch (err) {
+      post({ type: 'save-failed', message: err instanceof Error ? err.message : String(err) });
+      settleSave(false);
+    }
+  };
+
+  return {
+    /** Call on every iframe `load`. */
+    onLoad() {
+      hosted = false;
+      if (dirty) {
+        dirty = false;
+        opts.onDirtyChange(false);
+      }
+      const hello: Record<string, unknown> = { type: 'diagram-host-hello', version: 1, mode: opts.mode };
+      if (opts.mode === 'html') hello.source = opts.getSource?.() ?? '';
+      post(hello);
+    },
+    onMessage(event: MessageEvent) {
+      const iframe = opts.getIframe();
+      if (!iframe || event.source !== iframe.contentWindow) return;
+      const msg = event.data as Record<string, unknown> | null;
+      if (!msg || typeof msg.type !== 'string') return;
+      switch (msg.type) {
+        case 'diagram-host-ready':
+          hosted = true;
+          break;
+        case 'diagram-dirty': {
+          const next = msg.dirty === true;
+          if (next !== dirty) {
+            dirty = next;
+            opts.onDirtyChange(next);
+          }
+          break;
+        }
+        case 'save-html-diagram':
+          if (opts.mode === 'html') void handleSave(msg.html);
+          break;
+        case 'save-mermaid-diagram':
+          if (opts.mode === 'mermaid') void handleSave(msg.mermaid);
+          break;
+        case 'diagram-item-picked': {
+          const done = pickWaiters.get(String(msg.id));
+          if (!done) break;
+          const item = msg.item as Partial<PickedDiagramItem> | null | undefined;
+          done(
+            item && typeof item.kind === 'string' && typeof item.itemId === 'string'
+              ? { kind: item.kind, itemId: item.itemId, label: String(item.label ?? '') }
+              : null
+          );
+          break;
+        }
+      }
+    },
+    isDirty: () => dirty,
+    isHosted: () => hosted,
+    requestSave(): Promise<boolean> {
+      if (!hosted || !dirty) return Promise.resolve(!dirty);
+      return new Promise((resolve) => {
+        const finish = (ok: boolean) => {
+          clearTimeout(timer);
+          saveWaiters.delete(finish);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), DIAGRAM_HOST_TIMEOUTS.save);
+        saveWaiters.add(finish);
+        post({ type: 'diagram-save-request' });
+      });
+    },
+    pickItemAt(clientX: number, clientY: number): Promise<PickedDiagramItem | null> {
+      const iframe = opts.getIframe();
+      const rect = iframe?.getBoundingClientRect?.();
+      if (!hosted || !iframe || !rect) return Promise.resolve(null);
+      // A CSS-scaled frame reports a different rect than its layout size.
+      const scale = iframe.clientWidth > 0 && rect.width > 0 ? rect.width / iframe.clientWidth : 1;
+      const id = `pick-${++pickSeq}`;
+      return new Promise((resolve) => {
+        const finish = (item: PickedDiagramItem | null) => {
+          clearTimeout(timer);
+          pickWaiters.delete(id);
+          resolve(item);
+        };
+        const timer = setTimeout(() => finish(null), DIAGRAM_HOST_TIMEOUTS.pick);
+        pickWaiters.set(id, finish);
+        post({
+          type: 'diagram-pick-at',
+          id,
+          x: (clientX - rect.left) / scale,
+          y: (clientY - rect.top) / scale,
+        });
+      });
+    },
+  };
+}
+
+function validateSavePayload(
+  text: unknown,
+  max: number,
+  extra?: (t: string) => string | null
+): string | null {
+  if (typeof text !== 'string') return 'Invalid save payload';
+  if (text.length > max) return 'Diagram is too large to save';
+  return extra ? extra(text) : null;
+}
+
 function mountHtmlDiagram(
   doc: Document,
   card: HTMLElement,
@@ -338,6 +503,7 @@ function mountHtmlDiagram(
   callbacks: DiagramMountCallbacks
 ): DiagramMountHandle {
   let currentCallbacks = callbacks;
+  let source = initialContent ?? '';
   const iframe = doc.createElement('iframe');
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
@@ -365,25 +531,39 @@ function mountHtmlDiagram(
   card.appendChild(iframe);
   const interaction = attachDiagramInteraction(doc, card, () => iframe, { toolbar: actionsEl });
 
-  const onMessage = (event: MessageEvent) => {
-    const msg = event.data as { type?: string; html?: unknown } | null;
-    if (
-      msg &&
-      msg.type === 'save-html-diagram' &&
-      descriptor.path &&
-      event.source === iframe.contentWindow
-    ) {
-      currentCallbacks.onSaveHtmlDiagram?.(descriptor.path, String(msg.html ?? ''));
-    }
-  };
+  const bridge = createHostBridge({
+    mode: 'html',
+    getIframe: () => iframe,
+    getSource: () => source,
+    validate: (text) =>
+      !descriptor.path
+        ? 'Saving is not available here'
+        : validateSavePayload(text, MAX_HTML_SAVE_CHARS, (t) =>
+            isUltimateDiagramHtml(t) ? null : 'Not a valid Ultimate diagram'
+          ),
+    getSave: () => {
+      const path = descriptor.path;
+      const save = currentCallbacks.onSaveHtmlDiagram;
+      return path && save ? (html) => save(path, html) : undefined;
+    },
+    onSaved: (html) => {
+      source = html;
+    },
+    onDirtyChange: (dirty) => currentCallbacks.onDirtyChange?.(dirty),
+  });
+  iframe.addEventListener('load', bridge.onLoad);
+  const onMessage = bridge.onMessage;
 
   const win = typeof window !== 'undefined' ? window : null;
-  if (win && descriptor.path) {
-    win.addEventListener('message', onMessage);
-  }
+  win?.addEventListener('message', onMessage);
 
   return {
+    isDirty: bridge.isDirty,
+    isHosted: bridge.isHosted,
+    requestSave: bridge.requestSave,
+    pickItemAt: bridge.pickItemAt,
     updateContent(nextContent: string) {
+      source = nextContent;
       hideUntilReady(iframe);
       iframe.srcdoc = injectDiagramHostScript(nextContent);
     },
@@ -399,9 +579,8 @@ function mountHtmlDiagram(
     destroy() {
       interaction.destroy();
       fsCtrl.destroy();
-      if (win && descriptor.path) {
-        win.removeEventListener('message', onMessage);
-      }
+      win?.removeEventListener('message', onMessage);
+      iframe.removeEventListener('load', bridge.onLoad);
       card.remove();
     },
   };
@@ -469,23 +648,19 @@ function mountMermaidDiagram(
     fitFrame: !callbacks.standalone,
   });
 
+  const bridge = createHostBridge({
+    mode: 'mermaid',
+    getIframe: () => ultimateIframe,
+    validate: (text) => validateSavePayload(text, MAX_MERMAID_SAVE_CHARS),
+    getSave: () => currentCallbacks.onSaveMermaidDiagram,
+    onSaved: (mermaid) => {
+      sourceCode = mermaid;
+    },
+    onDirtyChange: (dirty) => currentCallbacks.onDirtyChange?.(dirty),
+  });
   const win = typeof window !== 'undefined' ? window : null;
-  const onMessage = (event: MessageEvent) => {
-    const msg = event.data as { type?: string; mermaid?: unknown } | null;
-    if (
-      msg &&
-      msg.type === 'save-mermaid-diagram' &&
-      ultimateIframe &&
-      event.source === ultimateIframe.contentWindow
-    ) {
-      const nextMermaid = String(msg.mermaid ?? '');
-      sourceCode = nextMermaid;
-      currentCallbacks.onSaveMermaidDiagram?.(nextMermaid);
-    }
-  };
-  if (win) {
-    win.addEventListener('message', onMessage);
-  }
+  const onMessage = bridge.onMessage;
+  win?.addEventListener('message', onMessage);
 
   const applyTransform = () => {
     appliedScale = scale;
@@ -757,6 +932,7 @@ function mountMermaidDiagram(
       ultimateIframe.className = 'sb-diagram-iframe sb-diagram-ultimate-iframe';
       // Enforce opaque origin sandbox; never include allow-same-origin.
       ultimateIframe.setAttribute('sandbox', 'allow-scripts');
+      ultimateIframe.addEventListener('load', bridge.onLoad);
       card.appendChild(ultimateIframe);
     }
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
@@ -798,6 +974,10 @@ function mountMermaidDiagram(
   renderCurrent();
 
   return {
+    isDirty: bridge.isDirty,
+    isHosted: bridge.isHosted,
+    requestSave: bridge.requestSave,
+    pickItemAt: bridge.pickItemAt,
     updateContent(nextContent: string) {
       sourceCode = nextContent;
       renderCurrent();
@@ -895,6 +1075,10 @@ function mountOfflineDiagram(
   const interaction = attachDiagramInteraction(doc, card, () => body, { toolbar: actionsEl });
 
   return {
+    isDirty: () => false,
+    isHosted: () => false,
+    requestSave: () => Promise.resolve(true),
+    pickItemAt: () => Promise.resolve(null),
     updateContent(nextContent: string) {
       body.innerHTML = renderOfflineCardHtml(descriptor, nextContent);
       interaction.sync();
