@@ -44,6 +44,20 @@ jobs:
           NEW_VER=$(node -p "require('./packages/ide-ext/package.json').version")
           echo "NEW_VER=$NEW_VER" >> "$GITHUB_ENV"
 
+      - name: Use release tag as version
+        # The published version always matches the release name (tag "1.2.3" or "v1.2.3"),
+        # whichever commit the release targets.
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VER="${RELEASE_TAG#v}"
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' is not a version like 1.2.3"
+            exit 1
+          fi
+          npm version "$VER" --no-git-tag-version --allow-same-version --workspaces --include-workspace-root
+
       - name: Install vsce
         run: npm install -g @vscode/vsce@4.1.1
 
