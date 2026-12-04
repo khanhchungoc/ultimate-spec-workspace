@@ -8,8 +8,8 @@ const STORE = 'folders';
 const KEY = 'last';
 /** Each file's "last reviewed" copy: `{ text, used }`, indexed by `used` to drop the oldest. */
 const REVIEWED = 'reviewed';
-const MAX_REVIEWED = 5000;
-const MAX_REVIEWED_CHARS = 2 * 1024 * 1024;
+export const MAX_REVIEWED = 5000;
+export const MAX_REVIEWED_CHARS = 2 * 1024 * 1024;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -108,6 +108,49 @@ export const reviewedCopies = {
       }
     } catch {
       // Not remembered: the file gets a fresh baseline next time.
+    }
+  },
+
+  async delete(key: string): Promise<void> {
+    try {
+      const db = await open();
+      try {
+        await request(db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED).delete(key));
+      } finally {
+        db.close();
+      }
+    } catch {
+      // Nothing to forget.
+    }
+  },
+
+  /** Stored keys that start with `prefix` (keys only: no text is read). */
+  async keys(prefix: string): Promise<string[]> {
+    try {
+      const db = await open();
+      try {
+        const store = db.transaction(REVIEWED, 'readonly').objectStore(REVIEWED);
+        const all = (await request(store.getAllKeys())) as IDBValidKey[];
+        return all.filter((k): k is string => typeof k === 'string' && k.startsWith(prefix));
+      } finally {
+        db.close();
+      }
+    } catch {
+      return [];
+    }
+  },
+
+  /** How many copies are stored. Unreadable storage reads as full, so no baselines are attempted. */
+  async size(): Promise<number> {
+    try {
+      const db = await open();
+      try {
+        return await request(db.transaction(REVIEWED, 'readonly').objectStore(REVIEWED).count());
+      } finally {
+        db.close();
+      }
+    } catch {
+      return MAX_REVIEWED;
     }
   },
 };
