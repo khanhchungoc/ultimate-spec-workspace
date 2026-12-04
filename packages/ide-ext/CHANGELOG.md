@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Plain text files (`.txt`) now open in the spec browser as a read-only text view, and in the file list and right-click menu.
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
 - Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.
 - The text cursor (I-beam) shows anywhere over the page, including empty space, like Word. Links, buttons, checkboxes and pictures keep their usual cursor.
