@@ -1322,9 +1322,8 @@ body::-webkit-scrollbar-button,
   text-underline-offset: 3px;
 }
 
+/* The open file's folder: bold with an accent icon, no tinted bar (only the open file gets one). */
 .sb-tree-dir.is-active-parent {
-  --sb-row-tint: color-mix(in srgb, var(--sb-accent) 9%, transparent);
-  background: var(--sb-row-tint);
   color: var(--sb-fg);
   font-weight: 600;
 }
