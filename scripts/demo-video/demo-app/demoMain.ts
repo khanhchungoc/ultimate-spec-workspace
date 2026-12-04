@@ -15,30 +15,35 @@ import {
   AI_UPDATED_ORDER_SETTLEMENT,
   INITIAL_FILES,
   PAYOUT_CONSOLE_SVG,
-  SHOTS_EXTRA_FILES,
-  SHOTS_HISTORY,
 } from './demoFixtures.ts';
+import {
+  README_ACTIVE_PATH,
+  README_AI_EDITS,
+  README_AI_REPLY,
+  README_CHAT_PROMPT,
+  README_FILES,
+  README_HISTORY,
+  README_SCREENS_SVG,
+  README_WORKSPACE,
+} from './readmeFixtures.ts';
 
 type ActivityKind = 'created' | 'changed' | 'deleted';
 
-// `?shots` mode: extra fixtures (bookmarks, comments, history, search) for README screenshots.
+// `?shots` mode: the README screenshot scenario (readmeFixtures.ts), with bookmarks, a comment
+// thread, version history and search. Without it, the payments scenario the demo video records.
 const SHOTS = new URLSearchParams(location.search).has('shots');
-const WORKSPACE_ROOT = '/work/payments-specs';
+const WORKSPACE = SHOTS ? README_WORKSPACE : 'payments-specs';
+const WORKSPACE_ROOT = `/work/${WORKSPACE}`;
+const IMAGE = SHOTS
+  ? { match: 'login-screens', svg: README_SCREENS_SVG, width: 1680, height: 800 }
+  : { match: 'payout-console', svg: PAYOUT_CONSOLE_SVG, width: 1680, height: 680 };
 
 const files = new Map<string, { content: string; modifiedAt: string }>();
-for (const [p, entry] of Object.entries(INITIAL_FILES)) {
+for (const [p, entry] of Object.entries(SHOTS ? README_FILES : INITIAL_FILES)) {
   files.set(p, { ...entry });
 }
-if (SHOTS) {
-  for (const [p, entry] of Object.entries(SHOTS_EXTRA_FILES)) files.set(p, { ...entry });
-  const val = files.get('specs/validation-rules.md')!;
-  val.content = val.content.replace(
-    '## Settlement Checks\n',
-    '## Settlement Checks\n\n<!-- @comment[open] kind="text" quote="satisfy all mandatory rules": Do partial refunds go through these checks too? Finance needs an answer before sign-off.\n  @reply: Yes, refunds above USD 1,000 do. I will add a row for them.\n-->'
-  );
-}
 
-const svgBlob = new Blob([PAYOUT_CONSOLE_SVG], { type: 'image/svg+xml' });
+const svgBlob = new Blob([IMAGE.svg], { type: 'image/svg+xml' });
 const payoutConsoleUrl = URL.createObjectURL(svgBlob);
 
 // Pre-render the Payout Console SVG to a real crisp PNG (data URL + Uint8Array) so image snipping
@@ -55,8 +60,8 @@ async function preparePayoutConsolePng(): Promise<void> {
       img.onerror = () => rej(new Error('img load failed'));
     });
     const canvas = document.createElement('canvas');
-    canvas.width = 1680;
-    canvas.height = 680;
+    canvas.width = IMAGE.width;
+    canvas.height = IMAGE.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -70,7 +75,7 @@ async function preparePayoutConsolePng(): Promise<void> {
 }
 const pngReady = preparePayoutConsolePng();
 
-let activePath = 'specs/order-settlement.md';
+let activePath = SHOTS ? README_ACTIVE_PATH : 'specs/order-settlement.md';
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -88,15 +93,15 @@ if (SHOTS) {
   const t = Date.parse('2026-12-01T09:00:00Z');
   settings = {
     ...settings,
-    bookmarkFolders: [{ id: 'f-q1', name: 'Q1 release', createdAt: t }],
+    bookmarkFolders: [{ id: 'f-r1', name: 'Release 1.0', createdAt: t }],
     bookmarks: [
-      { id: 'bm-1', absPath: abs('specs/order-settlement.md'), kind: 'file', label: 'Order Settlement Specification', parentId: 'f-q1', createdAt: t },
-      { id: 'bm-2', absPath: abs('specs/validation-rules.md'), kind: 'file', anchor: { headingSlug: 'settlement-checks' }, label: 'Settlement Checks', parentId: 'f-q1', createdAt: t + 1 },
-      { id: 'bm-3', absPath: abs('specs/reference/fee-schedule.md'), kind: 'file', label: 'Partner Fee Schedule', createdAt: t + 2 },
+      { id: 'bm-1', absPath: abs('specs/sign-up-and-login.md'), kind: 'file', label: 'Sign-up and Login', parentId: 'f-r1', createdAt: t },
+      { id: 'bm-2', absPath: abs('specs/password-rules.md'), kind: 'file', anchor: { headingSlug: 'password-requirements' }, label: 'Password requirements', parentId: 'f-r1', createdAt: t + 1 },
+      { id: 'bm-3', absPath: abs('specs/reference/glossary.md'), kind: 'file', label: 'Glossary', createdAt: t + 2 },
       { id: 'bm-4', absPath: abs('specs/reference'), kind: 'dir', label: 'reference', createdAt: t + 3 },
     ],
-    recentBookmarks: ['bm-2', 'bm-1', 'bm-3'],
-    recentFiles: ['specs/order-settlement.md', 'specs/validation-rules.md', 'specs/changelog.md', 'specs/reference/fee-schedule.md'],
+    recentBookmarks: ['bm-1', 'bm-2', 'bm-3'],
+    recentFiles: ['specs/sign-up-and-login.md', 'specs/password-rules.md', 'specs/release-notes.md', 'specs/reference/glossary.md'],
     bookmarksOpen: true,
   };
 }
@@ -185,14 +190,14 @@ const adapter: StorageAdapter = {
   },
   async readBinary(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
-      return payoutConsolePngBytes ?? new TextEncoder().encode(PAYOUT_CONSOLE_SVG);
+    if (relativePath.includes(IMAGE.match)) {
+      return payoutConsolePngBytes ?? new TextEncoder().encode(IMAGE.svg);
     }
     return new Uint8Array();
   },
   async getAssetUrl(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
+    if (relativePath.includes(IMAGE.match)) {
       return payoutConsolePngUrl;
     }
     return '';
@@ -265,11 +270,11 @@ const adapter: StorageAdapter = {
         },
         git: {
           async getLog(relativePath: string) {
-            const commits = SHOTS_HISTORY[relativePath]?.commits ?? [];
+            const commits = README_HISTORY[relativePath]?.commits ?? [];
             return { status: 'ok' as const, commits, changedSinceHead: false, hasMore: false };
           },
           async getFileAtCommit(relativePath: string, hash: string) {
-            return SHOTS_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';
+            return README_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';
           },
         },
       }
@@ -368,6 +373,21 @@ mountFileBrowserView(sidebarHost, {
 
 mountSpecBrowser(editorHost, adapter);
 
+if (SHOTS) {
+  // The IDE frame around the spec browser names the payments demo; swap in the README scenario.
+  const tab = README_ACTIVE_PATH.split('/').pop()!;
+  document.querySelectorAll('.ide-pane-header span:last-child, .ide-statusbar span').forEach((el) => {
+    if (el.textContent?.trim() === 'payments-specs') el.textContent = WORKSPACE;
+  });
+  document.getElementById('ide-active-tab-name')!.textContent = tab;
+  const title = document.querySelector('.ide-title-center span');
+  if (title) title.textContent = `${tab} — ${WORKSPACE}`;
+  const tabs = document.querySelectorAll('.ide-tab');
+  if (tabs[1]) tabs[1].lastElementChild!.textContent = 'password-rules.md';
+  const prompt = document.querySelector('#chat-messages .chat-msg-body');
+  if (prompt) prompt.textContent = README_CHAT_PROMPT;
+}
+
 // Chat box interactions
 const chatMessagesEl = document.getElementById('chat-messages')!;
 const chatInputEl = document.getElementById('chat-input') as HTMLTextAreaElement;
@@ -415,6 +435,18 @@ const demoApi = {
   },
   getCameraEvents: () => cameraEvents,
   triggerAiBatchEdit: () => {
+    if (SHOTS) {
+      README_AI_EDITS.forEach(({ path: p, content }, i) => {
+        setTimeout(() => {
+          files.set(p, { content, modifiedAt: new Date().toISOString() });
+          fileActivityListeners.forEach((cb) => cb(p, 'changed'));
+          if (p === activePath) externalChangeListeners.forEach((cb) => cb({ path: p, content }));
+        }, i * 550);
+      });
+      const names = README_AI_EDITS.map((e) => e.path.split('/').pop()).reverse().join(' · ');
+      appendChatMessage('assistant', `${README_AI_REPLY}<div class="chat-tool-chip"><span class="pulse-dot"></span>Edited ${names}</div>`, '09:14');
+      return;
+    }
     // 1. Mark changelog and validation-rules as edited by AI in the sidebar
     const changelog = files.get('specs/changelog.md')!;
     files.set('specs/changelog.md', {
