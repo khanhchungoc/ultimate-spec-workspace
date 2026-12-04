@@ -5684,6 +5684,17 @@ tr.sb-diff-row-modified > :first-child {
 .sb-callout-choice[data-alert="warning"] .sb-actionbar-menu-icon { color: var(--sb-alert-warning); }
 .sb-callout-choice[data-alert="caution"] .sb-actionbar-menu-icon { color: var(--sb-alert-caution); }
 
+/* Toolbar menu buttons carry the same icon colour as the items in their menu. */
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:block-type"] { --sb-kind: var(--sb-h2); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:list-type"] { --sb-kind: var(--sb-ide-ft-data, var(--sb-alert-tip)); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:insert-block"],
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:block-kind"] { --sb-kind: var(--sb-syn-type); }
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"]) .sb-icon,
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"]):hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn:is([data-act-id="submenu:block-type"], [data-act-id="submenu:list-type"], [data-act-id="submenu:insert-block"], [data-act-id="submenu:block-kind"])[aria-expanded="true"] .sb-icon {
+  color: var(--sb-kind);
+}
+
 /* Comment and Cite use a matching wash on hover. */
 .sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] { --sb-tone: var(--sb-tone-comment); }
 .sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] { --sb-tone: var(--sb-tone-cite); }
