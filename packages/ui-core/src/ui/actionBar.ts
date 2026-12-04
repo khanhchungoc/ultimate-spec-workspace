@@ -543,6 +543,8 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       });
     }
 
+    if (convertible) groups.push(getBlockTypeGroup(ctx));
+
     groups.push({
       id: 'review',
       ariaLabel: 'Contextual actions',
@@ -558,8 +560,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       ],
     });
-
-    if (convertible) groups.push(getBlockTypeGroup(ctx));
 
     return groups;
   }
@@ -592,6 +592,15 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   }
 
   groups.push({
+    id: 'block-ops',
+    ariaLabel: 'Block actions',
+    items: [
+      { id: 'block:add-below', label: 'Add below', ariaLabel: 'Add below', icon: 'plus', iconOnly: true },
+      { id: 'block:delete', label: 'Delete block', ariaLabel: 'Delete block', icon: 'trash', iconOnly: true, danger: true },
+    ],
+  });
+
+  groups.push({
     id: 'review',
     ariaLabel: 'Contextual actions',
     items: [
@@ -604,22 +613,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         hasSubmenu: true,
       },
       { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
-    ],
-  });
-
-  groups.push({
-    id: 'overflow',
-    ariaLabel: 'More actions',
-    items: [
-      {
-        id: 'submenu:overflow',
-        label: 'More actions',
-        ariaLabel: 'More actions',
-        icon: 'more',
-        iconOnly: true,
-        hasSubmenu: true,
-        hasPopupMenu: true,
-      },
     ],
   });
 
@@ -916,8 +909,7 @@ export function createActionBar(
     }
     const pW = subPop.offsetWidth || 220;
     const pH = subPop.offsetHeight || 120;
-    const alignRight = triggerBtn.dataset.actId === 'submenu:overflow';
-    const rawLeft = alignRight ? tRect.right - pW : tRect.left;
+    const rawLeft = tRect.left;
     const left = Math.max(8, Math.min(window.innerWidth - pW - 8, rawLeft));
     // Open away from the text: upward when the bar is above it, downward when below.
     // Flip only when the preferred side has no room.
@@ -956,7 +948,6 @@ export function createActionBar(
 
   const isMenuPopup = (submenuId: string | null): boolean =>
     submenuId === 'submenu:callout-type' ||
-    submenuId === 'submenu:overflow' ||
     (submenuId !== null && BLOCK_MENU_IDS.has(submenuId));
 
   const scheduleHoverClose = () => {
@@ -1252,46 +1243,6 @@ export function createActionBar(
 
     if (submenuId === 'submenu:callout-type') {
       renderCalloutTypeMenu(triggerBtn, autoFocus);
-      return;
-    }
-
-    if (submenuId === 'submenu:overflow') {
-      const isBlockMode = currentCtx?.mode === 'block';
-      const sections: string[] = [];
-
-      if (isBlockMode) {
-        sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 16)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
-        );
-        // Divider keeps Delete apart from Add below (and lets an upward-opening menu keep Add below nearest the bar).
-        sections.push('<hr class="sb-actionbar-menu-sep">');
-        sections.push(
-          `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-btn-danger" data-overflow-act="delete-block"><span class="sb-actionbar-menu-icon">${iconSvg('trash', 16)}</span><span class="sb-actionbar-menu-label">Delete block</span></button>`
-        );
-      }
-
-      subPop.innerHTML = `<div class="sb-actionbar-menu" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="More actions">${sections.join('')}</div>`;
-      const menuEl = subPop.querySelector('.sb-actionbar-menu') as HTMLElement;
-      wireMenuKeyboardNav(menuEl);
-      subPop.hidden = false;
-      positionSubPopover(triggerBtn);
-
-      subPop.querySelectorAll<HTMLButtonElement>('[data-overflow-act]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const act = b.dataset.overflowAct;
-          const anchor = currentCtx?.anchorEl ?? triggerBtn;
-          close();
-          if (act === 'add-below') {
-            callbacks.onOpenInsertBelow(anchor);
-          } else if (act === 'delete-block') {
-            callbacks.onDeleteBlock();
-          }
-        });
-      });
-
-      if (autoFocus) {
-        (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
-      }
       return;
     }
 
