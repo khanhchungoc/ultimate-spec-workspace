@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptChange, summarizeFileChanges } from '../src/diff/changeSummary.ts';
+import { summarizeFileChanges } from '../src/diff/changeSummary.ts';
+import { acceptBlockDiff } from '../src/diff/diffEngine.ts';
 
 const texts = (copy: string, cur: string) => summarizeFileChanges('s.md', copy, cur)!.lines.map((l) => l.text);
 
@@ -96,15 +97,15 @@ test('large input falls back quickly with sensible counts', () => {
   assert.equal(r.linesRemoved, n);
 });
 
-test('acceptChange drops that line from the summary', () => {
+test('accepting one change drops that line from the summary', () => {
   const copy = '# A\n\nThe system must validate every token.\n\n## B\n\nRefunds are paid within five days.\n';
   const cur = '# A\n\nThe system must validate every token twice.\n\n## B\n\nRefunds are paid within seven days.\n';
   const s = summarizeFileChanges('s.md', copy, cur)!;
   assert.equal(s.changeCount, 2);
-  const next = acceptChange(copy, cur, s.lines[0].entryId);
+  const next = acceptBlockDiff(copy, cur, s.lines[0].entryId);
   const s2 = summarizeFileChanges('s.md', next, cur)!;
   assert.equal(s2.changeCount, 1);
   assert.equal(s2.lines[0].text, 'Paragraph under “B” edited');
-  const done = acceptChange(next, cur, s2.lines[0].entryId);
+  const done = acceptBlockDiff(next, cur, s2.lines[0].entryId);
   assert.equal(summarizeFileChanges('s.md', done, cur), null);
 });
