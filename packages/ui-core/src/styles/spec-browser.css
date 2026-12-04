@@ -4143,6 +4143,78 @@ th:focus-within .sb-col-handle-btn,
   background: var(--sb-remove);
 }
 
+/* Line-level bars: blocks with marked lines or table rows drop the whole-block bar
+   (diagram diffs and other bodies without line marks keep it). */
+.sb-block.sb-diff-block:has(.sb-diff-line, tr[class*="sb-diff-row-"])::before {
+  display: none;
+}
+
+.sb-diff-line {
+  display: block;
+}
+
+/* Each changed line draws its own bar at the block's bar position (left: -6px of .sb-block).
+   The line is not positioned, so the bar's containing block stays .sb-block (a line inside a
+   blockquote or a scrolling <pre> neither shifts the bar nor clips it). Its vertical extent
+   comes from CSS anchor positioning against the line itself, so a wrapped line gets a bar for
+   its full height. Without anchor support the bar falls back to the line's own box
+   (full height, but x follows the line's indent). */
+.sb-diff-line.is-changed {
+  anchor-name: --sb-diff-line;
+  anchor-scope: --sb-diff-line;
+}
+
+.sb-diff-line.is-changed::before {
+  content: "";
+  position: absolute;
+  position-anchor: --sb-diff-line;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  left: -6px;
+  width: 2px;
+  border-radius: var(--radius-hair);
+  background: var(--sb-comment-hi);
+  pointer-events: none;
+}
+
+@supports not (anchor-name: --a) {
+  .sb-diff-line.is-changed {
+    position: relative;
+  }
+
+  .sb-diff-line.is-changed::before {
+    top: 0;
+    bottom: 0;
+    left: -6px;
+  }
+}
+
+.sb-diff-line.is-add::before {
+  background: var(--sb-add);
+}
+
+.sb-diff-line.is-del::before {
+  background: var(--sb-remove);
+}
+
+.sb-diff-line.is-mod::before {
+  background: var(--sb-comment-hi);
+}
+
+/* Changed table rows: bar on the row's left edge, inside the scrolling table wrap
+   (an outside bar would be clipped by its overflow). Inset shadow adds no layout. */
+tr.sb-diff-row-added > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-add);
+}
+
+tr.sb-diff-row-removed > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-remove);
+}
+
+tr.sb-diff-row-modified > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-comment-hi);
+}
+
 /* Accept / Reject float over the block's top-right corner, on hover or focus only. */
 .sb-block.sb-diff-block > .sb-diff-header,
 .sb-block.sb-diff-block > .sb-diff-block > .sb-diff-header {
@@ -4251,10 +4323,16 @@ th:focus-within .sb-col-handle-btn,
   height: 24px;
 }
 
-.sb-diff-reject:hover:not(:disabled),
-.sb-jump-reject-all:hover:not(:disabled) {
+/* Doubled classes keep these above the generic .sb-btn hover rules. */
+.sb-diff-reject.sb-diff-mini-btn:hover:not(:disabled),
+.sb-btn.sb-jump-reject-all:hover:not(:disabled) {
   background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
   color: var(--sb-danger);
+}
+
+.sb-btn.primary.sb-jump-accept-all:hover:not(:disabled) {
+  background: var(--sb-add);
+  color: #fff;
 }
 
 .sb-jump-count {
