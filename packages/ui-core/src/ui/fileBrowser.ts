@@ -836,6 +836,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     reload,
     render: () => render(),
     setActivePath(path, text) {
+      // Selection follows the open file, so a folder clicked earlier does not stay marked.
+      if (path !== activePath && path && !selection.has(path)) {
+        selection.clear();
+        selection.add(path);
+      }
       activePath = path;
       if (path) fileActivity.markSeen(path);
       if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
