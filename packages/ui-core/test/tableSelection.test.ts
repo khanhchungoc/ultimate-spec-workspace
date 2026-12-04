@@ -6,6 +6,7 @@ import {
   clampPos,
   clearRect,
   computeColHandlePosition,
+  computeInsertLayout,
   computeRowHandlePosition,
   normalizeRect,
   rangeIndices,
@@ -107,31 +108,33 @@ test('removeIndices drops several entries', () => {
   assert.deepEqual(removeIndices(['a', 'b', 'c', 'd'], [0, 2]), ['b', 'd']);
 });
 
-test('computeColHandlePosition centers horizontally along the visible top border', () => {
+test('computeColHandlePosition sits inside the header cell at its right end, vertically centred', () => {
   assert.deepEqual(
     computeColHandlePosition({
       thLeft: 100,
       thRight: 200,
       thTop: 40,
+      thBottom: 76,
       containerLeft: 50,
       containerRight: 400,
       wrapLeft: 50,
       wrapTop: 30,
     }),
-    { left: 89, top: 2 }
+    { left: 122, top: 17 }
   );
-  // Clamps to visible portion when partially scrolled off left edge.
+  // A narrow (here partly scrolled) cell moves the button above the header, centred.
   assert.deepEqual(
     computeColHandlePosition({
       thLeft: 0,
       thRight: 100,
       thTop: 40,
+      thBottom: 76,
       containerLeft: 60,
       containerRight: 400,
       wrapLeft: 50,
       wrapTop: 30,
     }),
-    { left: 19, top: 2 }
+    { left: 18, top: -16 }
   );
   // Hidden when scrolled completely out of view.
   assert.equal(
@@ -139,6 +142,7 @@ test('computeColHandlePosition centers horizontally along the visible top border
       thLeft: 0,
       thRight: 60,
       thTop: 40,
+      thBottom: 76,
       containerLeft: 60,
       containerRight: 400,
       wrapLeft: 50,
@@ -148,7 +152,7 @@ test('computeColHandlePosition centers horizontally along the visible top border
   );
 });
 
-test('computeRowHandlePosition straddles the left border vertically centered', () => {
+test('computeRowHandlePosition sits in the strip left of the table, vertically centred on the row', () => {
   assert.deepEqual(
     computeRowHandlePosition({
       trTop: 80,
@@ -157,6 +161,20 @@ test('computeRowHandlePosition straddles the left border vertically centered', (
       wrapLeft: 60,
       wrapTop: 30,
     }),
-    { left: -9, top: 57 }
+    { left: -28, top: 57 }
   );
+});
+
+test('computeInsertLayout centres the + exactly on its guide line', () => {
+  const base = { tableTop: 100, tableBottom: 300, gridLeft: 60, gridRight: 400, wrapLeft: 50, wrapTop: 40 };
+  const col = computeInsertLayout({ ...base, axis: 'col', pos: 150 });
+  assert.deepEqual(col.marker, { left: 100, top: 43 });
+  assert.equal(col.line.left + col.line.width / 2, col.marker.left);
+  assert.equal(col.line.top, col.marker.top); // runs from the + down to the table's bottom edge
+  assert.equal(col.line.top + col.line.height, 300 - base.wrapTop);
+  const row = computeInsertLayout({ ...base, axis: 'row', pos: 180 });
+  assert.deepEqual(row.marker, { left: -9, top: 140 });
+  assert.equal(row.line.top + row.line.height / 2, row.marker.top);
+  assert.equal(row.line.left, row.marker.left); // runs from the + across to the table's right edge
+  assert.equal(row.line.left + row.line.width, 400 - base.wrapLeft);
 });

@@ -183,7 +183,7 @@ test('createLinkActionController opens non-markdown reference links in a bottom 
   const block = new MockEl('div', doc);
   block.className = 'sb-block';
   const anchor = new MockEl('a', doc);
-  anchor.setAttribute('href', './references/config/spec-settings.json');
+  anchor.setAttribute('href', './references/config/build.cs');
   block.appendChild(anchor);
   docEl.appendChild(block);
   root.appendChild(docEl);
@@ -193,7 +193,7 @@ test('createLinkActionController opens non-markdown reference links in a bottom 
     docEl as unknown as HTMLElement,
     () => '01-master-specification.md',
     {
-      readFile: async () => '{"ok":true}',
+      readFile: async () => 'class A {}',
       renderMarkdown: (md) => `<p>${md}</p>`,
       onOpenInTab: () => {},
     }
