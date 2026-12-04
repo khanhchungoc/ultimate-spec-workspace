@@ -1288,7 +1288,7 @@ export function createActionBar(
         <form class="sb-actionbar-form" id="sb-comment-form">
           <label class="sb-actionbar-field">
             <span>Add comment</span>
-            <input type="text" placeholder="Write review note..." id="sb-comment-input" />
+            <textarea rows="2" placeholder="Write review note..." title="Enter to add · Shift+Enter or Alt+Enter for a new line" id="sb-comment-input"></textarea>
           </label>
           <div class="sb-actionbar-form-actions">
             <button type="submit" class="sb-btn sb-btn-compact primary">Add</button>
@@ -1298,7 +1298,17 @@ export function createActionBar(
       `;
       subPop.hidden = false;
       positionSubPopover(triggerBtn);
-      const input = subPop.querySelector('#sb-comment-input') as HTMLInputElement;
+      const input = subPop.querySelector('#sb-comment-input') as HTMLTextAreaElement;
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (e.shiftKey || e.altKey) {
+          // Alt+Enter does nothing by default in a text box, so add the line break by hand.
+          input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+        } else {
+          (subPop.querySelector('#sb-comment-form') as HTMLFormElement).requestSubmit();
+        }
+      });
       subPop.querySelector('[data-comment-cancel]')?.addEventListener('click', () => closeSubmenu(true));
       subPop.querySelector('#sb-comment-form')?.addEventListener('submit', (e) => {
         e.preventDefault();

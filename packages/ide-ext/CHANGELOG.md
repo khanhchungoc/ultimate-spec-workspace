@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The link bar (Open in Tab, Quick Popup, Expand Below, Edit Link) now uses the same look as the text-selection toolbar. Right-clicking a link selects it and shows only the selection toolbar (which has the link button), not the link bar. The link bar for links inside tables uses icons too. The colour tint on menu icons (lists, table, code, diagram) now also shows in the edit toolbar's menus, not just Add block. The Text style, List and Block buttons in the toolbar use the same colour as their menu icons.
+- Top bar: Undo / Redo now always sit on the left, next to Back / Forward. Find and the raw-file `<>` button moved to the left of "Cite for Chat", which keeps its label while editing. The side-panel button keeps its slot when it is not offered, so nothing shifts.
+- Table lines and header rows are darker and easier to see on light themes. Tables show their outer border without clicking them. The shadow beside frozen columns only shows after the table is scrolled sideways.
+- Content width now defaults to Full (a width you already chose is kept). Outside change highlights already defaulted to Keep.
+- Comments reworked. A comment on a whole paragraph now highlights the whole paragraph (it was cut off after about 240 characters). You can comment on text that runs across paragraphs, lists and other blocks; it no longer ends up as "orphaned". Once the file is committed in Git, each comment shows who wrote it and when. In the comment box, Shift+Enter or Alt+Enter adds a line break. In the Comments panel, Edit is a pencil that shows when you hover the text, "Close" is now "Resolve" (and "Closed" is "Resolved"), and Delete is an icon.
 - Markdown files now open in Ultimate Spec Explorer by default after install. To see the source, use "Reopen Editor With… → Text Editor"; a choice you already made for `.md` is kept. HTML files stay opt-in through "Open With".
 - The link toolbar now appears above the link (below only when there is no room) and uses icons instead of text labels; hover an icon for its name.
 - The Fit button is gone from the top bar while editing a table. "Fit table to width" is still in the table's menu.
