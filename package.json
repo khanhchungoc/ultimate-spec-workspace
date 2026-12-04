@@ -1,6 +1,6 @@
 {
   "name": "ba-spec-browser-workspace",
-  "version": "0.2.71",
+  "version": "0.2.72",
   "private": true,
   "workspaces": [
     "packages/ui-core",
@@ -15,6 +15,6 @@
     "demo:encode": "node scripts/demo-video/encode-media.mjs"
   },
   "devDependencies": {
-    "ultimate-diagram": "^1.6.2"
+    "ultimate-diagram": "^1.7.0"
   }
 }

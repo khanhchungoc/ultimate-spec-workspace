@@ -6,6 +6,7 @@ import {
   isMermaidFile,
   mountDiagramCard,
 } from '../src/diagrams/diagramRouter.ts';
+import { DIAGRAM_HOST_TIMEOUTS } from '../src/diagrams/diagramRouter.ts';
 import { injectDiagramHostScript } from '../src/diagrams/diagramInteraction.ts';
 import {
   buildUltimateDiagramHtml,
@@ -461,7 +462,9 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
       theme: 'light',
       standalone: true,
       onEditSource: () => edited.push(1),
-      onSaveMermaidDiagram: (mmd) => saved.push(mmd),
+      onSaveMermaidDiagram: (mmd) => {
+        saved.push(mmd);
+      },
     }
   );
 
@@ -553,4 +556,212 @@ test('flowcharts without swimlane subgraphs lay out boxes view by default while 
     'flowchart TD\n  subgraph User\n    A[Start]\n  end\n  subgraph System\n    B[End]\n  end\n  A --> B'
   );
   assert.doesNotMatch(laned.html, /"bx":\s*\d+/);
+});
+
+// ---- Host Contract v1 ----
+
+const VALID_HTML =
+  '<html><body><button id="btn-save"></button><script id="diagram-data" type="application/json">{}</script></body></html>';
+
+function setupHosted(
+  kind: 'html' | 'mermaid',
+  callbacks: Parameters<typeof mountDiagramCard>[3] = {}
+) {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const winListeners: Array<(ev: unknown) => void> = [];
+  (globalThis as { window?: unknown }).window = {
+    addEventListener: (t: string, fn: (ev: unknown) => void) => {
+      if (t === 'message') winListeners.push(fn);
+    },
+    removeEventListener: (t: string, fn: (ev: unknown) => void) => {
+      const i = winListeners.indexOf(fn);
+      if (t === 'message' && i >= 0) winListeners.splice(i, 1);
+    },
+  };
+  const doc = new MockDocument();
+  const host = doc.createElement('div') as unknown as HTMLElement;
+  const handle = mountDiagramCard(
+    host,
+    kind === 'html'
+      ? { kind: 'html', source: 'embed', title: 'F', path: 'flow.html' }
+      : { kind: 'mermaid', source: 'embed', title: 'F', path: 'flow.mmd' },
+    kind === 'html' ? VALID_HTML : 'flowchart LR\n  A[Start] --> B[End]',
+    { theme: 'light', standalone: true, ...callbacks }
+  );
+  return { handle, winListeners, prevWindow, host, doc };
+}
+
+function mounted(setup: ReturnType<typeof setupHosted>) {
+  const iframe = setup.handle.getIframe() as unknown as MockElement;
+  const posted: Array<Record<string, unknown>> = [];
+  iframe.contentWindow = { postMessage: (m: unknown) => posted.push(m as Record<string, unknown>) };
+  const send = (data: unknown, source: unknown = iframe.contentWindow) => {
+    for (const fn of setup.winListeners) fn({ data, source });
+  };
+  return { iframe, posted, send, load: () => iframe.dispatchEvent('load') };
+}
+
+function restore(setup: ReturnType<typeof setupHosted>) {
+  setup.handle.destroy();
+  if (setup.prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+  else (globalThis as { window?: unknown }).window = setup.prevWindow;
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('html card: hello on load, ready, dirty and updateContent source', () => {
+  const dirties: boolean[] = [];
+  const s = setupHosted('html', { onDirtyChange: (d) => dirties.push(d) });
+  try {
+    const m = mounted(s);
+    m.load();
+    assert.deepEqual(m.posted[0], { type: 'diagram-host-hello', version: 1, mode: 'html', source: VALID_HTML });
+    assert.equal(s.handle.isHosted(), false);
+    m.send({ type: 'diagram-host-ready', version: 1, mode: 'html' });
+    assert.equal(s.handle.isHosted(), true);
+    m.send({ type: 'diagram-dirty', dirty: true });
+    assert.equal(s.handle.isDirty(), true);
+    m.send({ type: 'diagram-dirty', dirty: true, }, { foreign: true });
+    assert.deepEqual(dirties, [true]);
+    s.handle.updateContent('<p>next</p>');
+    m.load();
+    assert.equal(m.posted[1].source, '<p>next</p>');
+    assert.equal(s.handle.isHosted(), false);
+    assert.equal(s.handle.isDirty(), false);
+    assert.deepEqual(dirties, [true, false]);
+  } finally {
+    restore(s);
+  }
+});
+
+test('html card: save ok / invalid / oversize / throw / no callback / foreign source', async () => {
+  const saved: Array<[string, string]> = [];
+  let fail: Error | null = null;
+  const s = setupHosted('html', {
+    onSaveHtmlDiagram: async (p, h) => {
+      if (fail) throw fail;
+      saved.push([p, h]);
+    },
+  });
+  try {
+    const m = mounted(s);
+    const html2 = VALID_HTML + '<!-- v2 -->';
+    m.send({ type: 'save-html-diagram', html: html2 });
+    await tick();
+    assert.deepEqual(saved, [['flow.html', html2]]);
+    assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
+    m.load();
+    assert.equal(m.posted.at(-1)!.source, html2);
+
+    m.send({ type: 'save-html-diagram', html: '<p>diagram-data only</p>' });
+    m.send({ type: 'save-html-diagram', html: 42 });
+    m.send({ type: 'save-html-diagram', html: VALID_HTML + 'x'.repeat(20 * 1024 * 1024) });
+    await tick();
+    assert.equal(saved.length, 1);
+    assert.equal(m.posted.filter((p) => p.type === 'save-failed').length, 3);
+
+    fail = new Error('disk full');
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    await tick();
+    assert.deepEqual(m.posted.at(-1), { type: 'save-failed', message: 'disk full' });
+
+    const before = m.posted.length;
+    m.send({ type: 'save-html-diagram', html: VALID_HTML }, {});
+    await tick();
+    assert.equal(m.posted.length, before);
+
+    s.handle.updateCallbacks({});
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    await tick();
+    assert.deepEqual(m.posted.at(-1), { type: 'save-failed', message: 'Saving is not available here' });
+  } finally {
+    restore(s);
+  }
+});
+
+test('requestSave resolves true on confirm, false on failure/timeout, !dirty when idle', async () => {
+  const prev = DIAGRAM_HOST_TIMEOUTS.save;
+  DIAGRAM_HOST_TIMEOUTS.save = 30;
+  let fail = false;
+  const s = setupHosted('html', {
+    onSaveHtmlDiagram: () => {
+      if (fail) throw new Error('nope');
+    },
+  });
+  try {
+    const m = mounted(s);
+    assert.equal(await s.handle.requestSave(), true); // not hosted, not dirty
+    m.send({ type: 'diagram-host-ready', version: 1, mode: 'html' });
+    assert.equal(await s.handle.requestSave(), true); // hosted, clean
+    m.send({ type: 'diagram-dirty', dirty: true });
+
+    let p = s.handle.requestSave();
+    assert.deepEqual(m.posted.at(-1), { type: 'diagram-save-request' });
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    assert.equal(await p, true);
+
+    fail = true;
+    p = s.handle.requestSave();
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    assert.equal(await p, false);
+
+    assert.equal(await s.handle.requestSave(), false); // times out
+  } finally {
+    DIAGRAM_HOST_TIMEOUTS.save = prev;
+    restore(s);
+  }
+});
+
+test('pickItemAt converts to frame coords (with scale), resolves item, null on timeout/unhosted', async () => {
+  const prev = DIAGRAM_HOST_TIMEOUTS.pick;
+  DIAGRAM_HOST_TIMEOUTS.pick = 30;
+  const s = setupHosted('html');
+  try {
+    const m = mounted(s);
+    const el = m.iframe as unknown as Record<string, unknown>;
+    el.getBoundingClientRect = () => ({ left: 100, top: 50, width: 400, height: 300 });
+    el.clientWidth = 800; // frame scaled by 0.5
+    assert.equal(await s.handle.pickItemAt(1, 1), null); // not hosted
+    m.send({ type: 'diagram-host-ready', version: 1, mode: 'html' });
+
+    const p = s.handle.pickItemAt(200, 100);
+    const req = m.posted.at(-1)!;
+    assert.equal(req.type, 'diagram-pick-at');
+    assert.equal(req.x, 200);
+    assert.equal(req.y, 100);
+    m.send({ type: 'diagram-item-picked', id: 'other', item: null });
+    m.send({ type: 'diagram-item-picked', id: req.id, item: { kind: 'node', itemId: 'n12', label: 'Approve order' } });
+    assert.deepEqual(await p, { kind: 'node', itemId: 'n12', label: 'Approve order' });
+
+    assert.equal(await s.handle.pickItemAt(200, 100), null); // timeout
+  } finally {
+    DIAGRAM_HOST_TIMEOUTS.pick = prev;
+    restore(s);
+  }
+});
+
+test('mermaid card: hello without source, save path replies and accepts any string', async () => {
+  const saved: string[] = [];
+  const s = setupHosted('mermaid', {
+    onSaveMermaidDiagram: (m) => {
+      saved.push(m);
+    },
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    const m = mounted(s);
+    m.load();
+    assert.deepEqual(m.posted[0], { type: 'diagram-host-hello', version: 1, mode: 'mermaid' });
+    m.send({ type: 'save-mermaid-diagram', mermaid: 'flowchart LR\n  A --> C' });
+    await tick();
+    assert.deepEqual(saved, ['flowchart LR\n  A --> C']);
+    assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
+    m.send({ type: 'save-mermaid-diagram', mermaid: 'x'.repeat(2 * 1024 * 1024 + 1) });
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    await tick();
+    assert.equal(saved.length, 1);
+    assert.equal(m.posted.at(-1)!.type, 'save-failed');
+  } finally {
+    restore(s);
+  }
 });

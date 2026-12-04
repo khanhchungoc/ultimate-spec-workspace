@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Changes list: a label at the bottom-left shows when other Markdown files are changing or have changed (by an AI, a script or by hand). Open it (`Alt+Shift+C`) to see each changed file with its number of changes, lines added and removed, and one-line summaries. Accept or reject per change, per file or for everything (rejecting asks first and can be undone for 5 seconds), and step through files with Previous / Next (`Alt+]` / `Alt+[`). Reject waits until a file has stopped changing for 5 seconds. When a folder opens, every Markdown file's current text is remembered, so later changes show full details.
+- HTML files: diagrams made with Ultimate Diagram 1.7.0 or later save straight back to their file when you click Save (or press `Ctrl/⌘+S`) inside the diagram. Other HTML pages show as a normal page preview, with their own styles and images, working links, and **Open in text editor**.
+- Mermaid and HTML diagrams warn before you lose unsaved diagram edits: Save / Discard / Cancel when you switch files, and a banner when the file changes on disk.
+- Cite for Chat works in HTML pages (select text, click a table row or any part of the page, or box an area) and on single shapes and lines in diagrams.
+- `.html` files can be opened with **Open With → Ultimate Spec Explorer**.
 - Table changes: an edited row now shows its changed cells even when its first cell was edited or the first column repeats (e.g. an Actor column), instead of showing as one row deleted and another added.
 - Changes made while a spec was closed (by an AI, a script or by hand) are now highlighted when you open it, in every folder, Git or not. The spec browser remembers each file as you last reviewed it, in its own storage outside your workspace.
 - Removed paragraphs, tables and other blocks now appear where they used to be in the change view, instead of all at the top of the page.

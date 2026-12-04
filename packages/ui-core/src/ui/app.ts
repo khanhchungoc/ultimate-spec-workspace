@@ -6,6 +6,14 @@ import {
   type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
+import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
+import {
+  locateTextLines,
+  mountHtmlPage,
+  type HtmlPageHandle,
+  type HtmlReviewMark,
+  type HtmlReviewPick,
+} from '../diagrams/htmlPreview.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
@@ -242,6 +250,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let suppressNextClickBlockId: string | null = null;
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
+  // Standalone plain HTML page preview (not an ultimate diagram).
+  let activeHtmlPage: HtmlPageHandle | null = null;
+  // Outside change to a standalone diagram file that arrived while the diagram had unsaved edits.
+  let diagramDiskPending: string | null = null;
   interface RenderedDiagramEntry {
     key: string;
     card: HTMLElement;
@@ -908,17 +920,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       adapter.readTextFile ? adapter.readTextFile(relPath, activePath) : adapter.readFile(relPath),
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: sizePreviewTables,
-    onOpenInTab: (relPath, headingSlug) => {
-      if (relPath === activePath) {
-        scrollToHeadingSlug(headingSlug);
-      } else if (adapter.openInNewTab) {
-        void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
-          void loadFile(relPath, headingSlug);
-        });
-      } else {
-        void loadFile(relPath, headingSlug);
-      }
-    },
+    onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
         relativePath: relPath,
@@ -1036,11 +1038,138 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     changes?.layout();
   }
 
+  /** Diagrams on screen (standalone or inside a spec) with unsaved edits. */
+  function dirtyDiagramHandles(): DiagramMountHandle[] {
+    return diagramHandles.filter((h) => h.isDirty());
+  }
+
+  /** Before leaving a file: Save / Discard / Cancel when a diagram has unsaved edits. Resolves true to go on. */
+  async function confirmLeaveDirtyDiagrams(): Promise<boolean> {
+    const dirty = dirtyDiagramHandles();
+    if (dirty.length === 0) return true;
+    const choice = await showConfirmDialog(rootEl, {
+      title: 'Unsaved diagram changes',
+      message: `Save your diagram changes in ${getFileBasename(activePath)} before leaving?`,
+      buttons: [
+        { id: 'discard', label: 'Discard', danger: true },
+        { id: 'save', label: 'Save', primary: true },
+      ],
+    });
+    if (choice === null) return false;
+    if (choice === 'discard') return true;
+    return saveDirtyDiagrams();
+  }
+
+  /** Asks every dirty diagram to save itself; true when all saves were written. */
+  async function saveDirtyDiagrams(): Promise<boolean> {
+    const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
+    const ok = results.every(Boolean);
+    flashStatus(ok ? 'Saved' : 'Diagram not saved');
+    updateSaveUi();
+    return ok;
+  }
+
+  /** Writes a standalone diagram file (HTML diagram or Mermaid) the diagram handed back. */
+  async function saveStandaloneDiagram(relPath: string, text: string): Promise<void> {
+    if (relPath !== activePath) throw new Error('This file is no longer open');
+    await adapter.saveFile(relPath, text);
+    currentText = text;
+    savedText = text;
+    lastReviewedText = text;
+    diagramDiskPending = null;
+    renderNotices();
+  }
+
+  /** Puts a newer disk version into the open standalone diagram or HTML page. */
+  function applyStandaloneDiskVersion(text: string) {
+    diagramDiskPending = null;
+    savedText = text;
+    currentText = text;
+    lastReviewedText = text;
+    renderNotices();
+    if (activeHtmlPage) {
+      void activeHtmlPage.updateContent(text);
+      return;
+    }
+    diagramHandles.forEach((h) => h.updateContent(text));
+  }
+
+  /** Opens a link clicked in a spec or an HTML page: same file scrolls, other files open in the browser. */
+  function openLinkedPath(relPath: string, headingSlug: string | null) {
+    if (relPath === activePath) {
+      scrollToHeadingSlug(headingSlug);
+    } else if (adapter.openInNewTab) {
+      void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
+        void loadFile(relPath, headingSlug);
+      });
+    } else {
+      void loadFile(relPath, headingSlug);
+    }
+  }
+
+  /** Cite for Chat on a plain HTML page: turns a pick inside the page into a review note draft. */
+  function addReviewNoteFromHtmlPick(pick: HtmlReviewPick) {
+    if (!reviewMode || !activePath) return;
+    let { startLine, endLine } = pick;
+    if (startLine === undefined && pick.text.trim()) {
+      const hit = locateTextLines(currentText, pick.text);
+      if (hit) ({ startLine, endLine } = hit);
+    }
+    const lines = startLine !== undefined ? { startLine, endLine: endLine ?? startLine } : {};
+    const draft: Omit<ReviewNote, 'id' | 'comment'> =
+      pick.kind === 'table' && pick.tableRow
+        ? {
+            path: activePath,
+            kind: 'table',
+            ...lines,
+            snippet: `| ${pick.tableRow.join(' | ')} |`,
+            ...(pick.tableHeader?.length
+              ? {
+                  tableHeaderMd: `| ${pick.tableHeader.join(' | ')} |\n| ${pick.tableHeader.map(() => ':---').join(' | ')} |`,
+                }
+              : {}),
+          }
+        : { path: activePath, kind: pick.kind === 'text' ? 'text' : 'block', ...lines, snippet: pick.text };
+    openReviewComposerFor(draft, pick.rect);
+  }
+
+  function mountStandaloneHtmlPage(relPath: string) {
+    const host = document.createElement('div');
+    host.className = 'sb-standalone-html-host';
+    docEl.appendChild(host);
+    const inline = !adapter.capabilities.openInTextEditor;
+    activeHtmlPage = mountHtmlPage(host, {
+      path: relPath,
+      html: currentText,
+      resolveAsset: adapter.getAssetUrl
+        ? (rel) => adapter.getAssetUrl!(rel, relPath).catch(() => null)
+        : undefined,
+      openInTextEditorLabel: inline ? 'View source' : 'Open in text editor',
+      sourceMode: inline ? 'inline' : 'external',
+      renderSourceHtml: (text) => renderCodeBlockHtml(text, 'html'),
+      onOpenInTextEditor: () => void adapter.openSourceFile?.(relPath, relPath),
+      // The page gives links as written; resolve them against the page's own folder.
+      onOpenLocalLink: (href, hash) => {
+        const parsed = parseLocalMarkdownLink(hash ? `${href}#${hash}` : href, relPath);
+        if (parsed.targetPath) openLinkedPath(parsed.targetPath, parsed.headingSlug);
+      },
+      onOpenExternalLink: (url) => {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      },
+      onReviewPick: (pick) => addReviewNoteFromHtmlPick(pick),
+    });
+    if (reviewMode) activeHtmlPage.setReviewMode(true);
+  }
+
   async function loadFile(
     relPath: string,
     headingSlug?: string | null,
     options?: { recordHistory?: boolean }
   ) {
+    if (relPath !== activePath && !(await confirmLeaveDirtyDiagrams())) {
+      fileBrowser.setActivePath(activePath);
+      return;
+    }
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
     endCompareState();
@@ -1050,6 +1179,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     activePreviewHandle?.destroy();
     activePreviewHandle = null;
+    activeHtmlPage?.destroy();
+    activeHtmlPage = null;
+    diagramDiskPending = null;
     closeInlineLightbox?.();
     closeInlineLightbox = null;
     if (activeSpotlight?.handle.isOpen()) {
@@ -1194,12 +1326,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onSaveMermaidDiagram: (nextMermaid) => {
-            currentText = nextMermaid;
-            savedText = nextMermaid;
-            lastReviewedText = nextMermaid;
-            void adapter.saveFile(relPath, nextMermaid);
-          },
+          onDirtyChange: () => updateSaveUi(),
+          onSaveMermaidDiagram: (nextMermaid) => saveStandaloneDiagram(relPath, nextMermaid),
         }
       );
       diagramHandles.push(handle);
@@ -1241,8 +1369,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setFilepath(relPath);
       docEl.innerHTML = '';
 
-      const diagramDesc = classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
-      if (diagramDesc) {
+      const isHtmlFile = getFileExtension(relPath) === '.html';
+      const diagramDesc =
+        isHtmlFile && !isUltimateDiagramHtml(currentText)
+          ? null
+          : classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
+      if (isHtmlFile && !diagramDesc) {
+        mountStandaloneHtmlPage(relPath);
+      } else if (diagramDesc) {
         const host = document.createElement('div');
         host.className = 'sb-standalone-diagram-host';
         docEl.appendChild(host);
@@ -1250,6 +1384,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+          onDirtyChange: () => updateSaveUi(),
+          ...(diagramDesc.kind === 'html'
+            ? { onSaveHtmlDiagram: (_p: string, html: string) => saveStandaloneDiagram(relPath, html) }
+            : {}),
         });
         diagramHandles.push(handle);
       } else {
@@ -1497,6 +1635,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     undoBtnEl.disabled = !state.canUndo;
     redoBtnEl.disabled = !state.canRedo;
     dirtyStatusEl.textContent = state.dirtyStatusText;
+    // A diagram with unsaved edits (it saves itself): show Save, no Discard.
+    if (!state.canSave && activePath && dirtyDiagramHandles().length > 0) {
+      saveBtnEl.hidden = false;
+      saveBtnEl.disabled = false;
+      saveBtnEl.classList.add('primary', 'is-dirty');
+      dirtyStatusEl.textContent = 'Unsaved diagram changes';
+    }
     syncEditSep();
     scheduleReviewedCopySave();
   }
@@ -1688,6 +1833,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderNotices() {
     noticeHostEl.innerHTML = '';
+    if (activePath && diagramDiskPending !== null && !isMarkdownFile(activePath)) {
+      const theirs = diagramDiskPending;
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      msg.textContent = 'This file changed on disk.';
+      const actions = document.createElement('div');
+      actions.className = 'sb-notice-actions';
+      actions.append(
+        noticeButton('Reload', () => applyStandaloneDiskVersion(theirs), true),
+        noticeButton('Keep mine', () => {
+          diagramDiskPending = null;
+          renderNotices();
+        })
+      );
+      banner.append(msg, actions);
+      noticeHostEl.appendChild(banner);
+      return;
+    }
     if (!activePath || !isMarkdownFile(activePath)) return;
 
     if (compareSession) {
@@ -3775,11 +3941,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const callbacks: DiagramMountCallbacks = {
           theme,
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
-          onSaveHtmlDiagram: (relPath, html) => void adapter.saveHtmlDiagram(activePath, relPath, html),
+          onSaveHtmlDiagram: (relPath, html) => adapter.saveHtmlDiagram(activePath, relPath, html),
+          onDirtyChange: () => updateSaveUi(),
           onSaveMermaidDiagram: (nextMermaid) => {
             if (block.diagram?.source === 'embed' && block.diagramPath) {
-              void adapter.saveHtmlDiagram(activePath, block.diagramPath, nextMermaid);
-              return;
+              return adapter.saveHtmlDiagram(activePath, block.diagramPath, nextMermaid);
             }
             if (block.diagram?.source === 'fence') {
               const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
@@ -3797,8 +3963,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               applyDocumentMutation(updated);
               updateSaveUi();
               updateRightPanelMetadata();
-              void guardedSave(activePath, updated).then((ok) => {
-                if (!ok) return;
+              return guardedSave(activePath, updated).then((ok) => {
+                if (!ok) throw new Error('The spec was not saved');
                 savedText = updated;
                 lastReviewedText = updated;
                 isDirty = currentText !== savedText;
@@ -4622,6 +4788,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearReviewHover();
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
+    activeHtmlPage?.setReviewMode(on);
     if (on) {
       hideSelectionBar();
       // Snips from the previous review were kept until now so the agent could still read them.
@@ -4695,6 +4862,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl.querySelectorAll('.sb-review-noted').forEach((n) => n.classList.remove('sb-review-noted'));
     const highlights = (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
     highlights?.delete('sb-review-noted');
+    if (activeHtmlPage) {
+      const marks: HtmlReviewMark[] = reviewMode
+        ? reviewNotes
+            .filter((n) => n.path === activePath && n.kind !== 'file')
+            .map((n) => ({ kind: n.kind as HtmlReviewMark['kind'], startLine: n.startLine, endLine: n.endLine, text: n.snippet }))
+        : [];
+      activeHtmlPage.setReviewMarks(marks);
+      return;
+    }
     if (!reviewMode || !activePath) return;
     const notes = reviewNotes.filter((n) => n.path === activePath && n.kind !== 'file');
     if (notes.length === 0) return;
@@ -4923,11 +5099,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       startPoint: { clientX: e.clientX, clientY: e.clientY },
       onClick: () => {
         reviewSnipSelection = null;
-        if (blockEl) addReviewNoteFromClick(blockEl);
-        else {
-          const r = target.el.getBoundingClientRect();
-          openReviewComposerFor({ path: sourcePath, kind: 'file', snippet: '' }, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
-        }
+        const wholeEmbedNote = () => {
+          if (blockEl) addReviewNoteFromClick(blockEl);
+          else {
+            const r = target.el.getBoundingClientRect();
+            openReviewComposerFor({ path: sourcePath, kind: 'file', snippet: '' }, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
+          }
+        };
+        // A click on one diagram item (shape, line, note) cites just that item when the diagram can say which.
+        const diagramHandle = target.kind === 'iframe' ? diagramHandles.find((h) => h.getIframe() === target.el) : undefined;
+        if (!diagramHandle?.isHosted()) return wholeEmbedNote();
+        const { clientX, clientY } = e;
+        void diagramHandle.pickItemAt(clientX, clientY).then((item) => {
+          if (!reviewMode || activePath !== sourcePath) return;
+          if (!item) return wholeEmbedNote();
+          openReviewComposerFor(
+            {
+              path: sourcePath,
+              kind: 'block',
+              snippet: item.label,
+              itemLabel: `${item.kind} "${item.label}", id ${item.itemId}`,
+              ...(block ? { startLine: block.startLine, endLine: block.endLine } : {}),
+            },
+            { top: clientY, left: clientX, bottom: clientY, right: clientX }
+          );
+        });
       },
       onCancel: () => {
         reviewSnipSelection = null;
@@ -4981,7 +5177,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
   }
 
-  saveBtnEl.addEventListener('click', () => void saveToDisk());
+  saveBtnEl.addEventListener('click', () => {
+    if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) void saveDirtyDiagrams();
+    else void saveToDisk();
+  });
+  // Web version: closing or reloading the page with unsaved diagram edits asks first.
+  window.addEventListener('beforeunload', (e) => {
+    if (dirtyDiagramHandles().length > 0) e.preventDefault();
+  });
   cancelBtnEl.addEventListener('click', () => cancelWholeFile());
   undoBtnEl.addEventListener('click', () => performUndo());
   redoBtnEl.addEventListener('click', () => performRedo());
@@ -5085,7 +5288,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"]';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
@@ -6576,21 +6779,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }, true);
 
-  window.addEventListener('message', (event) => {
-    const msg = event.data;
-    if (msg && msg.type === 'save-html-diagram') {
-      const entry = diagramEntries.find((d) => d.iframe.contentWindow === event.source);
-      if (entry && activePath) {
-        void adapter.saveHtmlDiagram(activePath, entry.relativePath, String(msg.html ?? ''));
-      }
-    }
-  });
-
-  adapter.onDiagramSaved?.((relativePath) => {
-    const entry = diagramEntries.find((d) => d.relativePath === relativePath);
-    entry?.iframe.contentWindow?.postMessage({ type: 'save-confirmed' }, '*');
-  });
-
   adapter.onSwitchFile?.((nextPath, headingSlug) => {
     if (nextPath && nextPath !== activePath) {
       void loadFile(nextPath, headingSlug);
@@ -6662,11 +6850,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void loadFile(activePath, undefined, { recordHistory: false });
       return;
     }
-    if (isMermaidFile(activePath)) {
-      savedText = evt.content;
-      currentText = evt.content;
-      lastReviewedText = evt.content;
-      diagramHandles.forEach((h) => h.updateContent(evt.content));
+    if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
+      if (evt.content === savedText) return; // echo of our own save
+      if (getFileExtension(activePath) === '.html' && isUltimateDiagramHtml(evt.content) === Boolean(activeHtmlPage)) {
+        void loadFile(activePath, undefined, { recordHistory: false }); // page became a diagram or back
+        return;
+      }
+      if (dirtyDiagramHandles().length > 0) {
+        diagramDiskPending = evt.content; // never reload over unsaved diagram edits: ask first
+        renderNotices();
+        return;
+      }
+      applyStandaloneDiskVersion(evt.content);
       return;
     }
     if (!editingBlockId && !isDirty && !activeEditorDirty) {
