@@ -13,14 +13,37 @@ export interface JumpPillCallbacks {
   onJump: (entryId: string) => void;
   onAcceptAll: () => void;
   onRejectAll: () => void;
+  onExitCompare?: () => void;
+}
+
+export interface CompareBarInfo {
+  shortHash: string;
+  label: string;
 }
 
 /** `review`: outside (AI) changes. `compare`: differences from an older version (Version History). */
 export type DiffUiMode = 'review' | 'compare';
 
-const ACTION_LABELS: Record<DiffUiMode, { accept: string; reject: string; rejectIcon: IconName; acceptAll: string; rejectAll: string }> = {
-  review: { accept: 'Accept', reject: 'Reject', rejectIcon: 'close', acceptAll: 'Accept All', rejectAll: 'Reject All' },
-  compare: { accept: 'Hide', reject: 'Restore old', rejectIcon: 'undo', acceptAll: 'Hide All', rejectAll: 'Restore All' },
+const ACTION_LABELS: Record<
+  DiffUiMode,
+  { accept: string; reject: string; rejectIcon: IconName; acceptAll: string; rejectAll: string; rejectAllTitle: string }
+> = {
+  review: {
+    accept: 'Accept',
+    reject: 'Reject',
+    rejectIcon: 'close',
+    acceptAll: 'Accept All',
+    rejectAll: 'Reject All',
+    rejectAllTitle: 'Reject all outside changes in this file',
+  },
+  compare: {
+    accept: 'Hide',
+    reject: 'Restore old',
+    rejectIcon: 'undo',
+    acceptAll: 'Hide All',
+    rejectAll: 'Restore this version',
+    rejectAllTitle: 'Replace this file with the selected version (asks to confirm; press Save to write)',
+  },
 };
 
 /**
@@ -46,6 +69,8 @@ export function diffActionButtonsHtml(
 export interface JumpPillController {
   update: (entries: BlockDiffEntry[]) => void;
   setMode: (mode: DiffUiMode) => void;
+  setCompareInfo: (info: CompareBarInfo | null) => void;
+  setLeftOffset: (px: number) => void;
   getActiveIndex: () => number;
   destroy: () => void;
 }
@@ -224,24 +249,39 @@ function renderTableRowCells(
   return `<tr class="${rowCls}" data-diff-row="${row.rowIndex}">${cells.join('')}${actionsHtml}</tr>`;
 }
 
+const DIFF_ROW_ACTIONS_COL_WIDTH = 64;
+
 function renderTableDiffHtml(
   entry: BlockDiffEntry,
   renderInline: (t: string, allowBr?: boolean) => string,
-  mode: DiffUiMode
+  mode: DiffUiMode,
+  colWidths?: number[]
 ): string {
   const tableDiff = entry.tableDiff;
   if (!tableDiff) return '';
   const columns = tableDiff.columns;
   const colCount = columns ? columns.length : tableDiff.headers.length;
+  const hasWidths = Boolean(colWidths && colWidths.length === colCount);
+  const colgroupHtml = hasWidths
+    ? `<colgroup>${colWidths!
+        .map((w) => (w > 0 ? `<col style="width:${w}px;min-width:${w}px;">` : '<col>'))
+        .join('')}<col style="width:${DIFF_ROW_ACTIONS_COL_WIDTH}px;min-width:${DIFF_ROW_ACTIONS_COL_WIDTH}px;"></colgroup>`
+    : '';
+  const totalWidth = hasWidths
+    ? colWidths!.reduce((sum, w) => sum + (w > 0 ? w : 140), 0) + DIFF_ROW_ACTIONS_COL_WIDTH
+    : 0;
+  const tableStyle = hasWidths ? ` style="table-layout:fixed;width:${totalWidth}px;"` : '';
   const ths = (columns ?? tableDiff.headers.map((header, colIndex) => ({ colIndex, kind: 'unchanged' as const, header })))
-    .map((col) => {
+    .map((col, idx) => {
+      const w = hasWidths ? colWidths![idx] : 0;
+      const style = w > 0 ? ` style="width:${w}px;min-width:${w}px;"` : '';
       if (col.kind === 'added') {
-        return `<th class="sb-diff-col-added"><ins class="sb-diff-add">${renderInline(col.header, true)}</ins></th>`;
+        return `<th class="sb-diff-col-added"${style}><ins class="sb-diff-add">${renderInline(col.header, true)}</ins></th>`;
       }
       if (col.kind === 'removed') {
-        return `<th class="sb-diff-col-removed"><del class="sb-diff-del">${renderInline(col.header, true)}</del></th>`;
+        return `<th class="sb-diff-col-removed"${style}><del class="sb-diff-del">${renderInline(col.header, true)}</del></th>`;
       }
-      return `<th>${renderInline(col.header, true)}</th>`;
+      return `<th${style}>${renderInline(col.header, true)}</th>`;
     })
     .join('');
   const trs = tableDiff.rows
@@ -250,7 +290,7 @@ function renderTableDiffHtml(
 
   return (
     `<div class="spec-table-wrap sb-diff-table-wrap">` +
-    `<table><thead><tr>${ths}<th class="sb-diff-row-actions-col"></th></tr></thead>` +
+    `<table${tableStyle}>${colgroupHtml}<thead><tr>${ths}<th class="sb-diff-row-actions-col"></th></tr></thead>` +
     `<tbody>${trs}</tbody></table></div>`
   );
 }
@@ -274,7 +314,8 @@ function renderDiagramBody(entry: BlockDiffEntry): string {
 export function renderDiffBlockHtml(
   entry: BlockDiffEntry,
   renderInline: (text: string, allowBr?: boolean) => string,
-  mode: DiffUiMode = 'review'
+  mode: DiffUiMode = 'review',
+  tableColWidths?: number[]
 ): string {
   const escapedId = escapeHtml(entry.id);
   const statusLabel =
@@ -294,7 +335,7 @@ export function renderDiffBlockHtml(
   const refBlock = entry.newBlock ?? entry.oldBlock;
 
   if (entry.tableDiff) {
-    bodyHtml = renderTableDiffHtml(entry, renderInline, mode);
+    bodyHtml = renderTableDiffHtml(entry, renderInline, mode, tableColWidths);
   } else if (entry.isDiagram) {
     bodyHtml = renderDiagramBody(entry);
   } else if (entry.wordTokens && refBlock) {
@@ -330,22 +371,44 @@ export function createJumpPillController(
   pillEl.style.display = 'none';
 
   pillEl.innerHTML =
+    `<span class="sb-jump-compare-meta" hidden><span class="sb-jump-dot" aria-hidden="true"></span><span class="sb-jump-compare-label"></span></span>` +
     `<span class="sb-jump-count"></span>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="prev" title="Previous change" aria-label="Previous change">${iconSvg('arrow-up', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-btn-icon sb-jump-btn" data-jump-act="next" title="Next change" aria-label="Next change">${iconSvg('arrow-down', 14)}</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact primary sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact sb-jump-reject-all" data-jump-act="reject-all">Reject All</button>`;
+    `<span class="sb-jump-sep" aria-hidden="true"></span>` +
+    `<button type="button" class="sb-jump-link sb-jump-accept-all" data-jump-act="accept-all">Accept All</button>` +
+    `<button type="button" class="sb-jump-link sb-jump-reject-all" data-jump-act="reject-all" title="${ACTION_LABELS.review.rejectAllTitle}">Reject All</button>` +
+    `<span class="sb-jump-sep sb-jump-exit-sep" aria-hidden="true" hidden></span>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-jump-exit" data-jump-act="exit-compare" title="Exit compare (Esc)" aria-label="Exit compare" hidden>Exit</button>`;
   let mode: DiffUiMode = 'review';
+  let compareInfo: CompareBarInfo | null = null;
 
   container.appendChild(pillEl);
 
   const countEl = pillEl.querySelector('.sb-jump-count') as HTMLElement;
+  const compareMetaEl = pillEl.querySelector('.sb-jump-compare-meta') as HTMLElement | null;
+  const compareLabelEl = pillEl.querySelector('.sb-jump-compare-label') as HTMLElement | null;
+  const prevBtn = pillEl.querySelector('[data-jump-act="prev"]') as HTMLElement | null;
+  const nextBtn = pillEl.querySelector('[data-jump-act="next"]') as HTMLElement | null;
+  const sepEl = pillEl.querySelector('.sb-jump-sep') as HTMLElement | null;
+  const acceptAllBtn = pillEl.querySelector('[data-jump-act="accept-all"]') as HTMLElement | null;
+  const rejectAllBtn = pillEl.querySelector('[data-jump-act="reject-all"]') as HTMLElement | null;
+  const exitSepEl = pillEl.querySelector('.sb-jump-exit-sep') as HTMLElement | null;
+  const exitBtn = pillEl.querySelector('[data-jump-act="exit-compare"]') as HTMLElement | null;
 
   let currentEntries: BlockDiffEntry[] = [];
   let activeIndex = -1;
 
+  function setHidden(el: HTMLElement | null, hide: boolean) {
+    if (!el) return;
+    el.hidden = hide;
+    if (el.style) el.style.display = hide ? 'none' : '';
+  }
+
   function renderState() {
-    if (currentEntries.length === 0) {
+    const inCompare = mode === 'compare' && compareInfo !== null;
+    const n = currentEntries.length;
+    if (n === 0 && !inCompare) {
       pillEl.hidden = true;
       pillEl.style.display = 'none';
       countEl.textContent = '0 sections updated';
@@ -353,11 +416,29 @@ export function createJumpPillController(
     }
     pillEl.hidden = false;
     pillEl.style.display = '';
-    const n = currentEntries.length;
-    countEl.textContent =
-      mode === 'compare'
+    if (compareMetaEl && compareLabelEl) {
+      setHidden(compareMetaEl, !inCompare);
+      if (inCompare && compareInfo) {
+        compareLabelEl.textContent = `vs ${compareInfo.shortHash}`;
+        compareMetaEl.title = `Comparing with ${compareInfo.label} (${compareInfo.shortHash})`;
+      }
+    }
+    const hasDiffs = n > 0;
+    setHidden(prevBtn, !hasDiffs);
+    setHidden(nextBtn, !hasDiffs);
+    setHidden(sepEl, !hasDiffs);
+    // In compare mode, Exit already leaves the diff view; Hide All is redundant.
+    setHidden(acceptAllBtn, !hasDiffs || mode === 'compare');
+    setHidden(rejectAllBtn, !hasDiffs);
+    setHidden(exitSepEl, !inCompare);
+    setHidden(exitBtn, !inCompare);
+    if (mode === 'compare') {
+      countEl.textContent = hasDiffs
         ? `${n} ${n === 1 ? 'difference' : 'differences'}`
-        : `${n} ${n === 1 ? 'section' : 'sections'} updated`;
+        : 'Same as this version';
+    } else {
+      countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
+    }
   }
 
   function stepJump(delta: number) {
@@ -383,6 +464,8 @@ export function createJumpPillController(
       callbacks.onAcceptAll();
     } else if (act === 'reject-all') {
       callbacks.onRejectAll();
+    } else if (act === 'exit-compare') {
+      callbacks.onExitCompare?.();
     }
   };
 
@@ -400,9 +483,20 @@ export function createJumpPillController(
       if (next === mode) return;
       mode = next;
       const l = ACTION_LABELS[mode];
-      (pillEl.querySelector('[data-jump-act="accept-all"]') as HTMLElement).textContent = l.acceptAll;
-      (pillEl.querySelector('[data-jump-act="reject-all"]') as HTMLElement).textContent = l.rejectAll;
+      if (acceptAllBtn) acceptAllBtn.textContent = l.acceptAll;
+      if (rejectAllBtn) {
+        rejectAllBtn.innerHTML = mode === 'compare' ? `${iconSvg('undo', 13)}<span>${l.rejectAll}</span>` : l.rejectAll;
+        rejectAllBtn.title = l.rejectAllTitle;
+      }
       renderState();
+    },
+    setCompareInfo(info: CompareBarInfo | null) {
+      compareInfo = info;
+      renderState();
+    },
+    setLeftOffset(px: number) {
+      const v = Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
+      pillEl.style.setProperty?.('--sb-changes-left-offset', `${v}px`);
     },
     getActiveIndex: () => activeIndex,
     destroy() {

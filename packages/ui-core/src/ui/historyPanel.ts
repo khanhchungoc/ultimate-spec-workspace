@@ -4,6 +4,7 @@
  */
 import type { GitCommitInfo, GitLogResult } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
+import { iconSvg } from './icons.ts';
 
 export const HISTORY_PAGE_SIZE = 50;
 
@@ -81,24 +82,43 @@ export function renderHistoryHtml(state: HistoryState, selectedHash: string | nu
     return messageHtml('No saved versions yet. History appears after the first commit.');
   }
   const rows: string[] = [];
+  const headHash = state.commits[0].hash;
   if (state.changedSinceHead) {
-    const head = state.commits[0];
-    const selected = selectedHash === head.hash;
+    const selected = selectedHash === headHash;
     rows.push(
-      `<li><button type="button" class="sb-history-row sb-history-since-head${selected ? ' is-selected' : ''}" data-history-hash="${escapeHtml(head.hash)}" aria-pressed="${selected}">` +
+      `<li class="sb-history-item sb-history-item-uncommitted${selected ? ' is-selected' : ''}">` +
+        `<button type="button" class="sb-history-row sb-history-since-head${selected ? ' is-selected' : ''}" data-history-hash="${escapeHtml(headHash)}" aria-pressed="${selected}">` +
+        `<span class="sb-history-row-head">` +
         `<span class="sb-history-subject">Changes since last commit</span>` +
-        `<span class="sb-history-meta">Compare the file with its last committed version</span>` +
+        (selected ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>` : '') +
+        `</span>` +
+        `<span class="sb-history-meta">Compare working copy with latest commit</span>` +
         `</button></li>`
     );
   }
-  for (const c of state.commits) {
-    const isSel = selectedHash === c.hash;
+  for (let i = 0; i < state.commits.length; i++) {
+    const c = state.commits[i];
+    const isLatest = i === 0;
+    const isSel = selectedHash === c.hash && !(isLatest && state.changedSinceHead);
+    const subjectText = c.subject || '(no message)';
+    const fullDate = formatFullDate(c.authorDate);
+    const badgeHtml = isSel
+      ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>`
+      : isLatest
+        ? `<span class="sb-history-badge">Latest</span>`
+        : '';
     rows.push(
-      `<li><button type="button" class="sb-history-row${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(c.hash)}" aria-pressed="${isSel}">` +
-        `<span class="sb-history-subject">${escapeHtml(c.subject || '(no message)')}</span>` +
-        `<span class="sb-history-meta"><span>${escapeHtml(c.authorName)}</span> · ` +
-        `<time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(formatFullDate(c.authorDate))}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time> · ` +
-        `<code>${escapeHtml(c.shortHash)}</code></span>` +
+      `<li class="sb-history-item${isSel ? ' is-selected' : ''}${isLatest ? ' is-latest' : ''}">` +
+        `<button type="button" class="sb-history-row${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(c.hash)}" aria-pressed="${isSel}" title="${escapeHtml(subjectText)}">` +
+        `<span class="sb-history-row-head">` +
+        `<span class="sb-history-subject">${escapeHtml(subjectText)}</span>` +
+        badgeHtml +
+        `</span>` +
+        `<span class="sb-history-meta">` +
+        `<span class="sb-history-meta-author">${escapeHtml(c.authorName)} · ` +
+        `<time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time></span>` +
+        `<code class="sb-history-hash">${escapeHtml(c.shortHash)}</code>` +
+        `</span>` +
         `</button></li>`
     );
   }

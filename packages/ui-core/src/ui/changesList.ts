@@ -29,6 +29,8 @@ export interface ChangesListController {
   isOpen(): boolean;
   /** Shift right by this many px (file drawer open); 0 = default bottom-left spot. */
   setLeftOffset(px: number): void;
+  /** Temporarily hide while another bottom-left bar (e.g. Version History compare) owns the corner. */
+  setSuspended(suspended: boolean): void;
   /** Small toast inside the root with an Undo button; disappears after ms (default 5000). */
   showUndo(message: string, onUndo: () => void, ms?: number): void;
   destroy(): void;
@@ -163,6 +165,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
 
   let state: ChangesListState = { items: [], activePath: '' };
   let panelOpen = false;
+  let suspended = false;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   function bodyEl(): HTMLElement | null {
@@ -213,7 +216,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
   function render(next: ChangesListState): void {
     state = next;
     const none = next.items.length === 0;
-    root.hidden = none && toast.hidden;
+    root.hidden = suspended || (none && toast.hidden);
     if (none) applyOpen(false);
     label.hidden = none || panelOpen;
     labelText.textContent = changesLabelText(next.items);
@@ -257,7 +260,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     toastTimer = undefined;
     toast.hidden = true;
     toast.innerHTML = '';
-    root.hidden = state.items.length === 0;
+    root.hidden = suspended || state.items.length === 0;
   }
 
   return {
@@ -270,6 +273,11 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     setLeftOffset(px: number) {
       const v = Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
       root.style.setProperty('--sb-changes-left-offset', `${v}px`);
+    },
+    setSuspended(next: boolean) {
+      if (suspended === next) return;
+      suspended = next;
+      root.hidden = suspended || (state.items.length === 0 && toast.hidden);
     },
     showUndo(message, onUndo, ms = 5000) {
       hideToast();
@@ -285,7 +293,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
       });
       toast.append(text, undo);
       toast.hidden = false;
-      root.hidden = false;
+      root.hidden = suspended;
       toastTimer = setTimeout(hideToast, ms);
     },
     destroy() {
