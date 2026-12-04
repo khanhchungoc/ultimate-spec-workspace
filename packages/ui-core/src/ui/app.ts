@@ -86,6 +86,7 @@ import {
   getFileExtension,
   isBinaryOrReferencePreview,
   isSpecBrowserFile,
+  isPlainTextFile,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
 import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
@@ -7105,7 +7106,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void loadFile(activePath, undefined, { recordHistory: false });
       return;
     }
-    if (['.txt', '.text'].includes(getFileExtension(activePath))) {
+    if (isPlainTextFile(activePath)) {
       if (evt.content !== savedText) void loadFile(activePath, undefined, { recordHistory: false });
       return;
     }
