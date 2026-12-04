@@ -5,6 +5,14 @@
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
 - Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.
 - The text cursor (I-beam) shows anywhere over the page, including empty space, like Word. Links, buttons, checkboxes and pictures keep their usual cursor.
+- Changes list (bottom left) is simpler: one row per file with a pill showing how many sections changed, Accept / Reject for the whole file, and the folder on a second line, shortened from the front so the part nearest the file stays visible. Accept and reject single changes on the page.
+- Change marks beside the scrollbar show where each change is (green added, red removed, orange edited). Click one to jump there.
+- Change bars now mark only the changed lines and table rows, not the whole table or list.
+- Accept buttons turn green and reject buttons red on hover.
+- One button style across the top bar, format bar and menus: top bar icons lose their boxes, and each area has at most one filled button (Save while you have unsaved changes, otherwise Cite for Chat).
+- In dark mode the top bar, format bar and menus sit on a slightly lighter panel with a faint edge so they stand out from the page. In light mode menus use a shadow instead of a border.
+- Sparing colour: Comment is soft amber and Cite soft blue in the format bar, Delete is red, and the add-block menu tints list, table, callout, code and diagram icons.
+- With text selected, the format bar shows formatting buttons first, then Comment and Cite, then the block-type menus. In the block menu (⋯), Delete sits apart behind a divider.
 
 ## 1.0.0
 
