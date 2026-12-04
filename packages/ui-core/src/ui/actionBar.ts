@@ -208,7 +208,7 @@ export function getBlockMenuItems(isInsert: boolean): {
       { kind: 'code', label: 'Code block', keywords: ['fence', 'snippet', 'pre'], icon: 'code' },
       ...(isInsert
         ? [
-            { kind: 'mermaid' as const, label: 'Mermaid diagram', keywords: ['diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
+            { kind: 'mermaid' as const, label: 'Mermaid', keywords: ['diagram', 'mermaid diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
             { kind: 'divider' as const, label: 'Divider', keywords: ['hr', 'separator', 'line'], icon: 'minus' as const },
             {
               kind: 'accordion' as const,
@@ -523,9 +523,8 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
     const convertible = isConvertibleTextTarget(ctx.target);
     const isTextEditable = convertible || ctx.target === 'tableCell';
 
-    if (convertible) {
-      groups.push(getBlockTypeGroup(ctx));
-    } else if (ctx.target === 'code' || ctx.target === 'diagram') {
+    // Selecting text means formatting it: inline formatting and review come first, block type last.
+    if (ctx.target === 'code' || ctx.target === 'diagram') {
       groups.push({
         id: 'code-diagram',
         ariaLabel: 'Diagram and code actions',
@@ -559,6 +558,8 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       ],
     });
+
+    if (convertible) groups.push(getBlockTypeGroup(ctx));
 
     return groups;
   }
@@ -1262,6 +1263,8 @@ export function createActionBar(
         sections.push(
           `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item" data-overflow-act="add-below"><span class="sb-actionbar-menu-icon">${iconSvg('plus', 16)}</span><span class="sb-actionbar-menu-label">Add below</span></button>`
         );
+        // Divider keeps Delete apart from Add below (and lets an upward-opening menu keep Add below nearest the bar).
+        sections.push('<hr class="sb-actionbar-menu-sep">');
         sections.push(
           `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item sb-btn-danger" data-overflow-act="delete-block"><span class="sb-actionbar-menu-icon">${iconSvg('trash', 16)}</span><span class="sb-actionbar-menu-label">Delete block</span></button>`
         );
