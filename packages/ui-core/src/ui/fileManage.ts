@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult } from '../adapter.ts';
-import { TREE_ICON, TREE_SPACER_HTML, getFileTreeIconName, iconSvg, treeRowPadding } from './icons.ts';
+import { TREE_BASE_PAD, TREE_ICON, TREE_INDENT, TREE_SPACER_HTML, getFileTreeIconName, iconSvg } from './icons.ts';
 
 /**
  * File management for the shared file browser: multi-select, right-click
@@ -139,7 +139,7 @@ const REVEAL_LABEL = isMac
 
 function rowOf(target: EventTarget | null): Row | null {
   const el = (target as HTMLElement | null)?.closest?.(
-    '.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]:not(.sb-tree-heading)'
+    '.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]'
   ) as HTMLElement | null;
   if (!el) return null;
   const isDir = el.dataset.toggleDir !== undefined;
@@ -198,7 +198,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   const visibleRows = (): Row[] =>
     Array.from(
-      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]:not(.sb-tree-heading)')
+      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]')
     ).map((el) => rowOf(el) as Row);
 
   function select(paths: string[]) {
@@ -342,7 +342,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const depth = dirRow ? Number(dirRow.style.getPropertyValue('--sb-depth') || 0) + 1 : 0;
     const row = doc.createElement('div');
     row.className = 'sb-tree-item sb-fb-new-row';
-    row.style.paddingLeft = `${treeRowPadding(depth)}px`;
+    row.style.paddingLeft = `calc(${TREE_BASE_PAD}px + ${depth} * var(--sb-indent, ${TREE_INDENT}px))`;
     row.style.setProperty('--sb-depth', String(depth));
     const icon = kind === 'folder' ? 'folder' : getFileTreeIconName('new.md');
     row.innerHTML = `${TREE_SPACER_HTML}<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, TREE_ICON)}</span><span class="sb-tree-item-label"></span>`;
@@ -620,11 +620,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   /** Folder a drop lands in, and the row to highlight for it. */
   function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
     const row = rowOf(target);
-    if (!row) {
-      const heading = (target as HTMLElement | null)?.closest?.('.sb-tree-heading') as HTMLElement | null;
-      const path = heading?.dataset.openPath;
-      return path ? dropTargetAt(treeEl.querySelector(`[data-open-path="${CSS.escape(path)}"]:not(.sb-tree-heading)`)) : { dir: '', el: null };
-    }
+    if (!row) return { dir: '', el: null };
     if (row.isDir) return { dir: row.path, el: row.el };
     const dir = parentDir(row.path);
     const dirEl = dir ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null) : null;

@@ -1,24 +1,3 @@
-export interface ExpandedFolderScrollInput {
-  treeClientWidth: number;
-  parentLabelLeft: number;
-  maxChildTextRight: number;
-  maxScrollLeft: number;
-}
-
-/**
- * Computes horizontal scrollLeft when expanding a folder in the file tree:
- * when any child overflows the panel width, aligns the horizontal scrollbar
- * to the beginning of the folder that was just opened.
- */
-export function computeExpandedFolderScrollLeft(input: ExpandedFolderScrollInput): number {
-  const { treeClientWidth, parentLabelLeft, maxChildTextRight, maxScrollLeft } = input;
-  if (treeClientWidth <= 0 || maxScrollLeft <= 0) return 0;
-  const desired = Math.max(0, maxChildTextRight + 16 - treeClientWidth);
-  if (desired <= 0) return 0;
-  const folderStart = Math.max(0, parentLabelLeft - 4);
-  return Math.min(folderStart, maxScrollLeft);
-}
-
 export interface TreeBreadcrumbSegment {
   name: string;
   path: string;

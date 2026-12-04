@@ -58,50 +58,7 @@ export function animateEnter(
   }
 }
 
-const scrollLeftAnimations = new WeakMap<HTMLElement, number>();
 const folderAnimations = new WeakMap<HTMLElement, Animation>();
-
-export function animateScrollLeft(
-  el: HTMLElement | null | undefined,
-  targetScrollLeft: number,
-  opts?: { durationMs?: number },
-): void {
-  if (!el) return;
-  const clampedTarget = Math.max(0, Math.round(targetScrollLeft));
-  const prevRaf = scrollLeftAnimations.get(el);
-  if (prevRaf !== undefined && typeof cancelAnimationFrame === 'function') {
-    cancelAnimationFrame(prevRaf);
-    scrollLeftAnimations.delete(el);
-  }
-
-  const start = el.scrollLeft;
-  if (
-    Math.abs(clampedTarget - start) < 1 ||
-    !isMotionEnabled() ||
-    typeof requestAnimationFrame !== 'function'
-  ) {
-    el.scrollLeft = clampedTarget;
-    return;
-  }
-
-  const duration = opts?.durationMs ?? 220;
-  const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
-
-  const step = (now: number) => {
-    const elapsed = Math.max(0, now - startTime);
-    const progress = Math.min(1, elapsed / duration);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    el.scrollLeft = start + (clampedTarget - start) * eased;
-    if (progress < 1) {
-      scrollLeftAnimations.set(el, requestAnimationFrame(step));
-    } else {
-      el.scrollLeft = clampedTarget;
-      scrollLeftAnimations.delete(el);
-    }
-  };
-
-  scrollLeftAnimations.set(el, requestAnimationFrame(step));
-}
 
 export function animateFolderExpand(
   el: HTMLElement | null | undefined,
