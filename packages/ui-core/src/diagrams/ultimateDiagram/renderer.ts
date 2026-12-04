@@ -38,7 +38,11 @@ let tokensCache: Record<string, unknown> | null = null;
 
 async function loadTokens(): Promise<Record<string, unknown>> {
   if (tokensCache) return tokensCache;
-  const mod = await import('./tokens.json', { with: { type: 'json' } });
+  // Node requires JSON import attributes; Vite serves JSON as a JavaScript module.
+  const tokenPath = './tokens.json';
+  const mod = import.meta.url.startsWith('file:')
+    ? await import(/* @vite-ignore */ new URL(tokenPath, import.meta.url).href, { with: { type: 'json' } })
+    : await import('./tokens.json');
   tokensCache = mod.default as Record<string, unknown>;
   return tokensCache;
 }
