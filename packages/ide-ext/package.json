@@ -28,6 +28,7 @@
   "activationEvents": [
     "onStartupFinished",
     "onCustomEditor:baSpecBrowser.editor",
+    "onCustomEditor:baSpecBrowser.htmlEditor",
     "onCommand:baSpecBrowser.open",
     "onCommand:baSpecBrowser.focusMode",
     "onCommand:baSpecBrowser.installDiagramSkill"
@@ -50,7 +51,14 @@
         "selector": [
           {
             "filenamePattern": "*.md"
-          },
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "baSpecBrowser.htmlEditor",
+        "displayName": "Ultimate Spec Explorer",
+        "selector": [
           {
             "filenamePattern": "*.html"
           }
