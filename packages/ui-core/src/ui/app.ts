@@ -126,6 +126,7 @@ import {
   HEADING_JUMP_OFFSET,
   splitFilePath,
   computeStickyTableHeaderOffset,
+  shouldShowStickyTableScrollbar,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
 import {
@@ -1413,8 +1414,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scrollToHeadingSlug(headingSlug);
   }
 
-  function applyStickyOffsets() {
-    docEl.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+  function applyStickyOffsetsIn(container: HTMLElement) {
+    container.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
       const freezeCols = Number(wrap.getAttribute('data-freeze-cols') || '1');
       const headerCells = Array.from(wrap.querySelectorAll('thead th')) as HTMLElement[];
       const offsets: number[] = [];
@@ -1433,6 +1434,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       });
     });
+  }
+
+  function applyStickyOffsets() {
+    applyStickyOffsetsIn(docEl);
   }
 
   let stickyRafId: number | null = null;
@@ -1477,6 +1482,113 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       paneEl.clientHeight
     );
     if (next !== null) paneEl.scrollTop = next;
+  }
+
+  function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
+    let bar = wrapEl.nextElementSibling as HTMLElement | null;
+    if (!bar || !bar.classList.contains('sb-table-sticky-scroll')) {
+      if (hiddenBySection || wrapEl.scrollWidth <= wrapEl.clientWidth + 1) return;
+      bar = document.createElement('div');
+      bar.className = 'sb-table-sticky-scroll';
+      bar.setAttribute('aria-hidden', 'true');
+      const inner = document.createElement('div');
+      inner.className = 'sb-table-sticky-scroll-inner';
+      bar.appendChild(inner);
+      wrapEl.after(bar);
+      wrapEl.addEventListener(
+        'scroll',
+        () => {
+          if (Math.abs(bar!.scrollLeft - wrapEl.scrollLeft) > 0.5) {
+            bar!.scrollLeft = wrapEl.scrollLeft;
+          }
+        },
+        { passive: true }
+      );
+      bar.addEventListener(
+        'scroll',
+        () => {
+          if (Math.abs(wrapEl.scrollLeft - bar!.scrollLeft) > 0.5) {
+            wrapEl.scrollLeft = bar!.scrollLeft;
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    if (hiddenBySection) {
+      bar.hidden = true;
+      return;
+    }
+
+    const wrapRect = wrapEl.getBoundingClientRect();
+    const show = shouldShowStickyTableScrollbar(
+      wrapRect.top,
+      wrapRect.bottom,
+      wrapEl.scrollWidth,
+      wrapEl.clientWidth,
+      viewportBottom
+    );
+    bar.hidden = !show;
+    if (show) {
+      const inner = bar.firstElementChild as HTMLElement | null;
+      if (inner) inner.style.width = `${wrapEl.scrollWidth}px`;
+      if (Math.abs(bar.scrollLeft - wrapEl.scrollLeft) > 0.5) {
+        bar.scrollLeft = wrapEl.scrollLeft;
+      }
+    }
+  }
+
+  function updateTableStickyIn(container: HTMLElement, stickyTopY: number, viewportBottom: number) {
+    container.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+      const tableEl = wrap.querySelector('table');
+      const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
+      if (!tableEl || !theadEl) return;
+
+      const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
+      const extraBodyRows =
+        freezeRows > 1
+          ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
+          : [];
+
+      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
+        syncStickyTableScrollbar(wrap as HTMLElement, true, viewportBottom);
+        return;
+      }
+
+      syncStickyTableScrollbar(wrap as HTMLElement, false, viewportBottom);
+
+      const tableRect = tableEl.getBoundingClientRect();
+      const theadHeight = theadEl.getBoundingClientRect().height;
+      const extraHeight = extraBodyRows.reduce((acc, tr) => acc + tr.getBoundingClientRect().height, 0);
+      const offset = computeStickyTableHeaderOffset(
+        tableRect.top,
+        tableRect.bottom,
+        theadHeight + extraHeight,
+        stickyTopY
+      );
+
+      if (offset > 0) {
+        theadEl.style.transform = `translateY(${offset}px)`;
+        theadEl.classList.add('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = `translateY(${offset}px)`;
+          tr.classList.add('is-stuck');
+        });
+      } else {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
+      }
+    });
   }
 
   function updateStickyHeaders() {
@@ -1548,53 +1660,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? toolbarBottom
       : breadcrumbsEl.getBoundingClientRect().bottom || toolbarBottom;
 
-    docEl.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
-      const tableEl = wrap.querySelector('table');
-      const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
-      if (!tableEl || !theadEl) return;
+    updateTableStickyIn(docEl, stickyTopY, window.innerHeight);
 
-      const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
-      const extraBodyRows =
-        freezeRows > 1
-          ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
-          : [];
-
-      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
-        theadEl.style.transform = '';
-        theadEl.classList.remove('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = '';
-          tr.classList.remove('is-stuck');
-        });
-        return;
-      }
-
-      const tableRect = tableEl.getBoundingClientRect();
-      const theadHeight = theadEl.getBoundingClientRect().height;
-      const extraHeight = extraBodyRows.reduce((acc, tr) => acc + tr.getBoundingClientRect().height, 0);
-      const offset = computeStickyTableHeaderOffset(
-        tableRect.top,
-        tableRect.bottom,
-        theadHeight + extraHeight,
-        stickyTopY
-      );
-
-      if (offset > 0) {
-        theadEl.style.transform = `translateY(${offset}px)`;
-        theadEl.classList.add('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = `translateY(${offset}px)`;
-          tr.classList.add('is-stuck');
-        });
-      } else {
-        theadEl.style.transform = '';
-        theadEl.classList.remove('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = '';
-          tr.classList.remove('is-stuck');
-        });
-      }
-    });
+    if (activeSpotlight?.handle.isOpen()) {
+      const bodyRect = activeSpotlight.handle.bodyEl.getBoundingClientRect();
+      updateTableStickyIn(activeSpotlight.handle.bodyEl, bodyRect.top, bodyRect.bottom);
+    }
 
     if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments' && activeCommentsHostEl) {
       // The comments pane is the scroll container (the panel itself no longer scrolls).
@@ -2425,6 +2496,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       containerWidth: spotlightWidth,
       toolbarHost: activeSpotlight.handle.toolbarHostEl,
     });
+    applyStickyOffsetsIn(bodyEl);
+    scheduleStickyUpdate();
   }
 
   function openTableSpotlight(blocks: SpecBlock[], blockIdx: number) {
@@ -2465,6 +2538,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     activeSpotlight = { blockId: block.id, startLine: block.startLine, handle };
+    handle.bodyEl.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
     refreshActiveSpotlight();
   }
 
@@ -6675,6 +6749,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         if (e.shiftKey) performRedo();
         else performUndo();
+      } else {
+        // Keep native undo/redo in the active text field without letting VS Code steal the shortcut.
+        e.stopPropagation();
       }
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
       const target = e.target as HTMLElement | null;
@@ -6686,6 +6763,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.preventDefault();
         e.stopPropagation();
         performRedo();
+      } else {
+        e.stopPropagation();
       }
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       const target = e.target as HTMLElement | null;
