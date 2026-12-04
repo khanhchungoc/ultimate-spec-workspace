@@ -1,6 +1,6 @@
 # Plan: HTML Viewer — Save Diagrams in Place, Preview Other HTML, Cite for Chat
 
-Status: **Draft v2** (2026-12-04). Not started.
+Status: **Draft v3** (2026-12-04). Not started.
 Repos: `ultimate-spec-workspace` (`packages/ui-core`, `packages/ide-ext`, `packages/web`) and `ultimate-diagraming-skill` (the `ultimate-diagram` npm package: `assets/shell/shell.js`).
 Builds on: Standalone HTML Diagrams (`project-summary.md` §D), Review Mode / Cite for Chat (§A), the standalone file view in `ui/app.ts` `loadFile()`, the diagram card in `diagrams/diagramRouter.ts`, and frame snips (`diagrams/diagramInteraction.ts` host script, `ui/snipCapture.ts`).
 
@@ -17,11 +17,12 @@ When the user opens an `.html` file in the spec browser:
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | Web version: "open in default text editor" | **Pending confirmation.** The web version runs inside Chrome / Edge. Websites are not allowed to start programs on the computer (Notepad, VS Code, …). Proposed: in the web version the button is **View source** and shows the file's code inside the page. In VS Code the button opens the file in VS Code's text editor, as asked. |
+| Q1 | Web version: "open in default text editor" | **Confirmed.** Websites cannot start programs on the computer, so in the web version the button is **View source** and shows the file's code inside the page. In VS Code the button opens the file in VS Code's text editor. |
 | Q2 | Files a page links to (its own styles, images, scripts) | Keep regular HTML preview features: **load linked local files** so the page looks the way it does in a browser (§5.3). |
-| Q3 | Diagram files made before the skill update | No banner, no extra button. The spec browser opens them with its own up-to-date copy of the diagram app, so Save works for every diagram file (§7). |
+| Q3 | Diagram files made before the skill update | **Going forward only.** In-place Save works for diagram files made with `ultimate-diagram` 1.7.0 or later. Older files open and display as today; their own Save button keeps its current (non-working) behaviour. No upgrade feature. |
 | Q4 | Open With in VS Code Explorer | **Yes** (§8). |
 | — | Cite for Chat in HTML | **Yes**, same feel as Markdown (§6). |
+| — | Mermaid (`.mmd` / `.mermaid` files, ` ```mermaid ` blocks) | Already saves today (§7). This plan adds the same unsaved-changes protection and diagram-item citation to Mermaid, and moves its save hook into the shared contract. |
 
 ## 3. What happens today (findings)
 
@@ -30,7 +31,7 @@ When the user opens an `.html` file in the spec browser:
 | Opening a standalone `.html` file (`app.ts` `loadFile()`, non-Markdown branch) | Every `.html` file becomes a diagram card (`mountDiagramCard`) with pan/zoom and **Open Source**. | No save handler is passed, and plain web pages get diagram pan/zoom they do not need. |
 | Diagram Save inside the spec browser | The diagram's own Save tries a local helper, a file picker or a download. | The diagram runs in a locked-down frame (`sandbox="allow-scripts"`), where all three are blocked. Edits are lost. |
 | Save bridge (`save-html-diagram` message) | The spec browser listens for it, the IDE writes the file and replies `save-confirmed`. | **Nothing sends it.** `ultimate-diagram` 1.6.2 has no code that talks to a host page. |
-| Diagram app inside each file | Every diagram `.html` carries its own copy of the diagram app (`shell.js`), copied in when the file was made. | A fix in the skill only reaches new files, unless the spec browser supplies the app itself (§7). |
+| Diagram app inside each file | Every diagram `.html` carries its own copy of the diagram app (`shell.js`), copied in when the file was made. | A fix in the skill only reaches new files (accepted: going forward only). |
 | Unsaved diagram edits | Tracked inside the diagram only. | Switching files or an outside change silently throws edits away. |
 | Linked files in HTML pages | The page is loaded from text, with no folder behind it. | Relative styles, images and scripts do not load. |
 | Cite for Chat | Diagram frames: a click notes the whole diagram, dragging a box makes a snip picture (host script `sb-snip-capture`). | No text selection or line numbers inside HTML pages: the frame is isolated, so the spec browser cannot see what the user selected. |
@@ -43,7 +44,7 @@ When the user opens an `.html` file in the spec browser:
 - Frames stay locked down: `sandbox="allow-scripts"` only. Never `allow-same-origin`, `allow-downloads`, `allow-forms`, `allow-popups` or `allow-top-navigation`.
 - The spec browser decides **which file** gets written. A message from a frame never chooses a path.
 - Preview-only helpers (line markers, review bridge, asset links) are added to the copy shown on screen, never to the file on disk.
-- Reuse: `save-html-diagram` / `save-confirmed`, `adapter.saveFile`, `adapter.openSourceFile`, `adapter.getAssetUrl`, `renderCodeBlockHtml`, the bundled diagram templates (`ultimateDiagram/renderer.ts`), the review tray and note format (`markdown/reviewNotes.ts`), and frame snips.
+- Reuse: `save-html-diagram` / `save-confirmed`, `adapter.saveFile`, `adapter.openSourceFile`, `adapter.getAssetUrl`, `renderCodeBlockHtml`, the review tray and note format (`markdown/reviewNotes.ts`), and frame snips.
 - No new libraries.
 
 ## 5. Viewing
@@ -107,16 +108,24 @@ Before showing the page, the spec browser scans the HTML text once and adds a hi
 
 `ReviewNote` gains an optional `itemLabel` (for diagram items). `formatReviewNoteLocation` prints it in the brackets after the path, next to `region` and `context`. No other format changes; HTML notes reuse the existing `text`, `table`, `block`, `snip` and `file` kinds.
 
-## 7. Diagram files made before the skill update
+## 7. Mermaid diagrams (already save today)
 
-Every diagram file carries its own copy of the diagram app, frozen at the version it was made with. Files made with `ultimate-diagram` 1.6.2 or earlier cannot talk to the spec browser.
+Findings:
 
-Fix: when the spec browser opens any ultimate diagram, it reads the file's **data block** (the diagram itself: shapes, text, positions) and shows it inside its own bundled, up-to-date diagram app (the templates already bundled for Mermaid → diagram conversion). So:
+- Mermaid diagrams of the six supported types (flowchart, use case, sequence, ERD, C4, Gantt) are shown in the spec browser's **bundled** copy of the diagram app, not a copy inside a file. At sync time, `ui-core/scripts/sync-ultimate-diagram.py` patches that bundled app: when a `<meta name="sb-mermaid-host">` is present, Save converts the diagram back to Mermaid text and posts `save-mermaid-diagram` to the spec browser.
+- The spec browser then writes it:
+  - standalone `.mmd` / `.mermaid` file → `adapter.saveFile` (whole file);
+  - ` ```mermaid ` block in a spec → replaces only that block's lines and saves the spec;
+  - `![](diagram.mmd)` embed → writes the embedded file.
+- Other Mermaid types (pie, state, class, …) are read-only previews (`mermaid.js`).
+- Because the app is bundled, Mermaid is not affected by the "old file" problem.
 
-- Every diagram file can save in place, old or new.
-- On Save, the file is written with the newer app around the same data. For an older file, Git shows one larger change the first time (the app code), then normal small changes after that. The VS Code save message says so once: *"Diagram app updated to the latest version."*
-- If the file's diagram type is not in the bundled set, show it as before with Save disabled and a hint: *"Ask your AI agent to update this diagram."*
-- Files made with a **newer** skill than the bundled one are shown as-is (their own app), so the spec browser never downgrades a file.
+Gaps this plan closes for Mermaid too:
+
+- No unsaved-changes dot, no Save / Discard / Cancel prompt, no changed-on-disk banner. Covered by contract messages #3 and #5 (§9).
+- Save writes the diagram's Mermaid output, which can reformat the Mermaid text (spacing, order, styling lines). Unchanged by this plan; note it in the docs.
+- Cite single diagram items (§6.3) works for Mermaid diagrams as well, using the same messages #6–#7.
+- **SSOT clean-up:** the Mermaid save hook lives as a text patch in the sync script. Move it into the skill contract (hello message carries `mode: 'html' | 'mermaid'`), then delete the patch from `sync-ultimate-diagram.py`.
 
 ## 8. VS Code: Open With for `.html`
 
@@ -130,10 +139,10 @@ Messages between the spec browser (host) and the diagram frame. Both sides check
 
 | # | Direction | Message | Meaning |
 |---|---|---|---|
-| 1 | host → diagram | `{ type: 'diagram-host-hello', version: 1, source: <file text as on disk> }` | Sent on frame load. Tells the diagram it is hosted and hands it the real file text. |
+| 1 | host → diagram | `{ type: 'diagram-host-hello', version: 1, mode: 'html' \| 'mermaid', source?: <file text as on disk> }` | Sent on frame load. Tells the diagram it is hosted. `html`: hands it the real file text. `mermaid`: Save returns Mermaid text (replaces the `sb-mermaid-host` patch). |
 | 2 | diagram → host | `{ type: 'diagram-host-ready', version: 1 }` | The diagram supports hosted mode. |
 | 3 | diagram → host | `{ type: 'diagram-dirty', dirty: true \| false }` | Unsaved state changed. |
-| 4 | diagram → host | `{ type: 'save-html-diagram', html: <full new file text> }` | Existing name. Sent on Save / `Ctrl+S` in hosted mode, instead of picker / helper / download. |
+| 4 | diagram → host | `{ type: 'save-html-diagram', html }` (`html` mode) or `{ type: 'save-mermaid-diagram', mermaid }` (`mermaid` mode) | Existing names. Sent on Save / `Ctrl+S` in hosted mode, instead of picker / helper / download. |
 | 5 | host → diagram | `{ type: 'save-confirmed' }` (existing) or `{ type: 'save-failed', message }` | Clear the unsaved badge, or show a toast and stay unsaved. |
 | 6 | host → diagram | `{ type: 'diagram-review', on: true \| false }` | Review mode on/off: lock editing, report item clicks. |
 | 7 | diagram → host | `{ type: 'diagram-item-picked', kind: 'node' \| 'edge' \| 'note' \| 'lane', id, label }` | User clicked one item while review mode is on. |
@@ -153,9 +162,9 @@ Host checks on #4: only from the active file's frame; a string under a size cap 
 ### 10.2 `ultimate-spec-workspace`
 
 - `package.json`: bump `ultimate-diagram` to `^1.7.0`; `npm run sync:ultimate-diagram`.
+- `ui-core/scripts/sync-ultimate-diagram.py`: remove the `sb-mermaid-host` save patch once the skill contract covers Mermaid; the bundled Mermaid frame sends `diagram-host-hello` with `mode: 'mermaid'`.
 - `ui-core/src/diagrams/ultimateDiagram/`:
   - `isUltimateDiagramHtml()`.
-  - `rebuildUltimateDiagramHtml(fileText)`: read the data block and diagram type, wrap in the bundled template (shares code with `buildUltimateDiagramHtml`; skip when the file's skill version is newer).
 - `ui-core/src/diagrams/htmlPreview.ts` (new, plain pages):
   - `addSourceLineMarkers(html)` (tag scanner, skips script / style / comments).
   - `rewriteLocalAssetUrls(html, resolve)` using `adapter.getAssetUrl`.
@@ -172,13 +181,13 @@ Host checks on #4: only from the active file's frame; a string under a size cap 
 ## 11. Tests
 
 - `isUltimateDiagramHtml`: real diagram file, plain page, page that only mentions `diagram-data` in text.
-- `rebuildUltimateDiagramHtml`: 1.6.2 file in → same data block out, newer app; newer-version file left alone.
+- Mermaid regression: after removing the sync patch, Save still writes a standalone `.mmd`, a ` ```mermaid ` block (only its lines change) and an embedded `.mmd`.
 - `addSourceLineMarkers`: correct lines for nested tags, multi-line tags, script / style / comments untouched, output used only for preview.
 - `rewriteLocalAssetUrls`: relative, `./`, `../`, `srcset`, inline CSS `url()`; online and `data:` addresses untouched; paths outside the workspace refused.
 - Router: save accepted only from its own frame and for the active file; size cap; `save-failed`; review picks become notes with the right lines.
 - Plain page frame mounts with `sandbox="allow-scripts"` only.
 - IDE: `openSourceFile` on `.html` calls `vscode.openWith(…, 'default')`; `.html` opens through Open With.
-- Targeted browser tests: (1) open a 1.6.2 diagram, move a node, Save, file changed only in data block + app; (2) open a plain page with a linked CSS and image, both load; (3) review mode on a plain page, select text, citation has correct `:Lx-Ly`.
+- Targeted browser tests: (1) open a 1.7.0 diagram, move a node, Save, file changed only in the data block; (2) open a plain page with a linked CSS and image, both load; (3) review mode on a plain page, select text, citation has correct `:Lx-Ly`.
 - Fast checks during iteration; full E2E + build only before PR to `main` (repo rule).
 
 ## 12. Phases
@@ -187,15 +196,16 @@ Host checks on #4: only from the active file's frame; a string under a size cap 
 |---|---|---|
 | 1 | Plain HTML page view with linked files, links, Open in text editor / View source; detector; Open With for `.html` | spec-workspace |
 | 2 | Cite for Chat in plain HTML pages (line markers, review helper, text / table / block notes; snips already work) | spec-workspace |
-| 3 | Skill release 1.7.0 (contract §9); spec browser: in-place Save, bundled-app upgrade for older files, unsaved prompt, changed-on-disk banner | both |
-| 4 | Cite single diagram items (needs #6–#7 from phase 3) | spec-workspace |
+| 3 | Skill release 1.7.0 (contract §9); spec browser: in-place Save for HTML diagrams, unsaved prompt and changed-on-disk banner for HTML and Mermaid diagrams, Mermaid save moved onto the contract | both |
+| 4 | Cite single diagram items in HTML and Mermaid diagrams (needs #6–#7 from phase 3) | spec-workspace |
 
 Phases 1 and 2 need nothing from the skill. Phase 3 needs the skill released first.
 
 ## 13. Risks
 
 - **Two repos, ordered release.** The skill must ship before phase 3.
-- **Upgrading older diagram files** rewrites the app code in the file on first Save (one large Git change). Data stays the same; a golden test checks it.
+- **Older diagram files** (made before 1.7.0) still cannot save in the spec browser. Accepted (going forward only).
+- **Moving the Mermaid save hook** could break today's working Mermaid save; covered by the Mermaid regression test.
 - **Linked files in previews** widen what the frame may load (workspace files only). Keep the frame without `allow-same-origin` so a page still cannot read the spec browser or other files directly. Needs a security review of the VS Code policy change.
 - **Scripts in plain pages** run isolated but can still use CPU or show misleading content; same exposure as opening the file in a browser.
 - **Line markers** can drift on pages whose scripts rebuild the page; falls back to text search, then no line numbers.
