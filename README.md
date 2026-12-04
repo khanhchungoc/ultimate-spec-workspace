@@ -109,7 +109,7 @@ The editor uses surgical source updates so untouched Markdown stays byte-for-byt
 - Readable Markdown with color-coded headings, collapsible sections, callouts, task checkboxes, and link previews.
 - Outline and file metadata panels for fast orientation.
 - Live external-change detection and zero-scroll-jump reloads.
-- Visual diff mode with sticky or fading highlights.
+- Visual diff mode with sticky or fading highlights, or turned off.
 - AI review citations for text, tables, files, images, and diagrams.
 - File activity markers for files changed outside the app.
 - Find and replace in the active Markdown file.
