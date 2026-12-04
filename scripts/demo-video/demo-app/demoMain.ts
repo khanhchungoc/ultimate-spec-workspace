@@ -43,6 +43,8 @@ for (const [p, entry] of Object.entries(SHOTS ? README_FILES : INITIAL_FILES)) {
   files.set(p, { ...entry });
 }
 
+const reviewed = new Map([...files].map(([p, e]) => [p, e.content]));
+
 const svgBlob = new Blob([IMAGE.svg], { type: 'image/svg+xml' });
 const payoutConsoleUrl = URL.createObjectURL(svgBlob);
 
@@ -257,6 +259,20 @@ const adapter: StorageAdapter = {
     ? {
         async getWorkspaceRoot() {
           return WORKSPACE_ROOT;
+        },
+        // Reviewed copies: every file starts reviewed, so the AI edit shows up in the Changes list.
+        async getReviewedCopy(relativePath: string) {
+          return reviewed.get(relativePath) ?? null;
+        },
+        async saveReviewedCopy(relativePath: string, text: string) {
+          reviewed.set(relativePath, text);
+        },
+        async deleteReviewedCopy(relativePath: string) {
+          reviewed.delete(relativePath);
+        },
+        async scanReviewedCopies() {
+          const changed = [...files].filter(([p, e]) => reviewed.has(p) && reviewed.get(p) !== e.content).map(([p]) => p);
+          return { changed, deleted: [], untracked: 0 };
         },
         async searchText(query: string, opts?: { limit?: number }) {
           const q = query.toLowerCase();

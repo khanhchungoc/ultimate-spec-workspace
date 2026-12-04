@@ -54,7 +54,7 @@ See [Password Rules](password-rules.md#password-requirements) for password check
 ## 5. Sign-up Flow
 
 \`\`\`mermaid
-flowchart LR
+flowchart TD
     A[Open app] --> B{Choose method}
     B -->|Email| C[Enter email]
     B -->|Google| G[Google consent]

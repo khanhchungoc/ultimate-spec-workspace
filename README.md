@@ -16,7 +16,7 @@ Works in VS Code, Cursor, Kiro and Antigravity.
 
 ## Get started
 
-![Click the Ultimate Spec Explorer button, pick a spec, or search from Home](docs/media/readme/01-get-started.png)
+![Three numbered steps: click the Ultimate Spec Explorer button on the left, pick a spec, or search everything](docs/media/readme/01-get-started.png)
 
 1. **Install** the extension from the Visual Studio Marketplace.
 2. **Open the folder** that holds your specifications.
@@ -27,7 +27,7 @@ Markdown files open here automatically. To see the raw text, choose **Reopen Edi
 
 ## Find any spec in seconds
 
-![Search results grouped into bookmarks, files and headings, with the Bookmarks list in the sidebar](docs/media/readme/02-search-bookmarks.png)
+![Typing in the search box lists matching bookmarks, files and headings; the star bookmarks a spec; bookmarks are grouped in folders](docs/media/readme/02-search-bookmarks.png)
 
 Type in the search box at the top. Results are grouped into bookmarks, files, headings and matching text across the whole folder.
 
@@ -45,7 +45,7 @@ When an AI assistant or a teammate edits a spec, the changes are marked where th
 
 ## Compare with any earlier version
 
-![The History list with an earlier version selected and its differences marked in the spec](docs/media/readme/04-history.png)
+![An earlier version picked in History, with the words changed since then marked in the spec](docs/media/readme/04-history.png)
 
 Open **History** in the side panel and pick an earlier version. Its differences are marked in the spec, the same way as AI changes. Bring back old wording if you need it; it comes back as an unsaved edit you can check first.
 
@@ -53,7 +53,7 @@ History needs the folder to be in Git, which most teams already use.
 
 ## Give your AI precise feedback
 
-![Cite for Chat: a highlighted sentence and table row, with the notes pasted into the AI chat](docs/media/readme/05-cite-for-chat.png)
+![Cite for Chat in three steps: select text, or click a table row, then paste into your AI chat with file, lines and notes](docs/media/readme/05-cite-for-chat.png)
 
 Turn on **Cite for Chat**, then point at what needs work:
 
@@ -66,13 +66,13 @@ Write a short note for each one. Everything is copied in one go. Paste it into y
 
 ## Discuss with reviewers
 
-![A comment thread on a sentence, with a reply and Resolve button](docs/media/readme/06-comments.png)
+![A comment on a sentence, with a reply and Reply / Resolve buttons in the side panel](docs/media/readme/06-comments.png)
 
 Comment on a sentence, a table row or a whole section. Reply, resolve, and see who wrote what once the file is saved to Git. Comments are stored inside the spec, so they travel with it.
 
 ## Edit like a document
 
-![The column menu on a table: insert, freeze, copy, spotlight and delete](docs/media/readme/07-tables.png)
+![The column menu on a table: insert, freeze, copy as CSV or Markdown, open full screen](docs/media/readme/07-tables.png)
 
 Click anywhere and type. Add headings, lists, callouts, checkboxes, links and code from the toolbar.
 
@@ -87,7 +87,7 @@ Saving changes only the lines you edited, so reviewers see small, clean differen
 
 ## Diagrams in place
 
-![A sequence diagram shown inside the spec, with Present and Fit buttons](docs/media/readme/08-diagrams.png)
+![A sign-up flowchart typed as text in the spec and shown as a diagram, with a Present button](docs/media/readme/08-diagrams.png)
 
 Mermaid diagrams written in a spec show as pictures: flowcharts, sequence diagrams, data models, use cases, C4 and Gantt charts. Zoom, present full screen, or edit and save them back.
 
@@ -95,9 +95,9 @@ HTML diagrams and pages show as they would in a browser. The bundled **Ultimate 
 
 ## Follow links without losing your place
 
-![A linked section opened in a preview panel over the current spec](docs/media/readme/09-linked-specs.png)
+![Clicking a link to another spec opens that section right under the link](docs/media/readme/09-linked-specs.png)
 
-Click a link to another spec to preview it, or just the linked section, in a panel over your page. Open it in its own tab when you need more.
+Click a link to another spec to open the linked section right under the link, or preview it in a small window. Open it in its own tab when you need more.
 
 ## Opens more than Markdown
 
