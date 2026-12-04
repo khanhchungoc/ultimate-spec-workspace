@@ -5,20 +5,17 @@ import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
+  TREE_BASE_PAD,
   TREE_ICON,
   TREE_SPACER_HTML,
   treeChevronHtml,
   treeFileIconHtml,
   treeIndentStep,
-  treeNeedsSlide,
-  treeSlideAmount,
   iconSvg,
 } from './icons.ts';
-import { nameIsClipped, treeLabelHtml, treeSharedLevels, treeTooltipParts } from './treeNames.ts';
+import { foldSticky, hoverSlidePx, stickyChain, treeLabelHtml } from './treeNames.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
-  collapseMiddleBreadcrumbSegments,
-  computeTreeBreadcrumbTrail,
   getDirectParentDir,
   isTreeDirCollapsed,
   restoreExpandedDirs,
@@ -38,7 +35,7 @@ import {
 } from './fileBrowserChrome.ts';
 
 /**
- * The file browser: header, filter, folder breadcrumbs, tree, outline pane
+ * The file browser: header, filter, frozen folder rows, tree, outline pane
  * and live change markers. ONE component, mounted in two places:
  * the spec browser's Files drawer and the VS Code sidebar view. Anything
  * either place shows comes from here, so features never drift apart.
@@ -142,9 +139,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
     </div>
     <div class="sb-tree-wrap">
-      <nav class="sb-tree-breadcrumbs" aria-label="Folder hierarchy" hidden>
-        <div class="sb-tree-breadcrumbs-inner"></div>
-      </nav>
+      <div class="sb-tree-sticky" aria-hidden="true" hidden><div class="sb-tree-sticky-inner"></div></div>
       <div class="sb-tree"></div>
     </div>`;
   const outline = createOutlinePane(doc, {
@@ -163,8 +158,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const searchEl = el.querySelector('.sb-drawer-search') as HTMLInputElement;
   const filterClearEl = el.querySelector('.sb-fb-filter-clear') as HTMLButtonElement;
-  const treeBreadcrumbsEl = el.querySelector('.sb-tree-breadcrumbs') as HTMLElement;
-  const treeBreadcrumbsInnerEl = el.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
+  const stickyEl = el.querySelector('.sb-tree-sticky') as HTMLElement;
+  const stickyInnerEl = el.querySelector('.sb-tree-sticky-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
   const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
 
@@ -178,7 +173,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let renderedDeletedKey = '';
   const selection = new Set<string>();
-  let lastTreeBreadcrumbKey = '';
 
   // ---- change markers -------------------------------------------------------
 
@@ -259,71 +253,120 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
   }
 
-  function updateTreeBreadcrumbs() {
-    const treeRect = treeEl.getBoundingClientRect();
-    const items: Array<{ path: string; bottom: number }> = [];
-    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
-      const item = node as HTMLElement;
-      const path = item.dataset.toggleDir || item.dataset.openPath || '';
-      if (!path) return;
-      items.push({ path, bottom: item.getBoundingClientRect().bottom });
-    });
-    const curHeight = treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight || 26;
-    const barOverlap = treeBreadcrumbsEl.hidden ? 0 : Math.min(curHeight, treeEl.scrollTop);
-    let trail = computeTreeBreadcrumbTrail(items, treeRect.top + barOverlap, treeEl.scrollTop);
-    if (!treeBreadcrumbsEl.hidden && curHeight > 28) {
-      const minOverlap = Math.min(26, treeEl.scrollTop);
-      const minTrail = computeTreeBreadcrumbTrail(items, treeRect.top + minOverlap, treeEl.scrollTop);
-      if (minTrail.length > trail.length) {
-        trail = minTrail;
+  // ---- frozen folder rows ---------------------------------------------------
+  // The parent folders of the rows at the top stay frozen above them as real rows at their own
+  // indent, so the guide lines run up into them. Up to 40% of the list's height; past that the
+  // folders just below the top one fold into a "more folders" row (click to show them all).
+
+  const STICKY_ROW = 22;
+  let stickyAll = false;
+  let lastStickyKey = '';
+  const rowPath = (row: HTMLElement) => row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted ?? '';
+  const parentsOf = (path: string) => {
+    const parts = path.split('/');
+    return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
+  };
+
+  function hideSticky() {
+    if (stickyEl.hidden) return;
+    stickyEl.hidden = true;
+    stickyInnerEl.innerHTML = '';
+    lastStickyKey = '';
+    treeEl.style.scrollPaddingTop = '';
+  }
+
+  function updateSticky() {
+    if (treeEl.scrollTop <= 0) return hideSticky();
+    const rowEls = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item'));
+    if (!rowEls.length) return hideSticky();
+    const viewTop = treeEl.getBoundingClientRect().top;
+    const dirEls = new Map<string, HTMLElement>();
+    treeEl.querySelectorAll<HTMLElement>('.sb-tree-dir').forEach((d) => dirEls.set(d.dataset.toggleDir ?? '', d));
+    const cap = Math.max(3, Math.floor((treeEl.clientHeight * 0.4) / STICKY_ROW));
+    // First row whose bottom is below `y` (rows are in list order, so search by halves).
+    const rowBelow = (y: number) => {
+      let lo = 0;
+      let hi = rowEls.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (rowEls[mid].getBoundingClientRect().bottom > y + 1) hi = mid;
+        else lo = mid + 1;
       }
+      return rowEls[lo];
+    };
+    let chain: string[] = [];
+    for (let pass = 0; pass < 3; pass++) {
+      const shown = stickyAll ? chain.length : Math.min(chain.length, cap);
+      const top = rowBelow(viewTop + shown * STICKY_ROW);
+      if (!top) return hideSticky();
+      chain = stickyChain(
+        parentsOf(rowPath(top)).map((path, depth) => {
+          const d = dirEls.get(path);
+          return {
+            path,
+            top: d ? d.getBoundingClientRect().top : Number.POSITIVE_INFINITY,
+            // Worked out, not measured: the side scroll may still be easing in.
+            offLeft: iconLeftAt(depth) - slidePx < 0,
+          };
+        }),
+        viewTop,
+        STICKY_ROW
+      );
     }
-    if (trail.length === 0) {
-      if (!treeBreadcrumbsEl.hidden) {
-        treeBreadcrumbsEl.hidden = true;
-        treeBreadcrumbsInnerEl.innerHTML = '';
-        lastTreeBreadcrumbKey = '';
-        treeEl.style.scrollPaddingTop = '';
-      }
+    if (!chain.length) return hideSticky();
+    const rows = foldSticky(chain, stickyAll ? Number.POSITIVE_INFINITY : cap);
+    stickyEl.style.right = `${treeEl.offsetWidth - treeEl.clientWidth}px`;
+    const key = `${rows.map((r) => ('path' in r ? r.path : `+${r.more.length}`)).join('\u0000')}|${activePath}`;
+    if (key !== lastStickyKey) {
+      lastStickyKey = key;
+      const activeDirs = new Set(parentsOf(activePath));
+      const activeParent = getDirectParentDir(activePath);
+      const guidesHtml = (path: string, depth: number) => {
+        const parents = parentsOf(`${path}/x`);
+        let html = '';
+        for (let k = 0; k < depth; k++) {
+          const cls = `${activeDirs.has(parents[k]) ? ' is-on' : ''}${parents[k] === activeParent ? ' is-parent' : ''}`;
+          html += `<i class="sb-sticky-guide${cls}" style="--sb-depth:${k}"></i>`;
+        }
+        return html;
+      };
+      stickyInnerEl.innerHTML = rows
+        .map((r) => {
+          if ('more' in r) {
+            const depth = parentsOf(r.more[0]).length;
+            const names = r.more.map((m) => m.split('/').pop()).join(' / ');
+            return `<div class="sb-tree-item sb-tree-sticky-more" data-sticky-more="1" title="${escapeHtml(names)}" style="--sb-depth:${depth}">${guidesHtml(r.more[0], depth)}${TREE_SPACER_HTML}<span class="sb-tree-item-label">${treeLabelHtml(`⋯ ${r.more.length} more folders`)}</span></div>`;
+          }
+          const src = dirEls.get(r.path);
+          if (!src) return '';
+          const copy = src.cloneNode(true) as HTMLElement;
+          copy.querySelector('.sb-tree-badges')?.remove();
+          for (const attr of ['tabindex', 'role', 'aria-expanded', 'title', 'data-toggle-dir', 'draggable']) copy.removeAttribute(attr);
+          copy.dataset.stickyDir = r.path;
+          copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path, parentsOf(r.path).length));
+          return copy.outerHTML;
+        })
+        .join('');
+    }
+    stickyEl.hidden = false;
+    treeEl.style.scrollPaddingTop = `${stickyEl.offsetHeight + 4}px`;
+  }
+
+  stickyEl.addEventListener('click', (e) => {
+    const row = (e.target as HTMLElement).closest('.sb-tree-item') as HTMLElement | null;
+    if (!row) return;
+    if (row.dataset.stickyMore) {
+      stickyAll = true;
+      lastStickyKey = '';
+      updateSticky();
       return;
     }
-    treeBreadcrumbsEl.hidden = false;
-    const key = `${trail.map((s) => s.path).join('\u0000')}|${slideLevels}`;
-    if (key !== lastTreeBreadcrumbKey) {
-      lastTreeBreadcrumbKey = key;
-      const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
-        segs
-          .map((seg, idx) => {
-            const isLast = idx === segs.length - 1;
-            const sep =
-              idx > 0
-                ? `<span class="sb-tree-breadcrumb-sep" aria-hidden="true">${iconSvg('chevron-right', 10)}</span>`
-                : '';
-            const currentCls = isLast ? ' is-current' : '';
-            const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
-            // While the tree is slid left, levels before this one are off-screen in the list.
-            const level = trail.findIndex((t) => t.path === seg.path);
-            const slideCls = slideLevels > 0 && level === slideLevels ? ' is-slide-edge' : slideLevels > level ? ' is-slid-away' : '';
-            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}${slideCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
-          })
-          .join('');
-
-      treeBreadcrumbsInnerEl.innerHTML = renderSegments(trail);
-      const maxMiddle = Math.max(0, trail.length - 2);
-      for (let collapse = 1; collapse <= maxMiddle; collapse++) {
-        const innerH = treeBreadcrumbsInnerEl.scrollHeight;
-        const boxH = treeBreadcrumbsEl.clientHeight;
-        if (boxH <= 0 || innerH <= boxH - 8) break;
-        treeBreadcrumbsInnerEl.innerHTML = renderSegments(
-          collapseMiddleBreadcrumbSegments(trail, collapse)
-        );
-      }
-    }
-    const headerHeight = treeBreadcrumbsEl.offsetHeight;
-    if (headerHeight > 0) {
-      treeEl.style.scrollPaddingTop = `${headerHeight + 4}px`;
-    }
-  }
+    const target = row.dataset.stickyDir ? findDirEl(row.dataset.stickyDir) : undefined;
+    if (!target) return;
+    // Scroll so the folder's own row sits where its frozen copy is.
+    const index = Array.from(stickyInnerEl.children).indexOf(row);
+    treeEl.scrollTop += target.getBoundingClientRect().top - (treeEl.getBoundingClientRect().top + index * STICKY_ROW);
+  });
 
   /** Trailing badges stay pinned to the right edge of the visible pane when the list scrolls sideways. */
   function badgesHtml(inner: string): string {
@@ -410,121 +453,130 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     );
   }
 
-  // ---- deep trees: indent step, slide left, tooltip ---------------------------
+  // ---- deep trees: indent step, side scroll on hover, long names --------------
 
   let indentStep = 16;
   let slidePx = 0;
-  let slideLevels = 0;
-  let slideTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** One indent step for the whole tree; rows and folder guides read it from `--sb-indent`. */
+  /** One indent step for the whole tree; rows, frozen rows and guides read it from `--sb-indent`. */
   function applyIndent() {
     indentStep = treeIndentStep(renderedMaxDepth, treeEl.clientWidth);
-    treeEl.style.setProperty('--sb-indent', `${indentStep}px`);
+    treeWrapEl.style.setProperty('--sb-indent', `${indentStep}px`);
   }
 
-  function setSlide(px: number, levels: number) {
-    slidePx = px;
-    slideLevels = levels;
-    treeEl.querySelector<HTMLElement>('.sb-tree-inner')?.style.setProperty('--sb-slide', String(px));
+  /** Where a row's icon sits with no side scroll: tree padding + row padding + chevron + gap. */
+  function iconLeftAt(depth: number): number {
+    const padLeft = parseFloat(getComputedStyle(treeEl).paddingLeft) || 0;
+    return padLeft + TREE_BASE_PAD + depth * indentStep + TREE_ICON + 4;
   }
 
-  /** Runs once scrolling has stopped: slide the tree past the folders every visible row shares. */
-  function updateSlide() {
-    slideTimer = null;
-    let px = 0;
-    let levels = 0;
-    if (treeNeedsSlide(renderedMaxDepth, treeEl.clientWidth)) {
-      const rect = treeEl.getBoundingClientRect();
-      const top = rect.top + (treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight);
-      const paths: string[] = [];
-      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item').forEach((row) => {
-        const r = row.getBoundingClientRect();
-        const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
-        if (path && r.bottom > top + 2 && r.top < rect.bottom - 2) paths.push(path);
-      });
-      const { shared, shallowest } = treeSharedLevels(paths);
-      px = treeSlideAmount(shared, shallowest, indentStep);
-      levels = px > 0 ? Math.min(shared, shallowest) : 0;
-    }
+  /** The list and the frozen rows move sideways together (CSS reads `--sb-slide`, in px). */
+  function setSlide(px: number) {
     if (px === slidePx) return;
-    setSlide(px, levels);
-    updateTreeBreadcrumbs();
+    slidePx = px;
+    treeWrapEl.style.setProperty('--sb-slide', String(px));
+    lastStickyKey = '';
+    updateSticky();
   }
 
-  function scheduleSlide() {
-    if (slideTimer) clearTimeout(slideTimer);
-    slideTimer = setTimeout(updateSlide, 150);
-  }
-
-  const tipEl = doc.createElement('div');
-  tipEl.className = 'sb-tree-tip';
-  tipEl.setAttribute('role', 'tooltip');
-  tipEl.setAttribute('aria-hidden', 'true');
-  tipEl.hidden = true;
-  let tipRow: HTMLElement | null = null;
-
-  function hideTip() {
-    tipRow = null;
-    tipEl.hidden = true;
-  }
-
-  /** Full name and folder path for a row whose name is not fully shown. */
-  function showTip(row: HTMLElement) {
-    if (row === tipRow) return;
-    const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
+  /** Side scroll only when the hovered (or focused) row is not fully in view; see `hoverSlidePx`. */
+  function slideFor(row: HTMLElement) {
     const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
-    if (!path || !label || label.querySelector('input')) return hideTip();
-    const head = label.querySelector<HTMLElement>('.sb-label-head') ?? label;
-    const lr = label.getBoundingClientRect();
-    const vr = treeEl.getBoundingClientRect();
-    const clipped = nameIsClipped({
-      cut: head.scrollWidth > head.clientWidth + 1 || label.scrollWidth > label.clientWidth + 1,
-      labelLeft: lr.left,
-      labelRight: lr.right,
-      viewLeft: vr.left,
-      viewRight: vr.right,
-    });
-    if (!clipped) return hideTip();
-    const { name, dir } = treeTooltipParts(path);
-    tipEl.innerHTML = `<div class="sb-tree-tip-name">${escapeHtml(name)}</div>${dir ? `<div class="sb-tree-tip-path">${escapeHtml(dir)}</div>` : ''}`;
-    const home = el.closest('.sb-root') ?? doc.body;
-    if (tipEl.parentElement !== home) home.appendChild(tipEl);
-    tipEl.style.left = '0px';
-    tipEl.style.top = '0px';
-    tipEl.hidden = false;
-    tipRow = row;
+    const head = row.querySelector<HTMLElement>('.sb-label-head');
+    if (!label || !head || label.querySelector('input')) return;
+    const depth = Number(row.style.getPropertyValue('--sb-depth') || 0);
+    setSlide(
+      hoverSlidePx(
+        { iconLeft: iconLeftAt(depth), textWidth: head.scrollWidth, room: label.clientWidth - slidePx, depth },
+        slidePx,
+        indentStep
+      )
+    );
+  }
+
+  // A long name scrolls left after a short pause on hover to show its end, and returns on leave.
+  let runningHead: HTMLElement | null = null;
+  let hoverRow: HTMLElement | null = null;
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  let runTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let runFrame = 0;
+
+  function stopNameRun() {
+    if (runTimer) clearTimeout(runTimer);
+    runTimer = null;
+    if (runFrame) cancelAnimationFrame(runFrame);
+    runFrame = 0;
+    if (!runningHead) return;
+    runningHead.classList.remove('is-running');
+    runningHead.scrollLeft = 0;
+    runningHead = null;
+  }
+
+  // The name box itself is scrolled (not the text moved), so the "…" of a cut name stays plain CSS.
+  function startNameRun(row: HTMLElement) {
+    const head = row.querySelector<HTMLElement>('.sb-label-head');
+    if (!head) return;
+    const over = head.scrollWidth - head.clientWidth;
+    if (over <= 1) return;
+    runningHead = head;
+    head.classList.add('is-running');
     const win = doc.defaultView ?? window;
-    const rr = row.getBoundingClientRect();
-    const w = tipEl.offsetWidth;
-    const h = tipEl.offsetHeight;
-    let top = rr.bottom + 4;
-    if (top + h > win.innerHeight - 8) top = Math.max(8, rr.top - 4 - h);
-    const left = Math.max(8, Math.min(lr.left, win.innerWidth - w - 8));
-    tipEl.style.left = `${Math.round(left)}px`;
-    tipEl.style.top = `${Math.round(top)}px`;
+    if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      head.scrollLeft = over;
+      return;
+    }
+    const ms = Math.max(400, (over / 60) * 1000);
+    const start = performance.now();
+    const tick = (now: number) => {
+      if (runningHead !== head) return;
+      head.scrollLeft = over * Math.min(1, (now - start) / ms);
+      runFrame = now - start < ms ? requestAnimationFrame(tick) : 0;
+    };
+    runFrame = requestAnimationFrame(tick);
+  }
+
+  function clearHover() {
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverTimer = null;
+    hoverRow = null;
+    stopNameRun();
   }
 
   const rowOf = (target: EventTarget | null) =>
     (target as HTMLElement | null)?.closest?.('.sb-tree-item') as HTMLElement | null;
   treeEl.addEventListener('mouseover', (e) => {
     const row = rowOf(e.target);
-    if (row) showTip(row);
-    else hideTip();
+    if (!row || row === hoverRow) return;
+    clearHover();
+    hoverRow = row;
+    // A short pause first, so sweeping the pointer across rows does not move anything.
+    hoverTimer = setTimeout(() => {
+      slideFor(row);
+      runTimer = setTimeout(() => startNameRun(row), 260);
+    }, 120);
   });
   treeEl.addEventListener('mouseout', (e) => {
     const row = rowOf(e.target);
-    if (row && !row.contains(e.relatedTarget as Node | null)) hideTip();
+    if (row && row === hoverRow && !row.contains(e.relatedTarget as Node | null)) clearHover();
   });
+  // Pointer away from the files: scroll back to the start.
+  treeWrapEl.addEventListener('mouseleave', () => {
+    clearHover();
+    setSlide(0);
+  });
+  // Keyboard focus (not a click) brings the focused row into view the same way.
   treeEl.addEventListener('focusin', (e) => {
     const row = rowOf(e.target);
-    if (row) showTip(row);
+    if (row?.matches(':focus-visible')) slideFor(row);
   });
-  treeEl.addEventListener('focusout', hideTip);
+  treeEl.addEventListener('focusout', (e) => {
+    if (!treeEl.contains(e.relatedTarget as Node | null) && !treeWrapEl.matches(':hover')) setSlide(0);
+  });
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       applyIndent();
-      scheduleSlide();
+      updateSticky();
     }).observe(treeEl);
   }
 
@@ -547,8 +599,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       : !treeHtml && searchEl.value.trim()
         ? noMatchHtml(searchEl.value)
         : treeHtml;
-    hideTip();
-    treeEl.innerHTML = `<div class="sb-tree-inner" style="--sb-slide:${slidePx}">${body}</div>`;
+    clearHover();
+    treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     applyIndent();
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
@@ -565,8 +617,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       ) as HTMLElement | null;
       animateFolderExpand(childrenEl);
     }
-    updateTreeBreadcrumbs();
-    scheduleSlide();
+    lastStickyKey = '';
+    updateSticky();
   }
 
   async function reload() {
@@ -702,19 +754,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   treeEl.addEventListener(
     'scroll',
     () => {
-      hideTip();
-      updateTreeBreadcrumbs();
-      scheduleSlide();
+      stickyAll = false;
+      stopNameRun();
+      updateSticky();
     },
     { passive: true }
   );
-
-  treeBreadcrumbsInnerEl.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('[data-tree-breadcrumb-path]') as HTMLElement | null;
-    const dirPath = btn?.dataset.treeBreadcrumbPath;
-    if (!dirPath) return;
-    findDirEl(dirPath)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
 
   function requestFileNote(path: string, anchorEl: Element) {
     const r = anchorEl.getBoundingClientRect();

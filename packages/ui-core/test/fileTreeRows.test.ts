@@ -6,9 +6,7 @@ import {
   treeChevronHtml,
   treeFileIconHtml,
   treeIndentStep,
-  treeNeedsSlide,
   treeRowPadding,
-  treeSlideAmount,
 } from '../src/ui/icons.ts';
 
 test('getFileTreeIconTone groups extensions by type', () => {
@@ -65,18 +63,3 @@ test('indent step: 16px for shallow trees, shrinks to 8px for deep ones in narro
   assert.equal(treeRowPadding(3, 10), 34);
 });
 
-test('slide-left is needed only when even the 8px indent leaves under 140px', () => {
-  assert.equal(treeNeedsSlide(8, 330), false);
-  assert.equal(treeNeedsSlide(8, 272), false); // 8px steps exactly fit
-  assert.equal(treeNeedsSlide(8, 270), true);
-  assert.equal(treeNeedsSlide(20, 330), true);
-  assert.equal(treeNeedsSlide(0, 100), false);
-});
-
-test('slide amount: shared levels, never past the icon of the shallowest visible row', () => {
-  assert.equal(treeSlideAmount(0, 5, 10), 0);
-  assert.equal(treeSlideAmount(3, 5, 10), 30);
-  // icon of a row at depth 2 sits 2*10 + 16 chevron + 4 gap from the row start
-  assert.equal(treeSlideAmount(9, 2, 10), 40);
-  assert.equal(treeSlideAmount(2, 2, 8), 16);
-});
