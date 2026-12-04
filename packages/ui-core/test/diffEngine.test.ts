@@ -4,6 +4,7 @@ import {
   acceptBlockDiff,
   acceptTableRowDiff,
   computeSpecDiff,
+  computeWordDiff,
   rejectBlockDiff,
   rejectTableRowDiff,
 } from '../src/diff/diffEngine.ts';
@@ -667,4 +668,23 @@ test('rows sharing less than half their cells stay removed + added', () => {
   const oldMd = stepsTable(['| A | x | 1 |', '| Login | User | ok |', '| Z | z | 9 |']);
   const newMd = stepsTable(['| A | x | 1 |', '| Refund | Admin | ok |', '| Z | z | 9 |']);
   assert.deepEqual(kinds(oldMd, newMd), ['unchanged', 'removed', 'added', 'unchanged']);
+});
+
+test('computeWordDiff stays fast and precise on very long text', () => {
+  const words = Array.from({ length: 20000 }, (_, i) => `w${i}`);
+  const oldText = words.join(' ');
+  const newText = words.map((w, i) => (i === 10000 ? 'CHANGED' : w)).join(' ');
+  const t0 = Date.now();
+  const tokens = computeWordDiff(oldText, newText);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.deepEqual(
+    tokens.filter((t) => t.kind !== 'equal').map((t) => [t.kind, t.text]),
+    [['del', 'w10000'], ['add', 'CHANGED']]
+  );
+  // Completely different long texts: no huge comparison table, just removed + added.
+  const other = words.map((w) => `x${w}`).join(' ');
+  const t1 = Date.now();
+  const all = computeWordDiff(oldText, other);
+  assert.ok(Date.now() - t1 < 1000);
+  assert.equal(all.filter((t) => t.kind === 'del').map((t) => t.text).join(''), oldText);
 });
