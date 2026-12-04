@@ -104,13 +104,50 @@ function nonSpaceWords(text: string): string[] {
   return text.trim().split(/\s+/).filter((t) => t.length > 0);
 }
 
+const MAX_LCS_CELLS = 2_000_000;
+
+function trimCommonEdges<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): { start: number; endA: number; endB: number } {
+  let start = 0;
+  while (start < a.length && start < b.length && eq(a[start], b[start])) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && eq(a[endA - 1], b[endB - 1])) {
+    endA--;
+    endB--;
+  }
+  return { start, endA, endB };
+}
+
+function multisetIntersectionCount(a: string[], b: string[]): number {
+  const counts = new Map<string, number>();
+  for (const t of a) counts.set(t, (counts.get(t) ?? 0) + 1);
+  let matched = 0;
+  for (const t of b) {
+    const c = counts.get(t) ?? 0;
+    if (c > 0) {
+      counts.set(t, c - 1);
+      matched++;
+    }
+  }
+  return matched;
+}
+
 function wordSimilarity(a: string, b: string): number {
   const wa = nonSpaceWords(a);
   const wb = nonSpaceWords(b);
   if (wa.length === 0 && wb.length === 0) return 1;
   if (wa.length === 0 || wb.length === 0) return 0;
-  const matched = lcsPairs(wa, wb, (x, y) => x === y).length;
-  return (2 * matched) / (wa.length + wb.length);
+  const { start, endA, endB } = trimCommonEdges(wa, wb, (x, y) => x === y);
+  const common = start + (wa.length - endA);
+  const remA = wa.slice(start, endA);
+  const remB = wb.slice(start, endB);
+  const remMatched =
+    remA.length === 0 || remB.length === 0
+      ? 0
+      : remA.length * remB.length > MAX_LCS_CELLS
+        ? multisetIntersectionCount(remA, remB)
+        : lcsPairs(remA, remB, (x, y) => x === y).length;
+  return (2 * (common + remMatched)) / (wa.length + wb.length);
 }
 
 function pushWordToken(out: WordDiffToken[], kind: WordDiffToken['kind'], text: string): void {
@@ -126,20 +163,32 @@ function pushWordToken(out: WordDiffToken[], kind: WordDiffToken['kind'], text: 
 export function computeWordDiff(oldText: string, newText: string): WordDiffToken[] {
   const oldTokens = tokenizeWords(oldText);
   const newTokens = tokenizeWords(newText);
-  const matches = lcsPairs(oldTokens, newTokens, (x, y) => x === y);
+  const { start, endA, endB } = trimCommonEdges(oldTokens, newTokens, (x, y) => x === y);
   const out: WordDiffToken[] = [];
 
-  let oi = 0;
-  let ni = 0;
-  for (const [mo, mn] of matches) {
-    while (oi < mo) pushWordToken(out, 'del', oldTokens[oi++]);
-    while (ni < mn) pushWordToken(out, 'add', newTokens[ni++]);
-    pushWordToken(out, 'equal', oldTokens[oi]);
-    oi++;
-    ni++;
+  for (let i = 0; i < start; i++) pushWordToken(out, 'equal', oldTokens[i]);
+
+  const remOld = oldTokens.slice(start, endA);
+  const remNew = newTokens.slice(start, endB);
+  if (remOld.length * remNew.length > MAX_LCS_CELLS) {
+    if (remOld.length > 0) pushWordToken(out, 'del', remOld.join(''));
+    if (remNew.length > 0) pushWordToken(out, 'add', remNew.join(''));
+  } else {
+    const matches = lcsPairs(remOld, remNew, (x, y) => x === y);
+    let oi = 0;
+    let ni = 0;
+    for (const [mo, mn] of matches) {
+      while (oi < mo) pushWordToken(out, 'del', remOld[oi++]);
+      while (ni < mn) pushWordToken(out, 'add', remNew[ni++]);
+      pushWordToken(out, 'equal', remOld[oi]);
+      oi++;
+      ni++;
+    }
+    while (oi < remOld.length) pushWordToken(out, 'del', remOld[oi++]);
+    while (ni < remNew.length) pushWordToken(out, 'add', remNew[ni++]);
   }
-  while (oi < oldTokens.length) pushWordToken(out, 'del', oldTokens[oi++]);
-  while (ni < newTokens.length) pushWordToken(out, 'add', newTokens[ni++]);
+
+  for (let i = endA; i < oldTokens.length; i++) pushWordToken(out, 'equal', oldTokens[i]);
 
   return out;
 }
