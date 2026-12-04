@@ -27,9 +27,7 @@
   <circle cx="40" cy="46" r="5" fill="#14325A"/>
   <rect x="49" y="58" width="8" height="8" rx="2" fill="#12A5A0"/>
   <rect x="49" y="74" width="8" height="8" rx="2" fill="#12A5A0"/>
-  <!-- AI sparkle badge -->
-  <circle cx="89" cy="91" r="25" fill="#0D4560" stroke="#FFFFFF" stroke-width="4"/>
-  <path d="M86 79Q86 94 101 94Q86 94 86 109Q86 94 71 94Q86 94 86 79Z" fill="#F5B83D"/>
-  <path d="M100 73Q100 79 106 79Q100 79 100 85Q100 79 94 79Q100 79 100 73Z" fill="#FFFFFF"/>
-  <path d="M101 99.5Q101 103 104.5 103Q101 103 101 106.5Q101 103 97.5 103Q101 103 101 99.5Z" fill="#FFFFFF" fill-opacity="0.7"/>
+
+  <!-- AI chat badge -->
+  <path d="M74 66h30a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H86l-12 10v-10a10 10 0 0 1-10-10V76a10 10 0 0 1 10-10z" fill="#0D4560" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M89 74Q89 86 101 86Q89 86 89 98Q89 86 77 86Q89 86 89 74Z" fill="#F5B83D"/><path d="M104 70Q104 74 108 74Q104 74 104 78Q104 74 100 74Q104 74 104 70Z" fill="#fff"/>
 </svg>
