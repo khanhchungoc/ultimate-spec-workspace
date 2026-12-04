@@ -157,9 +157,9 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
-  HEADING_ACTIVE_THRESHOLD,
+  headingActiveThreshold,
   computeNearestScrollTop,
-  HEADING_JUMP_OFFSET,
+  headingJumpOffset,
   splitFilePath,
   computeStickyTableHeaderOffset,
   shouldShowStickyTableScrollbar,
@@ -330,6 +330,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let isRawDocMode = false;
   /** Browser layout: the file list is a full-height left panel (`drawerPinned` = panel shown, default open). */
   const dockedPanel = adapter.capabilities.dockedFilePanel === true;
+  // The host (VS Code) draws its own heading bar or wants none; the viewer then skips its sticky heading trail.
+  const hideHeadingBar = adapter.capabilities.hideHeadingBreadcrumbs === true;
   /** VS Code: the host's own "Spec Files" sidebar replaces the in-viewer drawer entirely. */
   const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
   let drawerPinned = dockedPanel;
@@ -372,7 +374,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docHistory = createDocumentHistory();
 
   container.innerHTML = `
-    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}${hideHeadingBar ? ' sb-no-heading-breadcrumbs' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
@@ -2078,7 +2080,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let lastBreadcrumbKey = '';
 
   // Page jumps (outline, breadcrumbs, links) land headings below the sticky bars.
-  document.documentElement.style.scrollPaddingTop = `${HEADING_JUMP_OFFSET}px`;
+  document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(!hideHeadingBar)}px`;
 
   /**
    * Marks the outline item for the current heading (same id that drives the
@@ -2233,6 +2235,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const canShowBreadcrumbs =
       Boolean(activePath) &&
+      !hideHeadingBar &&
       !isRawDocMode &&
       !detectMergeConflict(currentText) &&
       !activePreviewHandle;
@@ -2262,7 +2265,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       });
 
-      const trail = computeActiveHeadingTrail(headingItems, HEADING_ACTIVE_THRESHOLD);
+      const trail = computeActiveHeadingTrail(headingItems, headingActiveThreshold(!hideHeadingBar));
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
       // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
       const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
