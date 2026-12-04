@@ -54,8 +54,15 @@ export function classifyPreviewFile(relativePath: string): PreviewFileKind {
   return 'markdown';
 }
 
-/** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams; plain text shows read-only). */
-export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', '.txt', '.text'] as const;
+/** Plain text files the spec browser shows read-only (colour-coded where it knows the format). */
+export const PLAIN_TEXT_EXTENSIONS = ['.txt', '.text', '.log', '.json', '.yaml', '.yml'] as const;
+
+/** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams, plain text). */
+export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', ...PLAIN_TEXT_EXTENSIONS] as const;
+
+export function isPlainTextFile(relativePath: string): boolean {
+  return (PLAIN_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(relativePath));
+}
 
 /**
  * True for files the spec browser shows when picked in a file list. Anything
