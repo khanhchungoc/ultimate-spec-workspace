@@ -82,7 +82,8 @@ body.sb-link-modal-open {
   --sb-link: var(--sb-ide-link, var(--primary, #1d4ed8));
   --sb-danger: var(--sb-ide-error, var(--danger, #dc2626));
   --sb-code-bg: var(--sb-ide-code-bg, rgba(15, 23, 42, 0.07));
-  --sb-code-fg: var(--sb-ide-code-fg, inherit);
+  /* Inline code follows the theme's editor colour for Markdown `code` (Dark Modern's preformat grey is too flat). */
+  --sb-code-fg: var(--sb-ide-syn-code, var(--sb-ide-code-fg, inherit));
   --sb-quote-border: var(--sb-ide-quote-border, rgba(15, 23, 42, 0.22));
   --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
   --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(37, 99, 235, 0.14));
