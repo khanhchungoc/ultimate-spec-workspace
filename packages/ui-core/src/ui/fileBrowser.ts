@@ -707,7 +707,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     setActivePath(path, text) {
       activePath = path;
-      fileActivity.markSeen(path);
+      if (path) fileActivity.markSeen(path);
       if (text !== undefined) {
         fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
       } else if (expandedHeadingFiles.has(path) && !fileHeadingsCache.has(path)) {
