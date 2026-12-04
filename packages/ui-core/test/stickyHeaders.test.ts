@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeActiveHeadingTrail,
   computeStickyTableHeaderOffset,
+  shouldShowStickyTableScrollbar,
   computeNearestScrollTop,
   splitFilePath,
   HEADING_ACTIVE_THRESHOLD,
@@ -99,4 +100,16 @@ test('splitFilePath keeps the file name separate from the directory', () => {
   });
   assert.deepEqual(splitFilePath('README.md'), { dir: '', name: 'README.md' });
   assert.deepEqual(splitFilePath('No file selected'), { dir: '', name: 'No file selected' });
+});
+
+test('shouldShowStickyTableScrollbar shows only when table overflows horizontally and bottom is below viewport', () => {
+  // No horizontal overflow
+  assert.equal(shouldShowStickyTableScrollbar(100, 1200, 600, 600, 800), false);
+  // Bottom of table is already visible in viewport
+  assert.equal(shouldShowStickyTableScrollbar(100, 780, 1000, 600, 800), false);
+  // Table is still below the viewport
+  assert.equal(shouldShowStickyTableScrollbar(790, 1500, 1000, 600, 800), false);
+  // Table is in view and bottom extends past viewport
+  assert.equal(shouldShowStickyTableScrollbar(100, 1200, 1000, 600, 800), true);
+  assert.equal(shouldShowStickyTableScrollbar(-300, 1200, 1000, 600, 800), true);
 });

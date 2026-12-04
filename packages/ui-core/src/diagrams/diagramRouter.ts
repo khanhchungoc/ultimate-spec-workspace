@@ -205,12 +205,22 @@ function setupFullscreenControl(
   let nativeFsActive = false;
 
   const syncUi = (isFs: boolean) => {
-    if (!fsBtn) return;
-    const label = isFs ? 'Exit Fullscreen' : 'Full screen';
-    fsBtn.textContent = isFs ? `\u2715 ${label}` : `\u26F6 ${label}`;
-    fsBtn.title = label;
-    fsBtn.setAttribute('aria-label', label);
-    fsBtn.setAttribute('aria-pressed', String(isFs));
+    if (fsBtn) {
+      const label = isFs ? 'Exit Fullscreen' : 'Full screen';
+      fsBtn.textContent = isFs ? `\u2715 ${label}` : `\u26F6 ${label}`;
+      fsBtn.title = label;
+      fsBtn.setAttribute('aria-label', label);
+      fsBtn.setAttribute('aria-pressed', String(isFs));
+    }
+    const raf = doc.defaultView?.requestAnimationFrame ?? ((cb: () => void) => setTimeout(cb, 0));
+    raf(() => {
+      const iframe = card.querySelector?.('iframe.sb-diagram-ultimate-iframe') as HTMLIFrameElement | null;
+      try {
+        iframe?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
+      } catch {
+        // Frame gone or inaccessible; nothing to refit.
+      }
+    });
   };
 
   const exit = () => {
