@@ -14,113 +14,51 @@ Read, edit, and review Markdown specifications like a modern document—while ke
 
 </div>
 
-## Product tour
+## See it at a glance
 
-![Ultimate Spec Explorer demo highlights](docs/media/ultimate-spec-explorer-teaser.gif)
+<video src="https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo.mp4" controls muted loop playsinline width="100%"></video>
 
-- **Watch full walkthrough (1080p desktop, 88s):** [`docs/media/ultimate-spec-explorer-demo.mp4`](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo.mp4)
-- **Watch mobile-friendly zoom-follow walkthrough (720p, 88s):** [`docs/media/ultimate-spec-explorer-demo-mobile.mp4`](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo-mobile.mp4)
+![Ultimate Spec Explorer workspace](docs/media/hero-workspace.png)
 
-> Covers live AI file activity, Outline & File Metadata, visual inline diffs, **Cite for Chat** (text, table rows, cropped image snips, whole files), interactive Mermaid diagrams (edit, zoom, pan, save), linked-spec bottom sheets, and Confluence-like editing with Table Spotlight.
+Readable Markdown, visual review, and precise AI context in one workspace.
 
-## Why Ultimate Spec Explorer?
+[**Try in Browser — No Install**](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [**Install for VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser)
 
-AI makes it easy to create and change specifications. It does not make those specifications easy for humans to navigate, review, or discuss.
+## Navigate long specifications
 
-Ultimate Spec Explorer gives business analysts and technical teams a visual workspace for specs-as-code:
+![Home, bookmarks, search, and outline](docs/media/navigate-outline.png)
 
-- Raw Markdown becomes a readable, navigable document.
-- AI changes become visual, reviewable diffs instead of a wall of red and green text.
-- Precise citations move from a spec into your AI chat in one paste.
-- Tables and diagrams stay useful without exporting away from your source of truth.
+Start from Home, return to bookmarked files and sections, search from the address bar, then jump through the document with Outline.
 
-## The workflow
+## Review AI changes visually
 
-### 1. Navigate the whole spec at a glance
+![Visual specification review](docs/media/review-diffs.png)
 
-Use the **Spec Files** browser to move through a workspace, see files changed by an AI agent, and collect a whole-file citation. Save frequently used files, folders, headings, or blocks in the collapsible **Bookmarks** tree (with nested folders and drag-to-move), jump anywhere with the **address bar** (`Ctrl+L` / `Cmd+L`) searching bookmarks, file names, headings, and full text across spec/doc files, or start from the **Home** page with your recent bookmarks and files. Open the **Outline** panel to browse the heading hierarchy, jump between sections, and track your current position. Expand **File Metadata** to see the active file's name, path, size, modified time, line count, and word count.
+Review prose and table edits where they make sense. Accept or reject changes without losing your position.
 
-Front matter is surfaced as readable metadata, including status, priority, and tags. Long specifications become something you can understand before you edit.
+## Compare with Git History
 
-### 2. Review AI changes inside the formatted Markdown view
+![Git History and version comparison](docs/media/git-history.png)
 
-When an agent, script, or another editor changes a file, Ultimate Spec Explorer reloads it without throwing away your place. It remembers each file as you last reviewed it, so changes made while a file was closed are highlighted the next time you open it, in any folder, with or without Git. Review changes where they make sense:
+Open an earlier commit in the History panel and compare it with the current specification in the same visual review view. Restore selected old content as an unsaved edit.
 
-- Prose additions and removals are highlighted inline.
-- Table changes are shown cell by cell, with the previous value and new value.
-- Changed diagrams receive an update marker.
-- A floating change navigator jumps between updates.
-- Accept or reject a block, row change, or all changes.
-- **Change marks**: ticks beside the scrollbar show where each change is in the open file (green added, red removed, orange edited); click one to jump there.
-- **Changes list**: a small label at the bottom-left says when other files are changing or have changed. Open it to see every changed file with how many sections changed, accept or reject a whole file or everything (single changes are accepted or rejected on the page), and step through the files one by one (`Alt+Shift+C` opens it; `Alt+]` / `Alt+[` move between changed files).
-- **Version History** (IDE): pick any earlier commit in the right panel's History tab to see what changed since then, in the same view. Restore old parts as unsaved edits.
+## Cite exact context into AI chat
 
-You review business meaning, not raw file noise.
+![Cite for Chat](docs/media/cite-for-chat.png)
 
-### 3. Cite exactly what your AI needs
+Select text, table rows, blocks, images, or diagrams. Cite for Chat copies file paths, line references, table headers, and review notes for one precise paste into AI chat.
 
-Click **Cite for Chat** or press `Ctrl+Shift+Q` / `Cmd+Shift+Q` to enter review mode. Build one review package from several kinds of context:
+## Smaller features
 
-- Selected text with line references.
-- Table rows with their header context.
-- A selected block, list item, image, or diagram.
-- A cropped image or diagram snippet.
-- An entire file selected from the file browser.
-
-Each note is copied as a structured `@path:Lx-Ly` reference with your note. Add several notes, then paste once into the AI chat panel beside the spec. In VS Code, saved snippets live in `.spec-review/` and are ignored by Git; in browser mode, snippets remain available from the review tray.
-
-> **One paste carries the context, location, visual snippet, and review note.**
-
-### 4. Preview and work with diagrams where they live
-
-Render diagrams inline instead of leaving the specification to open another tool:
-
-- Mermaid flowcharts
-- Mermaid sequence diagrams
-- Mermaid ERDs
-- Mermaid use-case, C4, and Gantt diagrams
-- Standalone HTML diagrams
-- Draw.io, BPMN, and DMN diagram routes
-
-Pan, zoom, and open diagrams fullscreen. Edit Mermaid source, save it back to the Markdown or `.mmd` / `.mermaid` file, and keep the rendered result beside the surrounding requirements. Standalone HTML diagrams run in a sandbox and support source opening, fullscreen, export, and saving through the host.
-
-Standalone Mermaid and HTML diagrams open in the full workspace view, ready to interact. Use **Exit Fullscreen** to return to the workspace, or **Open Source** at the top to open the original file.
-
-### 5. Follow linked context without losing your place
-
-Click a local Markdown link to open its related specification in a read-only **bottom-sheet preview**. Heading links can show only the referenced section. Preview related requirements, rules, decisions, or contracts, then close the sheet and continue exactly where you were.
-
-Open the file in its own tab or edit it in a modal when the preview is not enough.
-
-### 6. Edit Markdown with a Confluence-like experience
-
-Click into content and edit it in place. Use block controls for headings, lists, quotes, callouts, code, links, and task checkboxes. Save with the button or `Ctrl+S` / `Cmd+S`.
-
-Tables are built for real specifications:
-
-- Freeze the first column while scrolling wide tables.
-- Resize columns.
-- Reorder rows and columns.
-- Copy and paste rows, columns, or cell ranges from Excel or TSV.
-- Edit lists inside table cells.
-- Open a table in a fullscreen spotlight view.
-- Keep table layout settings in invisible Markdown comments when needed.
-
-The editor uses surgical source updates so untouched Markdown stays byte-for-byte stable. Your document can feel like Confluence while remaining a reviewable file in Git.
-
-## What you get
-
-- Readable Markdown with color-coded headings, collapsible sections, callouts, task checkboxes, and link previews.
-- Outline and file metadata panels for fast orientation.
-- Live external-change detection and zero-scroll-jump reloads.
-- Visual diff mode with sticky or fading highlights.
-- AI review citations for text, tables, files, images, and diagrams.
-- File activity markers for files changed outside the app.
-- Find and replace in the active Markdown file.
-- Inline previews for images, `.xlsx`, `.csv`, `.tsv`, `.eml`, and `.msg` files.
-- Light, dark, and IDE-following themes.
-- Merge-conflict detection that prevents misleading structured rendering.
-- VS Code file management: create, rename, move, copy, duplicate, and delete files and folders.
+| Preview | Feature | Included |
+|---|---|---|
+| ![Editing](docs/media/hero-workspace.png) | **Editing** | Headings, callouts, lists, links, task checkboxes, and clean Markdown saves. |
+| ![Tables](docs/media/table-editor.png) | **Tables** | Frozen columns, resizing, row and column reorder, Excel/TSV paste, and table spotlight. |
+| ![Documents](docs/media/linked-spec-preview.png) | **Documents** | Linked-file previews, heading slices, images, spreadsheets, PDFs, and email metadata. |
+| ![Diagrams](docs/media/diagram-preview.png) | **Diagrams** | Mermaid, HTML diagrams, Draw.io, BPMN, and DMN routes with pan, zoom, and fullscreen. |
+| ![Change tracking](docs/media/review-diffs.png) | **Change tracking** | External-change reloads, zero scroll jump, changes list, and diff navigator. |
+| ![Workspace](docs/media/navigate-outline.png) | **Workspace** | File management, metadata, find and replace, light/dark themes, and IDE theme following. |
+| ![Safety](docs/media/cite-for-chat.png) | **Safety** | Merge-conflict detection, sandboxed previews, and focused Git diffs. |
 
 ## Run it where your work happens
 

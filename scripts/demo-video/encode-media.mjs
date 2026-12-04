@@ -60,8 +60,9 @@ const rawDur = durMatch
 
 const introStart = Math.max(0, (trackData.beatTimes.beat0_intro ?? 2.5) - 0.15);
 const trimmedDur = Math.max(10, rawDur - introStart);
-const TARGET_SEC = 88;
-const speedFactor = trimmedDur > 92 ? trimmedDur / TARGET_SEC : 1.0;
+// Keep README hero short enough to watch, while preserving each major feature beat.
+const TARGET_SEC = 60;
+const speedFactor = trimmedDur / TARGET_SEC;
 const finalDur = trimmedDur / speedFactor;
 console.log(
   `Raw: ${rawDur.toFixed(1)}s | Trim start: ${introStart.toFixed(2)}s | Final: ${finalDur.toFixed(1)}s | Speedup: ${speedFactor.toFixed(3)}x`
@@ -81,9 +82,9 @@ runFF(
     '-vf', desktopVf,
     '-c:v', 'libx264',
     '-preset', 'medium',
-    '-crf', '24',
-    '-maxrate', '840k',
-    '-bufsize', '1680k',
+    '-crf', '21',
+    '-maxrate', '1600k',
+    '-bufsize', '3200k',
     '-pix_fmt', 'yuv420p',
     '-movflags', '+faststart',
     '-an',
