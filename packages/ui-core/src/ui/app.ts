@@ -5225,6 +5225,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearReviewHover();
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
+    const reviewLabelEl = reviewBtnEl.querySelector('span');
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Cite for Chat';
+    reviewBtnEl.title = on
+      ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
+      : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
     if (on) {
       hideSelectionBar();

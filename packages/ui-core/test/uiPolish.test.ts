@@ -342,3 +342,17 @@ test('review and diff focus modes mute markdown decoration tokens while keeping 
   assert.match(appTs, /docEl\.classList\.toggle\('sb-doc-markdown',\s*isMarkdownDoc\)/);
   assert.match(appTs, /rootEl\.classList\.toggle\('sb-diff-focus-mode',\s*isMarkdownDoc && diffEntries\.length > 0\)/);
 });
+
+test('citation mode clips expanded tray text, frames tab and sidebar, and toggles nav button label', () => {
+  const reviewCss = readFileSync(new URL('../src/styles/review-mode.css', import.meta.url), 'utf8');
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
+
+  assert.match(reviewCss, /\.sb-review-tray\s*\{[\s\S]*overflow:\s*hidden;/);
+  assert.match(reviewCss, /\.sb-review-copied-text\s*\{[\s\S]*min-height:\s*0;[\s\S]*overflow-y:\s*auto;/);
+  assert.match(reviewCss, /\.sb-root\.sb-review-mode:not\(\.sb-file-browser-view\)::after\s*\{[\s\S]*position:\s*absolute;[\s\S]*top:\s*44px;/);
+  assert.match(reviewCss, /\.sb-root\.sb-file-browser-view\.sb-review-mode::after\s*\{[\s\S]*position:\s*absolute;/);
+  assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);
+  assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
+  assert.match(appTs, /on \? 'Exit Citation' : 'Cite for Chat'/);
+});
