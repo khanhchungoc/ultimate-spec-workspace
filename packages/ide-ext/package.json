@@ -297,7 +297,7 @@
     }
   },
   "scripts": {
-    "build": "node scripts/copy-ui.mjs && node scripts/copy-skill.mjs && tsc -p ./",
+    "build": "node scripts/sync-readme.mjs && node scripts/copy-ui.mjs && node scripts/copy-skill.mjs && tsc -p ./",
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "package": "vsce package --no-dependencies"
   },

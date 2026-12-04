@@ -158,7 +158,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
 
   const headerHtml =
     `<header class="sb-home-header">` +
-    `<h1 class="sb-home-title">BA Spec Browser</h1>` +
+    `<h1 class="sb-home-title">Ultimate Spec Explorer</h1>` +
     (data.hintText ? `<p class="sb-home-hint">${escapeHtml(data.hintText)}</p>` : '') +
     `<div class="sb-home-search">` +
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
