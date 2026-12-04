@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
-import { attachFileManagement, markdownLinkFor, type FileMenuAction } from './fileManage.ts';
+import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { parseSpecBlocks } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
@@ -637,7 +637,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const copyBtn = (e.target as HTMLElement).closest('[data-copy-md-path]') as HTMLElement | null;
     if (copyBtn?.dataset.copyMdPath) {
       e.stopPropagation();
-      const text = markdownLinkFor(copyBtn.dataset.copyMdPath, activePath);
+      const text = workspaceMarkdownLink(copyBtn.dataset.copyMdPath);
       if (host.fileOp) {
         void host.fileOp({ op: 'copyText', text });
       } else {
