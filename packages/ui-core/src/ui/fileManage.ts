@@ -42,6 +42,14 @@ export function markdownLinkFor(target: string, openFile: string): string {
   return `${IMAGE_FILE.test(target) ? '!' : ''}[${name}](${href})`;
 }
 
+/**
+ * Workspace-root-relative Markdown link for sidebar "Cite for Chat", independent
+ * of whichever file is currently open.
+ */
+export function workspaceMarkdownLink(target: string): string {
+  return `[${baseName(target)}](${encodeURI(target)})`;
+}
+
 /** Checks a typed file or folder name; returns a problem to show, or null. */
 export function nameProblem(name: string): string | null {
   const n = name.trim();

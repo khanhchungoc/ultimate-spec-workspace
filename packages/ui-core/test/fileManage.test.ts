@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownLinkFor, nameProblem, parentDir, relativePath } from '../src/ui/fileManage.ts';
+import { markdownLinkFor, nameProblem, parentDir, relativePath, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
 
 test('relative path between folders', () => {
   assert.equal(relativePath('', 'docs/a.md'), './docs/a.md');
@@ -14,6 +14,14 @@ test('copy relative path gives a Markdown link from the open file', () => {
   assert.equal(markdownLinkFor('my docs/c d.md', 'docs/b.md'), '[c d.md](../my%20docs/c%20d.md)');
   assert.equal(markdownLinkFor('assets/logo.png', 'docs/b.md'), '![logo.png](../assets/logo.png)');
   assert.equal(markdownLinkFor('docs/a.md', ''), '[a.md](./docs/a.md)');
+});
+
+test('workspaceMarkdownLink keeps full workspace path for sidebar Cite for Chat', () => {
+  assert.equal(
+    workspaceMarkdownLink('ultimate-spec-workspace/packages/web/index.html'),
+    '[index.html](ultimate-spec-workspace/packages/web/index.html)'
+  );
+  assert.equal(workspaceMarkdownLink('my docs/c d.md'), '[c d.md](my%20docs/c%20d.md)');
 });
 
 test('names and folders', () => {
