@@ -170,4 +170,11 @@ export interface StorageAdapter {
   onTreeChanged?(callback: () => void): () => void;
   /** Version history (VS Code only). */
   git?: GitHistoryAccess;
+  /**
+   * The file as the user last reviewed it (kept by the host, outside the workspace), or null
+   * when none is kept. Opening a file highlights everything changed since this copy.
+   */
+  getReviewedCopy?(relativePath: string): Promise<string | null>;
+  /** Remember the file as reviewed (after Accept, Save, or a first open). */
+  saveReviewedCopy?(relativePath: string, text: string): Promise<void>;
 }

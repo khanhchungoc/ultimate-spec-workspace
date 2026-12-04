@@ -280,6 +280,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let historyPanel: HistoryPanel | null = null;
   let historyPanelPath = '';
   let activeHistoryHostEl: HTMLElement | null = null;
+  /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
+  let reviewedCopyPath = '';
+  /** Last reviewed copy written to (or read from) the host, per file. */
+  const persistedReviewed = new Map<string, string>();
+  let pendingReviewedSave: { path: string; text: string } | null = null;
+  let reviewedSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let openCommentsCount = 0;
   let fileMetadataCollapsed = true;
   let detailsCollapsed = false;
@@ -860,6 +866,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
+    scheduleReviewedCopySave();
     if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
       scheduleFlashClear();
     } else if (diffEntries.length === 0) {
@@ -1027,6 +1034,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
     endCompareState();
+    flushReviewedCopySave();
+    reviewedCopyPath = '';
     linkController.closeAll();
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     activePreviewHandle?.destroy();
@@ -1195,12 +1204,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       resetActiveFileMetadata();
     }
-    currentText = await adapter.readFile(relPath);
+    const [diskText, reviewedCopy] = await Promise.all([
+      adapter.readFile(relPath),
+      isMarkdownFile(relPath) ? loadReviewedCopy(relPath) : Promise.resolve(null),
+    ]);
     if (loadSeq !== activeLoadSeq) return;
+    currentText = diskText;
     savedText = currentText;
-    lastReviewedText = currentText;
+    // Highlight everything changed since the user last reviewed this file (even while it was closed).
+    lastReviewedText = reviewedCopy ?? currentText;
     diffEntries = [];
     syncFocusModeClasses();
+    if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
 
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
@@ -1244,7 +1259,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     htmlDiagrams = diagramPaths.length > 0 ? await adapter.readHtmlDiagrams(relPath, diagramPaths) : {};
     if (loadSeq !== activeLoadSeq) return;
     docHistory.reset(currentText);
-    jumpPill.update(diffEntries);
+    recomputeDiffs();
     updateSaveUi();
     renderDocument();
     scrollToHeadingSlug(headingSlug);
@@ -1473,6 +1488,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     redoBtnEl.disabled = !state.canRedo;
     dirtyStatusEl.textContent = state.dirtyStatusText;
     syncEditSep();
+    scheduleReviewedCopySave();
   }
 
   function applyDocumentMutation(nextText: string) {
@@ -4165,6 +4181,45 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  async function loadReviewedCopy(relPath: string): Promise<string | null> {
+    if (!adapter.getReviewedCopy) return null;
+    try {
+      const text = await adapter.getReviewedCopy(relPath);
+      if (typeof text !== 'string') return null;
+      persistedReviewed.set(relPath, text);
+      return text;
+    } catch {
+      return null; // Storage unavailable: behave as before (no highlights for edits made while closed).
+    }
+  }
+
+  /**
+   * Keep the host's reviewed copy in step with `lastReviewedText` (debounced). Not while there are
+   * unsaved edits: those are the user's own, and may still be discarded.
+   */
+  function scheduleReviewedCopySave() {
+    if (!adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || isDirty) return;
+    if (persistedReviewed.get(activePath) === lastReviewedText) {
+      if (pendingReviewedSave?.path === activePath) pendingReviewedSave = null;
+      return;
+    }
+    pendingReviewedSave = { path: activePath, text: lastReviewedText };
+    if (reviewedSaveTimer) clearTimeout(reviewedSaveTimer);
+    reviewedSaveTimer = setTimeout(flushReviewedCopySave, 400);
+  }
+
+  function flushReviewedCopySave() {
+    if (reviewedSaveTimer) clearTimeout(reviewedSaveTimer);
+    reviewedSaveTimer = null;
+    const pending = pendingReviewedSave;
+    pendingReviewedSave = null;
+    if (!pending || !adapter.saveReviewedCopy) return;
+    persistedReviewed.set(pending.path, pending.text);
+    adapter.saveReviewedCopy(pending.path, pending.text).catch(() => {
+      persistedReviewed.delete(pending.path); // try again on the next change
+    });
+  }
+
   /** One History list per open file, kept across re-renders of the right panel. */
   function historyPanelForActiveFile(): HistoryPanel {
     if (historyPanel && historyPanelPath === activePath) return historyPanel;
@@ -6553,6 +6608,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = { ...settings, expandedDirs: dirs };
     fileBrowser.setExpandedDirs(dirs);
     fileBrowser.render();
+  });
+
+  // Closing the tab or window: write any pending reviewed copy now.
+  window.addEventListener('pagehide', () => flushReviewedCopySave());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushReviewedCopySave();
   });
 
   adapter.onExternalChange((evt) => {
