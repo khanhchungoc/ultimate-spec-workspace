@@ -1,4 +1,20 @@
 import type { FileOp, FileOpResult, FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
+import {
+  addBookmark,
+  addFolder,
+  clipboardText,
+  deleteFolder,
+  moveBookmark,
+  moveFolder,
+  pruneRecentBookmarks,
+  removeBookmark,
+  renameBookmark,
+  renameFolder,
+  toAbsPath,
+  touchRecent,
+  type Bookmark,
+  type BookmarkResolution,
+} from '../bookmarks.ts';
 import { createFileBrowser, type FileBrowserController, type FileMenuAction } from './fileBrowser.ts';
 export type { FileMenuAction };
 import type { FileActivityKind } from './fileActivity.ts';
@@ -11,6 +27,18 @@ export interface FileBrowserViewHost {
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null): void;
   getSettings(): Promise<UserSettings>;
+  /** Persist updated settings (bookmarks, folders, pane state). */
+  saveSettings?(settings: UserSettings): Promise<void>;
+  /** Workspace root path used to resolve and create absolute bookmark paths. */
+  getWorkspaceRoot?(): Promise<string>;
+  /** Custom handler for opening a bookmark (defaults to open/revealFolder/showNotice). */
+  openBookmark?(bookmark: Bookmark, resolution: BookmarkResolution): void;
+  /** Copy text to clipboard (falls back to fileOp copyText or navigator.clipboard). */
+  copyToClipboard?(text: string): Promise<void>;
+  /** Surface a short status/notice message to the user. */
+  showNotice?(message: string): void;
+  /** Another view asked the sidebar to expand and scroll to a folder. */
+  onRevealFolder?(callback: (relPath: string) => void): () => void;
   getTheme?(): Promise<'light' | 'dark'>;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
@@ -52,6 +80,42 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   container.innerHTML = '<div class="sb-root sb-file-browser-view" data-font-size="medium"></div>';
   const rootEl = container.firstElementChild as HTMLElement;
 
+  let settings: UserSettings = { fontSize: 'medium' };
+  let ideTheme: 'light' | 'dark' = 'light';
+  let workspaceRoot = '';
+
+  function copyText(text: string) {
+    if (host.copyToClipboard) {
+      void host.copyToClipboard(text);
+    } else if (host.fileOp) {
+      void host.fileOp({ op: 'copyText', text });
+    } else {
+      void document.defaultView?.navigator?.clipboard?.writeText?.(text);
+    }
+  }
+
+  function syncBookmarks() {
+    browser.setBookmarksData({
+      bookmarks: settings.bookmarks ?? [],
+      folders: settings.bookmarkFolders ?? [],
+      workspaceRoot,
+    });
+  }
+
+  function syncBookmarksState() {
+    browser.setBookmarksState({
+      open: settings.bookmarksOpen,
+      height: settings.bookmarksHeight,
+      collapsedFolderIds: settings.collapsedBookmarkFolders,
+    });
+  }
+
+  function updateSettings(patch: Partial<UserSettings>) {
+    settings = { ...settings, ...patch };
+    syncBookmarks();
+    void host.saveSettings?.(settings);
+  }
+
   const browser = createFileBrowser(document, {
     listTree: () => host.listTree(),
     readText: (path) => host.readFile(path),
@@ -61,6 +125,80 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
+    bookmarks: {
+      openBookmark(bookmark, resolution) {
+        if (host.openBookmark) {
+          host.openBookmark(bookmark, resolution);
+          return;
+        }
+        if (resolution.status === 'missing') {
+          host.showNotice?.(`Not in this workspace: ${bookmark.absPath}`);
+          return;
+        }
+        updateSettings({
+          recentBookmarks: touchRecent(settings.recentBookmarks, bookmark.id),
+        });
+        if (bookmark.kind === 'dir') {
+          browser.revealFolder(resolution.relPath);
+        } else {
+          host.open(resolution.relPath, bookmark.anchor?.headingSlug ?? null);
+        }
+      },
+      addBookmarkFromTree(relPath, kind) {
+        const absPath = toAbsPath(workspaceRoot, relPath);
+        const label = relPath.split('/').pop() || relPath || workspaceRoot;
+        const res = addBookmark(settings.bookmarks ?? [], { absPath, kind, label });
+        copyText(clipboardText(res.bookmark));
+        if (res.added) {
+          updateSettings({ bookmarks: res.list });
+          host.showNotice?.(`Bookmarked ${label} (path copied)`);
+        } else {
+          host.showNotice?.(`Already bookmarked (path copied)`);
+        }
+      },
+      createFolder(name, parentId) {
+        const res = addFolder(settings.bookmarkFolders ?? [], name, parentId);
+        if (res.folder) updateSettings({ bookmarkFolders: res.folders });
+      },
+      renameBookmark(id, name) {
+        updateSettings({ bookmarks: renameBookmark(settings.bookmarks ?? [], id, name) });
+      },
+      removeBookmark(id) {
+        const nextBookmarks = removeBookmark(settings.bookmarks ?? [], id);
+        updateSettings({
+          bookmarks: nextBookmarks,
+          recentBookmarks: pruneRecentBookmarks(settings.recentBookmarks, nextBookmarks),
+        });
+      },
+      renameFolder(id, name) {
+        updateSettings({ bookmarkFolders: renameFolder(settings.bookmarkFolders ?? [], id, name) });
+      },
+      deleteFolder(id, mode) {
+        const res = deleteFolder(settings.bookmarkFolders ?? [], settings.bookmarks ?? [], id, mode);
+        updateSettings({
+          bookmarkFolders: res.folders,
+          bookmarks: res.bookmarks,
+          recentBookmarks: pruneRecentBookmarks(settings.recentBookmarks, res.bookmarks),
+        });
+      },
+      moveBookmark(id, targetFolderId) {
+        updateSettings({
+          bookmarks: moveBookmark(settings.bookmarks ?? [], id, targetFolderId, settings.bookmarkFolders),
+        });
+      },
+      moveFolder(id, targetFolderId) {
+        updateSettings({
+          bookmarkFolders: moveFolder(settings.bookmarkFolders ?? [], id, targetFolderId),
+        });
+      },
+      saveState(state) {
+        updateSettings({
+          bookmarksOpen: state.open,
+          bookmarksHeight: state.height,
+          collapsedBookmarkFolders: state.collapsedFolderIds,
+        });
+      },
+    },
   });
   const applyReviewState = (state: ReviewSyncState | undefined) => {
     const active = Boolean(state?.active);
@@ -72,14 +210,13 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   };
   rootEl.appendChild(browser.el);
 
-  let settings: UserSettings = { fontSize: 'medium' };
-  let ideTheme: 'light' | 'dark' = 'light';
   // Keep the VS Code sidebar in the IDE's native UI font so it matches the default Explorer crispness.
   const applyTheme = () => applyRootTheme(rootEl, { ...settings, fontFamily: 'vscode' }, ideTheme);
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
   host.onActiveFile((path) => browser.setActivePath(path));
   host.onReviewState?.(applyReviewState);
+  host.onRevealFolder?.((relPath) => browser.revealFolder(relPath));
   host.onExpandedDirsChanged?.((dirs) => {
     browser.setExpandedDirs(dirs);
     browser.render();
@@ -93,14 +230,19 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     settings = { ...next, ideTheme };
     applyTheme();
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
+    syncBookmarks();
+    syncBookmarksState();
   });
 
   void (async () => {
     if (host.getTheme) ideTheme = await host.getTheme();
+    if (host.getWorkspaceRoot) workspaceRoot = await host.getWorkspaceRoot();
     settings = { ...(await host.getSettings()), ideTheme };
     applyTheme();
     browser.setExpandedDirs(settings.expandedDirs);
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
+    syncBookmarks();
+    syncBookmarksState();
     await browser.reload();
     for (const entry of (await host.getActivityLog?.()) ?? []) {
       if (entry.kind === 'seen') browser.setActivePath(entry.path);

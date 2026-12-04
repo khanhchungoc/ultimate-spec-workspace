@@ -1,3 +1,6 @@
+import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
+import type { TextHit } from './search.ts';
+
 export interface FileTreeNode {
   name: string;
   path: string;
@@ -30,6 +33,16 @@ export interface UserSettings {
   /** Outline pane under the file list: open (default) or folded, and its height in px. */
   outlineOpen?: boolean;
   outlineHeight?: number;
+  /** Bookmarks & navigation state. */
+  bookmarks?: Bookmark[];
+  bookmarkFolders?: BookmarkFolder[];
+  /** Most recently opened bookmark ids (newest first, capped at ~10). */
+  recentBookmarks?: string[];
+  /** Most recently opened workspace-relative file paths (newest first, capped at ~20). */
+  recentFiles?: string[];
+  bookmarksOpen?: boolean;
+  bookmarksHeight?: number;
+  collapsedBookmarkFolders?: string[];
 }
 
 export interface GitCommitInfo {
@@ -194,6 +207,14 @@ export interface StorageAdapter {
   scanReviewedCopies?(): Promise<ReviewedScanResult>;
   /** Another spec browser tab saved or forgot a reviewed copy: refresh that file's changes. */
   onReviewedCopyChanged?(callback: (relativePath: string) => void): () => void;
+  /** Workspace root identifier for absolute bookmark paths (disk path in VS Code, picked folder name in web). */
+  getWorkspaceRoot?(): Promise<string>;
+  /** Full-text search across non-code workspace files (host-side, capped). */
+  searchText?(query: string, opts?: { limit?: number }): Promise<TextHit[]>;
+  /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */
+  onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
+  /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
+  revealFolder?(relativePath: string): Promise<void>;
 }
 
 export interface ReviewedScanResult {

@@ -11,6 +11,7 @@ import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import { scanReviewedCopies, type ReviewedScanResult, type ScanFile } from './reviewedScan';
+import { searchWorkspaceText } from './searchText';
 import {
   decideSkillPrompt,
   installBundledSkill,
@@ -556,10 +557,29 @@ function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
   specFilesView?.expandedDirsChanged(dirs);
 }
 
+function broadcastSettingsChanged(settings: Record<string, unknown>, excludeWebview?: vscode.Webview) {
+  for (const webview of specBrowserWebviews) {
+    if (webview !== excludeWebview) safePostMessage(webview, { type: 'settingsChanged', settings });
+  }
+  specFilesView?.settingsChanged();
+}
+
 async function saveExpandedDirs(context: vscode.ExtensionContext, dirs: string[]) {
   const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
   await context.globalState.update('baSpecBrowser.settings', { ...stored, expandedDirs: dirs });
   broadcastExpandedDirs(dirs);
+}
+
+async function saveUserSettings(
+  context: vscode.ExtensionContext,
+  nextSettings: Record<string, unknown>,
+  excludeWebview?: vscode.Webview
+) {
+  const before = JSON.stringify(readSettings(context).expandedDirs ?? []);
+  await context.globalState.update('baSpecBrowser.settings', nextSettings);
+  const dirs = nextSettings?.expandedDirs ?? [];
+  if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
+  broadcastSettingsChanged(readSettings(context), excludeWebview);
 }
 
 /** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
@@ -1048,11 +1068,31 @@ function bindSpecBrowserWebview(
           reply(true, readSettings(context));
           break;
         case 'saveSettings': {
-          const before = JSON.stringify(readSettings(context).expandedDirs ?? []);
-          await context.globalState.update('baSpecBrowser.settings', msg.settings);
-          const dirs = msg.settings?.expandedDirs ?? [];
-          if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, webviewPanel.webview);
-          specFilesView?.settingsChanged();
+          const next =
+            msg.settings && typeof msg.settings === 'object'
+              ? (msg.settings as Record<string, unknown>)
+              : {};
+          await saveUserSettings(context, next, webviewPanel.webview);
+          reply(true);
+          break;
+        }
+        case 'getWorkspaceRoot':
+          reply(true, fallbackRootDir);
+          break;
+        case 'searchText': {
+          const query = String(msg.query ?? '');
+          const limit = Number(msg.limit) || 50;
+          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, { limit }));
+          break;
+        }
+        case 'revealFolder': {
+          const relPath = String(msg.relativePath ?? '');
+          try {
+            await vscode.commands.executeCommand('baSpecBrowser.files.focus');
+          } catch {
+            /* sidebar view command unavailable */
+          }
+          specFilesView?.revealFolder(relPath);
           reply(true);
           break;
         }
@@ -1161,6 +1201,10 @@ function bindSpecBrowserWebview(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+
+function hasOpenSpecTab(): boolean {
+  return Boolean(standalonePanel) || openCustomEditorPanels.size > 0 || specBrowserWebviews.size > 0;
+}
 
 /** Root for paths when no workspace folder is open (shared by the sidebar and file operations). */
 const primaryRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
@@ -1345,7 +1389,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
   }
 
-  const openOrRevealPanel = (targetUri?: vscode.Uri) => {
+  const openOrRevealPanel = (targetUri?: vscode.Uri, opts?: { preserveFocus?: boolean }) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     const fallbackRoot = workspaceFolder
       ? workspaceFolder.uri.fsPath
@@ -1358,7 +1402,7 @@ export function activate(context: vscode.ExtensionContext) {
         : '';
 
     if (standalonePanel) {
-      standalonePanel.reveal(vscode.ViewColumn.One);
+      standalonePanel.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
       if (initialRel) {
         standalonePanel.title = path.basename(initialRel);
         safePostMessage(standalonePanel, { type: 'switchFile', path: initialRel });
@@ -1369,7 +1413,7 @@ export function activate(context: vscode.ExtensionContext) {
     standalonePanel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
       initialRel ? path.basename(initialRel) : 'BA Spec Browser',
-      vscode.ViewColumn.One,
+      { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
       { enableScripts: true, retainContextWhenHidden: true }
     );
 
@@ -1398,7 +1442,20 @@ export function activate(context: vscode.ExtensionContext) {
       if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug);
     },
     getSettings: () => readSettings(context),
+    saveSettings: (settings) => saveUserSettings(context, settings),
     saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
+    getWorkspaceRoot: () => sidebarRoot(),
+    copyToClipboard: async (text) => {
+      await vscode.env.clipboard.writeText(text);
+    },
+    showNotice: (message) => {
+      if (message) void vscode.window.showInformationMessage(message);
+    },
+    onViewVisible: () => {
+      if (!hasOpenSpecTab()) {
+        openOrRevealPanel(undefined, { preserveFocus: true });
+      }
+    },
     getTheme: getIdeThemeKind,
     getReviewState: () => (reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE),
     addFileNote: requestFileNote,
@@ -1408,6 +1465,18 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.open', (uri?: vscode.Uri) => {
       openOrRevealPanel(uri);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('baSpecBrowser.home', () => {
+      if (standalonePanel) {
+        standalonePanel.reveal(vscode.ViewColumn.One);
+        standalonePanel.title = 'BA Spec Browser';
+        safePostMessage(standalonePanel, { type: 'switchFile', path: '' });
+      } else {
+        openOrRevealPanel();
+      }
     })
   );
 
@@ -1461,6 +1530,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const reviewNoticeListeners = new Set();
     const treeChangedListeners = new Set();
     const reviewedCopyListeners = new Set();
+    const settingsChangedListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -1484,6 +1554,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         document.getElementById('sb-syntax-theme').textContent = msg.css || '';
       } else if (msg.type === 'themeChanged') {
         themeChangedListeners.forEach((cb) => cb(msg.theme));
+      } else if (msg.type === 'settingsChanged') {
+        settingsChangedListeners.forEach((cb) => cb(msg.settings));
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
@@ -1552,6 +1624,13 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
+      getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
+      searchText: (query, opts) => callHost('searchText', { query, limit: opts?.limit }),
+      revealFolder: (relativePath) => callHost('revealFolder', { relativePath }),
+      onSettingsChanged: (cb) => {
+        settingsChangedListeners.add(cb);
+        return () => settingsChangedListeners.delete(cb);
+      },
       getTheme: () => callHost('getTheme'),
       onExternalChange: (cb) => {
         externalListeners.add(cb);

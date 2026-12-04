@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bookmarks, Home page, and browser-style address bar:
+  - Collapsible **Bookmarks** section in the file browser (sidebar and drawer) with nested folders, create/rename/delete/drag-to-move, right-click "Bookmark" on files and folders, and greyed-out state for targets outside the current workspace.
+  - Browser-style **address bar** (`Ctrl+L` / `Cmd+L`) with grouped fuzzy suggestions (Bookmarks, Files, Headings, and full-text matches across non-code files) plus a **star button** that toggles bookmarks (including selected blocks/headings) and copies the full path to the clipboard.
+  - **Home page** showing the search box, recent bookmarks, bookmarks tree, and recent files; opens automatically in VS Code when the Spec Files view becomes visible with no spec tab open, or anytime via **Ultimate Spec Explorer: Home**.
 - The link bar (Open in Tab, Quick Popup, Expand Below, Edit Link) now uses the same look as the text-selection toolbar. Right-clicking a link selects it and shows only the selection toolbar (which has the link button), not the link bar. The link bar for links inside tables uses icons too. The colour tint on menu icons (lists, table, code, diagram) now also shows in the edit toolbar's menus, not just Add block. The Text style, List and Block buttons in the toolbar use the same colour as their menu icons.
 - Top bar: Undo / Redo now always sit on the left, next to Back / Forward. Find and the raw-file `<>` button moved to the left of "Cite for Chat", which keeps its label while editing. The side-panel button keeps its slot when it is not offered, so nothing shifts.
 - Table lines and header rows are darker and easier to see on light themes. Tables show their outer border without clicking them. The shadow beside frozen columns only shows after the table is scrolled sideways.
