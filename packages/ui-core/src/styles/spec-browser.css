@@ -174,6 +174,17 @@ body.sb-link-modal-open {
   --sb-shadow-md: 0 2px 8px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.24));
   --sb-shadow-lg: 0 4px 16px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.22));
   --sb-shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+  /* Raised chrome: top bar, floating format bar and its menus.
+     Light: white panel lifted by shadow, no border. High-contrast themes keep the theme's border. */
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
+  --sb-bar-edge: var(--vscode-contrastBorder, var(--sb-border));
+  --sb-pop-bg: var(--sb-bg);
+  --sb-pop-edge: var(--vscode-contrastBorder, transparent);
+  --sb-pop-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+  /* Meaning colours for quiet icons: soft at rest, full on hover. */
+  --sb-tone-comment: var(--sb-comment-hi, #d97706);
+  --sb-tone-cite: var(--sb-accent);
   --sb-shadow-drawer: 4px 0 16px rgba(0, 0, 0, 0.18);
   --sb-shadow-col: 2px 0 6px rgba(0, 0, 0, 0.08);
 
@@ -241,6 +252,12 @@ body {
 
 .sb-root[data-theme="dark"] {
   color-scheme: dark;
+  /* Dark: shadows barely show, so panels step lighter than the page and keep a faint edge. */
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 95%, var(--sb-fg));
+  --sb-bar-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 78%, var(--sb-fg)));
+  --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 88%, var(--sb-fg));
+  --sb-pop-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 72%, var(--sb-fg)));
+  --sb-pop-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.55);
   --sb-bg: var(--sb-ide-bg, var(--bg-page, #141415));
   --sb-surface: var(--sb-ide-surface, var(--bg-panel, #19191b));
   --sb-raised: var(--sb-ide-raised, var(--bg-soft, #232325));
@@ -421,8 +438,8 @@ body::-webkit-scrollbar-button,
   height: 44px;
   padding: 0 var(--space-12);
   box-sizing: border-box;
-  background: var(--sb-bg);
-  border-bottom: 1px solid var(--sb-border);
+  background: var(--sb-bar-bg);
+  border-bottom: 1px solid var(--sb-bar-edge);
 }
 
 /* Sticky Heading Breadcrumbs */
@@ -566,12 +583,18 @@ body::-webkit-scrollbar-button,
 .sb-toolbar .sb-btn:not(.primary),
 .sb-btn-icon:not(.primary) {
   background: transparent;
+  border-color: transparent;
+  color: var(--sb-secondary);
+}
+
+.sb-toolbar .sb-btn:not(.primary):not(.sb-btn-icon) {
   color: var(--sb-fg);
 }
 
 .sb-toolbar .sb-btn:not(.primary):hover:not(:disabled),
 .sb-btn-icon:not(.primary):hover:not(:disabled) {
   background: var(--sb-action-hover);
+  color: var(--sb-fg);
 }
 
 .sb-toolbar .sb-btn[aria-pressed="true"],
@@ -580,7 +603,22 @@ body::-webkit-scrollbar-button,
 .sb-btn-icon[aria-pressed="true"] {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   border-color: transparent;
+  color: var(--sb-accent);
+}
+
+/* While Save is showing, saving is the job at hand: Cite for Chat steps back to a quiet button. */
+.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]) {
+  background: transparent;
   color: var(--sb-fg);
+}
+
+.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+}
+
+/* Find, panel and raw file read as one group. */
+.sb-toolbar-view-tools .sb-btn-icon + .sb-btn-icon {
+  margin-left: calc(var(--space-2) - 6px);
 }
 
 .sb-toolbar .sb-btn[aria-pressed="true"]:hover:not(:disabled),
@@ -5069,9 +5107,9 @@ tr.sb-diff-row-modified > :first-child {
   max-width: calc(100vw - 16px);
   padding: var(--space-4) 6px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  box-shadow: var(--sb-shadow-lg);
+  border: 1px solid var(--sb-pop-edge);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-actionbar.open {
@@ -5089,7 +5127,7 @@ tr.sb-diff-row-modified > :first-child {
   width: 1px;
   height: 18px;
   margin: 0 var(--space-2);
-  border-inline-start: 1px solid var(--sb-border);
+  border-inline-start: 1px solid color-mix(in srgb, var(--sb-pop-edge) 60%, var(--sb-border));
 }
 
 .sb-actionbar-btn {
@@ -5220,9 +5258,9 @@ tr.sb-diff-row-modified > :first-child {
   max-width: min(280px, calc(100vw - 16px));
   padding: 6px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  box-shadow: var(--sb-shadow-lg);
+  border: 1px solid var(--sb-pop-edge);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-actionbar-menu {
@@ -5404,6 +5442,47 @@ tr.sb-diff-row-modified > :first-child {
 .sb-callout-choice[data-alert="important"] .sb-actionbar-menu-icon { color: var(--sb-alert-important); }
 .sb-callout-choice[data-alert="warning"] .sb-actionbar-menu-icon { color: var(--sb-alert-warning); }
 .sb-callout-choice[data-alert="caution"] .sb-actionbar-menu-icon { color: var(--sb-alert-caution); }
+
+/* Comment and Cite carry a soft meaning colour; full colour and a matching wash on hover. */
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] { --sb-tone: var(--sb-tone-comment); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] { --sb-tone: var(--sb-tone-cite); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] .sb-icon {
+  color: color-mix(in srgb, var(--sb-tone) 80%, var(--sb-secondary));
+}
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sb-tone) 14%, transparent);
+}
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] .sb-icon {
+  color: var(--sb-tone);
+}
+
+/* Destructive menu items: red text and icon, red wash on hover. */
+.sb-actionbar-menu-item.sb-btn-danger,
+.sb-actionbar-menu-item.sb-btn-danger .sb-actionbar-menu-icon {
+  color: var(--sb-danger);
+}
+.sb-actionbar-menu-item.sb-btn-danger:hover:not(:disabled),
+.sb-actionbar-menu-item.sb-btn-danger:focus-visible {
+  background: color-mix(in srgb, var(--sb-danger) 14%, transparent);
+}
+
+/* Add-block menu: a faint icon tint by kind (theme colours); labels stay plain. */
+.sb-actionbar-menu-item:is([data-sub-kind="bulletList"], [data-sub-kind="orderedList"], [data-sub-kind="taskList"]) { --sb-kind: var(--sb-ide-ft-data, var(--sb-alert-tip)); }
+.sb-actionbar-menu-item[data-sub-kind="table"] { --sb-kind: var(--sb-syn-type); }
+.sb-actionbar-menu-item[data-sub-kind="alertNote"]:not(.sb-callout-choice) { --sb-kind: var(--sb-alert-warning); }
+.sb-actionbar-menu-item[data-sub-kind="code"] { --sb-kind: var(--sb-ide-ft-code, var(--sb-alert-important)); }
+.sb-actionbar-menu-item[data-sub-kind="mermaid"] { --sb-kind: var(--sb-ide-ft-diagram, #d97706); }
+.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind] .sb-actionbar-menu-icon {
+  color: color-mix(in srgb, var(--sb-kind, var(--sb-secondary)) 75%, var(--sb-secondary));
+}
+.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind]:hover:not(:disabled) .sb-actionbar-menu-icon {
+  color: var(--sb-kind, var(--sb-fg));
+}
 
 .sb-actionbar-menu-item.is-active {
   background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
