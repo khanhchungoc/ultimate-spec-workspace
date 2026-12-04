@@ -107,8 +107,8 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   const ids = collectIds(groups);
   assert.deepEqual(
     groups.map((g) => g.id),
-    // Text selected: formatting first, review next, block type last.
-    ['text-style', 'review', 'block-type']
+    // Text selected: formatting first, block type next, review last.
+    ['text-style', 'block-type', 'review']
   );
 
   // Old separate block conversion buttons are consolidated into submenu:block-type
@@ -198,13 +198,15 @@ test('getBlockTypeLabel reflects current block target and subtype', () => {
   );
 });
 
-test('getActionBarGroups shows edit, comment, cite, and overflow for diagram and code blocks', () => {
+test('getActionBarGroups shows edit, add-below, delete, comment and cite for diagram and code blocks', () => {
   const groups = getActionBarGroups({ mode: 'block', target: 'diagram' });
   const ids = collectIds(groups);
   assert.ok(ids.includes('block:edit'));
   assert.ok(ids.includes('submenu:comment'));
   assert.ok(ids.includes('action:quote'));
-  assert.ok(ids.includes('submenu:overflow'));
+  assert.ok(ids.includes('block:add-below'));
+  assert.ok(ids.includes('block:delete'));
+  assert.ok(!ids.includes('submenu:overflow'));
   assert.ok(!ids.includes('submenu:block-type'));
   assert.ok(!ids.includes('fmt:bold'));
 });
