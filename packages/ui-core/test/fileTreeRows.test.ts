@@ -5,7 +5,6 @@ import {
   getFileTreeIconTone,
   treeChevronHtml,
   treeFileIconHtml,
-  treeHeadingPadding,
   treeRowPadding,
 } from '../src/ui/icons.ts';
 
@@ -46,12 +45,7 @@ test('folder chevron reflects expanded state, file spacer is empty with same cla
   assert.doesNotMatch(TREE_SPACER_HTML, /<svg/);
 });
 
-test('indent is 16px per level and heading labels align with the file label', () => {
+test('indent is 16px per level by default', () => {
   assert.equal(treeRowPadding(0), 4);
   assert.equal(treeRowPadding(2) - treeRowPadding(1), 16);
-  // file label x = padding + chevron(16) + gap(4) + icon(16) + gap(4)
-  for (const depth of [0, 1, 3]) {
-    assert.equal(treeHeadingPadding(depth, 1), treeRowPadding(depth) + 40);
-    assert.equal(treeHeadingPadding(depth, 3) - treeHeadingPadding(depth, 2), 16);
-  }
 });

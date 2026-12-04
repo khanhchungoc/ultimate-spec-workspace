@@ -271,11 +271,6 @@ export function treeRowPadding(depth: number): number {
   return TREE_BASE_PAD + depth * TREE_INDENT;
 }
 
-/** Left padding of a heading row: its label starts exactly where the file name label starts. */
-export function treeHeadingPadding(depth: number, headingDepth: number): number {
-  return treeRowPadding(depth) + 2 * TREE_ICON + 2 * TREE_GAP + (Math.max(1, headingDepth) - 1) * TREE_INDENT;
-}
-
 /** Folder chevron (right when collapsed, down when expanded) in a 16px box. */
 export function treeChevronHtml(expanded: boolean): string {
   return `<span class="sb-tree-chevron" aria-hidden="true">${iconSvg(expanded ? 'chevron-down' : 'chevron-right', TREE_ICON)}</span>`;

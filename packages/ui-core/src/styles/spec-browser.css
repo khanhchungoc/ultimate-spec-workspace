@@ -1056,7 +1056,12 @@ body::-webkit-scrollbar-button,
 .sb-file-browser-view .sb-file-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.sb-file-browser-view .sb-fb-outline {
+  grid-column: 1 / -1;
+  grid-row: 3;
 }
 
 .sb-file-browser-view .sb-drawer-header {
@@ -1279,22 +1284,6 @@ body::-webkit-scrollbar-button,
   white-space: nowrap;
   color: var(--sb-fg);
   font-weight: 400;
-}
-
-/* Heading rows draw their own nesting guides (folder guides come from .sb-tree-children). */
-.sb-tree-heading::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--sb-hx, 0px) + 8px);
-  width: calc(var(--sb-hlevel, 0) * 16px);
-  pointer-events: none;
-  background-image: repeating-linear-gradient(
-    to right,
-    var(--sb-tree-guide) 0 1px,
-    transparent 1px 16px
-  );
 }
 
 .sb-tree-item-label {
@@ -1659,7 +1648,132 @@ body::-webkit-scrollbar-button,
   background: var(--sb-guide-highlight);
 }
 
-.sb-tree-heading {
+/* Outline pane under the file tree: headings of the open file. */
+.sb-fb-outline {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  border-top: 1px solid var(--sb-border);
+}
+
+.sb-fb-outline-bar {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 4;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.sb-fb-outline-bar:hover,
+.sb-fb-outline-bar:focus-visible,
+.sb-fb-outline.is-resizing .sb-fb-outline-bar {
+  background: color-mix(in srgb, var(--sb-accent) 55%, transparent);
+  outline: none;
+}
+
+.sb-fb-outline-head {
+  appearance: none;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--space-4) var(--space-8);
+  background: transparent;
+  border: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-fb-outline-head:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-fb-outline-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--sb-muted);
+}
+
+.sb-fb-outline-title {
+  flex: none;
+  font-weight: 600;
+}
+
+.sb-fb-outline-file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sb-muted);
+}
+
+.sb-fb-outline-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-8) var(--space-8);
+}
+
+.sb-fb-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sb-fb-outline-item {
+  appearance: none;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: 22px;
+  padding-right: var(--space-8);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 22px;
+  color: var(--sb-muted);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.sb-fb-outline-item:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-fb-outline-item:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: -2px;
+}
+
+.sb-fb-outline-item.is-active {
+  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+  color: var(--sb-fg);
+  box-shadow: inset 2px 0 0 var(--sb-accent);
+  font-weight: 600;
+}
+
+.sb-fb-outline-empty {
+  padding: var(--space-4) var(--space-8);
   font-size: var(--text-sm);
   color: var(--sb-muted);
 }
