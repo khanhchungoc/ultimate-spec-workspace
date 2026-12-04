@@ -82,6 +82,23 @@ export function computeNearestScrollTop(
 }
 
 /**
+ * Returns true when a table overflows horizontally and its bottom scrollbar is
+ * below the viewport while part of the table is visible, so a sticky bottom
+ * scrollbar should be shown.
+ */
+export function shouldShowStickyTableScrollbar(
+  wrapTop: number,
+  wrapBottom: number,
+  scrollWidth: number,
+  clientWidth: number,
+  viewportHeight: number,
+  minVisibleTopMargin = 40
+): boolean {
+  if (scrollWidth <= clientWidth + 1) return false;
+  return wrapBottom > viewportHeight && wrapTop < viewportHeight - minVisibleTopMargin;
+}
+
+/**
  * Splits a file path into the directory prefix and file name so the toolbar can
  * truncate the directory first while keeping the file name readable.
  */
