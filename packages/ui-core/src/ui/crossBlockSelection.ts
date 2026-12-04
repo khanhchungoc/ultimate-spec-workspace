@@ -146,6 +146,27 @@ function collectVisibleTextNodes(root: Node): Text[] {
   return out;
 }
 
+/**
+ * The part of a selection that lies inside one block: from the selection start to the block's end
+ * (`start`), or from the block's start to the selection end (`end`). Items of lists, table cells
+ * and paragraphs are separated by line breaks so the text reads naturally.
+ */
+export function selectedTextInBlock(range: Range, blockEl: HTMLElement, edge: 'start' | 'end'): string {
+  const r = range.cloneRange();
+  try {
+    if (edge === 'start') r.setEnd(blockEl, blockEl.childNodes.length);
+    else r.setStart(blockEl, 0);
+  } catch {
+    return '';
+  }
+  const frag = r.cloneContents();
+  stripUiChrome(frag);
+  frag.querySelectorAll('li, p, tr, br, h1, h2, h3, h4, h5, h6, blockquote, pre').forEach((el) => {
+    el.after(blockEl.ownerDocument.createTextNode('\n'));
+  });
+  return (frag.textContent ?? '').replace(/\n{2,}/g, '\n').trim();
+}
+
 /** Computes character offset of `(node, offset)` within visible text nodes of `root`. */
 export function getTextOffsetInElement(root: HTMLElement, node: Node, offset: number): number {
   const doc = root.ownerDocument;

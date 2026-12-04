@@ -212,35 +212,45 @@ export function findTextOccurrenceRange(
     return buildRangeFromOffsets(segments, picked[0], picked[1]);
   }
 
-  // Fallback: collapse whitespace differences across inline wrappers
-  const normChars: string[] = [];
-  const normToOrig: number[] = [];
-  let inSpace = false;
+  // Fallback: ignore whitespace entirely, since list items and inline wrappers may glue words
+  // together in the page text while the quote has spaces or line breaks between them.
+  const compactChars: string[] = [];
+  const compactToOrig: number[] = [];
   for (let i = 0; i < fullText.length; i++) {
-    const ch = fullText[i];
-    if (/\s/.test(ch)) {
-      if (!inSpace && normChars.length > 0) {
-        normChars.push(' ');
-        normToOrig.push(i);
-      }
-      inSpace = true;
-    } else {
-      inSpace = false;
-      normChars.push(ch);
-      normToOrig.push(i);
-    }
+    if (/\s/.test(fullText[i])) continue;
+    compactChars.push(fullText[i]);
+    compactToOrig.push(i);
   }
-  const normText = normChars.join('');
-  const normNeedle = needle.replace(/\s+/g, ' ');
-  const normIdx = normText.indexOf(normNeedle);
-  if (normIdx >= 0) {
-    const origStart = normToOrig[normIdx];
-    const lastNormIdx = normIdx + normNeedle.length - 1;
-    const origEnd = (normToOrig[lastNormIdx] ?? origStart) + 1;
+  const compactNeedle = needle.replace(/\s+/g, '');
+  const compactIdx = compactNeedle ? compactChars.join('').indexOf(compactNeedle) : -1;
+  if (compactIdx >= 0) {
+    const origStart = compactToOrig[compactIdx];
+    const origEnd = compactToOrig[compactIdx + compactNeedle.length - 1] + 1;
     return buildRangeFromOffsets(segments, origStart, origEnd);
   }
 
   return null;
+}
+
+/** A selection that ran across blocks: stretch the range to the end of `endQuote` in a later block. */
+function extendRangeToEndQuote(
+  docEl: HTMLElement,
+  startBlockEl: HTMLElement,
+  startRange: Range,
+  endQuote: string
+): Range {
+  const blocks = Array.from(docEl.querySelectorAll('.sb-block[data-block-id]')) as HTMLElement[];
+  const from = blocks.indexOf(startBlockEl);
+  for (const el of blocks.slice(from + 1)) {
+    if (el.classList.contains('sb-section-hidden') || el.classList.contains('sb-editing')) continue;
+    const endRange = findTextOccurrenceRange(el, endQuote, 1);
+    if (!endRange) continue;
+    const joined = document.createRange();
+    joined.setStart(startRange.startContainer, startRange.startOffset);
+    joined.setEnd(endRange.endContainer, endRange.endOffset);
+    return joined;
+  }
+  return startRange;
 }
 
 function findTableRowEl(blockEl: HTMLElement | null, line?: number, row?: number): HTMLElement | null {
@@ -391,10 +401,13 @@ export function resolveCommentDomTarget(
           : null;
       searchRoot = cell ?? tr ?? blockEl;
     }
-    const textRange =
+    let textRange =
       target?.quote && !blockEl.classList.contains('sb-editing')
         ? findTextOccurrenceRange(searchRoot, target.quote, target.occ ?? 1)
         : null;
+    if (textRange && target?.endQuote) {
+      textRange = extendRangeToEndQuote(docEl, blockEl, textRange, target.endQuote);
+    }
     let primaryEl = searchRoot;
     if (textRange) {
       const startEl =
@@ -427,6 +440,8 @@ export function resolveCommentDomTarget(
 export interface CommentsController {
   update: (comments: SpecCommentItem[], paneHost: HTMLElement | null) => void;
   refreshBodyHighlights: () => void;
+  /** Who last committed each comment, keyed by the comment's raw text. */
+  setAuthors: (authors: Map<string, string>) => void;
   setHoveredComment: (commentId: string | null) => void;
   focusComment: (commentId: string) => void;
   syncScrollWithPage: (scrollContainer: HTMLElement, stickyTopY: number) => void;
@@ -455,6 +470,7 @@ export function createCommentsController(
   let replyingCommentId: string | null = null;
   let editingReplyKey: string | null = null; // `${commentId}::${replyIdx}`
   let resolvedSectionOpen = false;
+  let authors = new Map<string, string>();
 
   const clearHoverHighlights = () => {
     docEl
@@ -637,7 +653,7 @@ export function createCommentsController(
         <span class="sb-comment-kind-badge">${escapeHtml(comment.targetLabel)}</span>
         ${lineText ? `<span class="sb-comment-line-badge">${escapeHtml(lineText)}</span>` : ''}
         ${comment.orphaned ? '<span class="sb-comment-status-badge">Orphaned</span>' : ''}
-        ${isResolved ? '<span class="sb-comment-status-badge">Closed</span>' : ''}
+        ${isResolved ? '<span class="sb-comment-status-badge">Resolved</span>' : ''}
       </span>
       ${comment.targetPreview ? `<span class="sb-comment-target-quote">${escapeHtml(comment.targetPreview)}</span>` : ''}
     `;
@@ -653,6 +669,14 @@ export function createCommentsController(
       callbacks.onJumpToTarget(comment, resolved);
     });
     card.appendChild(targetBtn);
+
+    const author = authors.get(comment.raw);
+    if (author) {
+      const authorEl = document.createElement('div');
+      authorEl.className = 'sb-comment-author';
+      authorEl.textContent = author;
+      card.appendChild(authorEl);
+    }
 
     if (isEditing) {
       const form = document.createElement('form');
@@ -704,10 +728,27 @@ export function createCommentsController(
         textarea.setSelectionRange(textarea.value.length, textarea.value.length);
       });
     } else {
+      const bodyWrap = document.createElement('div');
+      bodyWrap.className = 'sb-comment-body';
       const bodyEl = document.createElement('div');
       bodyEl.className = 'sb-comment-body-text';
       bodyEl.textContent = comment.text;
-      card.appendChild(bodyEl);
+      // Edit sits on the text and shows on hover, so the action row stays short.
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'sb-btn sb-btn-compact sb-comment-mini-btn sb-comment-edit-btn';
+      editBtn.setAttribute('aria-label', 'Edit comment');
+      editBtn.title = 'Edit comment';
+      editBtn.innerHTML = iconSvg('edit', 12);
+      editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        replyingCommentId = null;
+        editingReplyKey = null;
+        editingCommentId = comment.blockId;
+        rerenderPane();
+      });
+      bodyWrap.append(bodyEl, editBtn);
+      card.appendChild(bodyWrap);
     }
 
     if (comment.replies.length > 0) {
@@ -854,20 +895,6 @@ export function createCommentsController(
     const actionsEl = document.createElement('div');
     actionsEl.className = 'sb-comment-actions';
 
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'sb-btn sb-btn-compact sb-comment-action-btn';
-    editBtn.setAttribute('aria-label', 'Edit comment');
-    editBtn.title = 'Edit comment';
-    editBtn.innerHTML = `${iconSvg('edit', 12)}<span>Edit</span>`;
-    editBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      replyingCommentId = null;
-      editingReplyKey = null;
-      editingCommentId = isEditing ? null : comment.blockId;
-      rerenderPane();
-    });
-
     const replyBtn = document.createElement('button');
     replyBtn.type = 'button';
     replyBtn.className = 'sb-btn sb-btn-compact sb-comment-action-btn';
@@ -894,9 +921,9 @@ export function createCommentsController(
         callbacks.onSetStatus(comment.blockId, 'open');
       });
     } else {
-      toggleStatusBtn.setAttribute('aria-label', 'Close comment');
-      toggleStatusBtn.title = 'Close (resolve) comment';
-      toggleStatusBtn.innerHTML = `${iconSvg('check', 12)}<span>Close</span>`;
+      toggleStatusBtn.setAttribute('aria-label', 'Resolve comment');
+      toggleStatusBtn.title = 'Mark as resolved';
+      toggleStatusBtn.innerHTML = `${iconSvg('check', 12)}<span>Resolve</span>`;
       toggleStatusBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         callbacks.onSetStatus(comment.blockId, 'resolved');
@@ -908,7 +935,7 @@ export function createCommentsController(
     deleteBtn.className = 'sb-btn sb-btn-compact sb-btn-danger sb-comment-action-btn';
     deleteBtn.setAttribute('aria-label', 'Delete comment');
     deleteBtn.title = 'Delete comment';
-    deleteBtn.innerHTML = `${iconSvg('trash', 12)}<span>Delete</span>`;
+    deleteBtn.innerHTML = iconSvg('trash', 12);
     deleteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (hoveredCommentId === comment.blockId) {
@@ -917,7 +944,7 @@ export function createCommentsController(
       callbacks.onDeleteComment(comment.blockId);
     });
 
-    actionsEl.append(editBtn, replyBtn, toggleStatusBtn, deleteBtn);
+    actionsEl.append(replyBtn, toggleStatusBtn, deleteBtn);
     card.appendChild(actionsEl);
 
     card.addEventListener('mouseenter', () => {
@@ -968,7 +995,7 @@ export function createCommentsController(
     if (openComments.length === 0 && orphanedComments.length === 0) {
       const allResolved = document.createElement('div');
       allResolved.className = 'sb-comments-all-resolved';
-      allResolved.textContent = 'All comments are closed.';
+      allResolved.textContent = 'All comments are resolved.';
       listEl.appendChild(allResolved);
     } else {
       for (const c of openComments) {
@@ -1000,7 +1027,7 @@ export function createCommentsController(
       details.open = resolvedSectionOpen;
       const summary = document.createElement('summary');
       summary.className = 'sb-comments-resolved-summary';
-      summary.textContent = `Closed (${resolvedComments.length})`;
+      summary.textContent = `Resolved (${resolvedComments.length})`;
       const resolvedList = document.createElement('div');
       resolvedList.className = 'sb-comments-resolved-list';
       for (const c of resolvedComments) {
@@ -1119,6 +1146,10 @@ export function createCommentsController(
     },
     refreshBodyHighlights: () => {
       applyBodyHighlights();
+    },
+    setAuthors: (next) => {
+      authors = next;
+      rerenderPane();
     },
     setHoveredComment,
     focusComment,

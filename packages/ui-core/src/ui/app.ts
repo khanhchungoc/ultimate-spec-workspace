@@ -195,6 +195,7 @@ import {
   getTextOffsetInElement,
   isRichTextBlockType,
   resolveTextOffsetPoint,
+  selectedTextInBlock,
   setSelectionByTextOffsets,
   UI_CHROME_SELECTOR,
   type SelectedBlockSlice,
@@ -1163,6 +1164,61 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       { path: activePath, kind: 'text', startLine: sel.startLine, endLine: sel.endLine, snippet: sel.text },
       sel.rect
     );
+  }
+
+  // Who wrote each comment: the author of the oldest recent commit that already holds this exact
+  // comment text. Comments not yet committed show no name. Looks back 30 commits at most.
+  const commentAuthorCache = new Map<string, string>();
+  const commitTextCache = new Map<string, string>();
+  let commentAuthorSeq = 0;
+  async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
+    const git = adapter.capabilities.gitHistory ? adapter.git : undefined;
+    const path = activePath;
+    if (!git || !path) return;
+    const seq = ++commentAuthorSeq;
+    const norm = (t: string) => t.replace(/\r\n/g, '\n');
+    const keyOf = (raw: string) => `${path}\n${raw}`;
+    const publish = () => {
+      const out = new Map<string, string>();
+      for (const c of docComments) {
+        const label = commentAuthorCache.get(keyOf(c.raw));
+        if (label) out.set(c.raw, label);
+      }
+      commentsController.setAuthors(out);
+    };
+    publish();
+    const pending = docComments.filter((c) => !commentAuthorCache.has(keyOf(c.raw)));
+    if (pending.length === 0) return;
+    try {
+      const log = await git.getLog(path, { limit: 30 });
+      if (log.status !== 'ok') return;
+      const found = new Map<string, GitCommitInfo>();
+      const stopped = new Set<string>();
+      for (const commit of log.commits) {
+        if (pending.every((c) => stopped.has(c.raw))) break;
+        const textKey = `${path}@${commit.hash}`;
+        let text = commitTextCache.get(textKey);
+        if (text === undefined) {
+          text = norm(await git.getFileAtCommit(path, commit.hash));
+          commitTextCache.set(textKey, text);
+        }
+        for (const c of pending) {
+          if (stopped.has(c.raw)) continue;
+          if (text.includes(norm(c.raw))) found.set(c.raw, commit);
+          else stopped.add(c.raw);
+        }
+      }
+      for (const [raw, commit] of found) {
+        const when = new Date(commit.authorDate);
+        const date = Number.isNaN(when.getTime())
+          ? ''
+          : ` · ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+        commentAuthorCache.set(keyOf(raw), `${commit.authorName}${date}`);
+      }
+    } catch {
+      return;
+    }
+    if (seq === commentAuthorSeq && path === activePath) publish();
   }
 
   /** Shows the file as it was at the last Git commit, as an inline diff (nothing when unchanged or not in Git). */
@@ -4544,6 +4600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
+    void refreshCommentAuthors(docComments);
     refreshActiveSpotlight();
 
     if (sameFile) {
@@ -6449,12 +6506,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const hasTextBlocks = slices.some(
       (s) => isRichTextBlockType(s.block.type) && Boolean(getEditableContentRoot(s.blockEl, s.block.type))
     );
+    // Comment on text that runs across blocks: remember where it starts (first block) and the last
+    // words (final block). The comment sits above the first block.
+    const startQuote = selectedTextInBlock(range, firstSlice.blockEl, 'start');
+    const endQuote = selectedTextInBlock(range, lastSlice.blockEl, 'end');
+    const startOcc = startQuote ? countTextOccurrenceBeforeRange(firstSlice.blockEl, range, startQuote) : 1;
     actionBarAnchor = {
       blockId: firstSlice.block.id,
       afterLine: lastSlice.block.endLine,
       target: {
         kind: 'text',
-        quote: selectedText,
+        quote: startQuote || selectedText,
+        ...(startQuote && endQuote ? { endQuote } : {}),
+        ...(startOcc > 1 ? { occ: startOcc } : {}),
         line: firstSlice.block.startLine,
       },
     };

@@ -5789,13 +5789,20 @@ tr.sb-diff-row-modified > :first-child {
   color: var(--sb-fg);
 }
 
-.sb-actionbar-field input {
+.sb-actionbar-field input,
+.sb-actionbar-field textarea {
   padding: var(--space-4) var(--space-8);
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-sm);
   background: var(--sb-bg);
   color: var(--sb-fg);
   font-size: var(--text-sm);
+  font-family: inherit;
+}
+
+.sb-actionbar-field textarea {
+  resize: vertical;
+  min-inline-size: 220px;
 }
 
 .sb-actionbar-form-actions {
@@ -6149,6 +6156,34 @@ tr.sb-comment-hover > th {
   line-height: 1.35;
   color: var(--sb-secondary);
   overflow-wrap: anywhere;
+}
+
+.sb-comment-body {
+  position: relative;
+}
+
+.sb-comment-edit-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  opacity: 0;
+  transition: opacity var(--dur-micro, 100ms) var(--curve-out);
+}
+
+.sb-comment-body:hover .sb-comment-edit-btn,
+.sb-comment-edit-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-comment-edit-btn {
+    opacity: 1;
+  }
+}
+
+.sb-comment-author {
+  font-size: var(--text-xs);
+  color: var(--sb-secondary);
 }
 
 .sb-comment-body-text {

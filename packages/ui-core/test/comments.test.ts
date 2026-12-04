@@ -208,3 +208,37 @@ test('findActiveVisibleCommentId and computeCommentTargetScrollTop synchronize c
   // Below visible area -> scroll down
   assert.equal(computeCommentTargetScrollTop(520, 90, 120, 400), 496);
 });
+
+test('a comment on a whole long paragraph keeps the full quote', () => {
+  const long = 'word '.repeat(120).trim();
+  const md = serializeCommentMarkdown({ status: 'open', text: 'x', replies: [], target: { kind: 'text', quote: long } });
+  assert.equal(parseCommentBlockRaw(md)?.target?.quote, long);
+});
+
+test('a comment on text across blocks stays anchored while the end is still there', () => {
+  const target = { kind: 'text' as const, quote: 'Giving feedback', endQuote: 'second item' };
+  const comment = serializeCommentMarkdown({ status: 'open', text: 'x', replies: [], target });
+  assert.deepEqual(parseCommentBlockRaw(comment)?.target, target);
+  const ok = extractDocumentComments(
+    parseSpecBlocks(`${comment}\nGiving feedback now.\n\n- first\n- second item\n`)
+  );
+  assert.equal(ok[0].orphaned, false);
+  const endGone = extractDocumentComments(parseSpecBlocks(`${comment}\nGiving feedback now.\n\n- first\n`));
+  assert.equal(endGone[0].orphaned, true);
+});
+
+test('a quote spanning several list items is not orphaned by the list markers', () => {
+  const comment = serializeCommentMarkdown({
+    status: 'open',
+    text: 'x',
+    replies: [],
+    target: { kind: 'text', quote: 'first\nsecond' },
+  });
+  const items = extractDocumentComments(parseSpecBlocks(`${comment}\n- first\n- second\n`));
+  assert.equal(items[0].orphaned, false);
+});
+
+test('comment text can hold line breaks', () => {
+  const md = serializeCommentMarkdown({ status: 'open', text: 'one\ntwo', replies: [] });
+  assert.equal(parseCommentBlockRaw(md)?.text, 'one\ntwo');
+});
