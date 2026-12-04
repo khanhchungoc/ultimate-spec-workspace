@@ -76,6 +76,8 @@ export interface SpecFilesView {
   setActiveFile(relPath: string): void;
   /** Whether that file's tab is visible (false once hidden or closed). */
   setActiveShown(relPath: string, shown: boolean): void;
+  /** Clear the active file when its tab is closed so clicking it again re-opens it. */
+  clearActiveFile(relPath: string): void;
   settingsChanged(): void;
   expandedDirsChanged(dirs: unknown): void;
   /** Files were moved, created or deleted by a file list: reload the tree. */
@@ -194,6 +196,12 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       if (relPath !== activeFile || shown === activeShown) return;
       activeShown = shown;
       post({ type: 'activeFile', path: relPath, shown });
+    },
+    clearActiveFile(relPath) {
+      if (relPath !== activeFile) return;
+      activeFile = '';
+      activeShown = false;
+      post({ type: 'activeFile', path: '', shown: false });
     },
     settingsChanged() {
       post({ type: 'settingsChanged', settings: deps.getSettings() });
