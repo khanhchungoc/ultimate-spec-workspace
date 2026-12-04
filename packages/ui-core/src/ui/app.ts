@@ -2678,7 +2678,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     wrapper.append(rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
 
-    let colWidths = [...(renderBlock.table?.colWidths ?? [])];
+    let colWidths = [...(block.table.colWidths ?? [])];
     let colgroup = tableEl.querySelector('colgroup') as HTMLTableColElement | null;
     const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
     thEls.forEach((th, colIdx) => {
@@ -2716,7 +2716,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
 
         const stickyContainer =
-          opts.isSpotlight && activeSpotlight ? activeSpotlight.handle.bodyEl : docEl;
+          isSpotlight && activeSpotlight ? activeSpotlight.handle.bodyEl : docEl;
 
         const onMouseMove = (moveEv: MouseEvent) => {
           const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
