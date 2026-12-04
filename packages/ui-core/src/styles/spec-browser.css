@@ -3333,6 +3333,8 @@ a[data-spec-link]:focus-visible,
 
 .spec-table-wrap {
   position: relative;
+  border: 1px solid var(--sb-table-line);
+  border-radius: var(--radius-md);
   overflow-x: auto;
   margin: 6px 0;
   background: var(--sb-bg);
