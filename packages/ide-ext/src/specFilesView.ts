@@ -24,6 +24,7 @@ const MENU_ACTIONS = [
   'copyPath',
   'copyRelativePath',
   'reveal',
+  'bookmark',
   'rename',
   'delete',
 ] as const;
@@ -62,7 +63,12 @@ export interface SpecFilesViewDeps {
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
+  saveSettings(settings: Record<string, unknown>): Promise<void>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
+  getWorkspaceRoot(): string;
+  copyToClipboard(text: string): Promise<void>;
+  showNotice(message: string): void;
+  onViewVisible?(): void;
   getTheme(): 'light' | 'dark';
   /** Review mode state of the spec browser panel that owns it. */
   getReviewState(): unknown;
@@ -83,6 +89,8 @@ export interface SpecFilesView {
   /** Files were moved, created or deleted by a file list: reload the tree. */
   treeChanged(): void;
   reviewStateChanged(state: unknown): void;
+  /** Reveal and expand a folder in the sidebar file tree. */
+  revealFolder(relPath: string): void;
 }
 
 export function registerSpecFilesView(context: vscode.ExtensionContext, deps: SpecFilesViewDeps): SpecFilesView {
@@ -104,7 +112,28 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
       };
       webviewView.webview.html = getViewHtml(webviewView.webview, context.extensionUri);
+      let visibleTimer: ReturnType<typeof setTimeout> | undefined;
+      const scheduleVisible = () => {
+        if (visibleTimer) clearTimeout(visibleTimer);
+        visibleTimer = setTimeout(() => {
+          visibleTimer = undefined;
+          if (webviewView.visible) deps.onViewVisible?.();
+        }, 250);
+      };
+      const visibilitySub = webviewView.onDidChangeVisibility(() => {
+        if (webviewView.visible) scheduleVisible();
+        else if (visibleTimer) {
+          clearTimeout(visibleTimer);
+          visibleTimer = undefined;
+        }
+      });
+      if (webviewView.visible) scheduleVisible();
       webviewView.onDidDispose(() => {
+        if (visibleTimer) {
+          clearTimeout(visibleTimer);
+          visibleTimer = undefined;
+        }
+        visibilitySub.dispose();
         if (view === webviewView) view = undefined;
       });
       webviewView.webview.onDidReceiveMessage((msg) => {
@@ -120,6 +149,21 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             }
             case 'getSettings':
               return reply(true, deps.getSettings());
+            case 'saveSettings':
+              return void deps
+                .saveSettings(
+                  msg.settings && typeof msg.settings === 'object'
+                    ? (msg.settings as Record<string, unknown>)
+                    : {}
+                )
+                .then(() => reply(true));
+            case 'getWorkspaceRoot':
+              return reply(true, deps.getWorkspaceRoot());
+            case 'copyToClipboard':
+              return void deps.copyToClipboard(String(msg.text ?? '')).then(() => reply(true));
+            case 'showNotice':
+              deps.showNotice(String(msg.message ?? ''));
+              return reply(true);
             case 'getTheme':
               return reply(true, deps.getTheme());
             case 'getActiveFile':
@@ -215,6 +259,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     reviewStateChanged(state) {
       post({ type: 'reviewState', state });
     },
+    revealFolder(relPath) {
+      post({ type: 'revealFolder', path: relPath });
+    },
   };
 }
 
@@ -245,6 +292,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       settingsChanged: new Set(),
       expandedDirs: new Set(),
       reviewState: new Set(),
+      revealFolder: new Set(),
     };
     const on = (name) => (cb) => {
       listeners[name].add(cb);
@@ -277,6 +325,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.expandedDirs.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'reviewState') {
         listeners.reviewState.forEach((cb) => cb(msg.state));
+      } else if (msg.type === 'revealFolder') {
+        listeners.revealFolder.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {
         browser?.reload();
       } else if (msg.type === 'menuAction') {
@@ -289,6 +339,11 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       readFile: (relativePath) => callHost('readFile', { relativePath }),
       open: (relativePath, headingSlug) => void callHost('open', { relativePath, headingSlug }),
       getSettings: () => callHost('getSettings'),
+      saveSettings: (settings) => callHost('saveSettings', { settings }),
+      getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
+      copyToClipboard: (text) => callHost('copyToClipboard', { text }),
+      showNotice: (message) => void callHost('showNotice', { message }),
+      onRevealFolder: on('revealFolder'),
       getTheme: () => callHost('getTheme'),
       onThemeChanged: on('themeChanged'),
       onSettingsChanged: on('settingsChanged'),

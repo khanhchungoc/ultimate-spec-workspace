@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  EXCLUDED_CODE_EXTENSIONS,
+  isExcludedCodeFile,
+  fuzzyScore,
+  suggest,
+  extractHeadingsFromMarkdown,
+  type SearchHeading,
+  type TextHit,
+} from '../src/search.ts';
+import type { Bookmark } from '../src/bookmarks.ts';
+
+test('isExcludedCodeFile excludes code files and allows spec/doc/data files', () => {
+  for (const codePath of [
+    'src/app.ts',
+    'src/View.TSX',
+    'lib\\helper.cs',
+    'scripts/build.py',
+    'pkg/main.go',
+    'native/core.cpp',
+    'styles/theme.scss',
+    'query/schema.graphql',
+  ]) {
+    assert.equal(isExcludedCodeFile(codePath), true, `expected excluded: ${codePath}`);
+  }
+
+  for (const allowedPath of [
+    'specs/auth.md',
+    'README.markdown',
+    'notes.txt',
+    'config/app.json',
+    'openapi.yaml',
+    'openapi.yml',
+    'diagram.drawio',
+    'flow.bpmn',
+    'rules.dmn',
+    'chart.mmd',
+    'export.csv',
+    'report.pdf',
+    'page.html',
+    'mail.eml',
+    'Makefile',
+    '.gitignore',
+  ]) {
+    assert.equal(isExcludedCodeFile(allowedPath), false, `expected allowed: ${allowedPath}`);
+  }
+
+  assert.equal(EXCLUDED_CODE_EXTENSIONS.has('.ts'), true);
+  assert.equal(EXCLUDED_CODE_EXTENSIONS.has('.md'), false);
+});
+
+test('fuzzyScore ranks exact/prefix/basename/word-boundary matches higher and rejects non-subsequences', () => {
+  assert.deepEqual(fuzzyScore('', 'specs/auth.md'), { score: 0, indices: [] });
+  assert.equal(fuzzyScore('xyz', 'specs/auth.md'), null);
+
+  const exact = fuzzyScore('auth.md', 'specs/auth.md');
+  const prefix = fuzzyScore('auth', 'specs/auth-flow.md');
+  const scattered = fuzzyScore('auth', 'a/u/t/h/readme.md');
+  assert.ok(exact && prefix && scattered);
+  assert.ok(exact.score > prefix.score);
+  assert.ok(prefix.score > scattered.score);
+
+  const camel = fuzzyScore('ac', 'specs/authConfig.md');
+  const plain = fuzzyScore('ac', 'specs/abacus.md');
+  assert.ok(camel && plain);
+  assert.deepEqual(camel.indices, [6, 10]);
+  assert.ok(camel.score > plain.score);
+});
+
+test('suggest empty query returns bookmarks and recents (excluding code files) with files fallback', () => {
+  const bm: Bookmark = {
+    id: 'bm-1',
+    absPath: '/w/src/app.ts',
+    kind: 'file',
+    label: 'App Entry',
+    createdAt: 1,
+  };
+
+  const withRecents = suggest('   ', {
+    files: ['specs/a.md', 'src/index.ts'],
+    recents: ['src/ignored.ts', 'specs/recent.md'],
+    bookmarks: [{ bookmark: bm, relPath: 'src/app.ts' }],
+  });
+
+  assert.deepEqual(
+    withRecents.map((g) => g.kind),
+    ['bookmarks', 'files']
+  );
+  // Explicitly bookmarked code files remain visible in bookmarks group.
+  assert.equal(withRecents[0].items[0].bookmarkId, 'bm-1');
+  // Code files are excluded from recent files.
+  assert.deepEqual(
+    withRecents[1].items.map((i) => i.path),
+    ['specs/recent.md']
+  );
+
+  const fallback = suggest('', {
+    files: ['src/code.ts', 'specs/first.md', 'specs/second.md'],
+    recents: ['src/only-code.ts'],
+  });
+  assert.deepEqual(
+    fallback.map((g) => g.kind),
+    ['files']
+  );
+  assert.deepEqual(
+    fallback[0].items.map((i) => i.path),
+    ['specs/first.md', 'specs/second.md']
+  );
+});
+
+test('suggest non-empty query returns ordered groups, filters code files, boosts recents, caps per group', () => {
+  const bookmarks: { bookmark: Bookmark; relPath?: string; missing?: boolean }[] = [
+    {
+      bookmark: {
+        id: 'bm-auth',
+        absPath: '/w/specs/auth.md',
+        kind: 'file',
+        label: 'Auth Spec',
+        anchor: { headingSlug: 'oauth-flow' },
+        createdAt: 1,
+      },
+      relPath: 'specs/auth.md',
+    },
+  ];
+  const headings: SearchHeading[] = [
+    { path: 'specs/auth.md', text: 'Auth Overview', slug: 'auth-overview', depth: 2 },
+    { path: 'src/auth.ts', text: 'Auth Helper', slug: 'auth-helper', depth: 2 },
+  ];
+  const textHits: TextHit[] = [
+    { path: 'specs/billing.md', line: 12, snippet: 'Uses auth token for webhook', headingSlug: 'webhooks' },
+    { path: 'src/auth.ts', line: 4, snippet: 'export function auth()' },
+  ];
+
+  const groups = suggest('auth', {
+    files: ['specs/auth.md', 'specs/auth-v2.md', 'src/auth.ts'],
+    recents: ['specs/auth-v2.md'],
+    bookmarks,
+    headings,
+    textHits,
+    maxPerGroup: 1,
+  });
+
+  assert.deepEqual(
+    groups.map((g) => g.kind),
+    ['bookmarks', 'files', 'headings', 'text']
+  );
+  assert.equal(groups[0].items.length, 1);
+  assert.equal(groups[0].items[0].headingSlug, 'oauth-flow');
+  assert.equal(groups[1].items.length, 1);
+  assert.equal(groups[1].items[0].path, 'specs/auth-v2.md');
+  assert.deepEqual(
+    groups[2].items.map((i) => i.path),
+    ['specs/auth.md']
+  );
+  assert.deepEqual(
+    groups[3].items.map((i) => i.path),
+    ['specs/billing.md']
+  );
+  assert.equal(groups[3].items[0].line, 12);
+});
+
+test('extractHeadingsFromMarkdown ignores fenced code blocks and matches slugifyHeading', () => {
+  const md = [
+    '# Overview & Setup',
+    '',
+    '```md',
+    '## Not A Heading',
+    '```',
+    '',
+    '~~~markdown',
+    '### Also Ignored',
+    '~~~',
+    '',
+    '## [API](https://example.com) `v2` ###',
+    '### Deep Dive',
+  ].join('\n');
+
+  const headings = extractHeadingsFromMarkdown('specs/guide.md', md);
+  assert.deepEqual(headings, [
+    { path: 'specs/guide.md', text: 'Overview & Setup', slug: 'overview--setup', depth: 1 },
+    { path: 'specs/guide.md', text: '[API](https://example.com) `v2`', slug: 'api-v2', depth: 2 },
+    { path: 'specs/guide.md', text: 'Deep Dive', slug: 'deep-dive', depth: 3 },
+  ]);
+});

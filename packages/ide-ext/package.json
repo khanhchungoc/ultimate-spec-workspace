@@ -30,6 +30,7 @@
     "onCustomEditor:baSpecBrowser.editor",
     "onCustomEditor:baSpecBrowser.htmlEditor",
     "onCommand:baSpecBrowser.open",
+    "onCommand:baSpecBrowser.home",
     "onCommand:baSpecBrowser.focusMode",
     "onCommand:baSpecBrowser.installDiagramSkill"
   ],
@@ -70,6 +71,10 @@
       {
         "command": "baSpecBrowser.open",
         "title": "Ultimate Spec Explorer: Open"
+      },
+      {
+        "command": "baSpecBrowser.home",
+        "title": "Ultimate Spec Explorer: Home"
       },
       {
         "command": "baSpecBrowser.focusMode",
@@ -118,6 +123,10 @@
       {
         "command": "baSpecBrowser.ctx.reveal",
         "title": "Reveal in File Explorer"
+      },
+      {
+        "command": "baSpecBrowser.ctx.bookmark",
+        "title": "Bookmark"
       },
       {
         "command": "baSpecBrowser.ctx.rename",
@@ -188,6 +197,11 @@
           "group": "4_reveal@1"
         },
         {
+          "command": "baSpecBrowser.ctx.bookmark",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
+          "group": "4_reveal@2"
+        },
+        {
           "command": "baSpecBrowser.ctx.rename",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "5_modify@1"
@@ -237,6 +251,10 @@
         },
         {
           "command": "baSpecBrowser.ctx.reveal",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.bookmark",
           "when": "false"
         },
         {
