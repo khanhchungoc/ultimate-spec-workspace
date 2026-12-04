@@ -103,6 +103,13 @@ erDiagram
         boolean succeeded
     }
 \`\`\`
+
+## 8. References
+
+| Reference | Link | Owner |
+| :--- | :--- | :--- |
+| Login screen designs | [Design board](https://design.example.com/mobile-app/login) | Design |
+| Password guidance | [Security standard](https://security.example.com/password-guidance) | Security |
 `;
 
 const PASSWORD_RULES = `---
