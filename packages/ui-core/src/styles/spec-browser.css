@@ -3277,16 +3277,24 @@ a[data-spec-link]:focus-visible,
   border-color: transparent;
 }
 
+.sb-table-insert-line {
+  position: absolute;
+  z-index: 7;
+  border-radius: 2px;
+  background: var(--sb-accent);
+  pointer-events: none;
+}
+
 .sb-table-insert-marker {
   position: absolute;
   z-index: 8;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--sb-accent);
-  background: var(--sb-bg);
-  color: var(--sb-accent);
+  border: 0;
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
@@ -3301,13 +3309,12 @@ a[data-spec-link]:focus-visible,
 .sb-table-insert-marker::before {
   content: '';
   position: absolute;
-  inset: -8px;
+  inset: -10px;
   border-radius: 999px;
 }
 
 .sb-table-insert-marker:hover {
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
+  filter: brightness(1.12);
 }
 
 /* Tables (View & Edit Parity + Zero-Footprint Handles) */
@@ -3387,10 +3394,9 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog {
-  /* Fits the table; grows up to nearly the whole view, then scrolls. */
-  width: fit-content;
+  /* Spans nearly the whole window; the table's columns stretch to fill it. Short tables keep a short dialog. */
+  width: 96vw;
   height: fit-content;
-  min-width: min(480px, 96vw);
   max-width: 96vw;
   max-height: 94vh;
   margin: auto;
@@ -3627,16 +3633,26 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-row-handle-btn {
-  width: 18px;
+  width: 22px;
   height: 22px;
   top: 4px;
-  left: -9px;
+  left: -28px;
+}
+
+/* Bridges the small gap to the table so the pointer never leaves the button's area on the way in. */
+.sb-row-handle-btn::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: 0;
+  right: -10px;
 }
 
 .sb-col-handle-btn {
-  width: 22px;
-  height: 16px;
-  top: -8px;
+  width: 24px;
+  height: 22px;
+  top: 4px;
   left: 50%;
 }
 
@@ -3771,19 +3787,24 @@ th:focus-within .sb-col-handle-btn,
   padding-left: 18px;
 }
 
+/* Any cell can resize its column: the grab strip sits on the cell's right border. */
+:where(.spec-table-wrap, .sb-edit-table) td {
+  position: relative;
+}
+
 .sb-col-resize-handle {
   position: absolute;
   top: 0;
-  right: -3px;
-  width: 6px;
+  right: -4px;
+  width: 8px;
   height: 100%;
   cursor: col-resize;
   z-index: 5;
 }
 
-.sb-col-resize-handle:hover {
-  background: var(--sb-accent);
-  opacity: 0.65;
+/* While a column's border is hovered or dragged, the whole column line lights up. */
+.sb-col-edge-hot {
+  box-shadow: inset -2px 0 0 var(--sb-accent);
 }
 
 /* Drag & Drop and Empty States */
@@ -3951,6 +3972,8 @@ th:focus-within .sb-col-handle-btn,
   background: var(--sb-surface);
   border-bottom: 1px solid var(--sb-border);
 }
+
+.sb-link-modal-nav { display: inline-flex; gap: var(--space-2); flex-shrink: 0; }
 
 .sb-link-modal-title {
   flex: 1;
@@ -6619,3 +6642,74 @@ tr.sb-comment-hover > th {
   font-size: var(--text-sm);
   color: var(--sb-muted);
 }
+
+/* Text files (.txt .log .json .yaml .xml): one editor on the page, no box inside a box. */
+.sb-doc:has(> .sb-code-file) {
+  max-width: none;
+  padding: 0 var(--space-8) var(--space-24) 0;
+}
+.sb-code-file .sb-code-file-cm {
+  background: transparent;
+  color: var(--sb-fg);
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.6;
+}
+.sb-code-file .sb-code-file-cm.cm-focused { outline: none; }
+.sb-code-file .sb-code-file-cm .cm-scroller { font-family: inherit; line-height: inherit; overflow: auto; }
+.sb-code-file .sb-code-file-cm .cm-content { padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4); caret-color: var(--sb-fg); }
+.sb-code-file .sb-code-file-cm .cm-line { padding: 0 var(--space-4); }
+.sb-code-file .sb-code-file-cm .cm-gutters {
+  background: transparent;
+  border: none;
+  color: var(--sb-muted);
+  padding-left: var(--space-8);
+}
+.sb-code-file .sb-code-file-cm .cm-lineNumbers .cm-gutterElement { padding: 0 var(--space-8) 0 var(--space-4); min-width: 3ch; }
+.sb-code-file .sb-code-file-cm .cm-activeLine { background: color-mix(in srgb, var(--sb-fg) 5%, transparent); }
+.sb-code-file .sb-code-file-cm .cm-activeLineGutter { background: transparent; color: var(--sb-fg); }
+.sb-code-file .sb-code-file-cm .cm-foldGutter span { cursor: pointer; opacity: 0; }
+.sb-code-file .sb-code-file-cm:hover .cm-foldGutter span { opacity: 0.7; }
+.sb-code-file .sb-code-file-cm .cm-foldPlaceholder {
+  background: var(--sb-raised);
+  border: none;
+  color: var(--sb-muted);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+}
+.sb-code-file .sb-code-file-cm .cm-selectionBackground,
+.sb-code-file .sb-code-file-cm.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: color-mix(in srgb, var(--sb-accent) 28%, transparent);
+}
+.sb-code-file .sb-code-file-cm .cm-cursor { border-left-color: var(--sb-fg); }
+.sb-code-file .sb-code-file-cm .cm-searchMatch { background: color-mix(in srgb, var(--sb-accent) 30%, transparent); }
+.sb-code-file .sb-code-file-cm .cm-panels { background: var(--sb-raised); color: var(--sb-fg); border-color: transparent; }
+.sb-code-file .sb-code-file-cm .cm-panels input,
+.sb-code-file .sb-code-file-cm .cm-panels button { font: inherit; color: var(--sb-fg); }
+/* Colour-coding follows the theme's syntax colours (same as code blocks in specs). */
+.sb-code-file .sb-code-file-cm .tok-propertyName,
+.sb-code-file .sb-code-file-cm .tok-attributeName { color: var(--sb-syn-prop); }
+.sb-code-file .sb-code-file-cm .tok-string,
+.sb-code-file .sb-code-file-cm .tok-string2,
+.sb-code-file .sb-code-file-cm .tok-attributeValue { color: var(--sb-syn-string); }
+.sb-code-file .sb-code-file-cm .tok-number { color: var(--sb-syn-number); }
+.sb-code-file .sb-code-file-cm .tok-bool,
+.sb-code-file .sb-code-file-cm .tok-null,
+.sb-code-file .sb-code-file-cm .tok-atom,
+.sb-code-file .sb-code-file-cm .tok-keyword { color: var(--sb-syn-keyword); }
+.sb-code-file .sb-code-file-cm .tok-typeName,
+.sb-code-file .sb-code-file-cm .tok-tagName { color: var(--sb-syn-type); }
+.sb-code-file .sb-code-file-cm .tok-comment { color: var(--sb-syn-comment); font-style: italic; }
+.sb-code-file .sb-code-file-cm .tok-punctuation,
+.sb-code-file .sb-code-file-cm .tok-bracket,
+.sb-code-file .sb-code-file-cm .tok-separator { color: var(--sb-muted); }
+/* Git diff against the last commit: green added lines, red removed lines. */
+.sb-code-file .sb-code-file-cm .cm-changedLine { background: color-mix(in srgb, var(--sb-syn-added) 12%, transparent); }
+.sb-code-file .sb-code-file-cm .cm-deletedChunk { background: color-mix(in srgb, var(--sb-syn-deleted) 12%, transparent); padding-left: var(--space-4); }
+.sb-code-file .sb-code-file-cm .cm-changedText { background: color-mix(in srgb, var(--sb-syn-added) 30%, transparent); }
+.sb-code-file .sb-code-file-cm .cm-deletedChunk .cm-deletedText { background: color-mix(in srgb, var(--sb-syn-deleted) 30%, transparent); }
+.sb-code-file .sb-code-file-cm .cm-changeGutter { width: 3px; }
+.sb-code-file .sb-code-file-cm .cm-changedLineGutter { background: var(--sb-syn-added); }
+.sb-code-file .sb-code-file-cm .cm-deletedLineGutter { background: var(--sb-syn-deleted); }
+
+.sb-code-file .sb-code-file-cm .cm-selectionMatch { background: color-mix(in srgb, var(--sb-accent) 18%, transparent); }
