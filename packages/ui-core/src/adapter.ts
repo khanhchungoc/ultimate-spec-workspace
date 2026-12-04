@@ -182,4 +182,22 @@ export interface StorageAdapter {
   getReviewedCopy?(relativePath: string): Promise<string | null>;
   /** Remember the file as reviewed (after Accept, Save, or a first open). */
   saveReviewedCopy?(relativePath: string, text: string): Promise<void>;
+  /** Forget a file's reviewed copy (a deleted file whose deletion was accepted). */
+  deleteReviewedCopy?(relativePath: string): Promise<void>;
+  /**
+   * Compare every Markdown file with its reviewed copy (Changes list, run once per folder open).
+   * Files without a copy get their current text as the copy (baseline) while there is room.
+   */
+  scanReviewedCopies?(): Promise<ReviewedScanResult>;
+  /** Another spec browser tab saved or forgot a reviewed copy: refresh that file's changes. */
+  onReviewedCopyChanged?(callback: (relativePath: string) => void): () => void;
+}
+
+export interface ReviewedScanResult {
+  /** Markdown files whose text differs from their reviewed copy. */
+  changed: string[];
+  /** Files that have a reviewed copy but no longer exist. */
+  deleted: string[];
+  /** Markdown files left without a copy (over the size limit, or the copy limit is reached). */
+  untracked: number;
 }
