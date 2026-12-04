@@ -103,6 +103,8 @@ Click a link to another spec to open the linked section right under the link, or
 
 Web links in a table, such as a design board or a policy page, open in a sheet over your spec. Use **Open in Tab** to open the page in your browser. Some websites don't allow previews; open those in your browser instead.
 
+Reorganize freely: drag a spec into another folder, or rename it, in the **Spec Files** list. Links to it from other specs are updated for you, and you see which files will change before anything moves.
+
 ## Opens more than Markdown
 
 Alongside specs, Ultimate Spec Explorer shows:
@@ -122,6 +124,7 @@ Anything else opens in the editor's usual viewer.
 | **Best for** | Daily work beside your AI chat | A quick look without installing anything |
 | **Your files** | The folder open in your editor | A folder you pick in Chrome or Edge on a computer |
 | **Version history** | Yes | No |
+| **Move and rename files** | Yes, links update for you | No |
 | **Privacy** | Files stay in your folder | Files stay on your computer; nothing is uploaded |
 
 To use the browser version, open the [web app](https://khanhchungoc.github.io/ultimate-spec-workspace/), choose your folder, and browse.
