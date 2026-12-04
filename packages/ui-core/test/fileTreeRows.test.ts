@@ -5,7 +5,7 @@ import {
   getFileTreeIconTone,
   treeChevronHtml,
   treeFileIconHtml,
-  treeHeadingPadding,
+  treeIndentStep,
   treeRowPadding,
 } from '../src/ui/icons.ts';
 
@@ -46,12 +46,20 @@ test('folder chevron reflects expanded state, file spacer is empty with same cla
   assert.doesNotMatch(TREE_SPACER_HTML, /<svg/);
 });
 
-test('indent is 16px per level and heading labels align with the file label', () => {
+test('indent is 16px per level by default', () => {
   assert.equal(treeRowPadding(0), 4);
   assert.equal(treeRowPadding(2) - treeRowPadding(1), 16);
-  // file label x = padding + chevron(16) + gap(4) + icon(16) + gap(4)
-  for (const depth of [0, 1, 3]) {
-    assert.equal(treeHeadingPadding(depth, 1), treeRowPadding(depth) + 40);
-    assert.equal(treeHeadingPadding(depth, 3) - treeHeadingPadding(depth, 2), 16);
-  }
 });
+
+test('indent step: 16px for shallow trees, shrinks to 8px for deep ones in narrow panels', () => {
+  // room for the name = panel - 208 (chrome + 140px name), shared by all levels
+  assert.equal(treeIndentStep(0, 330), 16);
+  assert.equal(treeIndentStep(3, 330), 16);
+  assert.equal(treeIndentStep(8, 330), 15);
+  assert.equal(treeIndentStep(8, 280), 9);
+  assert.equal(treeIndentStep(8, 240), 8); // never below 8
+  assert.equal(treeIndentStep(8, 600), 16); // wide panel: unchanged
+  assert.equal(treeIndentStep(8, 0), 16); // hidden panel: unchanged
+  assert.equal(treeRowPadding(3, 10), 34);
+});
+
