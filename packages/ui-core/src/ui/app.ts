@@ -126,6 +126,7 @@ import {
   HEADING_JUMP_OFFSET,
   splitFilePath,
   computeStickyTableHeaderOffset,
+  shouldShowStickyTableScrollbar,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
 import {
@@ -158,7 +159,7 @@ import {
   resolveSavedTableWidths,
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
-import { mountTableEditor } from './tableEditor.ts';
+import { findNearestTableBorder, mountTableEditor } from './tableEditor.ts';
 import {
   computeColHandlePosition,
   computeRowHandlePosition,
@@ -885,7 +886,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? computeSpecDiff(base, currentText)
       : [];
     syncFocusModeClasses();
-    jumpPill.update(diffEntries);
+    // Change review uses the Changes panel; keep the floating jump pill only for Version History compare.
+    jumpPill.update(compareSession ? diffEntries : []);
     scheduleReviewedCopySave();
     changes?.activeChanged();
     if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
@@ -1413,8 +1415,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scrollToHeadingSlug(headingSlug);
   }
 
-  function applyStickyOffsets() {
-    docEl.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+  function applyStickyOffsetsIn(container: HTMLElement) {
+    container.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
       const freezeCols = Number(wrap.getAttribute('data-freeze-cols') || '1');
       const headerCells = Array.from(wrap.querySelectorAll('thead th')) as HTMLElement[];
       const offsets: number[] = [];
@@ -1433,6 +1435,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       });
     });
+  }
+
+  function applyStickyOffsets() {
+    applyStickyOffsetsIn(docEl);
   }
 
   let stickyRafId: number | null = null;
@@ -1477,6 +1483,113 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       paneEl.clientHeight
     );
     if (next !== null) paneEl.scrollTop = next;
+  }
+
+  function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
+    let bar = wrapEl.nextElementSibling as HTMLElement | null;
+    if (!bar || !bar.classList.contains('sb-table-sticky-scroll')) {
+      if (hiddenBySection || wrapEl.scrollWidth <= wrapEl.clientWidth + 1) return;
+      bar = document.createElement('div');
+      bar.className = 'sb-table-sticky-scroll';
+      bar.setAttribute('aria-hidden', 'true');
+      const inner = document.createElement('div');
+      inner.className = 'sb-table-sticky-scroll-inner';
+      bar.appendChild(inner);
+      wrapEl.after(bar);
+      wrapEl.addEventListener(
+        'scroll',
+        () => {
+          if (Math.abs(bar!.scrollLeft - wrapEl.scrollLeft) > 0.5) {
+            bar!.scrollLeft = wrapEl.scrollLeft;
+          }
+        },
+        { passive: true }
+      );
+      bar.addEventListener(
+        'scroll',
+        () => {
+          if (Math.abs(wrapEl.scrollLeft - bar!.scrollLeft) > 0.5) {
+            wrapEl.scrollLeft = bar!.scrollLeft;
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    if (hiddenBySection) {
+      bar.hidden = true;
+      return;
+    }
+
+    const wrapRect = wrapEl.getBoundingClientRect();
+    const show = shouldShowStickyTableScrollbar(
+      wrapRect.top,
+      wrapRect.bottom,
+      wrapEl.scrollWidth,
+      wrapEl.clientWidth,
+      viewportBottom
+    );
+    bar.hidden = !show;
+    if (show) {
+      const inner = bar.firstElementChild as HTMLElement | null;
+      if (inner) inner.style.width = `${wrapEl.scrollWidth}px`;
+      if (Math.abs(bar.scrollLeft - wrapEl.scrollLeft) > 0.5) {
+        bar.scrollLeft = wrapEl.scrollLeft;
+      }
+    }
+  }
+
+  function updateTableStickyIn(container: HTMLElement, stickyTopY: number, viewportBottom: number) {
+    container.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
+      const tableEl = wrap.querySelector('table');
+      const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
+      if (!tableEl || !theadEl) return;
+
+      const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
+      const extraBodyRows =
+        freezeRows > 1
+          ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
+          : [];
+
+      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
+        syncStickyTableScrollbar(wrap as HTMLElement, true, viewportBottom);
+        return;
+      }
+
+      syncStickyTableScrollbar(wrap as HTMLElement, false, viewportBottom);
+
+      const tableRect = tableEl.getBoundingClientRect();
+      const theadHeight = theadEl.getBoundingClientRect().height;
+      const extraHeight = extraBodyRows.reduce((acc, tr) => acc + tr.getBoundingClientRect().height, 0);
+      const offset = computeStickyTableHeaderOffset(
+        tableRect.top,
+        tableRect.bottom,
+        theadHeight + extraHeight,
+        stickyTopY
+      );
+
+      if (offset > 0) {
+        theadEl.style.transform = `translateY(${offset}px)`;
+        theadEl.classList.add('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = `translateY(${offset}px)`;
+          tr.classList.add('is-stuck');
+        });
+      } else {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        extraBodyRows.forEach((tr) => {
+          tr.style.transform = '';
+          tr.classList.remove('is-stuck');
+        });
+      }
+    });
   }
 
   function updateStickyHeaders() {
@@ -1548,53 +1661,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? toolbarBottom
       : breadcrumbsEl.getBoundingClientRect().bottom || toolbarBottom;
 
-    docEl.querySelectorAll('.spec-table-wrap').forEach((wrap) => {
-      const tableEl = wrap.querySelector('table');
-      const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
-      if (!tableEl || !theadEl) return;
+    updateTableStickyIn(docEl, stickyTopY, window.innerHeight);
 
-      const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
-      const extraBodyRows =
-        freezeRows > 1
-          ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
-          : [];
-
-      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
-        theadEl.style.transform = '';
-        theadEl.classList.remove('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = '';
-          tr.classList.remove('is-stuck');
-        });
-        return;
-      }
-
-      const tableRect = tableEl.getBoundingClientRect();
-      const theadHeight = theadEl.getBoundingClientRect().height;
-      const extraHeight = extraBodyRows.reduce((acc, tr) => acc + tr.getBoundingClientRect().height, 0);
-      const offset = computeStickyTableHeaderOffset(
-        tableRect.top,
-        tableRect.bottom,
-        theadHeight + extraHeight,
-        stickyTopY
-      );
-
-      if (offset > 0) {
-        theadEl.style.transform = `translateY(${offset}px)`;
-        theadEl.classList.add('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = `translateY(${offset}px)`;
-          tr.classList.add('is-stuck');
-        });
-      } else {
-        theadEl.style.transform = '';
-        theadEl.classList.remove('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = '';
-          tr.classList.remove('is-stuck');
-        });
-      }
-    });
+    if (activeSpotlight?.handle.isOpen()) {
+      const bodyRect = activeSpotlight.handle.bodyEl.getBoundingClientRect();
+      updateTableStickyIn(activeSpotlight.handle.bodyEl, bodyRect.top, bodyRect.bottom);
+    }
 
     if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments' && activeCommentsHostEl) {
       // The comments pane is the scroll container (the panel itself no longer scrolls).
@@ -2425,6 +2497,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       containerWidth: spotlightWidth,
       toolbarHost: activeSpotlight.handle.toolbarHostEl,
     });
+    applyStickyOffsetsIn(bodyEl);
+    scheduleStickyUpdate();
   }
 
   function openTableSpotlight(blocks: SpecBlock[], blockIdx: number) {
@@ -2465,6 +2539,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     activeSpotlight = { blockId: block.id, startLine: block.startLine, handle };
+    handle.bodyEl.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
     refreshActiveSpotlight();
   }
 
@@ -2517,6 +2592,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target.closest('.sb-left-tab') ||
         target.closest('.sb-col-handle-btn') ||
         target.closest('.sb-row-handle-btn') ||
+        target.closest('.sb-col-resize-handle') ||
+        target.closest('.sb-table-insert-marker') ||
         target.closest('.sb-table-ctx-menu') ||
         target.closest('.sb-table-spotlight-btn') ||
         target.closest('.sb-comment-body-badge') ||
@@ -2590,7 +2667,86 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     ctxMenu.setAttribute('role', 'menu');
     ctxMenu.style.display = 'none';
 
-    wrapper.append(rowHandleBtn, colHandleBtn, ctxMenu);
+    const insertMarkerBtn = document.createElement('button');
+    insertMarkerBtn.type = 'button';
+    insertMarkerBtn.className = 'sb-table-insert-marker';
+    insertMarkerBtn.setAttribute('aria-label', 'Insert row or column');
+    insertMarkerBtn.title = 'Insert';
+    insertMarkerBtn.innerHTML = iconSvg('plus', 12);
+    insertMarkerBtn.style.position = 'absolute';
+    insertMarkerBtn.style.display = 'none';
+    insertMarkerBtn.style.transform = 'translate(-50%, -50%)';
+
+    wrapper.append(rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
+
+    let colWidths = [...(block.table.colWidths ?? [])];
+    let colgroup = tableEl.querySelector('colgroup') as HTMLTableColElement | null;
+    const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
+    thEls.forEach((th, colIdx) => {
+      const resizeHandle = document.createElement('span');
+      resizeHandle.className = 'sb-col-resize-handle';
+      resizeHandle.dataset.col = String(colIdx);
+      resizeHandle.title = 'Drag to resize column';
+      resizeHandle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressNextClickBlockId = block.id;
+        const startX = e.clientX;
+        const startWidth =
+          th.getBoundingClientRect().width || th.offsetWidth || colWidths[colIdx] || 140;
+        if (colWidths.length < headers.length) {
+          colWidths = headers.map(
+            (_, i) =>
+              colWidths[i] ||
+              Math.max(
+                72,
+                Math.round(thEls[i]?.getBoundingClientRect().width || thEls[i]?.offsetWidth || 140)
+              )
+          );
+        }
+        tableEl.style.tableLayout = 'fixed';
+        if (!colgroup) {
+          colgroup = document.createElement('colgroup');
+          colWidths.forEach((w) => {
+            const col = document.createElement('col');
+            col.style.width = `${w}px`;
+            col.style.minWidth = `${w}px`;
+            colgroup!.appendChild(col);
+          });
+          tableEl.prepend(colgroup);
+        }
+
+        const stickyContainer =
+          isSpotlight && activeSpotlight ? activeSpotlight.handle.bodyEl : docEl;
+
+        const onMouseMove = (moveEv: MouseEvent) => {
+          const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
+          colWidths[colIdx] = nextWidth;
+          th.style.width = `${nextWidth}px`;
+          th.style.minWidth = `${nextWidth}px`;
+          const colEl = colgroup?.children[colIdx] as HTMLElement | undefined;
+          if (colEl) {
+            colEl.style.width = `${nextWidth}px`;
+            colEl.style.minWidth = `${nextWidth}px`;
+          }
+          const totalWidth = colWidths.reduce((sum, w) => sum + (w > 0 ? w : 140), 0);
+          tableEl.style.width = `${totalWidth}px`;
+          applyStickyOffsetsIn(stickyContainer);
+          if (activeColIdx === colIdx) positionColHandle(colIdx);
+        };
+
+        const onMouseUp = () => {
+          document.removeEventListener('mousemove', onMouseMove);
+          document.removeEventListener('mouseup', onMouseUp);
+          saveTableColumnWidths(blocks, blockIdx, [...colWidths]);
+          scheduleStickyUpdate();
+        };
+
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+      });
+      th.appendChild(resizeHandle);
+    });
 
     const fitTable = () => {
       const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
@@ -2607,7 +2763,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let activeRowIdx: number | null = null;
     let activeColIdx: number | null = null;
     let menuState: { kind: 'row' | 'col'; idx: number } | null = null;
+    let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
     let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const hideInsertMarker = () => {
+      activeInsertMarker = null;
+      insertMarkerBtn.style.display = 'none';
+    };
 
     const cancelHideHandles = () => {
       if (hideHandlesTimer !== null) {
@@ -2636,6 +2798,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const hideHandles = () => {
       cancelHideHandles();
+      hideInsertMarker();
       if (menuState) return;
       rowHandleBtn.classList.remove('visible');
       colHandleBtn.classList.remove('visible');
@@ -2773,10 +2936,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     colHandleBtn.addEventListener('mouseenter', cancelHideHandles);
 
     wrapper.addEventListener('mousemove', (e) => {
-      if (activeEditor?.el === wrapper || menuState) return;
+      if (activeEditor?.el === wrapper || menuState) {
+        hideInsertMarker();
+        return;
+      }
       const target = e.target as HTMLElement;
+      if (target.closest('.sb-table-insert-marker')) {
+        cancelHideHandles();
+        return;
+      }
       if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
         cancelHideHandles();
+        hideInsertMarker();
         return;
       }
       const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
@@ -2799,10 +2970,71 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else {
         scheduleHideHandles();
       }
+
+      const tableRect = tableEl.getBoundingClientRect();
+      const wrapRect = wrapEl.getBoundingClientRect();
+      const threshold = 14;
+      if (
+        e.clientX < tableRect.left - threshold ||
+        e.clientX > tableRect.right + threshold ||
+        e.clientY < tableRect.top - threshold ||
+        e.clientY > tableRect.bottom + threshold
+      ) {
+        hideInsertMarker();
+        return;
+      }
+      const rowRects = Array.from(tableEl.querySelectorAll('tbody tr')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      });
+      const colRects = Array.from(tableEl.querySelectorAll('thead th')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, right: r.right };
+      });
+      const hit = findNearestTableBorder({ x: e.clientX, y: e.clientY }, rowRects, colRects, threshold);
+      if (!hit || (hit.axis === 'col' && (hit.pos < wrapRect.left - 4 || hit.pos > wrapRect.right + 4))) {
+        hideInsertMarker();
+        return;
+      }
+      const wrapperRect = wrapper.getBoundingClientRect();
+      activeInsertMarker = hit;
+      insertMarkerBtn.dataset.axis = hit.axis;
+      insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
+      insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
+      insertMarkerBtn.style.display = 'inline-flex';
+      if (hit.axis === 'row') {
+        insertMarkerBtn.style.top = `${Math.round(hit.pos - wrapperRect.top)}px`;
+        insertMarkerBtn.style.left = `${Math.round(wrapRect.left - wrapperRect.left)}px`;
+      } else {
+        insertMarkerBtn.style.top = `${Math.round(tableRect.top - wrapperRect.top)}px`;
+        insertMarkerBtn.style.left = `${Math.round(hit.pos - wrapperRect.left)}px`;
+      }
     });
 
     wrapper.addEventListener('mouseleave', () => {
       scheduleHideHandles();
+    });
+
+    insertMarkerBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    insertMarkerBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!activeInsertMarker) return;
+      const { axis, index } = activeInsertMarker;
+      const nextHeaders = [...headers];
+      const nextAlignments = [...alignments];
+      const nextRows = rows.map((r) => [...r]);
+      hideInsertMarker();
+      if (axis === 'row') {
+        nextRows.splice(index, 0, nextHeaders.map(() => ''));
+      } else {
+        nextHeaders.splice(index, 0, `Col ${nextHeaders.length + 1}`);
+        nextAlignments.splice(index, 0, 'left');
+        nextRows.forEach((r) => r.splice(index, 0, ''));
+      }
+      saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
     });
 
     colHandleBtn.addEventListener('mousedown', (e) => {
@@ -6675,6 +6907,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.stopPropagation();
         if (e.shiftKey) performRedo();
         else performUndo();
+      } else {
+        // Keep native undo/redo in the active text field without letting VS Code steal the shortcut.
+        e.stopPropagation();
       }
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
       const target = e.target as HTMLElement | null;
@@ -6686,6 +6921,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         e.preventDefault();
         e.stopPropagation();
         performRedo();
+      } else {
+        e.stopPropagation();
       }
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       const target = e.target as HTMLElement | null;

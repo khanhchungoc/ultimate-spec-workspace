@@ -1138,7 +1138,7 @@ function bindSpecBrowserWebview(
     disposed = true;
     specBrowserWebviews.delete(webviewPanel.webview);
     cancelConfirms(webviewPanel.webview);
-    if (currentRelPath) specFilesView?.setActiveShown(currentRelPath, false);
+    if (currentRelPath) specFilesView?.clearActiveFile(currentRelPath);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
     removeSnipFolder();

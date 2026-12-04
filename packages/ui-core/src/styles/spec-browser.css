@@ -1483,7 +1483,7 @@ body::-webkit-scrollbar-button,
   /* Offsets are measured from the tree's padding edge, so pull them out to the very edge. */
   left: calc(-1 * var(--space-8));
   z-index: 2;
-  background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
+  background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1527,7 +1527,7 @@ body::-webkit-scrollbar-button,
   margin-left: auto;
   align-self: stretch;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: linear-gradient(var(--sb-row-tint, transparent), var(--sb-row-tint, transparent)), var(--sb-surface);
+  background: transparent;
 }
 
 .sb-tree-copy-btn {
@@ -2920,6 +2920,10 @@ a[data-spec-link]:focus-visible,
   transition: background-color var(--dur-micro) var(--curve-out);
 }
 
+.sb-block:not([data-block-type="table"]):not([data-block-type="code"]) {
+  overflow-wrap: anywhere;
+}
+
 .sb-block.sb-editing {
   background: transparent;
   box-shadow: none;
@@ -3115,6 +3119,25 @@ a[data-spec-link]:focus-visible,
   overflow-x: auto;
   margin: 6px 0;
   background: var(--sb-bg);
+}
+
+.sb-table-sticky-scroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 14px;
+  margin-top: -14px;
+  background: linear-gradient(transparent, var(--sb-bg) 35%);
+}
+
+.sb-table-sticky-scroll[hidden] {
+  display: none;
+}
+
+.sb-table-sticky-scroll-inner {
+  height: 1px;
 }
 
 .spec-table-wrap table,
@@ -3911,6 +3934,30 @@ th:focus-within .sb-col-handle-btn,
   min-height: 520px;
 }
 
+.sb-main-layout:has(> .sb-doc > .sb-standalone-html-host) {
+  max-width: none;
+  padding-right: 0;
+}
+
+.sb-doc:has(> .sb-standalone-html-host) {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.sb-standalone-html-host {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 44px);
+  min-height: 320px;
+}
+
+.sb-standalone-html-host .sb-html-page-card {
+  border: 0;
+  border-radius: 0;
+}
+
 .sb-diagram-card.sb-diagram-no-header iframe,
 .sb-diagram-card.sb-diagram-no-header .sb-diagram-viewport {
   border-radius: var(--radius-md);
@@ -3931,6 +3978,7 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-card.sb-diagram-standalone iframe {
   flex: 1;
   height: 100%;
+  max-height: none;
   min-height: 460px;
 }
 
@@ -4042,8 +4090,8 @@ th:focus-within .sb-col-handle-btn,
   position: fixed;
   inset: 0;
   z-index: calc(var(--sb-z-modal) + 100);
-  width: 100vw;
-  height: 100vh;
+  width: auto;
+  height: auto;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -4052,6 +4100,7 @@ th:focus-within .sb-col-handle-btn,
   flex-direction: column;
 }
 
+.sb-diagram-card.sb-diagram-fullscreen iframe,
 .sb-diagram-fullscreen iframe {
   flex: 1;
   height: auto !important;
