@@ -9,7 +9,7 @@ import {
   serializeTableCellHtml,
 } from '../src/markdown/tableCells.ts';
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
-import { findNearestTableBorder } from '../src/ui/tableEditor.ts';
+import { findNearestTableBorder, resolveInsertTarget } from '../src/ui/tableEditor.ts';
 import { openTableSpotlightDialog } from '../src/ui/tableSpotlight.ts';
 
 interface MockNode {
@@ -473,4 +473,24 @@ test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, 
   handle.close();
   assert.equal(handle.isOpen(), false);
   assert.equal(afterClosed, true);
+});
+
+test('resolveInsertTarget: columns only from the header row or above it, rows anywhere along the table', () => {
+  const table = { left: 100, right: 400, top: 100, bottom: 200, headerBottom: 130 };
+  const rowRects = [
+    { top: 130, bottom: 165 },
+    { top: 165, bottom: 200 },
+  ];
+  const colRects = [
+    { left: 100, right: 250 },
+    { left: 250, right: 400 },
+  ];
+  assert.deepEqual(resolveInsertTarget({ x: 252, y: 110 }, table, rowRects, colRects), { axis: 'col', index: 1, pos: 250 });
+  // Above the table, in the strip where the + lives.
+  assert.deepEqual(resolveInsertTarget({ x: 252, y: 88 }, table, rowRects, colRects), { axis: 'col', index: 1, pos: 250 });
+  // Body cells keep the column border for resizing.
+  assert.equal(resolveInsertTarget({ x: 252, y: 180 }, table, rowRects, colRects), null);
+  assert.deepEqual(resolveInsertTarget({ x: 300, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
+  assert.equal(resolveInsertTarget({ x: 300, y: 148 }, table, rowRects, colRects), null);
+  assert.equal(resolveInsertTarget({ x: 20, y: 166 }, table, rowRects, colRects), null);
 });

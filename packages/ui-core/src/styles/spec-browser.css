@@ -3254,16 +3254,24 @@ a[data-spec-link]:focus-visible,
   border-color: transparent;
 }
 
+.sb-table-insert-line {
+  position: absolute;
+  z-index: 7;
+  border-radius: 2px;
+  background: var(--sb-accent);
+  pointer-events: none;
+}
+
 .sb-table-insert-marker {
   position: absolute;
   z-index: 8;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--sb-accent);
-  background: var(--sb-bg);
-  color: var(--sb-accent);
+  border: 0;
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
@@ -3278,13 +3286,12 @@ a[data-spec-link]:focus-visible,
 .sb-table-insert-marker::before {
   content: '';
   position: absolute;
-  inset: -8px;
+  inset: -10px;
   border-radius: 999px;
 }
 
 .sb-table-insert-marker:hover {
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
+  filter: brightness(1.12);
 }
 
 /* Tables (View & Edit Parity + Zero-Footprint Handles) */
@@ -3604,16 +3611,26 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-row-handle-btn {
-  width: 18px;
+  width: 22px;
   height: 22px;
   top: 4px;
-  left: -9px;
+  left: -28px;
+}
+
+/* Bridges the small gap to the table so the pointer never leaves the button's area on the way in. */
+.sb-row-handle-btn::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: 0;
+  right: -10px;
 }
 
 .sb-col-handle-btn {
-  width: 22px;
-  height: 16px;
-  top: -8px;
+  width: 24px;
+  height: 22px;
+  top: 4px;
   left: 50%;
 }
 
@@ -3748,19 +3765,24 @@ th:focus-within .sb-col-handle-btn,
   padding-left: 18px;
 }
 
+/* Any cell can resize its column: the grab strip sits on the cell's right border. */
+:where(.spec-table-wrap, .sb-edit-table) td {
+  position: relative;
+}
+
 .sb-col-resize-handle {
   position: absolute;
   top: 0;
-  right: -3px;
-  width: 6px;
+  right: -4px;
+  width: 8px;
   height: 100%;
   cursor: col-resize;
   z-index: 5;
 }
 
-.sb-col-resize-handle:hover {
-  background: var(--sb-accent);
-  opacity: 0.65;
+/* While a column's border is hovered or dragged, the whole column line lights up. */
+.sb-col-edge-hot {
+  box-shadow: inset -2px 0 0 var(--sb-accent);
 }
 
 /* Drag & Drop and Empty States */
