@@ -292,7 +292,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
   let drawerPinned = dockedPanel;
   let drawerWidth = 280;
-  let contentWidth: 'centered' | 'full' = 'centered';
+  let contentWidth: 'centered' | 'full' = 'full';
   let rightPanelCollapsed = false;
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
