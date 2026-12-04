@@ -2240,6 +2240,17 @@ body::-webkit-scrollbar-button,
   max-width: 1100px;
   margin: 0 auto;
   padding: var(--space-20) var(--space-24) 64px 60px;
+  /* Like Word: the text cursor shows anywhere over the page, not only over letters. */
+  cursor: text;
+}
+
+/* Controls, pictures and the file panels inside the page keep their normal cursor. */
+.sb-doc :where(.sb-doc-top-accordions, button, [role="button"], select, summary, input:not([type="text"]):not([type="search"]), img, svg, canvas, iframe, video, hr, [contenteditable="false"]) {
+  cursor: default;
+}
+
+.sb-doc :where(a[href], button:not(:disabled), [role="button"], summary, select, input[type="checkbox"], input[type="radio"]) {
+  cursor: pointer;
 }
 
 a[data-spec-link],
