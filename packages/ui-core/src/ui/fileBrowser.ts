@@ -120,6 +120,9 @@ function collectDirPaths(nodes: FileTreeNode[]): string[] {
   return dirs;
 }
 
+/** How long typing must pause before a large tree is filtered. */
+const FILTER_PAUSE_MS = 200;
+
 export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBrowserController {
   let review: FileBrowserReviewState = { active: false, counts: new Map() };
   const el = doc.createElement('div');
@@ -139,6 +142,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
     </div>
     <div class="sb-tree-wrap">
+      <div class="sb-fb-busy sb-fb-search-busy" role="progressbar" aria-label="Filtering files" hidden><div class="sb-fb-busy-bar"></div></div>
       <div class="sb-tree-sticky" aria-hidden="true" hidden><div class="sb-tree-sticky-inner"></div></div>
       <div class="sb-tree"></div>
     </div>`;
@@ -729,9 +733,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     render();
   });
 
+  const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
+  let filterTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Trees at least this big redraw slowly: wait for a typing pause and show a loading bar meanwhile. */
+  const SLOW_TREE_NODES = 500;
+  const countNodes = (nodes: FileTreeNode[]): number =>
+    nodes.reduce((n, node) => n + 1 + countNodes(node.children ?? []), 0);
+
   function onFilterChanged() {
     filterClearEl.hidden = searchEl.value === '';
-    render();
+    if (filterTimer) clearTimeout(filterTimer);
+    if (countNodes(cachedTree) < SLOW_TREE_NODES) {
+      filterTimer = null;
+      render();
+      return;
+    }
+    searchBusyEl.hidden = false;
+    filterTimer = setTimeout(() => {
+      filterTimer = null;
+      render();
+      searchBusyEl.hidden = true;
+    }, FILTER_PAUSE_MS);
   }
   function clearFilter() {
     if (searchEl.value === '') return;
