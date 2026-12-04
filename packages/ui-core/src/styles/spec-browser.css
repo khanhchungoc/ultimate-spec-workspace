@@ -1716,6 +1716,10 @@ body::-webkit-scrollbar-button,
   }
 }
 
+.sb-tree-dir:is(.is-active-parent, .is-active-ancestor) + .sb-tree-children::before {
+  opacity: 1;
+}
+
 .sb-tree-dir.is-active-parent + .sb-tree-children::before {
   background: var(--sb-guide-highlight);
 }

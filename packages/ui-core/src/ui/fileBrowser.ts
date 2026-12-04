@@ -374,7 +374,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           if (!childrenHtml && q) return '';
           const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
           const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
-          const activeParentCls = isActiveParent ? ' is-active-parent' : '';
+          // Every folder on the open file's path keeps its guide line visible (others show on hover).
+          const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
+          const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
           const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
           const dirMarker = fileActivityMarker(n.path, true);
           const childrenWrap = isCollapsed
