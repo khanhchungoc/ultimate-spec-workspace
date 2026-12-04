@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Comments reworked. A comment on a whole paragraph now highlights the whole paragraph (it was cut off after about 240 characters). You can comment on text that runs across paragraphs, lists and other blocks; it no longer ends up as "orphaned". Once the file is committed in Git, each comment shows who wrote it and when. In the comment box, Shift+Enter or Alt+Enter adds a line break. In the Comments panel, Edit is a pencil that shows when you hover the text, "Close" is now "Resolve" (and "Closed" is "Resolved"), and Delete is an icon.
 - Markdown files now open in Ultimate Spec Explorer by default after install. To see the source, use "Reopen Editor With… → Text Editor"; a choice you already made for `.md` is kept. HTML files stay opt-in through "Open With".
 - The link toolbar now appears above the link (below only when there is no room) and uses icons instead of text labels; hover an icon for its name.
 - The Fit button is gone from the top bar while editing a table. "Fit table to width" is still in the table's menu.

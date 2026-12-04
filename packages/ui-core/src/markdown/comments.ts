@@ -21,6 +21,8 @@ export type CommentTargetKind =
 export interface CommentTarget {
   kind: CommentTargetKind;
   quote?: string;
+  /** Text selection that runs into later blocks: the last words selected in the final block. */
+  endQuote?: string;
   occ?: number;
   line?: number;
   row?: number;
@@ -153,6 +155,9 @@ function buildTargetFromAttrs(attrs: Record<string, string>): CommentTarget | un
   if (attrs.quote !== undefined && attrs.quote !== '') {
     target.quote = attrs.quote;
   }
+  if (attrs.end !== undefined && attrs.end !== '') {
+    target.endQuote = attrs.end;
+  }
   if (attrs.occ !== undefined) {
     const occ = Number(attrs.occ);
     if (Number.isInteger(occ) && occ >= 1) target.occ = occ;
@@ -224,12 +229,19 @@ export function parseCommentBlockRaw(raw: string): ParsedComment | null {
   };
 }
 
+/** Long enough to cover a whole paragraph, so the highlight spans everything that was selected. */
+const MAX_QUOTE_CHARS = 2000;
+const MAX_END_QUOTE_CHARS = 200;
+
 function serializeTargetAttrs(target?: CommentTarget): string {
   if (!target) return '';
   const parts: string[] = [`kind="${escapeAttrValue(target.kind)}"`];
   if (target.quote !== undefined && target.quote.trim() !== '') {
-    const capped = target.quote.trim().slice(0, 240);
+    const capped = target.quote.trim().slice(0, MAX_QUOTE_CHARS);
     parts.push(`quote="${escapeAttrValue(capped)}"`);
+  }
+  if (target.endQuote !== undefined && target.endQuote.trim() !== '') {
+    parts.push(`end="${escapeAttrValue(target.endQuote.trim().slice(-MAX_END_QUOTE_CHARS))}"`);
   }
   if (target.occ !== undefined && Number.isInteger(target.occ) && target.occ > 1) {
     parts.push(`occ="${target.occ}"`);
@@ -329,7 +341,7 @@ function resolveTargetLabelAndPreview(
     case 'text':
       return {
         targetLabel: 'Text',
-        targetPreview: t.quote || fallback.preview,
+        targetPreview: t.endQuote ? `${t.quote ?? ''} … ${t.endQuote}` : t.quote || fallback.preview,
       };
     case 'section':
       return {
@@ -393,6 +405,7 @@ function looseText(s: string): string {
   return s
     .replace(/\]\([^)]*\)/g, ']')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, ' ')
     .replace(/[*_`~\\\[\]#>|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -407,13 +420,19 @@ function looseText(s: string): string {
 export function isCommentOrphaned(
   parsed: ParsedComment,
   targetBlock: SpecBlock | null,
-  anchoredToNext: boolean
+  anchoredToNext: boolean,
+  laterBlocks: SpecBlock[] = []
 ): boolean {
   if (!targetBlock || !anchoredToNext) return true;
   const t = parsed.target;
   if (!t?.quote || !['text', 'line', 'tableRow', 'tableCell'].includes(t.kind)) return false;
   const quote = looseText(t.quote);
-  return quote !== '' && !looseText(targetBlock.raw).includes(quote);
+  if (quote !== '' && !looseText(targetBlock.raw).includes(quote)) return true;
+  if (t.kind === 'text' && t.endQuote) {
+    const end = looseText(t.endQuote);
+    return end !== '' && !laterBlocks.some((b) => looseText(b.raw).includes(end));
+  }
+  return false;
 }
 
 /**
@@ -473,7 +492,12 @@ export function extractDocumentComments(blocks: SpecBlock[]): SpecCommentItem[] 
       targetLineRange,
       targetLabel,
       targetPreview,
-      orphaned: isCommentOrphaned(parsed, targetBlock, anchoredToNext),
+      orphaned: isCommentOrphaned(
+        parsed,
+        targetBlock,
+        anchoredToNext,
+        targetBlockIdx >= 0 ? blocks.slice(targetBlockIdx + 1) : []
+      ),
     });
   }
 
