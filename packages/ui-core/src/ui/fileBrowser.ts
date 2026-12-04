@@ -9,7 +9,6 @@ import {
   TREE_SPACER_HTML,
   treeChevronHtml,
   treeFileIconHtml,
-  treeHeadingPadding,
   treeRowPadding,
   iconSvg,
 } from './icons.ts';
@@ -28,6 +27,7 @@ import {
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
+import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
   changeMarkerHtml,
   groupNoteSlot,
@@ -36,8 +36,8 @@ import {
 } from './fileBrowserChrome.ts';
 
 /**
- * The file browser: header, filter, folder breadcrumbs, tree with heading
- * expansion and live change markers. ONE component, mounted in two places:
+ * The file browser: header, filter, folder breadcrumbs, tree, outline pane
+ * and live change markers. ONE component, mounted in two places:
  * the spec browser's Files drawer and the VS Code sidebar view. Anything
  * either place shows comes from here, so features never drift apart.
  * Host-specific chrome (drawer pin/close/resize) is added by the host into
@@ -46,12 +46,14 @@ import {
 
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
-  /** File text, used to list a Markdown file's headings. */
+  /** File text, used to list the open Markdown file's headings in the Outline pane. */
   readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
   open(path: string, headingSlug: string | null): void;
   /** Persist the expanded folders. */
   saveExpandedDirs(dirs: string[]): void;
+  /** Persist the Outline pane's open/closed state and height. */
+  saveOutline?(state: OutlineState): void;
   /** Activity changed (lets the host refresh things like an "Updating" badge). */
   onActivityChange?(): void;
   /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
@@ -79,10 +81,11 @@ export interface FileBrowserController {
   render(): void;
   /** The file open in the browser; `text` refreshes its heading list. */
   setActivePath(path: string, text?: string): void;
-  /** Whether the active file is still showing in the host (false: its tab closed or another tab has focus). Default true. */
-  setActiveShown(shown: boolean): void;
-  /** Refresh a file's heading list (re-renders only if it is expanded). */
+  /** Refresh a file's heading list in the Outline pane. */
   updateHeadings(path: string, text: string): void;
+  /** Highlight the heading in view in the Outline pane ('' for none). */
+  setActiveHeading(slug: string): void;
+  setOutlineState(state: Partial<OutlineState> | undefined): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
@@ -142,6 +145,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       </nav>
       <div class="sb-tree"></div>
     </div>`;
+  const outline = createOutlinePane(doc, {
+    open: (slug) => activateFile(activePath, slug),
+    save: (state) => host.saveOutline?.(state),
+  });
+  el.appendChild(outline.el);
+  /** The Outline's height limits depend on the room left under the filter row. */
+  function layoutOutline() {
+    const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    outline.layout(el.clientHeight - top);
+  }
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutOutline).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
@@ -150,14 +164,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const treeBreadcrumbsEl = el.querySelector('.sb-tree-breadcrumbs') as HTMLElement;
   const treeBreadcrumbsInnerEl = el.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
+  const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
 
   let cachedTree: FileTreeNode[] = [];
   /** Shown instead of the list until a tree has loaded, or when loading failed. */
   let statusText: string | null = 'Loading files…';
   let activePath = '';
-  let activeShown = true;
   const expandedDirs = new Set<string>();
-  const expandedHeadingFiles = new Set<string>();
   const fileHeadingsCache = new Map<string, Heading[]>();
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -185,7 +198,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     treeEl
       .querySelectorAll<HTMLElement>(
-        '.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+        '.sb-tree-item[data-open-path], .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
       )
       .forEach((node) => {
         const isDir = node.dataset.toggleDir !== undefined;
@@ -220,6 +233,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
     fileActivity.record(path, activePath, kind, Date.now() - ageMs);
     if (kind !== 'changed') scheduleTreeRefresh();
+    else if (path === activePath && ageMs === 0) void loadHeadings(path);
     updateActivityUi();
     if (ageMs >= UPDATING_WINDOW_MS) return;
     clearTimeout(fileActivityTimers.get(path));
@@ -370,23 +384,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
         }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
-        const isMd = isMarkdownFile(n.path);
-        const isExpanded = isMd && expandedHeadingFiles.has(n.path);
-        const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
         const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-        let headingsHtml = '';
-        if (isExpanded) {
-          const headings = fileHeadingsCache.get(n.path) ?? [];
-          headingsHtml = headings
-            .map(
-              (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${treeHeadingPadding(depth, h.depth)}px;--sb-depth:${depth};--sb-hlevel:${h.depth - 1};--sb-hx:${treeHeadingPadding(depth, 1)}px"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
-            )
-            .join('');
-        }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
       })
       .join('');
   }
@@ -452,7 +453,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
     const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
     const focusKey = focused
-      ? (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+      ? (['toggleDir', 'openPath', 'dismissDeleted'] as const)
           .map((k) => focused.dataset[k] ?? '')
           .join('\u0000')
       : null;
@@ -466,7 +467,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) =>
-          (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+          (['toggleDir', 'openPath', 'dismissDeleted'] as const)
             .map((k) => node.dataset[k] ?? '')
             .join('\u0000') === focusKey
       );
@@ -502,30 +503,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     host.saveExpandedDirs(Array.from(expandedDirs));
   }
 
+  function showOutline() {
+    outline.setFile(
+      activePath.split('/').pop() ?? '',
+      isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : []
+    );
+  }
+
+  /** Reads the file and refreshes its headings (the cached list shows meanwhile). */
   async function loadHeadings(path: string) {
+    if (!isMarkdownFile(path)) return;
     try {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(await host.readText(path)));
-      if (expandedHeadingFiles.has(path)) render();
+      if (path === activePath) showOutline();
     } catch {
-      // Unreadable file: the row just shows no headings.
+      // Unreadable file: the Outline just shows no headings.
     }
   }
 
   function activateFile(filePath: string, headingSlug: string | null) {
-    if (!headingSlug && isMarkdownFile(filePath)) {
-      if (filePath === activePath && activeShown) {
-        // Clicking the open file (still showing) toggles its heading list.
-        if (expandedHeadingFiles.has(filePath)) {
-          expandedHeadingFiles.delete(filePath);
-        } else {
-          expandedHeadingFiles.add(filePath);
-          void loadHeadings(filePath); // refresh: the open file may have been edited
-        }
-        render();
-        return;
-      }
-      expandedHeadingFiles.add(filePath);
-    }
     // Opening clears its change marker, also for files shown outside the spec browser.
     fileActivity.markSeen(filePath);
     updateActivityUi();
@@ -578,7 +574,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
-      activateFile(target.dataset.openPath, target.dataset.openHeading ?? null);
+      activateFile(target.dataset.openPath, null);
       return true;
     }
     return false;
@@ -662,7 +658,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
   treeEl.addEventListener('keydown', (e) => {
     if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]:not(.sb-tree-heading)') as HTMLElement | null;
+      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]') as HTMLElement | null;
       if (row?.dataset.openPath) {
         e.preventDefault();
         requestFileNote(row.dataset.openPath, row);
@@ -702,24 +698,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl,
     reload,
     render: () => render(),
-    setActiveShown(shown) {
-      activeShown = shown;
-    },
     setActivePath(path, text) {
       activePath = path;
       if (path) fileActivity.markSeen(path);
-      if (text !== undefined) {
-        fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      } else if (expandedHeadingFiles.has(path) && !fileHeadingsCache.has(path)) {
-        void loadHeadings(path);
-      }
+      if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      else void loadHeadings(path);
+      showOutline();
       updateActivityUi();
       render();
     },
     updateHeadings(path, text) {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      if (expandedHeadingFiles.has(path)) render();
+      if (path === activePath) showOutline();
     },
+    setActiveHeading: (slug) => outline.setActive(slug),
+    setOutlineState: (state) => outline.setState(state),
     setExpandedDirs(dirs) {
       expandedDirs.clear();
       for (const dir of restoreExpandedDirs(dirs)) expandedDirs.add(dir);
