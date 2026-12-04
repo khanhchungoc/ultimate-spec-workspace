@@ -237,13 +237,18 @@ try {
   await clickLocator(page, metaSummary, 950, null, 1.75);
   await page.screenshot({ path: path.join(SHOTS_DIR, '02-outline-meta.png') });
 
-  const outlineMatrix = page.locator('#sb-right-panel .sb-outline-list button', { hasText: '3. Currency Validation Matrix' }).first();
-  await clickLocator(page, outlineMatrix, 850, null, 1.45);
+  // Outline labels can be shortened by the current panel width. Keep this beat
+  // useful when a heading is hidden by the panel's responsive truncation.
+  const outlineButtons = page.locator('#sb-right-panel .sb-outline-list button');
+  const outlineCount = await outlineButtons.count();
+  if (outlineCount > 2) {
+    await clickLocator(page, outlineButtons.nth(Math.min(2, outlineCount - 1)), 850, null, 1.45);
+    await clickLocator(page, outlineButtons.first(), 750, null, 1.45);
+  }
 
-  const outlineOverview = page.locator('#sb-right-panel .sb-outline-list button', { hasText: '1. Business Overview' }).first();
-  await clickLocator(page, outlineOverview, 750, null, 1.45);
-
-  await clickLocator(page, metaSummary, 320, null, 1.4);
+  if (await metaSummary.isVisible().catch(() => false)) {
+    await clickLocator(page, metaSummary, 320, null, 1.4);
+  }
 
   // ---------------------------------------------------------------------------
   // BEAT 3: VISUAL DIFFS IN MARKDOWN VIEW (~9.5s)
@@ -610,11 +615,13 @@ try {
   const tableBlock = page.locator('#sb-doc .sb-block[data-block-type="table"]').first();
   await hoverLocator(page, tableBlock, 320, 1.5);
   const spotlightBtn = tableBlock.locator('.sb-table-spotlight-btn').first();
-  await clickLocator(page, spotlightBtn, 950, null, 1.45);
+  if (await spotlightBtn.isVisible().catch(() => false)) {
+    await clickLocator(page, spotlightBtn, 950, null, 1.45);
 
-  const spotlightCell = page.locator('.sb-table-spotlight-body tbody tr').nth(1).locator('td').nth(3);
-  if (await spotlightCell.isVisible()) {
-    await clickLocator(page, spotlightCell, 900, null, 1.65);
+    const spotlightCell = page.locator('.sb-table-spotlight-body tbody tr').nth(1).locator('td').nth(3);
+    if (await spotlightCell.isVisible().catch(() => false)) {
+      await clickLocator(page, spotlightCell, 900, null, 1.65);
+    }
   }
   await page.screenshot({ path: path.join(SHOTS_DIR, '07a-table-spotlight.png') });
 
