@@ -464,6 +464,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onAddFileNote: (path, anchor) =>
       openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
     fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
+    addWorkspaceFolder: adapter.addWorkspaceFolder,
+    removeWorkspaceFolder: adapter.removeWorkspaceFolder,
   });
   drawerEl.appendChild(fileBrowser.el);
   // Docked panel: no pin or close, the toolbar button is the only toggle.
@@ -1192,54 +1194,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
   }
 
-  // Who wrote each comment: the author of the oldest recent commit that already holds this exact
-  // comment text. Comments not yet committed show no name. Looks back 30 commits at most.
+  // Who created each comment, resolved from its stable marker ID in Git.
   const commentAuthorCache = new Map<string, string>();
-  const commitTextCache = new Map<string, string>();
   let commentAuthorSeq = 0;
   async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
-    const git = adapter.capabilities.gitHistory ? adapter.git : undefined;
+    const git = adapter.capabilities.gitHistory ? adapter.gitComments : undefined;
     const path = activePath;
     if (!git || !path) return;
     const seq = ++commentAuthorSeq;
-    const norm = (t: string) => t.replace(/\r\n/g, '\n');
-    const keyOf = (raw: string) => `${path}\n${raw}`;
+    const keyOf = (comment: SpecCommentItem) => `${path}\n${comment.id ?? comment.blockId}`;
     const publish = () => {
       const out = new Map<string, string>();
       for (const c of docComments) {
-        const label = commentAuthorCache.get(keyOf(c.raw));
-        if (label) out.set(c.raw, label);
+        const label = commentAuthorCache.get(keyOf(c));
+        if (label) out.set(c.id ?? c.blockId, label);
       }
       commentsController.setAuthors(out);
     };
     publish();
-    const pending = docComments.filter((c) => !commentAuthorCache.has(keyOf(c.raw)));
+    const pending = docComments.filter((c) => !commentAuthorCache.has(keyOf(c)));
     if (pending.length === 0) return;
     try {
-      const log = await git.getLog(path, { limit: 30 });
-      if (log.status !== 'ok') return;
-      const found = new Map<string, GitCommitInfo>();
-      const stopped = new Set<string>();
-      for (const commit of log.commits) {
-        if (pending.every((c) => stopped.has(c.raw))) break;
-        const textKey = `${path}@${commit.hash}`;
-        let text = commitTextCache.get(textKey);
-        if (text === undefined) {
-          text = norm(await git.getFileAtCommit(path, commit.hash));
-          commitTextCache.set(textKey, text);
-        }
-        for (const c of pending) {
-          if (stopped.has(c.raw)) continue;
-          if (text.includes(norm(c.raw))) found.set(c.raw, commit);
-          else stopped.add(c.raw);
-        }
-      }
-      for (const [raw, commit] of found) {
-        const when = new Date(commit.authorDate);
-        const date = Number.isNaN(when.getTime())
-          ? ''
-          : ` · ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
-        commentAuthorCache.set(keyOf(raw), `${commit.authorName}${date}`);
+      for (const comment of pending) {
+        const origin = await git.getOrigin(path, comment.id ?? comment.blockId);
+        if (origin.status === 'unavailable') continue;
+        const when = origin.status === 'committed' ? new Date(origin.authorDate) : null;
+        const date = when && !Number.isNaN(when.getTime())
+          ? ` · ${when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+          : '';
+        const name = origin.authorName ?? 'Draft';
+        const suffix = origin.status === 'draft' ? ' · Draft' : origin.verified ? ' · Verified' : '';
+        commentAuthorCache.set(keyOf(comment), `${name}${date}${suffix}`);
       }
     } catch {
       return;

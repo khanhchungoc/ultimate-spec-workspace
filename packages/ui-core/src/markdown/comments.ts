@@ -30,6 +30,7 @@ export interface CommentTarget {
 }
 
 export interface ParsedComment {
+  id?: string;
   status: CommentStatus;
   text: string;
   replies: string[];
@@ -50,6 +51,13 @@ export interface SpecCommentItem extends ParsedComment {
   targetPreview: string;
   /** True when the anchor block is gone or the quoted text is no longer in it. */
   orphaned: boolean;
+}
+
+const COMMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/;
+
+export function createCommentId(): string {
+  const cryptoApi = globalThis.crypto as Crypto | undefined;
+  return `c-${cryptoApi?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`}`;
 }
 
 const VALID_KINDS = new Set<CommentTargetKind>([
@@ -195,6 +203,7 @@ export function parseCommentBlockRaw(raw: string): ParsedComment | null {
   if (!parsedHeader) return null;
 
   const target = buildTargetFromAttrs(parsedHeader.attrs);
+  const id = parsedHeader.attrs.id && COMMENT_ID_RE.test(parsedHeader.attrs.id) ? parsedHeader.attrs.id : undefined;
   const bodyRaw = inner.slice(parsedHeader.colonIdx + 1);
   const lines = bodyRaw.replace(/\r\n/g, '\n').split('\n');
 
@@ -222,6 +231,7 @@ export function parseCommentBlockRaw(raw: string): ParsedComment | null {
     .filter((r) => r.length > 0);
 
   return {
+    ...(id ? { id } : {}),
     status,
     text,
     replies: cleanReplies,
@@ -265,7 +275,10 @@ function serializeTargetAttrs(target?: CommentTarget): string {
 export function serializeCommentMarkdown(comment: ParsedComment): string {
   const status: CommentStatus = comment.status === 'resolved' ? 'resolved' : 'open';
   const safeText = escapeCommentContent(comment.text).trim() || 'Comment';
-  const attrs = serializeTargetAttrs(comment.target);
+  const attrs = [
+    comment.id && COMMENT_ID_RE.test(comment.id) ? `id="${escapeAttrValue(comment.id)}"` : '',
+    serializeTargetAttrs(comment.target),
+  ].filter(Boolean).join(' ');
   const attrPrefix = attrs ? ` ${attrs}` : '';
   const safeReplies = comment.replies
     .map((r) => escapeCommentContent(r).trim())

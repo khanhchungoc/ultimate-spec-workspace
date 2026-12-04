@@ -61,6 +61,8 @@ export interface FileBrowserHost {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Delegate right-click menu to VS Code's native `webview/context` menu (sidebar only). */
   nativeContextMenu?: boolean;
+  addWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(): Promise<void>;
 }
 
 /** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
@@ -133,6 +135,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-drawer-header-actions">
+        <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">+ Folder</button>
+        <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">− Folder</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
       </div>
     </div>
@@ -160,12 +164,19 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
+  const addWorkspaceFolderBtnEl = el.querySelector('.sb-fb-add-workspace-folder') as HTMLButtonElement;
+  const removeWorkspaceFolderBtnEl = el.querySelector('.sb-fb-remove-workspace-folder') as HTMLButtonElement;
   const searchEl = el.querySelector('.sb-drawer-search') as HTMLInputElement;
   const filterClearEl = el.querySelector('.sb-fb-filter-clear') as HTMLButtonElement;
   const stickyEl = el.querySelector('.sb-tree-sticky') as HTMLElement;
   const stickyInnerEl = el.querySelector('.sb-tree-sticky-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
   const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
+
+  addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
+  removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
+  addWorkspaceFolderBtnEl.addEventListener('click', () => void host.addWorkspaceFolder?.().then(() => reload()));
+  removeWorkspaceFolderBtnEl.addEventListener('click', () => void host.removeWorkspaceFolder?.().then(() => reload()));
 
   let cachedTree: FileTreeNode[] = [];
   /** Shown instead of the list until a tree has loaded, or when loading failed. */
