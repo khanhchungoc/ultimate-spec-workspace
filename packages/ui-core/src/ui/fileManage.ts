@@ -1,5 +1,13 @@
 import type { FileOp, FileOpResult } from '../adapter.ts';
-import { TREE_BASE_PAD, TREE_ICON, TREE_INDENT, TREE_SPACER_HTML, getFileTreeIconName, iconSvg } from './icons.ts';
+import {
+  TREE_BASE_PAD,
+  TREE_ICON,
+  TREE_INDENT,
+  TREE_SPACER_HTML,
+  getFileTreeIconName,
+  iconSvg,
+  type IconName,
+} from './icons.ts';
 
 /**
  * File management for the shared file browser: multi-select, right-click
@@ -96,6 +104,7 @@ export type FileMenuAction =
   | 'duplicate'
   | 'copyPath'
   | 'copyRelativePath'
+  | 'bookmark'
   | 'reveal'
   | 'rename'
   | 'delete';
@@ -114,6 +123,8 @@ export interface FileManageContext {
   isExpanded(dirPath: string): boolean;
   expandDir(dirPath: string): void;
   open(path: string): void;
+  /** Bookmark a file or folder from the tree context menu. */
+  onBookmark?: (path: string, kind: 'file' | 'dir') => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
 }
@@ -377,6 +388,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     duplicate: (row: Row) => void run({ op: 'duplicate', paths: pathsFor(row) }),
     copyPath: (row: Row) => void fileOp({ op: 'copyPath', paths: pathsFor(row) }),
     copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
+    bookmark: (row: Row) => ctx.onBookmark?.(row.path, row.isDir ? 'dir' : 'file'),
     reveal: (row: Row) => void fileOp({ op: 'reveal', path: row.path }),
     rename: (row: Row) => startRename(row),
     delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
@@ -390,7 +402,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   menuEl.hidden = true;
   ctx.hostEl.appendChild(menuEl);
 
-  type Item = { label: string; keys?: string; run: () => void; danger?: boolean } | 'sep';
+  type Item = { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean } | 'sep';
 
   function closeMenu() {
     if (menuEl.hidden) return;
@@ -403,32 +415,36 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     if (!row) select([]);
     const many = row ? pathsFor(row).length > 1 : false;
     const items: Item[] = [
-      { label: 'New File…', run: () => actions.newFile(row) },
-      { label: 'New Folder…', run: () => actions.newFolder(row) },
-      { label: 'Add Files…', run: () => actions.addFiles(row) },
+      { label: 'New File…', icon: 'file-plus', run: () => actions.newFile(row) },
+      { label: 'New Folder…', icon: 'folder-plus', run: () => actions.newFolder(row) },
+      { label: 'Add Files…', icon: 'upload', run: () => actions.addFiles(row) },
       'sep',
     ];
     if (row) {
       items.push(
-        { label: 'Cut', keys: `${MOD}X`, run: () => actions.cut(row) },
-        { label: 'Copy', keys: `${MOD}C`, run: () => actions.copy(row) },
-        { label: 'Paste', keys: `${MOD}V`, run: () => actions.paste(row) },
-        { label: 'Duplicate', keys: `${MOD}D`, run: () => actions.duplicate(row) },
+        { label: 'Cut', icon: 'scissors', keys: `${MOD}X`, run: () => actions.cut(row) },
+        { label: 'Copy', icon: 'copy', keys: `${MOD}C`, run: () => actions.copy(row) },
+        { label: 'Paste', icon: 'clipboard-paste', keys: `${MOD}V`, run: () => actions.paste(row) },
+        { label: 'Duplicate', icon: 'files', keys: `${MOD}D`, run: () => actions.duplicate(row) },
         'sep',
-        { label: 'Copy Path', run: () => actions.copyPath(row) },
-        { label: 'Copy Relative Path (Markdown link)', run: () => actions.copyRelativePath(row) },
+        { label: 'Copy Path', icon: 'copy', run: () => actions.copyPath(row) },
+        { label: 'Copy Relative Path (Markdown link)', icon: 'link', run: () => actions.copyRelativePath(row) },
         'sep'
       );
-      if (!many) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row) }, 'sep');
-      if (!many) items.push({ label: 'Rename…', keys: 'F2', run: () => actions.rename(row) });
+      if (!many) {
+        if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
+        items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) }, 'sep');
+      }
+      if (!many) items.push({ label: 'Rename…', icon: 'edit', keys: 'F2', run: () => actions.rename(row) });
       items.push({
         label: many ? `Delete ${pathsFor(row).length} Items` : 'Delete',
+        icon: 'trash',
         keys: isMac ? '⌘⌫' : 'Delete',
         run: () => actions.delete(row),
         danger: true,
       });
     } else {
-      items.push({ label: 'Paste', keys: `${MOD}V`, run: () => actions.paste(null) });
+      items.push({ label: 'Paste', icon: 'clipboard-paste', keys: `${MOD}V`, run: () => actions.paste(null) });
     }
 
     menuEl.replaceChildren(
@@ -444,9 +460,13 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         btn.setAttribute('role', 'menuitem');
         btn.tabIndex = -1;
         if (item.danger) btn.classList.add('sb-ctx-danger');
-        btn.innerHTML = `<span></span>${item.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
-        (btn.firstElementChild as HTMLElement).textContent = item.label;
-        if (item.keys) (btn.lastElementChild as HTMLElement).textContent = item.keys;
+        btn.innerHTML = `<span class="sb-fb-menu-main"><span class="sb-fb-menu-icon" aria-hidden="true">${iconSvg(item.icon, 14)}</span><span class="sb-fb-menu-label"></span></span>${item.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
+        const labelEl = btn.querySelector('.sb-fb-menu-label') as HTMLElement | null;
+        if (labelEl) labelEl.textContent = item.label;
+        if (item.keys) {
+          const keysEl = btn.querySelector('.sb-fb-menu-keys') as HTMLElement | null;
+          if (keysEl) keysEl.textContent = item.keys;
+        }
         btn.addEventListener('click', () => {
           closeMenu();
           row?.el.focus();
@@ -512,6 +532,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'duplicate':
       case 'copyPath':
       case 'copyRelativePath':
+      case 'bookmark':
       case 'reveal':
       case 'rename':
       case 'delete':

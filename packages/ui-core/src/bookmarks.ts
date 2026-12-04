@@ -14,8 +14,23 @@ export interface Bookmark {
   kind: 'file' | 'dir';
   anchor?: BookmarkAnchor;
   label: string;
+  /** Parent folder id; undefined/empty means root. */
+  parentId?: string;
   createdAt: number;
 }
+
+export interface BookmarkFolder {
+  id: string;
+  name: string;
+  parentId?: string;
+  createdAt: number;
+}
+
+export type DeleteFolderMode = 'move-up' | 'delete-all';
+
+export type BookmarkTreeNode =
+  | { kind: 'folder'; folder: BookmarkFolder; children: BookmarkTreeNode[] }
+  | { kind: 'bookmark'; bookmark: Bookmark };
 
 export type BookmarkResolution =
   | { status: 'ok'; relPath: string }
@@ -102,4 +117,238 @@ export function findBlockIndex(anchor: BookmarkAnchor, blockTexts: readonly stri
   }
   const i = anchor.blockIndex;
   return i !== undefined && i >= 0 && i < blockTexts.length ? i : -1;
+}
+
+function withParentId<T extends { parentId?: string }>(item: T, parentId?: string): T {
+  const clean = parentId || undefined;
+  if (clean) return { ...item, parentId: clean };
+  const { parentId: _removed, ...rest } = item;
+  return rest as T;
+}
+
+/** Add a bookmark folder. Empty/whitespace names return null and leave the list unchanged. */
+export function addFolder(
+  folders: BookmarkFolder[],
+  name: string,
+  parentId?: string,
+  now: number = Date.now()
+): { folders: BookmarkFolder[]; folder: BookmarkFolder | null } {
+  const clean = name.trim();
+  if (!clean) return { folders, folder: null };
+  const existingIds = new Set(folders.map((f) => f.id));
+  let suffix = folders.length;
+  let id = `bmf-${now.toString(36)}-${suffix}`;
+  while (existingIds.has(id)) {
+    suffix++;
+    id = `bmf-${now.toString(36)}-${suffix}`;
+  }
+  const cleanParentId = parentId || undefined;
+  const folder: BookmarkFolder = cleanParentId
+    ? { id, name: clean, parentId: cleanParentId, createdAt: now }
+    : { id, name: clean, createdAt: now };
+  return { folders: [...folders, folder], folder };
+}
+
+export function renameFolder(folders: BookmarkFolder[], id: string, name: string): BookmarkFolder[] {
+  const clean = name.trim();
+  if (!clean) return folders;
+  return folders.map((f) => (f.id === id ? { ...f, name: clean } : f));
+}
+
+/** True if `candidateId` is `ancestorId` or nested anywhere inside `ancestorId`. Guards against cycles. */
+export function isDescendantFolder(
+  folders: readonly BookmarkFolder[],
+  candidateId: string,
+  ancestorId: string
+): boolean {
+  if (candidateId === ancestorId) return true;
+  const byId = new Map<string, BookmarkFolder>();
+  for (const f of folders) byId.set(f.id, f);
+  const visited = new Set<string>();
+  let cur: string | undefined = candidateId;
+  while (cur && !visited.has(cur)) {
+    visited.add(cur);
+    const parentId: string | undefined = byId.get(cur)?.parentId;
+    if (!parentId) return false;
+    if (parentId === ancestorId) return true;
+    cur = parentId;
+  }
+  return false;
+}
+
+/**
+ * Delete a bookmark folder.
+ * - `'move-up'`: reparent direct child folders and bookmarks to the deleted folder's parentId.
+ * - `'delete-all'`: remove the folder, all descendant folders, and all bookmarks inside them.
+ */
+export function deleteFolder(
+  folders: BookmarkFolder[],
+  bookmarks: Bookmark[],
+  id: string,
+  mode: DeleteFolderMode
+): { folders: BookmarkFolder[]; bookmarks: Bookmark[] } {
+  const target = folders.find((f) => f.id === id);
+  if (!target) return { folders, bookmarks };
+
+  if (mode === 'move-up') {
+    const nextParent = target.parentId || undefined;
+    const nextFolders = folders
+      .filter((f) => f.id !== id)
+      .map((f) => (f.parentId === id ? withParentId(f, nextParent) : f));
+    const nextBookmarks = bookmarks.map((b) => (b.parentId === id ? withParentId(b, nextParent) : b));
+    return { folders: nextFolders, bookmarks: nextBookmarks };
+  }
+
+  const removedIds = new Set<string>();
+  for (const f of folders) {
+    if (isDescendantFolder(folders, f.id, id)) removedIds.add(f.id);
+  }
+  return {
+    folders: folders.filter((f) => !removedIds.has(f.id)),
+    bookmarks: bookmarks.filter((b) => !b.parentId || !removedIds.has(b.parentId)),
+  };
+}
+
+/** Move a bookmark into `targetFolderId` (or root when omitted/empty). No-op if `folders` is given and target is missing. */
+export function moveBookmark(
+  bookmarks: Bookmark[],
+  id: string,
+  targetFolderId?: string,
+  folders?: readonly BookmarkFolder[]
+): Bookmark[] {
+  const nextParent = targetFolderId || undefined;
+  if (nextParent && folders && !folders.some((f) => f.id === nextParent)) return bookmarks;
+  return bookmarks.map((b) => (b.id === id ? withParentId(b, nextParent) : b));
+}
+
+/** Move a folder into `targetFolderId` (or root). Rejects moving into itself, any descendant, or a missing target. */
+export function moveFolder(
+  folders: BookmarkFolder[],
+  id: string,
+  targetFolderId?: string
+): BookmarkFolder[] {
+  if (!folders.some((f) => f.id === id)) return folders;
+  const nextParent = targetFolderId || undefined;
+  if (nextParent) {
+    if (!folders.some((f) => f.id === nextParent)) return folders;
+    if (isDescendantFolder(folders, nextParent, id)) return folders;
+  }
+  return folders.map((f) => (f.id === id ? withParentId(f, nextParent) : f));
+}
+
+/**
+ * Build a nested tree of bookmark folders (first) and bookmarks.
+ * Orphan `parentId`s fall back to root, and cyclic folder references are broken safely.
+ */
+export function buildBookmarkTree(
+  folders: readonly BookmarkFolder[],
+  bookmarks: readonly Bookmark[]
+): BookmarkTreeNode[] {
+  const folderById = new Map<string, BookmarkFolder>();
+  for (const f of folders) folderById.set(f.id, f);
+
+  const childFolders = new Map<string, BookmarkFolder[]>();
+  const childBookmarks = new Map<string, Bookmark[]>();
+  const pushFolder = (parentKey: string, folder: BookmarkFolder) => {
+    let list = childFolders.get(parentKey);
+    if (!list) {
+      list = [];
+      childFolders.set(parentKey, list);
+    }
+    list.push(folder);
+  };
+  const pushBookmark = (parentKey: string, bookmark: Bookmark) => {
+    let list = childBookmarks.get(parentKey);
+    if (!list) {
+      list = [];
+      childBookmarks.set(parentKey, list);
+    }
+    list.push(bookmark);
+  };
+
+  for (const f of folders) {
+    const parentKey = f.parentId && folderById.has(f.parentId) && f.parentId !== f.id ? f.parentId : '';
+    pushFolder(parentKey, f);
+  }
+  for (const b of bookmarks) {
+    const parentKey = b.parentId && folderById.has(b.parentId) ? b.parentId : '';
+    pushBookmark(parentKey, b);
+  }
+
+  const placed = new Set<string>();
+  const buildChildren = (parentKey: string, ancestors: Set<string>): BookmarkTreeNode[] => {
+    const nodes: BookmarkTreeNode[] = [];
+    for (const folder of childFolders.get(parentKey) ?? []) {
+      if (ancestors.has(folder.id) || placed.has(folder.id)) continue;
+      placed.add(folder.id);
+      const nextAncestors = new Set(ancestors);
+      nextAncestors.add(folder.id);
+      nodes.push({ kind: 'folder', folder, children: buildChildren(folder.id, nextAncestors) });
+    }
+    for (const bookmark of childBookmarks.get(parentKey) ?? []) {
+      nodes.push({ kind: 'bookmark', bookmark });
+    }
+    return nodes;
+  };
+
+  const rootNodes = buildChildren('', new Set());
+
+  // Any folder still unplaced belongs to a cycle; promote it to root without infinite recursion.
+  for (const folder of folders) {
+    if (placed.has(folder.id)) continue;
+    placed.add(folder.id);
+    const node: BookmarkTreeNode = {
+      kind: 'folder',
+      folder,
+      children: buildChildren(folder.id, new Set([folder.id])),
+    };
+    const firstBookmarkIdx = rootNodes.findIndex((n) => n.kind === 'bookmark');
+    if (firstBookmarkIdx === -1) rootNodes.push(node);
+    else rootNodes.splice(firstBookmarkIdx, 0, node);
+  }
+
+  return rootNodes;
+}
+
+/** Move `id` to the front of a recents list, deduplicated and trimmed to `limit` (default 10). */
+export function touchRecent(ids: readonly string[] | undefined, id: string, limit: number = 10): string[] {
+  if (limit <= 0) return [];
+  const rest = (ids ?? []).filter((x) => x !== id);
+  if (!id) return rest.slice(0, limit);
+  return [id, ...rest].slice(0, limit);
+}
+
+/** Drop ids from `recentIds` that no longer exist in `bookmarks`. */
+export function pruneRecentBookmarks(
+  recentIds: readonly string[] | undefined,
+  bookmarks: readonly Bookmark[]
+): string[] {
+  if (!recentIds?.length) return [];
+  const valid = new Set(bookmarks.map((b) => b.id));
+  return recentIds.filter((id) => valid.has(id));
+}
+
+/** Find an existing bookmark matching the normalized `absPath` and `anchor`. */
+export function findBookmark(
+  list: readonly Bookmark[],
+  absPath: string,
+  anchor?: BookmarkAnchor
+): Bookmark | undefined {
+  const normalized = normalizePath(absPath);
+  return list.find((b) => b.absPath === normalized && sameAnchor(b.anchor, anchor));
+}
+
+/** Collect all workspace-relative file and folder paths (plus `''` for root) for `resolveBookmark`. */
+export function collectKnownPaths(
+  nodes: readonly { path: string; kind: 'file' | 'dir'; children?: readonly any[] }[]
+): Set<string> {
+  const paths = new Set<string>(['']);
+  const walk = (items: readonly { path: string; kind: 'file' | 'dir'; children?: readonly any[] }[]) => {
+    for (const node of items) {
+      paths.add(normalizePath(node.path).replace(/^\//, ''));
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return paths;
 }

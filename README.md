@@ -38,7 +38,7 @@ Ultimate Spec Explorer gives business analysts and technical teams a visual work
 
 ### 1. Navigate the whole spec at a glance
 
-Use the **Spec Files** browser to move through a workspace, see files changed by an AI agent, and collect a whole-file citation. Open the **Outline** panel to browse the heading hierarchy, jump between sections, and track your current position. Expand **File Metadata** to see the active file's name, path, size, modified time, line count, and word count.
+Use the **Spec Files** browser to move through a workspace, see files changed by an AI agent, and collect a whole-file citation. Save frequently used files, folders, headings, or blocks in the collapsible **Bookmarks** tree (with nested folders and drag-to-move), jump anywhere with the **address bar** (`Ctrl+L` / `Cmd+L`) searching bookmarks, file names, headings, and full text across spec/doc files, or start from the **Home** page with your recent bookmarks and files. Open the **Outline** panel to browse the heading hierarchy, jump between sections, and track your current position. Expand **File Metadata** to see the active file's name, path, size, modified time, line count, and word count.
 
 Front matter is surfaced as readable metadata, including status, priority, and tags. Long specifications become something you can understand before you edit.
 
