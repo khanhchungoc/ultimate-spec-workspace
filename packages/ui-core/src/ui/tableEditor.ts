@@ -3,7 +3,6 @@ import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
 import {
-  computeFitToWidthColumnWidths,
   renderTableCellHtml,
   serializeTableCellHtml,
 } from '../markdown/tableCells.ts';
@@ -50,8 +49,6 @@ export interface TableEditorCallbacks {
   onDelete?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
-  /** Fit only makes sense for in-page tables; the full-screen view already fills the window. */
-  showFit?: boolean;
   onWidthsChange?: (colWidths: number[]) => void;
 }
 
@@ -182,13 +179,7 @@ export function mountTableEditor(
   wrap.className = 'sb-table-editor';
   wrap.style.position = 'relative';
 
-  const toolbar = createEditorToolbar(
-    callbacks.showFit === false
-      ? ''
-      : `<button type="button" class="sb-btn sb-btn-compact sb-fit-table" aria-label="Fit table to current UI width" title="Fit table to current UI width">${iconSvg('fit-width', 14)}<span>Fit</span></button>`,
-    blockEl,
-    callbacks.toolbarHost
-  );
+  const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
   const gridWrap = document.createElement('div');
   gridWrap.className = 'spec-table-wrap sb-table-grid-wrap';
@@ -1216,27 +1207,6 @@ export function mountTableEditor(
     cleanup();
     callbacks.onCancel();
   };
-
-  toolbar.addEventListener('click', (e) => {
-    const btn = (e.target as HTMLElement).closest('button');
-    if (!btn) return;
-
-    if (btn.classList.contains('sb-fit-table')) {
-      syncStateFromDom();
-      const thEls = Array.from(gridWrap.querySelectorAll('thead th')) as HTMLElement[];
-      const measured = headers.map((_, i) => {
-        const domW = thEls[i]?.getBoundingClientRect().width || thEls[i]?.offsetWidth || 0;
-        return domW > 0 ? domW : colWidths[i] || 140;
-      });
-      const containerWidth = Math.max(120, Math.floor((gridWrap.clientWidth || wrap.clientWidth) - 2));
-      colWidths = computeFitToWidthColumnWidths(measured, containerWidth);
-      hasColWidths = true;
-      renderGrid();
-      callbacks.onWidthsChange?.([...colWidths]);
-      checkDirty();
-      return;
-    }
-  });
 
   const onWindowResize = () => {
     applyEditStickyOffsets();
