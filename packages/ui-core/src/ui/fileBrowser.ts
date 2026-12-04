@@ -9,14 +9,15 @@ import {
   TREE_SPACER_HTML,
   treeChevronHtml,
   treeFileIconHtml,
-  treeHeadingPadding,
-  treeRowPadding,
+  treeIndentStep,
+  treeNeedsSlide,
+  treeSlideAmount,
   iconSvg,
 } from './icons.ts';
-import { animateFolderCollapse, animateFolderExpand, animateScrollLeft } from './motion.ts';
+import { nameIsClipped, treeLabelHtml, treeSharedLevels, treeTooltipParts } from './treeNames.ts';
+import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
   collapseMiddleBreadcrumbSegments,
-  computeExpandedFolderScrollLeft,
   computeTreeBreadcrumbTrail,
   getDirectParentDir,
   isTreeDirCollapsed,
@@ -28,6 +29,7 @@ import {
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
+import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
   changeMarkerHtml,
   groupNoteSlot,
@@ -36,8 +38,8 @@ import {
 } from './fileBrowserChrome.ts';
 
 /**
- * The file browser: header, filter, folder breadcrumbs, tree with heading
- * expansion and live change markers. ONE component, mounted in two places:
+ * The file browser: header, filter, folder breadcrumbs, tree, outline pane
+ * and live change markers. ONE component, mounted in two places:
  * the spec browser's Files drawer and the VS Code sidebar view. Anything
  * either place shows comes from here, so features never drift apart.
  * Host-specific chrome (drawer pin/close/resize) is added by the host into
@@ -46,12 +48,14 @@ import {
 
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
-  /** File text, used to list a Markdown file's headings. */
+  /** File text, used to list the open Markdown file's headings in the Outline pane. */
   readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
   open(path: string, headingSlug: string | null): void;
   /** Persist the expanded folders. */
   saveExpandedDirs(dirs: string[]): void;
+  /** Persist the Outline pane's open/closed state and height. */
+  saveOutline?(state: OutlineState): void;
   /** Activity changed (lets the host refresh things like an "Updating" badge). */
   onActivityChange?(): void;
   /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
@@ -79,10 +83,11 @@ export interface FileBrowserController {
   render(): void;
   /** The file open in the browser; `text` refreshes its heading list. */
   setActivePath(path: string, text?: string): void;
-  /** Whether the active file is still showing in the host (false: its tab closed or another tab has focus). Default true. */
-  setActiveShown(shown: boolean): void;
-  /** Refresh a file's heading list (re-renders only if it is expanded). */
+  /** Refresh a file's heading list in the Outline pane. */
   updateHeadings(path: string, text: string): void;
+  /** Highlight the heading in view in the Outline pane ('' for none). */
+  setActiveHeading(slug: string): void;
+  setOutlineState(state: Partial<OutlineState> | undefined): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
@@ -142,6 +147,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       </nav>
       <div class="sb-tree"></div>
     </div>`;
+  const outline = createOutlinePane(doc, {
+    open: (slug) => activateFile(activePath, slug),
+    save: (state) => host.saveOutline?.(state),
+  });
+  el.appendChild(outline.el);
+  /** The Outline's height limits depend on the room left under the filter row. */
+  function layoutOutline() {
+    const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    outline.layout(el.clientHeight - top);
+  }
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutOutline).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
@@ -150,14 +166,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const treeBreadcrumbsEl = el.querySelector('.sb-tree-breadcrumbs') as HTMLElement;
   const treeBreadcrumbsInnerEl = el.querySelector('.sb-tree-breadcrumbs-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
+  const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
 
   let cachedTree: FileTreeNode[] = [];
   /** Shown instead of the list until a tree has loaded, or when loading failed. */
   let statusText: string | null = 'Loading files…';
   let activePath = '';
-  let activeShown = true;
   const expandedDirs = new Set<string>();
-  const expandedHeadingFiles = new Set<string>();
   const fileHeadingsCache = new Map<string, Heading[]>();
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -185,7 +200,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     treeEl
       .querySelectorAll<HTMLElement>(
-        '.sb-tree-item[data-open-path]:not(.sb-tree-heading), .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+        '.sb-tree-item[data-open-path], .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
       )
       .forEach((node) => {
         const isDir = node.dataset.toggleDir !== undefined;
@@ -220,6 +235,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
     fileActivity.record(path, activePath, kind, Date.now() - ageMs);
     if (kind !== 'changed') scheduleTreeRefresh();
+    else if (path === activePath && ageMs === 0) void loadHeadings(path);
     updateActivityUi();
     if (ageMs >= UPDATING_WINDOW_MS) return;
     clearTimeout(fileActivityTimers.get(path));
@@ -272,7 +288,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return;
     }
     treeBreadcrumbsEl.hidden = false;
-    const key = trail.map((s) => s.path).join('\u0000');
+    const key = `${trail.map((s) => s.path).join('\u0000')}|${slideLevels}`;
     if (key !== lastTreeBreadcrumbKey) {
       lastTreeBreadcrumbKey = key;
       const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
@@ -285,7 +301,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
                 : '';
             const currentCls = isLast ? ' is-current' : '';
             const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
-            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
+            // While the tree is slid left, levels before this one are off-screen in the list.
+            const level = trail.findIndex((t) => t.path === seg.path);
+            const slideCls = slideLevels > 0 && level === slideLevels ? ' is-slide-edge' : slideLevels > level ? ' is-slid-away' : '';
+            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}${slideCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
           })
           .join('');
 
@@ -341,12 +360,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return { cls: sel ? ' is-selected' : '', attrs: ` draggable="true" aria-selected="${String(sel)}"` };
   }
 
+  /** Depth of the deepest row drawn by the last `renderTree` (sets the indent step). */
+  let renderedMaxDepth = 0;
+
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
     return nodes
       .map((n) => {
         if (n.kind === 'dir') {
+          renderedMaxDepth = Math.max(renderedMaxDepth, depth);
           const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
           if (!childrenHtml && q) return '';
           const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
@@ -358,48 +381,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
+        renderedMaxDepth = Math.max(renderedMaxDepth, depth);
         const isActive = n.path === activePath;
         const activeCls = isActive ? ' active' : '';
         const marker = fileActivityMarker(n.path, false);
         if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
           // Ghost row: the file is gone from disk; click dismisses it.
           const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
         }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
-        const isMd = isMarkdownFile(n.path);
-        const isExpanded = isMd && expandedHeadingFiles.has(n.path);
-        const ariaExpanded = isMd ? ` aria-expanded="${String(isExpanded)}"` : '';
         const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-        let headingsHtml = '';
-        if (isExpanded) {
-          const headings = fileHeadingsCache.get(n.path) ?? [];
-          headingsHtml = headings
-            .map(
-              (h) =>
-                `<div class="sb-tree-item sb-tree-heading" role="button" tabindex="0" data-open-path="${escapeHtml(n.path)}" data-open-heading="${escapeHtml(h.slug)}" style="padding-left:${treeHeadingPadding(depth, h.depth)}px;--sb-depth:${depth};--sb-hlevel:${h.depth - 1};--sb-hx:${treeHeadingPadding(depth, 1)}px"><span class="sb-tree-item-label">${escapeHtml(h.text)}</span></div>`
-            )
-            .join('');
-        }
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${ariaExpanded}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>${headingsHtml}`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
       })
       .join('');
-  }
-
-  function measureTreeItemTextRight(labelEl: Element | null, treeRectLeft: number, scrollLeft: number): number {
-    if (!labelEl) return 0;
-    if (typeof doc.createRange === 'function') {
-      const range = doc.createRange();
-      range.selectNodeContents(labelEl);
-      const right = range.getBoundingClientRect().right;
-      if (right > 0) return right - treeRectLeft + scrollLeft;
-    }
-    return labelEl.getBoundingClientRect().right - treeRectLeft + scrollLeft;
   }
 
   function findDirEl(dirPath: string): HTMLElement | undefined {
@@ -408,40 +408,122 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     );
   }
 
-  function scrollTreeForExpandedFolder(dirPath: string) {
-    const dirEl = findDirEl(dirPath);
-    if (!dirEl) {
-      animateScrollLeft(treeEl, 0);
-      return;
+  // ---- deep trees: indent step, slide left, tooltip ---------------------------
+
+  let indentStep = 16;
+  let slidePx = 0;
+  let slideLevels = 0;
+  let slideTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** One indent step for the whole tree; rows and folder guides read it from `--sb-indent`. */
+  function applyIndent() {
+    indentStep = treeIndentStep(renderedMaxDepth, treeEl.clientWidth);
+    treeEl.style.setProperty('--sb-indent', `${indentStep}px`);
+  }
+
+  function setSlide(px: number, levels: number) {
+    slidePx = px;
+    slideLevels = levels;
+    treeEl.querySelector<HTMLElement>('.sb-tree-inner')?.style.setProperty('--sb-slide', String(px));
+  }
+
+  /** Runs once scrolling has stopped: slide the tree past the folders every visible row shares. */
+  function updateSlide() {
+    slideTimer = null;
+    let px = 0;
+    let levels = 0;
+    if (treeNeedsSlide(renderedMaxDepth, treeEl.clientWidth)) {
+      const rect = treeEl.getBoundingClientRect();
+      const top = rect.top + (treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight);
+      const paths: string[] = [];
+      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item').forEach((row) => {
+        const r = row.getBoundingClientRect();
+        const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
+        if (path && r.bottom > top + 2 && r.top < rect.bottom - 2) paths.push(path);
+      });
+      const { shared, shallowest } = treeSharedLevels(paths);
+      px = treeSlideAmount(shared, shallowest, indentStep);
+      levels = px > 0 ? Math.min(shared, shallowest) : 0;
     }
-    const treeRect = treeEl.getBoundingClientRect();
-    const curScroll = treeEl.scrollLeft;
-    const parentAnchor =
-      dirEl.querySelector('.sb-tree-type-icon') ?? dirEl.querySelector('.sb-tree-item-label');
-    const parentLabelLeft = parentAnchor
-      ? parentAnchor.getBoundingClientRect().left - treeRect.left + curScroll
-      : 0;
-    const prefix = `${dirPath}/`;
-    let maxChildTextRight = 0;
-    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
-      const item = node as HTMLElement;
-      const itemPath = item.dataset.openPath || item.dataset.toggleDir || '';
-      if (!itemPath.startsWith(prefix)) return;
-      const textRight = measureTreeItemTextRight(
-        item.querySelector('.sb-tree-item-label'),
-        treeRect.left,
-        curScroll
-      );
-      if (textRight > maxChildTextRight) maxChildTextRight = textRight;
+    if (px === slidePx) return;
+    setSlide(px, levels);
+    updateTreeBreadcrumbs();
+  }
+
+  function scheduleSlide() {
+    if (slideTimer) clearTimeout(slideTimer);
+    slideTimer = setTimeout(updateSlide, 150);
+  }
+
+  const tipEl = doc.createElement('div');
+  tipEl.className = 'sb-tree-tip';
+  tipEl.setAttribute('role', 'tooltip');
+  tipEl.setAttribute('aria-hidden', 'true');
+  tipEl.hidden = true;
+  let tipRow: HTMLElement | null = null;
+
+  function hideTip() {
+    tipRow = null;
+    tipEl.hidden = true;
+  }
+
+  /** Full name and folder path for a row whose name is not fully shown. */
+  function showTip(row: HTMLElement) {
+    if (row === tipRow) return;
+    const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
+    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
+    if (!path || !label || label.querySelector('input')) return hideTip();
+    const head = label.querySelector<HTMLElement>('.sb-label-head') ?? label;
+    const lr = label.getBoundingClientRect();
+    const vr = treeEl.getBoundingClientRect();
+    const clipped = nameIsClipped({
+      cut: head.scrollWidth > head.clientWidth + 1 || label.scrollWidth > label.clientWidth + 1,
+      labelLeft: lr.left,
+      labelRight: lr.right,
+      viewLeft: vr.left,
+      viewRight: vr.right,
     });
-    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
-    const targetScrollLeft = computeExpandedFolderScrollLeft({
-      treeClientWidth: treeEl.clientWidth,
-      parentLabelLeft,
-      maxChildTextRight,
-      maxScrollLeft,
-    });
-    animateScrollLeft(treeEl, targetScrollLeft);
+    if (!clipped) return hideTip();
+    const { name, dir } = treeTooltipParts(path);
+    tipEl.innerHTML = `<div class="sb-tree-tip-name">${escapeHtml(name)}</div>${dir ? `<div class="sb-tree-tip-path">${escapeHtml(dir)}</div>` : ''}`;
+    const home = el.closest('.sb-root') ?? doc.body;
+    if (tipEl.parentElement !== home) home.appendChild(tipEl);
+    tipEl.style.left = '0px';
+    tipEl.style.top = '0px';
+    tipEl.hidden = false;
+    tipRow = row;
+    const win = doc.defaultView ?? window;
+    const rr = row.getBoundingClientRect();
+    const w = tipEl.offsetWidth;
+    const h = tipEl.offsetHeight;
+    let top = rr.bottom + 4;
+    if (top + h > win.innerHeight - 8) top = Math.max(8, rr.top - 4 - h);
+    const left = Math.max(8, Math.min(lr.left, win.innerWidth - w - 8));
+    tipEl.style.left = `${Math.round(left)}px`;
+    tipEl.style.top = `${Math.round(top)}px`;
+  }
+
+  const rowOf = (target: EventTarget | null) =>
+    (target as HTMLElement | null)?.closest?.('.sb-tree-item') as HTMLElement | null;
+  treeEl.addEventListener('mouseover', (e) => {
+    const row = rowOf(e.target);
+    if (row) showTip(row);
+    else hideTip();
+  });
+  treeEl.addEventListener('mouseout', (e) => {
+    const row = rowOf(e.target);
+    if (row && !row.contains(e.relatedTarget as Node | null)) hideTip();
+  });
+  treeEl.addEventListener('focusin', (e) => {
+    const row = rowOf(e.target);
+    if (row) showTip(row);
+  });
+  treeEl.addEventListener('focusout', hideTip);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      applyIndent();
+      scheduleSlide();
+    }).observe(treeEl);
   }
 
   function render(expandedDirPath?: string) {
@@ -452,21 +534,24 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
     const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
     const focusKey = focused
-      ? (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+      ? (['toggleDir', 'openPath', 'dismissDeleted'] as const)
           .map((k) => focused.dataset[k] ?? '')
           .join('\u0000')
       : null;
+    renderedMaxDepth = 0;
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
     const body = statusText
       ? `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
       : !treeHtml && searchEl.value.trim()
         ? noMatchHtml(searchEl.value)
         : treeHtml;
-    treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
+    hideTip();
+    treeEl.innerHTML = `<div class="sb-tree-inner" style="--sb-slide:${slidePx}">${body}</div>`;
+    applyIndent();
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) =>
-          (['toggleDir', 'openPath', 'openHeading', 'dismissDeleted'] as const)
+          (['toggleDir', 'openPath', 'dismissDeleted'] as const)
             .map((k) => node.dataset[k] ?? '')
             .join('\u0000') === focusKey
       );
@@ -477,11 +562,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
       ) as HTMLElement | null;
       animateFolderExpand(childrenEl);
-      requestAnimationFrame(() => scrollTreeForExpandedFolder(expandedDirPath));
-    } else {
-      animateScrollLeft(treeEl, 0);
     }
     updateTreeBreadcrumbs();
+    scheduleSlide();
   }
 
   async function reload() {
@@ -502,30 +585,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     host.saveExpandedDirs(Array.from(expandedDirs));
   }
 
+  function showOutline() {
+    outline.setFile(
+      activePath.split('/').pop() ?? '',
+      isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : []
+    );
+  }
+
+  /** Reads the file and refreshes its headings (the cached list shows meanwhile). */
   async function loadHeadings(path: string) {
+    if (!isMarkdownFile(path)) return;
     try {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(await host.readText(path)));
-      if (expandedHeadingFiles.has(path)) render();
+      if (path === activePath) showOutline();
     } catch {
-      // Unreadable file: the row just shows no headings.
+      // Unreadable file: the Outline just shows no headings.
     }
   }
 
   function activateFile(filePath: string, headingSlug: string | null) {
-    if (!headingSlug && isMarkdownFile(filePath)) {
-      if (filePath === activePath && activeShown) {
-        // Clicking the open file (still showing) toggles its heading list.
-        if (expandedHeadingFiles.has(filePath)) {
-          expandedHeadingFiles.delete(filePath);
-        } else {
-          expandedHeadingFiles.add(filePath);
-          void loadHeadings(filePath); // refresh: the open file may have been edited
-        }
-        render();
-        return;
-      }
-      expandedHeadingFiles.add(filePath);
-    }
     // Opening clears its change marker, also for files shown outside the spec browser.
     fileActivity.markSeen(filePath);
     updateActivityUi();
@@ -578,7 +656,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
-      activateFile(target.dataset.openPath, target.dataset.openHeading ?? null);
+      activateFile(target.dataset.openPath, null);
       return true;
     }
     return false;
@@ -619,7 +697,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl.focus();
   });
 
-  treeEl.addEventListener('scroll', () => updateTreeBreadcrumbs(), { passive: true });
+  treeEl.addEventListener(
+    'scroll',
+    () => {
+      hideTip();
+      updateTreeBreadcrumbs();
+      scheduleSlide();
+    },
+    { passive: true }
+  );
 
   treeBreadcrumbsInnerEl.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('[data-tree-breadcrumb-path]') as HTMLElement | null;
@@ -662,7 +748,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
   treeEl.addEventListener('keydown', (e) => {
     if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]:not(.sb-tree-heading)') as HTMLElement | null;
+      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]') as HTMLElement | null;
       if (row?.dataset.openPath) {
         e.preventDefault();
         requestFileNote(row.dataset.openPath, row);
@@ -702,24 +788,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl,
     reload,
     render: () => render(),
-    setActiveShown(shown) {
-      activeShown = shown;
-    },
     setActivePath(path, text) {
       activePath = path;
       if (path) fileActivity.markSeen(path);
-      if (text !== undefined) {
-        fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      } else if (expandedHeadingFiles.has(path) && !fileHeadingsCache.has(path)) {
-        void loadHeadings(path);
-      }
+      if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      else void loadHeadings(path);
+      showOutline();
       updateActivityUi();
       render();
     },
     updateHeadings(path, text) {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      if (expandedHeadingFiles.has(path)) render();
+      if (path === activePath) showOutline();
     },
+    setActiveHeading: (slug) => outline.setActive(slug),
+    setOutlineState: (state) => outline.setState(state),
     setExpandedDirs(dirs) {
       expandedDirs.clear();
       for (const dir of restoreExpandedDirs(dirs)) expandedDirs.add(dir);
