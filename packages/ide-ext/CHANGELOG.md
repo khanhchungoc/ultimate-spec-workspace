@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Table changes: an edited row now shows its changed cells even when its first cell was edited or the first column repeats (e.g. an Actor column), instead of showing as one row deleted and another added.
+- Changes made while a spec was closed (by an AI, a script or by hand) are now highlighted when you open it, in every folder, Git or not. The spec browser remembers each file as you last reviewed it, in its own storage outside your workspace.
 - Removed paragraphs, tables and other blocks now appear where they used to be in the change view, instead of all at the top of the page.
 - Version History: a History tab in the right panel lists the commits that changed the open Markdown file. Pick one (or "Changes since last commit") to compare the file with that version using the visual diff; **Hide** a difference or **Restore** the old part as an unsaved edit.
 - Fix "Webview is disposed" errors piling up in the extension's Runtime Status after a spec browser tab or the Spec Files view was closed.
