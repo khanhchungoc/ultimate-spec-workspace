@@ -62,11 +62,14 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
   });
-  const applyReviewState = (state: ReviewSyncState | undefined) =>
+  const applyReviewState = (state: ReviewSyncState | undefined) => {
+    const active = Boolean(state?.active);
+    rootEl.classList.toggle('sb-review-mode', active);
     browser.setReviewState({
-      active: Boolean(state?.active),
+      active,
       counts: new Map(Object.entries(state?.counts ?? {})),
     });
+  };
   rootEl.appendChild(browser.el);
 
   let settings: UserSettings = { fontSize: 'medium' };
