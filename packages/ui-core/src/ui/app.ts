@@ -337,6 +337,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
         </div>
+        <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 16)}</button>
+        </div>
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
@@ -345,21 +349,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <div class="sb-toolbar-edit-cluster" id="sb-toolbar-edit-cluster">
-          <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
-            <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
-            <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 16)}</button>
-          </div>
           <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
           <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span>${iconSvg('save', 16)}<span>Save</span></button>
         </div>
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
-          <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
-          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
+          <span class="sb-toolbar-sep" aria-hidden="true"></span>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
+          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
       </div>
@@ -418,6 +418,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const saveBtnEl = container.querySelector('#sb-save-btn') as HTMLButtonElement;
   const cancelBtnEl = container.querySelector('#sb-cancel-btn') as HTMLButtonElement;
   const historyGroupEl = container.querySelector('#sb-history-group') as HTMLElement;
+  // Marks tables scrolled sideways (scroll does not bubble, so listen while it travels down).
+  container.addEventListener(
+    'scroll',
+    (e) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.classList?.contains('spec-table-wrap') || el?.classList?.contains('sb-table-grid-wrap')) {
+        el.classList.toggle('is-scrolled-x', el.scrollLeft > 0);
+      }
+    },
+    true
+  );
   const undoBtnEl = container.querySelector('#sb-undo-btn') as HTMLButtonElement;
   const redoBtnEl = container.querySelector('#sb-redo-btn') as HTMLButtonElement;
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;

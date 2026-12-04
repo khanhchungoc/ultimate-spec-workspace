@@ -646,6 +646,12 @@ body::-webkit-scrollbar-button,
   background: var(--sb-action-hover);
 }
 
+/* The panel button keeps its slot when it is not offered, so the other buttons never shift. */
+.sb-toolbar-view-tools #sb-right-panel-btn[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
 /* Find, panel and raw file read as one group. */
 .sb-toolbar-view-tools .sb-btn-icon + .sb-btn-icon {
   margin-left: calc(var(--space-2) - 6px);
@@ -808,13 +814,11 @@ body::-webkit-scrollbar-button,
     display: none;
   }
   .sb-toolbar.is-editing #sb-drawer-btn span,
-  .sb-toolbar.is-editing #sb-settings-btn span,
-  .sb-toolbar.is-editing .sb-toolbar-view-tools .sb-btn span {
+  .sb-toolbar.is-editing #sb-settings-btn span {
     display: none;
   }
   .sb-toolbar.is-editing #sb-drawer-btn,
-  .sb-toolbar.is-editing #sb-settings-btn,
-  .sb-toolbar.is-editing .sb-toolbar-view-tools .sb-btn {
+  .sb-toolbar.is-editing #sb-settings-btn {
     padding: 0 7px;
   }
 }
@@ -3319,6 +3323,14 @@ a[data-spec-link]:focus-visible,
 
 /* Tables (View & Edit Parity + Zero-Footprint Handles) */
 
+/* Table lines and header rows are stronger than the page's general borders, so they stay visible on light themes. */
+.spec-table-wrap,
+.sb-edit-table,
+.sb-table-grid-wrap {
+  --sb-table-line: color-mix(in srgb, var(--sb-fg) 24%, var(--sb-bg));
+  --sb-table-head: color-mix(in srgb, var(--sb-fg) 9%, var(--sb-bg));
+}
+
 .spec-table-wrap {
   position: relative;
   overflow-x: auto;
@@ -3498,8 +3510,8 @@ a[data-spec-link]:focus-visible,
 .spec-table-wrap td,
 .sb-edit-table th,
 .sb-edit-table td {
-  border-bottom: 1px solid var(--sb-border);
-  border-right: 1px solid var(--sb-border);
+  border-bottom: 1px solid var(--sb-table-line);
+  border-right: 1px solid var(--sb-table-line);
   padding: 6px 10px;
   font-size: var(--text-md);
   line-height: 1.5;
@@ -3514,7 +3526,7 @@ a[data-spec-link]:focus-visible,
 
 .spec-table-wrap th,
 .sb-edit-table th {
-  background: var(--sb-surface);
+  background: var(--sb-table-head);
   font-weight: 600;
   color: var(--sb-fg);
 }
@@ -3536,13 +3548,18 @@ a[data-spec-link]:focus-visible,
   position: sticky;
   left: 0;
   z-index: 2;
+}
+
+/* The frozen-column shadow only shows once the table has been scrolled sideways. */
+.spec-table-wrap.is-scrolled-x .freeze-col,
+.sb-table-grid-wrap.is-scrolled-x .freeze-col {
   box-shadow: var(--sb-shadow-col);
 }
 
 .spec-table-wrap th.freeze-col,
 .sb-edit-table th.freeze-col {
   z-index: 3;
-  background: var(--sb-surface);
+  background: var(--sb-table-head);
 }
 
 .spec-table-wrap thead {
@@ -3551,18 +3568,18 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-table-wrap thead.is-stuck th {
-  box-shadow: inset 0 -1px 0 var(--sb-border), var(--sb-shadow-sm);
+  box-shadow: inset 0 -1px 0 var(--sb-table-line), var(--sb-shadow-sm);
 }
 
-.spec-table-wrap thead.is-stuck th.freeze-col {
-  box-shadow: var(--sb-shadow-col), inset 0 -1px 0 var(--sb-border), var(--sb-shadow-sm);
+.spec-table-wrap.is-scrolled-x thead.is-stuck th.freeze-col {
+  box-shadow: var(--sb-shadow-col), inset 0 -1px 0 var(--sb-table-line), var(--sb-shadow-sm);
 }
 
 .sb-table-grid-wrap {
   width: fit-content;
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--sb-border);
+  border: 1px solid var(--sb-table-line);
   border-radius: var(--radius-md);
   overflow-x: auto;
 }
