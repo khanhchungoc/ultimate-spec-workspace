@@ -251,3 +251,25 @@ test('a folder with only subfolders lists them', async () => {
   assert.deepEqual(tree.map((n) => [n.name, n.kind]), [['a', 'dir'], ['b', 'dir']]);
   assert.equal(tree[0].children?.[0].name, 'sub');
 });
+
+test('reviewed copies are kept per folder and path through the host storage', async () => {
+  const kept = new Map<string, string>();
+  const reviewedCopies = {
+    get: async (k: string) => kept.get(k) ?? null,
+    set: async (k: string, t: string) => void kept.set(k, t),
+  };
+  const { adapter } = setup({ 'docs/a.md': '# A' }, { reviewedCopies });
+  assert.equal(await adapter.getReviewedCopy!('docs/a.md'), null);
+  await adapter.saveReviewedCopy!('docs//./a.md', 'reviewed');
+  assert.equal(await adapter.getReviewedCopy!('docs/a.md'), 'reviewed');
+  assert.equal(kept.size, 1);
+  assert.ok([...kept.keys()][0].endsWith('\u0000docs/a.md'));
+  await assert.rejects(adapter.saveReviewedCopy!('../outside.md', 'x'), /outside the opened folder/);
+});
+
+test('without browser storage, reviewed copies read as none', async () => {
+  const { adapter } = setup({ 'a.md': '# A' });
+  assert.equal(await adapter.getReviewedCopy!('a.md'), null);
+  await adapter.saveReviewedCopy!('a.md', 'x'); // no-op, no error
+  assert.equal(await adapter.getReviewedCopy!('a.md'), null);
+});
