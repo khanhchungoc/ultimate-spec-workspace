@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14325A"/>
+      <stop offset="1" stop-color="#0A5E6B"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6EEF4"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#04131F" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- spec page -->
+  <g filter="url(#shadow)">
+    <path d="M32 22h38l20 20v58a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6V28a6 6 0 0 1 6-6z" fill="url(#page)"/>
+    <path d="M70 22v14a6 6 0 0 0 6 6h14z" fill="#B9CCDA"/>
+  </g>
+  <!-- structure tree -->
+  <g stroke="#14325A" stroke-width="3.5" stroke-linecap="round" fill="none">
+    <path d="M40 46v32M40 62h10M40 78h10"/>
+    <path d="M47 46h16" stroke-width="5"/>
+    <path d="M57 62h14M57 78h8" stroke="#7E97AC"/>
+  </g>
+  <circle cx="40" cy="46" r="5" fill="#14325A"/>
+  <rect x="49" y="58" width="8" height="8" rx="2" fill="#12A5A0"/>
+  <rect x="49" y="74" width="8" height="8" rx="2" fill="#12A5A0"/>
+
+  <!-- AI chat badge -->
+  <path d="M74 66h30a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H86l-12 10v-10a10 10 0 0 1-10-10V76a10 10 0 0 1 10-10z" fill="#0D4560" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M89 74Q89 86 101 86Q89 86 89 98Q89 86 77 86Q89 86 89 74Z" fill="#F5B83D"/><path d="M104 70Q104 74 108 74Q104 74 104 78Q104 74 100 74Q104 74 104 70Z" fill="#fff"/>
+</svg>
