@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Top bar: Undo / Redo now always sit on the left, next to Back / Forward. Find and the raw-file `<>` button moved to the left of "Cite for Chat", which keeps its label while editing. The side-panel button keeps its slot when it is not offered, so nothing shifts.
+- Table lines and header rows are darker and easier to see on light themes. The shadow beside frozen columns only shows after the table is scrolled sideways.
 - Content width now defaults to Full (a width you already chose is kept). Outside change highlights already defaulted to Keep.
 - Comments reworked. A comment on a whole paragraph now highlights the whole paragraph (it was cut off after about 240 characters). You can comment on text that runs across paragraphs, lists and other blocks; it no longer ends up as "orphaned". Once the file is committed in Git, each comment shows who wrote it and when. In the comment box, Shift+Enter or Alt+Enter adds a line break. In the Comments panel, Edit is a pencil that shows when you hover the text, "Close" is now "Resolve" (and "Closed" is "Resolved"), and Delete is an icon.
 - Markdown files now open in Ultimate Spec Explorer by default after install. To see the source, use "Reopen Editor With… → Text Editor"; a choice you already made for `.md` is kept. HTML files stay opt-in through "Open With".
