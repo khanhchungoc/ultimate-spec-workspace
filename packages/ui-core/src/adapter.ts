@@ -16,7 +16,7 @@ export interface UserSettings {
   /** Reading font: bundled Inter (default) or the VS Code UI font. */
   fontFamily?: 'inter' | 'vscode';
   theme?: 'auto' | 'light' | 'dark';
-  diffMode?: 'sticky' | 'flash' | 'off';
+  diffMode?: 'sticky' | 'flash';
   ideTheme?: 'light' | 'dark';
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;
