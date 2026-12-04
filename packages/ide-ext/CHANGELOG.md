@@ -6,6 +6,8 @@
 - Table controls rebuilt so nothing overlaps: the column ⋯ sits inside its header cell (above it for narrow columns), the row ⋯ in a strip left of the table, Expand beside the table's top-right corner. The Insert + sits outside the table, exactly centred on a guide line that shows where the new row or column goes; the row ⋯ steps aside while it shows. You can now resize a column by dragging any cell's border, not just the header, and the whole border lights up.
 - The preview sheet (Quick Popup) shows text files in the same editor view as the main page, read-only, and has Back / Forward buttons to retrace the links you followed inside it.
 - Text files (`.txt`, `.log`, `.json`, `.yaml`, `.xml`) open in the spec browser in an editor: edit and Save, line numbers, fold / unfold sections, find, colour-coding, and a Format JSON button in the top bar. Select text with Cite for Chat on to add a note with its line numbers. If the file is in Git, changes since the last commit show as green / red lines.
+- File info now holds History as an accordion under File metadata; the separate History tab is gone. Both start expanded in the side panel; the File metadata copy shown inside the document starts collapsed.
+- Plain text files (`.txt`, `.log`, `.json`, `.yaml`) now open in the spec browser as a read-only text view, and in the file list and right-click menu.
 - Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
 - Hover or right-click a link to get a toolbar: for local links, Open in Tab, Quick Popup, Expand Below and Edit Link; for web links, Edit Link only. Click and middle-click work as before.
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
@@ -23,6 +25,22 @@
 ## 1.0.0
 
 First stable release.
+
+```mermaid
+flowchart LR
+---
+title: "Mermaid Diagram"
+---
+flowchart LR
+  %% @swimlanes false
+  %% @icon lane_main users
+  subgraph lane_main["Process"]
+    A["Start"]
+    B["End"]
+  end
+  A --> B
+  class lane_main c1
+  classDef c1 fill:#e0f2fe
 
 - Changes list: a label at the bottom-left shows when other Markdown files are changing or have changed (by an AI, a script or by hand). Open it (`Alt+Shift+C`) to see each changed file with its number of changes, lines added and removed, and one-line summaries. Accept or reject per change, per file or for everything (rejecting asks first and can be undone for 5 seconds), and step through files with Previous / Next (`Alt+]` / `Alt+[`). Reject waits until a file has stopped changing for 5 seconds. When a folder opens, every Markdown file's current text is remembered, so later changes show full details.
 - HTML files: diagrams made with Ultimate Diagram 1.7.0 or later save straight back to their file when you click Save (or press `Ctrl/⌘+S`) inside the diagram. Other HTML pages show as a normal page preview, with their own styles and images, working links, and **Open in text editor**.

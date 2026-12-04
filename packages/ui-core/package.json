@@ -1,6 +1,6 @@
 {
   "name": "@ba-spec-browser/ui-core",
-  "version": "1.0.17",
+  "version": "1.0.22",
   "private": true,
   "type": "module",
   "scripts": {

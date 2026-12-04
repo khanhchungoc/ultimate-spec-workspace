@@ -166,6 +166,7 @@ class MockElement {
 
 class MockDocument {
   body: MockElement;
+  defaultView: unknown = null;
   fullscreenElement: MockElement | null = null;
   private listeners = new Map<string, Array<(ev: unknown) => void>>();
   constructor() {
@@ -498,7 +499,6 @@ test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-
   for (const [descriptor, content, standalone] of [
     [{ kind: 'html', source: 'embed', title: 'Seq', path: './seq.html' }, '<html><body>Hi</body></html>', false],
     [{ kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' }, 'stateDiagram-v2\n[*] --> Active', false],
-    [{ kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n[*] --> Active' }, undefined, true],
     [{ kind: 'drawio', source: 'embed', title: 'Arch', path: './arch.drawio.svg' }, '<svg></svg>', false],
   ] as const) {
     const host = doc.createElement('div') as unknown as HTMLElement;
@@ -547,6 +547,63 @@ test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-
   }
 });
 
+test('standalone HTML and Mermaid diagrams open fullscreen and interactive without stealing focus', async () => {
+  const doc = new MockDocument();
+  for (const [descriptor, content] of [
+    [{ kind: 'html', source: 'embed', title: 'Flow', path: './flow.html' }, '<html><body></body></html>'],
+    [{ kind: 'mermaid', source: 'embed', title: 'Gantt', path: './gantt.mmd' }, 'gantt\ntitle Roadmap\nsection S\nTask :t1, 2026-01-01, 3d'],
+  ] as const) {
+    const host = doc.createElement('div');
+    const opened: string[] = [];
+    let focusCount = 0;
+    const originalCreateElement = doc.createElement.bind(doc);
+    doc.createElement = (tag: string) => {
+      const el = originalCreateElement(tag);
+      el.focus = () => { focusCount++; };
+      return el;
+    };
+    const handle = mountDiagramCard(host as unknown as HTMLElement, descriptor, content, {
+      standalone: true,
+      onOpenSource: (path) => opened.push(path),
+    });
+    doc.createElement = originalCreateElement;
+
+    const card = host.children[0];
+    const fullscreen = card.findAll((el) => el.classList.contains('sb-diagram-fullscreen-btn'))[0];
+    const shield = card.findAll((el) => el.classList.contains('sb-diagram-shield'))[0];
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
+    assert.equal(fullscreen.getAttribute('aria-label'), 'Exit Fullscreen');
+    assert.equal(card.classList.contains('is-diagram-active'), true);
+    assert.equal(shield.classList.contains('is-off'), true);
+    assert.equal(focusCount, 0);
+
+    const source = card.findAll((el) => el.classList.contains('sb-diagram-open-btn'))[0];
+    assert.equal(source.parentNode, card);
+    source.click();
+    assert.deepEqual(opened, [descriptor.path]);
+
+    fullscreen.click();
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
+    assert.equal(fullscreen.getAttribute('aria-label'), 'Full screen');
+    assert.equal(card.classList.contains('is-diagram-active'), true);
+    doc.dispatchEvent('pointerdown', { target: doc.body });
+    assert.equal(shield.classList.contains('is-off'), true);
+    fullscreen.click();
+    doc.dispatchEvent('keydown', { key: 'Escape' });
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
+    assert.equal(shield.classList.contains('is-off'), true);
+
+    if (descriptor.kind === 'mermaid') {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      handle.updateContent(content);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-open-btn')).length, 1);
+    }
+    handle.destroy();
+    assert.equal(host.children.length, 0);
+  }
+});
+
 test('flowcharts without swimlane subgraphs lay out boxes view by default while multi-lane subgraphs use swimlane view', async () => {
   const plain = await buildUltimateDiagramHtml('flowchart', 'flowchart TD\n  A[Start] --> B[End]');
   assert.match(plain.html, /"bx":\s*\d+/);
@@ -579,6 +636,7 @@ function setupHosted(
     },
   };
   const doc = new MockDocument();
+  doc.defaultView = (globalThis as { window?: unknown }).window;
   const host = doc.createElement('div') as unknown as HTMLElement;
   const handle = mountDiagramCard(
     host,
@@ -608,6 +666,21 @@ function restore(setup: ReturnType<typeof setupHosted>) {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('Escape from the diagram frame exits fullscreen, but foreign frames cannot', () => {
+  const s = setupHosted('html');
+  try {
+    const m = mounted(s);
+    const card = s.handle.getCard() as unknown as MockElement;
+    m.send({ type: 'sb-diagram-escape' }, { foreign: true });
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
+    m.send({ type: 'sb-diagram-escape' });
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
+    assert.equal(card.classList.contains('is-diagram-active'), true);
+  } finally {
+    restore(s);
+  }
+});
 
 test('html card: hello on load, ready, dirty and updateContent source', () => {
   const dirties: boolean[] = [];
