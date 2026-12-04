@@ -15,6 +15,7 @@ import {
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
+import { mountCodeFileView, type CodeFileView } from './codeFileView.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
 import {
@@ -255,6 +256,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramHandles: DiagramMountHandle[] = [];
   // Standalone plain HTML page preview (not an ultimate diagram).
   let activeHtmlPage: HtmlPageHandle | null = null;
+  let activeCodeView: CodeFileView | null = null;
   // Outside change to a standalone diagram file that arrived while the diagram had unsaved edits.
   let diagramDiskPending: string | null = null;
   interface RenderedDiagramEntry {
@@ -896,6 +898,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recomputeDiffs() {
+    if (activeCodeView) return; // text files show their own Git diff inside the editor
     const base = diffBaseText(compareSession, lastReviewedText);
     diffEntries = (base || compareSession) && currentText !== base
       ? computeSpecDiff(base, currentText)
@@ -1151,6 +1154,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openReviewComposerFor(draft, pick.rect);
   }
 
+  /** Cite for Chat on a text file: a selection of lines becomes a review note draft. */
+  function addReviewNoteFromCodeSelection(sel: { startLine: number; endLine: number; text: string; rect: AnchorRect }) {
+    if (!reviewMode || !activePath) return;
+    openReviewComposerFor(
+      { path: activePath, kind: 'text', startLine: sel.startLine, endLine: sel.endLine, snippet: sel.text },
+      sel.rect
+    );
+  }
+
+  /** Shows the file as it was at the last Git commit, as an inline diff (nothing when unchanged or not in Git). */
+  async function refreshCodeBaseline(relPath: string) {
+    const git = adapter.capabilities.gitHistory ? adapter.git : undefined;
+    let baseline: string | null = null;
+    try {
+      const log = git ? await git.getLog(relPath, { limit: 1 }) : null;
+      if (git && log?.status === 'ok' && log.changedSinceHead && log.commits[0]) {
+        baseline = await git.getFileAtCommit(relPath, log.commits[0].hash);
+      }
+    } catch {
+      baseline = null;
+    }
+    if (activePath === relPath) activeCodeView?.setBaseline(baseline);
+  }
+
+  function mountCodeFile(relPath: string) {
+    const host = document.createElement('div');
+    host.className = 'sb-code-file';
+    if (getFileExtension(relPath) === '.json') {
+      const bar = document.createElement('div');
+      bar.className = 'sb-code-file-bar';
+      bar.innerHTML = '<button type="button" class="sb-btn quiet" title="Re-indent this JSON (Shift+Alt+F)">Format JSON</button>';
+      bar.querySelector('button')!.addEventListener('click', () => {
+        if (!activeCodeView?.format()) flashStatus('Not valid JSON, nothing changed');
+      });
+      host.appendChild(bar);
+    }
+    docEl.appendChild(host);
+    activeCodeView = mountCodeFileView(host, {
+      text: currentText,
+      ext: getFileExtension(relPath),
+      onChange: (text) => {
+        currentText = text;
+        isDirty = text !== savedText;
+        updateSaveUi();
+      },
+      onSelect: (sel) => addReviewNoteFromCodeSelection(sel),
+    });
+    void refreshCodeBaseline(relPath);
+  }
+
   function mountStandaloneHtmlPage(relPath: string) {
     const host = document.createElement('div');
     host.className = 'sb-standalone-html-host';
@@ -1199,6 +1252,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activePreviewHandle = null;
     activeHtmlPage?.destroy();
     activeHtmlPage = null;
+    activeCodeView?.destroy();
+    activeCodeView = null;
     diagramDiskPending = null;
     closeInlineLightbox?.();
     closeInlineLightbox = null;
@@ -1372,6 +1427,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = [];
     syncFocusModeClasses();
     if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
+
+    if (isPlainTextFile(relPath)) {
+      htmlDiagrams = {};
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      renderedDiagrams = [];
+      lastRenderedPath = '';
+      jumpPill.update([]);
+      conflictHostEl.innerHTML = '';
+      setFilepath(relPath);
+      docEl.innerHTML = '';
+      rawDocBtnEl.hidden = true;
+      mountCodeFile(relPath);
+      updateSaveUi();
+      scheduleStickyUpdate();
+      return;
+    }
 
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
@@ -1811,7 +1884,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * write happened. "Keep mine" for that exact outside version lets the write through.
    */
   async function guardedSave(path: string, text: string): Promise<boolean> {
-    if (!isMarkdownFile(path)) {
+    if (!isMarkdownFile(path) && !isPlainTextFile(path)) {
       await adapter.saveFile(path, text);
       return true;
     }
@@ -2086,6 +2159,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     flashSaved();
     renderDocument();
+    if (activeCodeView) void refreshCodeBaseline(activePath);
     void refreshActiveFileMetadata(activePath);
   }
 
@@ -3883,6 +3957,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     requestAnimationFrame(() => diffOverview.refresh());
     syncFocusModeClasses();
     if (suppressRender) return;
+    if (activeCodeView) {
+      activeCodeView.setText(currentText);
+      return;
+    }
     discardInsertDraft();
     const seq = ++renderDocSeq;
     const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
@@ -7107,7 +7185,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (isPlainTextFile(activePath)) {
-      if (evt.content !== savedText) void loadFile(activePath, undefined, { recordHistory: false });
+      if (evt.content === savedText) return; // echo of our own save
+      if (!isDirty) {
+        applyDiskVersion(evt.content);
+        void refreshCodeBaseline(activePath);
+      } else if (evt.content !== currentText) {
+        pendingExternal = evt.content; // never reload over unsaved edits: ask first
+        renderNotices();
+      }
       return;
     }
     if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
