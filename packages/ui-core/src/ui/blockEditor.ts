@@ -1,6 +1,6 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { iconSvg } from './icons.ts';
-import { placeCaretNearPoint } from './caretFromPoint.ts';
+import { fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import { highlightCode } from '../markdown/codeHighlight.ts';
@@ -867,6 +867,12 @@ export function mountVisualBlockEditor(
   };
   targetEl.addEventListener('keyup', updatePos);
   targetEl.addEventListener('mouseup', updatePos);
+  // Plain single clicks only: drags, Shift-extends and double-clicks keep the browser's selection.
+  const onClickCaret = (e: MouseEvent) => {
+    if (e.button !== 0 || e.detail !== 1 || e.shiftKey || isRawMode) return;
+    fixCaretAfterClick(targetEl, e.clientX, e.clientY);
+  };
+  targetEl.addEventListener('click', onClickCaret);
 
   let slashMenuOpen = false;
   const closeSlashMenu = () => {
@@ -936,6 +942,7 @@ export function mountVisualBlockEditor(
     closeSlashMenu();
     targetEl.removeEventListener('keyup', updatePos);
     targetEl.removeEventListener('mouseup', updatePos);
+    targetEl.removeEventListener('click', onClickCaret);
     targetEl.removeEventListener('input', onVisualInput);
     targetEl.removeEventListener('keydown', onKeyDown);
     cleanupToolbar(toolbar, callbacks.toolbarHost);

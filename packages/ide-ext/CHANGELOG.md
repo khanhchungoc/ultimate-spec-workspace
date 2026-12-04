@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.
+- The text cursor (I-beam) shows anywhere over the page, including empty space, like Word. Links, buttons, checkboxes and pictures keep their usual cursor.
+- Comparing very long changed paragraphs is much faster and no longer uses large amounts of memory.
+
 ## 1.0.0
 
 First stable release.
