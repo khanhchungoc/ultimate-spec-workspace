@@ -886,7 +886,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? computeSpecDiff(base, currentText)
       : [];
     syncFocusModeClasses();
-    jumpPill.update(diffEntries);
+    // Change review uses the Changes panel; keep the floating jump pill only for Version History compare.
+    jumpPill.update(compareSession ? diffEntries : []);
     scheduleReviewedCopySave();
     changes?.activeChanged();
     if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
