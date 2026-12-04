@@ -5806,14 +5806,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (anchor) linkController.handleLinkAuxClick(anchor, e);
   });
 
-  // Right click on a link: open the hyperlink editor instead of the browser menu.
+  // Right click on a link: select the link text so only the selection toolbar shows (it has the
+  // link editor); the "Open in…" bar stays hidden. The block context menu below does the rest.
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
     if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    document.querySelectorAll('.sb-floating-bar, .sb-link-action-popover').forEach((el) => el.remove());
-    linkController.showLinkToolbar(anchor);
+    clearTimeout(linkHoverTimer);
+    linkController.closeAll();
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(anchor);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    hadSelectionAtContextDown = true;
   });
 
   // Hover a link: show the same toolbar after a short delay (not while editing text).

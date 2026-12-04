@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The link bar (Open in Tab, Quick Popup, Expand Below, Edit Link) now uses the same look as the text-selection toolbar. Right-clicking a link selects it and shows only the selection toolbar (which has the link button), not the link bar. The link bar for links inside tables uses icons too. The colour tint on menu icons (lists, table, code, diagram) now also shows in the edit toolbar's menus, not just Add block.
 - Top bar: Undo / Redo now always sit on the left, next to Back / Forward. Find and the raw-file `<>` button moved to the left of "Cite for Chat", which keeps its label while editing. The side-panel button keeps its slot when it is not offered, so nothing shifts.
 - Table lines and header rows are darker and easier to see on light themes. Tables show their outer border without clicking them. The shadow beside frozen columns only shows after the table is scrolled sideways.
 - Content width now defaults to Full (a width you already chose is kept). Outside change highlights already defaulted to Keep.
