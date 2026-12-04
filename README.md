@@ -99,6 +99,10 @@ HTML diagrams and pages show as they would in a browser. The bundled **Ultimate 
 
 Click a link to another spec to open the linked section right under the link, or preview it in a small window. Open it in its own tab when you need more.
 
+![A web link from a table, a design board, previewed in a sheet over the spec, with Open in Tab](docs/media/readme/10-external-links.png)
+
+Web links in a table, such as a design board or a policy page, open in a sheet over your spec. Use **Open in Tab** to open the page in your browser. Some websites don't allow previews; open those in your browser instead.
+
 ## Opens more than Markdown
 
 Alongside specs, Ultimate Spec Explorer shows:
