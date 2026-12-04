@@ -217,8 +217,8 @@ class StubElement {
       if (s === '.sb-tree-item-label') return this.classes.has('sb-tree-item-label');
       if (s === '.sb-tree-inner') return this.classes.has('sb-tree-inner');
       if (s === '.sb-tree-item[data-toggle-dir]') return this.classes.has('sb-tree-item') && this.dataset.toggleDir !== undefined;
-      if (s === '.sb-tree-item[data-open-path]:not(.sb-tree-heading)') {
-        return this.classes.has('sb-tree-item') && this.dataset.openPath !== undefined && !this.classes.has('sb-tree-heading');
+      if (s === '.sb-tree-item[data-open-path]') {
+        return this.classes.has('sb-tree-item') && this.dataset.openPath !== undefined;
       }
       const dirMatch = s.match(/^\.sb-tree-dir\[data-toggle-dir="(.+)"\]$/);
       if (dirMatch) return this.classes.has('sb-tree-dir') && this.dataset.toggleDir === dirMatch[1];

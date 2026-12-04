@@ -27,6 +27,9 @@ export interface UserSettings {
   fileMetadataCollapsed?: boolean;
   detailsCollapsed?: boolean;
   expandedDirs?: string[];
+  /** Outline pane under the file list: open (default) or folded, and its height in px. */
+  outlineOpen?: boolean;
+  outlineHeight?: number;
 }
 
 export interface GitCommitInfo {

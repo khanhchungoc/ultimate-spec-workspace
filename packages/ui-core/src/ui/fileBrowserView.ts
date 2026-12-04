@@ -25,6 +25,8 @@ export interface FileBrowserViewHost {
   /** Expanded folders are shared with the Files drawer (settings.expandedDirs). */
   saveExpandedDirs(dirs: string[]): void;
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
+  /** Outline pane open/closed and height (settings.outlineOpen / outlineHeight). Not saved when absent. */
+  saveOutline?(state: { open: boolean; height?: number }): void;
   /** Review mode state of the spec browser (note counts + whole-file note button). */
   getReviewState?(): Promise<ReviewSyncState>;
   onReviewState?(callback: (state: ReviewSyncState) => void): () => void;
@@ -55,6 +57,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     readText: (path) => host.readFile(path),
     open: (path, headingSlug) => host.open(path, headingSlug),
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
+    saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
@@ -72,11 +75,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   const applyTheme = () => applyRootTheme(rootEl, { ...settings, fontFamily: 'vscode' }, ideTheme);
 
   host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
-  host.onActiveFile((path, shown) => {
-    browser.setActivePath(path);
-    // Not shown (tab hidden or closed): a click opens the file instead of toggling its headings.
-    browser.setActiveShown(shown !== false);
-  });
+  host.onActiveFile((path) => browser.setActivePath(path));
   host.onReviewState?.(applyReviewState);
   host.onExpandedDirsChanged?.((dirs) => {
     browser.setExpandedDirs(dirs);
@@ -90,6 +89,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   host.onSettingsChanged?.((next) => {
     settings = { ...next, ideTheme };
     applyTheme();
+    browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
   });
 
   void (async () => {
@@ -97,6 +97,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     settings = { ...(await host.getSettings()), ideTheme };
     applyTheme();
     browser.setExpandedDirs(settings.expandedDirs);
+    browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     await browser.reload();
     for (const entry of (await host.getActivityLog?.()) ?? []) {
       if (entry.kind === 'seen') browser.setActivePath(entry.path);

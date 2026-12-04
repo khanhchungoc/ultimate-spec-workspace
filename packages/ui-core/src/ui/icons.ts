@@ -266,14 +266,29 @@ export const TREE_BASE_PAD = 4;
 export const TREE_ICON = 16;
 const TREE_GAP = 4;
 
+/** Shrunk steps never go below this. */
+export const TREE_MIN_INDENT = 8;
+/** The deepest open row keeps at least this much room for its name. */
+export const TREE_MIN_NAME = 140;
+/** Width besides indent and name: tree side padding (16), row padding (4 + 8), chevron + icon + gaps (40). */
+const TREE_CHROME = 16 + TREE_BASE_PAD + 8 + 2 * TREE_ICON + 2 * TREE_GAP;
+
 /** Left padding of a file/folder row at this depth. */
-export function treeRowPadding(depth: number): number {
-  return TREE_BASE_PAD + depth * TREE_INDENT;
+export function treeRowPadding(depth: number, step = TREE_INDENT): number {
+  return TREE_BASE_PAD + depth * step;
 }
 
-/** Left padding of a heading row: its label starts exactly where the file name label starts. */
-export function treeHeadingPadding(depth: number, headingDepth: number): number {
-  return treeRowPadding(depth) + 2 * TREE_ICON + 2 * TREE_GAP + (Math.max(1, headingDepth) - 1) * TREE_INDENT;
+function treeIndentRoom(maxDepth: number, panelWidth: number): number {
+  return (panelWidth - TREE_CHROME - TREE_MIN_NAME) / Math.max(1, maxDepth);
+}
+
+/**
+ * One indent step (8-16px) for the whole tree, so the deepest open row keeps
+ * `TREE_MIN_NAME` for its name. Shallow trees keep the full 16px.
+ */
+export function treeIndentStep(maxDepth: number, panelWidth: number): number {
+  if (maxDepth <= 0 || !(panelWidth > 0)) return TREE_INDENT;
+  return Math.max(TREE_MIN_INDENT, Math.min(TREE_INDENT, Math.floor(treeIndentRoom(maxDepth, panelWidth))));
 }
 
 /** Folder chevron (right when collapsed, down when expanded) in a 16px box. */
