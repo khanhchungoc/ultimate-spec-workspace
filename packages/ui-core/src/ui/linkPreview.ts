@@ -17,12 +17,16 @@ export interface LinkPreviewCallbacks {
   mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
   /** Runs after rendered Markdown lands in a preview body (e.g. to size tables like the main view). */
   afterRender?: (containerEl: HTMLElement, markdown: string) => void;
+  /** Lets the toolbar's Edit Link button open the host's link editor for this anchor. */
+  onEditLink?: (anchor: HTMLAnchorElement) => void;
 }
 
 export interface LinkActionController {
   handleLinkClick: (anchor: HTMLAnchorElement, event: MouseEvent) => Promise<boolean>;
   /** Middle click on a local link opens its file in a new tab. Returns true when handled. */
   handleLinkAuxClick: (anchor: HTMLAnchorElement, event: MouseEvent) => boolean;
+  /** Hover / right-click toolbar. Local links get all actions; web links only Edit Link. */
+  showLinkToolbar: (anchor: HTMLAnchorElement, opts?: { hover?: boolean }) => void;
   closeAll: () => void;
 }
 
@@ -324,8 +328,9 @@ export function createLinkActionController(
 
   function showActionPopover(
     anchor: HTMLAnchorElement,
-    parsed: ParsedLocalLink,
-    insideAccordion: boolean
+    parsed: ParsedLocalLink | null,
+    insideAccordion: boolean,
+    opts: { hover?: boolean; edit?: boolean } = {}
   ): void {
     const prevFocus = doc.activeElement as HTMLElement | null;
     closePopover(false);
@@ -357,7 +362,15 @@ export function createLinkActionController(
       expandBtn.hidden = true;
     }
 
-    popover.append(openBtn, popupBtn, expandBtn);
+    const editBtn = doc.createElement('button');
+    editBtn.className = 'sb-btn';
+    editBtn.type = 'button';
+    editBtn.setAttribute('data-link-act', 'edit-link');
+    editBtn.textContent = 'Edit Link';
+
+    // Web links (parsed === null) only offer Edit Link.
+    if (parsed) popover.append(openBtn, popupBtn, expandBtn);
+    if (opts.edit && callbacks.onEditLink) popover.append(editBtn);
     getOverlayHost().appendChild(popover);
     activePopover = popover;
 
@@ -370,22 +383,44 @@ export function createLinkActionController(
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
 
-    openBtn.focus?.();
+    // Hover must not steal focus from the document.
+    if (!opts.hover) (parsed ? openBtn : editBtn).focus?.();
 
-    openBtn.addEventListener('click', () => {
+    editBtn.addEventListener('click', () => {
       closePopover(false);
-      callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
+      callbacks.onEditLink?.(anchor);
     });
-    popupBtn.addEventListener('click', () => {
-      const returnFocusTarget = popoverPrevFocus ?? anchor;
-      closePopover(false);
-      void openModal(parsed, returnFocusTarget);
-    });
-    expandBtn.addEventListener('click', () => {
-      if (insideAccordion) return;
-      closePopover(false);
-      void toggleAccordion(anchor, parsed);
-    });
+    if (parsed) {
+      openBtn.addEventListener('click', () => {
+        closePopover(false);
+        callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
+      });
+      popupBtn.addEventListener('click', () => {
+        const returnFocusTarget = popoverPrevFocus ?? anchor;
+        closePopover(false);
+        void openModal(parsed, returnFocusTarget);
+      });
+      expandBtn.addEventListener('click', () => {
+        if (insideAccordion) return;
+        closePopover(false);
+        void toggleAccordion(anchor, parsed);
+      });
+    }
+
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const cancelLeave = () => clearTimeout(leaveTimer);
+    const scheduleLeave = () => {
+      cancelLeave();
+      leaveTimer = setTimeout(() => {
+        if (activePopover === popover) closePopover(false);
+      }, 250);
+    };
+    if (opts.hover) {
+      anchor.addEventListener('mouseleave', scheduleLeave);
+      popover.addEventListener('mouseleave', scheduleLeave);
+      popover.addEventListener('mouseenter', cancelLeave);
+      anchor.addEventListener('mouseenter', cancelLeave);
+    }
 
     const onDocPointerDown = (e: Event) => {
       const target = e.target as Node | null;
@@ -399,9 +434,20 @@ export function createLinkActionController(
     doc.addEventListener('pointerdown', onDocPointerDown);
     doc.addEventListener('keydown', onDocKeyDown);
     popoverCleanup = () => {
+      cancelLeave();
+      anchor.removeEventListener('mouseleave', scheduleLeave);
+      anchor.removeEventListener('mouseenter', cancelLeave);
       doc.removeEventListener('pointerdown', onDocPointerDown);
       doc.removeEventListener('keydown', onDocKeyDown);
     };
+  }
+
+  function showLinkToolbar(anchor: HTMLAnchorElement, opts: { hover?: boolean } = {}): void {
+    if (opts.hover && activeModalBackdrop) return;
+    const parsed = parseLocalMarkdownLink(anchor.getAttribute('href') ?? '', getCurrentPath());
+    const local = !parsed.isExternal && Boolean(parsed.targetPath);
+    const inline = Boolean(anchor.closest('.sb-link-accordion, .spec-table-wrap, .sb-table-editor'));
+    showActionPopover(anchor, local ? parsed : null, inline, { ...opts, edit: true });
   }
 
   function showTableLinkPopover(
@@ -578,6 +624,7 @@ export function createLinkActionController(
   return {
     handleLinkClick,
     handleLinkAuxClick,
+    showLinkToolbar,
     closeAll,
   };
 }

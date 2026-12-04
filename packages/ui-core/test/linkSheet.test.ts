@@ -127,12 +127,14 @@ function setupLink(href: string, currentPath: string) {
   root.appendChild(docEl);
   doc.body.appendChild(root);
   const opened: Array<{ relPath: string; headingSlug: string | null }> = [];
+  const edited: unknown[] = [];
   const controller = createLinkActionController(docEl as unknown as HTMLElement, () => currentPath, {
     readFile: async () => '',
     renderMarkdown: (md) => md,
     onOpenInTab: (relPath, headingSlug) => opened.push({ relPath, headingSlug }),
+    onEditLink: (a) => edited.push(a),
   });
-  return { root, anchor: anchor as unknown as HTMLAnchorElement, controller, opened };
+  return { root, anchor: anchor as unknown as HTMLAnchorElement, controller, opened, edited };
 }
 
 const fakeEvent = (button = 0) =>
@@ -177,4 +179,31 @@ test('Quick Popup is a read-only bottom sheet with Open in Tab in the header', a
   assert.ok(modal.querySelector('.sb-link-modal-header')!.children.some((c) => c.getAttribute('data-link-act') === 'open-tab'));
   assert.ok(!modal.innerHTML.includes('sb-link-modal-actions'));
   controller.closeAll();
+});
+
+const byAct = (el: MockEl, act: string): MockEl | null => {
+  for (const c of el.children) {
+    if (c.getAttribute('data-link-act') === act) return c;
+    const hit = byAct(c, act);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+test('link toolbar: local link gets all four actions, web link only Edit Link', () => {
+  const local = setupLink('other.md', 'spec.md');
+  local.controller.showLinkToolbar(local.anchor, { hover: true });
+  const pop = local.root.querySelector('.sb-link-action-popover')!;
+  for (const a of ['open-tab', 'quick-popup', 'expand-below', 'edit-link']) {
+    assert.ok(byAct(pop, a), a);
+  }
+  byAct(pop, 'edit-link')!.click();
+  assert.deepEqual(local.edited, [local.anchor]);
+
+  const web = setupLink('https://example.com', 'spec.md');
+  web.controller.showLinkToolbar(web.anchor);
+  const webPop = web.root.querySelector('.sb-link-action-popover')!;
+  assert.ok(byAct(webPop, 'edit-link'));
+  assert.equal(byAct(webPop, 'open-tab'), null);
+  assert.equal(byAct(webPop, 'quick-popup'), null);
 });
