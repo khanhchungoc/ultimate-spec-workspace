@@ -1537,11 +1537,6 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-tree-type-icon {
-  position: sticky;
-  /* Offsets are measured from the tree's padding edge, so pull them out to the very edge. */
-  left: calc(-1 * var(--space-8));
-  z-index: 2;
-  background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
