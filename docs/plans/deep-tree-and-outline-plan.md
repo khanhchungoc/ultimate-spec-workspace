@@ -1,4 +1,4 @@
-# Plan: Deep File Trees, Outline Pane and a Compact Add Block Menu
+# Plan: Deep File Trees and Outline Pane
 
 Status: **Draft** (2026-12-04). Not started.
 Packages: `packages/ui-core` only. The shared file list (`ui/fileBrowser.ts`) is used by both the browser version's left panel and the VS Code Spec Files sidebar (`fileBrowserView.ts`), so both get the changes.
@@ -7,7 +7,6 @@ Packages: `packages/ui-core` only. The shared file list (`ui/fileBrowser.ts`) is
 
 - **Deep trees fit without sideways scrolling.** Spec folders are often 6–8 levels deep with long file names (for example `PolicyService/.agent-artifacts/api-specifications/policy-service-v2/apis/adjustment-proposals-mta/update-adjustment-proposal/update-adjustment-proposal-api-specification.md`). Today the tree scrolls sideways and the parent folders disappear off the left edge.
 - **Headings get their own pane.** Document headings move out of the file tree into an Outline pane at the bottom of the panel, so they no longer inherit 5–7 levels of folder indent.
-- **The Add block menu is half as tall** and reads top to bottom.
 
 Out of scope (considered and rejected): sliding the tree on hover (moves under the mouse), hiding the repeated folder name inside file names (shows a name that is not the real one), a focus-folder button (needs a click), a flat list view, and on/off switches for each behaviour.
 
@@ -68,58 +67,20 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 - `ui/fileBrowser.ts`: drops heading rows; hosts the outline pane under the tree; passes the active file and heading changes in.
 - VS Code sidebar (`fileBrowserView.ts`): already receives the active file (`onActiveFile`) and reads files (`readFile`), so the same pane works there with no new host messages. The current heading needs one small addition if the viewer does not already report it.
 
-## 4. Part C — Add block menu
+## 4. Tests
 
-### 4.1 Layout
-
-```
-┌───────────────────────────────────────┐
-│ TEXT & HEADINGS                       │
-│ [ T ] [ H1 ] [ H2 ] [ H3 ] [ ⋯ ]      │   ⋯ shows H4 H5 H6 in the same row
-├───────────────────────────────────────┤
-│ LISTS                                 │
-│ Bullet list      Numbered list        │
-│ Task list                             │
-├───────────────────────────────────────┤
-│ BLOCKS                                │
-│ Table            Code block           │
-│ Callout          Quote                │
-│ Mermaid diagram  Divider              │
-│ Accordion                             │
-├───────────────────────────────────────┤
-│ [ Type to filter…            Enter ]  │
-└───────────────────────────────────────┘
-  [ + Add block ]
-```
-
-- About 310px wide. Text and headings become one row of small buttons; lists and blocks become two columns.
-- **Always top-to-bottom order**, also when the menu opens upward. Remove the reversal (the function that reverses groups and items when the menu opens up, `actionBar.ts` around line 680).
-- **Filter box** at the edge nearest the Add block button (bottom when the menu opens upward, top when it opens downward). It gets focus when the menu opens. Typing filters all sections live by label and keywords (the existing `filterBlockMenuOptions`); Enter inserts the first match (`pickFirstMenuItem`); Escape or a click outside closes.
-- Typing `/` in the document keeps working: it opens the same menu with the filter already filled in.
-- **Shortcut hints** on the right of each item only where typing that text in the editor really creates the block (check the editor's Markdown typing shortcuts first, for example `-`, `1.`, `>`, ```` ``` ````, `---`). No hint for items without a real shortcut. No invented hints (`!`, `mmd`, `[]`).
-- Keep every block that exists today, including **Accordion**. The same list (`getBlockMenuItems`) stays the single source; only the layout changes.
-- The "Turn into" dropdown on an existing block uses the same layout for the sections it shows.
-
-### 4.2 Keyboard and accessibility
-
-- Arrow keys move through items in reading order (left to right, then down), including between the heading buttons and the grids.
-- Items keep their labels for screen readers; the heading buttons say "Heading 1" and so on, not just "H1".
-
-## 5. Tests
-
-- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); middle-cut splitting (short names untouched, long names keep the ending); the tooltip shows only for rows not fully shown and holds the full name plus the relative folder path; outline heading list and collapse state saved; menu order no longer reversed when opening up; filter and first-match pick; hints only where defined.
+- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); middle-cut splitting (short names untouched, long names keep the ending); the tooltip shows only for rows not fully shown and holds the full name plus the relative folder path; outline heading list and collapse state saved.
 - Existing file browser and action bar tests updated for the removed heading rows and the new layout.
-- Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, the deep file name ends with its file type, hover shows the full name and its folder path, scrolling into the deep area slides the tree and the breadcrumb shows the hidden levels; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer; the Add block menu opens upward in top-to-bottom order, filters, and inserts on Enter. Screenshots in light and dark.
+- Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, the deep file name ends with its file type, hover shows the full name and its folder path, scrolling into the deep area slides the tree and the breadcrumb shows the hidden levels; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer. Screenshots in light and dark.
 
-## 6. Order and size
+## 5. Order and size
 
-Three PRs, each shippable alone:
+One PR, two steps:
 
-1. **Part C — Add block menu.** Small to medium, independent.
-2. **Part B — Outline pane.** Medium. Removing heading rows from the tree first makes Part A simpler.
-3. **Part A — Deep trees.** Medium. 2.1, 2.2 and 2.4 first; 2.3 (slide left) last, in the same PR.
+1. **Part B — Outline pane.** Medium. Removing heading rows from the tree first makes Part A simpler.
+2. **Part A — Deep trees.** Medium. 2.1, 2.2 and 2.4 first; 2.3 (slide left) last, in the same PR.
 
-## 7. Questions to settle while building
+## 6. Questions to settle while building
 
 1. Should the Outline pane also exist in the VS Code sidebar? Planned: yes, same component.
 2. Minimum name room of 140px and indent step range 8–16px: tune on the screenshot's real tree.
