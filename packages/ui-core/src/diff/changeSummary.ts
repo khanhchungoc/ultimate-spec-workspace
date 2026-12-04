@@ -1,4 +1,4 @@
-import { acceptBlockDiff, computeSpecDiff, type BlockDiffEntry } from './diffEngine.ts';
+import { computeSpecDiff, type BlockDiffEntry } from './diffEngine.ts';
 import { parseSpecBlocks, type SpecBlock } from '../markdown/parser.ts';
 
 export type FileChangeStatus = 'changed' | 'added' | 'deleted';
@@ -192,9 +192,4 @@ export function summarizeFileChanges(
     linesRemoved: removed,
     lines,
   };
-}
-
-/** New reviewed copy after accepting one change. */
-export function acceptChange(copy: string, current: string, entryId: string): string {
-  return acceptBlockDiff(copy, current, entryId);
 }
