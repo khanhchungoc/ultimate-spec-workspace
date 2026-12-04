@@ -6,6 +6,25 @@ import './styles/snip-capture.css';
 import './styles/changes-list.css';
 import './styles/diff-overview.css';
 import './styles/html-preview.css';
+import './styles/bookmarks-nav.css';
+export type {
+  Bookmark,
+  BookmarkAnchor,
+  BookmarkFolder,
+  BookmarkResolution,
+  BookmarkTreeNode,
+  DeleteFolderMode,
+} from './bookmarks.js';
+export type {
+  FuzzyMatch,
+  SearchHeading,
+  SuggestGroup,
+  SuggestGroupKind,
+  SuggestInput,
+  SuggestItem,
+  TextHit,
+} from './search.js';
+export { EXCLUDED_CODE_EXTENSIONS, isExcludedCodeFile } from './search.js';
 export type {
   ExternalChangeEvent,
   FileMetadata,

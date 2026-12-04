@@ -86,6 +86,7 @@ export interface ActionBarCallbacks {
   onFreezeTable: (freezeCols: number, freezeRows: number) => void;
   onAddComment: (commentText: string) => void;
   onQuoteToChat: () => void;
+  onBookmark?: () => void;
   onEditBlock: () => void;
   onDeleteBlock: () => void;
   onDeleteSelection?: () => void;
@@ -501,6 +502,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
             hasSubmenu: true,
           },
           { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
+          { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
         ],
       });
       groups.push({
@@ -558,6 +560,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           hasSubmenu: true,
         },
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
+        { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
       ],
     });
 
@@ -613,6 +616,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         hasSubmenu: true,
       },
       { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
+      { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this block', icon: 'bookmark', iconOnly: true },
     ],
   });
 
@@ -1413,6 +1417,12 @@ export function createActionBar(
     if (actId === 'action:quote') {
       close();
       callbacks.onQuoteToChat();
+      return;
+    }
+
+    if (actId === 'action:bookmark') {
+      close();
+      callbacks.onBookmark?.();
       return;
     }
 
