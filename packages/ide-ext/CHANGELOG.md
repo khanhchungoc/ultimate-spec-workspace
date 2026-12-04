@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Toolbars: Comment and Cite to Chat now sit at the end of the text-selection bar; on a block, Add below and Delete are icons (the "..." menu is gone). Heading collapse arrow moved to the right edge without a border, and the + and drag handles sit closer to the text.
 - File info now holds History as an accordion under File metadata; the separate History tab is gone. Both start expanded in the side panel; the File metadata copy shown inside the document starts collapsed.
 - Plain text files (`.txt`, `.log`, `.json`, `.yaml`) now open in the spec browser as a read-only text view, and in the file list and right-click menu.
 - Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
