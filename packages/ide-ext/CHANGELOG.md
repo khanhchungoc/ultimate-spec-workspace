@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+First stable release.
 
 - Changes list: a label at the bottom-left shows when other Markdown files are changing or have changed (by an AI, a script or by hand). Open it (`Alt+Shift+C`) to see each changed file with its number of changes, lines added and removed, and one-line summaries. Accept or reject per change, per file or for everything (rejecting asks first and can be undone for 5 seconds), and step through files with Previous / Next (`Alt+]` / `Alt+[`). Reject waits until a file has stopped changing for 5 seconds. When a folder opens, every Markdown file's current text is remembered, so later changes show full details.
 - HTML files: diagrams made with Ultimate Diagram 1.7.0 or later save straight back to their file when you click Save (or press `Ctrl/⌘+S`) inside the diagram. Other HTML pages show as a normal page preview, with their own styles and images, working links, and **Open in text editor**.
