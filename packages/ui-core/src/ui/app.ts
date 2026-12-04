@@ -937,6 +937,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: sizePreviewTables,
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
+    onEditLink: (anchor) => editLinkInPlace(anchor),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
         relativePath: relPath,
@@ -5611,7 +5612,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.preventDefault();
     e.stopPropagation();
     document.querySelectorAll('.sb-floating-bar, .sb-link-action-popover').forEach((el) => el.remove());
-    editLinkInPlace(anchor);
+    linkController.showLinkToolbar(anchor);
+  });
+
+  // Hover a link: show the same toolbar after a short delay (not while editing text).
+  let linkHoverTimer: ReturnType<typeof setTimeout> | undefined;
+  docEl.addEventListener('mouseover', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing')) return;
+    clearTimeout(linkHoverTimer);
+    linkHoverTimer = setTimeout(() => linkController.showLinkToolbar(anchor, { hover: true }), 350);
+    anchor.addEventListener('mouseleave', () => clearTimeout(linkHoverTimer), { once: true });
   });
 
   function editLinkInPlace(anchor: HTMLAnchorElement) {
