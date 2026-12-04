@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acceptChange, summarizeFileChanges } from '../src/diff/changeSummary.ts';
+import { summarizeFileChanges } from '../src/diff/changeSummary.ts';
+import { acceptBlockDiff } from '../src/diff/diffEngine.ts';
 
 const texts = (copy: string, cur: string) => summarizeFileChanges('s.md', copy, cur)!.lines.map((l) => l.text);
 
@@ -12,9 +13,9 @@ test('equal, both null, CRLF-only difference', () => {
 
 test('added and deleted files', () => {
   const a = summarizeFileChanges('n.md', null, '# A\n\nx\n')!;
-  assert.deepEqual([a.status, a.changeCount, a.linesAdded, a.linesRemoved, a.lines.length], ['added', 0, 3, 0, 0]);
+  assert.deepEqual([a.status, a.changeCount, a.lines.length], ['added', 0, 0]);
   const d = summarizeFileChanges('n.md', '# A\n\nx\n', null)!;
-  assert.deepEqual([d.status, d.changeCount, d.linesAdded, d.linesRemoved], ['deleted', 0, 0, 3]);
+  assert.deepEqual([d.status, d.changeCount], ['deleted', 0]);
 });
 
 test('heading added, removed, renamed', () => {
@@ -72,19 +73,7 @@ test('diagram lines', () => {
   assert.match(texts('# H\n', d('graph TD\n A-->B'))[0], /^Diagram “.+” added$/);
 });
 
-test('line counts: insert, edit, delete, CRLF', () => {
-  const s = (c: string, n: string) => {
-    const r = summarizeFileChanges('s.md', c, n)!;
-    return [r.linesAdded, r.linesRemoved];
-  };
-  assert.deepEqual(s('a\nb\nc\nd\n', 'a\nb\nX\nY\nc\nd\n'), [2, 0]);
-  assert.deepEqual(s('a\nb\nc\n', 'a\nB\nc\n'), [1, 1]);
-  assert.deepEqual(s('a\nb\nc\nd\n', 'a\nd\n'), [0, 2]);
-  assert.deepEqual(s('a\r\nb\r\nc\r\n', 'a\nb\nc\nd\n'), [1, 0]);
-  assert.deepEqual(s('a\nb\nc\nd\ne\n', 'b\na\nc\ne\nd\n'), [2, 2]);
-});
-
-test('large input falls back quickly with sensible counts', () => {
+test('large input is summarised quickly', () => {
   const n = 3000;
   const base = Array.from({ length: n }, (_, i) => `line ${i}`);
   const copy = base.map((l) => `x${l}`).join('\n') + '\n';
@@ -92,19 +81,18 @@ test('large input falls back quickly with sensible counts', () => {
   const t0 = Date.now();
   const r = summarizeFileChanges('big.md', 'first\n' + copy + 'last\n', 'first\n' + cur + 'last\n')!;
   assert.ok(Date.now() - t0 < 5000);
-  assert.equal(r.linesAdded, n);
-  assert.equal(r.linesRemoved, n);
+  assert.equal(r.status, 'changed');
 });
 
-test('acceptChange drops that line from the summary', () => {
+test('accepting one change drops that line from the summary', () => {
   const copy = '# A\n\nThe system must validate every token.\n\n## B\n\nRefunds are paid within five days.\n';
   const cur = '# A\n\nThe system must validate every token twice.\n\n## B\n\nRefunds are paid within seven days.\n';
   const s = summarizeFileChanges('s.md', copy, cur)!;
   assert.equal(s.changeCount, 2);
-  const next = acceptChange(copy, cur, s.lines[0].entryId);
+  const next = acceptBlockDiff(copy, cur, s.lines[0].entryId);
   const s2 = summarizeFileChanges('s.md', next, cur)!;
   assert.equal(s2.changeCount, 1);
   assert.equal(s2.lines[0].text, 'Paragraph under “B” edited');
-  const done = acceptChange(next, cur, s2.lines[0].entryId);
+  const done = acceptBlockDiff(next, cur, s2.lines[0].entryId);
   assert.equal(summarizeFileChanges('s.md', done, cur), null);
 });
