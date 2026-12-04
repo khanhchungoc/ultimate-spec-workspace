@@ -65,8 +65,8 @@ test('prev/next index and counts header', () => {
   const items = [item('a.md'), item('b.md'), item('c.md')];
   assert.ok(renderChangesPanelHtml({ items, activePath: 'b.md' }, new Set()).includes('2 / 3'));
   assert.ok(renderChangesPanelHtml({ items, activePath: '' }, new Set()).includes('– / 3'));
-  assert.ok(renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('Changes · 3 files'));
-  assert.ok(renderChangesPanelHtml({ items: [items[0]], activePath: '' }, new Set()).includes('Changes · 1 file<'));
+  assert.ok(renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('sb-changes-count">3 files<'));
+  assert.ok(renderChangesPanelHtml({ items: [items[0]], activePath: '' }, new Set()).includes('sb-changes-count">1 file<'));
 });
 
 test('lines only for expanded paths; expand toggle label', () => {

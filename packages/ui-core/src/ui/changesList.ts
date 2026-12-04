@@ -130,7 +130,7 @@ export function renderChangesPanelHtml(state: ChangesListState, expanded: Readon
   const idx = items.findIndex((i) => i.summary.path === activePath);
   const position = `${idx >= 0 ? idx + 1 : '–'} / ${n}`;
   const header =
-    `<div class="sb-changes-header"><span class="sb-changes-title" id="sb-changes-title">Changes · ${plural(n, 'file', 'files')}</span>` +
+    `<div class="sb-changes-header"><span class="sb-changes-title" id="sb-changes-title">Changes <span class="sb-changes-count">${plural(n, 'file', 'files')}</span></span>` +
     `<span class="sb-changes-spacer"></span>` +
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="prev-file" title="Previous file (Alt+[)" aria-label="Previous file">${iconSvg('arrow-left', 14)}</button>` +
     `<span class="sb-changes-position" aria-live="polite">${position}</span>` +
