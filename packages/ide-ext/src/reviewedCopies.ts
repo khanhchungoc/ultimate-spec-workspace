@@ -21,7 +21,7 @@ export interface ReviewedCopyOptions {
   now?: () => number;
 }
 
-export const DEFAULT_MAX_ENTRIES = 1000;
+export const DEFAULT_MAX_ENTRIES = 5000;
 export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface ReviewedCopyStore {

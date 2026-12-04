@@ -8,7 +8,7 @@ const STORE = 'folders';
 const KEY = 'last';
 /** Each file's "last reviewed" copy: `{ text, used }`, indexed by `used` to drop the oldest. */
 const REVIEWED = 'reviewed';
-const MAX_REVIEWED = 1000;
+const MAX_REVIEWED = 5000;
 const MAX_REVIEWED_CHARS = 2 * 1024 * 1024;
 
 function open(): Promise<IDBDatabase> {
