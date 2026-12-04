@@ -27,6 +27,7 @@ import {
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
 import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
+import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
@@ -346,11 +347,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
+          <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
         </div>
-        <span class="sb-toolbar-sep" aria-hidden="true"></span>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
@@ -830,6 +831,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       flashTimer = null;
     }
   }
+
+  // Change marks beside the scrollbar; the page itself scrolls.
+  const diffOverview = createDiffOverview({
+    scrollEl: (document.scrollingElement as HTMLElement | null) ?? document.documentElement,
+    contentEl: docEl,
+  });
 
   const jumpPill = createJumpPillController(rootEl, {
     onJump: (entryId) => {
@@ -3871,6 +3878,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function renderDocument() {
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
+    requestAnimationFrame(() => diffOverview.refresh());
     syncFocusModeClasses();
     if (suppressRender) return;
     discardInsertDraft();

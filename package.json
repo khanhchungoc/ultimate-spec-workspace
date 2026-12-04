@@ -1,6 +1,6 @@
 {
   "name": "ba-spec-browser-workspace",
-  "version": "1.0.11",
+  "version": "1.0.13",
   "private": true,
   "workspaces": [
     "packages/ui-core",

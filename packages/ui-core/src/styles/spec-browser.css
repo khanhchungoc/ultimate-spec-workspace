@@ -174,6 +174,17 @@ body.sb-link-modal-open {
   --sb-shadow-md: 0 2px 8px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.24));
   --sb-shadow-lg: 0 4px 16px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.22));
   --sb-shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+  /* Raised chrome: top bar, floating format bar and its menus.
+     Light: white panel lifted by shadow, no border. High-contrast themes keep the theme's border. */
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
+  --sb-bar-edge: var(--vscode-contrastBorder, var(--sb-border));
+  --sb-pop-bg: var(--sb-bg);
+  --sb-pop-edge: var(--vscode-contrastBorder, transparent);
+  --sb-pop-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+  /* Meaning colours for quiet icons: soft at rest, full on hover. */
+  --sb-tone-comment: var(--sb-comment-hi, #d97706);
+  --sb-tone-cite: var(--sb-accent);
   --sb-shadow-drawer: 4px 0 16px rgba(0, 0, 0, 0.18);
   --sb-shadow-col: 2px 0 6px rgba(0, 0, 0, 0.08);
 
@@ -241,6 +252,12 @@ body {
 
 .sb-root[data-theme="dark"] {
   color-scheme: dark;
+  /* Dark: shadows barely show, so panels step lighter than the page and keep a faint edge. */
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
+  --sb-bar-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 78%, var(--sb-fg)));
+  --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 93%, var(--sb-fg));
+  --sb-pop-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 76%, var(--sb-fg)));
+  --sb-pop-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.55);
   --sb-bg: var(--sb-ide-bg, var(--bg-page, #141415));
   --sb-surface: var(--sb-ide-surface, var(--bg-panel, #19191b));
   --sb-raised: var(--sb-ide-raised, var(--bg-soft, #232325));
@@ -421,8 +438,8 @@ body::-webkit-scrollbar-button,
   height: 44px;
   padding: 0 var(--space-12);
   box-sizing: border-box;
-  background: var(--sb-bg);
-  border-bottom: 1px solid var(--sb-border);
+  background: var(--sb-bar-bg);
+  border-bottom: 1px solid var(--sb-bar-edge);
 }
 
 /* Sticky Heading Breadcrumbs */
@@ -566,12 +583,18 @@ body::-webkit-scrollbar-button,
 .sb-toolbar .sb-btn:not(.primary),
 .sb-btn-icon:not(.primary) {
   background: transparent;
+  border-color: transparent;
+  color: var(--sb-secondary);
+}
+
+.sb-toolbar .sb-btn:not(.primary):not(.sb-btn-icon) {
   color: var(--sb-fg);
 }
 
 .sb-toolbar .sb-btn:not(.primary):hover:not(:disabled),
 .sb-btn-icon:not(.primary):hover:not(:disabled) {
   background: var(--sb-action-hover);
+  color: var(--sb-fg);
 }
 
 .sb-toolbar .sb-btn[aria-pressed="true"],
@@ -580,7 +603,22 @@ body::-webkit-scrollbar-button,
 .sb-btn-icon[aria-pressed="true"] {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   border-color: transparent;
+  color: var(--sb-accent);
+}
+
+/* While Save is showing, saving is the job at hand: Cite for Chat steps back to a quiet button. */
+.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]) {
+  background: transparent;
   color: var(--sb-fg);
+}
+
+.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+}
+
+/* Find, panel and raw file read as one group. */
+.sb-toolbar-view-tools .sb-btn-icon + .sb-btn-icon {
+  margin-left: calc(var(--space-2) - 6px);
 }
 
 .sb-toolbar .sb-btn[aria-pressed="true"]:hover:not(:disabled),
@@ -4276,6 +4314,78 @@ th:focus-within .sb-col-handle-btn,
   background: var(--sb-remove);
 }
 
+/* Line-level bars: blocks with marked lines or table rows drop the whole-block bar
+   (diagram diffs and other bodies without line marks keep it). */
+.sb-block.sb-diff-block:has(.sb-diff-line, tr[class*="sb-diff-row-"])::before {
+  display: none;
+}
+
+.sb-diff-line {
+  display: block;
+}
+
+/* Each changed line draws its own bar at the block's bar position (left: -6px of .sb-block).
+   The line is not positioned, so the bar's containing block stays .sb-block (a line inside a
+   blockquote or a scrolling <pre> neither shifts the bar nor clips it). Its vertical extent
+   comes from CSS anchor positioning against the line itself, so a wrapped line gets a bar for
+   its full height. Without anchor support the bar falls back to the line's own box
+   (full height, but x follows the line's indent). */
+.sb-diff-line.is-changed {
+  anchor-name: --sb-diff-line;
+  anchor-scope: --sb-diff-line;
+}
+
+.sb-diff-line.is-changed::before {
+  content: "";
+  position: absolute;
+  position-anchor: --sb-diff-line;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  left: -6px;
+  width: 2px;
+  border-radius: var(--radius-hair);
+  background: var(--sb-comment-hi);
+  pointer-events: none;
+}
+
+@supports not (anchor-name: --a) {
+  .sb-diff-line.is-changed {
+    position: relative;
+  }
+
+  .sb-diff-line.is-changed::before {
+    top: 0;
+    bottom: 0;
+    left: -6px;
+  }
+}
+
+.sb-diff-line.is-add::before {
+  background: var(--sb-add);
+}
+
+.sb-diff-line.is-del::before {
+  background: var(--sb-remove);
+}
+
+.sb-diff-line.is-mod::before {
+  background: var(--sb-comment-hi);
+}
+
+/* Changed table rows: bar on the row's left edge, inside the scrolling table wrap
+   (an outside bar would be clipped by its overflow). Inset shadow adds no layout. */
+tr.sb-diff-row-added > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-add);
+}
+
+tr.sb-diff-row-removed > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-remove);
+}
+
+tr.sb-diff-row-modified > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-comment-hi);
+}
+
 /* Accept / Reject float over the block's top-right corner, on hover or focus only. */
 .sb-block.sb-diff-block > .sb-diff-header,
 .sb-block.sb-diff-block > .sb-diff-block > .sb-diff-header {
@@ -4384,10 +4494,16 @@ th:focus-within .sb-col-handle-btn,
   height: 24px;
 }
 
-.sb-diff-reject:hover:not(:disabled),
-.sb-jump-reject-all:hover:not(:disabled) {
+/* Doubled classes keep these above the generic .sb-btn hover rules. */
+.sb-diff-reject.sb-diff-mini-btn:hover:not(:disabled),
+.sb-btn.sb-jump-reject-all:hover:not(:disabled) {
   background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
   color: var(--sb-danger);
+}
+
+.sb-btn.primary.sb-jump-accept-all:hover:not(:disabled) {
+  background: var(--sb-add);
+  color: #fff;
 }
 
 .sb-jump-count {
@@ -5124,9 +5240,9 @@ th:focus-within .sb-col-handle-btn,
   max-width: calc(100vw - 16px);
   padding: var(--space-4) 6px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  box-shadow: var(--sb-shadow-lg);
+  border: 1px solid var(--sb-pop-edge);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-actionbar.open {
@@ -5144,7 +5260,7 @@ th:focus-within .sb-col-handle-btn,
   width: 1px;
   height: 18px;
   margin: 0 var(--space-2);
-  border-inline-start: 1px solid var(--sb-border);
+  border-inline-start: 1px solid color-mix(in srgb, var(--sb-pop-edge) 60%, var(--sb-border));
 }
 
 .sb-actionbar-btn {
@@ -5197,12 +5313,12 @@ th:focus-within .sb-col-handle-btn,
 }
 
 /* Heading controls step down in visual weight while retaining semantic heading hues. */
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 18px; height: 18px; color: var(--sb-h1); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 16.5px; height: 16.5px; color: var(--sb-h2); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 15px; height: 15px; color: var(--sb-h3); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 14px; height: 14px; color: var(--sb-h4); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 13px; height: 13px; color: var(--sb-h5); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 12px; height: 12px; color: var(--sb-h6); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 22px; height: 22px; color: var(--sb-h1); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 21px; height: 21px; color: var(--sb-h2); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 20px; height: 20px; color: var(--sb-h3); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 19px; height: 19px; color: var(--sb-h4); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 18.5px; height: 18.5px; color: var(--sb-h4); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 18px; height: 18px; color: var(--sb-h4); }
 
 .sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"]:hover:not(:disabled) .sb-icon,
 .sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"][aria-expanded="true"] .sb-icon {
@@ -5275,9 +5391,9 @@ th:focus-within .sb-col-handle-btn,
   max-width: min(280px, calc(100vw - 16px));
   padding: 6px;
   border-radius: var(--radius-lg);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  box-shadow: var(--sb-shadow-lg);
+  border: 1px solid var(--sb-pop-edge);
+  background: var(--sb-pop-bg);
+  box-shadow: var(--sb-pop-shadow);
 }
 
 .sb-actionbar-menu {
@@ -5325,47 +5441,47 @@ th:focus-within .sb-col-handle-btn,
   outline: none;
 }
 
-/* Heading icons decrease in size from H1 to H6 and carry the semantic heading palette. */
+/* Heading icons step down gently in size (H6 stays readable) and carry the heading palette; H5/H6 share H4's colour so they don't fade out. */
 .sb-insert-tile[data-sub-kind="heading1"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading1"] .sb-actionbar-menu-icon .sb-icon {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   color: var(--sb-h1);
 }
 
 .sb-insert-tile[data-sub-kind="heading2"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading2"] .sb-actionbar-menu-icon .sb-icon {
-  width: 16.5px;
-  height: 16.5px;
+  width: 21px;
+  height: 21px;
   color: var(--sb-h2);
 }
 
 .sb-insert-tile[data-sub-kind="heading3"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading3"] .sb-actionbar-menu-icon .sb-icon {
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
   color: var(--sb-h3);
 }
 
 .sb-insert-tile[data-sub-kind="heading4"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading4"] .sb-actionbar-menu-icon .sb-icon {
-  width: 14px;
-  height: 14px;
+  width: 19px;
+  height: 19px;
   color: var(--sb-h4);
 }
 
 .sb-insert-tile[data-sub-kind="heading5"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading5"] .sb-actionbar-menu-icon .sb-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--sb-h5);
+  width: 18.5px;
+  height: 18.5px;
+  color: var(--sb-h4);
 }
 
 .sb-insert-tile[data-sub-kind="heading6"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading6"] .sb-actionbar-menu-icon .sb-icon {
-  width: 12px;
-  height: 12px;
-  color: var(--sb-h6);
+  width: 18px;
+  height: 18px;
+  color: var(--sb-h4);
 }
 
 .sb-actionbar-menu-item[data-sub-kind^="heading"].is-active .sb-actionbar-menu-icon .sb-icon {
@@ -5460,6 +5576,47 @@ th:focus-within .sb-col-handle-btn,
 .sb-callout-choice[data-alert="warning"] .sb-actionbar-menu-icon { color: var(--sb-alert-warning); }
 .sb-callout-choice[data-alert="caution"] .sb-actionbar-menu-icon { color: var(--sb-alert-caution); }
 
+/* Comment and Cite carry a soft meaning colour; full colour and a matching wash on hover. */
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] { --sb-tone: var(--sb-tone-comment); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] { --sb-tone: var(--sb-tone-cite); }
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] .sb-icon {
+  color: color-mix(in srgb, var(--sb-tone) 80%, var(--sb-secondary));
+}
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled),
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sb-tone) 14%, transparent);
+}
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled) .sb-icon,
+.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] .sb-icon {
+  color: var(--sb-tone);
+}
+
+/* Destructive menu items: red text and icon, red wash on hover. */
+.sb-actionbar-menu-item.sb-btn-danger,
+.sb-actionbar-menu-item.sb-btn-danger .sb-actionbar-menu-icon {
+  color: var(--sb-danger);
+}
+.sb-actionbar-menu-item.sb-btn-danger:hover:not(:disabled),
+.sb-actionbar-menu-item.sb-btn-danger:focus-visible {
+  background: color-mix(in srgb, var(--sb-danger) 14%, transparent);
+}
+
+/* Add-block menu: a faint icon tint by kind (theme colours); labels stay plain. */
+.sb-actionbar-menu-item:is([data-sub-kind="bulletList"], [data-sub-kind="orderedList"], [data-sub-kind="taskList"]) { --sb-kind: var(--sb-ide-ft-data, var(--sb-alert-tip)); }
+.sb-actionbar-menu-item[data-sub-kind="table"] { --sb-kind: var(--sb-syn-type); }
+.sb-actionbar-menu-item[data-sub-kind="alertNote"]:not(.sb-callout-choice) { --sb-kind: var(--sb-alert-warning); }
+.sb-actionbar-menu-item[data-sub-kind="code"] { --sb-kind: var(--sb-ide-ft-code, var(--sb-alert-important)); }
+.sb-actionbar-menu-item[data-sub-kind="mermaid"] { --sb-kind: var(--sb-ide-ft-diagram, #d97706); }
+.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind] .sb-actionbar-menu-icon {
+  color: color-mix(in srgb, var(--sb-kind, var(--sb-secondary)) 75%, var(--sb-secondary));
+}
+.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind]:hover:not(:disabled) .sb-actionbar-menu-icon {
+  color: var(--sb-kind, var(--sb-fg));
+}
+
 .sb-actionbar-menu-item.is-active {
   background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
   color: var(--sb-fg);
@@ -5474,7 +5631,7 @@ th:focus-within .sb-col-handle-btn,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 22px;
   flex-shrink: 0;
   color: var(--sb-secondary);
 }

@@ -11,9 +11,6 @@ export interface ChangesListState {
 
 export interface ChangesListCallbacks {
   onOpenFile(path: string): void;
-  onJumpToChange(path: string, entryId: string): void;
-  onAcceptChange(path: string, entryId: string): void;
-  onRejectChange(path: string, entryId: string): void;
   onAcceptFile(path: string): void;
   onRejectFile(path: string): void;
   onAcceptAll(): void;
@@ -50,10 +47,12 @@ export function changesLabelText(items: ChangesListItem[]): string {
   return `${plural(items.length, 'file', 'files')} ${changing ? 'changing' : 'changed'}`;
 }
 
-export function fileCountsText(s: FileChangeSummary): string {
-  if (s.status === 'added') return `New file · ${plural(s.linesAdded, 'line', 'lines')}`;
-  if (s.status === 'deleted') return 'Deleted';
-  return `${plural(s.changeCount, 'change', 'changes')} · +${s.linesAdded} −${s.linesRemoved}`;
+/** Right-hand badge: a count pill for changed files, a word for new / deleted files. */
+export function fileBadgeHtml(s: FileChangeSummary): string {
+  if (s.status === 'added') return `<span class="sb-changes-counts">New file</span>`;
+  if (s.status === 'deleted') return `<span class="sb-changes-counts">Deleted</span>`;
+  const label = plural(s.changeCount, 'change', 'changes');
+  return `<span class="sb-changes-count" title="${label}" aria-label="${label}">${s.changeCount}</span>`;
 }
 
 function acceptTitle(s: FileChangeSummary): string {
@@ -66,8 +65,10 @@ function rejectTitle(s: FileChangeSummary): string {
   return 'Reject file';
 }
 
-function isExpandable(s: FileChangeSummary): boolean {
-  return s.status === 'changed' && s.lines.length > 0;
+/** Split a path into file name and containing folder ('' at root). Separators are kept as written. */
+export function splitPath(path: string): { name: string; folder: string } {
+  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return i < 0 ? { name: path, folder: '' } : { name: path.slice(i + 1), folder: path.slice(0, i) };
 }
 
 function btn(
@@ -85,46 +86,33 @@ function btn(
   );
 }
 
-function fileRowHtml(item: ChangesListItem, active: boolean, expanded: ReadonlySet<string>): string {
+function fileRowHtml(item: ChangesListItem, active: boolean): string {
   const s = item.summary;
   const p = escapeHtml(s.path);
   const pathAttr = `data-path="${p}"`;
-  const canExpand = isExpandable(s);
-  const isOpen = canExpand && expanded.has(s.path);
   const lock = item.changing ? STILL_CHANGING : undefined;
-  const chevron = canExpand
-    ? `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-chevron" data-act="toggle-file" ${pathAttr} ` +
-      `aria-expanded="${isOpen}" aria-label="${isOpen ? 'Collapse' : 'Expand'} ${p}">${iconSvg(isOpen ? 'chevron-down' : 'chevron-right', 14)}</button>`
-    : `<span class="sb-changes-chevron-spacer" aria-hidden="true"></span>`;
-  let html =
+  const { name, folder } = splitPath(s.path);
+  const folderHtml = folder
+    ? `<span class="sb-changes-folder" title="${escapeHtml(folder)}"><bdi>${escapeHtml(folder)}</bdi></span>`
+    : '';
+  return (
     `<li class="sb-changes-file${active ? ' is-active' : ''}${item.changing ? ' is-changing' : ''}">` +
-    `<div class="sb-changes-file-row">${chevron}` +
-    `<button type="button" class="sb-changes-path" data-act="open-file" ${pathAttr} title="${p}">${p}</button>` +
+    `<div class="sb-changes-file-row">` +
+    `<div class="sb-changes-path-wrap">` +
+    `<button type="button" class="sb-changes-path" data-act="open-file" ${pathAttr} title="${p}" aria-label="Open ${p}">${escapeHtml(name)}</button>` +
+    folderHtml +
+    `</div>` +
     (item.changing ? `<span class="sb-changes-updating">Updating…</span>` : '') +
-    `<span class="sb-changes-counts">${escapeHtml(fileCountsText(s))}</span>` +
+    fileBadgeHtml(s) +
     `<span class="sb-changes-actions">` +
     btn('accept-file', `${acceptTitle(s)}: ${s.path}`, 'check', pathAttr, acceptTitle(s)) +
     btn('reject-file', `${rejectTitle(s)}: ${s.path}`, 'close', pathAttr, lock ?? rejectTitle(s), !!lock) +
-    `</span></div>`;
-  if (isOpen) {
-    html += `<ul class="sb-changes-lines">`;
-    for (const line of s.lines) {
-      const attrs = `${pathAttr} data-id="${escapeHtml(line.entryId)}"`;
-      html +=
-        `<li class="sb-changes-line is-${escapeHtml(line.kind)}">` +
-        `<button type="button" class="sb-changes-line-text" data-act="jump" ${attrs} title="${escapeHtml(line.text)}">${escapeHtml(line.text)}</button>` +
-        `<span class="sb-changes-actions">` +
-        btn('accept-line', 'Accept change', 'check', attrs, 'Accept change') +
-        btn('reject-line', 'Reject change', 'close', attrs, lock ?? 'Reject change', !!lock) +
-        `</span></li>`;
-    }
-    html += `</ul>`;
-  }
-  return html + `</li>`;
+    `</span></div></li>`
+  );
 }
 
 /** Panel body HTML (header, Prev/Next row, file rows). All text is escaped. */
-export function renderChangesPanelHtml(state: ChangesListState, expanded: ReadonlySet<string>): string {
+export function renderChangesPanelHtml(state: ChangesListState): string {
   const { items, activePath } = state;
   const n = items.length;
   const idx = items.findIndex((i) => i.summary.path === activePath);
@@ -142,7 +130,7 @@ export function renderChangesPanelHtml(state: ChangesListState, expanded: Readon
     `<button type="button" class="sb-changes-link" data-act="reject-all">Reject all</button>` +
     `<button type="button" class="sb-changes-link is-primary" data-act="accept-all">Accept all</button>` +
     `</div>`;
-  const rows = items.map((i) => fileRowHtml(i, i.summary.path === activePath, expanded)).join('');
+  const rows = items.map((i) => fileRowHtml(i, i.summary.path === activePath)).join('');
   return `${header}<ul class="sb-changes-body">${rows}</ul>${footer}`;
 }
 
@@ -175,8 +163,6 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
 
   let state: ChangesListState = { items: [], activePath: '' };
   let panelOpen = false;
-  let lastActive: string | null = null;
-  const expanded = new Set<string>();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   function bodyEl(): HTMLElement | null {
@@ -201,7 +187,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     if (!panelOpen) return;
     const scroll = bodyEl()?.scrollTop ?? 0;
     const key = focusKey();
-    panel.innerHTML = renderChangesPanelHtml(state, expanded);
+    panel.innerHTML = renderChangesPanelHtml(state);
     const body = bodyEl();
     if (body) body.scrollTop = scroll;
     if (key) restoreFocus(key);
@@ -226,14 +212,6 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
 
   function render(next: ChangesListState): void {
     state = next;
-    const paths = new Set(next.items.map((i) => i.summary.path));
-    for (const p of Array.from(expanded)) if (!paths.has(p)) expanded.delete(p);
-    // Default: the file shown in this tab starts expanded; later collapse sticks.
-    if (next.activePath !== lastActive) {
-      lastActive = next.activePath;
-      const it = next.items.find((i) => i.summary.path === next.activePath);
-      if (it && isExpandable(it.summary)) expanded.add(next.activePath);
-    }
     const none = next.items.length === 0;
     root.hidden = none && toast.hidden;
     if (none) applyOpen(false);
@@ -248,7 +226,6 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     if (!target || !panel.contains(target) || (target as HTMLButtonElement).disabled) return;
     const act = target.dataset.act;
     const path = target.dataset.path ?? '';
-    const id = target.dataset.id ?? '';
     switch (act) {
       case 'close':
         applyOpen(false);
@@ -258,17 +235,9 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
       case 'reject-all': cb.onRejectAll(); break;
       case 'prev-file': cb.onPrevFile(); break;
       case 'next-file': cb.onNextFile(); break;
-      case 'toggle-file':
-        if (expanded.has(path)) expanded.delete(path);
-        else expanded.add(path);
-        refreshPanel();
-        break;
       case 'open-file': cb.onOpenFile(path); break;
       case 'accept-file': cb.onAcceptFile(path); break;
       case 'reject-file': cb.onRejectFile(path); break;
-      case 'jump': cb.onJumpToChange(path, id); break;
-      case 'accept-line': cb.onAcceptChange(path, id); break;
-      case 'reject-line': cb.onRejectChange(path, id); break;
     }
   });
 

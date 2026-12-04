@@ -50,11 +50,84 @@ export interface JumpPillController {
   destroy: () => void;
 }
 
-function renderInlineMultiline(text: string, renderInline: (t: string, allowBr?: boolean) => string): string {
+export type DiffLineKind = 'same' | 'add' | 'del' | 'mod';
+
+/**
+ * Split word-diff tokens into display lines on '\n'. A token spanning a newline is split into
+ * pieces that keep its kind. A line is `add` / `del` / `mod` (both) from its non-whitespace
+ * add/del pieces only, so a bare added or removed newline does not mark a line as changed.
+ * Empty lines are kept so the line structure is preserved.
+ */
+export function splitTokensIntoLines(
+  tokens: WordDiffToken[]
+): Array<{ tokens: WordDiffToken[]; kind: DiffLineKind }> {
+  const lines: Array<{ tokens: WordDiffToken[]; add: boolean; del: boolean }> = [];
+  let cur = { tokens: [] as WordDiffToken[], add: false, del: false };
+  for (const tok of tokens) {
+    const parts = tok.text.split('\n');
+    parts.forEach((part, i) => {
+      if (i > 0) {
+        lines.push(cur);
+        cur = { tokens: [], add: false, del: false };
+      }
+      if (part === '') return;
+      cur.tokens.push({ kind: tok.kind, text: part });
+      if (part.trim() !== '') {
+        if (tok.kind === 'add') cur.add = true;
+        else if (tok.kind === 'del') cur.del = true;
+      }
+    });
+  }
+  lines.push(cur);
+  return lines.map((l) => ({
+    tokens: l.tokens,
+    kind: l.add && l.del ? 'mod' : l.add ? 'add' : l.del ? 'del' : 'same',
+  }));
+}
+
+/** One block-level line. Changed lines carry the margin-bar classes (see spec-browser.css). */
+function diffLineHtml(innerHtml: string, kind: DiffLineKind, isCode: boolean): string {
+  const cls = kind === 'same' ? 'sb-diff-line' : `sb-diff-line is-changed is-${kind}`;
+  // Empty lines still need height: <br> in prose, a preserved newline in <pre>.
+  const body = innerHtml === '' ? (isCode ? '\n' : '<br>') : innerHtml;
+  return `<span class="${cls}">${body}</span>`;
+}
+
+function renderTokensHtml(
+  tokens: WordDiffToken[],
+  isCode: boolean,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  return splitTokensIntoLines(tokens)
+    .map((line) => {
+      const inner = line.tokens
+        .map((tok) => {
+          const html = isCode ? escapeHtml(tok.text) : renderInline(tok.text, true);
+          if (tok.kind === 'add') return `<ins class="sb-diff-add">${html}</ins>`;
+          if (tok.kind === 'del') return `<del class="sb-diff-del">${html}</del>`;
+          return html;
+        })
+        .join('');
+      return diffLineHtml(inner, line.kind, isCode);
+    })
+    .join('');
+}
+
+/** Whole added / removed block: every line is a changed line. */
+function renderWholeBlockHtml(
+  text: string,
+  kind: 'add' | 'del',
+  isCode: boolean,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  const tag = kind === 'add' ? 'ins' : 'del';
   return text
     .split('\n')
-    .map((line) => renderInline(line, true))
-    .join('<br>');
+    .map((line) => {
+      const html = isCode ? escapeHtml(line) : renderInline(line, true);
+      return diffLineHtml(html === '' ? '' : `<${tag} class="sb-diff-${kind}">${html}</${tag}>`, kind, isCode);
+    })
+    .join('');
 }
 
 function extractProseText(block: SpecBlock): string {
@@ -71,21 +144,6 @@ function extractProseText(block: SpecBlock): string {
     return block.value ?? block.raw;
   }
   return block.raw;
-}
-
-function renderTokensHtml(
-  tokens: WordDiffToken[],
-  isCode: boolean,
-  renderInline: (t: string, allowBr?: boolean) => string
-): string {
-  return tokens
-    .map((tok) => {
-      const html = isCode ? escapeHtml(tok.text) : renderInlineMultiline(tok.text, renderInline);
-      if (tok.kind === 'add') return `<ins class="sb-diff-add">${html}</ins>`;
-      if (tok.kind === 'del') return `<del class="sb-diff-del">${html}</del>`;
-      return html;
-    })
-    .join('');
 }
 
 function wrapProseContainer(block: SpecBlock, innerHtml: string): string {
@@ -244,16 +302,16 @@ export function renderDiffBlockHtml(
     bodyHtml = wrapProseContainer(refBlock, renderTokensHtml(entry.wordTokens, isCode, renderInline));
   } else if (entry.status === 'added' && entry.newBlock) {
     const isCode = entry.newBlock.type === 'code';
-    const content = isCode
-      ? escapeHtml(extractProseText(entry.newBlock))
-      : renderInlineMultiline(extractProseText(entry.newBlock), renderInline);
-    bodyHtml = wrapProseContainer(entry.newBlock, `<ins class="sb-diff-add">${content}</ins>`);
+    bodyHtml = wrapProseContainer(
+      entry.newBlock,
+      renderWholeBlockHtml(extractProseText(entry.newBlock), 'add', isCode, renderInline)
+    );
   } else if (entry.status === 'removed' && entry.oldBlock) {
     const isCode = entry.oldBlock.type === 'code';
-    const content = isCode
-      ? escapeHtml(extractProseText(entry.oldBlock))
-      : renderInlineMultiline(extractProseText(entry.oldBlock), renderInline);
-    bodyHtml = wrapProseContainer(entry.oldBlock, `<del class="sb-diff-del">${content}</del>`);
+    bodyHtml = wrapProseContainer(
+      entry.oldBlock,
+      renderWholeBlockHtml(extractProseText(entry.oldBlock), 'del', isCode, renderInline)
+    );
   } else if (refBlock) {
     bodyHtml = `<div class="sb-diff-raw">${escapeHtml(refBlock.raw)}</div>`;
   }

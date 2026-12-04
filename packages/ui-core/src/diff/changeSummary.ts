@@ -1,4 +1,4 @@
-import { acceptBlockDiff, computeSpecDiff, type BlockDiffEntry } from './diffEngine.ts';
+import { computeSpecDiff, type BlockDiffEntry } from './diffEngine.ts';
 import { parseSpecBlocks, type SpecBlock } from '../markdown/parser.ts';
 
 export type FileChangeStatus = 'changed' | 'added' | 'deleted';
@@ -16,14 +16,10 @@ export interface FileChangeSummary {
   status: FileChangeStatus;
   /** Number of change lines (= lines.length) for 'changed'; 0 for added/deleted. */
   changeCount: number;
-  linesAdded: number;
-  linesRemoved: number;
   lines: ChangeLine[];
 }
 
 const MAX_QUOTE = 40;
-/** Above this many line-pair cells the exact diff is skipped for a cheap multiset estimate. */
-const MAX_LCS_CELLS = 2_000_000;
 
 function quote(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -97,57 +93,6 @@ function describeEntry(entry: BlockDiffEntry, oldBlocks: SpecBlock[], newBlocks:
   return line(heading ? `${label} under ${quote(heading)} ${verb}` : `${label} ${verb}`);
 }
 
-function toLines(text: string): string[] {
-  const t = text.replace(/\r\n/g, '\n');
-  if (t === '') return [];
-  const lines = t.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
-
-function multisetCounts(a: string[], b: string[]): { added: number; removed: number } {
-  const counts = new Map<string, number>();
-  for (const l of a) counts.set(l, (counts.get(l) ?? 0) + 1);
-  let added = 0;
-  for (const l of b) {
-    const c = counts.get(l) ?? 0;
-    if (c > 0) counts.set(l, c - 1);
-    else added++;
-  }
-  let removed = 0;
-  for (const c of counts.values()) removed += c;
-  return { added, removed };
-}
-
-function countLineChanges(copy: string, current: string): { added: number; removed: number } {
-  const a = toLines(copy);
-  const b = toLines(current);
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
-  }
-  const am = a.slice(start, endA);
-  const bm = b.slice(start, endB);
-  if (am.length === 0 || bm.length === 0) return { added: bm.length, removed: am.length };
-  if (am.length * bm.length > MAX_LCS_CELLS) return multisetCounts(am, bm);
-
-  // LCS length with two rolling rows.
-  let prev = new Uint32Array(bm.length + 1);
-  let cur = new Uint32Array(bm.length + 1);
-  for (let i = 1; i <= am.length; i++) {
-    for (let j = 1; j <= bm.length; j++) {
-      cur[j] = am[i - 1] === bm[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
-    }
-    [prev, cur] = [cur, prev];
-  }
-  const lcs = prev[bm.length];
-  return { added: bm.length - lcs, removed: am.length - lcs };
-}
-
 /** null when there is nothing to review (texts equal, or both null). */
 export function summarizeFileChanges(
   path: string,
@@ -160,8 +105,6 @@ export function summarizeFileChanges(
       path,
       status: 'added',
       changeCount: 0,
-      linesAdded: toLines(current as string).length,
-      linesRemoved: 0,
       lines: [],
     };
   }
@@ -170,8 +113,6 @@ export function summarizeFileChanges(
       path,
       status: 'deleted',
       changeCount: 0,
-      linesAdded: 0,
-      linesRemoved: toLines(copy).length,
       lines: [],
     };
   }
@@ -183,18 +124,10 @@ export function summarizeFileChanges(
   const oldBlocks = parseSpecBlocks(c);
   const newBlocks = parseSpecBlocks(n);
   const lines = entries.map((e) => describeEntry(e, oldBlocks, newBlocks));
-  const { added, removed } = countLineChanges(c, n);
   return {
     path,
     status: 'changed',
     changeCount: lines.length,
-    linesAdded: added,
-    linesRemoved: removed,
     lines,
   };
-}
-
-/** New reviewed copy after accepting one change. */
-export function acceptChange(copy: string, current: string, entryId: string): string {
-  return acceptBlockDiff(copy, current, entryId);
 }

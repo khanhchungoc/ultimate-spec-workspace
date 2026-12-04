@@ -8,8 +8,6 @@ const sum = (path: string): FileChangeSummary => ({
   path,
   status: 'changed',
   changeCount: 0,
-  linesAdded: 1,
-  linesRemoved: 0,
   lines: [],
 });
 

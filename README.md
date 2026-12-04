@@ -51,7 +51,8 @@ When an agent, script, or another editor changes a file, Ultimate Spec Explorer 
 - Changed diagrams receive an update marker.
 - A floating change navigator jumps between updates.
 - Accept or reject a block, row change, or all changes.
-- **Changes list**: a small label at the bottom-left says when other files are changing or have changed. Open it to see every changed file with its counts and one-line summaries, accept or reject per change, per file, or everything, and step through the files one by one (`Alt+Shift+C` opens it; `Alt+]` / `Alt+[` move between changed files).
+- **Change marks**: ticks beside the scrollbar show where each change is in the open file (green added, red removed, orange edited); click one to jump there.
+- **Changes list**: a small label at the bottom-left says when other files are changing or have changed. Open it to see every changed file with how many sections changed, accept or reject a whole file or everything (single changes are accepted or rejected on the page), and step through the files one by one (`Alt+Shift+C` opens it; `Alt+]` / `Alt+[` move between changed files).
 - **Version History** (IDE): pick any earlier commit in the right panel's History tab to see what changed since then, in the same view. Restore old parts as unsaved edits.
 
 You review business meaning, not raw file noise.
