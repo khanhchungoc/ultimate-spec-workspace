@@ -2625,7 +2625,7 @@ a[data-spec-link]:focus-visible,
 
 .sb-heading-row > .spec-h1 + .sb-heading-copy-btn {
   position: absolute;
-  right: 0;
+  right: 28px;
   top: 50%;
   transform: translateY(-50%);
 }
@@ -2664,7 +2664,7 @@ a[data-spec-link]:focus-visible,
 
 .sb-collapse-btn {
   position: absolute;
-  left: -32px;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
@@ -2674,9 +2674,9 @@ a[data-spec-link]:focus-visible,
   height: 24px;
   flex-shrink: 0;
   padding: 0;
-  border: 1px solid var(--sb-border);
+  border: none;
   border-radius: var(--radius-sm);
-  background: var(--sb-surface);
+  background: transparent;
   color: var(--sb-muted);
   cursor: pointer;
   font-size: var(--text-xs);
@@ -5008,7 +5008,7 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-block-gutter {
   position: absolute;
-  left: -54px;
+  left: -46px;
   top: 3px;
   padding: 0 6px 0 0;
   display: flex;
@@ -5021,11 +5021,6 @@ tr.sb-diff-row-modified > :first-child {
   -webkit-user-select: none;
   user-select: none;
   transition: opacity var(--dur-fast) var(--curve-out);
-}
-
-[data-block-type="heading"] > .sb-block-gutter {
-  left: -76px;
-  padding-right: var(--space-32);
 }
 
 .sb-block-gutter .sb-section-tab {
