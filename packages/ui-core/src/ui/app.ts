@@ -19,7 +19,7 @@ import {
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
 import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
-import { diffBaseText, editKeepsReviewInSync, highlightsOutsideChanges, type CompareSession } from '../diff/compareSession.ts';
+import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { createHistoryPanel, describeCommit, HISTORY_PAGE_SIZE, type HistoryPanel } from './historyPanel.ts';
 import { parseLocalMarkdownLink, slugifyHeading } from '../markdown/linkSlicer.ts';
@@ -362,7 +362,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div style="display:flex;gap:6px;">
           <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
           <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
-          <button class="sb-btn" data-diff-opt="off" type="button" title="Reload outside changes without highlights">Off</button>
         </div>
       </div>
       <div id="sb-conflict-host"></div>
@@ -855,8 +854,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recomputeDiffs() {
-    // Highlights Off: outside changes (AI, scripts, other editors) count as reviewed straight away.
-    if (!highlightsOutsideChanges(diffMode, compareSession)) lastReviewedText = currentText;
     const base = diffBaseText(compareSession, lastReviewedText);
     diffEntries = (base || compareSession) && currentText !== base
       ? computeSpecDiff(base, currentText)
@@ -5897,10 +5894,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.saveSettings(settings);
       if (diffMode === 'flash' && diffEntries.length > 0) scheduleFlashClear();
       else clearFlashTimer();
-      if (diffMode === 'off' && diffEntries.length > 0 && !compareSession) {
-        recomputeDiffs();
-        renderDocument();
-      }
       setSettingsOpen(false);
     });
   });

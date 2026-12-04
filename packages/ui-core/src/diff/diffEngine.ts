@@ -8,8 +8,7 @@ import {
 } from '../markdown/parser.ts';
 import { parseTableConfigComment } from '../markdown/tableCells.ts';
 
-/** How outside changes are shown: kept until reviewed, faded after 5 s, or not highlighted at all. */
-export type DiffDisplayMode = 'sticky' | 'flash' | 'off';
+export type DiffDisplayMode = 'sticky' | 'flash';
 
 export interface WordDiffToken {
   kind: 'equal' | 'add' | 'del';

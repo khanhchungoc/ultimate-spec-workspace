@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Settings → Outside change highlights now has **Off**: changes made by an AI or another editor reload without highlights. Unsaved edits are still protected by the "changed outside" banner, and Version History still shows differences.
 - Removed paragraphs, tables and other blocks now appear where they used to be in the change view, instead of all at the top of the page.
 - Version History: a History tab in the right panel lists the commits that changed the open Markdown file. Pick one (or "Changes since last commit") to compare the file with that version using the visual diff; **Hide** a difference or **Restore** the old part as an unsaved edit.
 - Fix "Webview is disposed" errors piling up in the extension's Runtime Status after a spec browser tab or the Spec Files view was closed.
