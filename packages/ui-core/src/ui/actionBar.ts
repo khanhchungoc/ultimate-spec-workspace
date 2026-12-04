@@ -208,7 +208,7 @@ export function getBlockMenuItems(isInsert: boolean): {
       { kind: 'code', label: 'Code block', keywords: ['fence', 'snippet', 'pre'], icon: 'code' },
       ...(isInsert
         ? [
-            { kind: 'mermaid' as const, label: 'Mermaid diagram', keywords: ['diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
+            { kind: 'mermaid' as const, label: 'Mermaid', keywords: ['diagram', 'mermaid diagram', 'flowchart', 'sequence'], icon: 'diagram' as const },
             { kind: 'divider' as const, label: 'Divider', keywords: ['hr', 'separator', 'line'], icon: 'minus' as const },
             {
               kind: 'accordion' as const,
