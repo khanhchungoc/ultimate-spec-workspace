@@ -777,7 +777,7 @@ export function createActionBar(
       }
       btn.setAttribute('interestfor', tip.id);
       btn.removeAttribute('title');
-      document.body.append(tip);
+      container.append(tip);
       hintPopovers.push(tip);
     });
   };

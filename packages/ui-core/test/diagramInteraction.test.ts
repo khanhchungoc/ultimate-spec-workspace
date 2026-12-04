@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import {
   attachDiagramInteraction,
   centerOffset,
@@ -56,6 +57,30 @@ test('injectDiagramHostScript removes the exit toast right after the automatic P
 
 test('injectDiagramHostScript appends when there is no body tag', () => {
   assert.ok(injectDiagramHostScript('<svg></svg>').startsWith('<svg></svg><script'));
+});
+
+test('standalone frames keep editor mode while embedded frames enter Present mode', () => {
+  for (const [startInPresentation, expectedClicks] of [[false, 0], [true, 1]] as const) {
+    let clicks = 0;
+    const messages: unknown[] = [];
+    const output = injectDiagramHostScript('<body></body>', null, startInPresentation);
+    const script = output.match(/<script data-sb-host-script>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script);
+    runInNewContext(script, {
+      document: {
+        readyState: 'complete',
+        body: { classList: { contains: () => false } },
+        getElementById: (id: string) => id === 'btn-present' ? { click: () => clicks++ } : null,
+        querySelectorAll: () => [],
+      },
+      window: { parent: { postMessage: (message: unknown) => messages.push(message) } },
+      addEventListener: () => {},
+      requestAnimationFrame: (callback: () => void) => callback(),
+      setTimeout: (callback: () => void) => callback(),
+    });
+    assert.equal(clicks, expectedClicks);
+    assert.equal(messages.some((message) => (message as { type: string }).type === 'sb-diagram-ready'), true);
+  }
 });
 
 test('attachDiagramInteraction toggles selection classes and floating toolbar on click, outside click, and Escape', () => {

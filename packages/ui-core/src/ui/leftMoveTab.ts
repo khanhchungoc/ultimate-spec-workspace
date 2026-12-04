@@ -40,6 +40,7 @@ export function createLeftTabButton(label: string, extraClass = ''): HTMLButtonE
 
 function openMoveMenu(
   tabEl: HTMLButtonElement,
+  rootEl: HTMLElement,
   canUp: boolean,
   canDown: boolean,
   onMoveUp: () => void,
@@ -68,7 +69,7 @@ function openMoveMenu(
   downBtn.disabled = !canDown;
 
   menu.append(upBtn, downBtn);
-  document.body.appendChild(menu);
+  rootEl.appendChild(menu);
 
   const tabRect = tabEl.getBoundingClientRect();
   const menuW = menu.offsetWidth || 136;
@@ -158,7 +159,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
     if (onClickMenu) {
       onClickMenu(tabEl);
     } else {
-      openMoveMenu(tabEl, canMoveUp(), canMoveDown(), onMoveUp, onMoveDown, onMenuOpenChange);
+      openMoveMenu(tabEl, rootEl, canMoveUp(), canMoveDown(), onMoveUp, onMoveDown, onMenuOpenChange);
     }
   };
 
@@ -190,7 +191,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
       if (!indicatorEl) {
         indicatorEl = document.createElement('div');
         indicatorEl.className = 'sb-drop-indicator';
-        document.body.appendChild(indicatorEl);
+        rootEl.appendChild(indicatorEl);
       }
       return indicatorEl;
     };
