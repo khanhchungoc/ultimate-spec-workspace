@@ -9,13 +9,15 @@ import {
   TREE_SPACER_HTML,
   treeChevronHtml,
   treeFileIconHtml,
-  treeRowPadding,
+  treeIndentStep,
+  treeNeedsSlide,
+  treeSlideAmount,
   iconSvg,
 } from './icons.ts';
-import { animateFolderCollapse, animateFolderExpand, animateScrollLeft } from './motion.ts';
+import { nameIsClipped, treeLabelHtml, treeSharedLevels, treeTooltipParts } from './treeNames.ts';
+import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
   collapseMiddleBreadcrumbSegments,
-  computeExpandedFolderScrollLeft,
   computeTreeBreadcrumbTrail,
   getDirectParentDir,
   isTreeDirCollapsed,
@@ -286,7 +288,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return;
     }
     treeBreadcrumbsEl.hidden = false;
-    const key = trail.map((s) => s.path).join('\u0000');
+    const key = `${trail.map((s) => s.path).join('\u0000')}|${slideLevels}`;
     if (key !== lastTreeBreadcrumbKey) {
       lastTreeBreadcrumbKey = key;
       const renderSegments = (segs: ReturnType<typeof collapseMiddleBreadcrumbSegments>) =>
@@ -299,7 +301,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
                 : '';
             const currentCls = isLast ? ' is-current' : '';
             const ellipsisCls = seg.isEllipsis ? ' is-ellipsis' : '';
-            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
+            // While the tree is slid left, levels before this one are off-screen in the list.
+            const level = trail.findIndex((t) => t.path === seg.path);
+            const slideCls = slideLevels > 0 && level === slideLevels ? ' is-slide-edge' : slideLevels > level ? ' is-slid-away' : '';
+            return `${sep}<button type="button" class="sb-tree-breadcrumb-item${currentCls}${ellipsisCls}${slideCls}" data-tree-breadcrumb-path="${escapeHtml(seg.path)}" title="${escapeHtml(seg.path)}">${escapeHtml(seg.name)}</button>`;
           })
           .join('');
 
@@ -355,12 +360,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return { cls: sel ? ' is-selected' : '', attrs: ` draggable="true" aria-selected="${String(sel)}"` };
   }
 
+  /** Depth of the deepest row drawn by the last `renderTree` (sets the indent step). */
+  let renderedMaxDepth = 0;
+
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
     return nodes
       .map((n) => {
         if (n.kind === 'dir') {
+          renderedMaxDepth = Math.max(renderedMaxDepth, depth);
           const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
           if (!childrenHtml && q) return '';
           const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
@@ -372,35 +381,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
             ? ''
             : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
           const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
         }
         if (q && !n.path.toLowerCase().includes(q)) return '';
+        renderedMaxDepth = Math.max(renderedMaxDepth, depth);
         const isActive = n.path === activePath;
         const activeCls = isActive ? ' active' : '';
         const marker = fileActivityMarker(n.path, false);
         if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
           // Ghost row: the file is gone from disk; click dismisses it.
           const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
+          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
         }
         const ariaCurrent = isActive ? ' aria-current="page"' : '';
         const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
         const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
         const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="padding-left:${treeRowPadding(depth)}px;--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${escapeHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
       })
       .join('');
-  }
-
-  function measureTreeItemTextRight(labelEl: Element | null, treeRectLeft: number, scrollLeft: number): number {
-    if (!labelEl) return 0;
-    if (typeof doc.createRange === 'function') {
-      const range = doc.createRange();
-      range.selectNodeContents(labelEl);
-      const right = range.getBoundingClientRect().right;
-      if (right > 0) return right - treeRectLeft + scrollLeft;
-    }
-    return labelEl.getBoundingClientRect().right - treeRectLeft + scrollLeft;
   }
 
   function findDirEl(dirPath: string): HTMLElement | undefined {
@@ -409,40 +408,122 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     );
   }
 
-  function scrollTreeForExpandedFolder(dirPath: string) {
-    const dirEl = findDirEl(dirPath);
-    if (!dirEl) {
-      animateScrollLeft(treeEl, 0);
-      return;
+  // ---- deep trees: indent step, slide left, tooltip ---------------------------
+
+  let indentStep = 16;
+  let slidePx = 0;
+  let slideLevels = 0;
+  let slideTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** One indent step for the whole tree; rows and folder guides read it from `--sb-indent`. */
+  function applyIndent() {
+    indentStep = treeIndentStep(renderedMaxDepth, treeEl.clientWidth);
+    treeEl.style.setProperty('--sb-indent', `${indentStep}px`);
+  }
+
+  function setSlide(px: number, levels: number) {
+    slidePx = px;
+    slideLevels = levels;
+    treeEl.querySelector<HTMLElement>('.sb-tree-inner')?.style.setProperty('--sb-slide', String(px));
+  }
+
+  /** Runs once scrolling has stopped: slide the tree past the folders every visible row shares. */
+  function updateSlide() {
+    slideTimer = null;
+    let px = 0;
+    let levels = 0;
+    if (treeNeedsSlide(renderedMaxDepth, treeEl.clientWidth)) {
+      const rect = treeEl.getBoundingClientRect();
+      const top = rect.top + (treeBreadcrumbsEl.hidden ? 0 : treeBreadcrumbsEl.offsetHeight);
+      const paths: string[] = [];
+      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item').forEach((row) => {
+        const r = row.getBoundingClientRect();
+        const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
+        if (path && r.bottom > top + 2 && r.top < rect.bottom - 2) paths.push(path);
+      });
+      const { shared, shallowest } = treeSharedLevels(paths);
+      px = treeSlideAmount(shared, shallowest, indentStep);
+      levels = px > 0 ? Math.min(shared, shallowest) : 0;
     }
-    const treeRect = treeEl.getBoundingClientRect();
-    const curScroll = treeEl.scrollLeft;
-    const parentAnchor =
-      dirEl.querySelector('.sb-tree-type-icon') ?? dirEl.querySelector('.sb-tree-item-label');
-    const parentLabelLeft = parentAnchor
-      ? parentAnchor.getBoundingClientRect().left - treeRect.left + curScroll
-      : 0;
-    const prefix = `${dirPath}/`;
-    let maxChildTextRight = 0;
-    treeEl.querySelectorAll('.sb-tree-item').forEach((node) => {
-      const item = node as HTMLElement;
-      const itemPath = item.dataset.openPath || item.dataset.toggleDir || '';
-      if (!itemPath.startsWith(prefix)) return;
-      const textRight = measureTreeItemTextRight(
-        item.querySelector('.sb-tree-item-label'),
-        treeRect.left,
-        curScroll
-      );
-      if (textRight > maxChildTextRight) maxChildTextRight = textRight;
+    if (px === slidePx) return;
+    setSlide(px, levels);
+    updateTreeBreadcrumbs();
+  }
+
+  function scheduleSlide() {
+    if (slideTimer) clearTimeout(slideTimer);
+    slideTimer = setTimeout(updateSlide, 150);
+  }
+
+  const tipEl = doc.createElement('div');
+  tipEl.className = 'sb-tree-tip';
+  tipEl.setAttribute('role', 'tooltip');
+  tipEl.setAttribute('aria-hidden', 'true');
+  tipEl.hidden = true;
+  let tipRow: HTMLElement | null = null;
+
+  function hideTip() {
+    tipRow = null;
+    tipEl.hidden = true;
+  }
+
+  /** Full name and folder path for a row whose name is not fully shown. */
+  function showTip(row: HTMLElement) {
+    if (row === tipRow) return;
+    const path = row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted;
+    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
+    if (!path || !label || label.querySelector('input')) return hideTip();
+    const head = label.querySelector<HTMLElement>('.sb-label-head') ?? label;
+    const lr = label.getBoundingClientRect();
+    const vr = treeEl.getBoundingClientRect();
+    const clipped = nameIsClipped({
+      cut: head.scrollWidth > head.clientWidth + 1 || label.scrollWidth > label.clientWidth + 1,
+      labelLeft: lr.left,
+      labelRight: lr.right,
+      viewLeft: vr.left,
+      viewRight: vr.right,
     });
-    const maxScrollLeft = Math.max(0, treeEl.scrollWidth - treeEl.clientWidth);
-    const targetScrollLeft = computeExpandedFolderScrollLeft({
-      treeClientWidth: treeEl.clientWidth,
-      parentLabelLeft,
-      maxChildTextRight,
-      maxScrollLeft,
-    });
-    animateScrollLeft(treeEl, targetScrollLeft);
+    if (!clipped) return hideTip();
+    const { name, dir } = treeTooltipParts(path);
+    tipEl.innerHTML = `<div class="sb-tree-tip-name">${escapeHtml(name)}</div>${dir ? `<div class="sb-tree-tip-path">${escapeHtml(dir)}</div>` : ''}`;
+    const home = el.closest('.sb-root') ?? doc.body;
+    if (tipEl.parentElement !== home) home.appendChild(tipEl);
+    tipEl.style.left = '0px';
+    tipEl.style.top = '0px';
+    tipEl.hidden = false;
+    tipRow = row;
+    const win = doc.defaultView ?? window;
+    const rr = row.getBoundingClientRect();
+    const w = tipEl.offsetWidth;
+    const h = tipEl.offsetHeight;
+    let top = rr.bottom + 4;
+    if (top + h > win.innerHeight - 8) top = Math.max(8, rr.top - 4 - h);
+    const left = Math.max(8, Math.min(lr.left, win.innerWidth - w - 8));
+    tipEl.style.left = `${Math.round(left)}px`;
+    tipEl.style.top = `${Math.round(top)}px`;
+  }
+
+  const rowOf = (target: EventTarget | null) =>
+    (target as HTMLElement | null)?.closest?.('.sb-tree-item') as HTMLElement | null;
+  treeEl.addEventListener('mouseover', (e) => {
+    const row = rowOf(e.target);
+    if (row) showTip(row);
+    else hideTip();
+  });
+  treeEl.addEventListener('mouseout', (e) => {
+    const row = rowOf(e.target);
+    if (row && !row.contains(e.relatedTarget as Node | null)) hideTip();
+  });
+  treeEl.addEventListener('focusin', (e) => {
+    const row = rowOf(e.target);
+    if (row) showTip(row);
+  });
+  treeEl.addEventListener('focusout', hideTip);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      applyIndent();
+      scheduleSlide();
+    }).observe(treeEl);
   }
 
   function render(expandedDirPath?: string) {
@@ -457,13 +538,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           .map((k) => focused.dataset[k] ?? '')
           .join('\u0000')
       : null;
+    renderedMaxDepth = 0;
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
     const body = statusText
       ? `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
       : !treeHtml && searchEl.value.trim()
         ? noMatchHtml(searchEl.value)
         : treeHtml;
-    treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
+    hideTip();
+    treeEl.innerHTML = `<div class="sb-tree-inner" style="--sb-slide:${slidePx}">${body}</div>`;
+    applyIndent();
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) =>
@@ -478,11 +562,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
       ) as HTMLElement | null;
       animateFolderExpand(childrenEl);
-      requestAnimationFrame(() => scrollTreeForExpandedFolder(expandedDirPath));
-    } else {
-      animateScrollLeft(treeEl, 0);
     }
     updateTreeBreadcrumbs();
+    scheduleSlide();
   }
 
   async function reload() {
@@ -615,7 +697,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl.focus();
   });
 
-  treeEl.addEventListener('scroll', () => updateTreeBreadcrumbs(), { passive: true });
+  treeEl.addEventListener(
+    'scroll',
+    () => {
+      hideTip();
+      updateTreeBreadcrumbs();
+      scheduleSlide();
+    },
+    { passive: true }
+  );
 
   treeBreadcrumbsInnerEl.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('[data-tree-breadcrumb-path]') as HTMLElement | null;

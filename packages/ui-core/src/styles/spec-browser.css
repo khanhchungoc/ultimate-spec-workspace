@@ -1243,6 +1243,16 @@ body::-webkit-scrollbar-button,
   font-weight: 600;
 }
 
+.sb-tree-breadcrumb-item.is-slid-away {
+  opacity: 0.6;
+}
+
+/* First folder level still visible in the list while the tree is slid left. */
+.sb-tree-breadcrumb-item.is-slide-edge {
+  box-shadow: inset 2px 0 0 var(--sb-accent);
+  color: var(--sb-fg);
+}
+
 .sb-tree-breadcrumb-item.is-ellipsis {
   flex-shrink: 0;
 }
@@ -1258,15 +1268,20 @@ body::-webkit-scrollbar-button,
 .sb-tree {
   --sb-tree-guide: color-mix(in srgb, var(--sb-fg) 16%, transparent);
   flex: 1;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   scroll-padding-top: 52px;
   padding: var(--space-4) var(--space-8) var(--space-16);
   font-size: var(--text-md);
 }
 
+/* No sideways scrolling. When the tree is slid left past shared folders (JS sets --sb-slide, in px),
+   the inner box moves left and grows by the same amount: rows still end at the panel's right edge and
+   nothing overflows to the right (a transform would leave a scrollable overflow). */
 .sb-tree-inner {
-  min-width: 100%;
-  width: max-content;
+  width: calc(100% + var(--sb-slide, 0) * 1px);
+  margin-left: calc(var(--sb-slide, 0) * -1px);
+  transition: margin-left 150ms ease;
 }
 
 .sb-tree-item {
@@ -1277,7 +1292,7 @@ body::-webkit-scrollbar-button,
   width: 100%;
   box-sizing: border-box;
   height: 22px;
-  padding: 0 var(--space-8) 0 4px;
+  padding: 0 var(--space-8) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   line-height: 22px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1286,8 +1301,54 @@ body::-webkit-scrollbar-button,
   font-weight: 400;
 }
 
+/* Long names are cut in the middle: the head shrinks with an ellipsis, the tail stays. */
 .sb-tree-item-label {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-label-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-label-tail {
+  flex: none;
+}
+
+/* Full name and folder path of a row whose name is not fully shown. */
+.sb-tree-tip {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+  box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: var(--space-4) var(--space-8);
+  background: var(--sb-popover-bg);
+  border: 1px solid var(--sb-popover-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--sb-shadow-lg);
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+  pointer-events: none;
+}
+
+.sb-tree-tip[hidden] {
+  display: none;
+}
+
+.sb-tree-tip-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sb-tree-tip-path {
+  color: var(--sb-muted);
+  overflow-wrap: anywhere;
 }
 
 .sb-tree-item:hover {
@@ -1637,7 +1698,7 @@ body::-webkit-scrollbar-button,
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * 16px);
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   width: 1px;
   pointer-events: none;
   z-index: 1;
