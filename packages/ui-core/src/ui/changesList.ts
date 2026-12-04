@@ -135,7 +135,7 @@ export function renderChangesPanelHtml(state: ChangesListState, expanded: Readon
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="prev-file" title="Previous file (Alt+[)" aria-label="Previous file">${iconSvg('arrow-left', 14)}</button>` +
     `<span class="sb-changes-position" aria-live="polite">${position}</span>` +
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="next-file" title="Next file (Alt+])" aria-label="Next file">${iconSvg('arrow-right', 14)}</button>` +
-    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="close" title="Close" aria-label="Close changes list">${iconSvg('close', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-hide" data-act="close" title="Minimise (Alt+Shift+C)" aria-label="Minimise changes list">${iconSvg('chevron-down', 14)}</button>` +
     `</div>`;
   const footer =
     `<div class="sb-changes-footer">` +
@@ -210,10 +210,17 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
   function applyOpen(next: boolean): void {
     const want = next && state.items.length > 0;
     if (want === panelOpen) return;
+    const fromLabel = doc.activeElement === label;
     panelOpen = want;
     panel.hidden = !want;
+    // The panel header already says how many files changed: the label only shows while minimised.
+    label.hidden = want || state.items.length === 0;
     label.setAttribute('aria-expanded', String(want));
-    if (want) refreshPanel();
+    if (want) {
+      refreshPanel();
+      // The label just disappeared: keep keyboard focus inside the list.
+      if (fromLabel) panel.querySelector<HTMLElement>('.sb-changes-hide')?.focus();
+    }
     else panel.innerHTML = '';
   }
 
@@ -229,8 +236,8 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     }
     const none = next.items.length === 0;
     root.hidden = none && toast.hidden;
-    label.hidden = none;
     if (none) applyOpen(false);
+    label.hidden = none || panelOpen;
     labelText.textContent = changesLabelText(next.items);
     label.classList.toggle('is-changing', next.items.some((i) => i.changing));
     refreshPanel();
