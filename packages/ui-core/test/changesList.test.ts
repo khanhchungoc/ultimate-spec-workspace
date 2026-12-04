@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changesLabelText, fileCountsText, renderChangesPanelHtml, splitPath } from '../src/ui/changesList.ts';
+import { changesLabelText, fileBadgeHtml, renderChangesPanelHtml, splitPath } from '../src/ui/changesList.ts';
 
 type Item = Parameters<typeof renderChangesPanelHtml>[0]['items'][number];
 
@@ -10,8 +10,6 @@ function item(path: string, over: Record<string, unknown> = {}, flags: { changin
       path,
       status: 'changed',
       changeCount: 2,
-      linesAdded: 3,
-      linesRemoved: 1,
       lines: [
         { entryId: 'e1', kind: 'modified', text: 'Paragraph under “Scope” edited' },
         { entryId: 'e2', kind: 'added', text: 'Heading “New” added' },
@@ -30,12 +28,12 @@ test('changesLabelText', () => {
   assert.equal(changesLabelText([item('a.md'), item('b.md', {}, { changing: true })]), '2 files changing');
 });
 
-test('fileCountsText', () => {
-  assert.equal(fileCountsText(item('a.md').summary), '2 changes · +3 −1');
-  assert.equal(fileCountsText(item('a.md', { changeCount: 1 }).summary), '1 change · +3 −1');
-  assert.equal(fileCountsText(item('a.md', { status: 'added', linesAdded: 40 }).summary), 'New file · 40 lines');
-  assert.equal(fileCountsText(item('a.md', { status: 'added', linesAdded: 1 }).summary), 'New file · 1 line');
-  assert.equal(fileCountsText(item('a.md', { status: 'deleted' }).summary), 'Deleted');
+test('fileBadgeHtml: count pill for changed files, a word for new / deleted', () => {
+  assert.equal(fileBadgeHtml(item('a.md').summary), '<span class="sb-changes-count" title="2 changes" aria-label="2 changes">2</span>');
+  assert.ok(fileBadgeHtml(item('a.md', { changeCount: 1 }).summary).includes('aria-label="1 change">1<'));
+  assert.ok(fileBadgeHtml(item('a.md', { status: 'added' }).summary).includes('>New file<'));
+  assert.ok(fileBadgeHtml(item('a.md', { status: 'deleted' }).summary).includes('>Deleted<'));
+  assert.ok(!fileBadgeHtml(item('a.md').summary).includes('+'));
 });
 
 test('splitPath', () => {
@@ -54,7 +52,7 @@ test('rows show name and folder separately, no line rows or chevrons', () => {
   assert.equal((html.match(/sb-changes-folder"/g) ?? []).length, 1, 'no folder line for root file');
   for (const bad of ['sb-changes-lines', 'chevron', 'toggle-file', 'data-act="jump"', 'accept-line', 'reject-line'])
     assert.ok(!html.includes(bad), bad);
-  assert.ok(html.includes('2 changes · +3 −1'));
+  assert.ok(html.includes('aria-label="2 changes">2<'));
 });
 
 test('panel escapes paths', () => {
@@ -85,14 +83,14 @@ test('prev/next index and counts header', () => {
 
 test('added and deleted files: titles', () => {
   const items = [
-    item('new.md', { status: 'added', lines: [], linesAdded: 5 }),
+    item('new.md', { status: 'added', lines: [] }),
     item('gone.md', { status: 'deleted', lines: [] }),
   ];
   const html = renderChangesPanelHtml({ items, activePath: '' });
   assert.ok(html.includes('title="Delete file"'));
   assert.ok(html.includes('title="Forget deleted file"'));
   assert.ok(html.includes('title="Restore file"'));
-  assert.ok(html.includes('New file · 5 lines'));
+  assert.ok(html.includes('New file'));
   assert.ok(html.includes('Deleted'));
 });
 

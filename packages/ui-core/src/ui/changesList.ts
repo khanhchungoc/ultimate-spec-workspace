@@ -47,10 +47,12 @@ export function changesLabelText(items: ChangesListItem[]): string {
   return `${plural(items.length, 'file', 'files')} ${changing ? 'changing' : 'changed'}`;
 }
 
-export function fileCountsText(s: FileChangeSummary): string {
-  if (s.status === 'added') return `New file · ${plural(s.linesAdded, 'line', 'lines')}`;
-  if (s.status === 'deleted') return 'Deleted';
-  return `${plural(s.changeCount, 'change', 'changes')} · +${s.linesAdded} −${s.linesRemoved}`;
+/** Right-hand badge: a count pill for changed files, a word for new / deleted files. */
+export function fileBadgeHtml(s: FileChangeSummary): string {
+  if (s.status === 'added') return `<span class="sb-changes-counts">New file</span>`;
+  if (s.status === 'deleted') return `<span class="sb-changes-counts">Deleted</span>`;
+  const label = plural(s.changeCount, 'change', 'changes');
+  return `<span class="sb-changes-count" title="${label}" aria-label="${label}">${s.changeCount}</span>`;
 }
 
 function acceptTitle(s: FileChangeSummary): string {
@@ -101,7 +103,7 @@ function fileRowHtml(item: ChangesListItem, active: boolean): string {
     folderHtml +
     `</div>` +
     (item.changing ? `<span class="sb-changes-updating">Updating…</span>` : '') +
-    `<span class="sb-changes-counts">${escapeHtml(fileCountsText(s))}</span>` +
+    fileBadgeHtml(s) +
     `<span class="sb-changes-actions">` +
     btn('accept-file', `${acceptTitle(s)}: ${s.path}`, 'check', pathAttr, acceptTitle(s)) +
     btn('reject-file', `${rejectTitle(s)}: ${s.path}`, 'close', pathAttr, lock ?? rejectTitle(s), !!lock) +
