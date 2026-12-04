@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changesLabelText, fileCountsText, renderChangesPanelHtml } from '../src/ui/changesList.ts';
+import { changesLabelText, fileCountsText, renderChangesPanelHtml, splitPath } from '../src/ui/changesList.ts';
 
 type Item = Parameters<typeof renderChangesPanelHtml>[0]['items'][number];
 
@@ -38,63 +38,66 @@ test('fileCountsText', () => {
   assert.equal(fileCountsText(item('a.md', { status: 'deleted' }).summary), 'Deleted');
 });
 
-test('panel escapes paths and line text', () => {
-  const html = renderChangesPanelHtml(
-    { items: [item('<img src=x onerror=1>.md', { lines: [{ entryId: 'a"b', kind: 'added', text: '<b>x</b>' }] })], activePath: '<img src=x onerror=1>.md' },
-    new Set(['<img src=x onerror=1>.md'])
-  );
+test('splitPath', () => {
+  assert.deepEqual(splitPath('a.md'), { name: 'a.md', folder: '' });
+  assert.deepEqual(splitPath('specs/orders/a.md'), { name: 'a.md', folder: 'specs/orders' });
+  assert.deepEqual(splitPath('specs\\orders\\a.md'), { name: 'a.md', folder: 'specs\\orders' });
+  assert.deepEqual(splitPath('/a.md'), { name: 'a.md', folder: '' });
+});
+
+test('rows show name and folder separately, no line rows or chevrons', () => {
+  const html = renderChangesPanelHtml({ items: [item('specs/orders/a.md'), item('b.md')], activePath: 'b.md' });
+  assert.ok(html.includes('>a.md</button>'));
+  assert.ok(html.includes('<bdi>specs/orders</bdi>'));
+  assert.ok(html.includes('title="specs/orders/a.md"'));
+  assert.ok(html.includes('aria-label="Open specs/orders/a.md"'));
+  assert.equal((html.match(/sb-changes-folder"/g) ?? []).length, 1, 'no folder line for root file');
+  for (const bad of ['sb-changes-lines', 'chevron', 'toggle-file', 'data-act="jump"', 'accept-line', 'reject-line'])
+    assert.ok(!html.includes(bad), bad);
+  assert.ok(html.includes('2 changes · +3 −1'));
+});
+
+test('panel escapes paths', () => {
+  const html = renderChangesPanelHtml({ items: [item('<b>x</b>/<img src=x onerror=1>.md')], activePath: '' });
   assert.ok(!html.includes('<img'));
-  assert.ok(!html.includes('<b>x'));
+  assert.ok(!html.includes('<b>'));
   assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt;'));
-  assert.ok(html.includes('data-id="a&quot;b"'));
 });
 
 test('reject disabled while changing, enabled otherwise', () => {
   const state = { items: [item('a.md', {}, { changing: true }), item('b.md')], activePath: 'a.md' };
-  const html = renderChangesPanelHtml(state, new Set(['a.md']));
-  const rejects = html.match(/<button[^>]*sb-changes-reject-(?:file|line)[^>]*>/g) ?? [];
+  const html = renderChangesPanelHtml(state);
+  const rejects = html.match(/<button[^>]*sb-changes-reject-file[^>]*>/g) ?? [];
   const disabled = rejects.filter((b) => b.includes(' disabled'));
-  // a.md: file + 2 lines disabled; b.md file reject enabled
-  assert.equal(disabled.length, 3);
-  assert.equal(rejects.length, 4);
+  assert.equal(disabled.length, 1);
+  assert.equal(rejects.length, 2);
   assert.ok(disabled.every((b) => b.includes('title="Still being changed"')));
   assert.ok(html.includes('Updating…'));
 });
 
 test('prev/next index and counts header', () => {
   const items = [item('a.md'), item('b.md'), item('c.md')];
-  assert.ok(renderChangesPanelHtml({ items, activePath: 'b.md' }, new Set()).includes('2 / 3'));
-  assert.ok(renderChangesPanelHtml({ items, activePath: '' }, new Set()).includes('– / 3'));
-  assert.ok(renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('sb-changes-count">3 files<'));
-  assert.ok(renderChangesPanelHtml({ items: [items[0]], activePath: '' }, new Set()).includes('sb-changes-count">1 file<'));
+  assert.ok(renderChangesPanelHtml({ items, activePath: 'b.md' }).includes('2 / 3'));
+  assert.ok(renderChangesPanelHtml({ items, activePath: '' }).includes('– / 3'));
+  assert.ok(renderChangesPanelHtml({ items, activePath: 'a.md' }).includes('sb-changes-count">3 files<'));
+  assert.ok(renderChangesPanelHtml({ items: [items[0]], activePath: '' }).includes('sb-changes-count">1 file<'));
 });
 
-test('lines only for expanded paths; expand toggle label', () => {
-  const items = [item('a.md'), item('b.md')];
-  const html = renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set(['a.md']));
-  assert.equal((html.match(/data-act="jump"/g) ?? []).length, 2);
-  assert.ok(html.includes('aria-expanded="true"'));
-  assert.ok(html.includes('aria-expanded="false"'));
-  assert.ok(!renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('data-act="jump"'));
-});
-
-test('added and deleted files: titles and no chevron', () => {
+test('added and deleted files: titles', () => {
   const items = [
     item('new.md', { status: 'added', lines: [], linesAdded: 5 }),
     item('gone.md', { status: 'deleted', lines: [] }),
   ];
-  const html = renderChangesPanelHtml({ items, activePath: '' }, new Set(['new.md', 'gone.md']));
+  const html = renderChangesPanelHtml({ items, activePath: '' });
   assert.ok(html.includes('title="Delete file"'));
   assert.ok(html.includes('title="Forget deleted file"'));
   assert.ok(html.includes('title="Restore file"'));
-  assert.ok(!html.includes('data-act="toggle-file"'));
-  assert.ok(!html.includes('data-act="jump"'));
+  assert.ok(html.includes('New file · 5 lines'));
+  assert.ok(html.includes('Deleted'));
 });
 
-test('only file name, counts and the toolbar are always shown; Accept / Reject sit in a hover group', () => {
-  const html = renderChangesPanelHtml({ items: [item('a.md', {}, { open: true }), item('b.md')], activePath: 'a.md' }, new Set());
-  assert.ok(!html.includes('sb-changes-open"'));
-  assert.ok(!html.includes('Expand all') && !html.includes('Prev file'));
+test('Accept / Reject sit in a hover group; Accept all is in the footer', () => {
+  const html = renderChangesPanelHtml({ items: [item('a.md', {}, { open: true }), item('b.md')], activePath: 'a.md' });
   assert.equal((html.match(/class="sb-changes-actions"/g) ?? []).length, 2);
-  assert.ok(html.indexOf('data-act="accept-all"') > html.indexOf('sb-changes-body'), 'Accept all is in the footer');
+  assert.ok(html.indexOf('data-act="accept-all"') > html.indexOf('sb-changes-body'));
 });
