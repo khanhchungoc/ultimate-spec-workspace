@@ -25,8 +25,8 @@ test('outline without headings shows the empty message', () => {
   assert.match(outlineListHtml([]), /No headings in this file\./);
 });
 
-test('outline height: a third by default, 60px minimum, tree keeps 140px', () => {
-  assert.equal(defaultOutlineHeight(600), 200);
+test('outline height: a quarter of the viewport by default, 60px minimum, tree keeps 140px', () => {
+  assert.equal(defaultOutlineHeight(600, 800), 200);
   assert.equal(clampOutlineHeight(10, 600), OUTLINE_MIN_HEIGHT);
   assert.equal(clampOutlineHeight(900, 600), 460);
   // tiny panel: the minimum wins over the tree's room
@@ -82,7 +82,7 @@ test('collapsing and resizing the outline saves state', () => {
   const head = el.querySelector('.sb-fb-outline-head');
   const bar = el.querySelector('.sb-fb-outline-bar');
   pane.layout(600);
-  assert.equal(el.style.height, '200px');
+  assert.equal(el.style.height, '150px');
   head.fire('click');
   assert.deepEqual(saved.at(-1), { open: false, height: undefined });
   assert.equal(el.style.height, '');
@@ -90,8 +90,8 @@ test('collapsing and resizing the outline saves state', () => {
   head.fire('click');
   assert.equal(el.querySelector('.sb-fb-outline-body').hidden, false);
   bar.fire('keydown', { key: 'ArrowUp', preventDefault() {} });
-  assert.deepEqual(saved.at(-1), { open: true, height: 216 });
-  assert.equal(el.style.height, '216px');
+  assert.deepEqual(saved.at(-1), { open: true, height: 166 });
+  assert.equal(el.style.height, '166px');
   // restoring saved settings
   pane.setState({ open: false, height: 300 });
   assert.equal(head.attrs.get('aria-expanded'), 'false');

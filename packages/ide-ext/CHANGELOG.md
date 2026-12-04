@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
 - Hover or right-click a link to get a toolbar: for local links, Open in Tab, Quick Popup, Expand Below and Edit Link; for web links, Edit Link only. Click and middle-click work as before.
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
 - Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.
