@@ -895,7 +895,13 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(target.resolved));
+          const sourceUri = vscode.Uri.file(target.resolved);
+          // HTML: always the text editor, even when the spec browser is the user's default for .html.
+          if (path.extname(target.resolved).toLowerCase() === '.html') {
+            await vscode.commands.executeCommand('vscode.openWith', sourceUri, 'default');
+          } else {
+            await vscode.commands.executeCommand('vscode.open', sourceUri);
+          }
           reply(true);
           break;
         }
@@ -1332,7 +1338,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BA Spec Browser</title>
   <link rel="stylesheet" href="${cssUri}" />
@@ -1410,7 +1416,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     }
 
     const adapter = {
-      capabilities: { gitHistory: true, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true },
+      capabilities: { gitHistory: true, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true, openInTextEditor: true },
       git: {
         getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
         getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),

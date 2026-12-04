@@ -74,6 +74,11 @@ export interface StorageCapabilities {
   dockedFilePanel?: boolean;
   /** The host shows the open file's path itself (VS Code's tab and breadcrumbs): the toolbar leaves it out. */
   hostShowsFilePath?: boolean;
+  /**
+   * The host can open a file in a text editor (VS Code). Without it, HTML pages offer an in-page
+   * "View source" instead, since a web page cannot start programs on the computer.
+   */
+  openInTextEditor?: boolean;
 }
 
 export interface ExternalChangeEvent {
