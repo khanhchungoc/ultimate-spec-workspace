@@ -43,6 +43,11 @@ export interface WebHostEnv {
   openRaw(name: string, bytes: Uint8Array): void;
   /** Address the page can use to show a file (images). */
   assetUrl(name: string, bytes: Uint8Array): string;
+  /** Browser storage for each file's "last reviewed" copy (absent: none kept). Keys are opaque. */
+  reviewedCopies?: {
+    get(key: string): Promise<string | null>;
+    set(key: string, text: string): Promise<void>;
+  };
 }
 
 export interface WebAdapter extends StorageAdapter {
@@ -245,6 +250,11 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       diagramSaved.emit(rel);
     },
     copyToClipboard: (text) => env.copyText(text),
+    // Copies are keyed by folder name + path (two folders with the same name share copies).
+    getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(`${store.name}\u0000${inside(rel)}`) : null),
+    saveReviewedCopy: async (rel, text) => {
+      await env.reviewedCopies?.set(`${store.name}\u0000${inside(rel)}`, text);
+    },
     // No merge editor in a browser: the conflict stays in the file for the user to fix.
     openMergeEditor: async () => {},
     async getSettings() {

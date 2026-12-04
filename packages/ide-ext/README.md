@@ -23,6 +23,7 @@ A visual workspace for Markdown specifications in VS Code, Cursor, Kiro, and Ant
 ### Review AI changes visually
 
 - External edits reload without losing your scroll position.
+- Changes made while a file was closed are highlighted when you open it: each file's last reviewed version is remembered (in the extension's own storage, not in your workspace).
 - Prose additions and removals appear inline.
 - Table changes show old and new cell values.
 - Changed diagrams receive an update marker.

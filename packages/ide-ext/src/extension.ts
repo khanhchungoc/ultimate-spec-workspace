@@ -9,6 +9,7 @@ import { makeExcludeMatcher } from './explorerExclude';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
+import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import {
   decideSkillPrompt,
   installBundledSkill,
@@ -411,8 +412,17 @@ const specBrowserWebviews = new Set<vscode.Webview>();
 /** Each open panel's "show this file at its new place" hook, for moves and renames. */
 const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>();
 
+/** Each spec's "last reviewed" copy (extension storage, outside the workspace); unset without a workspace. */
+let reviewedCopies: ReviewedCopyStore | undefined;
+
 /** After a file operation: every file list reloads; tabs showing a moved file follow it. */
 function afterFileOp(moves: { from: string; to: string }[]) {
+  for (const m of moves) {
+    const root = primaryRoot();
+    const fromRel = toWorkspaceRelPath(vscode.Uri.file(m.from), root);
+    const toRel = toWorkspaceRelPath(vscode.Uri.file(m.to), root);
+    if (fromRel && toRel) void reviewedCopies?.move(fromRel, toRel).catch(() => undefined);
+  }
   for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reload' });
   specFilesView?.treeChanged();
   if (moves.length) moveFollowers.forEach((follow) => follow(moves));
@@ -1000,6 +1010,25 @@ function bindSpecBrowserWebview(
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;
+        case 'getReviewedCopy':
+        case 'saveReviewedCopy': {
+          const rel = String(msg.relativePath ?? '');
+          if (!reviewedCopies || !rel || !resolveWorkspacePath(rel, fallbackRootDir)) {
+            reply(true, null);
+            break;
+          }
+          if (msg.type === 'getReviewedCopy') {
+            reply(true, await reviewedCopies.get(rel));
+          } else {
+            if (typeof msg.text !== 'string' || msg.text.length > DEFAULT_MAX_BYTES) {
+              reply(true, null);
+              break;
+            }
+            await reviewedCopies.set(rel, msg.text);
+            reply(true, null);
+          }
+          break;
+        }
         case 'gitGetLog':
         case 'gitGetFileAtCommit': {
           const rel = String(msg.relativePath ?? '');
@@ -1196,6 +1225,9 @@ async function maybePromptDiagramSkillInstall(context: vscode.ExtensionContext):
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  if (context.storageUri) {
+    reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
+  }
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBarItem.text = '$(book) Spec Browser';
   statusBarItem.command = 'baSpecBrowser.open';
@@ -1421,6 +1453,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
         getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
       },
+      getReviewedCopy: (relativePath) => callHost('getReviewedCopy', { relativePath }),
+      saveReviewedCopy: (relativePath, text) => callHost('saveReviewedCopy', { relativePath, text }),
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),

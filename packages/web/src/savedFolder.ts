@@ -6,11 +6,19 @@
 const DB = 'ultimate-spec-browser';
 const STORE = 'folders';
 const KEY = 'last';
+/** Each file's "last reviewed" copy: `{ text, used }`, indexed by `used` to drop the oldest. */
+const REVIEWED = 'reviewed';
+const MAX_REVIEWED = 5000;
+const MAX_REVIEWED_CHARS = 2 * 1024 * 1024;
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(REVIEWED)) db.createObjectStore(REVIEWED).createIndex('used', 'used');
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -52,3 +60,54 @@ export async function forgetFolder(): Promise<void> {
     // Nothing to forget.
   }
 }
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** "Last reviewed" copies in browser storage. Failures read as "no copy" and are otherwise ignored. */
+export const reviewedCopies = {
+  async get(key: string): Promise<string | null> {
+    try {
+      const db = await open();
+      try {
+        const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
+        const row = (await request(store.get(key))) as { text: string; used: number } | undefined;
+        if (!row) return null;
+        await request(store.put({ text: row.text, used: Date.now() }, key));
+        return row.text;
+      } finally {
+        db.close();
+      }
+    } catch {
+      return null;
+    }
+  },
+
+  async set(key: string, text: string): Promise<void> {
+    try {
+      const db = await open();
+      try {
+        const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
+        if (text.length > MAX_REVIEWED_CHARS) {
+          await request(store.delete(key));
+          return;
+        }
+        await request(store.put({ text, used: Date.now() }, key));
+        const extra = (await request(store.count())) - MAX_REVIEWED;
+        if (extra > 0) {
+          // Oldest first: walk the `used` index by key only and drop the surplus.
+          const keys = (await request(store.index('used').getAllKeys(null, extra))) as IDBValidKey[];
+          for (const old of keys) await request(store.delete(old));
+        }
+      } finally {
+        db.close();
+      }
+    } catch {
+      // Not remembered: the file gets a fresh baseline next time.
+    }
+  },
+};
