@@ -74,12 +74,13 @@ export function nextFocusState(
 
 /**
  * Script added to diagram iframes (removes itself after running, so saved
- * HTML stays clean). It opens Ultimate Diagram previews in Present mode
+ * HTML stays clean). It can open Ultimate Diagram previews in Present mode
  * (dropping the "Esc to exit" toast that switch raises, since the user did not
  * ask for it), tells the host when to reveal the frame, and reports Esc presses that did
  * not just leave Present mode.
  */
-const HOST_SCRIPT = `<script data-sb-host-script>(function(){
+function hostScript(startInPresentation: boolean): string {
+  return `<script data-sb-host-script>(function(){
 var s=document.currentScript;if(s)s.remove();
 var p=window.parent;function post(t){try{p.postMessage({type:t},'*');}catch(e){}}
 var wasPresent=false;
@@ -87,7 +88,7 @@ addEventListener('keydown',function(e){if(e.key!=='Escape')return;
 wasPresent=!!(document.body&&document.body.classList.contains('presentation'));
 setTimeout(function(){if(!wasPresent)post('sb-diagram-escape');},0);},true);
 function go(){var b=document.getElementById('btn-present');
-if(b&&document.body&&!document.body.classList.contains('presentation')){b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});setTimeout(function(){post('sb-diagram-ready');},320);}
+if(${startInPresentation}&&b&&document.body&&!document.body.classList.contains('presentation')){b.click();document.querySelectorAll('.toast').forEach(function(n){n.remove();});setTimeout(function(){post('sb-diagram-ready');},320);}
 else post('sb-diagram-ready');}
 function reply(id,u,err){try{p.postMessage({type:'sb-snip-result',id:id,dataUrl:u||null,error:err},'*');}catch(x){}}
 function snip(d){try{
@@ -128,6 +129,7 @@ document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles
 function start(){requestAnimationFrame(function(){requestAnimationFrame(function(){go();size();});});}
 if(document.readyState==='complete')start();else addEventListener('load',start);
 })();</script>`;
+}
 
 /** Only plain CSS colour syntax may reach the frame (it is written into a <style>). */
 const SAFE_CSS_COLOR = /^[#a-z0-9(),.%\s-]{1,64}$/i;
@@ -146,8 +148,12 @@ export function diagramCanvasStyle(background: string | null | undefined): strin
 }
 
 /** Adds the host script (and optional canvas style) just before the final `</body>` (or at the end). */
-export function injectDiagramHostScript(html: string, canvasBackground?: string | null): string {
-  const extra = diagramCanvasStyle(canvasBackground) + HOST_SCRIPT;
+export function injectDiagramHostScript(
+  html: string,
+  canvasBackground?: string | null,
+  startInPresentation = true
+): string {
+  const extra = diagramCanvasStyle(canvasBackground) + hostScript(startInPresentation);
   const idx = html.toLowerCase().lastIndexOf('</body>');
   return idx < 0 ? html + extra : html.slice(0, idx) + extra + html.slice(idx);
 }
@@ -193,7 +199,10 @@ export interface DiagramInteractionOptions {
   toolbar?: HTMLElement;
   /** Size the frame to its diagram when the frame reports the diagram size. */
   fitFrame?: boolean;
+  /** Standalone diagrams accept interaction without a click-to-focus shield. */
+  alwaysInteractive?: boolean;
   onActiveChange?: (active: boolean) => void;
+  onFrameEscape?: () => void;
 }
 
 /** Wires the shield, focus states and iframe messages for one diagram card. */
@@ -249,9 +258,10 @@ export function attachDiagramInteraction(
     shield.style.height = `${target.offsetHeight}px`;
   };
 
-  const apply = (event: DiagramFocusEvent) => {
+  const apply = (event: DiagramFocusEvent, focusTarget = true) => {
     const prev = state.active;
     state = nextFocusState(state, event);
+    if (options?.alwaysInteractive) state.active = true;
     if (state.active === prev) return;
     card.classList.toggle('is-diagram-active', state.active);
     card.classList.toggle('is-diagram-selected', state.active);
@@ -261,7 +271,7 @@ export function attachDiagramInteraction(
       toolbar.classList.toggle('is-visible', state.active);
     }
     options?.onActiveChange?.(state.active);
-    if (state.active) {
+    if (state.active && focusTarget) {
       const target = getTarget();
       try {
         target?.focus({ preventScroll: true });
@@ -298,7 +308,10 @@ export function attachDiagramInteraction(
     const target = getTarget() as HTMLIFrameElement | null;
     if (!target || e.source !== target.contentWindow) return;
     const type = (e.data as { type?: string } | null)?.type;
-    if (type === 'sb-diagram-escape') apply('escape');
+    if (type === 'sb-diagram-escape') {
+      apply('escape');
+      options?.onFrameEscape?.();
+    }
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
     else if (type === 'sb-diagram-size' && options?.fitFrame) {
       const { contentH, chrome } = e.data as { contentH?: unknown; chrome?: unknown };
@@ -326,6 +339,7 @@ export function attachDiagramInteraction(
   doc.addEventListener('focusin', onFocusIn);
   win?.addEventListener('message', onMessage);
   win?.addEventListener('resize', sync);
+  if (options?.alwaysInteractive) apply('activate', false);
   sync();
 
   return {

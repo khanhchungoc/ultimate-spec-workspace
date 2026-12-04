@@ -82,8 +82,7 @@ body.sb-link-modal-open {
   --sb-link: var(--sb-ide-link, var(--primary, #1d4ed8));
   --sb-danger: var(--sb-ide-error, var(--danger, #dc2626));
   --sb-code-bg: var(--sb-ide-code-bg, rgba(15, 23, 42, 0.07));
-  /* Inline code follows the theme's editor colour for Markdown `code` (Dark Modern's preformat grey is too flat). */
-  --sb-code-fg: var(--sb-ide-syn-code, var(--sb-ide-code-fg, inherit));
+  --sb-code-fg: color-mix(in oklab, var(--sb-fg) 70%, #a38a68);
   --sb-quote-border: var(--sb-ide-quote-border, rgba(15, 23, 42, 0.22));
   --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
   --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(37, 99, 235, 0.14));
@@ -364,6 +363,35 @@ body {
   --sb-ide-syn-func: initial;
   --sb-ide-syn-added: initial;
   --sb-ide-syn-deleted: initial;
+  --sb-ide-git-modified: initial;
+  /* Direct VS Code colour uses must also yield to an explicit app theme. */
+  --vscode-breadcrumb-background: initial;
+  --vscode-button-background: initial;
+  --vscode-button-border: initial;
+  --vscode-button-foreground: initial;
+  --vscode-button-hoverBackground: initial;
+  --vscode-button-secondaryBackground: initial;
+  --vscode-button-secondaryForeground: initial;
+  --vscode-button-secondaryHoverBackground: initial;
+  --vscode-contrastBorder: initial;
+  --vscode-editor-findMatchBackground: initial;
+  --vscode-editor-findMatchHighlightBackground: initial;
+  --vscode-editor-foreground: initial;
+  --vscode-editorWarning-foreground: initial;
+  --vscode-editorWidget-background: initial;
+  --vscode-editorWidget-foreground: initial;
+  --vscode-focusBorder: initial;
+  --vscode-input-background: initial;
+  --vscode-input-border: initial;
+  --vscode-input-foreground: initial;
+  --vscode-menu-background: initial;
+  --vscode-menu-foreground: initial;
+  --vscode-progressBar-background: initial;
+  --vscode-sideBar-foreground: initial;
+  --vscode-textCodeBlock-background: initial;
+  --vscode-toolbar-hoverBackground: initial;
+  --vscode-widget-border: initial;
+  --vscode-widget-shadow: initial;
 }
 
 /* Shared thin themed scrollbars for every scroll container inside the app,
@@ -604,8 +632,8 @@ body::-webkit-scrollbar-button,
 .sb-toolbar .sb-btn.active,
 .sb-btn-icon[aria-pressed="true"] {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  border-color: transparent;
-  color: var(--sb-accent);
+  border-color: var(--sb-fg);
+  color: var(--sb-fg);
 }
 
 /* While Save is showing, saving is the job at hand: Cite for Chat steps back to a quiet button. */
@@ -3994,7 +4022,8 @@ th:focus-within .sb-col-handle-btn,
   box-shadow: var(--sb-shadow-md);
 }
 
-.sb-diagram-floating-toolbar[hidden] {
+.sb-diagram-floating-toolbar[hidden],
+.sb-diagram-floating-toolbar:empty {
   display: none;
 }
 
@@ -4016,8 +4045,8 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-shield-hint {
   position: absolute;
-  right: 44px; /* clear of the corner fullscreen button */
-  bottom: 8px;
+  right: 8px;
+  bottom: 44px;
   padding: var(--space-2) var(--space-8);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
@@ -4143,11 +4172,51 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-card.sb-diagram-standalone {
+  box-sizing: border-box;
   flex: 1;
   display: flex;
   flex-direction: column;
   margin: 0;
+  padding-top: 40px;
   height: 100%;
+}
+
+.sb-diagram-standalone > .sb-diagram-open-btn {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  box-shadow: var(--sb-shadow-md);
+}
+
+.sb-diagram-standalone > .sb-diagram-floating-toolbar {
+  top: 44px;
+  max-width: calc(100% - 16px);
+  flex-wrap: wrap;
+}
+
+.sb-diagram-standalone > .sb-diagram-fullscreen-btn {
+  top: 8px;
+  bottom: auto;
+  color: var(--sb-fg);
+  opacity: 1;
+}
+
+@media (max-width: 360px) {
+  .sb-diagram-card.sb-diagram-standalone {
+    padding-top: 76px;
+  }
+
+  .sb-diagram-standalone > .sb-diagram-fullscreen-btn {
+    top: 40px;
+  }
+
+  .sb-diagram-standalone > .sb-diagram-floating-toolbar {
+    top: 80px;
+  }
 }
 
 .sb-diagram-card.sb-diagram-standalone iframe {
@@ -4178,12 +4247,13 @@ th:focus-within .sb-col-handle-btn,
   right: 8px;
   bottom: 8px;
   z-index: 7;
-  width: 28px;
+  min-width: 28px;
   height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
+  padding: 0 var(--space-8);
+  white-space: nowrap;
   font-size: var(--text-sm);
   line-height: 1;
   color: var(--sb-muted);
@@ -4280,6 +4350,7 @@ th:focus-within .sb-col-handle-btn,
   flex: 1;
   height: auto !important;
   max-height: none;
+  min-height: 0;
 }
 
 .sb-diagram-fullscreen .sb-diagram-viewport {
@@ -4999,11 +5070,12 @@ tr.sb-diff-row-modified > :first-child {
 .sb-left-tab[aria-expanded="true"] .sb-left-tab-grip,
 .sb-left-tab:active .sb-left-tab-grip {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
+  border-color: var(--sb-fg);
+  color: var(--sb-fg);
 }
 
 .sb-left-tab:focus-visible {
-  outline: 2px solid var(--sb-accent);
+  outline: 2px solid var(--sb-focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -5302,7 +5374,7 @@ tr.sb-diff-row-modified > :first-child {
 /*
  * Action bar buttons: one ghost style with clear states.
  * rest = transparent · hover = light wash · pressed-down = darker wash ·
- * on (aria-pressed) = accent tint + accent icon · menu open = wash · focus = ring.
+ * on (aria-pressed) = accent tint + border · menu open = wash · focus = ring.
  */
 .sb-actionbar .sb-actionbar-btn {
   background: transparent;
@@ -5311,22 +5383,17 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 .sb-actionbar .sb-actionbar-btn .sb-icon {
-  color: var(--sb-secondary);
+  color: var(--sb-fg);
   transition: color var(--dur-micro, 100ms) var(--curve-out, ease);
 }
 
-/* Heading controls step down in visual weight while retaining semantic heading hues. */
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 22px; height: 22px; color: var(--sb-h1); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 21px; height: 21px; color: var(--sb-h2); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 20px; height: 20px; color: var(--sb-h3); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 19px; height: 19px; color: var(--sb-h4); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 18.5px; height: 18.5px; color: var(--sb-h4); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 18px; height: 18px; color: var(--sb-h4); }
-
-.sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"]:hover:not(:disabled) .sb-icon,
-.sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"][aria-expanded="true"] .sb-icon {
-  color: var(--sb-accent);
-}
+/* Heading controls step down in size. */
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 22px; height: 22px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 21px; height: 21px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 20px; height: 20px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 19px; height: 19px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 18.5px; height: 18.5px; }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 18px; height: 18px; }
 
 .sb-actionbar .sb-actionbar-btn:hover:not(:disabled) {
   background: var(--sb-action-hover);
@@ -5348,11 +5415,12 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-actionbar .sb-actionbar-btn[aria-pressed="true"] {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
+  border-color: var(--sb-fg);
+  color: var(--sb-fg);
 }
 
 .sb-actionbar .sb-actionbar-btn[aria-pressed="true"] .sb-icon {
-  color: var(--sb-accent);
+  color: var(--sb-fg);
 }
 
 .sb-actionbar .sb-actionbar-btn[aria-expanded="true"] {
@@ -5579,24 +5647,14 @@ tr.sb-diff-row-modified > :first-child {
 .sb-callout-choice[data-alert="warning"] .sb-actionbar-menu-icon { color: var(--sb-alert-warning); }
 .sb-callout-choice[data-alert="caution"] .sb-actionbar-menu-icon { color: var(--sb-alert-caution); }
 
-/* Comment and Cite carry a soft meaning colour; full colour and a matching wash on hover. */
+/* Comment and Cite use a matching wash on hover. */
 .sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] { --sb-tone: var(--sb-tone-comment); }
 .sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] { --sb-tone: var(--sb-tone-cite); }
-.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"] .sb-icon,
-.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"] .sb-icon {
-  color: color-mix(in srgb, var(--sb-tone) 80%, var(--sb-secondary));
-}
 .sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled),
 .sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled),
 .sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] {
   background: color-mix(in srgb, var(--sb-tone) 14%, transparent);
 }
-.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"]:hover:not(:disabled) .sb-icon,
-.sb-actionbar .sb-actionbar-btn[data-act-id="action:quote"]:hover:not(:disabled) .sb-icon,
-.sb-actionbar .sb-actionbar-btn[data-act-id="submenu:comment"][aria-expanded="true"] .sb-icon {
-  color: var(--sb-tone);
-}
-
 /* Destructive menu items: red text and icon, red wash on hover. */
 .sb-actionbar-menu-item.sb-btn-danger,
 .sb-actionbar-menu-item.sb-btn-danger .sb-actionbar-menu-icon {
@@ -6348,7 +6406,7 @@ tr.sb-comment-hover > th {
 
 .sb-dialog-btn.is-primary {
   background: var(--vscode-button-background, var(--sb-accent));
-  color: var(--vscode-button-foreground, #fff);
+  color: var(--vscode-button-foreground, var(--sb-accent-fg));
 }
 
 .sb-dialog-btn.is-primary:hover {

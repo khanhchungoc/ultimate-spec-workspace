@@ -84,6 +84,8 @@ Render diagrams inline instead of leaving the specification to open another tool
 
 Pan, zoom, and open diagrams fullscreen. Edit Mermaid source, save it back to the Markdown or `.mmd` / `.mermaid` file, and keep the rendered result beside the surrounding requirements. Standalone HTML diagrams run in a sandbox and support source opening, fullscreen, export, and saving through the host.
 
+Standalone Mermaid and HTML diagrams open in the full workspace view, ready to interact. Use **Exit Fullscreen** to return to the workspace, or **Open Source** at the top to open the original file.
+
 ### 5. Follow linked context without losing your place
 
 Click a local Markdown link to open its related specification in a read-only **bottom-sheet preview**. Heading links can show only the referenced section. Preview related requirements, rules, decisions, or contracts, then close the sheet and continue exactly where you were.

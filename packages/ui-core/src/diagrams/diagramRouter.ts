@@ -194,13 +194,15 @@ function createActionButton(
 
 interface FullscreenController {
   toggle: () => void;
+  exit: () => void;
   destroy: () => void;
 }
 
 function setupFullscreenControl(
   doc: Document,
   card: HTMLElement,
-  fsBtn?: HTMLButtonElement
+  fsBtn?: HTMLButtonElement,
+  startFullscreen = false
 ): FullscreenController {
   let nativeFsActive = false;
 
@@ -276,10 +278,12 @@ function setupFullscreenControl(
     doc.addEventListener('keydown', onKeyDown);
   }
 
-  syncUi(false);
+  if (startFullscreen) card.classList.add('sb-diagram-fullscreen');
+  syncUi(startFullscreen);
 
   return {
     toggle,
+    exit,
     destroy() {
       if (card.classList.contains('sb-diagram-fullscreen') || doc.fullscreenElement === card) {
         exit();
@@ -293,13 +297,13 @@ function setupFullscreenControl(
 }
 
 /** Bottom-right corner button that toggles fullscreen for the card. */
-function mountFullscreenControl(doc: Document, card: HTMLElement): FullscreenController {
+function mountFullscreenControl(doc: Document, card: HTMLElement, startFullscreen = false): FullscreenController {
   const btn = doc.createElement('button');
   btn.type = 'button';
   btn.className = 'sb-diagram-fullscreen-btn';
   btn.addEventListener('click', () => ctrl.toggle());
   card.appendChild(btn);
-  const ctrl = setupFullscreenControl(doc, card, btn);
+  const ctrl = setupFullscreenControl(doc, card, btn, startFullscreen);
   const destroy = ctrl.destroy;
   ctrl.destroy = () => {
     destroy();
@@ -518,14 +522,14 @@ function mountHtmlDiagram(
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.srcdoc = injectDiagramHostScript(initialContent ?? '');
+  iframe.srcdoc = injectDiagramHostScript(initialContent ?? '', null, !callbacks.standalone);
   hideUntilReady(iframe);
 
-  const fsCtrl = mountFullscreenControl(doc, card);
+  const fsCtrl = mountFullscreenControl(doc, card, callbacks.standalone);
 
   if (descriptor.path) {
     const relPath = descriptor.path;
-    actionsEl.appendChild(
+    (callbacks.standalone ? card : actionsEl).appendChild(
       createActionButton(
         doc,
         'Open Source',
@@ -539,7 +543,13 @@ function mountHtmlDiagram(
   }
 
   card.appendChild(iframe);
-  const interaction = attachDiagramInteraction(doc, card, () => iframe, { toolbar: actionsEl });
+  const interaction = attachDiagramInteraction(doc, card, () => iframe, {
+    toolbar: actionsEl,
+    alwaysInteractive: callbacks.standalone,
+    onFrameEscape: () => {
+      if (card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
+    },
+  });
 
   const bridge = createHostBridge({
     mode: 'html',
@@ -575,7 +585,7 @@ function mountHtmlDiagram(
     updateContent(nextContent: string) {
       source = nextContent;
       hideUntilReady(iframe);
-      iframe.srcdoc = injectDiagramHostScript(nextContent);
+      iframe.srcdoc = injectDiagramHostScript(nextContent, null, !callbacks.standalone);
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
@@ -652,10 +662,14 @@ function mountMermaidDiagram(
   viewport.appendChild(stage);
   card.appendChild(viewport);
 
-  const fsCtrl = mountFullscreenControl(doc, card);
+  const fsCtrl = mountFullscreenControl(doc, card, callbacks.standalone);
   const interaction = attachDiagramInteraction(doc, card, () => ultimateIframe ?? viewport, {
     toolbar: actionsEl,
     fitFrame: !callbacks.standalone,
+    alwaysInteractive: callbacks.standalone,
+    onFrameEscape: () => {
+      if (card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
+    },
   });
 
   const bridge = createHostBridge({
@@ -780,22 +794,21 @@ function mountMermaidDiagram(
     interaction.sync();
   };
 
-  const appendSharedActions = () => {
-    if (descriptor.path) {
-      const relPath = descriptor.path;
-      actionsEl.appendChild(
-        createActionButton(
-          doc,
-          'Open Source',
-          'sb-diagram-open-btn',
-          () => {
-            currentCallbacks.onOpenSource?.(relPath);
-          },
-          'Open diagram source'
-        )
-      );
-    }
+  const openSourceButton = descriptor.path
+    ? createActionButton(
+        doc,
+        'Open Source',
+        'sb-diagram-open-btn',
+        () => {
+          if (descriptor.path) currentCallbacks.onOpenSource?.(descriptor.path);
+        },
+        'Open diagram source'
+      )
+    : null;
+  if (callbacks.standalone && openSourceButton) card.appendChild(openSourceButton);
 
+  const appendSharedActions = () => {
+    if (!callbacks.standalone && openSourceButton) actionsEl.appendChild(openSourceButton);
   };
 
   const renderActions = (hasSvg: boolean) => {
@@ -948,7 +961,7 @@ function mountMermaidDiagram(
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hideUntilReady(ultimateIframe);
     const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
-    ultimateIframe.srcdoc = injectDiagramHostScript(html, hostBg);
+    ultimateIframe.srcdoc = injectDiagramHostScript(html, hostBg, !callbacks.standalone);
     interaction.sync();
     renderUltimateActions();
   };
