@@ -5,7 +5,7 @@
 - Inline `code` now uses your theme's editor colour for Markdown code (for example soft orange in Dark Modern) instead of the flat grey preformat colour.
 - Editor: clicking to the right of a numbered or bulleted item that has sub-points now puts the cursor at the end of its text, not next to the number.
 - The text cursor (I-beam) shows anywhere over the page, including empty space, like Word. Links, buttons, checkboxes and pictures keep their usual cursor.
-- Changes list (bottom left) is simpler: one row per file with its change count and +/− lines, Accept / Reject for the whole file, and the folder on a second line, shortened from the front so the part nearest the file stays visible. Accept and reject single changes on the page.
+- Changes list (bottom left) is simpler: one row per file with a pill showing how many sections changed, Accept / Reject for the whole file, and the folder on a second line, shortened from the front so the part nearest the file stays visible. Accept and reject single changes on the page.
 - Change marks beside the scrollbar show where each change is (green added, red removed, orange edited). Click one to jump there.
 - Change bars now mark only the changed lines and table rows, not the whole table or list.
 - Accept buttons turn green and reject buttons red on hover.
