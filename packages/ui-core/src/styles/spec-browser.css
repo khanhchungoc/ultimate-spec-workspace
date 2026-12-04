@@ -253,10 +253,10 @@ body {
 .sb-root[data-theme="dark"] {
   color-scheme: dark;
   /* Dark: shadows barely show, so panels step lighter than the page and keep a faint edge. */
-  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 95%, var(--sb-fg));
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
   --sb-bar-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 78%, var(--sb-fg)));
-  --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 88%, var(--sb-fg));
-  --sb-pop-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 72%, var(--sb-fg)));
+  --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 93%, var(--sb-fg));
+  --sb-pop-edge: var(--vscode-contrastBorder, color-mix(in srgb, var(--sb-bg) 76%, var(--sb-fg)));
   --sb-pop-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.55);
   --sb-bg: var(--sb-ide-bg, var(--bg-page, #141415));
   --sb-surface: var(--sb-ide-surface, var(--bg-panel, #19191b));
