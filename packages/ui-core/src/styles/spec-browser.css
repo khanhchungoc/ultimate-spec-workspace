@@ -3923,6 +3923,30 @@ th:focus-within .sb-col-handle-btn,
   min-height: 520px;
 }
 
+.sb-main-layout:has(> .sb-doc > .sb-standalone-html-host) {
+  max-width: none;
+  padding-right: 0;
+}
+
+.sb-doc:has(> .sb-standalone-html-host) {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.sb-standalone-html-host {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 44px);
+  min-height: 320px;
+}
+
+.sb-standalone-html-host .sb-html-page-card {
+  border: 0;
+  border-radius: 0;
+}
+
 .sb-diagram-card.sb-diagram-no-header iframe,
 .sb-diagram-card.sb-diagram-no-header .sb-diagram-viewport {
   border-radius: var(--radius-md);
