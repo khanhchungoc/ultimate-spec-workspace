@@ -383,32 +383,40 @@ export function createLinkActionController(
     popover.setAttribute('role', 'menu');
 
     const openBtn = doc.createElement('button');
-    openBtn.className = 'sb-btn primary';
+    openBtn.className = 'sb-btn sb-btn-icon primary';
     openBtn.type = 'button';
     openBtn.setAttribute('data-link-act', 'open-tab');
-    openBtn.textContent = 'Open in Tab';
+    openBtn.innerHTML = iconSvg('external', 16);
+    openBtn.setAttribute('aria-label', 'Open in Tab');
+    openBtn.title = 'Open in Tab';
 
     const popupBtn = doc.createElement('button');
-    popupBtn.className = 'sb-btn';
+    popupBtn.className = 'sb-btn sb-btn-icon';
     popupBtn.type = 'button';
     popupBtn.setAttribute('data-link-act', 'quick-popup');
-    popupBtn.textContent = 'Quick Popup';
+    popupBtn.innerHTML = iconSvg('maximize', 16);
+    popupBtn.setAttribute('aria-label', 'Quick Popup');
+    popupBtn.title = 'Quick Popup';
 
     const expandBtn = doc.createElement('button');
-    expandBtn.className = 'sb-btn';
+    expandBtn.className = 'sb-btn sb-btn-icon';
     expandBtn.type = 'button';
     expandBtn.setAttribute('data-link-act', 'expand-below');
-    expandBtn.textContent = 'Expand Below';
+    expandBtn.innerHTML = iconSvg('chevron-down', 16);
+    expandBtn.setAttribute('aria-label', 'Expand Below');
+    expandBtn.title = 'Expand Below';
     if (insideAccordion) {
       expandBtn.disabled = true;
       expandBtn.hidden = true;
     }
 
     const editBtn = doc.createElement('button');
-    editBtn.className = 'sb-btn';
+    editBtn.className = 'sb-btn sb-btn-icon';
     editBtn.type = 'button';
     editBtn.setAttribute('data-link-act', 'edit-link');
-    editBtn.textContent = 'Edit Link';
+    editBtn.innerHTML = iconSvg('edit', 16);
+    editBtn.setAttribute('aria-label', 'Edit Link');
+    editBtn.title = 'Edit Link';
 
     // Web links (parsed === null) only offer Edit Link.
     if (parsed) popover.append(openBtn, popupBtn, expandBtn);
@@ -421,7 +429,10 @@ export function createLinkActionController(
     const viewH = doc.defaultView?.innerHeight ?? 768;
     const popRect = popover.getBoundingClientRect();
     const left = Math.max(8, Math.min(rect.left, viewW - (popRect.width || 260) - 8));
-    const top = Math.max(8, Math.min(rect.bottom + 4, viewH - (popRect.height || 40) - 8));
+    // Sits on top of the link; drops below it only when there is no room above.
+    const popH = popRect.height || 40;
+    const top =
+      rect.top - popH - 4 >= 8 ? rect.top - popH - 4 : Math.min(rect.bottom + 4, viewH - popH - 8);
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
 
@@ -508,13 +519,13 @@ export function createLinkActionController(
     popover.setAttribute('aria-label', label);
 
     const openBtn = doc.createElement('button');
-    openBtn.className = 'sb-btn primary';
+    openBtn.className = 'sb-btn sb-btn-icon primary';
     openBtn.type = 'button';
     openBtn.setAttribute('data-link-act', 'open-tab');
     openBtn.textContent = 'Open in New Tab';
 
     const popupBtn = doc.createElement('button');
-    popupBtn.className = 'sb-btn';
+    popupBtn.className = 'sb-btn sb-btn-icon';
     popupBtn.type = 'button';
     popupBtn.setAttribute('data-link-act', 'quick-popup');
     popupBtn.textContent = 'Preview in Popup';
@@ -528,7 +539,10 @@ export function createLinkActionController(
     const viewH = doc.defaultView?.innerHeight ?? 768;
     const popRect = popover.getBoundingClientRect();
     const left = Math.max(8, Math.min(rect.left, viewW - (popRect.width || 240) - 8));
-    const top = Math.max(8, Math.min(rect.bottom + 4, viewH - (popRect.height || 40) - 8));
+    // Sits on top of the link; drops below it only when there is no room above.
+    const popH = popRect.height || 40;
+    const top =
+      rect.top - popH - 4 >= 8 ? rect.top - popH - 4 : Math.min(rect.bottom + 4, viewH - popH - 8);
     popover.style.left = `${left}px`;
     popover.style.top = `${top}px`;
 
