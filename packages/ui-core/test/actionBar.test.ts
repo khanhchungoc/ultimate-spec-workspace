@@ -107,7 +107,8 @@ test('getActionBarGroups consolidates block conversions into one dropdown and re
   const ids = collectIds(groups);
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['block-type', 'text-style', 'review']
+    // Text selected: formatting first, review next, block type last.
+    ['text-style', 'review', 'block-type']
   );
 
   // Old separate block conversion buttons are consolidated into submenu:block-type
