@@ -2,7 +2,7 @@
   "name": "ultimate-spec-browser",
   "displayName": "Ultimate Spec Explorer",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "publisher": "KhanhChu",
   "license": "MIT",
   "repository": {
