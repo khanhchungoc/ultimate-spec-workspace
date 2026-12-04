@@ -1,7 +1,7 @@
 import { mountSpecBrowser } from '../../ui-core/src/index.ts';
 import { createFsAccessStore } from './fsAccessStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
-import { forgetFolder, loadFolder, saveFolder } from './savedFolder.ts';
+import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
 
 const SETTINGS_KEY = 'ultimate-spec-browser.settings';
 const MIME: Record<string, string> = {
@@ -77,6 +77,7 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
       assetUrls.set(name, url);
       return url;
     },
+    reviewedCopies,
   };
   const adapter = createWebAdapter(createFsAccessStore(folder), env);
   mountSpecBrowser(appEl, adapter);
