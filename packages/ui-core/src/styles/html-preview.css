@@ -1,0 +1,70 @@
+/* Plain HTML page preview (see diagrams/htmlPreview.ts). */
+.sb-html-page-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 320px;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--sb-bg);
+}
+
+.sb-html-page-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--sb-border);
+  flex-shrink: 0;
+}
+
+.sb-html-page-toolbar .sb-btn[hidden] {
+  display: none;
+}
+
+.sb-html-page-btn:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+}
+
+.sb-html-page-btn.is-active,
+.sb-html-page-btn[aria-pressed='true'] {
+  border-color: var(--sb-accent);
+}
+
+.sb-html-page-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sb-html-page-iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.sb-html-page-iframe[hidden],
+.sb-html-page-source[hidden],
+.sb-html-page-snip-shield[hidden] {
+  display: none;
+}
+
+.sb-html-page-source {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-6);
+  color: var(--sb-fg);
+}
+
+/* Transparent cover so the host's snip drag gets the pointer instead of the frame. */
+.sb-html-page-snip-shield {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  background: transparent;
+}
