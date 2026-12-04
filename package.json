@@ -15,6 +15,6 @@
     "demo:encode": "node scripts/demo-video/encode-media.mjs"
   },
   "devDependencies": {
-    "ultimate-diagram": "^1.6.2"
+    "ultimate-diagram": "^1.7.0"
   }
 }

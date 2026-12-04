@@ -161,3 +161,10 @@ test('formatReviewNoteParts splits the copied text into a header and one block p
   assert.equal(formatReviewNotesForChat(notes), [parts.header, ...parts.items.map((i) => i.text)].join('\n\n'));
   assert.deepEqual(formatReviewNoteParts([]), { header: '', items: [] });
 });
+
+test('itemLabel prints inside the brackets before context and region', () => {
+  const n = { id: 'i', path: 'flow.html', kind: 'snip' as const, snippet: '', itemLabel: 'node "Approve order", id n12', region: { x: 1, y: 2, width: 3, height: 4 }, comment: '' };
+  assert.equal(formatReviewNoteLocation(n), '@flow.html (node "Approve order", id n12, region x=1 y=2 w=3 h=4)');
+  const f = { id: 'j', path: 'flow.html', kind: 'file' as const, snippet: '', itemLabel: 'node "A", id n1', comment: '' };
+  assert.equal(formatReviewNoteLocation(f), '@flow.html (node "A", id n1)');
+});
