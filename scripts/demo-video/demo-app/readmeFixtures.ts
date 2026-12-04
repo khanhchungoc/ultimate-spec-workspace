@@ -1,6 +1,9 @@
-// Fixtures for the README screenshots (`?shots` mode): a typical product-feature spec set,
+// Fixtures for the README screenshots and the demo video: a typical product-feature spec set,
 // the kind of work a BA or product owner writes, not tied to any one industry.
-import type { DemoFileEntry } from './demoFixtures.ts';
+export interface DemoFileEntry {
+  content: string;
+  modifiedAt: string;
+}
 
 export const README_WORKSPACE = 'mobile-app-specs';
 export const README_ACTIVE_PATH = 'specs/sign-up-and-login.md';
