@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DESIGN_BOARD } from './designBoard.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -13,16 +14,19 @@ const RAW_VIDEO_DIR = path.join(WORK_DIR, 'raw-video');
 const SHOTS_DIR = path.join(WORK_DIR, 'keyframes');
 const URL = 'http://localhost:4179/';
 
-// Resolve playwright-core from local repo or optional DEMO_VIDEO_TOOLS_DIR
-const toolsDir = process.env.DEMO_VIDEO_TOOLS_DIR || __dirname;
-const req = createRequire(path.join(toolsDir, 'package.json'));
-let chromium;
-try {
-  ({ chromium } = req('playwright-core'));
-} catch {
-  const fallbackMjs = path.join(toolsDir, 'node_modules', 'playwright-core', 'index.mjs');
-  ({ chromium } = await import(pathToFileURL(fallbackMjs).href));
+// Local playwright-core, DEMO_VIDEO_TOOLS_DIR, then a global playwright (same lookup as capture-readme-shots.mjs).
+async function loadChromium() {
+  const toolsDir = process.env.DEMO_VIDEO_TOOLS_DIR || __dirname;
+  const req = createRequire(path.join(toolsDir, 'package.json'));
+  for (const name of ['playwright-core', 'playwright']) {
+    try {
+      return req(name).chromium;
+    } catch {}
+  }
+  const fallback = path.join(toolsDir, 'node_modules', 'playwright-core', 'index.mjs');
+  return (await import(pathToFileURL(fallback).href)).chromium;
 }
+const chromium = await loadChromium();
 
 function findBrowserExecutable() {
   if (process.env.DEMO_BROWSER_PATH && fs.existsSync(process.env.DEMO_BROWSER_PATH)) {
@@ -91,7 +95,8 @@ function recCam(x, y, zoom = activeZoom, label = '') {
   });
 }
 
-async function moveTo(page, tx, ty, steps = 11, stepDelay = 11, followZoom = null) {
+/** `drawnOnly`: moves only the drawn cursor, not the real mouse (so nothing under it reacts to hover). */
+async function moveTo(page, tx, ty, steps = 11, stepDelay = 11, followZoom = null, drawnOnly = false) {
   const sx = cursorX;
   const sy = cursorY;
   const z = followZoom ?? activeZoom;
@@ -100,7 +105,7 @@ async function moveTo(page, tx, ty, steps = 11, stepDelay = 11, followZoom = nul
     const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     const x = sx + (tx - sx) * e;
     const y = sy + (ty - sy) * e;
-    await page.mouse.move(x, y);
+    if (!drawnOnly) await page.mouse.move(x, y);
     await page.evaluate(([cx, cy]) => window.__DEMO__.moveCursor(cx, cy), [x, y]);
     if (i === steps || i % 3 === 0) recCam(x, y, z);
     await page.waitForTimeout(stepDelay);
@@ -157,13 +162,58 @@ async function typeFast(page, text, delay = 12) {
   await page.keyboard.type(text, { delay });
 }
 
+
+/** Clicks a link by a script click, with only the drawn cursor on it: a real hover opens the link's edit toolbar. */
+async function scriptClick(page, locator, pauseAfter = 450, followZoom = null) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Target element not visible for click');
+  const x = box.x + Math.min(box.width / 2, 60);
+  const y = box.y + box.height / 2;
+  await page.mouse.move(960, 1060);
+  await moveTo(page, x, y, 11, 11, followZoom, true);
+  await page.evaluate(([cx, cy]) => window.__DEMO__.clickPulse(cx, cy), [x, y]);
+  await locator.evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
+  if (pauseAfter > 0) await page.waitForTimeout(pauseAfter);
+}
+
+async function scrollToHeading(page, text, block = 'start') {
+  await page.evaluate(
+    ([t, b]) => {
+      const el = Array.from(document.querySelectorAll('#sb-doc h1, #sb-doc h2, #sb-doc h3')).find((h) => h.textContent?.includes(t));
+      el?.scrollIntoView({ behavior: 'smooth', block: b });
+    },
+    [text, block]
+  );
+  await page.waitForTimeout(700);
+}
+
+async function setTab(page, name) {
+  await page.evaluate((n) => {
+    document.getElementById('ide-active-tab-name').textContent = n;
+    const title = document.querySelector('.ide-title-center span');
+    if (title) title.textContent = `${n} — mobile-app-specs`;
+  }, name);
+}
+
+const treeRow = (page, relPath) => page.locator(`#spec-sidebar-host .sb-tree-item[data-open-path="${relPath}"]`).first();
+
+async function openFromTree(page, relPath, zoom = 1.5) {
+  await clickLocator(page, treeRow(page, relPath), 1300, null, zoom);
+  await setTab(page, relPath.split('/').pop());
+}
+
+const caption = (page, tag, text) => page.evaluate(([a, b]) => window.__DEMO__.showCaption(a, b), [tag, text]);
+
 const vite = await startVite();
 const beatTimes = {};
+// Moments the teaser GIF is cut from: start time (s), length (s) and the 16:9 area to show (1920x1080 frame).
+const highlights = [];
+const now = () => Number(((Date.now() - videoWallStart) / 1000).toFixed(2));
 const logBeat = (name) => {
-  const sec = Number(((Date.now() - videoWallStart) / 1000).toFixed(2));
-  beatTimes[name] = sec;
-  console.log(`[${sec.toFixed(1)}s] ${name}`);
+  beatTimes[name] = now();
+  console.log(`[${beatTimes[name].toFixed(1)}s] ${name}`);
 };
+const highlight = (name, duration, crop) => highlights.push({ name, t: now(), duration, crop });
 
 let videoPath = '';
 try {
@@ -177,11 +227,13 @@ try {
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,
-    recordVideo: {
-      dir: RAW_VIDEO_DIR,
-      size: { width: 1920, height: 1080 },
-    },
+    recordVideo: { dir: RAW_VIDEO_DIR, size: { width: 1920, height: 1080 } },
   });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Web links in the spec open a sample design board instead of a real site.
+  await context.route(/^https:\/\/[a-z]+\.example\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/html', body: DESIGN_BOARD })
+  );
 
   videoWallStart = Date.now();
   const page = await context.newPage();
@@ -189,466 +241,246 @@ try {
 
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#sb-doc .spec-h1', { timeout: 25000 });
-  await page.waitForTimeout(1300);
+  await page.waitForTimeout(1500);
+  await page.click('.sb-addr-home');
+  await setTab(page, 'Ultimate Spec Explorer');
+  await page.waitForTimeout(500);
 
   // ---------------------------------------------------------------------------
-  // BEAT 0: INTRO CARD (~2.8s)
+  // INTRO CARD
   // ---------------------------------------------------------------------------
-  logBeat('beat0_intro');
+  logBeat('intro');
   recCam(960, 540, 1.0, 'intro');
   await page.evaluate(() => {
     window.__DEMO__.hideCursor();
     window.__DEMO__.showCard(
       'Created by a BA, for BAs (and everyone else)',
       'Ultimate Spec Explorer',
-      'Read, edit, and review Markdown specs like Confluence — with visual AI diffs, interactive Mermaid diagrams, and one-paste citations.',
-      ['VS Code · Cursor · Kiro · Antigravity', 'Free Local Web App']
+      'Read, review and edit your specs like a real document, with your AI assistant right beside you.',
+      ['VS Code · Cursor · Kiro · Antigravity', 'Or try it in your browser']
     );
   });
-  await page.waitForTimeout(2800);
+  await page.waitForTimeout(3200);
   await page.screenshot({ path: path.join(SHOTS_DIR, '00-intro.png') });
   await page.evaluate(() => window.__DEMO__.hideCard());
-  await page.waitForTimeout(420);
-
-  // ---------------------------------------------------------------------------
-  // BEAT 1: LIVE AI ACTIVITY (~5.2s)
-  // ---------------------------------------------------------------------------
-  logBeat('beat1_ai_activity');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Live AI Activity', 'Watch AI edit specs live — files light up & reload with zero scroll jump');
-  });
-  recCam(1690, 220, 1.6, 'ai_chat');
-  await moveTo(page, 1710, 190, 10, 11, 1.6);
-  await page.waitForTimeout(350);
-  await page.evaluate(() => window.__DEMO__.triggerAiBatchEdit());
-  await page.waitForTimeout(1550);
-  await moveTo(page, 185, 165, 13, 12, 1.85);
-  await page.waitForTimeout(1300);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '01-ai-activity.png') });
-
-  // ---------------------------------------------------------------------------
-  // BEAT 2: OUTLINE & METADATA (~6.0s)
-  // ---------------------------------------------------------------------------
-  logBeat('beat2_outline');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Outline & Metadata', 'Orient yourself in seconds — front-matter tags, file metadata & live outline');
-  });
-  const metaSummary = page.locator('#sb-right-panel .sb-file-meta-summary').first();
-  await clickLocator(page, metaSummary, 950, null, 1.75);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '02-outline-meta.png') });
-
-  // Outline labels can be shortened by the current panel width. Keep this beat
-  // useful when a heading is hidden by the panel's responsive truncation.
-  const outlineButtons = page.locator('#sb-right-panel .sb-outline-list button');
-  const outlineCount = await outlineButtons.count();
-  if (outlineCount > 2) {
-    await clickLocator(page, outlineButtons.nth(Math.min(2, outlineCount - 1)), 850, null, 1.45);
-    await clickLocator(page, outlineButtons.first(), 750, null, 1.45);
-  }
-
-  if (await metaSummary.isVisible().catch(() => false)) {
-    await clickLocator(page, metaSummary, 320, null, 1.4);
-  }
-
-  // ---------------------------------------------------------------------------
-  // BEAT 3: VISUAL DIFFS IN MARKDOWN VIEW (~9.5s)
-  // ---------------------------------------------------------------------------
-  logBeat('beat3_visual_diffs');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Visual Diffs', 'Review AI changes inline in formatted Markdown — accept or reject per block');
-  });
-  recCam(760, 440, 1.5, 'prose_diff');
-  await page.waitForTimeout(750);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '03a-prose-diff.png') });
-
-  const jumpNext = page.locator('.sb-jump-pill [data-jump-act="next"]').first();
-  if (await jumpNext.isVisible()) {
-    await clickLocator(page, jumpNext, 600, null, 1.55);
-  }
-
-  const firstAccept = page.locator('.sb-diff-block [data-diff-act="accept"]').first();
-  if (await firstAccept.isVisible()) {
-    await clickLocator(page, firstAccept, 600, null, 1.6);
-  }
-
-  await scrollEditorTo(page, '.sb-diff-table-wrap', 700, 'center');
-  recCam(760, 560, 1.65, 'table_diff');
-  await page.screenshot({ path: path.join(SHOTS_DIR, '03b-table-diff.png') });
-  await page.waitForTimeout(850);
-
-  const rowAccept = page.locator('[data-diff-row-act="accept"]').first();
-  if (await rowAccept.isVisible()) {
-    await clickLocator(page, rowAccept, 600, null, 1.75);
-  }
-  const rowReject = page.locator('[data-diff-row-act="reject"]').first();
-  if (await rowReject.isVisible()) {
-    await clickLocator(page, rowReject, 600, null, 1.75);
-  }
-
-  const acceptAllBtn = page.locator('.sb-jump-pill [data-jump-act="accept-all"]').first();
-  if (await acceptAllBtn.isVisible()) {
-    await clickLocator(page, acceptAllBtn, 500, null, 1.55);
-  }
-
-  // ---------------------------------------------------------------------------
-  // BEAT 4: CITE FOR CHAT → PASTE INTO AI CHAT (~18s)
-  // ---------------------------------------------------------------------------
-  logBeat('beat4_cite_for_chat');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Cite for Chat', 'Collect text, table rows, image snips & whole files — one paste to AI');
-  });
-
-  await scrollEditorTo(page, 0, 460);
-
-  const citeBtn = page.locator('#sb-review-btn');
-  await clickLocator(page, citeBtn, 550, null, 1.65);
-
-  // 4.1: Highlight text in BR-102
-  const textCoords = await page.evaluate(() => {
-    const items = Array.from(document.querySelectorAll('#sb-doc li'));
-    const target = items.find((li) => li.textContent?.includes('BR-102'));
-    if (!target) return null;
-    target.scrollIntoView({ behavior: 'instant', block: 'center' });
-    const strong = target.querySelector('strong');
-    const rStrong = strong ? strong.getBoundingClientRect() : target.getBoundingClientRect();
-    const rLi = target.getBoundingClientRect();
-    return {
-      startX: rStrong.left + 2,
-      startY: rStrong.top + rStrong.height / 2,
-      endX: Math.min(rStrong.left + 390, rLi.right - 16),
-      endY: rStrong.top + rStrong.height / 2,
-    };
-  });
-  await page.waitForTimeout(200);
-  if (textCoords) {
-    await moveTo(page, textCoords.startX, textCoords.startY, 10, 10, 1.65);
-    await page.mouse.down();
-    await moveTo(page, textCoords.endX, textCoords.endY, 12, 12, 1.65);
-    await page.mouse.up();
-    await page.waitForTimeout(320);
-    const ta1 = page.locator('.sb-review-textarea').first();
-    if (await ta1.isVisible()) {
-      await typeFast(page, 'Lower FX buffer to 1.8% for EUR and GBP.', 9);
-      await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 360, null, 1.65);
-    }
-  }
-
-  // 4.2: Click EU-SEPA table row
-  await scrollEditorTo(page, '#sb-doc .spec-table-wrap', 520, 'center');
-  const sepaRow = page.locator('#sb-doc tbody tr', { hasText: 'EU-SEPA' }).first();
-  await clickLocator(page, sepaRow, 380, null, 1.6);
-  const ta2 = page.locator('.sb-review-textarea').first();
-  if (await ta2.isVisible()) {
-    await typeFast(page, 'Confirm VOP compliance check applies to SEPA Instant.', 9);
-    await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 380, null, 1.6);
-  }
-
-  // 4.3: Drag a snip box over the amber DUAL APPROVAL HOLD KPI card
-  await scrollEditorTo(page, '#sb-doc img.spec-inline-img', 560, 'center');
-  const imgBox = await page.locator('#sb-doc img.spec-inline-img').first().boundingBox();
-  if (imgBox) {
-    const sx = imgBox.x + imgBox.width * 0.49;
-    const sy = imgBox.y + imgBox.height * 0.18;
-    const ex = imgBox.x + imgBox.width * 0.75;
-    const ey = imgBox.y + imgBox.height * 0.50;
-    await moveTo(page, sx, sy, 10, 10, 1.75);
-    await page.mouse.down();
-    await moveTo(page, ex, ey, 16, 12, 1.75);
-    await page.waitForTimeout(200);
-    await page.mouse.up();
-    const ta3 = page.locator('.sb-review-textarea').first();
-    await ta3.waitFor({ state: 'visible', timeout: 3500 }).catch(() => {});
-    if (await ta3.isVisible()) {
-      await typeFast(page, 'Add dual-approval SLA countdown badge on this card.', 9);
-      await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 420, null, 1.7);
-    }
-  }
-
-  // 4.4: Whole-file citation from Spec Files sidebar
-  const valTreeRow = page.locator('#spec-sidebar-host .sb-tree-item[data-open-path="specs/validation-rules.md"]').first();
-  await hoverLocator(page, valTreeRow, 280, 1.8);
-  const fileNoteBtn = valTreeRow.locator('[data-add-file-note]').first();
-  await clickLocator(page, fileNoteBtn, 360, null, 1.8);
-  const ta4 = page.locator('.sb-review-textarea').first();
-  if (await ta4.isVisible()) {
-    await typeFast(page, 'Sync VAL-01 threshold with order-settlement.md.', 9);
-    await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 420, null, 1.75);
-  }
-
-  // Expand the floating Cite tray so viewer sees all 4 collected items (text + row + image snip + file)
-  const trayDetails = page.locator('.sb-review-copied-text summary').first();
-  if (await trayDetails.isVisible()) {
-    await clickLocator(page, trayDetails, 850, null, 1.65);
-  }
-  await page.screenshot({ path: path.join(SHOTS_DIR, '04a-cite-tray.png') });
-
-  // Paste clipboard into AI Chat on the right & hit Send
-  const chatBox = page.locator('#chat-input');
-  await clickLocator(page, chatBox, 260, null, 1.65);
-  await page.evaluate(() => window.__DEMO__.pasteClipboardToChat());
-  await page.waitForTimeout(800);
-  await clickLocator(page, page.locator('#chat-send-btn'), 750, null, 1.65);
-  await page.evaluate(() => {
-    window.__DEMO__.appendAgentReply(
-      'Received all 4 citations (text, table row, cropped KPI snip & file note). Applying targeted updates.',
-      'Applied 4 targeted updates'
-    );
-  });
-  await page.screenshot({ path: path.join(SHOTS_DIR, '04b-pasted-to-chat.png') });
-  await page.waitForTimeout(850);
-
-  // Exit Cite for Chat cleanly
-  const exitCite = page.locator('.sb-review-tray button', { hasText: 'Exit' }).first();
-  if (await exitCite.isVisible()) {
-    await clickLocator(page, exitCite, 450, null, 1.4);
-  }
-  const stillInReview = await page.locator('#sb-review-btn').getAttribute('aria-pressed');
-  if (stillInReview === 'true') {
-    await clickLocator(page, citeBtn, 420, null, 1.4);
-  }
-
-  // ---------------------------------------------------------------------------
-  // BEAT 5: INTERACTIVE MERMAID DIAGRAMS — EXIT PRESENT, ZOOM, PAN, EDIT, SAVE + FULLSCREEN
-  // ---------------------------------------------------------------------------
-  logBeat('beat5_mermaid_interactive');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Interactive Mermaid Diagrams', 'Exit Present mode to zoom, pan, edit nodes directly & save back to Markdown');
-  });
-
-  const flowHeading = page.locator('#sb-doc h2', { hasText: '5. End-to-End Settlement Flow' }).first();
-  await flowHeading.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(550);
-  const flowCard = page.locator('#sb-doc .sb-diagram-card').nth(0);
-  await flowCard.scrollIntoViewIfNeeded();
   await page.waitForTimeout(450);
 
-  // 5.1 Activate Flowchart iframe
-  const flowCardBox = await flowCard.boundingBox();
-  if (flowCardBox) {
-    await clickAt(page, flowCardBox.x + flowCardBox.width * 0.5, flowCardBox.y + flowCardBox.height * 0.5, 420, 1.5);
-  }
+  // ---------------------------------------------------------------------------
+  // GET STARTED: the button on the left, the Spec Files list, the Home page
+  // ---------------------------------------------------------------------------
+  logBeat('start');
+  await caption(page, 'Get started', 'Click the Ultimate Spec Explorer button, then pick a spec');
+  await clickLocator(page, page.locator('.act-icon[title="Ultimate Spec Explorer"]'), 900, null, 1.7);
+  await hoverLocator(page, page.locator('#spec-sidebar-host .sb-tree-item', { hasText: 'specs' }).first(), 500, 1.7);
+  await openFromTree(page, 'specs/sign-up-and-login.md', 1.6);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '01-start.png') });
 
-  // 5.2 Exit Present mode inside Flowchart iframe
-  const flowFrame = flowCard.locator('iframe.sb-diagram-iframe').first().contentFrame();
-  const presentBtn = flowFrame.locator('#btn-present');
-  if (await presentBtn.isVisible().catch(() => false)) {
-    const pBox = await presentBtn.boundingBox();
-    if (pBox) {
-      await clickAt(page, pBox.x + pBox.width / 2, pBox.y + pBox.height / 2, 650, 1.55);
-    } else {
-      await presentBtn.click();
-      await page.waitForTimeout(650);
-    }
-  }
-  await page.screenshot({ path: path.join(SHOTS_DIR, '05a-mermaid-edit-mode.png') });
+  // ---------------------------------------------------------------------------
+  // FIND: one search box for bookmarks, files, headings and text
+  // ---------------------------------------------------------------------------
+  logBeat('find');
+  await caption(page, 'Find', 'One search box for bookmarks, files, headings and text');
+  const search = page.locator('.sb-addr-input').first();
+  await clickLocator(page, search, 300, null, 1.55);
+  await typeFast(page, 'business', 70);
+  await page.waitForTimeout(1300);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '02-find.png') });
+  await clickLocator(page, page.locator('.sb-addr-group[aria-label="Headings"] .sb-addr-item').first(), 1200, null, 1.5);
 
-  // 5.3 Zoom in (Ctrl+Wheel) & Pan (Space+Drag), then Fit
-  const flowBoxAfter = await flowCard.boundingBox();
-  if (flowBoxAfter) {
-    const cx = flowBoxAfter.x + flowBoxAfter.width * 0.52;
-    const cy = flowBoxAfter.y + flowBoxAfter.height * 0.58;
-    await moveTo(page, cx, cy, 10, 10, 1.65);
-
-    await page.keyboard.down('Control');
-    for (let i = 0; i < 4; i++) {
-      await page.mouse.wheel(0, -160);
-      await page.waitForTimeout(160);
-    }
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(380);
-
-    const panStartX = flowBoxAfter.x + flowBoxAfter.width * 0.35;
-    const panStartY = flowBoxAfter.y + flowBoxAfter.height * 0.78;
-    await moveTo(page, panStartX, panStartY, 8, 10, 1.7);
-    await page.keyboard.down('Space');
-    await page.mouse.down();
-    await moveTo(page, panStartX + 115, panStartY - 14, 14, 15, 1.7);
-    await moveTo(page, panStartX - 35, panStartY + 8, 14, 15, 1.7);
-    await page.mouse.up();
-    await page.keyboard.up('Space');
-    await page.waitForTimeout(350);
-
-    const fitBtn = flowFrame.locator('#btn-zoom-reset');
-    if (await fitBtn.isVisible().catch(() => false)) {
-      const fBox = await fitBtn.boundingBox();
-      if (fBox) {
-        await clickAt(page, fBox.x + fBox.width / 2, fBox.y + fBox.height / 2, 480, 1.55);
-      }
-    }
-  }
-
-  // 5.4 Edit a node label ("Treasury Review" -> "Dual Treasury Sign-Off") & Save to Markdown
-  const nodeLabel = flowFrame.locator('.flow-node .node-label', { hasText: 'Treasury Review' }).first();
-  if (await nodeLabel.isVisible().catch(() => false)) {
-    const nBox = await nodeLabel.boundingBox();
-    if (nBox) {
-      const nx = nBox.x + nBox.width / 2;
-      const ny = nBox.y + nBox.height / 2;
-      await moveTo(page, nx, ny, 11, 11, 1.9);
-      await page.evaluate(([cx, cy]) => window.__DEMO__.clickPulse(cx, cy), [nx, ny]);
-      await page.mouse.dblclick(nx, ny);
-      await page.waitForTimeout(350);
-      await typeFast(page, 'Dual Treasury Sign-Off', 18);
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(450);
-    }
-  }
-
-  const diagramSaveBtn = flowFrame.locator('#btn-save');
-  if (await diagramSaveBtn.isVisible().catch(() => false)) {
-    const sBox = await diagramSaveBtn.boundingBox();
-    if (sBox) {
-      await clickAt(page, sBox.x + sBox.width / 2, sBox.y + sBox.height / 2, 700, 1.6);
-    } else {
-      await diagramSaveBtn.click();
-      await page.waitForTimeout(700);
-    }
-  }
-  await page.screenshot({ path: path.join(SHOTS_DIR, '05b-mermaid-edited-saved.png') });
-
-  // Return Flowchart to Present mode cleanly
-  if (await presentBtn.isVisible().catch(() => false)) {
-    const pBox2 = await presentBtn.boundingBox();
-    if (pBox2) {
-      await clickAt(page, pBox2.x + pBox2.width / 2, pBox2.y + pBox2.height / 2, 420, 1.4);
-    }
-  }
-
-  // 5.5 Scroll to Sequence Diagram (Section 6)
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Interactive Mermaid Diagrams', 'Sequence diagrams & ERDs rendered natively — open fullscreen anytime');
-  });
-  const seqHeading = page.locator('#sb-doc h2', { hasText: '6. Clearing Sequence' }).first();
-  await seqHeading.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(1050);
-  recCam(760, 560, 1.45, 'sequence_diagram');
-  await page.screenshot({ path: path.join(SHOTS_DIR, '05c-mermaid-seq.png') });
-
-  // 5.6 Scroll to ERD (Section 7) & open Fullscreen
-  const erdHeading = page.locator('#sb-doc h2', { hasText: '7. Core Data Model' }).first();
-  await erdHeading.scrollIntoViewIfNeeded();
+  // ---------------------------------------------------------------------------
+  // AI CHANGES: marked where they happened, Accept / Reject, the Changes list
+  // ---------------------------------------------------------------------------
+  logBeat('review');
+  await caption(page, 'AI changes', 'See exactly what your AI changed, right in the spec');
+  await moveTo(page, 1750, 140, 12, 12, 1.5);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__DEMO__.triggerAiBatchEdit());
+  await page.waitForTimeout(1800);
+  await moveTo(page, 160, 200, 12, 12, 1.6);
+  await page.waitForTimeout(1500);
+  await scrollToHeading(page, '3. Business Rules');
+  await page.locator('.sb-changes-label').first().click().catch(() => {});
   await page.waitForTimeout(500);
-  const erdCard = page.locator('#sb-doc .sb-diagram-card').nth(2);
-  await erdCard.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(550);
-  await hoverLocator(page, erdCard, 350, 1.45);
-  const erdFsBtn = erdCard.locator('.sb-diagram-fullscreen-btn').first();
-  if (await erdFsBtn.isVisible().catch(() => false)) {
-    await clickLocator(page, erdFsBtn, 1250, null, 1.05);
-    recCam(960, 540, 1.0, 'erd_fullscreen');
-    await page.screenshot({ path: path.join(SHOTS_DIR, '05d-mermaid-erd-fs.png') });
-    const exitFsBtn = erdCard.locator('.sb-diagram-fullscreen-btn').first();
-    if (await exitFsBtn.isVisible().catch(() => false)) {
-      await clickLocator(page, exitFsBtn, 450, null, 1.15);
-    } else {
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(450);
-    }
-  } else {
-    await page.screenshot({ path: path.join(SHOTS_DIR, '05d-mermaid-erd-fs.png') });
-    await page.waitForTimeout(700);
-  }
+  const br01 = page.locator('#sb-doc tbody tr', { hasText: 'BR-01' }).first();
+  highlight('review', 3.2, { x: 300, y: 60, w: 1260, h: 709 });
+  await hoverLocator(page, br01, 1500, 1.7);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '03-review.png') });
+  await caption(page, 'AI changes', 'Accept or reject each change, or everything at once');
+  await clickLocator(page, page.locator('#sb-doc [data-diff-row-act="accept"]').first(), 1300, null, 1.75);
+  await hoverLocator(page, page.locator('.sb-changes-panel').first(), 1000, 1.4);
+  // Accept the rest everywhere; the Changes list then folds away.
+  await clickLocator(page, page.locator('.sb-changes-panel [data-act="accept-all"]').first(), 1200, null, 1.4);
+  const ask = page.locator('.sb-confirm-dialog button.primary, [role="dialog"] button.primary').first();
+  if (await ask.isVisible().catch(() => false)) await clickLocator(page, ask, 800, null, 1.4);
+  const closeChanges = page.locator('.sb-changes-panel [data-act="close"]').first();
+  if (await closeChanges.isVisible().catch(() => false)) await clickLocator(page, closeChanges, 500, null, 1.4);
 
   // ---------------------------------------------------------------------------
-  // BEAT 6: LINKED SPEC AS BOTTOM SHEET (~7.0s)
+  // HISTORY: compare with an earlier version
   // ---------------------------------------------------------------------------
-  logBeat('beat6_bottom_sheet');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Linked Specs', 'Peek linked specs & #sections in a bottom sheet — never lose your place');
+  logBeat('history');
+  await caption(page, 'History', 'Pick an earlier version to see what changed since then');
+  await clickLocator(page, page.locator('#sb-right-panel').getByText('Clarify supported platforms').first(), 1500, null, 1.6);
+  await scrollToHeading(page, '1. Overview');
+  await hoverLocator(page, page.locator('#sb-doc .sb-diff-add, #sb-doc .sb-diff-added').first(), 2000, 1.7);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '04-history.png') });
+
+  // ---------------------------------------------------------------------------
+  // CITE FOR CHAT: point at text and a table row, paste into the AI chat
+  // ---------------------------------------------------------------------------
+  logBeat('cite');
+  await caption(page, 'Cite for Chat', 'Point at what needs work, add a note, paste it into your AI chat');
+  await clickLocator(page, page.locator('#sb-review-btn'), 600, null, 1.6);
+  const coords = await page.evaluate(() => {
+    const li = Array.from(document.querySelectorAll('#sb-doc li')).find((x) => x.textContent?.includes('US-02'));
+    li.scrollIntoView({ behavior: 'instant', block: 'center' });
+    const s = li.querySelector('strong').getBoundingClientRect();
+    return { x: s.left + 2, y: s.top + s.height / 2, x2: s.right - 2 };
   });
-
-  await scrollEditorTo(page, 0, 600);
-  // Click directly on the link anchor using real mouse click at the anchor center (avoiding any block-insert bar)
-  const linkedSpec = page.locator('#sb-doc a[data-spec-link="true"]', { hasText: 'Settlement Validation Rules' }).first();
-  await linkedSpec.scrollIntoViewIfNeeded();
   await page.waitForTimeout(250);
-  const linkPos = await linkedSpec.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.left + Math.min(r.width * 0.4, 80), y: r.top + r.height * 0.5 };
-  });
-  await clickAt(page, linkPos.x, linkPos.y, 480, 1.65);
-
-  const quickPopupBtn = page.locator('.sb-link-action-popover [data-link-act="quick-popup"]').first();
-  await quickPopupBtn.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
-  if (await quickPopupBtn.isVisible().catch(() => false)) {
-    await clickLocator(page, quickPopupBtn, 1100, null, 1.35);
-  }
-  recCam(880, 440, 1.35, 'bottom_sheet');
-  await page.screenshot({ path: path.join(SHOTS_DIR, '06-bottom-sheet.png') });
-
-  await page.evaluate(() => {
-    const body = document.querySelector('.sb-link-modal-body');
-    if (body) body.scrollTo({ top: 120, behavior: 'smooth' });
-  });
-  await page.waitForTimeout(950);
-
-  const closeSheet = page.locator('.sb-link-modal [data-link-act="close"]').first();
-  if (await closeSheet.isVisible().catch(() => false)) {
-    await clickLocator(page, closeSheet, 480, null, 1.35);
-  } else {
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(420);
-  }
-
-  // ---------------------------------------------------------------------------
-  // BEAT 7: CONFLUENCE-LIKE EDITING + FULLSCREEN TABLE + CLEAN GIT DIFF (~10.5s)
-  // ---------------------------------------------------------------------------
-  logBeat('beat7_editing_spotlight');
-  await page.evaluate(() => {
-    window.__DEMO__.showCaption('Confluence-Like Editing', 'Edit prose, checklists & wide tables in fullscreen — surgical Git diffs');
-  });
-
-  const secondCheckbox = page.locator('#sb-doc input.spec-task-check').nth(1);
-  if (await secondCheckbox.isVisible()) {
-    await clickLocator(page, secondCheckbox, 450, null, 1.75);
-  }
-
-  const introPara = page.locator('#sb-doc .sb-block[data-block-type="paragraph"] p').first();
-  if (await introPara.isVisible()) {
-    await clickLocator(page, introPara, 420, null, 1.65);
-    await page.keyboard.press('End');
-    await typeFast(page, ' Supports instant & T+1 clearing.', 14);
-    await page.waitForTimeout(420);
-  }
-
+  await moveTo(page, coords.x, coords.y, 10, 10, 1.7);
+  await page.mouse.down();
+  await moveTo(page, coords.x2, coords.y, 14, 14, 1.7);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await page.locator('.sb-review-textarea').first().waitFor({ state: 'visible', timeout: 3000 });
+  await typeFast(page, 'Should Apple login be in release 1.0 too?', 22);
+  await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 500, null, 1.7);
   await scrollEditorTo(page, '#sb-doc .spec-table-wrap', 600, 'center');
-  const tableBlock = page.locator('#sb-doc .sb-block[data-block-type="table"]').first();
-  await hoverLocator(page, tableBlock, 320, 1.5);
-  const spotlightBtn = tableBlock.locator('.sb-table-spotlight-btn').first();
-  if (await spotlightBtn.isVisible().catch(() => false)) {
-    await clickLocator(page, spotlightBtn, 950, null, 1.45);
+  await clickLocator(page, page.locator('#sb-doc tbody tr', { hasText: 'BR-01' }).first(), 500, null, 1.65);
+  await typeFast(page, 'Is 3 tries too strict? Support worries about lockouts.', 22);
+  await clickLocator(page, page.locator('.sb-review-composer .primary').first(), 600, null, 1.65);
+  await clickLocator(page, page.locator('#chat-input'), 300, null, 1.6);
+  await page.evaluate(() => window.__DEMO__.pasteClipboardToChat());
+  await page.waitForTimeout(1500);
+  await clickLocator(page, page.locator('#chat-send-btn'), 600, null, 1.6);
+  await page.evaluate(() => {
+    window.__DEMO__.appendAgentReply(
+      'Good catches. Apple login is planned for 1.1, so I added it to open questions. For BR-01 I kept 3 tries and added a "Contact support" link to the lockout message.',
+      'Edited sign-up-and-login.md'
+    );
+    const box = document.querySelector('#chat-messages');
+    box.querySelectorAll('pre').forEach((pre) => (pre.style.maxHeight = '300px'));
+    box.scrollTop = box.scrollHeight;
+  });
+  highlight('cite', 3.0, { x: 1000, y: 300, w: 920, h: 518 });
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '05-cite.png') });
+  const exitCite = page.locator('.sb-review-tray button', { hasText: 'Exit' }).first();
+  if (await exitCite.isVisible().catch(() => false)) await clickLocator(page, exitCite, 500, null, 1.4);
 
-    const spotlightCell = page.locator('.sb-table-spotlight-body tbody tr').nth(1).locator('td').nth(3);
-    if (await spotlightCell.isVisible().catch(() => false)) {
-      await clickLocator(page, spotlightCell, 900, null, 1.65);
-    }
+  // ---------------------------------------------------------------------------
+  // COMMENTS: a reviewer thread on a sentence
+  // ---------------------------------------------------------------------------
+  logBeat('comments');
+  await caption(page, 'Comments', 'Discuss with reviewers: reply and resolve, right in the spec');
+  await openFromTree(page, 'specs/password-rules.md', 1.5);
+  await page.locator('#sb-right-panel button, #sb-right-panel [role="tab"]', { hasText: 'Comments' }).first().click();
+  await page.waitForTimeout(500);
+  await hoverLocator(page, page.locator('#sb-doc .sb-comment-body-badge').first(), 900, 1.6);
+  await hoverLocator(page, page.locator('#sb-right-panel .sb-comment-card').first(), 1800, 1.6);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '06-comments.png') });
+
+  // ---------------------------------------------------------------------------
+  // MOVE FILES: drag a spec into another folder, links are updated for you
+  // ---------------------------------------------------------------------------
+  logBeat('move');
+  await caption(page, 'Move files', 'Drag a spec into another folder: links to it are updated for you');
+  const folder = page.locator('#spec-sidebar-host .sb-tree-item', { hasText: 'reference' }).first();
+  // Open the folder first: a folder that opens mid-drag re-draws the list and drops the drag.
+  await clickLocator(page, folder, 600, null, 1.8);
+  const from = await treeRow(page, 'specs/password-rules.md').boundingBox();
+  const to = await folder.boundingBox();
+  await moveTo(page, from.x + 70, from.y + from.height / 2, 11, 11, 1.8);
+  await page.mouse.down();
+  await moveTo(page, from.x + 74, from.y + from.height / 2 + 6, 4, 20, 1.8);
+  await moveTo(page, to.x + 60, to.y + to.height / 2, 22, 22, 1.8);
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.locator('[data-modal-act="update"]').waitFor({ state: 'visible', timeout: 3000 });
+  highlight('move', 3.0, { x: 0, y: 40, w: 1280, h: 720 });
+  await page.waitForTimeout(2600);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '07-move.png') });
+  await clickLocator(page, page.locator('[data-modal-act="update"]'), 1300, null, 1.6);
+  await hoverLocator(page, treeRow(page, 'specs/reference/password-rules.md'), 1200, 1.8);
+
+  // ---------------------------------------------------------------------------
+  // LINKED SPECS: the link still works, and opens the section right under it
+  // ---------------------------------------------------------------------------
+  logBeat('linked');
+  await caption(page, 'Linked specs', 'Click a link to another spec: its section opens right under the link');
+  await openFromTree(page, 'specs/sign-up-and-login.md', 1.5);
+  await page.waitForTimeout(700);
+  await scrollToHeading(page, '1. Overview');
+  const link = page.locator('#sb-doc a[data-spec-link="true"]', { hasText: 'Password Rules' }).first();
+  // Hovering a link to another spec offers to open its section right below it.
+  await hoverLocator(page, link, 900, 1.7);
+  const expand = page.locator('[data-link-act="expand-below"]:visible').first();
+  await expand.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
+  if (await expand.isVisible().catch(() => false)) await clickLocator(page, expand, 1000, null, 1.6);
+  highlight('linked', 2.8, { x: 270, y: 120, w: 1100, h: 619 });
+  await hoverLocator(page, page.locator('.sb-link-accordion-bar').first(), 2000, 1.5);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '08-linked.png') });
+  const collapse = page.locator('#sb-doc [data-link-act="collapse"]').first();
+  if (await collapse.isVisible().catch(() => false)) await clickLocator(page, collapse, 500, null, 1.5);
+
+  // ---------------------------------------------------------------------------
+  // WEB LINKS: a link in a table opens in a sheet over the spec
+  // ---------------------------------------------------------------------------
+  logBeat('external');
+  await caption(page, 'Web links', 'A web link in a table opens in a sheet over your spec');
+  await scrollToHeading(page, '8. References', 'center');
+  const designLink = page.locator('#sb-doc a', { hasText: 'Design board' }).first();
+  await scriptClick(page, designLink, 600, 1.6);
+  const quick = page.locator('[data-link-act="quick-popup"]').first();
+  await quick.waitFor({ state: 'visible', timeout: 2500 });
+  await clickLocator(page, quick, 2400, null, 1.2);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '09-external.png') });
+  await hoverLocator(page, page.locator('.sb-link-modal [data-link-act="open-tab"]').first(), 1000, 1.4);
+  const closeSheet = page.locator('.sb-link-modal [data-link-act="close"]').first();
+  if (await closeSheet.isVisible().catch(() => false)) await clickLocator(page, closeSheet, 600, null, 1.3);
+
+  // ---------------------------------------------------------------------------
+  // TABLES: a spreadsheet-like column menu and full screen
+  // ---------------------------------------------------------------------------
+  logBeat('tables');
+  await caption(page, 'Tables', 'Tables work like a spreadsheet: insert, freeze, copy for Excel, full screen');
+  await scrollToHeading(page, '3. Business Rules', 'center');
+  const table = page.locator('#sb-doc .sb-block[data-block-type="table"]').first();
+  // The column button shows on hover; hover again if the page was still scrolling the first time.
+  const colHandle = page.locator('.sb-col-handle-btn.visible').first();
+  for (let i = 0; i < 4 && !(await colHandle.isVisible().catch(() => false)); i++) {
+    await hoverLocator(page, table.locator('thead th').nth(2), 500, 1.6);
   }
-  await page.screenshot({ path: path.join(SHOTS_DIR, '07a-table-spotlight.png') });
-
+  await clickLocator(page, colHandle, 600, null, 1.6);
+  // Opening the menu jumps the page back to the top; scroll to the table again.
+  await scrollToHeading(page, '3. Business Rules', 'center');
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '10-tables.png') });
+  await clickLocator(page, page.locator('.sb-table-ctx-menu .sb-ctx-item', { hasText: 'Open in Spotlight' }).first(), 2200, null, 1.1);
   const closeSpot = page.locator('.sb-table-spotlight-close').first();
-  if (await closeSpot.isVisible()) {
-    await clickLocator(page, closeSpot, 450, null, 1.4);
-  } else {
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(400);
-  }
-
-  const saveBtn = page.locator('#sb-save-btn');
-  if ((await saveBtn.isVisible()) && !(await saveBtn.isDisabled())) {
-    await clickLocator(page, saveBtn, 420, null, 1.5);
-  }
-
-  await page.evaluate(() => window.__DEMO__.showGitDiffCard(true));
-  recCam(1280, 860, 1.6, 'git_diff');
-  await page.waitForTimeout(1950);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '07b-git-diff.png') });
-  await page.evaluate(() => window.__DEMO__.showGitDiffCard(false));
-  await page.waitForTimeout(320);
+  if (await closeSpot.isVisible().catch(() => false)) await clickLocator(page, closeSpot, 500, null, 1.3);
 
   // ---------------------------------------------------------------------------
-  // BEAT 8: END CARD (~3.5s)
+  // DIAGRAMS: typed as text, shown as pictures
   // ---------------------------------------------------------------------------
-  logBeat('beat8_end_card');
+  logBeat('diagrams');
+  await caption(page, 'Diagrams', 'Diagrams typed as text, shown as pictures you can zoom and present');
+  await scrollToHeading(page, '5. Sign-up Flow');
+  const flow = page.locator('#sb-doc .sb-diagram-card').first();
+  await hoverLocator(page, flow, 2200, 1.4);
+  const fsBtn = flow.locator('.sb-diagram-fullscreen-btn').first();
+  if (await fsBtn.isVisible().catch(() => false)) {
+    await clickLocator(page, fsBtn, 2200, null, 1.0);
+    await page.screenshot({ path: path.join(SHOTS_DIR, '11-diagram.png') });
+    const exitFs = flow.locator('.sb-diagram-fullscreen-btn').first();
+    if (await exitFs.isVisible().catch(() => false)) await clickLocator(page, exitFs, 600, null, 1.1);
+  }
+
+  // ---------------------------------------------------------------------------
+  // END CARD
+  // ---------------------------------------------------------------------------
+  logBeat('end');
   recCam(960, 540, 1.0, 'end_card');
   await page.evaluate(() => {
     window.__DEMO__.hideCursor();
@@ -656,12 +488,12 @@ try {
     window.__DEMO__.showCard(
       'Created by a BA, for BAs (and everyone else)',
       'Ultimate Spec Explorer',
-      'Install in VS Code, Cursor, Kiro & Antigravity — or try the free local web app with zero install.',
-      ['Try in Browser — No Install', 'Install for VS Code Marketplace', 'github.com/khanhchungoc/ultimate-spec-workspace']
+      'Install it in VS Code, Cursor, Kiro or Antigravity, or try it in your browser with nothing to install.',
+      ['Install for VS Code', 'Try in your browser', 'github.com/khanhchungoc/ultimate-spec-workspace']
     );
   });
   await page.waitForTimeout(3500);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '08-end-card.png') });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '12-end.png') });
 
   logBeat('finished');
   const video = page.video();
@@ -671,7 +503,7 @@ try {
 
   fs.writeFileSync(
     path.join(WORK_DIR, 'camera-track.json'),
-    JSON.stringify({ beatTimes, cameraTrack }, null, 2),
+    JSON.stringify({ beatTimes, highlights, cameraTrack }, null, 2),
     'utf8'
   );
   console.log('RAW_VIDEO:', videoPath);
