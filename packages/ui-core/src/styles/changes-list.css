@@ -64,7 +64,6 @@
   box-sizing: border-box;
   background: var(--sb-surface);
   border: 1px solid var(--sb-border);
-  border-top: 3px solid var(--sb-accent);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
