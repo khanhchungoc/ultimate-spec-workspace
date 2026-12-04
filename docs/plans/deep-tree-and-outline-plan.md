@@ -23,7 +23,7 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 - New: the tree finds its deepest **open** row and picks one step size for the whole tree, so that the deepest row still leaves at least 140px for its name. The step is between 8px and 16px. A shallow tree looks exactly as today.
 - It is recalculated only when a folder is opened or closed, when the file list changes, or when the panel is resized. It never changes while scrolling or hovering.
 - One function computes it (for example `treeIndentStep(maxDepth, panelWidth)` in `ui/icons.ts`), and `treeRowPadding()` uses it. The folder guide lines read the same value (a CSS variable set on the tree), so lines stay aligned with their folders.
-- Folder guide lines are hidden until the pointer is over the files and folders. The open file and the outline's current heading are shown by a tint only, with no left accent bar.
+- Folder guide lines are hidden until the pointer is over the files and folders, except the lines of every folder on the open file's path, which always show (its direct folder's line is darker). The open file and the outline's current heading are shown by a tint only, with no left accent bar.
 
 ### 2.3 Tree slides left after scrolling (option B, fallback only)
 
