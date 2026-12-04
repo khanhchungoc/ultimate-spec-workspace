@@ -29,6 +29,7 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 
 - Only when the shrunk indent from 2.2 still does not fit (the deepest open row would get less than 140px).
 - When scrolling stops (about 150ms after the last scroll), the tree finds the folders shared by every row on screen. If moving those levels off-screen gives the rows more room, the tree slides left by that amount, with a short ease (about 150ms). Scrolling back to shallower rows slides it back.
+- **Limit:** the tree never slides further than the file or folder icon of the shallowest row on screen. That icon stays at the panel's left edge (with the normal small gap), so no visible row ever loses its icon or the start of its name. If a name is still longer than the room left after the full slide, it is cut in the middle (2.4) instead of sliding further.
 - Those shared folders are already listed in the breadcrumb bar at the top (`sb-tree-breadcrumbs`), so you still see where you are, and clicking a breadcrumb goes there as today.
 - Rows never move during scrolling or hovering, only after scrolling stops. Users who ask the system for reduced motion get the change without the ease.
 - The breadcrumb bar shows one extra cue while the tree is slid: the first visible level is marked, so it is clear that levels to the left are hidden.
@@ -103,7 +104,7 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 
 ## 5. Tests
 
-- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule); middle-cut splitting (short names untouched, long names keep the ending); outline heading list and collapse state saved; menu order no longer reversed when opening up; filter and first-match pick; hints only where defined.
+- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); middle-cut splitting (short names untouched, long names keep the ending); outline heading list and collapse state saved; menu order no longer reversed when opening up; filter and first-match pick; hints only where defined.
 - Existing file browser and action bar tests updated for the removed heading rows and the new layout.
 - Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, the deep file name ends with its file type, hover shows the full name, scrolling into the deep area slides the tree and the breadcrumb shows the hidden levels; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer; the Add block menu opens upward in top-to-bottom order, filters, and inserts on Enter. Screenshots in light and dark.
 
