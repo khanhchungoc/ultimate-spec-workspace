@@ -7105,6 +7105,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void loadFile(activePath, undefined, { recordHistory: false });
       return;
     }
+    if (['.txt', '.text'].includes(getFileExtension(activePath))) {
+      if (evt.content !== savedText) void loadFile(activePath, undefined, { recordHistory: false });
+      return;
+    }
     if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
       if (evt.content === savedText) return; // echo of our own save
       if (getFileExtension(activePath) === '.html' && isUltimateDiagramHtml(evt.content) === Boolean(activeHtmlPage)) {

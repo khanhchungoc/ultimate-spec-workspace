@@ -35,7 +35,7 @@ test('names and folders', () => {
 
 test('file list opens only spec files in the spec browser', async () => {
   const { isSpecBrowserFile } = await import('../src/previews/previewTypes.ts');
-  for (const p of ['a.md', 'd/flow.mmd', 'x.html', 'pic.PNG', 'data.xlsx', 't.csv', 'mail.eml']) {
+  for (const p of ['a.md', 'd/flow.mmd', 'x.html', 'pic.PNG', 'data.xlsx', 't.csv', 'mail.eml', 'notes.txt', 'NOTES.TEXT']) {
     assert.equal(isSpecBrowserFile(p), true, p);
   }
   for (const p of ['config.json', 'src/app.cs', 'main.js', 'run.log', 'brief.docx', 'Makefile', 'x.drawio']) {

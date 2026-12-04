@@ -41,13 +41,15 @@ async function resolveGitPath(): Promise<string> {
 }
 const gitHistory = createGitHistory(resolveGitPath);
 
-const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html']);
+const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html', '.txt', '.text']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
   '.markdown',
   '.mmd',
   '.mermaid',
   '.html',
+  '.txt',
+  '.text',
   '.png',
   '.jpg',
   '.jpeg',
