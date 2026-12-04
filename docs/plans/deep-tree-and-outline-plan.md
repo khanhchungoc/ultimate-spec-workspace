@@ -23,21 +23,21 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 - New: the tree finds its deepest **open** row and picks one step size for the whole tree, so that the deepest row still leaves at least 140px for its name. The step is between 8px and 16px. A shallow tree looks exactly as today.
 - It is recalculated only when a folder is opened or closed, when the file list changes, or when the panel is resized. It never changes while scrolling or hovering.
 - One function computes it (for example `treeIndentStep(maxDepth, panelWidth)` in `ui/icons.ts`), and `treeRowPadding()` uses it. The folder guide lines read the same value (a CSS variable set on the tree), so lines stay aligned with their folders.
+- Folder guide lines are hidden until the pointer is over the files and folders. The open file and the outline's current heading are shown by a tint only, with no left accent bar.
 
 ### 2.3 Tree slides left after scrolling (option B, fallback only)
 
 - Only when the shrunk indent from 2.2 still does not fit (the deepest open row would get less than 140px).
 - When scrolling stops (about 150ms after the last scroll), the tree finds the folders shared by every row on screen. If moving those levels off-screen gives the rows more room, the tree slides left by that amount, with a short ease (about 150ms). Scrolling back to shallower rows slides it back.
-- **Limit:** the tree never slides further than the file or folder icon of the shallowest row on screen. That icon stays at the panel's left edge (with the normal small gap), so no visible row ever loses its icon or the start of its name. If a name is still longer than the room left after the full slide, it is cut in the middle (2.4) instead of sliding further.
+- **Limit:** the tree never slides further than the file or folder icon of the shallowest row on screen. That icon stays at the panel's left edge (with the normal small gap), so no visible row ever loses its icon or the start of its name. If a name is still longer than the room left after the full slide, it is cut at the end (2.4) instead of sliding further.
 - Those shared folders are already listed in the breadcrumb bar at the top (`sb-tree-breadcrumbs`), so you still see where you are, and clicking a breadcrumb goes there as today.
 - Rows never move during scrolling or hovering, only after scrolling stops. Users who ask the system for reduced motion get the change without the ease.
 - The breadcrumb bar shows one extra cue while the tree is slid: the first visible level is marked, so it is clear that levels to the left are hidden.
 
-### 2.4 Names cut in the middle, full name on hover
+### 2.4 Names cut at the end, full name on hover
 
-- File and folder names that do not fit keep their start and their last ~12 characters, so the ending and the file type stay visible: `update-adjust…ification.md`.
-- No measuring code: the label is split into a part that shrinks with "…" and an end part that does not.
-- Hovering (or keyboard focus on) a row whose name is not fully shown (cut in the middle, or partly off-screen) shows a tooltip straight away, with no delay and no layout shift. It holds two lines:
+- File and folder names that do not fit are cut at the end with "…" (no middle cut).
+- Hovering (or keyboard focus on) a row whose name is not fully shown (cut, or partly off-screen) shows a tooltip straight away, with no delay and no layout shift. It holds two lines:
   - the **full name**, e.g. `update-adjustment-proposal-api-specification.md`;
   - the **folder path relative to the opened folder**, e.g. `PolicyService/.agent-artifacts/api-specifications/policy-service-v2/apis/adjustment-proposals-mta/update-adjustment-proposal/`. If the path is wider than the screen it wraps onto more lines; it is never cut.
 - The tooltip sits just below the row (above it near the bottom of the screen) and stays inside the window. It hides on mouse leave or scroll. Rows whose name is fully shown show no tooltip.
@@ -69,7 +69,7 @@ Out of scope (considered and rejected): sliding the tree on hover (moves under t
 
 ## 4. Tests
 
-- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); middle-cut splitting (short names untouched, long names keep the ending); the tooltip shows only for rows not fully shown and holds the full name plus the relative folder path; outline heading list and collapse state saved.
+- Unit: the indent step for shallow and deep trees and narrow and wide panels; when the slide-left fallback turns on and by how much (the shared-folder rule, never past the icon of the shallowest row on screen); one-span label (no middle cut); the tooltip shows only for rows not fully shown and holds the full name plus the relative folder path; outline heading list and collapse state saved.
 - Existing file browser and action bar tests updated for the removed heading rows and the new layout.
 - Browser check (Playwright, folder faked): a 8-level tree in a 330px panel shows no sideways scrollbar, the deep file name ends with its file type, hover shows the full name and its folder path, scrolling into the deep area slides the tree and the breadcrumb shows the hidden levels; the Outline pane shows the open file's headings, collapses, resizes and scrolls the viewer. Screenshots in light and dark.
 
