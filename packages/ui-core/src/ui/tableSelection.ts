@@ -144,14 +144,22 @@ export function removeIndices<T>(items: T[], idxs: number[]): T[] {
   return items.filter((_, i) => !drop.has(i));
 }
 
-export const ROW_HANDLE_SIZE = { width: 18, height: 22 } as const;
-export const COL_HANDLE_SIZE = { width: 22, height: 16 } as const;
+export const ROW_HANDLE_SIZE = { width: 22, height: 22 } as const;
+export const COL_HANDLE_SIZE = { width: 24, height: 22 } as const;
+/** The row ⋯ button sits in its own strip this far left of the table (never over the cell text). */
+const ROW_HANDLE_GAP = 6;
+/** The column ⋯ button sits inside the header cell, this far from its right edge. */
+const COL_HANDLE_INSET = 4;
+const NARROW_COLUMN = 96;
+/** Insert + sits outside the table: this far above it (columns) or left of it (rows), centred on the line. */
+export const INSERT_LANE = 17;
 
-/** Centers the column 3-dots handle along the top edge of the visible header cell. */
+/** Puts the column 3-dots handle inside its header cell at the right end, vertically centred. */
 export function computeColHandlePosition(a: {
   thLeft: number;
   thRight: number;
   thTop: number;
+  thBottom: number;
   containerLeft: number;
   containerRight: number;
   wrapLeft: number;
@@ -164,14 +172,21 @@ export function computeColHandlePosition(a: {
   }
   const visLeft = hasContainer ? Math.max(a.containerLeft, a.thLeft) : a.thLeft;
   const visRight = hasContainer ? Math.min(a.containerRight, a.thRight) : a.thRight;
-  const centerX = (visLeft + visRight) / 2;
+  // A narrow cell has no room beside its label: the button moves above the header, centred on the column.
+  if (visRight - visLeft < NARROW_COLUMN) {
+    return {
+      left: Math.round((visLeft + visRight - COL_HANDLE_SIZE.width) / 2 - a.wrapLeft),
+      top: Math.round(a.thTop - a.wrapTop - COL_HANDLE_SIZE.height - 4),
+    };
+  }
+  const right = visRight - COL_HANDLE_INSET;
   return {
-    left: Math.round(centerX - a.wrapLeft - COL_HANDLE_SIZE.width / 2),
-    top: Math.round(a.thTop - a.wrapTop - COL_HANDLE_SIZE.height / 2),
+    left: Math.round(right - COL_HANDLE_SIZE.width - a.wrapLeft),
+    top: Math.round(a.thTop - a.wrapTop + (a.thBottom - a.thTop - COL_HANDLE_SIZE.height) / 2),
   };
 }
 
-/** Centers the row 3-dots handle vertically on the left border (straddling it so there is no hover gap). */
+/** Puts the row 3-dots handle in the strip just left of the table, vertically centred on the row. */
 export function computeRowHandlePosition(a: {
   trTop: number;
   trHeight: number;
@@ -180,7 +195,56 @@ export function computeRowHandlePosition(a: {
   wrapTop: number;
 }): { left: number; top: number } {
   return {
-    left: Math.round(a.gridLeft - a.wrapLeft - ROW_HANDLE_SIZE.width / 2),
+    left: Math.round(a.gridLeft - a.wrapLeft - ROW_HANDLE_SIZE.width - ROW_HANDLE_GAP),
     top: Math.round(a.trTop - a.wrapTop + (a.trHeight - ROW_HANDLE_SIZE.height) / 2),
   };
+}
+
+/**
+ * Where the Insert + and its guide line go. The + is centred exactly on the line (both are placed from
+ * the same centre) and lives outside the table, so it never covers the ⋯ buttons or the resize line.
+ */
+export function computeInsertLayout(a: {
+  axis: 'row' | 'col';
+  /** Screen position of the border: y for rows, x for columns. */
+  pos: number;
+  tableTop: number;
+  tableBottom: number;
+  gridLeft: number;
+  gridRight: number;
+  wrapLeft: number;
+  wrapTop: number;
+}): {
+  marker: { left: number; top: number };
+  line: { left: number; top: number; width: number; height: number };
+} {
+  if (a.axis === 'col') {
+    const centerY = a.tableTop - INSERT_LANE;
+    return {
+      marker: { left: Math.round(a.pos - a.wrapLeft), top: Math.round(centerY - a.wrapTop) },
+      line: {
+        left: Math.round(a.pos - a.wrapLeft) - 1,
+        top: Math.round(centerY - a.wrapTop),
+        width: 2,
+        height: Math.round(a.tableBottom - centerY),
+      },
+    };
+  }
+  const centerX = a.gridLeft - INSERT_LANE - 2;
+  return {
+    marker: { left: Math.round(centerX - a.wrapLeft), top: Math.round(a.pos - a.wrapTop) },
+    line: {
+      left: Math.round(centerX - a.wrapLeft),
+      top: Math.round(a.pos - a.wrapTop) - 1,
+      width: Math.round(a.gridRight - centerX),
+      height: 2,
+    },
+  };
+}
+
+/** Lights up one column's right edge (every cell) while its resize line is hovered or dragged. */
+export function setColumnEdgeHot(table: HTMLElement, colIdx: number, hot: boolean): void {
+  table.querySelectorAll('tr').forEach((tr) => {
+    (tr.children[colIdx] as HTMLElement | undefined)?.classList.toggle('sb-col-edge-hot', hot);
+  });
 }

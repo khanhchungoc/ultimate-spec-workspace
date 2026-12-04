@@ -441,6 +441,7 @@ export function createFloatingToolbar(
   const bar = document.createElement('div');
   bar.className = 'sb-floating-bar';
   bar.innerHTML = buttonsHtml;
+  bar.hidden = !buttonsHtml.trim();
   bar.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
     if (target.closest('button')) e.preventDefault();
@@ -493,6 +494,7 @@ export function createEditorToolbar(
     const bar = document.createElement('div');
     bar.className = 'sb-edit-toolbar';
     bar.innerHTML = buttonsHtml;
+    bar.hidden = !buttonsHtml.trim();
     bar.addEventListener('mousedown', (e) => {
       const target = e.target as HTMLElement;
       if (target.closest('button')) e.preventDefault();
@@ -539,7 +541,6 @@ export function mountVisualBlockEditor(
     const lang = block.lang ?? '';
     const wrapValue = (val: string) => (isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
     const initialVal = block.value ?? '';
-    let isRawMode = false;
     let cleanedUp = false;
 
     blockEl.innerHTML = '';
@@ -560,23 +561,10 @@ export function mountVisualBlockEditor(
     };
     syncCodeRows();
 
-    const rawTextarea = document.createElement('textarea');
-    rawTextarea.className = 'sb-raw-textarea sb-seamless-raw';
-    rawTextarea.value = block.raw;
-    rawTextarea.rows = Math.max(3, block.raw.split(/\r?\n/).length);
-    rawTextarea.style.display = 'none';
+    blockEl.append(codeBox);
 
-    blockEl.append(codeBox, rawTextarea);
+    const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
-    const toolbar = createEditorToolbar(
-      `
-      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
-      `,
-      blockEl,
-      callbacks.toolbarHost
-    );
-
-    const rawToggleBtn = toolbar.querySelector('.sb-raw-toggle') as HTMLButtonElement;
     codeTextarea.focus();
     requestAnimationFrame(() => positionFloatingToolbar(toolbar, codeTextarea));
 
@@ -588,13 +576,6 @@ export function mountVisualBlockEditor(
     };
 
     const commit = () => {
-      if (isRawMode) {
-        const md = rawTextarea.value;
-        cleanup();
-        if (md !== block.raw) callbacks.onSave(md);
-        else callbacks.onCancel();
-        return;
-      }
       const val = codeTextarea.value;
       cleanup();
       if (val !== initialVal) {
@@ -613,44 +594,6 @@ export function mountVisualBlockEditor(
       syncCodeRows();
       notifyDirty(codeTextarea.value !== initialVal);
     });
-    rawTextarea.addEventListener('input', () => {
-      rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
-      notifyDirty(rawTextarea.value !== block.raw);
-    });
-
-    toolbar.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button');
-      if (!btn) return;
-      if (btn === rawToggleBtn) {
-        isRawMode = !isRawMode;
-        if (isRawMode) {
-          rawTextarea.value =
-            codeTextarea.value === initialVal
-              ? block.raw
-              : wrapValue(codeTextarea.value);
-          rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
-          codeBox.style.display = 'none';
-          rawTextarea.style.display = 'block';
-          rawToggleBtn.setAttribute('aria-pressed', 'true');
-          rawTextarea.focus();
-          positionFloatingToolbar(toolbar, rawTextarea);
-        } else {
-          const fenceMatch = isFrontmatter
-            ? rawTextarea.value.match(/^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*$/)
-            : rawTextarea.value.match(/^```[^\n]*\n([\s\S]*?)\n```\s*$/);
-          if (fenceMatch) {
-            codeTextarea.value = fenceMatch[1];
-            syncCodeRows();
-          }
-          rawTextarea.style.display = 'none';
-          codeBox.style.display = '';
-          rawToggleBtn.setAttribute('aria-pressed', 'false');
-          codeTextarea.focus();
-          positionFloatingToolbar(toolbar, codeTextarea);
-        }
-      }
-    });
-
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -662,7 +605,6 @@ export function mountVisualBlockEditor(
     };
 
     codeTextarea.addEventListener('keydown', onKeyDown);
-    rawTextarea.addEventListener('keydown', onKeyDown);
     toolbar.addEventListener('keydown', onKeyDown);
     return { commit, cancel };
   }
@@ -671,7 +613,6 @@ export function mountVisualBlockEditor(
     block.type === 'paragraph' ? block.raw.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/) : null;
 
   if (standaloneImageMatch) {
-    let isRawMode = false;
     let cleanedUp = false;
     const initialAlt = standaloneImageMatch[1];
     const initialPath = standaloneImageMatch[2];
@@ -695,26 +636,13 @@ export function mountVisualBlockEditor(
       </div>
     `;
 
-    const rawTextarea = document.createElement('textarea');
-    rawTextarea.className = 'sb-raw-textarea sb-seamless-raw';
-    rawTextarea.value = block.raw;
-    rawTextarea.rows = Math.max(3, block.raw.split(/\r?\n/).length);
-    rawTextarea.style.display = 'none';
-
-    blockEl.append(imageEditor, rawTextarea);
+    blockEl.append(imageEditor);
 
     const altInput = imageEditor.querySelector('.sb-img-alt-input') as HTMLInputElement;
     const pathInput = imageEditor.querySelector('.sb-img-path-input') as HTMLInputElement;
 
-    const toolbar = createEditorToolbar(
-      `
-      <button type="button" class="sb-btn sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
-      `,
-      blockEl,
-      callbacks.toolbarHost
-    );
+    const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
-    const rawToggleBtn = toolbar.querySelector('.sb-raw-toggle') as HTMLButtonElement;
     altInput.focus();
     requestAnimationFrame(() => positionFloatingToolbar(toolbar, imageEditor));
 
@@ -729,13 +657,12 @@ export function mountVisualBlockEditor(
       cleanedUp = true;
       cleanupToolbar(toolbar, callbacks.toolbarHost);
       imageEditor.remove();
-      rawTextarea.remove();
       if (previewEl) previewEl.style.display = '';
       blockEl.classList.remove('sb-editing');
     };
 
     const commit = () => {
-      const md = isRawMode ? rawTextarea.value : buildImageMd();
+      const md = buildImageMd();
       cleanup();
       if (md !== block.raw) callbacks.onSave(md);
       else callbacks.onCancel();
@@ -753,42 +680,8 @@ export function mountVisualBlockEditor(
 
     altInput.addEventListener('input', onImageInput);
     pathInput.addEventListener('input', onImageInput);
-    rawTextarea.addEventListener('input', () => {
-      notifyDirty(rawTextarea.value !== block.raw);
-    });
-
     imageEditor.querySelector('.sb-img-apply')?.addEventListener('click', commit);
     imageEditor.querySelector('.sb-img-cancel')?.addEventListener('click', cancel);
-
-    toolbar.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest('button');
-      if (!btn) return;
-      if (btn === rawToggleBtn) {
-        isRawMode = !isRawMode;
-        if (isRawMode) {
-          rawTextarea.value = buildImageMd();
-          rawTextarea.rows = Math.max(3, rawTextarea.value.split(/\r?\n/).length);
-          if (previewEl) previewEl.style.display = 'none';
-          imageEditor.style.display = 'none';
-          rawTextarea.style.display = 'block';
-          rawToggleBtn.setAttribute('aria-pressed', 'true');
-          rawTextarea.focus();
-          positionFloatingToolbar(toolbar, rawTextarea);
-        } else {
-          const parsed = rawTextarea.value.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-          if (parsed) {
-            altInput.value = parsed[1];
-            pathInput.value = parsed[2];
-          }
-          rawTextarea.style.display = 'none';
-          if (previewEl) previewEl.style.display = '';
-          imageEditor.style.display = '';
-          rawToggleBtn.setAttribute('aria-pressed', 'false');
-          altInput.focus();
-          positionFloatingToolbar(toolbar, imageEditor);
-        }
-      }
-    });
 
     const onInputKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) {
@@ -802,15 +695,6 @@ export function mountVisualBlockEditor(
 
     altInput.addEventListener('keydown', onInputKeyDown);
     pathInput.addEventListener('keydown', onInputKeyDown);
-    rawTextarea.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        commit();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        cancel();
-      }
-    });
     toolbar.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -824,8 +708,6 @@ export function mountVisualBlockEditor(
     return { commit, cancel };
   }
 
-  let isRawMode = false;
-  let currentRaw = block.raw;
   let cleanedUp = false;
 
   const isHeading = block.type === 'heading';
@@ -842,20 +724,7 @@ export function mountVisualBlockEditor(
     btn.contentEditable = 'false';
   });
 
-  const toolbar = createEditorToolbar(
-    `
-    <button type="button" class="sb-btn sb-btn-compact sb-raw-toggle" aria-pressed="false" title="Edit this block as raw Markdown">Edit as Markdown</button>
-    `,
-    blockEl,
-    callbacks.toolbarHost
-  );
-
-  const rawTextarea = document.createElement('textarea');
-  rawTextarea.className = 'sb-raw-textarea sb-seamless-raw';
-  rawTextarea.value = currentRaw;
-  rawTextarea.rows = Math.max(3, currentRaw.split(/\r?\n/).length + 1);
-  rawTextarea.style.display = 'none';
-  blockEl.appendChild(rawTextarea);
+  const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
   targetEl.focus();
   if (callbacks.initialPoint) placeCaretNearPoint(targetEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
@@ -863,13 +732,13 @@ export function mountVisualBlockEditor(
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, targetEl));
 
   const updatePos = () => {
-    if (!isRawMode) positionFloatingToolbar(toolbar, targetEl);
+    positionFloatingToolbar(toolbar, targetEl);
   };
   targetEl.addEventListener('keyup', updatePos);
   targetEl.addEventListener('mouseup', updatePos);
   // Plain single clicks only: drags, Shift-extends and double-clicks keep the browser's selection.
   const onClickCaret = (e: MouseEvent) => {
-    if (e.button !== 0 || e.detail !== 1 || e.shiftKey || isRawMode) return;
+    if (e.button !== 0 || e.detail !== 1 || e.shiftKey) return;
     fixCaretAfterClick(targetEl, e.clientX, e.clientY);
   };
   targetEl.addEventListener('click', onClickCaret);
@@ -887,7 +756,7 @@ export function mountVisualBlockEditor(
 
   const onVisualInput = () => {
     checkVisualDirty();
-    if (!callbacks.onSlashCommand || isRawMode) return;
+    if (!callbacks.onSlashCommand) return;
     const caretInfo = getTextBeforeCaret(targetEl);
     const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
     if (query !== null) {
@@ -903,39 +772,6 @@ export function mountVisualBlockEditor(
   };
 
   targetEl.addEventListener('input', onVisualInput);
-  rawTextarea.addEventListener('input', () => {
-    notifyDirty(rawTextarea.value !== block.raw);
-  });
-
-  const rawToggleBtn = toolbar.querySelector('.sb-raw-toggle') as HTMLButtonElement;
-  const fmtButtons = Array.from(toolbar.querySelectorAll<HTMLButtonElement>('[data-fmt]'));
-
-  const setRawMode = (nextRaw: boolean) => {
-    isRawMode = nextRaw;
-    fmtButtons.forEach((b) => {
-      b.disabled = isRawMode;
-    });
-    if (isRawMode) {
-      closeSlashMenu();
-      (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
-      currentRaw = htmlToMarkdown(blockEl, block.type);
-      rawTextarea.value = currentRaw;
-      rawTextarea.rows = Math.max(3, currentRaw.split(/\r?\n/).length + 1);
-      targetEl.style.display = 'none';
-      rawTextarea.style.display = 'block';
-      rawToggleBtn.setAttribute('aria-pressed', 'true');
-      rawTextarea.focus();
-      positionFloatingToolbar(toolbar, rawTextarea);
-    } else {
-      currentRaw = rawTextarea.value;
-      rawTextarea.style.display = 'none';
-      targetEl.style.display = '';
-      rawToggleBtn.setAttribute('aria-pressed', 'false');
-      targetEl.focus();
-      positionFloatingToolbar(toolbar, targetEl);
-    }
-  };
-
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -946,7 +782,6 @@ export function mountVisualBlockEditor(
     targetEl.removeEventListener('input', onVisualInput);
     targetEl.removeEventListener('keydown', onKeyDown);
     cleanupToolbar(toolbar, callbacks.toolbarHost);
-    rawTextarea.remove();
     targetEl.style.display = '';
     targetEl.removeAttribute('contenteditable');
     targetEl.classList.remove('sb-seamless-editable');
@@ -957,7 +792,7 @@ export function mountVisualBlockEditor(
   };
 
   const commit = () => {
-    const md = isRawMode ? rawTextarea.value : htmlToMarkdown(blockEl, block.type);
+    const md = htmlToMarkdown(blockEl, block.type);
     cleanup();
     if (md !== block.raw) callbacks.onSave(md);
     else callbacks.onCancel();
@@ -983,7 +818,7 @@ export function mountVisualBlockEditor(
       cancel();
       return;
     }
-    if (!isRawMode && e.currentTarget === targetEl) {
+    if (e.currentTarget === targetEl) {
       if (
         e.shiftKey &&
         !e.ctrlKey &&
@@ -1028,13 +863,8 @@ export function mountVisualBlockEditor(
   toolbar.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button');
     if (!btn) return;
-    if (btn === rawToggleBtn) {
-      setRawMode(!isRawMode);
-      return;
-    }
-
     const fmt = btn.dataset.fmt as 'bold' | 'italic' | 'underline' | 'code' | 'link' | 'br' | undefined;
-    if (!fmt || isRawMode) return;
+    if (!fmt) return;
     if (fmt === 'link') {
       openLinkPopover(btn, targetEl, toolbar, checkVisualDirty);
     } else {
@@ -1044,7 +874,6 @@ export function mountVisualBlockEditor(
   });
 
   targetEl.addEventListener('keydown', onKeyDown);
-  rawTextarea.addEventListener('keydown', onKeyDown);
   toolbar.addEventListener('keydown', onKeyDown);
-  return { commit, cancel, detach: () => { if (!isRawMode) cleanup(); } };
+  return { commit, cancel, detach: () => cleanup() };
 }

@@ -55,7 +55,7 @@ export function classifyPreviewFile(relativePath: string): PreviewFileKind {
 }
 
 /** Plain text files the spec browser shows read-only (colour-coded where it knows the format). */
-export const PLAIN_TEXT_EXTENSIONS = ['.txt', '.text', '.log', '.json', '.yaml', '.yml'] as const;
+export const PLAIN_TEXT_EXTENSIONS = ['.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml'] as const;
 
 /** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams, plain text). */
 export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', ...PLAIN_TEXT_EXTENSIONS] as const;
