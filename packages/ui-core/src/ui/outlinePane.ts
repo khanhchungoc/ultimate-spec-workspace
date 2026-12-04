@@ -14,7 +14,7 @@ export interface OutlineHeading {
 
 export interface OutlineState {
   open: boolean;
-  /** Pane height in px; unset until the user drags the bar (then about a third of the panel). */
+  /** Pane height in px; unset until the user drags the bar (then a quarter of the viewport). */
   height?: number;
 }
 
@@ -31,9 +31,9 @@ export const OUTLINE_TREE_MIN = 140;
 export const OUTLINE_INDENT = 12;
 const OUTLINE_KEY_STEP = 16;
 
-/** Default height: a third of the room shared by tree and pane. */
-export function defaultOutlineHeight(available: number): number {
-  return clampOutlineHeight(Math.round(available / 3), available);
+/** Default height: a quarter of the viewport, kept inside the limits. */
+export function defaultOutlineHeight(available: number, viewport: number = available): number {
+  return clampOutlineHeight(Math.round(viewport / 4), available);
 }
 
 /** Keeps the pane at least 60px tall while the tree keeps at least 140px of `available`. */
@@ -87,6 +87,7 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
   let headings: readonly OutlineHeading[] = [];
   let activeSlug = '';
 
+  const viewportHeight = () => doc.defaultView?.innerHeight ?? available;
   const save = () => host.save({ open, height });
 
   function applyHeight() {
@@ -94,7 +95,7 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
       el.style.height = '';
       return;
     }
-    const h = clampOutlineHeight(height ?? defaultOutlineHeight(available), available);
+    const h = clampOutlineHeight(height ?? defaultOutlineHeight(available, viewportHeight()), available);
     el.style.height = `${h}px`;
     barEl.setAttribute('aria-valuenow', String(h));
   }
@@ -152,7 +153,7 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
   barEl.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
-    const cur = height ?? defaultOutlineHeight(available);
+    const cur = height ?? defaultOutlineHeight(available, viewportHeight());
     setHeight(cur + (e.key === 'ArrowUp' ? OUTLINE_KEY_STEP : -OUTLINE_KEY_STEP));
     save();
   });
