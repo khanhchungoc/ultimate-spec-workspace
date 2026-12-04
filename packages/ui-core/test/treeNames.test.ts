@@ -2,35 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nameIsClipped,
-  splitTreeLabel,
   treeLabelHtml,
   treeSharedLevels,
   treeTooltipParts,
 } from '../src/ui/treeNames.ts';
 
-test('short names are not split', () => {
-  assert.deepEqual(splitTreeLabel('readme.md'), { head: 'readme.md', tail: '' });
-  assert.deepEqual(splitTreeLabel('1234567890123456'), { head: '1234567890123456', tail: '' });
-});
-
-test('long names keep their last 12 characters so the file type stays visible', () => {
+test('label markup holds the full name, escaped, in one span (no middle cut)', () => {
   const name = 'update-adjustment-proposal-api-specification.md';
-  const { head, tail } = splitTreeLabel(name);
-  assert.equal(tail, 'fication.md'.padStart(12, 'i'));
-  assert.equal(head + tail, name);
-  assert.ok(tail.endsWith('.md'));
-});
-
-test('label markup holds the full name across its text nodes and escapes it', () => {
-  const html = treeLabelHtml('<b>very-long-folder-name-here</b>.md');
-  assert.match(html, /^<span class="sb-label-head">/);
-  assert.match(html, /<span class="sb-label-tail">[^<]{1,}<\/span>$/);
+  assert.equal(treeLabelHtml(name), `<span class="sb-label-head">${name}</span>`);
+  const html = treeLabelHtml('<b>x</b>.md');
   assert.doesNotMatch(html, /<b>/);
-  assert.equal(
-    html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
-    '<b>very-long-folder-name-here</b>.md'
-  );
-  assert.equal(treeLabelHtml('a.md'), '<span class="sb-label-head">a.md</span>');
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;\.md/);
 });
 
 test('tooltip: full name, then the folder path with a trailing slash', () => {

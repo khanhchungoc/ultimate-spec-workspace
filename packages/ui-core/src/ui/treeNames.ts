@@ -1,28 +1,13 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 
 /**
- * Pure helpers for the file tree's long names: cut in the middle (no measuring),
+ * Pure helpers for the file tree's long names: cut at the end,
  * what the hover tooltip shows, and which folders every visible row shares.
  */
 
-/** The end of a long name that is never cut, so the file type stays visible. */
-export const TREE_LABEL_TAIL = 12;
-/** Names this short (tail + a few letters) are not split at all. */
-const TREE_LABEL_SPLIT_MIN = TREE_LABEL_TAIL + 4;
-
-export function splitTreeLabel(name: string): { head: string; tail: string } {
-  if (name.length <= TREE_LABEL_SPLIT_MIN) return { head: name, tail: '' };
-  return { head: name.slice(0, -TREE_LABEL_TAIL), tail: name.slice(-TREE_LABEL_TAIL) };
-}
-
-/**
- * Label content: a head that shrinks with an ellipsis (CSS) and a fixed tail.
- * The text nodes concatenate to the full name, so the accessible name stays complete.
- */
+/** Label content: one span that is cut at the end with an ellipsis (CSS) when it does not fit. */
 export function treeLabelHtml(name: string): string {
-  const { head, tail } = splitTreeLabel(name);
-  const headHtml = `<span class="sb-label-head">${escapeHtml(head)}</span>`;
-  return tail ? `${headHtml}<span class="sb-label-tail">${escapeHtml(tail)}</span>` : headHtml;
+  return `<span class="sb-label-head">${escapeHtml(name)}</span>`;
 }
 
 /** Tooltip lines: the full name, and the folder path above it ('' at the top level, else with a trailing slash). */
