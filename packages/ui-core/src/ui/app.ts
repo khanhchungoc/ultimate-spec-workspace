@@ -436,6 +436,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       settings = { ...settings, expandedDirs: dirs };
       void adapter.saveSettings(settings);
     },
+    saveOutline: (state) => {
+      settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
+      void adapter.saveSettings(settings);
+    },
     onActivityChange: () => updateFileActivityUi(),
     onAddFileNote: (path, anchor) =>
       openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
@@ -780,8 +784,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
+      outlineOpen: s.outlineOpen ?? settings.outlineOpen,
+      outlineHeight: s.outlineHeight ?? settings.outlineHeight,
     };
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
+    fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
@@ -930,6 +937,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: sizePreviewTables,
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
+    onEditLink: (anchor) => editLinkInPlace(anchor),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
         relativePath: relPath,
@@ -1603,6 +1611,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     stickyRafId = null;
     const toolbarBottom = toolbarEl.getBoundingClientRect().bottom || 44;
     let currentHeadingId = '';
+    let currentOutlineSlug = '';
 
     const canShowBreadcrumbs =
       Boolean(activePath) &&
@@ -1637,6 +1646,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       const trail = computeActiveHeadingTrail(headingItems, HEADING_ACTIVE_THRESHOLD);
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
+      // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
+      const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
+      currentOutlineSlug = outlineItem ? slugifyHeading(outlineItem.text) : '';
       // At the very top the first heading is already in view; no bar needed yet.
       if (trail.length === 0 || window.scrollY <= 0) {
         if (!breadcrumbsEl.hidden) {
@@ -1663,6 +1675,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     setActiveOutlineItem(currentHeadingId);
+    fileBrowser.setActiveHeading(currentOutlineSlug);
 
     const stickyTopY = breadcrumbsEl.hidden
       ? toolbarBottom
@@ -4396,7 +4409,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
-    renderRightPanel(outlineHeadings);
+    renderRightPanel();
     applyHeadingCollapse();
     enhanceInlineImages();
     commentsController.update(docComments, activeCommentsHostEl);
@@ -4749,7 +4762,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     restoreFromOldVersion(session.baseText);
   }
 
-  function renderRightPanel(outlineHeadings: Array<{ id: string; depth: number; title: string }>) {
+  function renderRightPanel() {
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
@@ -4760,7 +4773,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const outlineLabel = outlineHeadings.length > 0 ? 'Outline' : 'File info';
+    // Headings live in the file panel's Outline pane; this tab keeps the file details only.
+    const outlineLabel = 'File info';
     const showHistory = historyAvailable();
     const commentsBadgeHtml =
       openCommentsCount > 0 ? `<span class="sb-right-panel-tab-count">${openCommentsCount}</span>` : '';
@@ -4845,20 +4859,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     infoCard.appendChild(fileMetaSection);
-
-    if (outlineHeadings.length > 0) {
-      const outlineSection = document.createElement('nav');
-      outlineSection.className = 'sb-outline-panel';
-      outlineSection.setAttribute('aria-label', 'Document headings');
-
-      const titleEl = document.createElement('div');
-      titleEl.className = 'sb-outline-title';
-      titleEl.textContent = 'Outline';
-      outlineSection.appendChild(titleEl);
-      outlineSection.appendChild(buildOutlineList(outlineHeadings));
-
-      outlineHost.appendChild(outlineSection);
-    }
 
     setActiveOutlineItem(activeOutlineId, true);
   }
@@ -5612,7 +5612,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     e.preventDefault();
     e.stopPropagation();
     document.querySelectorAll('.sb-floating-bar, .sb-link-action-popover').forEach((el) => el.remove());
-    editLinkInPlace(anchor);
+    linkController.showLinkToolbar(anchor);
+  });
+
+  // Hover a link: show the same toolbar after a short delay (not while editing text).
+  let linkHoverTimer: ReturnType<typeof setTimeout> | undefined;
+  docEl.addEventListener('mouseover', (e) => {
+    const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing')) return;
+    clearTimeout(linkHoverTimer);
+    linkHoverTimer = setTimeout(() => linkController.showLinkToolbar(anchor, { hover: true }), 350);
+    anchor.addEventListener('mouseleave', () => clearTimeout(linkHoverTimer), { once: true });
   });
 
   function editLinkInPlace(anchor: HTMLAnchorElement) {
