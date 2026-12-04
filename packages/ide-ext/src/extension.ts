@@ -568,7 +568,7 @@ function opensInVsCodeViewer(fsPath: string): boolean {
     (ext) => (ext.packageJSON?.contributes?.customEditors ?? []) as CustomEditorContribution[]
   );
   const associations = vscode.workspace.getConfiguration('workbench').get('editorAssociations');
-  return hasVsCodeViewer(fsPath, associations, editors, ['baSpecBrowser.editor']);
+  return hasVsCodeViewer(fsPath, associations, editors, ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']);
 }
 
 /** Opens a file in its own tab: Markdown in the spec browser editor, other previewable files in a new panel. */
@@ -1313,10 +1313,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors())
   );
 
-  context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(
-      'baSpecBrowser.editor',
-      {
+  const specEditorProvider: vscode.CustomTextEditorProvider = {
         resolveCustomTextEditor(document, webviewPanel) {
           const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
           const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
@@ -1337,13 +1334,16 @@ export function activate(context: vscode.ExtensionContext) {
             setTimeout(() => webviewPanel.dispose(), 0);
           }
         },
-      },
-      {
+  };
+  // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
+  for (const viewType of ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']) {
+    context.subscriptions.push(
+      vscode.window.registerCustomEditorProvider(viewType, specEditorProvider, {
         webviewOptions: { retainContextWhenHidden: true },
         supportsMultipleEditorsPerDocument: false,
-      }
-    )
-  );
+      })
+    );
+  }
 
   const openOrRevealPanel = (targetUri?: vscode.Uri) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
