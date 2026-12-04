@@ -112,7 +112,7 @@ async function setTab(page, name) {
   await page.evaluate((n) => {
     document.getElementById('ide-active-tab-name').textContent = n;
     const title = document.querySelector('.ide-title-center span');
-    if (title) title.textContent = `${n} — payments-specs`;
+    if (title) title.textContent = `${n} — mobile-app-specs`;
   }, name);
 }
 
@@ -161,7 +161,7 @@ const SHOTS = {
     await setTab(page, 'Ultimate Spec Explorer');
     await annotate(page, [
       { selector: '.act-icon[title="Ultimate Spec Explorer"]', step: 1, label: 'Click the Ultimate Spec Explorer button', pad: 2, side: 'below', dx: 150, dy: 240 },
-      { selector: '#spec-sidebar-host .sb-tree-item[data-open-path="specs/order-settlement.md"]', step: 2, label: 'Pick a spec', pad: 2, radius: 6 },
+      { selector: '#spec-sidebar-host .sb-tree-item[data-open-path="specs/sign-up-and-login.md"]', step: 2, label: 'Pick a spec', pad: 2, radius: 6 },
       { selector: '.sb-home-search, .sb-home .sb-addr-field, .sb-home input', step: 3, label: '…or search everything from Home', side: 'below', pad: 3, dx: 330 },
     ]);
     await shot(page, '01-get-started');
@@ -169,10 +169,10 @@ const SHOTS = {
 
   // 2. Find your way: address-bar search with grouped results, bookmarks in the sidebar.
   async find(page) {
-    await openFile(page, 'specs/order-settlement.md');
+    await openFile(page, 'specs/sign-up-and-login.md');
     const input = page.locator('.sb-addr-input').first();
     await input.click();
-    await input.type('settlement', { delay: 20 });
+    await input.type('login', { delay: 20 });
     await page.waitForTimeout(900);
     await shot(page, '02-search-bookmarks', { x: 0, y: 36, width: 1260, height: 930 });
   },
@@ -183,19 +183,19 @@ const SHOTS = {
     await page.waitForTimeout(4500);
     await page.click('#sb-right-panel-btn');
     await page.waitForTimeout(500);
-    await scrollDocTo(page, '3. Currency Validation Matrix');
-    await page.locator('#sb-doc tbody tr', { hasText: 'EU-SEPA' }).first().hover();
+    await scrollDocTo(page, '3. Business Rules');
+    await page.locator('#sb-doc tbody tr', { hasText: 'BR-01' }).first().hover();
     await page.waitForTimeout(400);
-    await shot(page, '03-review-changes', { x: 264, y: 70, width: 990, height: 380 }, false);
+    await shot(page, '03-review-changes', { x: 264, y: 70, width: 990, height: 310 }, false);
     await page.click('#sb-right-panel-btn');
     await page.waitForTimeout(400);
   },
 
   // 4. Version history: compare with an earlier commit.
   async history(page) {
-    await page.locator('#sb-right-panel').getByText('Clarify scope after Treasury review').first().click();
+    await page.locator('#sb-right-panel').getByText('Clarify supported platforms').first().click();
     await page.waitForTimeout(1500);
-    await scrollDocTo(page, '1. Business Overview');
+    await scrollDocTo(page, '1. Overview');
     await shot(page, '04-history', { x: 264, y: 70, width: 1000, height: 480 });
   },
 
@@ -204,7 +204,7 @@ const SHOTS = {
     await page.click('#sb-review-btn');
     await page.waitForTimeout(500);
     const coords = await page.evaluate(() => {
-      const li = Array.from(document.querySelectorAll('#sb-doc li')).find((x) => x.textContent?.includes('BR-102'));
+      const li = Array.from(document.querySelectorAll('#sb-doc li')).find((x) => x.textContent?.includes('US-02'));
       li.scrollIntoView({ behavior: 'instant', block: 'center' });
       const s = li.querySelector('strong').getBoundingClientRect();
       return { x: s.left + 2, y: s.top + s.height / 2, x2: Math.min(s.left + 390, li.getBoundingClientRect().right - 16) };
@@ -214,12 +214,12 @@ const SHOTS = {
     await page.mouse.move(coords.x2, coords.y, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(400);
-    await page.locator('.sb-review-textarea').first().fill('Is 2.5% still right for SGD after the January rate review?');
+    await page.locator('.sb-review-textarea').first().fill('Should Apple login be in release 1.0 too? iPhone users will expect it.');
     await page.locator('.sb-review-composer .primary').first().click();
     await page.waitForTimeout(400);
-    await page.locator('#sb-doc tbody tr', { hasText: 'EU-SEPA' }).first().click();
+    await page.locator('#sb-doc tbody tr', { hasText: 'BR-01' }).first().click();
     await page.waitForTimeout(400);
-    await page.locator('.sb-review-textarea').first().fill('Confirm the new 50,000 auto-release limit with Treasury.');
+    await page.locator('.sb-review-textarea').first().fill('Is 3 tries too strict? Support worries about locked-out customers.');
     await page.locator('.sb-review-composer .primary').first().click();
     await page.waitForTimeout(500);
     await page.evaluate(() => window.__DEMO__.pasteClipboardToChat());
@@ -230,19 +230,19 @@ const SHOTS = {
 
   // 6. Comments: a reviewer thread on a sentence.
   async comments(page) {
-    await openFile(page, 'specs/validation-rules.md');
+    await openFile(page, 'specs/password-rules.md');
     await page.locator('#sb-right-panel').getByRole('tab', { name: /Comments/ }).first().click().catch(async () => {
       await page.locator('#sb-right-panel button, #sb-right-panel [role="tab"]', { hasText: 'Comments' }).first().click();
     });
     await page.waitForTimeout(700);
-    await scrollDocTo(page, 'Settlement Checks');
+    await scrollDocTo(page, 'Password requirements');
     await shot(page, '06-comments', { x: 264, y: 70, width: 1000, height: 640 });
   },
 
   // 7. Tables: the column menu (sort, insert, freeze, move) on a live table.
   async tables(page) {
-    await openFile(page, 'specs/order-settlement.md');
-    await scrollDocTo(page, '3. Currency Validation Matrix');
+    await openFile(page, 'specs/sign-up-and-login.md');
+    await scrollDocTo(page, '3. Business Rules');
     const table = page.locator('#sb-doc .sb-block[data-block-type="table"]').first();
     await table.locator('thead th').nth(3).hover();
     await page.waitForTimeout(400);
@@ -254,14 +254,14 @@ const SHOTS = {
 
   // 8. Diagrams: Mermaid flow in Present mode.
   async diagrams(page) {
-    await scrollDocTo(page, '6. Clearing Sequence');
+    await scrollDocTo(page, '6. Login Sequence');
     await shot(page, '08-diagrams', { x: 320, y: 112, width: 590, height: 540 });
   },
 
   // 9. Linked specs: open a linked section in a preview sheet without leaving the page.
   async linked(page) {
-    await scrollDocTo(page, '1. Business Overview');
-    const link = page.locator('#sb-doc a[data-spec-link="true"]', { hasText: 'Settlement Validation Rules' }).first();
+    await scrollDocTo(page, '1. Overview');
+    const link = page.locator('#sb-doc a[data-spec-link="true"]', { hasText: 'Password Rules' }).first();
     await link.hover();
     await page.waitForTimeout(700);
     const quick = page.locator('[data-link-act="quick-popup"]').first();
