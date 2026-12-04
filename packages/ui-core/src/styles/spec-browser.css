@@ -1317,10 +1317,6 @@ body::-webkit-scrollbar-button,
   text-overflow: ellipsis;
 }
 
-.sb-label-tail {
-  flex: none;
-}
-
 /* Full name and folder path of a row whose name is not fully shown. */
 .sb-tree-tip {
   position: fixed;
@@ -1374,7 +1370,6 @@ body::-webkit-scrollbar-button,
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   background: var(--sb-row-tint);
   color: var(--sb-fg);
-  box-shadow: inset 2px 0 0 var(--sb-accent);
   font-weight: 600;
 }
 
@@ -1695,7 +1690,8 @@ body::-webkit-scrollbar-button,
   will-change: height, opacity;
 }
 
-/* Indent guide: one faint line per open folder, under its chevron centre. Never changes on hover. */
+/* Indent guide: one faint line per open folder, under its chevron centre.
+   Shown only while the pointer is over the files and folders. */
 .sb-tree-children::before {
   content: '';
   position: absolute;
@@ -1706,6 +1702,18 @@ body::-webkit-scrollbar-button,
   pointer-events: none;
   z-index: 1;
   background: var(--sb-tree-guide);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sb-tree-inner:hover .sb-tree-children::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tree-children::before {
+    transition: none;
+  }
 }
 
 .sb-tree-dir.is-active-parent + .sb-tree-children::before {
@@ -1832,7 +1840,6 @@ body::-webkit-scrollbar-button,
 .sb-fb-outline-item.is-active {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   color: var(--sb-fg);
-  box-shadow: inset 2px 0 0 var(--sb-accent);
   font-weight: 600;
 }
 
