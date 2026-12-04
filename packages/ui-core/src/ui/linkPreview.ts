@@ -5,7 +5,8 @@ import {
 } from '../markdown/linkSlicer.ts';
 import { iconSvg } from './icons.ts';
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
-import { getFileExtension, isBinaryOrReferencePreview } from '../previews/previewTypes.ts';
+import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile } from '../previews/previewTypes.ts';
+import { mountCodeFileView } from './codeFileView.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
 export interface LinkPreviewCallbacks {
@@ -89,14 +90,27 @@ async function mountLinkPreviewBody(
 
   const rawText = await callbacks.readFile(parsed.targetPath);
   if (isCancelled()) return;
+  if (isPlainTextFile(parsed.targetPath)) {
+    // Same editor view as the main page (line numbers, fold, colours), read-only here.
+    bodyEl.innerHTML = '';
+    const host = bodyEl.ownerDocument.createElement('div');
+    host.className = 'sb-code-file';
+    bodyEl.appendChild(host);
+    const view = mountCodeFileView(host, { text: rawText, ext: getFileExtension(parsed.targetPath), readOnly: true, onChange: () => {} });
+    return () => view.destroy();
+  }
   const ext = getFileExtension(parsed.targetPath).replace(/^\./, '');
   bodyEl.innerHTML = renderCodeBlockHtml(rawText, ext);
 }
 
 /** Bottom-sheet markup: title and Open in Tab share the header; the body scrolls. */
-function sheetMarkup(title: string, bodyClass: string, bodyHtml: string, openLabel: string): string {
+function sheetMarkup(title: string, bodyClass: string, bodyHtml: string, openLabel: string, withNav = false): string {
+  const nav = withNav
+    ? `<span class="sb-link-modal-nav" role="group" aria-label="Preview history"><button class="sb-btn sb-btn-icon" type="button" data-link-act="back" aria-label="Back" title="Back" disabled>${iconSvg('arrow-left', 16)}</button><button class="sb-btn sb-btn-icon" type="button" data-link-act="forward" aria-label="Forward" title="Forward" disabled>${iconSvg('arrow-right', 16)}</button></span>`
+    : '';
   return `
       <div class="sb-link-modal-header">
+        ${nav}
         <span class="sb-link-modal-title">${escapeHtml(title)}</span>
         <button class="sb-btn primary" type="button" data-link-act="open-tab">${openLabel}</button>
         <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
@@ -126,6 +140,9 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let modalReqId = 0;
+  // Links followed inside the sheet, so Back / Forward can retrace them.
+  let modalTrail: ParsedLocalLink[] = [];
+  let modalPos = -1;
   let modalScrollLocked = false;
   const accordionCleanups = new Map<HTMLElement, () => void>();
 
@@ -161,8 +178,12 @@ export function createLinkActionController(
     }
   }
 
-  function closeModal(restoreFocus = true): void {
+  function closeModal(restoreFocus = true, keepTrail = false): void {
     modalReqId++;
+    if (!keepTrail) {
+      modalTrail = [];
+      modalPos = -1;
+    }
     const prevFocus = modalPrevFocus;
     if (restoreFocus) {
       modalPrevFocus = null;
@@ -186,12 +207,20 @@ export function createLinkActionController(
 
   async function openModal(
     parsed: ParsedLocalLink,
-    explicitPrevFocus?: HTMLElement | null
+    explicitPrevFocus?: HTMLElement | null,
+    fromTrail = false
   ): Promise<void> {
     if (!activeModalBackdrop) {
       modalPrevFocus = explicitPrevFocus ?? (doc.activeElement as HTMLElement | null);
+      modalTrail = [];
+      modalPos = -1;
     }
-    closeModal(false);
+    if (!fromTrail) {
+      modalTrail = modalTrail.slice(0, modalPos + 1);
+      modalTrail.push(parsed);
+      modalPos = modalTrail.length - 1;
+    }
+    closeModal(false, true);
     const reqId = ++modalReqId;
     const targetLabel = formatLinkTargetLabel(parsed);
 
@@ -209,7 +238,8 @@ export function createLinkActionController(
       targetLabel,
       'sb-link-modal-body sb-doc',
       '<div class="sb-link-loading">Loading preview...</div>',
-      'Open in Tab'
+      'Open in Tab',
+      true
     );
 
     backdrop.appendChild(modal);
@@ -235,6 +265,18 @@ export function createLinkActionController(
     });
 
     closeBtn?.addEventListener('click', () => closeModal(true));
+    const backBtn = modal.querySelector('[data-link-act="back"]') as HTMLButtonElement | null;
+    const forwardBtn = modal.querySelector('[data-link-act="forward"]') as HTMLButtonElement | null;
+    if (backBtn) backBtn.disabled = modalPos <= 0;
+    if (forwardBtn) forwardBtn.disabled = modalPos >= modalTrail.length - 1;
+    const step = (delta: number) => {
+      const next = modalTrail[modalPos + delta];
+      if (!next) return;
+      modalPos += delta;
+      void openModal(next, null, true);
+    };
+    backBtn?.addEventListener('click', () => step(-1));
+    forwardBtn?.addEventListener('click', () => step(1));
     modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
       modalPrevFocus = null;
       closeModal(false);

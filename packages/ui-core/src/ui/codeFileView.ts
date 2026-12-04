@@ -41,6 +41,8 @@ export interface CodeFileViewOptions {
   ext: string;
   /** What the file looked like at the last commit; shown as an inline diff. */
   baseline?: string | null;
+  /** Shows the file without letting it be changed (previews). */
+  readOnly?: boolean;
   onChange: (text: string) => void;
   /** Fires when a non-empty selection is made with the mouse or keyboard. */
   onSelect?: (sel: CodeSelection) => void;
@@ -98,6 +100,7 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
     state: EditorState.create({
       doc: opts.text,
       extensions: [
+        ...(opts.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
         EditorView.editorAttributes.of({ class: 'sb-code-file-cm' }),
         lineNumbers(),
         foldGutter(),
