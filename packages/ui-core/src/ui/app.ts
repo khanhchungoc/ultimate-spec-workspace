@@ -15,6 +15,7 @@ import {
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
+import { mountCodeFileView, type CodeFileView } from './codeFileView.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
 import {
@@ -161,10 +162,12 @@ import {
   resolveSavedTableWidths,
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
-import { findNearestTableBorder, mountTableEditor } from './tableEditor.ts';
+import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
 import {
   computeColHandlePosition,
+  computeInsertLayout,
   computeRowHandlePosition,
+  setColumnEdgeHot,
   selectionToCsv,
   selectionToMarkdown,
 } from './tableSelection.ts';
@@ -255,6 +258,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramHandles: DiagramMountHandle[] = [];
   // Standalone plain HTML page preview (not an ultimate diagram).
   let activeHtmlPage: HtmlPageHandle | null = null;
+  let activeCodeView: CodeFileView | null = null;
   // Outside change to a standalone diagram file that arrived while the diagram had unsaved edits.
   let diagramDiskPending: string | null = null;
   interface RenderedDiagramEntry {
@@ -351,6 +355,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
           <span class="sb-toolbar-sep" aria-hidden="true"></span>
+          <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
@@ -466,6 +471,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
+  const formatBtnEl = container.querySelector('#sb-format-btn') as HTMLButtonElement;
   const findBtnEl = container.querySelector('#sb-find-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
@@ -894,6 +900,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recomputeDiffs() {
+    if (activeCodeView) return; // text files show their own Git diff inside the editor
     const base = diffBaseText(compareSession, lastReviewedText);
     diffEntries = (base || compareSession) && currentText !== base
       ? computeSpecDiff(base, currentText)
@@ -1149,6 +1156,48 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openReviewComposerFor(draft, pick.rect);
   }
 
+  /** Cite for Chat on a text file: a selection of lines becomes a review note draft. */
+  function addReviewNoteFromCodeSelection(sel: { startLine: number; endLine: number; text: string; rect: AnchorRect }) {
+    if (!reviewMode || !activePath) return;
+    openReviewComposerFor(
+      { path: activePath, kind: 'text', startLine: sel.startLine, endLine: sel.endLine, snippet: sel.text },
+      sel.rect
+    );
+  }
+
+  /** Shows the file as it was at the last Git commit, as an inline diff (nothing when unchanged or not in Git). */
+  async function refreshCodeBaseline(relPath: string) {
+    const git = adapter.capabilities.gitHistory ? adapter.git : undefined;
+    let baseline: string | null = null;
+    try {
+      const log = git ? await git.getLog(relPath, { limit: 1 }) : null;
+      if (git && log?.status === 'ok' && log.changedSinceHead && log.commits[0]) {
+        baseline = await git.getFileAtCommit(relPath, log.commits[0].hash);
+      }
+    } catch {
+      baseline = null;
+    }
+    if (activePath === relPath) activeCodeView?.setBaseline(baseline);
+  }
+
+  function mountCodeFile(relPath: string) {
+    const host = document.createElement('div');
+    host.className = 'sb-code-file';
+    formatBtnEl.hidden = getFileExtension(relPath) !== '.json';
+    docEl.appendChild(host);
+    activeCodeView = mountCodeFileView(host, {
+      text: currentText,
+      ext: getFileExtension(relPath),
+      onChange: (text) => {
+        currentText = text;
+        isDirty = text !== savedText;
+        updateSaveUi();
+      },
+      onSelect: (sel) => addReviewNoteFromCodeSelection(sel),
+    });
+    void refreshCodeBaseline(relPath);
+  }
+
   function mountStandaloneHtmlPage(relPath: string) {
     const host = document.createElement('div');
     host.className = 'sb-standalone-html-host';
@@ -1197,6 +1246,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activePreviewHandle = null;
     activeHtmlPage?.destroy();
     activeHtmlPage = null;
+    activeCodeView?.destroy();
+    activeCodeView = null;
     diagramDiskPending = null;
     closeInlineLightbox?.();
     closeInlineLightbox = null;
@@ -1212,6 +1263,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar(false);
     isRawDocMode = false;
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
+    formatBtnEl.hidden = true;
     isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
@@ -1370,6 +1422,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = [];
     syncFocusModeClasses();
     if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
+
+    if (isPlainTextFile(relPath)) {
+      htmlDiagrams = {};
+      diagramEntries = [];
+      diagramHandles.forEach((h) => h.destroy());
+      diagramHandles = [];
+      renderedDiagrams = [];
+      lastRenderedPath = '';
+      jumpPill.update([]);
+      conflictHostEl.innerHTML = '';
+      setFilepath(relPath);
+      docEl.innerHTML = '';
+      rawDocBtnEl.hidden = true;
+      mountCodeFile(relPath);
+      updateSaveUi();
+      scheduleStickyUpdate();
+      return;
+    }
 
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
@@ -1809,7 +1879,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * write happened. "Keep mine" for that exact outside version lets the write through.
    */
   async function guardedSave(path: string, text: string): Promise<boolean> {
-    if (!isMarkdownFile(path)) {
+    if (!isMarkdownFile(path) && !isPlainTextFile(path)) {
       await adapter.saveFile(path, text);
       return true;
     }
@@ -2084,6 +2154,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     flashSaved();
     renderDocument();
+    if (activeCodeView) void refreshCodeBaseline(activePath);
     void refreshActiveFileMetadata(activePath);
   }
 
@@ -2509,7 +2580,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     bodyEl.appendChild(wrapper);
     const spotlightWidth = Math.max(
       480,
-      Math.floor((bodyEl.clientWidth || Math.min(window.innerWidth * 0.94, 1560)) - 48)
+      Math.floor((bodyEl.clientWidth || window.innerWidth * 0.96) - 64)
     );
     mountInteractiveTable(wrapper, block, blocks, idx, {
       isSpotlight: true,
@@ -2570,12 +2641,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
   ) {
     if (!block.table) return;
-    const displayWidths = resolveTableDisplayWidths(
+    const pageWidths = resolveTableDisplayWidths(
       blocks,
       blockIdx,
       opts.containerWidth,
       wrapper.parentElement ?? docEl
     );
+    // Spotlight uses the whole window: the page's (narrower) widths are stretched in proportion to fill it.
+    const displayWidths =
+      opts.isSpotlight && opts.containerWidth && pageWidths.length > 0
+        ? computeFitToWidthColumnWidths(pageWidths, opts.containerWidth)
+        : pageWidths;
     const renderBlock =
       displayWidths.length > 0
         ? { ...block, table: { ...block.table, colWidths: displayWidths } }
@@ -2696,19 +2772,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     insertMarkerBtn.style.display = 'none';
     insertMarkerBtn.style.transform = 'translate(-50%, -50%)';
 
-    wrapper.append(rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
+    const insertLineEl = document.createElement('div');
+    insertLineEl.className = 'sb-table-insert-line';
+    insertLineEl.setAttribute('aria-hidden', 'true');
+    insertLineEl.style.display = 'none';
+
+    wrapper.append(rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
 
     let colWidths = [...(block.table.colWidths ?? [])];
     let colgroup = tableEl.querySelector('colgroup') as HTMLTableColElement | null;
     const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
-    thEls.forEach((th, colIdx) => {
+    const addResizeHandle = (cellEl: HTMLElement, th: HTMLElement, colIdx: number) => {
       const resizeHandle = document.createElement('span');
       resizeHandle.className = 'sb-col-resize-handle';
       resizeHandle.dataset.col = String(colIdx);
       resizeHandle.title = 'Drag to resize column';
+      let dragging = false;
+      resizeHandle.addEventListener('mouseenter', () => setColumnEdgeHot(tableEl, colIdx, true));
+      resizeHandle.addEventListener('mouseleave', () => {
+        if (!dragging) setColumnEdgeHot(tableEl, colIdx, false);
+      });
       resizeHandle.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        dragging = true;
         suppressNextClickBlockId = block.id;
         const startX = e.clientX;
         const startWidth =
@@ -2757,6 +2844,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const onMouseUp = () => {
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
+          dragging = false;
+          setColumnEdgeHot(tableEl, colIdx, false);
           saveTableColumnWidths(blocks, blockIdx, [...colWidths]);
           scheduleStickyUpdate();
         };
@@ -2764,7 +2853,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         document.addEventListener('mousemove', onMouseMove);
         document.addEventListener('mouseup', onMouseUp);
       });
-      th.appendChild(resizeHandle);
+      cellEl.appendChild(resizeHandle);
+    };
+    thEls.forEach((th, colIdx) => addResizeHandle(th, th, colIdx));
+    tableEl.querySelectorAll('tbody tr').forEach((tr) => {
+      Array.from(tr.children).forEach((td, colIdx) => {
+        if (thEls[colIdx]) addResizeHandle(td as HTMLElement, thEls[colIdx], colIdx);
+      });
     });
 
     const fitTable = () => {
@@ -2785,9 +2880,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
     let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
 
+    /** Expand sits right beside the table's top-right corner (above it when the table fills the width). */
+    const placeSpotlightButton = (btn: HTMLElement) => {
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const t = tableEl.getBoundingClientRect();
+      const w = btn.offsetWidth || 24;
+      const beside = t.right - wrapperRect.left + 8;
+      const fits = beside + w <= wrapperRect.width;
+      btn.style.left = `${Math.round(fits ? beside : t.right - wrapperRect.left - w)}px`;
+      btn.style.top = `${Math.round(fits ? t.top - wrapperRect.top : t.top - wrapperRect.top - w - 6)}px`;
+      btn.style.right = 'auto';
+    };
+
     const hideInsertMarker = () => {
       activeInsertMarker = null;
       insertMarkerBtn.style.display = 'none';
+      insertLineEl.style.display = 'none';
     };
 
     const cancelHideHandles = () => {
@@ -2844,6 +2952,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         thLeft: thRect.left,
         thRight: thRect.right,
         thTop: thRect.top,
+        thBottom: thRect.bottom,
         containerLeft: wrapRect.left,
         containerRight: wrapRect.right,
         wrapLeft: wrapperRect.left,
@@ -2964,6 +3073,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         cancelHideHandles();
         return;
       }
+      if (target.closest('.sb-col-resize-handle')) {
+        hideInsertMarker();
+        return;
+      }
       if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
         cancelHideHandles();
         hideInsertMarker();
@@ -2990,18 +3103,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         scheduleHideHandles();
       }
 
+      const spotlightBtnEl = wrapper.querySelector('.sb-table-spotlight-btn') as HTMLElement | null;
+      if (spotlightBtnEl) placeSpotlightButton(spotlightBtnEl);
       const tableRect = tableEl.getBoundingClientRect();
       const wrapRect = wrapEl.getBoundingClientRect();
-      const threshold = 14;
-      if (
-        e.clientX < tableRect.left - threshold ||
-        e.clientX > tableRect.right + threshold ||
-        e.clientY < tableRect.top - threshold ||
-        e.clientY > tableRect.bottom + threshold
-      ) {
-        hideInsertMarker();
-        return;
-      }
       const rowRects = Array.from(tableEl.querySelectorAll('tbody tr')).map((el) => {
         const r = el.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom };
@@ -3010,23 +3115,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const r = el.getBoundingClientRect();
         return { left: r.left, right: r.right };
       });
-      const hit = findNearestTableBorder({ x: e.clientX, y: e.clientY }, rowRects, colRects, threshold);
+      const headerBottom = tableEl.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
+      const hit = resolveInsertTarget(
+        { x: e.clientX, y: e.clientY },
+        { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+        rowRects,
+        colRects
+      );
       if (!hit || (hit.axis === 'col' && (hit.pos < wrapRect.left - 4 || hit.pos > wrapRect.right + 4))) {
         hideInsertMarker();
         return;
       }
       const wrapperRect = wrapper.getBoundingClientRect();
+      const layout = computeInsertLayout({
+        axis: hit.axis,
+        pos: hit.pos,
+        tableTop: tableRect.top,
+        tableBottom: tableRect.bottom,
+        gridLeft: wrapRect.left,
+        gridRight: Math.min(tableRect.right, wrapRect.right),
+        wrapLeft: wrapperRect.left,
+        wrapTop: wrapperRect.top,
+      });
       activeInsertMarker = hit;
       insertMarkerBtn.dataset.axis = hit.axis;
       insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
       insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
       insertMarkerBtn.style.display = 'inline-flex';
+      insertMarkerBtn.style.left = `${layout.marker.left}px`;
+      insertMarkerBtn.style.top = `${layout.marker.top}px`;
+      Object.assign(insertLineEl.style, {
+        display: 'block',
+        left: `${layout.line.left}px`,
+        top: `${layout.line.top}px`,
+        width: `${layout.line.width}px`,
+        height: `${layout.line.height}px`,
+      });
+      // The row ⋯ and the row + share the left strip: only one shows at a time.
       if (hit.axis === 'row') {
-        insertMarkerBtn.style.top = `${Math.round(hit.pos - wrapperRect.top)}px`;
-        insertMarkerBtn.style.left = `${Math.round(wrapRect.left - wrapperRect.left)}px`;
-      } else {
-        insertMarkerBtn.style.top = `${Math.round(tableRect.top - wrapperRect.top)}px`;
-        insertMarkerBtn.style.left = `${Math.round(hit.pos - wrapperRect.left)}px`;
+        rowHandleBtn.classList.remove('visible');
+        rowHandleBtn.style.display = 'none';
       }
     });
 
@@ -3541,6 +3669,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block,
         {
           toolbarHost: toolbarHostOverride ?? editHostEl,
+          showFit: !isSpotlight,
           onDirtyChange: (dirty) => {
             activeEditorDirty = dirty;
             updateSaveUi();
@@ -3881,6 +4010,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     requestAnimationFrame(() => diffOverview.refresh());
     syncFocusModeClasses();
     if (suppressRender) return;
+    if (activeCodeView) {
+      activeCodeView.setText(currentText);
+      return;
+    }
     discardInsertDraft();
     const seq = ++renderDocSeq;
     const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
@@ -5512,6 +5645,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   });
 
+  formatBtnEl.addEventListener('click', () => {
+    if (activeCodeView && !activeCodeView.format()) flashStatus('Not valid JSON, nothing changed');
+  });
+
   rawDocBtnEl.addEventListener('click', () => {
     if (!activePath) return;
     if (activeEditor) {
@@ -7103,7 +7240,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (isPlainTextFile(activePath)) {
-      if (evt.content !== savedText) void loadFile(activePath, undefined, { recordHistory: false });
+      if (evt.content === savedText) return; // echo of our own save
+      if (!isDirty) {
+        applyDiskVersion(evt.content);
+        void refreshCodeBaseline(activePath);
+      } else if (evt.content !== currentText) {
+        pendingExternal = evt.content; // never reload over unsaved edits: ask first
+        renderNotices();
+      }
       return;
     }
     if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
