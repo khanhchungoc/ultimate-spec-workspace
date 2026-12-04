@@ -177,7 +177,7 @@ GitHub Actions packages the extension for the Visual Studio Marketplace when a G
 - Workflow: `package-vsix.yml`
 - Environment: blank
 
-Create a release from the latest `main` commit after the packaging workflow updates the version. Each Marketplace release needs a new extension version. A GitHub pre-release is packaged as a Marketplace pre-release.
+Name the release (its tag) after the version to publish, for example `1.2.3` or `v1.2.3`: the workflow packages that version whichever commit the release targets. Each Marketplace release needs a new, higher version than the last one. A GitHub pre-release is packaged as a Marketplace pre-release.
 
 </details>
 
