@@ -5180,12 +5180,12 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 /* Heading controls step down in visual weight while retaining semantic heading hues. */
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 18px; height: 18px; color: var(--sb-h1); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 16.5px; height: 16.5px; color: var(--sb-h2); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 15px; height: 15px; color: var(--sb-h3); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 14px; height: 14px; color: var(--sb-h4); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 13px; height: 13px; color: var(--sb-h5); }
-.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 12px; height: 12px; color: var(--sb-h6); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H1"] .sb-icon { width: 22px; height: 22px; color: var(--sb-h1); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H2"] .sb-icon { width: 20px; height: 20px; color: var(--sb-h2); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H3"] .sb-icon { width: 18.5px; height: 18.5px; color: var(--sb-h3); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H4"] .sb-icon { width: 17px; height: 17px; color: var(--sb-h4); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H5"] .sb-icon { width: 16px; height: 16px; color: var(--sb-h5); }
+.sb-actionbar .sb-actionbar-btn[aria-label="Text style: H6"] .sb-icon { width: 15px; height: 15px; color: var(--sb-h6); }
 
 .sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"]:hover:not(:disabled) .sb-icon,
 .sb-actionbar .sb-actionbar-btn[aria-label^="Text style: H"][aria-expanded="true"] .sb-icon {
@@ -5311,43 +5311,43 @@ tr.sb-diff-row-modified > :first-child {
 /* Heading icons decrease in size from H1 to H6 and carry the semantic heading palette. */
 .sb-insert-tile[data-sub-kind="heading1"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading1"] .sb-actionbar-menu-icon .sb-icon {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   color: var(--sb-h1);
 }
 
 .sb-insert-tile[data-sub-kind="heading2"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading2"] .sb-actionbar-menu-icon .sb-icon {
-  width: 16.5px;
-  height: 16.5px;
+  width: 20px;
+  height: 20px;
   color: var(--sb-h2);
 }
 
 .sb-insert-tile[data-sub-kind="heading3"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading3"] .sb-actionbar-menu-icon .sb-icon {
-  width: 15px;
-  height: 15px;
+  width: 18.5px;
+  height: 18.5px;
   color: var(--sb-h3);
 }
 
 .sb-insert-tile[data-sub-kind="heading4"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading4"] .sb-actionbar-menu-icon .sb-icon {
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   color: var(--sb-h4);
 }
 
 .sb-insert-tile[data-sub-kind="heading5"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading5"] .sb-actionbar-menu-icon .sb-icon {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
   color: var(--sb-h5);
 }
 
 .sb-insert-tile[data-sub-kind="heading6"] .sb-icon,
 .sb-actionbar-menu-item[data-sub-kind="heading6"] .sb-actionbar-menu-icon .sb-icon {
-  width: 12px;
-  height: 12px;
+  width: 15px;
+  height: 15px;
   color: var(--sb-h6);
 }
 
@@ -5498,7 +5498,7 @@ tr.sb-diff-row-modified > :first-child {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: 22px;
   flex-shrink: 0;
   color: var(--sb-secondary);
 }
