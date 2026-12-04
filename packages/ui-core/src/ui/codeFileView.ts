@@ -109,7 +109,7 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
         bracketMatching(),
         highlightSelectionMatches(),
         syntaxHighlighting(classHighlighter),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
+        keymap.of([{ key: 'Shift-Alt-f', run: () => (api.format(), true) }, ...defaultKeymap, ...historyKeymap, ...foldKeymap, ...searchKeymap, indentWithTab]),
         ...(lang ? [lang] : []),
         diffSlot.of(diffExt(opts.baseline)),
         EditorView.updateListener.of((u) => {
@@ -133,7 +133,7 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
     else pendingSelect = false;
   });
 
-  return {
+  const api: CodeFileView = {
     getText: () => view.state.doc.toString(),
     setText(text) {
       if (text === view.state.doc.toString()) return;
@@ -158,4 +158,5 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
     redo: () => void redo(view),
     destroy: () => view.destroy(),
   };
+  return api;
 }
