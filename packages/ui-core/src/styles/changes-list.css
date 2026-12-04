@@ -67,18 +67,61 @@
   box-shadow: var(--shadow-lg);
 }
 
-.sb-changes-header,
-.sb-changes-nav {
+.sb-changes-header {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-8) var(--space-12) var(--space-4);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
+  border-bottom: 1px solid var(--sb-border);
 }
 
-.sb-changes-nav {
-  padding-top: 0;
-  border-bottom: 1px solid var(--sb-border);
-  padding-bottom: var(--space-8);
+.sb-changes-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border-top: 1px solid var(--sb-border);
+}
+
+.sb-changes-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sb-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.sb-changes-link:hover {
+  color: var(--sb-fg);
+  text-decoration: underline;
+}
+
+.sb-changes-link.is-primary {
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+/* Accept / Reject appear only for the row under the pointer or keyboard focus. */
+.sb-changes-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  visibility: hidden;
+}
+
+.sb-changes-file-row:hover .sb-changes-actions,
+.sb-changes-file-row:focus-within .sb-changes-actions,
+.sb-changes-line:hover .sb-changes-actions,
+.sb-changes-line:focus-within .sb-changes-actions {
+  visibility: visible;
+}
+
+@media (hover: none) {
+  .sb-changes-actions {
+    visibility: visible;
+  }
 }
 
 .sb-changes-title {
@@ -158,7 +201,6 @@
   color: var(--sb-secondary);
 }
 
-.sb-changes-open,
 .sb-changes-updating {
   flex: none;
   padding: 0 6px;

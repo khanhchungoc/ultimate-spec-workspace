@@ -75,8 +75,6 @@ test('lines only for expanded paths; expand toggle label', () => {
   assert.equal((html.match(/data-act="jump"/g) ?? []).length, 2);
   assert.ok(html.includes('aria-expanded="true"'));
   assert.ok(html.includes('aria-expanded="false"'));
-  assert.ok(html.includes('Collapse all'));
-  assert.ok(renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('Expand all'));
   assert.ok(!renderChangesPanelHtml({ items, activePath: 'a.md' }, new Set()).includes('data-act="jump"'));
 });
 
@@ -93,7 +91,10 @@ test('added and deleted files: titles and no chevron', () => {
   assert.ok(!html.includes('data-act="jump"'));
 });
 
-test('open marker shown for open file', () => {
+test('only file name, counts and the toolbar are always shown; Accept / Reject sit in a hover group', () => {
   const html = renderChangesPanelHtml({ items: [item('a.md', {}, { open: true }), item('b.md')], activePath: 'a.md' }, new Set());
-  assert.equal((html.match(/sb-changes-open"/g) ?? []).length, 1);
+  assert.ok(!html.includes('sb-changes-open"'));
+  assert.ok(!html.includes('Expand all') && !html.includes('Prev file'));
+  assert.equal((html.match(/class="sb-changes-actions"/g) ?? []).length, 2);
+  assert.ok(html.indexOf('data-act="accept-all"') > html.indexOf('sb-changes-body'), 'Accept all is in the footer');
 });

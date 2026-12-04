@@ -100,12 +100,12 @@ function fileRowHtml(item: ChangesListItem, active: boolean, expanded: ReadonlyS
     `<li class="sb-changes-file${active ? ' is-active' : ''}${item.changing ? ' is-changing' : ''}">` +
     `<div class="sb-changes-file-row">${chevron}` +
     `<button type="button" class="sb-changes-path" data-act="open-file" ${pathAttr} title="${p}">${p}</button>` +
-    (item.open ? `<span class="sb-changes-open" title="Open in this tab">Open</span>` : '') +
     (item.changing ? `<span class="sb-changes-updating">Updating…</span>` : '') +
     `<span class="sb-changes-counts">${escapeHtml(fileCountsText(s))}</span>` +
+    `<span class="sb-changes-actions">` +
     btn('accept-file', `${acceptTitle(s)}: ${s.path}`, 'check', pathAttr, acceptTitle(s)) +
     btn('reject-file', `${rejectTitle(s)}: ${s.path}`, 'close', pathAttr, lock ?? rejectTitle(s), !!lock) +
-    `</div>`;
+    `</span></div>`;
   if (isOpen) {
     html += `<ul class="sb-changes-lines">`;
     for (const line of s.lines) {
@@ -113,9 +113,10 @@ function fileRowHtml(item: ChangesListItem, active: boolean, expanded: ReadonlyS
       html +=
         `<li class="sb-changes-line is-${escapeHtml(line.kind)}">` +
         `<button type="button" class="sb-changes-line-text" data-act="jump" ${attrs} title="${escapeHtml(line.text)}">${escapeHtml(line.text)}</button>` +
+        `<span class="sb-changes-actions">` +
         btn('accept-line', 'Accept change', 'check', attrs, 'Accept change') +
         btn('reject-line', 'Reject change', 'close', attrs, lock ?? 'Reject change', !!lock) +
-        `</li>`;
+        `</span></li>`;
     }
     html += `</ul>`;
   }
@@ -128,27 +129,21 @@ export function renderChangesPanelHtml(state: ChangesListState, expanded: Readon
   const n = items.length;
   const idx = items.findIndex((i) => i.summary.path === activePath);
   const position = `${idx >= 0 ? idx + 1 : '–'} / ${n}`;
-  const expandable = items.filter((i) => isExpandable(i.summary));
-  const anyExpanded = expandable.some((i) => expanded.has(i.summary.path));
   const header =
     `<div class="sb-changes-header"><span class="sb-changes-title" id="sb-changes-title">Changes · ${plural(n, 'file', 'files')}</span>` +
     `<span class="sb-changes-spacer"></span>` +
-    `<button type="button" class="sb-btn sb-btn-compact primary" data-act="accept-all">Accept all</button>` +
-    `<button type="button" class="sb-btn sb-btn-compact" data-act="reject-all">Reject all</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="prev-file" title="Previous file (Alt+[)" aria-label="Previous file">${iconSvg('arrow-left', 14)}</button>` +
+    `<span class="sb-changes-position" aria-live="polite">${position}</span>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="next-file" title="Next file (Alt+])" aria-label="Next file">${iconSvg('arrow-right', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="close" title="Close" aria-label="Close changes list">${iconSvg('close', 14)}</button>` +
     `</div>`;
-  const nav =
-    `<div class="sb-changes-nav">` +
-    `<button type="button" class="sb-btn sb-btn-compact" data-act="prev-file" aria-label="Previous file">${iconSvg('arrow-left', 14)}<span>Prev file</span></button>` +
-    `<span class="sb-changes-position" aria-live="polite">${position}</span>` +
-    `<button type="button" class="sb-btn sb-btn-compact" data-act="next-file" aria-label="Next file"><span>Next file</span>${iconSvg('arrow-right', 14)}</button>` +
-    `<span class="sb-changes-spacer"></span>` +
-    (expandable.length > 0
-      ? `<button type="button" class="sb-btn sb-btn-compact" data-act="${anyExpanded ? 'collapse-all' : 'expand-all'}">${anyExpanded ? 'Collapse all' : 'Expand all'}</button>`
-      : '') +
+  const footer =
+    `<div class="sb-changes-footer">` +
+    `<button type="button" class="sb-changes-link" data-act="reject-all">Reject all</button>` +
+    `<button type="button" class="sb-changes-link is-primary" data-act="accept-all">Accept all</button>` +
     `</div>`;
   const rows = items.map((i) => fileRowHtml(i, i.summary.path === activePath, expanded)).join('');
-  return `${header}${nav}<ul class="sb-changes-body">${rows}</ul>`;
+  return `${header}<ul class="sb-changes-body">${rows}</ul>${footer}`;
 }
 
 export function createChangesList(doc: Document, cb: ChangesListCallbacks): ChangesListController {
@@ -241,12 +236,6 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     refreshPanel();
   }
 
-  function setAllExpanded(on: boolean): void {
-    expanded.clear();
-    if (on) for (const i of state.items) if (isExpandable(i.summary)) expanded.add(i.summary.path);
-    refreshPanel();
-  }
-
   panel.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement | null)?.closest?.('[data-act]') as HTMLElement | null;
     if (!target || !panel.contains(target) || (target as HTMLButtonElement).disabled) return;
@@ -262,8 +251,6 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
       case 'reject-all': cb.onRejectAll(); break;
       case 'prev-file': cb.onPrevFile(); break;
       case 'next-file': cb.onNextFile(); break;
-      case 'collapse-all': setAllExpanded(false); break;
-      case 'expand-all': setAllExpanded(true); break;
       case 'toggle-file':
         if (expanded.has(path)) expanded.delete(path);
         else expanded.add(path);
