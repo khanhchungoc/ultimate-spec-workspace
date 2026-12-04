@@ -351,6 +351,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
           <span class="sb-toolbar-sep" aria-hidden="true"></span>
+          <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
@@ -466,6 +467,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
+  const formatBtnEl = container.querySelector('#sb-format-btn') as HTMLButtonElement;
   const findBtnEl = container.querySelector('#sb-find-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
@@ -1181,15 +1183,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function mountCodeFile(relPath: string) {
     const host = document.createElement('div');
     host.className = 'sb-code-file';
-    if (getFileExtension(relPath) === '.json') {
-      const bar = document.createElement('div');
-      bar.className = 'sb-code-file-bar';
-      bar.innerHTML = '<button type="button" class="sb-btn quiet" title="Re-indent this JSON (Shift+Alt+F)">Format JSON</button>';
-      bar.querySelector('button')!.addEventListener('click', () => {
-        if (!activeCodeView?.format()) flashStatus('Not valid JSON, nothing changed');
-      });
-      host.appendChild(bar);
-    }
+    formatBtnEl.hidden = getFileExtension(relPath) !== '.json';
     docEl.appendChild(host);
     activeCodeView = mountCodeFileView(host, {
       text: currentText,
@@ -1269,6 +1263,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar(false);
     isRawDocMode = false;
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
+    formatBtnEl.hidden = true;
     isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
@@ -5592,6 +5587,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.saveSettings(settings);
       setSettingsOpen(false);
     });
+  });
+
+  formatBtnEl.addEventListener('click', () => {
+    if (activeCodeView && !activeCodeView.format()) flashStatus('Not valid JSON, nothing changed');
   });
 
   rawDocBtnEl.addEventListener('click', () => {
