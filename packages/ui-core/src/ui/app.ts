@@ -3669,7 +3669,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         block,
         {
           toolbarHost: toolbarHostOverride ?? editHostEl,
-          showFit: !isSpotlight,
           onDirtyChange: (dirty) => {
             activeEditorDirty = dirty;
             updateSaveUi();
