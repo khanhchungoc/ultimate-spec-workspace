@@ -265,3 +265,62 @@ export const PAYOUT_CONSOLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width
   <line x1="42" y1="298" x2="798" y2="298" stroke="#f1f5f9"/>
   <text x="42" y="311" fill="#64748b" font-family="Inter, Segoe UI, sans-serif" font-size="11">Synced with Acquiring Gateway &amp; Finance Ledger</text>
 </svg>`;
+
+// ---- README screenshot extras (`?shots` mode only) ----
+
+export const SHOTS_EXTRA_FILES: Record<string, DemoFileEntry> = {
+  'specs/refund-flow.md': {
+    modifiedAt: '2026-12-02T11:00:00Z',
+    content: `---
+title: Partial Refund Flow
+status: Draft
+priority: P2
+tags:
+  - refunds
+---
+
+# Partial Refund Flow
+
+## Acceptance criteria
+
+\`\`\`gherkin
+Feature: Partial refund
+  Scenario: Refund above the review limit
+    Given a settled order of USD 2,400
+    When the merchant refunds USD 1,500
+    Then the refund is held for Treasury review
+\`\`\`
+`,
+  },
+};
+
+// Older versions differ only in plain sentences and table cells, so the comparison reads cleanly.
+const CURRENT_ORDER_SETTLEMENT = INITIAL_FILES['specs/order-settlement.md'].content;
+const V2_ORDER_SETTLEMENT = CURRENT_ORDER_SETTLEMENT.replace(
+  'across multi-currency rails.',
+  'across USD and EUR rails.'
+)
+  .replace('| **US-ACH** | USD | 1.00 | 50,000 |', '| **US-ACH** | USD | 1.00 | 40,000 |')
+  .replace('| 16:30 UTC | 1.5% | CHAPS |', '| 17:00 UTC | 1.5% | CHAPS |');
+const V1_ORDER_SETTLEMENT = V2_ORDER_SETTLEMENT.replace('| 08:30 UTC | 2.0% |', '| 09:00 UTC | 2.5% |');
+
+export const SHOTS_HISTORY: Record<
+  string,
+  {
+    commits: { hash: string; shortHash: string; subject: string; authorName: string; authorDate: string }[];
+    versions: Record<string, string>;
+  }
+> = {
+  'specs/order-settlement.md': {
+    commits: [
+      { hash: 'a1c9e20', shortHash: 'a1c9e20', subject: 'Raise US-ACH auto-release limit', authorName: 'Minh Nguyen', authorDate: '2026-12-03T15:20:00Z' },
+      { hash: '7be41d3', shortHash: '7be41d3', subject: 'Clarify scope after Treasury review', authorName: 'Lan Tran', authorDate: '2026-11-27T10:05:00Z' },
+      { hash: '3f08c6a', shortHash: '3f08c6a', subject: 'First draft of settlement spec', authorName: 'Minh Nguyen', authorDate: '2026-11-18T08:40:00Z' },
+    ],
+    versions: {
+      a1c9e20: CURRENT_ORDER_SETTLEMENT,
+      '7be41d3': V2_ORDER_SETTLEMENT,
+      '3f08c6a': V1_ORDER_SETTLEMENT,
+    },
+  },
+};

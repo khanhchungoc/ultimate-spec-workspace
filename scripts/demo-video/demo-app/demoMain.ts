@@ -15,13 +15,27 @@ import {
   AI_UPDATED_ORDER_SETTLEMENT,
   INITIAL_FILES,
   PAYOUT_CONSOLE_SVG,
+  SHOTS_EXTRA_FILES,
+  SHOTS_HISTORY,
 } from './demoFixtures.ts';
 
 type ActivityKind = 'created' | 'changed' | 'deleted';
 
+// `?shots` mode: extra fixtures (bookmarks, comments, history, search) for README screenshots.
+const SHOTS = new URLSearchParams(location.search).has('shots');
+const WORKSPACE_ROOT = '/work/payments-specs';
+
 const files = new Map<string, { content: string; modifiedAt: string }>();
 for (const [p, entry] of Object.entries(INITIAL_FILES)) {
   files.set(p, { ...entry });
+}
+if (SHOTS) {
+  for (const [p, entry] of Object.entries(SHOTS_EXTRA_FILES)) files.set(p, { ...entry });
+  const val = files.get('specs/validation-rules.md')!;
+  val.content = val.content.replace(
+    '## Settlement Checks\n',
+    '## Settlement Checks\n\n<!-- @comment[open] kind="text" quote="satisfy all mandatory rules": Do partial refunds go through these checks too? Finance needs an answer before sign-off.\n  @reply: Yes, refunds above USD 1,000 do. I will add a row for them.\n-->'
+  );
 }
 
 const svgBlob = new Blob([PAYOUT_CONSOLE_SVG], { type: 'image/svg+xml' });
@@ -69,6 +83,24 @@ let settings: UserSettings = {
   fileMetadataCollapsed: true,
   expandedDirs: ['specs', 'specs/reference'],
 };
+if (SHOTS) {
+  const abs = (rel: string) => `${WORKSPACE_ROOT}/${rel}`;
+  const t = Date.parse('2026-12-01T09:00:00Z');
+  settings = {
+    ...settings,
+    bookmarkFolders: [{ id: 'f-q1', name: 'Q1 release', createdAt: t }],
+    bookmarks: [
+      { id: 'bm-1', absPath: abs('specs/order-settlement.md'), kind: 'file', label: 'Order Settlement Specification', parentId: 'f-q1', createdAt: t },
+      { id: 'bm-2', absPath: abs('specs/validation-rules.md'), kind: 'file', anchor: { headingSlug: 'settlement-checks' }, label: 'Settlement Checks', parentId: 'f-q1', createdAt: t + 1 },
+      { id: 'bm-3', absPath: abs('specs/reference/fee-schedule.md'), kind: 'file', label: 'Partner Fee Schedule', createdAt: t + 2 },
+      { id: 'bm-4', absPath: abs('specs/reference'), kind: 'dir', label: 'reference', createdAt: t + 3 },
+    ],
+    recentBookmarks: ['bm-2', 'bm-1', 'bm-3'],
+    recentFiles: ['specs/order-settlement.md', 'specs/validation-rules.md', 'specs/changelog.md', 'specs/reference/fee-schedule.md'],
+    bookmarksOpen: true,
+  };
+}
+const settingsListeners = new Set<(s: UserSettings) => void>();
 let reviewState: ReviewSyncState = { active: false, counts: {} };
 let lastClipboardText = '';
 const savedSnips = new Map<string, string>();
@@ -210,7 +242,38 @@ const adapter: StorageAdapter = {
   },
   async saveSettings(next: UserSettings) {
     settings = { ...next };
+    settingsListeners.forEach((cb) => cb({ ...settings }));
   },
+  onSettingsChanged(callback) {
+    settingsListeners.add(callback);
+    return () => settingsListeners.delete(callback);
+  },
+  ...(SHOTS
+    ? {
+        async getWorkspaceRoot() {
+          return WORKSPACE_ROOT;
+        },
+        async searchText(query: string, opts?: { limit?: number }) {
+          const q = query.toLowerCase();
+          const hits: { path: string; line: number; snippet: string }[] = [];
+          for (const [p, entry] of files) {
+            entry.content.split('\n').forEach((text, i) => {
+              if (text.toLowerCase().includes(q)) hits.push({ path: p, line: i + 1, snippet: text.trim() });
+            });
+          }
+          return hits.slice(0, opts?.limit ?? 50);
+        },
+        git: {
+          async getLog(relativePath: string) {
+            const commits = SHOTS_HISTORY[relativePath]?.commits ?? [];
+            return { status: 'ok' as const, commits, changedSinceHead: false, hasMore: false };
+          },
+          async getFileAtCommit(relativePath: string, hash: string) {
+            return SHOTS_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';
+          },
+        },
+      }
+    : {}),
   async getTheme() {
     return 'light';
   },
@@ -266,6 +329,15 @@ mountFileBrowserView(sidebarHost, {
     activeFileListeners.forEach((cb) => cb(p, true));
   },
   getSettings: () => adapter.getSettings(),
+  saveSettings: (next) => adapter.saveSettings(next),
+  getWorkspaceRoot: SHOTS ? () => Promise.resolve(WORKSPACE_ROOT) : undefined,
+  onSettingsChanged: (cb) => adapter.onSettingsChanged!(cb),
+  copyToClipboard: (text) => adapter.copyToClipboard(text),
+  openBookmark: (_bookmark, resolution) => {
+    if (resolution.status !== 'ok') return;
+    switchFileListeners.forEach((cb) => cb(resolution.relPath, _bookmark.anchor?.headingSlug ?? null));
+    activeFileListeners.forEach((cb) => cb(resolution.relPath, true));
+  },
   getTheme: () => Promise.resolve('light'),
   onFileActivity: (cb) => {
     fileActivityListeners.add(cb);

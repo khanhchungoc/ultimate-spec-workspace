@@ -21,3 +21,13 @@ node scripts/demo-video/encode-media.mjs
 ```
 
 Outputs are written to `scripts/demo-video/.out/` (git-ignored) unless `DEMO_VIDEO_OUT` is set.
+
+## README screenshots
+
+`capture-readme-shots.mjs` captures the still images in `docs/media/readme/` used by the root README (and, through it, the Marketplace page). It runs the same demo app in `?shots` mode, which adds bookmarks, a comment thread, version history and search results.
+
+```bash
+npm run build --workspace=packages/ui-core
+node scripts/demo-video/capture-readme-shots.mjs            # all shots
+node scripts/demo-video/capture-readme-shots.mjs history    # one shot (and its group)
+```
