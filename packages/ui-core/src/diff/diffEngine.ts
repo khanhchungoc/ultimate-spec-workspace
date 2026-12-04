@@ -60,31 +60,7 @@ function isDiagramBlock(block: SpecBlock | undefined): boolean {
   return block.type === 'code' && (block.lang ?? '').trim().toLowerCase() === 'mermaid';
 }
 
-/** Above this many comparison cells (old × new items) the middle is treated as fully replaced. */
-const MAX_LCS_CELLS = 4_000_000;
-
 function lcsPairs<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): Array<[number, number]> {
-  // Equal starts and ends match as-is; only the differing middle needs the full table.
-  let start = 0;
-  while (start < a.length && start < b.length && eq(a[start], b[start])) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && eq(a[endA - 1], b[endB - 1])) {
-    endA--;
-    endB--;
-  }
-  const pairs: Array<[number, number]> = [];
-  for (let k = 0; k < start; k++) pairs.push([k, k]);
-  // shortcut: a huge differing middle gets no inner matches (shown as removed + added), which keeps
-  // time and memory bounded; upgrade to a linear-space diff if such files need finer results.
-  if ((endA - start) * (endB - start) <= MAX_LCS_CELLS) {
-    for (const [i, j] of lcsCore(a.slice(start, endA), b.slice(start, endB), eq)) pairs.push([i + start, j + start]);
-  }
-  for (let k = 0; endA + k < a.length; k++) pairs.push([endA + k, endB + k]);
-  return pairs;
-}
-
-function lcsCore<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean): Array<[number, number]> {
   const m = a.length;
   const n = b.length;
   if (m === 0 || n === 0) return [];
