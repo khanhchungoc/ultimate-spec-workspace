@@ -29,6 +29,16 @@ export interface ReviewedCopyStore {
   set(key: string, text: string): Promise<void>;
   /** A file or folder was moved / renamed: its copies follow (keys are `/`-separated paths). */
   move(fromKey: string, toKey: string): Promise<void>;
+  /** Store many copies, saving the index once (same size rules as `set`). */
+  setMany(entries: Array<{ key: string; text: string }>): Promise<void>;
+  /** Forget one copy (no-op when absent). */
+  delete(key: string): Promise<void>;
+  /** All keys that have a copy. */
+  keys(): Promise<string[]>;
+  /** Number of stored copies. */
+  size(): Promise<number>;
+  readonly maxEntries: number;
+  readonly maxBytes: number;
 }
 
 export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions = {}): ReviewedCopyStore {
@@ -73,7 +83,22 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     await fsp.rm(path.join(dir, entry.file), { force: true });
   }
 
-  return {
+  const store: ReviewedCopyStore = {
+    maxEntries,
+    maxBytes,
+
+    delete: (key) =>
+      serial(async () => {
+        const idx = await loadIndex();
+        if (!idx[key]) return;
+        await removeEntry(idx, key);
+        await saveIndex(idx);
+      }),
+
+    keys: () => serial(async () => Object.keys(await loadIndex())),
+
+    size: () => serial(async () => Object.keys(await loadIndex()).length),
+
     get: (key) =>
       serial(async () => {
         const idx = await loadIndex();
@@ -89,18 +114,22 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
         }
       }),
 
-    set: (key, text) =>
+    set: (key, text) => store.setMany([{ key, text }]),
+
+    setMany: (entries) =>
       serial(async () => {
+        if (!entries.length) return;
         const idx = await loadIndex();
-        if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-          await removeEntry(idx, key);
-          await saveIndex(idx);
-          return;
-        }
         await fsp.mkdir(dir, { recursive: true });
-        const file = idx[key]?.file ?? newFileName();
-        await fsp.writeFile(path.join(dir, file), text, 'utf8');
-        idx[key] = { file, used: now() };
+        for (const { key, text } of entries) {
+          if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+            await removeEntry(idx, key);
+            continue;
+          }
+          const file = idx[key]?.file ?? newFileName();
+          await fsp.writeFile(path.join(dir, file), text, 'utf8');
+          idx[key] = { file, used: now() };
+        }
         const keys = Object.keys(idx);
         if (keys.length > maxEntries) {
           keys.sort((a, b) => idx[a].used - idx[b].used);
@@ -127,4 +156,5 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
         if (changed) await saveIndex(idx);
       }),
   };
+  return store;
 }

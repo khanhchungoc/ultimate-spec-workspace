@@ -29,6 +29,7 @@ import {
 import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
+import { createChangesController, type ChangesController } from './changesController.ts';
 import { createHistoryPanel, describeCommit, HISTORY_PAGE_SIZE, type HistoryPanel } from './historyPanel.ts';
 import { parseLocalMarkdownLink, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
@@ -298,6 +299,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const persistedReviewed = new Map<string, string>();
   let pendingReviewedSave: { path: string; text: string } | null = null;
   let reviewedSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Floating list of files changed since they were last reviewed (null when the host keeps no copies). */
+  let changes: ChangesController | null = null;
   let openCommentsCount = 0;
   let fileMetadataCollapsed = true;
   let detailsCollapsed = false;
@@ -836,24 +839,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         void restoreWholeOldVersion();
         return;
       }
-      clearFlashTimer();
-      currentText = lastReviewedText;
-      docHistory.push(currentText);
-      recomputeDiffs();
-      isDirty = true;
-      void guardedSave(activePath, currentText).then((ok) => {
-        if (!ok) {
-          updateSaveUi();
-          return;
-        }
-        isDirty = false;
-        savedText = currentText;
-        updateSaveUi();
-        renderDocument();
-        void refreshActiveFileMetadata(activePath);
-      });
+      rejectAllToReviewed();
     },
   });
+
+  /** Put the whole open file back to its last reviewed copy and save it. */
+  function rejectAllToReviewed() {
+    clearFlashTimer();
+    currentText = lastReviewedText;
+    docHistory.push(currentText);
+    recomputeDiffs();
+    isDirty = true;
+    void guardedSave(activePath, currentText).then((ok) => {
+      if (!ok) {
+        updateSaveUi();
+        return;
+      }
+      isDirty = false;
+      savedText = currentText;
+      updateSaveUi();
+      renderDocument();
+      void refreshActiveFileMetadata(activePath);
+    });
+  }
 
   function scheduleFlashClear() {
     clearFlashTimer();
@@ -879,6 +887,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
     scheduleReviewedCopySave();
+    changes?.activeChanged();
     if (diffMode === 'flash' && diffEntries.length > 0 && !compareSession) {
       scheduleFlashClear();
     } else if (diffEntries.length === 0) {
@@ -1026,6 +1035,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
       await fileBrowser.reload();
     }
+    changes?.layout();
   }
 
   /** Diagrams on screen (standalone or inside a spec) with unsaved edits. */
@@ -6630,6 +6640,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       e.preventDefault();
       e.stopPropagation();
       void saveToDisk();
+    } else if (changes && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') {
+      e.preventDefault();
+      changes.toggle();
+    } else if (changes && e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+      e.preventDefault();
+      changes.nextFile(e.code === 'BracketRight' ? 1 : -1);
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !hostFileList) {
       e.preventDefault();
       void toggleDrawer();
@@ -6798,6 +6814,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fileBrowser.render();
   });
 
+  changes = createChangesController(adapter, rootEl, {
+    activeFile: () =>
+      activePath && reviewedCopyPath === activePath
+        ? { path: activePath, reviewed: lastReviewedText, current: currentText }
+        : null,
+    openFile: (path) => loadFile(path),
+    jumpTo: (entryId) => {
+      const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
+      revealIfSectionHidden(target?.closest('.sb-block') as HTMLElement | null);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    acceptInPage: (entryId) => {
+      lastReviewedText = entryId ? acceptBlockDiff(lastReviewedText, currentText, entryId) : currentText;
+      recomputeDiffs();
+      renderDocument();
+    },
+    rejectAllInPage: () => rejectAllToReviewed(),
+    leftOffset: () =>
+      !dockedPanel && !hostFileList && drawerEl.classList.contains('open')
+        ? Math.round(drawerEl.getBoundingClientRect().right)
+        : 0,
+  });
+  window.addEventListener('resize', () => changes?.layout(), { passive: true });
+
   // Closing the tab or window: write any pending reviewed copy now.
   window.addEventListener('pagehide', () => flushReviewedCopySave());
   document.addEventListener('visibilitychange', () => {
@@ -6859,5 +6899,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : null;
       await loadFile(initial, initialHeading);
     }
+    changes?.layout();
+    changes?.start();
   })();
 }

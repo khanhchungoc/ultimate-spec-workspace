@@ -1,6 +1,6 @@
 # Plan: Changes List (review outside changes across files)
 
-Status: **Ready to build** (2026-12-04). Decisions recorded in section 11 (answers to Q1–Q12).
+Status: **Implemented** (2026-12-04). Decisions recorded in section 11 (answers to Q1–Q12).
 Packages: `packages/ui-core` (label, list, review logic), `packages/ide-ext` (folder scan, file events already exist), `packages/web` (folder scan, change polling).
 Builds on: the remembered "last reviewed" copies (`getReviewedCopy` / `saveReviewedCopy`), the diff engine (`computeSpecDiff`, `acceptBlockDiff` / `rejectBlockDiff`, `acceptTableRowDiff` / `rejectTableRowDiff`), file activity tracking (`ui/fileActivity.ts`, `onFileActivity`), the Jump pill and the Review tray.
 Roadmap: new row in `project-summary.md` §3 (Inline Diffs area).

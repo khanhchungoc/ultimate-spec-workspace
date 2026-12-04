@@ -273,3 +273,87 @@ test('without browser storage, reviewed copies read as none', async () => {
   await adapter.saveReviewedCopy!('a.md', 'x'); // no-op, no error
   assert.equal(await adapter.getReviewedCopy!('a.md'), null);
 });
+
+function copiesEnv(initial: Record<string, string> = {}) {
+  const kept = new Map<string, string>(Object.entries(initial));
+  return {
+    kept,
+    reviewedCopies: {
+      get: async (k: string) => kept.get(k) ?? null,
+      set: async (k: string, t: string) => void kept.set(k, t),
+      delete: async (k: string) => void kept.delete(k),
+      keys: async (p: string) => [...kept.keys()].filter((k) => k.startsWith(p)),
+      size: async () => kept.size,
+    },
+  };
+}
+
+test('deleteReviewedCopy uses the same folder + path key', async () => {
+  const { kept, reviewedCopies } = copiesEnv();
+  const { adapter } = setup({ 'docs/a.md': '# A' }, { reviewedCopies });
+  await adapter.saveReviewedCopy!('docs/a.md', 'x');
+  assert.equal(kept.size, 1);
+  await adapter.deleteReviewedCopy!('docs//a.md');
+  assert.equal(kept.size, 0);
+  await assert.rejects(adapter.deleteReviewedCopy!('../x.md'), /outside/);
+});
+
+test('scan: baseline, changed, CRLF equal, oversize, deleted, skipped folders', async () => {
+  const { kept, reviewedCopies } = copiesEnv({
+    'memory\u0000same.md': 'a\nb',
+    'memory\u0000diff.md': 'old',
+    'memory\u0000gone.md': 'x',
+    'other\u0000gone2.md': 'x',
+  });
+  const big = 'x'.repeat(2 * 1024 * 1024 + 1);
+  const { adapter } = setup(
+    { 'same.md': 'a\r\nb', 'diff.md': 'new', 'new.MD': 'fresh', 'big.md': big, 'n.txt': 't', 'node_modules/p/r.md': 'z' },
+    { reviewedCopies }
+  );
+  const res = await adapter.scanReviewedCopies!();
+  assert.deepEqual(res, { changed: ['diff.md'], deleted: ['gone.md'], untracked: 1 });
+  assert.equal(kept.get('memory\u0000new.MD'), 'fresh');
+  assert.equal(kept.get('memory\u0000diff.md'), 'old', 'changed copies are left alone');
+  assert.equal(kept.has('memory\u0000node_modules/p/r.md'), false);
+});
+
+test('scan: at the copy limit, new files are untracked and nothing is evicted', async () => {
+  const filler: Record<string, string> = {};
+  for (let i = 0; i < 5000; i++) filler[`other\u0000f${i}.md`] = '';
+  const { kept, reviewedCopies } = copiesEnv(filler);
+  const { adapter } = setup({ 'a.md': 'a' }, { reviewedCopies });
+  assert.deepEqual(await adapter.scanReviewedCopies!(), { changed: [], deleted: [], untracked: 1 });
+  assert.equal(kept.size, 5000);
+});
+
+test('scan without browser storage finds nothing', async () => {
+  const { adapter } = setup({ 'a.md': 'a' });
+  assert.deepEqual(await adapter.scanReviewedCopies!(), { changed: [], deleted: [], untracked: 0 });
+});
+
+test('closed Markdown files: change event once per change, none on first sighting, sweep every 5 s', async () => {
+  let t = 1000;
+  const { adapter, store } = setup({ 'a.md': 'a', 'b.md': 'b', 'c.txt': 'c' }, { now: () => t });
+  const activity: [string, string][] = [];
+  adapter.onFileActivity!((p, k) => activity.push([p, k ?? 'changed']));
+  await adapter.listTree();
+  await adapter.openFile('a.md');
+  await adapter.checkForChanges();
+  assert.equal(activity.length, 0, 'first sighting only records');
+
+  await store.writeBytes('b.md', enc.encode('b2'));
+  await store.writeBytes('c.txt', enc.encode('c2'));
+  await store.writeBytes('a.md', enc.encode('a2')); // open file: handled by its own check
+  t += 4000;
+  await adapter.checkForChanges();
+  assert.ok(!activity.some(([p]) => p === 'b.md'), 'throttled inside 5 s');
+
+  t += 1000;
+  await adapter.checkForChanges();
+  assert.deepEqual(activity.filter(([p]) => p === 'b.md'), [['b.md', 'changed']]);
+  assert.ok(!activity.some(([p]) => p === 'c.txt'));
+
+  t += 5000;
+  await adapter.checkForChanges();
+  assert.equal(activity.filter(([p]) => p === 'b.md').length, 1, 'no repeat without a new change');
+});

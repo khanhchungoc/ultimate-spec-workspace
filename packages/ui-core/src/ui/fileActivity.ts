@@ -5,7 +5,7 @@
  * Files changed while not open keep their marker until opened (or, for
  * deleted files, dismissed).
  */
-export const UPDATING_WINDOW_MS = 8000;
+export const UPDATING_WINDOW_MS = 5000;
 
 export type FileActivityKind = 'created' | 'changed' | 'deleted';
 
