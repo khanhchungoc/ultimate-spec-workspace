@@ -124,7 +124,7 @@
       "explorer/context": [
         {
           "command": "baSpecBrowser.open",
-          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
+          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
           "group": "navigation"
         }
       ],
