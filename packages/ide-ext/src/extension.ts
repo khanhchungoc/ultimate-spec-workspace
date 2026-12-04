@@ -433,7 +433,8 @@ function afterFileOp(moves: { from: string; to: string }[]) {
     if (fromRel && toRel) void reviewedCopies?.move(fromRel, toRel).catch(() => undefined);
   }
   for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reload' });
-  specFilesView?.treeChanged();
+  // File-browser operations refresh their own cached tree after the operation completes.
+  // Avoid a second sidebar reload here; it made new files appear after a visible pause.
   if (moves.length) moveFollowers.forEach((follow) => follow(moves));
 }
 
@@ -1201,8 +1202,20 @@ function bindSpecBrowserWebview(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+let activeDefaultViewerPath = '';
 
-function hasOpenSpecTab(): boolean {
+function syncActiveDefaultViewer() {
+  const tab = vscode.window.tabGroups.activeTabGroup?.activeTab;
+  const input = tab?.input;
+  const uri = input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri : undefined;
+  const rel = uri ? toWorkspaceRelPath(uri, primaryRoot()) : '';
+  if (rel === activeDefaultViewerPath) return;
+  if (activeDefaultViewerPath) specFilesView?.clearActiveFile(activeDefaultViewerPath);
+  activeDefaultViewerPath = rel;
+  if (rel) specFilesView?.setActiveFile(rel);
+}
+
+function hasOpenSpecTab() {
   return Boolean(standalonePanel) || openCustomEditorPanels.size > 0 || specBrowserWebviews.size > 0;
 }
 
@@ -1354,8 +1367,11 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
-    vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors())
+    vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors()),
+    vscode.window.tabGroups.onDidChangeTabs(() => syncActiveDefaultViewer()),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => syncActiveDefaultViewer())
   );
+  syncActiveDefaultViewer();
 
   const specEditorProvider: vscode.CustomTextEditorProvider = {
         resolveCustomTextEditor(document, webviewPanel) {
