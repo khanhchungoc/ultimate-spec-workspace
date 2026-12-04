@@ -48,7 +48,8 @@ References include file paths and line ranges. Review snippets are saved under `
 - Preview Mermaid flowcharts, sequence diagrams, ERDs, use cases, C4 diagrams, and Gantt charts.
 - Edit Mermaid source and save it back to Markdown or `.mmd` / `.mermaid` files.
 - Pan, zoom, and open diagrams fullscreen.
-- Preview standalone HTML diagrams in a sandbox with source opening, export, and save support.
+- Preview standalone HTML diagrams in a sandbox, edit them, and save straight back to the file (diagrams made with Ultimate Diagram 1.7.0 or later).
+- Preview any other HTML page as a normal page (its own styles, images and links) with **Open in text editor**, and cite parts of it for chat.
 - Includes the bundled **Ultimate Diagram** AI skill (optional prompt on first launch, or run **Ultimate Spec Explorer: Install Ultimate Diagram Skill** anytime) to install user-level diagram generation for Claude Code, GitHub Copilot, OpenAI Codex, Gemini CLI, Antigravity, and Kiro.
 - Open linked Markdown files and heading-specific sections in a read-only bottom-sheet preview.
 - Open a linked file in its own tab or edit it in a modal.
@@ -77,7 +78,7 @@ Use **Focus Mode** to keep the spec browser central while leaving AI Chat availa
 
 ## Supported files
 
-Ultimate Spec Explorer renders Markdown, Mermaid (`.mmd`, `.mermaid`), standalone HTML diagrams, images, Excel (`.xlsx`), delimited data (`.csv`, `.tsv`), and email metadata (`.eml`, `.msg`). Other files open in VS Code's normal editor or an installed viewer.
+Ultimate Spec Explorer renders Markdown, Mermaid (`.mmd`, `.mermaid`), standalone HTML diagrams and pages, images, Excel (`.xlsx`), delimited data (`.csv`, `.tsv`), and email metadata (`.eml`, `.msg`). Other files open in VS Code's normal editor or an installed viewer.
 
 ## Requirements
 
