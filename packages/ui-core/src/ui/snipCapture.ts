@@ -40,6 +40,9 @@ export function findSnipTarget(from: Element): SnipTarget | null {
   const card = from.closest('.sb-diagram-card');
   const frame = card?.querySelector<HTMLIFrameElement>('iframe.sb-diagram-iframe');
   if (frame) return { kind: 'iframe', el: frame };
+  const pageCard = from.closest('.sb-html-page-card');
+  const pageFrame = pageCard?.querySelector<HTMLIFrameElement>('iframe.sb-html-page-iframe');
+  if (pageFrame) return { kind: 'iframe', el: pageFrame };
   return null;
 }
 

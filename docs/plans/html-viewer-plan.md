@@ -1,6 +1,6 @@
 # Plan: HTML Viewer — Save Diagrams in Place, Preview Other HTML, Cite for Chat
 
-Status: **Draft v3** (2026-12-04). Not started.
+Status: **Implemented** (2026-12-04) on branch `ccr-3ab0fcae-rmy0c6` in both repos. Not yet merged or released; the spec browser's in-place HTML save needs the skill release (Ultimate Diagram 1.7.0).
 Repos: `ultimate-spec-workspace` (`packages/ui-core`, `packages/ide-ext`, `packages/web`) and `ultimate-diagraming-skill` (the `ultimate-diagram` npm package: `assets/shell/shell.js`).
 Builds on: Standalone HTML Diagrams (`project-summary.md` §D), Review Mode / Cite for Chat (§A), the standalone file view in `ui/app.ts` `loadFile()`, the diagram card in `diagrams/diagramRouter.ts`, and frame snips (`diagrams/diagramInteraction.ts` host script, `ui/snipCapture.ts`).
 

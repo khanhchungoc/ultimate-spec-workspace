@@ -14,7 +14,6 @@ import {
   type HtmlReviewMark,
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
-import { parseLocalMarkdownLink } from '../markdown/linkSlicer.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
@@ -1132,8 +1131,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       sourceMode: inline ? 'inline' : 'external',
       renderSourceHtml: (text) => renderCodeBlockHtml(text, 'html'),
       onOpenInTextEditor: () => void adapter.openSourceFile?.(relPath, relPath),
-      onOpenLocalLink: (href) => {
-        const parsed = parseLocalMarkdownLink(href, relPath);
+      // The page gives links as written; resolve them against the page's own folder.
+      onOpenLocalLink: (href, hash) => {
+        const parsed = parseLocalMarkdownLink(hash ? `${href}#${hash}` : href, relPath);
         if (parsed.targetPath) openLinkedPath(parsed.targetPath, parsed.headingSlug);
       },
       onOpenExternalLink: (url) => {
@@ -5223,7 +5223,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"]';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(

@@ -47,46 +47,6 @@ def resolve_source(explicit: str | None, repo_root: Path) -> tuple[Path, tempfil
     return Path(tmp.name), tmp
 
 
-def patch_shell_js(raw_shell_js: str) -> str:
-    save_hook = (
-        'if (document.querySelector(\'meta[name="sb-mermaid-host"]\') && window.parent !== window && typeof plugin.toMermaid === \'function\') {\n'
-        "  const mmd = plugin.toMermaid(mermaidData(), { palette: SWATCHES.map((w) => w.hex), stock: true });\n"
-        "  window.parent.postMessage({ type: 'save-mermaid-diagram', mermaid: mmd }, '*');\n"
-        "  savedJson = JSON.stringify(chartData);\n"
-        "  everSaved = true;\n"
-        "  updateStatus(false);\n"
-        "  motion.pulseEl(btnSave.querySelector('svg'));\n"
-        "  return;\n"
-        "}\n"
-    )
-    if "async function saveToFile() {" not in raw_shell_js:
-        raise RuntimeError("Could not find saveToFile() in ultimate-diagraming-skill/assets/shell/shell.js")
-    patched = raw_shell_js.replace(
-        "async function saveToFile() {",
-        "async function saveToFile() {\n" + save_hook,
-        1,
-    )
-
-    msg_hook = (
-        '\nif (document.querySelector(\'meta[name="sb-mermaid-host"]\') && window.parent !== window) {\n'
-        "  window.addEventListener('message', (event) => {\n"
-        "    const msg = event && event.data;\n"
-        "    if (!msg || typeof msg !== 'object') return;\n"
-        "    if (msg.type === 'export-png') {\n"
-        "      const btn = document.querySelector('[data-export=\"png\"]');\n"
-        "      if (btn) btn.click();\n"
-        "    } else if (msg.type === 'set-theme' && (msg.theme === 'light' || msg.theme === 'dark')) {\n"
-        "      applyTheme(msg.theme, false, false);\n"
-        "    }\n"
-        "  });\n"
-        "}\n"
-    )
-    anchor = "btnSave.addEventListener('click', saveToFile);"
-    if anchor not in patched:
-        raise RuntimeError("Could not find btnSave click listener in ultimate-diagraming-skill/assets/shell/shell.js")
-    return patched.replace(anchor, anchor + msg_hook, 1)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Sync Ultimate Diagram assets into ui-core.")
     parser.add_argument("--source", help="Path to local ultimate-diagraming-skill checkout")
@@ -141,7 +101,9 @@ def main() -> None:
 
         # 3. Pre-built type bundles
         shell_html = (assets / "shell" / "shell.html").read_text(encoding="utf8")
-        patched_shell_js = patch_shell_js((assets / "shell" / "shell.js").read_text(encoding="utf8"))
+        # Saving, Export PNG and theme changes in the host frame use the skill's Host Contract v1
+        # (references/host-contract.md); the host sends `diagram-host-hello` with mode "mermaid".
+        patched_shell_js = (assets / "shell" / "shell.js").read_text(encoding="utf8")
         notes_js = (assets / "shell" / "notes.js").read_text(encoding="utf8").rstrip("\n")
         minified_shell_js = layout_engine.minify_js(patched_shell_js.rstrip("\n") + "\n" + notes_js)
 
@@ -168,7 +130,6 @@ def main() -> None:
             parts["PAGE_TITLE"] = "__SB_TITLE__"
             parts["DATA"] = "__SB_DATA__"
             parts["THEME"] = (
-                '\n  <meta name="sb-mermaid-host" content="1">'
                 '\n  <script>document.documentElement.setAttribute("data-theme","__SB_THEME__");</script>'
             )
 
