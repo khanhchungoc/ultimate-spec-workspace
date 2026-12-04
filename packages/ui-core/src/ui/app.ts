@@ -162,10 +162,12 @@ import {
   resolveSavedTableWidths,
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
-import { findNearestTableBorder, mountTableEditor } from './tableEditor.ts';
+import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
 import {
   computeColHandlePosition,
+  computeInsertLayout,
   computeRowHandlePosition,
+  setColumnEdgeHot,
   selectionToCsv,
   selectionToMarkdown,
 } from './tableSelection.ts';
@@ -2767,19 +2769,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     insertMarkerBtn.style.display = 'none';
     insertMarkerBtn.style.transform = 'translate(-50%, -50%)';
 
-    wrapper.append(rowHandleBtn, colHandleBtn, insertMarkerBtn, ctxMenu);
+    const insertLineEl = document.createElement('div');
+    insertLineEl.className = 'sb-table-insert-line';
+    insertLineEl.setAttribute('aria-hidden', 'true');
+    insertLineEl.style.display = 'none';
+
+    wrapper.append(rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
 
     let colWidths = [...(block.table.colWidths ?? [])];
     let colgroup = tableEl.querySelector('colgroup') as HTMLTableColElement | null;
     const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
-    thEls.forEach((th, colIdx) => {
+    const addResizeHandle = (cellEl: HTMLElement, th: HTMLElement, colIdx: number) => {
       const resizeHandle = document.createElement('span');
       resizeHandle.className = 'sb-col-resize-handle';
       resizeHandle.dataset.col = String(colIdx);
       resizeHandle.title = 'Drag to resize column';
+      let dragging = false;
+      resizeHandle.addEventListener('mouseenter', () => setColumnEdgeHot(tableEl, colIdx, true));
+      resizeHandle.addEventListener('mouseleave', () => {
+        if (!dragging) setColumnEdgeHot(tableEl, colIdx, false);
+      });
       resizeHandle.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        dragging = true;
         suppressNextClickBlockId = block.id;
         const startX = e.clientX;
         const startWidth =
@@ -2828,6 +2841,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const onMouseUp = () => {
           document.removeEventListener('mousemove', onMouseMove);
           document.removeEventListener('mouseup', onMouseUp);
+          dragging = false;
+          setColumnEdgeHot(tableEl, colIdx, false);
           saveTableColumnWidths(blocks, blockIdx, [...colWidths]);
           scheduleStickyUpdate();
         };
@@ -2835,7 +2850,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         document.addEventListener('mousemove', onMouseMove);
         document.addEventListener('mouseup', onMouseUp);
       });
-      th.appendChild(resizeHandle);
+      cellEl.appendChild(resizeHandle);
+    };
+    thEls.forEach((th, colIdx) => addResizeHandle(th, th, colIdx));
+    tableEl.querySelectorAll('tbody tr').forEach((tr) => {
+      Array.from(tr.children).forEach((td, colIdx) => {
+        if (thEls[colIdx]) addResizeHandle(td as HTMLElement, thEls[colIdx], colIdx);
+      });
     });
 
     const fitTable = () => {
@@ -2856,9 +2877,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
     let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
 
+    /** Expand sits right beside the table's top-right corner (above it when the table fills the width). */
+    const placeSpotlightButton = (btn: HTMLElement) => {
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const t = tableEl.getBoundingClientRect();
+      const w = btn.offsetWidth || 24;
+      const beside = t.right - wrapperRect.left + 8;
+      const fits = beside + w <= wrapperRect.width;
+      btn.style.left = `${Math.round(fits ? beside : t.right - wrapperRect.left - w)}px`;
+      btn.style.top = `${Math.round(fits ? t.top - wrapperRect.top : t.top - wrapperRect.top - w - 6)}px`;
+      btn.style.right = 'auto';
+    };
+
     const hideInsertMarker = () => {
       activeInsertMarker = null;
       insertMarkerBtn.style.display = 'none';
+      insertLineEl.style.display = 'none';
     };
 
     const cancelHideHandles = () => {
@@ -2915,6 +2949,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         thLeft: thRect.left,
         thRight: thRect.right,
         thTop: thRect.top,
+        thBottom: thRect.bottom,
         containerLeft: wrapRect.left,
         containerRight: wrapRect.right,
         wrapLeft: wrapperRect.left,
@@ -3035,6 +3070,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         cancelHideHandles();
         return;
       }
+      if (target.closest('.sb-col-resize-handle')) {
+        hideInsertMarker();
+        return;
+      }
       if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
         cancelHideHandles();
         hideInsertMarker();
@@ -3061,18 +3100,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         scheduleHideHandles();
       }
 
+      const spotlightBtnEl = wrapper.querySelector('.sb-table-spotlight-btn') as HTMLElement | null;
+      if (spotlightBtnEl) placeSpotlightButton(spotlightBtnEl);
       const tableRect = tableEl.getBoundingClientRect();
       const wrapRect = wrapEl.getBoundingClientRect();
-      const threshold = 14;
-      if (
-        e.clientX < tableRect.left - threshold ||
-        e.clientX > tableRect.right + threshold ||
-        e.clientY < tableRect.top - threshold ||
-        e.clientY > tableRect.bottom + threshold
-      ) {
-        hideInsertMarker();
-        return;
-      }
       const rowRects = Array.from(tableEl.querySelectorAll('tbody tr')).map((el) => {
         const r = el.getBoundingClientRect();
         return { top: r.top, bottom: r.bottom };
@@ -3081,23 +3112,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const r = el.getBoundingClientRect();
         return { left: r.left, right: r.right };
       });
-      const hit = findNearestTableBorder({ x: e.clientX, y: e.clientY }, rowRects, colRects, threshold);
+      const headerBottom = tableEl.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
+      const hit = resolveInsertTarget(
+        { x: e.clientX, y: e.clientY },
+        { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+        rowRects,
+        colRects
+      );
       if (!hit || (hit.axis === 'col' && (hit.pos < wrapRect.left - 4 || hit.pos > wrapRect.right + 4))) {
         hideInsertMarker();
         return;
       }
       const wrapperRect = wrapper.getBoundingClientRect();
+      const layout = computeInsertLayout({
+        axis: hit.axis,
+        pos: hit.pos,
+        tableTop: tableRect.top,
+        tableBottom: tableRect.bottom,
+        gridLeft: wrapRect.left,
+        gridRight: Math.min(tableRect.right, wrapRect.right),
+        wrapLeft: wrapperRect.left,
+        wrapTop: wrapperRect.top,
+      });
       activeInsertMarker = hit;
       insertMarkerBtn.dataset.axis = hit.axis;
       insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
       insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
       insertMarkerBtn.style.display = 'inline-flex';
+      insertMarkerBtn.style.left = `${layout.marker.left}px`;
+      insertMarkerBtn.style.top = `${layout.marker.top}px`;
+      Object.assign(insertLineEl.style, {
+        display: 'block',
+        left: `${layout.line.left}px`,
+        top: `${layout.line.top}px`,
+        width: `${layout.line.width}px`,
+        height: `${layout.line.height}px`,
+      });
+      // The row ⋯ and the row + share the left strip: only one shows at a time.
       if (hit.axis === 'row') {
-        insertMarkerBtn.style.top = `${Math.round(hit.pos - wrapperRect.top)}px`;
-        insertMarkerBtn.style.left = `${Math.round(wrapRect.left - wrapperRect.left)}px`;
-      } else {
-        insertMarkerBtn.style.top = `${Math.round(tableRect.top - wrapperRect.top)}px`;
-        insertMarkerBtn.style.left = `${Math.round(hit.pos - wrapperRect.left)}px`;
+        rowHandleBtn.classList.remove('visible');
+        rowHandleBtn.style.display = 'none';
       }
     });
 
