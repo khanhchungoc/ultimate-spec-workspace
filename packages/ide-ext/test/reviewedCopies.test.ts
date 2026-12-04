@@ -93,3 +93,49 @@ test('a damaged index starts empty instead of failing', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('delete, keys and size', async () => {
+  const dir = tempDir();
+  try {
+    const store = createReviewedCopyStore(dir, { maxEntries: 7, maxBytes: 99 });
+    assert.equal(store.maxEntries, 7);
+    assert.equal(store.maxBytes, 99);
+    assert.equal(await store.size(), 0);
+    await store.set('a.md', 'A');
+    await store.set('b/c.md', 'C');
+    assert.deepEqual((await store.keys()).sort(), ['a.md', 'b/c.md']);
+    assert.equal(await store.size(), 2);
+    await store.delete('a.md');
+    await store.delete('missing.md');
+    assert.equal(await store.get('a.md'), null);
+    assert.equal(await store.size(), 1);
+    assert.equal(await createReviewedCopyStore(dir).size(), 1);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('setMany stores many copies, saves the index once, and respects the rules', async () => {
+  const dir = tempDir();
+  const origRename = fs.promises.rename;
+  let renames = 0;
+  fs.promises.rename = (async (...a: Parameters<typeof origRename>) => {
+    renames++;
+    return origRename(...a);
+  }) as typeof origRename;
+  try {
+    const store = createReviewedCopyStore(dir, { maxEntries: 250, maxBytes: 10 });
+    const entries = Array.from({ length: 300 }, (_, i) => ({ key: `f${i}.md`, text: `t${i}` }));
+    entries.push({ key: 'big.md', text: 'x'.repeat(50) });
+    await store.setMany(entries);
+    assert.equal(renames, 1);
+    assert.equal(await store.size(), 250);
+    assert.equal(await store.get('big.md'), null);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).length, 250);
+    assert.equal(await createReviewedCopyStore(dir).size(), 250);
+  } finally {
+    fs.promises.rename = origRename;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

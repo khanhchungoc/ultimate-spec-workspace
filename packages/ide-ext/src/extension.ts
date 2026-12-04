@@ -10,6 +10,7 @@ import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
+import { scanReviewedCopies, type ReviewedScanResult, type ScanFile } from './reviewedScan';
 import {
   decideSkillPrompt,
   installBundledSkill,
@@ -500,6 +501,47 @@ function requestFileNote(relPath: string) {
 }
 
 /** Folders opened or closed in one file list: show the same in every other one. */
+/** A reviewed copy was saved or forgotten in one tab: the other tabs refresh that file's changes. */
+function broadcastReviewedCopyChanged(relPath: string, except: vscode.Webview) {
+  for (const webview of specBrowserWebviews) {
+    if (webview !== except) safePostMessage(webview, { type: 'reviewedCopyChanged', path: relPath });
+  }
+}
+
+function flattenMarkdownFiles(nodes: FileTreeNode[], out: string[] = []): string[] {
+  for (const node of nodes) {
+    if (node.kind === 'dir') flattenMarkdownFiles(node.children ?? [], out);
+    else if (node.path.toLowerCase().endsWith('.md')) out.push(node.path);
+  }
+  return out;
+}
+
+/** One folder scan serves every tab that opens within a few seconds of each other. */
+let recentScan: { at: number; result: Promise<ReviewedScanResult> } | null = null;
+const SCAN_REUSE_MS = 10_000;
+
+function scanWorkspaceReviewedCopies(store: ReviewedCopyStore, fallbackRootDir: string): Promise<ReviewedScanResult> {
+  if (recentScan && Date.now() - recentScan.at < SCAN_REUSE_MS) return recentScan.result;
+  const files: ScanFile[] = [];
+  for (const rel of flattenMarkdownFiles(listWorkspaceTree(fallbackRootDir))) {
+    const target = resolveWorkspacePath(rel, fallbackRootDir);
+    if (!target) continue;
+    let size: number;
+    try {
+      size = fs.statSync(target.resolved).size;
+    } catch {
+      continue;
+    }
+    files.push({ key: rel, size, read: () => fs.promises.readFile(target.resolved, 'utf8') });
+  }
+  const result = scanReviewedCopies(store, files);
+  recentScan = { at: Date.now(), result };
+  result.catch(() => {
+    recentScan = null;
+  });
+  return result;
+}
+
 function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
   for (const webview of specBrowserWebviews) {
     if (webview !== except) safePostMessage(webview, { type: 'expandedDirs', dirs });
@@ -1019,10 +1061,28 @@ function bindSpecBrowserWebview(
               break;
             }
             await reviewedCopies.set(rel, msg.text);
+            broadcastReviewedCopyChanged(rel, webviewPanel.webview);
             reply(true, null);
           }
           break;
         }
+        case 'deleteReviewedCopy': {
+          const rel = String(msg.relativePath ?? '');
+          if (reviewedCopies && rel && resolveWorkspacePath(rel, fallbackRootDir)) {
+            await reviewedCopies.delete(rel);
+            broadcastReviewedCopyChanged(rel, webviewPanel.webview);
+          }
+          reply(true, null);
+          break;
+        }
+        case 'scanReviewedCopies':
+          reply(
+            true,
+            reviewedCopies
+              ? await scanWorkspaceReviewedCopies(reviewedCopies, fallbackRootDir)
+              : { changed: [], deleted: [], untracked: 0 }
+          );
+          break;
         case 'gitGetLog':
         case 'gitGetFileAtCommit': {
           const rel = String(msg.relativePath ?? '');
@@ -1387,6 +1447,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const addFileNoteListeners = new Set();
     const reviewNoticeListeners = new Set();
     const treeChangedListeners = new Set();
+    const reviewedCopyListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -1400,6 +1461,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         externalListeners.forEach((cb) => cb(msg));
       } else if (msg.type === 'fileActivity') {
         fileActivityListeners.forEach((cb) => cb(msg.path, msg.kind));
+      } else if (msg.type === 'reviewedCopyChanged') {
+        reviewedCopyListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'switchFile') {
         switchFileListeners.forEach((cb) => cb(msg.path, msg.headingSlug));
       } else if (msg.type === 'diagramSaved') {
@@ -1449,6 +1512,12 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       },
       getReviewedCopy: (relativePath) => callHost('getReviewedCopy', { relativePath }),
       saveReviewedCopy: (relativePath, text) => callHost('saveReviewedCopy', { relativePath, text }),
+      deleteReviewedCopy: (relativePath) => callHost('deleteReviewedCopy', { relativePath }),
+      scanReviewedCopies: () => callHost('scanReviewedCopies'),
+      onReviewedCopyChanged: (cb) => {
+        reviewedCopyListeners.add(cb);
+        return () => reviewedCopyListeners.delete(cb);
+      },
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),

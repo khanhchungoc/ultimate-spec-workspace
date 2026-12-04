@@ -2,6 +2,7 @@ import type {
   ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
+  ReviewedScanResult,
   StorageAdapter,
   UserSettings,
 } from '../../ui-core/src/adapter.ts';
@@ -10,6 +11,7 @@ import {
   isSpecBrowserFile,
   SPEC_TEXT_EXTENSIONS,
 } from '../../ui-core/src/previews/previewTypes.ts';
+import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
 import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
 
 /**
@@ -22,6 +24,9 @@ const SKIP_NAMES = new Set([
   '.venv', 'venv', '.next', '.nuxt', '.gradle', '.terraform',
 ]);
 const SNIP_DIR = '.spec-review/snips';
+/** Closed files are compared at most this often. */
+const SWEEP_EVERY_MS = 5000;
+const SCAN_BATCH = 20;
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
 
 /** Everything the web host needs from the page around it (the browser, or fakes in tests). */
@@ -47,7 +52,14 @@ export interface WebHostEnv {
   reviewedCopies?: {
     get(key: string): Promise<string | null>;
     set(key: string, text: string): Promise<void>;
+    delete?(key: string): Promise<void>;
+    /** Stored keys that start with `prefix`. */
+    keys?(prefix: string): Promise<string[]>;
+    /** Number of stored copies. */
+    size?(): Promise<number>;
   };
+  /** Clock in ms (tests inject one). Default: Date.now. */
+  now?(): number;
 }
 
 export interface WebAdapter extends StorageAdapter {
@@ -93,6 +105,12 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   let diagramDoc = '';
   let diagramPaths: string[] = [];
   let lastTree: Set<string> | null = null;
+  /** Closed Markdown files: "modified:size" last seen, and when the last sweep ran. */
+  const seen = new Map<string, string>();
+  let lastSweep = -Infinity;
+  const now = () => (env.now ? env.now() : Date.now());
+  const isMarkdown = (path: string) => path.toLowerCase().endsWith('.md');
+  const copyKey = (rel: string) => `${store.name}\u0000${inside(rel)}`;
 
   const external = listeners<[ExternalChangeEvent]>();
   const activity = listeners<[string, 'created' | 'changed' | 'deleted']>();
@@ -176,6 +194,84 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     return out;
   }
 
+  /** Cheap pass over closed Markdown files: only last-modified time and size, never contents. */
+  async function sweepClosedFiles() {
+    if (!lastTree) return;
+    const t = now();
+    if (t - lastSweep < SWEEP_EVERY_MS) return;
+    lastSweep = t;
+    const paths = [...lastTree].filter((p) => isMarkdown(p) && p !== currentPath);
+    for (const path of [...seen.keys()]) if (!paths.includes(path)) seen.delete(path);
+    for (const path of paths) {
+      let info;
+      try {
+        info = await store.info(path);
+      } catch {
+        continue;
+      }
+      if (!info) {
+        seen.delete(path);
+        continue;
+      }
+      const stamp = `${info.modifiedAt}:${info.size}`;
+      const before = seen.get(path);
+      seen.set(path, stamp);
+      if (before !== undefined && before !== stamp) activity.emit(path, 'changed');
+    }
+  }
+
+  async function scanReviewedCopies(): Promise<ReviewedScanResult> {
+    const copies = env.reviewedCopies;
+    const result: ReviewedScanResult = { changed: [], deleted: [], untracked: 0 };
+    if (!copies) return result;
+    const all = [...flattenFiles(await walk(''))];
+    const markdown = all.filter(isMarkdown);
+    const lf = (t: string) => t.replace(/\r\n/g, '\n');
+    let stored = copies.size ? await copies.size() : 0;
+    for (let i = 0; i < markdown.length; i += SCAN_BATCH) {
+      await Promise.all(
+        markdown.slice(i, i + SCAN_BATCH).map(async (path) => {
+          try {
+            const info = await store.info(path);
+            if (!info) return;
+            if (info.size > MAX_REVIEWED_CHARS) {
+              result.untracked++;
+              return;
+            }
+            const text = decoder.decode(await store.readBytes(path));
+            if (text.length > MAX_REVIEWED_CHARS) {
+              result.untracked++;
+              return;
+            }
+            const copy = await copies.get(copyKey(path));
+            if (copy !== null) {
+              if (lf(copy) !== lf(text)) result.changed.push(path);
+            } else if (stored < MAX_REVIEWED) {
+              await copies.set(copyKey(path), text);
+              stored++;
+            } else {
+              result.untracked++;
+            }
+          } catch {
+            // Unreadable file: skipped this time.
+          }
+        })
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    if (copies.keys) {
+      const prefix = `${store.name}\u0000`;
+      const present = new Set(all);
+      for (const key of await copies.keys(prefix)) {
+        const path = key.slice(prefix.length);
+        if (!present.has(path)) result.deleted.push(path);
+      }
+    }
+    result.changed.sort();
+    result.deleted.sort();
+    return result;
+  }
+
   async function changed(path: string): Promise<boolean> {
     const info = await store.info(path);
     const before = known.get(path);
@@ -251,10 +347,14 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     copyToClipboard: (text) => env.copyText(text),
     // Copies are keyed by folder name + path (two folders with the same name share copies).
-    getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(`${store.name}\u0000${inside(rel)}`) : null),
+    getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(copyKey(rel)) : null),
     saveReviewedCopy: async (rel, text) => {
-      await env.reviewedCopies?.set(`${store.name}\u0000${inside(rel)}`, text);
+      await env.reviewedCopies?.set(copyKey(rel), text);
     },
+    deleteReviewedCopy: async (rel) => {
+      await env.reviewedCopies?.delete?.(copyKey(rel));
+    },
+    scanReviewedCopies,
     // No merge editor in a browser: the conflict stays in the file for the user to fix.
     openMergeEditor: async () => {},
     async getSettings() {
@@ -313,6 +413,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           removed.forEach((p) => activity.emit(p, 'deleted'));
         }
       }
+      await sweepClosedFiles();
       if (!currentPath) return;
       const docChanged = await changed(currentPath);
       const watched =

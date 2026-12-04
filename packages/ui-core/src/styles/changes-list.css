@@ -1,0 +1,201 @@
+/* Changes list: bottom-left label + panel (the Review tray and Jump pill sit bottom-right). */
+.sb-changes {
+  position: fixed;
+  left: calc(var(--space-16) + var(--sb-changes-left-offset, 0px));
+  bottom: var(--space-16);
+  z-index: var(--sb-z-popover);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  max-width: calc(100vw - 2 * var(--space-16));
+  font-size: var(--text-sm);
+  color: var(--sb-fg);
+}
+
+.sb-changes[hidden],
+.sb-changes [hidden] {
+  display: none;
+}
+
+.sb-changes-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-12);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-pill);
+  background: var(--sb-surface);
+  color: var(--sb-fg);
+  box-shadow: var(--shadow-lg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-changes-label:hover {
+  background: var(--sb-hover);
+}
+
+.sb-changes-label:focus-visible,
+.sb-changes button:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+}
+
+.sb-changes-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sb-muted);
+}
+
+.sb-changes-label.is-changing .sb-changes-dot {
+  background: var(--sb-accent);
+  animation: sbChangesPulse 1.2s ease-in-out infinite;
+}
+
+.sb-changes-panel {
+  width: 360px;
+  max-width: 100%;
+  max-height: 50vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.sb-changes-header,
+.sb-changes-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-12) var(--space-4);
+}
+
+.sb-changes-nav {
+  padding-top: 0;
+  border-bottom: 1px solid var(--sb-border);
+  padding-bottom: var(--space-8);
+}
+
+.sb-changes-title {
+  font-weight: 600;
+}
+
+.sb-changes-spacer {
+  flex: 1;
+}
+
+.sb-changes-position,
+.sb-changes-counts {
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.sb-changes-body,
+.sb-changes-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-changes-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) 0;
+}
+
+.sb-changes-file-row,
+.sb-changes-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 2px var(--space-8);
+}
+
+.sb-changes-file.is-active > .sb-changes-file-row {
+  background: var(--sb-hover);
+}
+
+.sb-changes-chevron,
+.sb-changes-chevron-spacer {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.sb-changes-path,
+.sb-changes-line-text {
+  min-width: 0;
+  flex: 1;
+  padding: 2px var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sb-changes-path:hover,
+.sb-changes-line-text:hover {
+  text-decoration: underline;
+}
+
+.sb-changes-lines {
+  padding-left: var(--space-16);
+}
+
+.sb-changes-line-text {
+  color: var(--sb-secondary);
+}
+
+.sb-changes-open,
+.sb-changes-updating {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--sb-hover);
+  color: var(--sb-muted);
+  font-size: var(--text-xs);
+}
+
+.sb-changes-updating {
+  animation: sbChangesPulse 1.2s ease-in-out infinite;
+}
+
+.sb-changes-icon-btn[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sb-changes-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+@keyframes sbChangesPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-changes-label.is-changing .sb-changes-dot,
+  .sb-changes-updating {
+    animation: none;
+  }
+}
