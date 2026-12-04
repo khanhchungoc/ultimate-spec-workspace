@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- File info now holds History as an accordion under File metadata; the separate History tab is gone. Both start expanded in the side panel; the File metadata copy shown inside the document starts collapsed.
 - Plain text files (`.txt`, `.log`, `.json`, `.yaml`) now open in the spec browser as a read-only text view, and in the file list and right-click menu.
 - Outline pane: bigger, brighter text and opens at a quarter of the window height. Folder icons get their own colour, the copy-link button matches the row text, and the folder guide line now starts right under its chevron.
 - Hover or right-click a link to get a toolbar: for local links, Open in Tab, Quick Popup, Expand Below and Edit Link; for web links, Edit Link only. Click and middle-click work as before.

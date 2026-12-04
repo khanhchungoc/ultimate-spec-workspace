@@ -295,7 +295,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
   let historyPanelPath = '';
-  let activeHistoryHostEl: HTMLElement | null = null;
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
   let reviewedCopyPath = '';
   /** Last reviewed copy written to (or read from) the host, per file. */
@@ -306,6 +305,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let changes: ChangesController | null = null;
   let openCommentsCount = 0;
   let fileMetadataCollapsed = true;
+  /** Side panel accordions start expanded; the narrow in-document copy starts collapsed. */
+  let panelMetaOpen = true;
+  let panelHistoryOpen = true;
   let detailsCollapsed = false;
   let activeOutlineId = '';
   let hasRightPanelContent = false;
@@ -654,10 +656,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeOutlineHostEl && tab !== rightPanelTab) {
       activeOutlineHostEl.hidden = false;
     }
-    if (activeHistoryHostEl) {
-      activeHistoryHostEl.hidden = tab !== 'history';
-    }
-    if (visible && tab === 'history') {
+    if (visible && tab === 'outline' && panelHistoryOpen) {
       historyPanel?.ensureLoaded();
     }
     rightPanelEl.querySelectorAll<HTMLElement>('[data-rp-tab]').forEach((tabBtn) => {
@@ -685,14 +684,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return Boolean(adapter.capabilities.gitHistory && adapter.git && activePath && isMarkdownFile(activePath));
   }
 
-  /** The saved tab, unless it is History and history is not offered for this file. */
   function shownRightPanelTab(): RightPanelTab {
-    return rightPanelTab === 'history' && !historyAvailable() ? 'outline' : rightPanelTab;
+    return rightPanelTab;
   }
 
   function setRightPanelTab(tab: RightPanelTab, ensureOpen = true) {
-    // Re-read the list each time History is picked again (a commit may have happened meanwhile).
-    if (tab === 'history' && rightPanelTab !== 'history') historyPanel?.reload();
+    // Re-read the list when File info is shown again (a commit may have happened meanwhile).
+    if (tab === 'outline' && rightPanelTab !== 'outline') historyPanel?.reload();
     rightPanelTab = tab;
     if (ensureOpen) {
       rightPanelCollapsed = false;
@@ -800,7 +798,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
     }
-    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments' || settings.rightPanelTab === 'history') {
+    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
       rightPanelTab = settings.rightPanelTab;
     }
     if (typeof settings.detailsCollapsed === 'boolean') {
@@ -4580,14 +4578,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         loadState: activeFileMetaState,
       }),
       open: !fileMetadataCollapsed,
-      onToggle: (isOpen) => {
-        setFileMetadataCollapsed(!isOpen);
-        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
-          if (el !== narrowFileMeta && el.open !== isOpen) {
-            el.open = isOpen;
-          }
-        });
-      },
+      onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
     });
     narrowFileMeta.classList.add('sb-narrow-only');
     hostEl.appendChild(narrowFileMeta);
@@ -4664,6 +4655,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
     });
     return historyPanel;
+  }
+
+  /** File info's History accordion: the file's commit list, open by default in the side panel. */
+  function historyAccordion(): HTMLDetailsElement {
+    const details = document.createElement('details');
+    details.className = 'sb-file-meta-panel';
+    details.open = panelHistoryOpen;
+    details.setAttribute('aria-label', 'History');
+    const summary = document.createElement('summary');
+    summary.className = 'sb-file-meta-summary';
+    summary.innerHTML = '<span class="sb-file-meta-title">History</span>';
+    const body = document.createElement('div');
+    body.className = 'sb-file-meta-body';
+    body.appendChild(historyPanelForActiveFile().el);
+    details.append(summary, body);
+    details.addEventListener('toggle', () => {
+      panelHistoryOpen = details.open;
+      if (details.open) historyPanel?.ensureLoaded();
+    });
+    return details;
   }
 
   /** Close the open block editor before the document is re-rendered as a diff. */
@@ -4767,7 +4778,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
-    activeHistoryHostEl = null;
     hasRightPanelContent = Boolean(activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
@@ -4786,11 +4796,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-right-panel-tabs" role="tablist" aria-label="Right panel views">
         <button type="button" role="tab" id="sb-rp-tab-outline" class="sb-right-panel-tab" data-rp-tab="outline" aria-controls="sb-rp-pane-outline" aria-selected="${String(rightPanelTab === 'outline')}">${outlineLabel}</button>
         <button type="button" role="tab" id="sb-rp-tab-comments" class="sb-right-panel-tab" data-rp-tab="comments" aria-controls="sb-rp-pane-comments" aria-selected="${String(rightPanelTab === 'comments')}"><span>Comments</span>${commentsBadgeHtml}</button>
-        ${showHistory ? `<button type="button" role="tab" id="sb-rp-tab-history" class="sb-right-panel-tab" data-rp-tab="history" aria-controls="sb-rp-pane-history" aria-selected="${String(rightPanelTab === 'history')}">History</button>` : ''}
       </div>
     `;
     const toTab = (value: string | undefined): RightPanelTab =>
-      value === 'comments' || value === 'history' ? value : 'outline';
+      value === 'comments' ? value : 'outline';
     const tabBtns = Array.from(topBar.querySelectorAll<HTMLButtonElement>('[data-rp-tab]'));
     tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4825,16 +4834,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
     rightPanelEl.append(outlineHost, commentsHost);
-    if (showHistory) {
-      const historyHost = document.createElement('div');
-      historyHost.id = 'sb-rp-pane-history';
-      historyHost.className = 'sb-right-panel-pane sb-history-pane';
-      historyHost.setAttribute('role', 'tabpanel');
-      historyHost.setAttribute('aria-labelledby', 'sb-rp-tab-history');
-      historyHost.appendChild(historyPanelForActiveFile().el);
-      activeHistoryHostEl = historyHost;
-      rightPanelEl.appendChild(historyHost);
-    }
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -4849,17 +4848,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         fileMeta: metaForActive,
         loadState: activeFileMetaState,
       }),
-      open: !fileMetadataCollapsed,
+      open: panelMetaOpen,
       onToggle: (isOpen) => {
-        setFileMetadataCollapsed(!isOpen);
-        container.querySelectorAll<HTMLDetailsElement>('.sb-file-meta-panel[aria-label="File metadata"]').forEach((el) => {
-          if (el !== fileMetaSection && el.open !== isOpen) {
-            el.open = isOpen;
-          }
-        });
+        panelMetaOpen = isOpen;
       },
     });
     infoCard.appendChild(fileMetaSection);
+    if (showHistory) infoCard.appendChild(historyAccordion());
+    if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') historyPanel?.ensureLoaded();
 
     setActiveOutlineItem(activeOutlineId, true);
   }
