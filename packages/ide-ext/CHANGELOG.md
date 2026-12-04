@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The link toolbar now appears above the link (below only when there is no room) and uses icons instead of text labels; hover an icon for its name.
 - The Fit button is gone from the top bar while editing a table. "Fit table to width" is still in the table's menu.
 - The full-screen table view now really fills the window and stretches the columns to fit. The "Edit as Markdown" buttons are gone everywhere, the TSV button is removed, and Fit no longer shows in full screen, where it did nothing.
 - Table controls rebuilt so nothing overlaps: the column ⋯ sits inside its header cell (above it for narrow columns), the row ⋯ in a strip left of the table, Expand beside the table's top-right corner. The Insert + sits outside the table, exactly centred on a guide line that shows where the new row or column goes; the row ⋯ steps aside while it shows. You can now resize a column by dragging any cell's border, not just the header, and the whole border lights up.
