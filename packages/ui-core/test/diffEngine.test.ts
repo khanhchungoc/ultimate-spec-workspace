@@ -339,19 +339,27 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
     set innerHTML(html: string) {
       this._innerHTML = html;
       this.children = [];
+      const metaEl = new StubElement('span', this.ownerDocument);
+      metaEl.className = 'sb-jump-compare-meta';
+      const labelEl = new StubElement('span', this.ownerDocument);
+      labelEl.className = 'sb-jump-compare-label';
       const countEl = new StubElement('span', this.ownerDocument);
       countEl.className = 'sb-jump-count';
       const prevBtn = new StubElement('button', this.ownerDocument);
       prevBtn.attrs.set('data-jump-act', 'prev');
       const nextBtn = new StubElement('button', this.ownerDocument);
       nextBtn.attrs.set('data-jump-act', 'next');
-      const modeBtn = new StubElement('button', this.ownerDocument);
-      modeBtn.attrs.set('data-jump-act', 'mode');
+      const sepEl = new StubElement('span', this.ownerDocument);
+      sepEl.className = 'sb-jump-sep';
       const accBtn = new StubElement('button', this.ownerDocument);
       accBtn.attrs.set('data-jump-act', 'accept-all');
       const rejBtn = new StubElement('button', this.ownerDocument);
       rejBtn.attrs.set('data-jump-act', 'reject-all');
-      this.children.push(countEl, prevBtn, nextBtn, modeBtn, accBtn, rejBtn);
+      const exitSepEl = new StubElement('span', this.ownerDocument);
+      exitSepEl.className = 'sb-jump-sep sb-jump-exit-sep';
+      const exitBtn = new StubElement('button', this.ownerDocument);
+      exitBtn.attrs.set('data-jump-act', 'exit-compare');
+      this.children.push(metaEl, labelEl, countEl, prevBtn, nextBtn, sepEl, accBtn, rejBtn, exitSepEl, exitBtn);
     }
 
     get innerHTML() {
@@ -418,11 +426,13 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
   const jumped: string[] = [];
   let acceptedAll = 0;
   let rejectedAll = 0;
+  let exitedCompare = 0;
 
   const ctrl = createJumpPillController(container, {
     onJump: (id) => jumped.push(id),
     onAcceptAll: () => acceptedAll++,
     onRejectAll: () => rejectedAll++,
+    onExitCompare: () => exitedCompare++,
   });
 
   const pill = (container as unknown as StubElement).children[0];
@@ -440,15 +450,28 @@ test('createJumpPillController manages visibility, jump navigation, and accept/r
   pill.dispatchClick(pill.querySelector('[data-jump-act="prev"]')!);
   assert.deepEqual(jumped, [entries[0].id, entries[1].id, entries[0].id]);
 
-  // Version History compare mode relabels the pill; review mode restores it.
+  // Version History compare mode stays visible even with 0 differences, drops redundant Hide All, and exposes Restore + Exit.
   ctrl.setMode('compare');
+  ctrl.setCompareInfo({ shortHash: 'cbecd39', label: 'feat: latest · Claude · 1 hour ago' });
   assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 differences');
-  assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.textContent, 'Hide All');
-  assert.equal(pill.querySelector('[data-jump-act="reject-all"]')?.textContent, 'Restore All');
+  assert.equal(pill.querySelector('.sb-jump-compare-label')?.textContent, 'vs cbecd39');
+  assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.hidden, true);
+  assert.ok(pill.querySelector('[data-jump-act="reject-all"]')?.innerHTML.includes('Restore this version'));
+  assert.equal(pill.querySelector('[data-jump-act="exit-compare"]')?.hidden, false);
+
+  ctrl.update([]);
+  assert.equal(pill.hidden, false);
+  assert.equal(pill.querySelector('.sb-jump-count')?.textContent, 'Same as this version');
+  assert.equal(pill.querySelector('[data-jump-act="prev"]')?.hidden, true);
+  assert.equal(pill.querySelector('[data-jump-act="exit-compare"]')?.hidden, false);
+  pill.dispatchClick(pill.querySelector('[data-jump-act="exit-compare"]')!);
+  assert.equal(exitedCompare, 1);
+
+  ctrl.setCompareInfo(null);
   ctrl.setMode('review');
+  ctrl.update(entries);
   assert.equal(pill.querySelector('.sb-jump-count')?.textContent, '2 sections updated');
   assert.equal(pill.querySelector('[data-jump-act="accept-all"]')?.textContent, 'Accept All');
-
 
   pill.dispatchClick(pill.querySelector('[data-jump-act="accept-all"]')!);
   pill.dispatchClick(pill.querySelector('[data-jump-act="reject-all"]')!);
@@ -497,6 +520,11 @@ test('table diff detects an inserted column in the middle even with duplicate Co
   assert.equal(td.rows[2].newRow?.[1], 'Planned');
 
   const html = renderDiffBlockHtml(entries[0], renderInlineMarkdown);
+  assert.ok(!html.includes('<colgroup>'));
+  const sizedHtml = renderDiffBlockHtml(entries[0], renderInlineMarkdown, 'compare', [80, 90, 140, 320]);
+  assert.ok(sizedHtml.includes('<colgroup>'));
+  assert.ok(sizedHtml.includes('table-layout:fixed;width:694px;'));
+  assert.ok(sizedHtml.includes('width:64px;min-width:64px;'));
   assert.ok(html.includes('<th class="sb-diff-col-added"><ins class="sb-diff-add">Status</ins></th>'));
   assert.ok(html.includes('<td class="sb-diff-col-added"><ins class="sb-diff-add">Completed</ins></td>'));
   assert.ok(!html.includes('→'));

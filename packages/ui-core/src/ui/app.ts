@@ -648,6 +648,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (drawerPinned && !drawerEl.classList.contains('open')) {
       void toggleDrawer(true);
     }
+    syncBottomLeftBars();
   }
 
   function applyContentWidthLayout() {
@@ -858,6 +859,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const jumpPill = createJumpPillController(rootEl, {
     onJump: (entryId) => {
       const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
+      revealIfSectionHidden(target?.closest('.sb-block') as HTMLElement | null);
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
     onAcceptAll: () => {
@@ -873,7 +875,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       rejectAllToReviewed();
     },
+    onExitCompare: () => exitCompare(),
   });
+
+  function bottomLeftOffset(): number {
+    return !dockedPanel && !hostFileList && drawerEl.classList.contains('open')
+      ? Math.round(drawerEl.getBoundingClientRect().right)
+      : 0;
+  }
+
+  function syncBottomLeftBars() {
+    const offset = bottomLeftOffset();
+    changes?.layout();
+    jumpPill.setLeftOffset(offset);
+  }
 
   /** Put the whole open file back to its last reviewed copy and save it. */
   function rejectAllToReviewed() {
@@ -1070,7 +1085,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
       await fileBrowser.reload();
     }
-    changes?.layout();
+    syncBottomLeftBars();
   }
 
   /** Diagrams on screen (standalone or inside a spec) with unsaved edits. */
@@ -2084,26 +2099,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (!activePath || !isMarkdownFile(activePath)) return;
 
-    if (compareSession) {
-      const banner = document.createElement('div');
-      banner.className = 'sb-conflict-banner sb-notice-banner sb-compare-banner';
-      banner.setAttribute('role', 'status');
-      const msg = document.createElement('span');
-      msg.className = 'sb-notice-text';
-      const strong = document.createElement('strong');
-      strong.textContent = 'Comparing with ';
-      const label = document.createElement('span');
-      label.textContent = compareSession.label;
-      const hash = document.createElement('code');
-      hash.textContent = compareSession.shortHash;
-      msg.append(strong, label, ' · ', hash);
-      const actions = document.createElement('div');
-      actions.className = 'sb-notice-actions';
-      actions.appendChild(noticeButton('Exit compare', () => exitCompare(), true));
-      banner.append(msg, actions);
-      noticeHostEl.appendChild(banner);
-    }
-
     if (pendingExternal !== null && pendingExternal !== keepMineFor) {
       const theirs = pendingExternal;
       const banner = document.createElement('div');
@@ -2526,6 +2521,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** Auto column widths for a diffed table (reserving room for the trailing row-actions column). */
+  function resolveDiffTableWidths(
+    entry: BlockDiffEntry,
+    blocks?: SpecBlock[],
+    blockIdx?: number
+  ): number[] | undefined {
+    const td = entry.tableDiff;
+    if (!td) return undefined;
+    const headers = td.columns ? td.columns.map((c) => c.header) : td.headers;
+    const colCount = headers.length;
+    if (colCount === 0) return undefined;
+    const available = Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64));
+    // Reuse explicit/auto widths from the live table block when column count matches.
+    if (blocks && blockIdx !== undefined && blocks[blockIdx]?.table?.headers.length === colCount) {
+      const widths = resolveTableDisplayWidths(blocks, blockIdx, available);
+      if (widths.length === colCount) return widths;
+    }
+    const rows = td.rows.map((r) =>
+      headers.map((_, colIdx) => {
+        const a = r.newRow?.[colIdx] ?? '';
+        const b = r.oldRow?.[colIdx] ?? '';
+        return a.length >= b.length ? a : b;
+      })
+    );
+    return computeAutoTableColumnWidths(headers, rows, available);
+  }
+
   /** Re-sizes auto-width tables in place when the document column changes width. */
   function refitAutoTables() {
     const wrappers = docEl.querySelectorAll<HTMLElement>(
@@ -2538,17 +2560,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const block = blocks[idx];
       const tableEl = wrapper.querySelector('.spec-table-wrap > table') as HTMLTableElement | null;
       if (!block?.table || !tableEl || String(block.startLine) !== wrapper.dataset.startLine) return;
-      const widths = resolveTableDisplayWidths(blocks, idx);
+      const isDiffTable = Boolean(wrapper.querySelector('.sb-diff-table-wrap'));
+      const widths = resolveTableDisplayWidths(
+        blocks,
+        idx,
+        isDiffTable ? Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64)) : undefined
+      );
       const cols = tableEl.querySelectorAll('colgroup > col');
       const ths = tableEl.querySelectorAll('thead th');
-      if (widths.length !== ths.length || cols.length !== ths.length) return;
+      const expectedCols = isDiffTable ? widths.length + 1 : widths.length;
+      if (expectedCols !== ths.length || cols.length !== ths.length) return;
       widths.forEach((w, i) => {
         for (const el of [cols[i], ths[i]] as HTMLElement[]) {
           el.style.width = `${w}px`;
           el.style.minWidth = `${w}px`;
         }
       });
-      tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+      const total = widths.reduce((a, b) => a + b, 0) + (isDiffTable ? 64 : 0);
+      tableEl.style.width = `${total}px`;
     });
     // Frozen columns sit at offsets measured from the old widths.
     applyStickyOffsets();
@@ -4268,7 +4297,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       for (const entry of entries ?? []) {
         const removedEl = document.createElement('div');
         removedEl.className = 'sb-block sb-diff-block sb-diff-removed';
-        removedEl.innerHTML = renderDiffBlockHtml(entry, renderInlineMarkdown, compareSession ? 'compare' : 'review');
+        removedEl.innerHTML = renderDiffBlockHtml(
+          entry,
+          renderInlineMarkdown,
+          compareSession ? 'compare' : 'review',
+          resolveDiffTableWidths(entry)
+        );
         wireDiffActions(removedEl, entry);
         nextChildren.push(removedEl);
       }
@@ -4329,7 +4363,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (activeDiff && !activeDiff.isDiagram) {
         wrapper.classList.add('sb-diff-block');
-        wrapper.innerHTML = renderDiffBlockHtml(activeDiff, renderInlineMarkdown, compareSession ? 'compare' : 'review');
+        wrapper.innerHTML = renderDiffBlockHtml(
+          activeDiff,
+          renderInlineMarkdown,
+          compareSession ? 'compare' : 'review',
+          resolveDiffTableWidths(activeDiff, blocks, i)
+        );
         wireDiffActions(wrapper, activeDiff);
 
         // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode
@@ -4867,7 +4906,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     summary.className = 'sb-file-meta-summary';
     summary.innerHTML = '<span class="sb-file-meta-title">History</span>';
     const body = document.createElement('div');
-    body.className = 'sb-file-meta-body';
+    body.className = 'sb-file-meta-body sb-history-body';
     body.appendChild(historyPanelForActiveFile().el);
     details.append(summary, body);
     details.addEventListener('toggle', () => {
@@ -4917,10 +4956,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       baseText,
     };
     jumpPill.setMode('compare');
+    jumpPill.setCompareInfo({ shortHash: compareSession.shortHash, label: compareSession.label });
+    jumpPill.setLeftOffset(bottomLeftOffset());
+    changes?.setSuspended(true);
     recomputeDiffs();
     renderDocument();
     renderNotices();
-    if (diffEntries.length === 0) flashStatus('Same as this version');
   }
 
   /** Drop compare state without re-rendering (the caller renders). */
@@ -4929,7 +4970,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!compareSession) return;
     compareSession = null;
     historyPanel?.setSelected(null);
+    jumpPill.setCompareInfo(null);
     jumpPill.setMode('review');
+    changes?.setSuspended(false);
   }
 
   function exitCompare() {
@@ -7300,12 +7343,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderDocument();
     },
     rejectAllInPage: () => rejectAllToReviewed(),
-    leftOffset: () =>
-      !dockedPanel && !hostFileList && drawerEl.classList.contains('open')
-        ? Math.round(drawerEl.getBoundingClientRect().right)
-        : 0,
+    leftOffset: () => bottomLeftOffset(),
   });
-  window.addEventListener('resize', () => changes?.layout(), { passive: true });
+  window.addEventListener('resize', () => syncBottomLeftBars(), { passive: true });
 
   // Closing the tab or window: write any pending reviewed copy now.
   window.addEventListener('pagehide', () => flushReviewedCopySave());
