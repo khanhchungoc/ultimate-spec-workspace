@@ -50,6 +50,9 @@
         "selector": [
           {
             "filenamePattern": "*.md"
+          },
+          {
+            "filenamePattern": "*.html"
           }
         ],
         "priority": "option"

@@ -45,3 +45,17 @@ test('mapRegionToNatural rounds and clamps', () => {
   assert.equal(c.y + c.height, 100);
   assert.ok(mapRegionToNatural({ x: 0, y: 0, width: 0, height: 0 }, B, B).width >= 1);
 });
+
+test('findSnipTarget returns the plain HTML page iframe', async () => {
+  const { findSnipTarget } = await import('../src/ui/snipCapture.ts');
+  const frame = { id: 'f' };
+  const card = {
+    querySelector: (sel: string) => (sel === 'iframe.sb-html-page-iframe' ? frame : null),
+  };
+  const from = {
+    closest: (sel: string) => (sel === '.sb-html-page-card' ? card : null),
+    matches: () => false,
+  };
+  const t = findSnipTarget(from as unknown as Element);
+  assert.deepEqual(t, { kind: 'iframe', el: frame });
+});
