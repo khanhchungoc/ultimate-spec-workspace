@@ -11,6 +11,14 @@ export interface CompareSession {
   baseText: string;
 }
 
+/**
+ * Whether outside changes get highlighted. With highlights Off they are taken as reviewed at once;
+ * Version History compare still shows its differences (the user asked for them).
+ */
+export function highlightsOutsideChanges(diffMode: 'sticky' | 'flash' | 'off', session: CompareSession | null): boolean {
+  return diffMode !== 'off' || session !== null;
+}
+
 /** The text the diff engine compares the document with. */
 export function diffBaseText(session: CompareSession | null, lastReviewedText: string): string {
   return session ? session.baseText : lastReviewedText;

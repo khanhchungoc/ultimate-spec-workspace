@@ -8,7 +8,7 @@ import {
   rejectTableRowDiff,
 } from '../src/diff/diffEngine.ts';
 import { createJumpPillController, renderDiffBlockHtml } from '../src/diff/diffUi.ts';
-import { diffBaseText, editKeepsReviewInSync } from '../src/diff/compareSession.ts';
+import { diffBaseText, editKeepsReviewInSync, highlightsOutsideChanges } from '../src/diff/compareSession.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { renderInlineMarkdown } from '../src/markdown/renderer.ts';
 
@@ -618,4 +618,12 @@ test('a removed block next to an added one anchors before the added block', () =
   const added = entries.find((e) => e.status === 'added');
   assert.ok(removed && added);
   assert.equal(removed.beforeNewBlockId, added.newBlock?.id);
+});
+
+test('highlights Off hides outside changes but keeps Version History differences', () => {
+  const session = { hash: 'a'.repeat(40), shortHash: 'aaaaaaa', label: 'x', baseText: 'old' };
+  assert.equal(highlightsOutsideChanges('sticky', null), true);
+  assert.equal(highlightsOutsideChanges('flash', null), true);
+  assert.equal(highlightsOutsideChanges('off', null), false);
+  assert.equal(highlightsOutsideChanges('off', session), true);
 });
