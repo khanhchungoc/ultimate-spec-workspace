@@ -4,7 +4,7 @@
  * goes through the page (hooks), so unsaved edits are never lost.
  */
 import type { StorageAdapter } from '../adapter.ts';
-import { acceptChange, summarizeFileChanges } from '../diff/changeSummary.ts';
+import { summarizeFileChanges } from '../diff/changeSummary.ts';
 import { createChangesList, type ChangesListController } from './changesList.ts';
 import { createChangesTracker } from './changesTracker.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
@@ -59,9 +59,6 @@ export function createChangesController(
 
   const list: ChangesListController = createChangesList(rootEl.ownerDocument, {
     onOpenFile: (path) => void open(path),
-    onJumpToChange: (path, entryId) => void open(path, entryId),
-    onAcceptChange: (path, entryId) => void acceptOne(path, entryId),
-    onRejectChange: (path, entryId) => void rejectOne(path, entryId),
     onAcceptFile: (path) => void acceptFile(path),
     onRejectFile: (path) => void rejectFiles([path]),
     onAcceptAll: () => void acceptAll(),
@@ -145,17 +142,6 @@ export function createChangesController(
     return choice === 'ok';
   }
 
-  async function acceptOne(path: string, entryId: string) {
-    if (path === activePath()) {
-      hooks.acceptInPage(entryId);
-      return;
-    }
-    const [copy, current] = await Promise.all([adapter.getReviewedCopy!(path), readDisk(path)]);
-    if (copy === null || current === null) return;
-    await adapter.saveReviewedCopy!(path, acceptChange(copy, current, entryId));
-    await refresh(path);
-  }
-
   async function acceptFile(path: string, asked = false) {
     if (!asked && tracker.isChanging(path)) {
       const ok = await confirm('Still being changed', `${path} is still being changed. Accept what's there now?`, 'Accept');
@@ -181,11 +167,6 @@ export function createChangesController(
       if (!ok) return;
     }
     for (const item of items) await acceptFile(item.summary.path, true);
-  }
-
-  /** One change of a closed file: open it and let the user reject it on the page. */
-  async function rejectOne(path: string, entryId: string) {
-    await open(path, entryId);
   }
 
   /** Reject whole files (settled ones only), after one confirmation, with a 5 s Undo. */

@@ -27,6 +27,7 @@ import {
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
 import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
+import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
@@ -823,6 +824,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       flashTimer = null;
     }
   }
+
+  // Change marks beside the scrollbar; the page itself scrolls.
+  const diffOverview = createDiffOverview({
+    scrollEl: (document.scrollingElement as HTMLElement | null) ?? document.documentElement,
+    contentEl: docEl,
+  });
 
   const jumpPill = createJumpPillController(rootEl, {
     onJump: (entryId) => {
@@ -3859,6 +3866,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function renderDocument() {
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
+    requestAnimationFrame(() => diffOverview.refresh());
     syncFocusModeClasses();
     if (suppressRender) return;
     discardInsertDraft();

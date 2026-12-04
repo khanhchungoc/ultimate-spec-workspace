@@ -4,6 +4,7 @@ import './styles/spec-browser.css';
 import './styles/review-mode.css';
 import './styles/snip-capture.css';
 import './styles/changes-list.css';
+import './styles/diff-overview.css';
 import './styles/html-preview.css';
 export type {
   ExternalChangeEvent,
