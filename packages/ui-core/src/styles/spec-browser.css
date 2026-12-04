@@ -1862,7 +1862,22 @@ body::-webkit-scrollbar-button,
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  position: relative;
 }
+
+.sb-fb-outline-level {
+  display: inline-block;
+  width: 3px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sb-accent) 28%, transparent);
+  vertical-align: -1px;
+}
+
+.sb-fb-outline-item[data-depth="1"] .sb-fb-outline-level { opacity: .9; }
+.sb-fb-outline-item[data-depth="2"] .sb-fb-outline-level { opacity: .55; }
+.sb-fb-outline-item[data-depth="3"] .sb-fb-outline-level { opacity: .3; }
 
 .sb-fb-outline-item:hover {
   background: var(--sb-hover);

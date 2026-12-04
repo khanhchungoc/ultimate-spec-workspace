@@ -359,15 +359,22 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     row.innerHTML = `${TREE_SPACER_HTML}<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, TREE_ICON)}</span><span class="sb-tree-item-label"></span>`;
     editing = true;
     const input = nameInput('', (value) => {
-      row.remove();
       if (!value) {
+        row.remove();
         ctx.render();
         return;
       }
+      const finish = () => row.remove();
       if (kind === 'folder') {
-        void run({ op: 'newFolder', dir, name: value }, ([p]) => ctx.expandDir(p));
+        void run({ op: 'newFolder', dir, name: value }, ([p]) => {
+          finish();
+          ctx.expandDir(p);
+        });
       } else {
-        void run({ op: 'newFile', dir, name: value }, ([p]) => ctx.open(p));
+        void run({ op: 'newFile', dir, name: value }, ([p]) => {
+          finish();
+          ctx.open(p);
+        });
       }
     });
     input.placeholder = kind === 'folder' ? 'Folder name' : 'File name (.md added if none)';

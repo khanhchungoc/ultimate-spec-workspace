@@ -4273,6 +4273,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       toolbarHost: editHostEl,
       initialCaret,
       initialPoint,
+      onEnterAtEnd: () => {
+        if (block.type !== 'heading' || blockIdx !== blocks.length - 1) return false;
+        activeEditor?.handle.commit();
+        openInsertDraft(block.endLine, blockEl);
+        return true;
+      },
       onNavigate: (dir) => {
         const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
         // No block at all in that direction: leave the key to the browser.

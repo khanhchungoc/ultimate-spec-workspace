@@ -34,6 +34,8 @@ export interface BlockEditorCallbacks {
   onExtendSelection?: (dir: BlockNavDirection) => boolean;
   /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
   initialCaret?: 'start' | 'end';
+  /** Rich-text blocks only: insert a new block after this block when Enter is pressed at its end. */
+  onEnterAtEnd?: () => boolean;
   /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
   initialPoint?: { x: number; y: number };
   /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
@@ -833,6 +835,19 @@ export function mountVisualBlockEditor(
           e.preventDefault();
           return;
         }
+      }
+      if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        callbacks.onEnterAtEnd &&
+        isCaretOnEdgeLine(targetEl, 'next') &&
+        callbacks.onEnterAtEnd()
+      ) {
+        e.preventDefault();
+        return;
       }
       const navDir = callbacks.onNavigate ? blockNavDirection(e) : null;
       if (navDir && isCaretOnEdgeLine(targetEl, navDir) && callbacks.onNavigate?.(navDir)) {
