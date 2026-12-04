@@ -31,6 +31,11 @@ export interface ParsedLogEntry extends GitCommitInfo {
   pathAtCommit: string;
 }
 
+export type CommentOrigin =
+  | { status: 'committed'; authorName: string; authorDate: string; verified: boolean }
+  | { status: 'draft'; authorName?: string }
+  | { status: 'unavailable' };
+
 const RECORD = '\x1e';
 const FIELD = '\x1f';
 const LOG_FORMAT = `--format=${RECORD}%H${FIELD}%h${FIELD}%an${FIELD}%aI${FIELD}%s`;
@@ -40,6 +45,7 @@ const MAX_BUFFER = 20 * 1024 * 1024;
 export const PAGE_SIZE = 50;
 /** Deepest history the tab pages into (each page re-reads from the newest commit). */
 const MAX_COMMITS = 1000;
+const COMMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/;
 
 /**
  * Parse `git log --follow --name-only` output in LOG_FORMAT.
@@ -153,5 +159,44 @@ export function createGitHistory(getGitPath: () => Promise<string>) {
     return res.stdout;
   }
 
-  return { getLog, getFileAtCommit };
+  async function getCommentOrigin(fileAbs: string, commentId: string): Promise<CommentOrigin> {
+    if (!COMMENT_ID_RE.test(commentId)) return { status: 'unavailable' };
+    const gitPath = await getGitPath();
+    const cwd = path.dirname(fileAbs);
+    let root: string | null;
+    try {
+      root = await repoRoot(gitPath, fileAbs);
+    } catch (err) {
+      if (err instanceof GitMissingError) return { status: 'unavailable' };
+      throw err;
+    }
+    if (!root) return { status: 'unavailable' };
+
+    const format = `${RECORD}%an${FIELD}%aI${FIELD}%G?`;
+    const result = await run(
+      gitPath,
+      ['log', '--reverse', `--format=${format}`, '-S', `id="${commentId}"`, '--', fileAbs],
+      cwd
+    );
+    const record = result.stdout.split(RECORD).find((entry) => entry.trim());
+    if (!record) {
+      let authorName: string | undefined;
+      try {
+        const configured = await run(gitPath, ['config', 'user.name'], cwd);
+        authorName = configured.code === 0 ? configured.stdout.trim() || undefined : undefined;
+      } catch {
+        authorName = undefined;
+      }
+      return { status: 'draft', ...(authorName ? { authorName } : {}) };
+    }
+    const [authorName, authorDate, signature] = record.trim().split(FIELD);
+    return {
+      status: 'committed',
+      authorName: authorName || 'Unknown',
+      authorDate: authorDate || '',
+      verified: signature === 'G',
+    };
+  }
+
+  return { getLog, getFileAtCommit, getOrigin: getCommentOrigin };
 }

@@ -36,6 +36,8 @@ export interface FileBrowserViewHost {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Delegate right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
+  addWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(): Promise<void>;
 }
 
 export interface ActivityLogEntry {
@@ -61,6 +63,8 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
+    addWorkspaceFolder: host.addWorkspaceFolder,
+    removeWorkspaceFolder: host.removeWorkspaceFolder,
   });
   const applyReviewState = (state: ReviewSyncState | undefined) =>
     browser.setReviewState({

@@ -1059,6 +1059,23 @@ function bindSpecBrowserWebview(
         case 'getTheme':
           reply(true, getIdeThemeKind());
           break;
+        case 'addWorkspaceFolder': {
+          const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });
+          if (selected?.[0]) vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: selected[0] });
+          reply(true);
+          break;
+        }
+        case 'removeWorkspaceFolder': {
+          const folders = vscode.workspace.workspaceFolders ?? [];
+          if (folders.length === 0) { reply(true); break; }
+          const picked = await vscode.window.showQuickPick(
+            folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
+            { placeHolder: 'Choose workspace folder to remove' }
+          );
+          if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
+          reply(true);
+          break;
+        }
         case 'getReviewedCopy':
         case 'saveReviewedCopy': {
           const rel = String(msg.relativePath ?? '');
@@ -1097,7 +1114,8 @@ function bindSpecBrowserWebview(
           );
           break;
         case 'gitGetLog':
-        case 'gitGetFileAtCommit': {
+        case 'gitGetFileAtCommit':
+        case 'gitGetCommentOrigin': {
           const rel = String(msg.relativePath ?? '');
           const target = resolveWorkspacePath(rel, fallbackRootDir);
           if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
@@ -1106,12 +1124,14 @@ function bindSpecBrowserWebview(
           }
           if (msg.type === 'gitGetLog') {
             reply(true, await gitHistory.getLog(target.resolved, Number(msg.skip) || 0, Number(msg.limit) || undefined));
-          } else {
+          } else if (msg.type === 'gitGetFileAtCommit') {
             if (!isValidHash(msg.hash)) {
               reply(false, undefined, 'Not a valid commit id.');
               break;
             }
             reply(true, await gitHistory.getFileAtCommit(target.resolved, msg.hash));
+          } else {
+            reply(true, await gitHistory.getOrigin(target.resolved, String(msg.commentId ?? '')));
           }
           break;
         }
@@ -1393,6 +1413,19 @@ export function activate(context: vscode.ExtensionContext) {
     wasOwnChange,
     isFolderEvent,
     fileOp: runFileOp,
+    addWorkspaceFolder: async () => {
+      const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });
+      if (selected?.[0]) vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: selected[0] });
+    },
+    removeWorkspaceFolder: async () => {
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      if (folders.length === 0) return;
+      const picked = await vscode.window.showQuickPick(
+        folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
+        { placeHolder: 'Choose workspace folder to remove' }
+      );
+      if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
+    },
     openInBrowser: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug);
@@ -1523,6 +1556,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
         getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
       },
+      gitComments: {
+        getOrigin: (relativePath, commentId) => callHost('gitGetCommentOrigin', { relativePath, commentId }),
+      },
       getReviewedCopy: (relativePath) => callHost('getReviewedCopy', { relativePath }),
       saveReviewedCopy: (relativePath, text) => callHost('saveReviewedCopy', { relativePath, text }),
       deleteReviewedCopy: (relativePath) => callHost('deleteReviewedCopy', { relativePath }),
@@ -1589,6 +1625,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         return () => reviewNoticeListeners.delete(cb);
       },
       fileOp: (op) => callHost('fileOp', { op }),
+      addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
+      removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
       onTreeChanged: (cb) => {
         treeChangedListeners.add(cb);
         return () => treeChangedListeners.delete(cb);

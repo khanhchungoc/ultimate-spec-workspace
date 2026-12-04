@@ -61,6 +61,15 @@ export interface GitHistoryAccess {
   getFileAtCommit(relativePath: string, hash: string): Promise<string>;
 }
 
+export type CommentOrigin =
+  | { status: 'committed'; authorName: string; authorDate: string; verified: boolean }
+  | { status: 'draft'; authorName?: string }
+  | { status: 'unavailable' };
+
+export interface GitCommentAccess {
+  getOrigin(relativePath: string, commentId: string): Promise<CommentOrigin>;
+}
+
 export interface StorageCapabilities {
   gitHistory: boolean;
   gitFetch: boolean;
@@ -176,8 +185,11 @@ export interface StorageAdapter {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Files were moved, created or deleted by a file list: reload the tree. */
   onTreeChanged?(callback: () => void): () => void;
+  addWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(): Promise<void>;
   /** Version history (VS Code only). */
   git?: GitHistoryAccess;
+  gitComments?: GitCommentAccess;
   /**
    * The file as the user last reviewed it (kept by the host, outside the workspace), or null
    * when none is kept. Opening a file highlights everything changed since this copy.

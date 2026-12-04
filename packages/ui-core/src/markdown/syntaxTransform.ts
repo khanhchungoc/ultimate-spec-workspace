@@ -1,6 +1,6 @@
 import type { SpecBlock } from './parser.ts';
 import { createBlankTableMarkdown } from './richSerializer.ts';
-import { serializeCommentMarkdown, type CommentTarget } from './comments.ts';
+import { createCommentId, serializeCommentMarkdown, type CommentTarget } from './comments.ts';
 
 export type InsertSyntaxKind =
   | 'paragraph'
@@ -100,6 +100,7 @@ export function buildSyntaxSnippet(kind: InsertSyntaxKind): string {
  */
 export function buildCommentMarkdown(commentText: string, target?: CommentTarget): string {
   return serializeCommentMarkdown({
+    id: createCommentId(),
     status: 'open',
     text: commentText,
     replies: [],

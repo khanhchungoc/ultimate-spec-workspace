@@ -60,6 +60,8 @@ export interface SpecFilesViewDeps {
   /** Event for a folder, not a file (the list reloads instead of marking it). */
   isFolderEvent(fsPath: string, kind: FileActivityKind): boolean;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
+  addWorkspaceFolder(): Promise<void>;
+  removeWorkspaceFolder(): Promise<void>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
@@ -139,6 +141,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return void deps
                 .fileOp(msg.op as FileOp, confirmInVsCodeModal)
                 .then((result) => reply(true, result));
+            case 'addWorkspaceFolder':
+              return void deps.addWorkspaceFolder().then(() => reply(true));
+            case 'removeWorkspaceFolder':
+              return void deps.removeWorkspaceFolder().then(() => reply(true));
             case 'open':
               return void deps
                 .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
@@ -301,6 +307,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onReviewState: on('reviewState'),
       addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
       fileOp: (op) => callHost('fileOp', { op }),
+      addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
+      removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
       nativeContextMenu: true,
     });
     callHost('getActiveFile').then((a) => a?.path && listeners.activeFile.forEach((cb) => cb(a.path, a.shown)));
