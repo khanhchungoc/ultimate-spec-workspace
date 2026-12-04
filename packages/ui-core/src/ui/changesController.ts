@@ -29,6 +29,8 @@ export interface ChangesController {
   activeChanged(): void;
   /** Re-read the drawer position. */
   layout(): void;
+  /** Temporarily hide the bottom-left Changes popup while Version History compare mode is active. */
+  setSuspended(suspended: boolean): void;
   /** Start: scan every file once (call after the first file is shown). */
   start(): void;
   toggle(): void;
@@ -249,6 +251,9 @@ export function createChangesController(
     },
     layout() {
       list.setLeftOffset(hooks.leftOffset());
+    },
+    setSuspended(suspended: boolean) {
+      list.setSuspended(suspended);
     },
     start() {
       if (!adapter.scanReviewedCopies) return;
