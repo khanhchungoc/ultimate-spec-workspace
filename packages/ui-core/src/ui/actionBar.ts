@@ -1288,7 +1288,7 @@ export function createActionBar(
         <form class="sb-actionbar-form" id="sb-comment-form">
           <label class="sb-actionbar-field">
             <span>Add comment</span>
-            <textarea rows="2" placeholder="Write review note... (Shift+Enter for a new line)" id="sb-comment-input"></textarea>
+            <textarea rows="2" placeholder="Write review note..." title="Enter to add · Shift+Enter or Alt+Enter for a new line" id="sb-comment-input"></textarea>
           </label>
           <div class="sb-actionbar-form-actions">
             <button type="submit" class="sb-btn sb-btn-compact primary">Add</button>

@@ -3932,11 +3932,6 @@ th:focus-within .sb-col-handle-btn,
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 6px;
-  border-radius: var(--radius-lg);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  box-shadow: var(--sb-shadow-lg);
 }
 
 .sb-link-accordion {
@@ -5387,6 +5382,16 @@ tr.sb-diff-row-modified > :first-child {
   inline-size: 28px;
 }
 
+.sb-actionbar-btn[hidden] {
+  display: none;
+}
+
+/* The link bar is the same bar as the selection toolbar (classes sb-actionbar + open), shown above a link. */
+.sb-actionbar.sb-link-action-popover {
+  z-index: calc(var(--sb-z-popover) + 10);
+  flex-wrap: nowrap;
+}
+
 .sb-actionbar-dropdown-btn {
   padding: 3px 6px 3px var(--space-8);
   font-weight: 500;
@@ -5703,10 +5708,10 @@ tr.sb-diff-row-modified > :first-child {
 .sb-actionbar-menu-item[data-sub-kind="alertNote"]:not(.sb-callout-choice) { --sb-kind: var(--sb-alert-warning); }
 .sb-actionbar-menu-item[data-sub-kind="code"] { --sb-kind: var(--sb-ide-ft-code, var(--sb-alert-important)); }
 .sb-actionbar-menu-item[data-sub-kind="mermaid"] { --sb-kind: var(--sb-ide-ft-diagram, #d97706); }
-.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind] .sb-actionbar-menu-icon {
+.sb-actionbar-menu-item[data-sub-kind]:not(.sb-callout-choice, .sb-btn-danger) .sb-actionbar-menu-icon {
   color: color-mix(in srgb, var(--sb-kind, var(--sb-secondary)) 75%, var(--sb-secondary));
 }
-.sb-insert-grid .sb-actionbar-menu-item[data-sub-kind]:hover:not(:disabled) .sb-actionbar-menu-icon {
+.sb-actionbar-menu-item[data-sub-kind]:not(.sb-callout-choice, .sb-btn-danger):hover:not(:disabled) .sb-actionbar-menu-icon {
   color: var(--sb-kind, var(--sb-fg));
 }
 

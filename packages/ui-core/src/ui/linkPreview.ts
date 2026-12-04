@@ -379,11 +379,11 @@ export function createLinkActionController(
     popoverPrevFocus = prevFocus ?? anchor;
 
     const popover = doc.createElement('div');
-    popover.className = 'sb-link-action-popover';
+    popover.className = 'sb-actionbar open sb-link-action-popover';
     popover.setAttribute('role', 'menu');
 
     const openBtn = doc.createElement('button');
-    openBtn.className = 'sb-btn sb-btn-icon primary';
+    openBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     openBtn.type = 'button';
     openBtn.setAttribute('data-link-act', 'open-tab');
     openBtn.innerHTML = iconSvg('external', 16);
@@ -391,7 +391,7 @@ export function createLinkActionController(
     openBtn.title = 'Open in Tab';
 
     const popupBtn = doc.createElement('button');
-    popupBtn.className = 'sb-btn sb-btn-icon';
+    popupBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     popupBtn.type = 'button';
     popupBtn.setAttribute('data-link-act', 'quick-popup');
     popupBtn.innerHTML = iconSvg('maximize', 16);
@@ -399,7 +399,7 @@ export function createLinkActionController(
     popupBtn.title = 'Quick Popup';
 
     const expandBtn = doc.createElement('button');
-    expandBtn.className = 'sb-btn sb-btn-icon';
+    expandBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     expandBtn.type = 'button';
     expandBtn.setAttribute('data-link-act', 'expand-below');
     expandBtn.innerHTML = iconSvg('chevron-down', 16);
@@ -411,7 +411,7 @@ export function createLinkActionController(
     }
 
     const editBtn = doc.createElement('button');
-    editBtn.className = 'sb-btn sb-btn-icon';
+    editBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     editBtn.type = 'button';
     editBtn.setAttribute('data-link-act', 'edit-link');
     editBtn.innerHTML = iconSvg('edit', 16);
@@ -514,21 +514,25 @@ export function createLinkActionController(
     popoverPrevFocus = prevFocus ?? anchor;
 
     const popover = doc.createElement('div');
-    popover.className = 'sb-link-action-popover';
+    popover.className = 'sb-actionbar open sb-link-action-popover';
     popover.setAttribute('role', 'menu');
     popover.setAttribute('aria-label', label);
 
     const openBtn = doc.createElement('button');
-    openBtn.className = 'sb-btn sb-btn-icon primary';
+    openBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     openBtn.type = 'button';
     openBtn.setAttribute('data-link-act', 'open-tab');
-    openBtn.textContent = 'Open in New Tab';
+    openBtn.innerHTML = iconSvg('external', 16);
+    openBtn.setAttribute('aria-label', 'Open in New Tab');
+    openBtn.title = 'Open in New Tab';
 
     const popupBtn = doc.createElement('button');
-    popupBtn.className = 'sb-btn sb-btn-icon';
+    popupBtn.className = 'sb-actionbar-btn sb-actionbar-icon-btn';
     popupBtn.type = 'button';
     popupBtn.setAttribute('data-link-act', 'quick-popup');
-    popupBtn.textContent = 'Preview in Popup';
+    popupBtn.innerHTML = iconSvg('maximize', 16);
+    popupBtn.setAttribute('aria-label', 'Preview in Popup');
+    popupBtn.title = 'Preview in Popup';
 
     popover.append(openBtn, popupBtn);
     getOverlayHost().appendChild(popover);
