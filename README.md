@@ -44,7 +44,7 @@ Front matter is surfaced as readable metadata, including status, priority, and t
 
 ### 2. Review AI changes inside the formatted Markdown view
 
-When an agent, script, or another editor changes a file, Ultimate Spec Explorer reloads it without throwing away your place. Review changes where they make sense:
+When an agent, script, or another editor changes a file, Ultimate Spec Explorer reloads it without throwing away your place. It remembers each file as you last reviewed it, so changes made while a file was closed are highlighted the next time you open it, in any folder, with or without Git. Review changes where they make sense:
 
 - Prose additions and removals are highlighted inline.
 - Table changes are shown cell by cell, with the previous value and new value.

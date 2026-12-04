@@ -102,7 +102,7 @@ test('Column-1-keyed table diff highlights changed cells, added rows, and remove
   assert.equal(fr4?.kind, 'added');
 });
 
-test('table diff falls back to removed + added on duplicate or blank Column 1 keys', () => {
+test('table diff on duplicate or blank Column 1 keys: unlike rows are removed + added, similar rows modified', () => {
   const oldBlank = [
     '| Group | Value |',
     '| :--- | :--- |',
@@ -139,9 +139,9 @@ test('table diff falls back to removed + added on duplicate or blank Column 1 ke
 
   const dupDiff = computeSpecDiff(oldDup, newDup);
   const dupRows = dupDiff[0].tableDiff!.rows;
-  assert.equal(dupRows.some((r) => r.kind === 'modified'), false);
-  assert.equal(dupRows.filter((r) => r.kind === 'removed').length, 1);
-  assert.equal(dupRows.filter((r) => r.kind === 'added').length, 1);
+  // Half the cells still match ("Auth"), so the edit reads as one modified row.
+  assert.deepEqual(dupRows.map((r) => r.kind), ['unchanged', 'modified']);
+  assert.deepEqual(dupRows[1].changedCols, [1]);
 });
 
 test('completely new and completely removed tables are detected with tableDiff', () => {
@@ -295,8 +295,9 @@ test('renderDiffBlockHtml renders prose tokens and table row diff markup with co
 });
 
 test('acceptTableRowDiff and rejectTableRowDiff work on duplicate-key tables', () => {
-  const oldMd = '| Group | Val |\n| :--- | :--- |\n| Auth | A |\n| Auth | B |';
-  const newMd = '| Group | Val |\n| :--- | :--- |\n| Auth | A |\n| Auth | C |';
+  // The changed row shares under half its cells with the old one, so it stays removed + added.
+  const oldMd = '| Group | Val | Note |\n| :--- | :--- | :--- |\n| Auth | A | x |\n| Auth | B | y |';
+  const newMd = '| Group | Val | Note |\n| :--- | :--- | :--- |\n| Auth | A | x |\n| Auth | C | z |';
 
   const diff = computeSpecDiff(oldMd, newMd);
   const remRow = diff[0].tableDiff!.rows.find((r) => r.kind === 'removed')!;
@@ -618,4 +619,52 @@ test('a removed block next to an added one anchors before the added block', () =
   const added = entries.find((e) => e.status === 'added');
   assert.ok(removed && added);
   assert.equal(removed.beforeNewBlockId, added.newBlock?.id);
+});
+
+const stepsTable = (rows: string[]) => `| Step | Actor | Note |\n|---|---|---|\n${rows.join('\n')}\n`;
+const kinds = (md1: string, md2: string) =>
+  computeSpecDiff(md1, md2)[0].tableDiff!.rows.map((r) => r.kind);
+
+test('table row with an edited first cell is one modified row, next to a row inserted in the middle', () => {
+  const oldMd = stepsTable(['| Login | User | ok |', '| Search | User | ok |', '| Pay | System | ok |']);
+  const newMd = stepsTable(['| Log in | User | ok |', '| Search | User | ok |', '| New | User | x |', '| Pay | System | ok |']);
+  const rows = computeSpecDiff(oldMd, newMd)[0].tableDiff!.rows;
+  assert.deepEqual(rows.map((r) => r.kind), ['modified', 'unchanged', 'added', 'unchanged']);
+  assert.equal(rows[0].key, 'Log in');
+  assert.equal(rows[0].oldKey, 'Login');
+  assert.deepEqual(rows[0].changedCols, [0]);
+
+  const entryId = computeSpecDiff(oldMd, newMd)[0].id;
+  // Accept moves the reviewed copy to the new first cell; reject restores the old one.
+  const accepted = acceptTableRowDiff(oldMd, newMd, entryId, rows[0].rowIndex);
+  assert.match(accepted, /\| Log in \| User \| ok \|/);
+  assert.doesNotMatch(accepted, /\| Login \|/);
+  assert.deepEqual(kinds(accepted, newMd), ['unchanged', 'unchanged', 'added', 'unchanged']);
+  const rejected = rejectTableRowDiff(oldMd, newMd, entryId, rows[0].rowIndex);
+  assert.match(rejected, /\| Login \| User \| ok \|/);
+  assert.match(rejected, /\| New \| User \| x \|/);
+});
+
+test('table with repeated first cells shows edited rows as modified and the inserted row as added', () => {
+  const t = (rows: string[]) => `| Actor | Action | Result |\n|---|---|---|\n${rows.join('\n')}\n`;
+  const oldMd = t(['| User | Login | ok |', '| User | Search | ok |', '| System | Pay | ok |']);
+  const newMd = t(['| User | Login | fine |', '| User | Browse | new |', '| User | Search | ok |', '| System | Pay | done |']);
+  const entry = computeSpecDiff(oldMd, newMd)[0];
+  const rows = entry.tableDiff!.rows;
+  assert.deepEqual(rows.map((r) => r.kind), ['modified', 'added', 'unchanged', 'modified']);
+  assert.deepEqual(rows[0].changedCols, [2]);
+  assert.equal(rows[0].oldKey, undefined);
+
+  const accepted = acceptTableRowDiff(oldMd, newMd, entry.id, rows[3].rowIndex);
+  assert.match(accepted, /\| System \| Pay \| done \|/);
+  assert.deepEqual(kinds(accepted, newMd), ['modified', 'added', 'unchanged', 'unchanged']);
+  const rejected = rejectTableRowDiff(oldMd, newMd, entry.id, rows[0].rowIndex);
+  assert.match(rejected, /\| User \| Login \| ok \|/);
+  assert.match(rejected, /\| User \| Browse \| new \|/);
+});
+
+test('rows sharing less than half their cells stay removed + added', () => {
+  const oldMd = stepsTable(['| A | x | 1 |', '| Login | User | ok |', '| Z | z | 9 |']);
+  const newMd = stepsTable(['| A | x | 1 |', '| Refund | Admin | ok |', '| Z | z | 9 |']);
+  assert.deepEqual(kinds(oldMd, newMd), ['unchanged', 'removed', 'added', 'unchanged']);
 });

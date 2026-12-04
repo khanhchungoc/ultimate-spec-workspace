@@ -27,6 +27,8 @@ export interface TableRowDiff {
   rowIndex: number;
   kind: 'unchanged' | 'modified' | 'added' | 'removed';
   key: string;
+  /** Modified rows only, when the first-column value itself changed: the old value. */
+  oldKey?: string;
   oldRow?: string[];
   newRow?: string[];
   changedCols?: number[];
@@ -376,8 +378,76 @@ function diffTableRows(
   return {
     headers,
     columns,
-    rows: rawDiffs.map((r, rowIndex) => ({ ...r, rowIndex })),
+    rows: pairSimilarRows(rawDiffs, columns).map((r, rowIndex) => ({ ...r, rowIndex })),
   };
+}
+
+/** Shared columns whose non-blank cells match, as a share of all shared columns (0 when none match). */
+function rowSimilarity(oldRow: string[], newRow: string[], columns: TableColumnDiff[]): number {
+  let shared = 0;
+  let same = 0;
+  for (let c = 0; c < columns.length; c++) {
+    if (columns[c].kind !== 'unchanged') continue;
+    shared++;
+    const cell = (oldRow[c] ?? '').trim();
+    if (cell !== '' && cell === (newRow[c] ?? '').trim()) same++; // two blank cells prove nothing
+  }
+  return shared === 0 || same === 0 ? 0 : same / shared;
+}
+
+const MIN_ROW_SIMILARITY = 0.5;
+
+/**
+ * Rows only match when their first cell (or, without unique first cells, the whole row) is equal,
+ * so an edited first cell or an edited row in a table with repeated first cells came out as
+ * "removed" + "added". Within each stretch of removed / added rows between matched rows, pair a
+ * removed row with an added row when at least half of their cells match, and show it as modified.
+ */
+function pairSimilarRows(
+  rows: Array<Omit<TableRowDiff, 'rowIndex'>>,
+  columns: TableColumnDiff[]
+): Array<Omit<TableRowDiff, 'rowIndex'>> {
+  const out: Array<Omit<TableRowDiff, 'rowIndex'>> = [];
+  let i = 0;
+  while (i < rows.length) {
+    if (rows[i].kind !== 'removed' && rows[i].kind !== 'added') {
+      out.push(rows[i++]);
+      continue;
+    }
+    let end = i;
+    while (end < rows.length && (rows[end].kind === 'removed' || rows[end].kind === 'added')) end++;
+    const removed = rows.slice(i, end).filter((r) => r.kind === 'removed');
+    const added = rows.slice(i, end).filter((r) => r.kind === 'added');
+    const pairs =
+      removed.length && added.length
+        ? lcsPairs(removed, added, (a, b) => rowSimilarity(a.oldRow!, b.newRow!, columns) >= MIN_ROW_SIMILARITY)
+        : [];
+    if (pairs.length === 0) {
+      out.push(...rows.slice(i, end));
+    } else {
+      let ri = 0;
+      let ai = 0;
+      for (const [pr, pa] of pairs) {
+        while (ri < pr) out.push(removed[ri++]);
+        while (ai < pa) out.push(added[ai++]);
+        const oldRow = removed[ri].oldRow!;
+        const newRow = added[ai].newRow!;
+        const changedCols: number[] = [];
+        for (let c = 0; c < columns.length; c++) {
+          if (columns[c].kind !== 'unchanged' || oldRow[c] !== newRow[c]) changedCols.push(c);
+        }
+        const key = added[ai].key;
+        const oldKey = removed[ri].key;
+        out.push({ kind: 'modified', key, ...(oldKey !== key ? { oldKey } : {}), oldRow, newRow, changedCols });
+        ri++;
+        ai++;
+      }
+      while (ri < removed.length) out.push(removed[ri++]);
+      while (ai < added.length) out.push(added[ai++]);
+    }
+    i = end;
+  }
+  return out;
 }
 
 function isWidthsOnlyTableConfigBlock(block: SpecBlock | undefined): boolean {
@@ -728,8 +798,9 @@ function findTargetRowIndexInTable(
 ): number {
   const target = diffRows[targetDiffIdx];
   const keys = tableRows.map((r) => (r[keyColIdx] ?? '').trim());
-  if (hasUniqueNonEmptyKeys(keys) && target.key) {
-    const byKey = keys.indexOf(target.key);
+  const targetKey = side === 'old' && target.oldKey !== undefined ? target.oldKey : target.key;
+  if (hasUniqueNonEmptyKeys(keys) && targetKey) {
+    const byKey = keys.indexOf(targetKey);
     if (byKey !== -1) return byKey;
   }
 
