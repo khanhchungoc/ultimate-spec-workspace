@@ -56,14 +56,21 @@ export const STICKY_BREADCRUMB_HEIGHT = 30;
  * toolbar + breadcrumb bar so it is fully visible. Applied as `scroll-padding-top`
  * on the page root (see `HEADING_JUMP_OFFSET` use in app.ts).
  */
-export const HEADING_JUMP_OFFSET = STICKY_TOOLBAR_HEIGHT + STICKY_BREADCRUMB_HEIGHT + 4;
+/** Jump offset when the heading breadcrumb bar is shown, or hidden by the host. */
+export function headingJumpOffset(showBreadcrumbBar: boolean): number {
+  return STICKY_TOOLBAR_HEIGHT + (showBreadcrumbBar ? STICKY_BREADCRUMB_HEIGHT : 0) + 4;
+}
 /**
  * A heading becomes "current" once its top is above this line. It sits slightly
- * below `HEADING_JUMP_OFFSET` so a heading that was just jumped to counts as
+ * below the jump offset so a heading that was just jumped to counts as
  * current instead of leaving the previous section in the breadcrumbs. Single
  * source for both the breadcrumb bar and the outline scroll-spy.
  */
-export const HEADING_ACTIVE_THRESHOLD = HEADING_JUMP_OFFSET + 4;
+export function headingActiveThreshold(showBreadcrumbBar: boolean): number {
+  return headingJumpOffset(showBreadcrumbBar) + 4;
+}
+export const HEADING_JUMP_OFFSET = headingJumpOffset(true);
+export const HEADING_ACTIVE_THRESHOLD = headingActiveThreshold(true);
 
 /**
  * Returns the scrollTop that makes an item fully visible with the least
