@@ -12,6 +12,8 @@ import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import { scanReviewedCopies, type ReviewedScanResult, type ScanFile } from './reviewedScan';
 import { searchWorkspaceText } from './searchText';
+import { makeMover } from './linkRewrite';
+import { followMovesInBookmarks } from './bookmarkMoves';
 import {
   decideSkillPrompt,
   installBundledSkill,
@@ -1358,6 +1360,15 @@ export function activate(context: vscode.ExtensionContext) {
   statusBarItem.tooltip = 'Open Ultimate Spec Explorer';
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);
+  // Bookmarks follow files and folders moved or renamed in a file list.
+  const followBookmarks = (moves: { from: string; to: string }[]) => {
+    const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {}) ?? {};
+    const slashed = moves.map((m) => ({ from: m.from.replace(/\\/g, '/'), to: m.to.replace(/\\/g, '/') }));
+    const bookmarks = followMovesInBookmarks(stored.bookmarks, makeMover(slashed, process.platform === 'win32'));
+    if (bookmarks) void saveUserSettings(context, { ...stored, bookmarks });
+  };
+  moveFollowers.add(followBookmarks);
+  context.subscriptions.push({ dispose: () => moveFollowers.delete(followBookmarks) });
   // The file lists follow VS Code's Explorer: re-list when its hidden-files setting changes.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
