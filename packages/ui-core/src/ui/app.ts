@@ -1128,9 +1128,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const forwardEntry = navHistory.peekForward();
     navBackBtnEl.disabled = !backEntry;
     navForwardBtnEl.disabled = !forwardEntry;
-    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path} (Alt+Left)` : 'Back (Alt+Left)';
+    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path || 'Home'} (Alt+Left)` : 'Back (Alt+Left)';
     navForwardBtnEl.title = forwardEntry
-      ? `Forward to ${forwardEntry.path} (Alt+Right)`
+      ? `Forward to ${forwardEntry.path || 'Home'} (Alt+Right)`
       : 'Forward (Alt+Right)';
   }
 
@@ -1674,11 +1674,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diagramHandles.forEach((h) => h.updateContent(text));
   }
 
-  /** Opens a link clicked in a spec or an HTML page: same file scrolls, other files open in the browser. */
+  /**
+   * Opens a link clicked in a spec or an HTML page: same file scrolls, other files open in the browser.
+   * From the Home page the file opens in place, so Back returns to Home.
+   */
   function openLinkedPath(relPath: string, headingSlug: string | null) {
     if (relPath === activePath) {
       scrollToHeadingSlug(headingSlug);
-    } else if (adapter.openInNewTab) {
+    } else if (activePath && adapter.openInNewTab) {
       void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
         void loadFile(relPath, headingSlug);
       });
@@ -1872,6 +1875,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderNotices();
     collapsedHeadings.clear();
     if (!relPath) {
+      if (options?.recordHistory !== false) navHistory.push('');
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
@@ -8183,6 +8187,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       .catch(() => {});
     const initial = await adapter.getActivePath();
     if (!initial) {
+      navHistory.push('');
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
       renderDocument();
     } else {

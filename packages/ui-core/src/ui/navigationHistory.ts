@@ -17,6 +17,7 @@ export interface NavigationHistory {
 
 /**
  * Maintains browser-style back/forward navigation history across opened spec files.
+ * An empty path is the Home page.
  */
 export function createNavigationHistory(maxEntries = 100): NavigationHistory {
   const entries: NavigationEntry[] = [];
@@ -24,7 +25,6 @@ export function createNavigationHistory(maxEntries = 100): NavigationHistory {
 
   return {
     push(path: string, headingSlug?: string | null) {
-      if (!path) return;
       const currentEntry = index >= 0 ? entries[index] : null;
       if (currentEntry && currentEntry.path === path) {
         if (headingSlug !== undefined) {

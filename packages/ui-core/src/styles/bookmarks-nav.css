@@ -13,8 +13,9 @@
   align-items: center;
 }
 
+/* The address bar fills the row up to the tool buttons; no spacer gap. */
 .sb-toolbar .sb-spacer {
-  flex: 0 1 16px;
+  display: none;
 }
 
 /* Keep legacy hidden filepath label truly hidden */

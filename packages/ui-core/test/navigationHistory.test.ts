@@ -8,9 +8,6 @@ test('navigationHistory tracks files, supports back/forward, and avoids duplicat
   assert.equal(nav.canGoForward(), false);
   assert.equal(nav.current(), null);
 
-  nav.push('');
-  assert.equal(nav.current(), null);
-
   nav.push('specs/a.md');
   nav.push('specs/a.md', 'intro');
   assert.equal(nav.canGoBack(), false);
@@ -53,4 +50,15 @@ test('navigationHistory caps stored entries at maxEntries', () => {
   assert.deepEqual(nav.back(), { path: 'c.md', headingSlug: null });
   assert.deepEqual(nav.back(), { path: 'b.md', headingSlug: null });
   assert.equal(nav.back(), null);
+});
+
+test('navigationHistory treats the Home page (empty path) as an entry', () => {
+  const nav = createNavigationHistory();
+  nav.push('');
+  nav.push('');
+  assert.deepEqual(nav.current(), { path: '', headingSlug: null });
+  nav.push('specs/a.md');
+  assert.deepEqual(nav.peekBack(), { path: '', headingSlug: null });
+  assert.deepEqual(nav.back(), { path: '', headingSlug: null });
+  assert.deepEqual(nav.forward(), { path: 'specs/a.md', headingSlug: null });
 });
