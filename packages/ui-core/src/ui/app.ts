@@ -30,7 +30,7 @@ import {
   type SearchHeading,
   type SuggestItem,
 } from '../search.ts';
-import { createAddressBar } from './addressBar.ts';
+import { createAddressBar, type SearchStatus } from './addressBar.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
 import {
   classifyDiagramEmbed,
@@ -279,7 +279,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
   let workspaceRoot = '';
   let knownFiles: string[] = [];
+  let knownFolders: string[] = [];
   let knownPaths = new Set<string>(['']);
+  let searchWithinPath = '';
+  let searchStatus: SearchStatus = 'idle';
   const headingCache = new Map<string, SearchHeading[]>();
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
@@ -500,6 +503,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateTreePaths(nodes: FileTreeNode[]) {
     knownFiles = collectFilePaths(nodes);
+    const folders: string[] = [];
+    const collectFolders = (items: readonly FileTreeNode[]) => {
+      for (const node of items) {
+        if (node.kind === 'dir') {
+          folders.push(normalizePath(node.path).replace(/^\//, ''));
+          if (node.children) collectFolders(node.children);
+        }
+      }
+    };
+    collectFolders(nodes);
+    knownFolders = folders;
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
   }
@@ -780,19 +794,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     getSuggestions: (query) =>
       suggest(query, {
         files: knownFiles,
+        folders: knownFolders,
+        withinPath: searchWithinPath || undefined,
+        scope: settings.searchScope ?? 'spec',
         headings: getAllCachedHeadings(),
         recents: settings.recentFiles,
         bookmarks: getResolvedBookmarksForSuggest(),
       }),
+    getSearchStatus: () => searchStatus,
+    onSearchFolder: (path) => {
+      searchWithinPath = path;
+      addressBar.focus();
+    },
     searchText: adapter.searchText
-      ? async (query) => {
-          const textHits = await adapter.searchText!(query, { limit: 50 });
+      ? async (query, options) => {
+          searchStatus = 'searching-files';
+          const textHits = await adapter.searchText!(query, {
+            limit: 50,
+            scope: options?.scope ?? settings.searchScope ?? 'spec',
+            withinPath: (options?.withinPath ?? searchWithinPath) || undefined,
+          });
           return suggest(query, {
-            files: knownFiles,
-            headings: getAllCachedHeadings(),
-            recents: settings.recentFiles,
-            bookmarks: getResolvedBookmarksForSuggest(),
-            textHits,
+             files: knownFiles,
+             folders: knownFolders,
+             withinPath: (options?.withinPath ?? searchWithinPath) || undefined,
+             scope: options?.scope ?? settings.searchScope ?? 'spec',
+             headings: getAllCachedHeadings(),
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
@@ -4603,6 +4630,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onFocusSearch: () => addressBar.focus(),
+          onSearchQuery: (query) => {
+            addressBar.focus();
+            const input = addressBar.el.querySelector('.sb-addr-input') as HTMLInputElement | null;
+            if (input) {
+              input.value = query;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          },
+          onSearchFolder: (path) => {
+            searchWithinPath = path;
+            addressBar.focus();
+          },
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({
               ...cur,
