@@ -282,6 +282,21 @@
   outline-offset: -1px;
 }
 
+.sb-addr-more {
+  color: var(--sb-muted);
+}
+
+.sb-addr-more:hover,
+.sb-addr-more.is-active {
+  color: var(--sb-fg);
+}
+
+.sb-addr-group-note {
+  padding: 4px var(--space-12);
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}
+
 .sb-addr-footer {
   position: sticky;
   bottom: 0;

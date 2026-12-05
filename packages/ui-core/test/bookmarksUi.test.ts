@@ -8,6 +8,7 @@ import {
 } from '../src/ui/bookmarksPane.ts';
 import { renderHomePageHtml } from '../src/ui/homePage.ts';
 import {
+  buildSuggestSections,
   createAddressBar,
   looksLikePath,
   renderSearchFooterHtml,
@@ -393,5 +394,81 @@ test('createAddressBar lifts the folder limit when it closes', () => {
   assert.equal(within, 'docs');
   bar.close();
   assert.equal(within, '');
+  bar.destroy();
+});
+
+function manyFiles(n: number): SuggestGroup {
+  return {
+    kind: 'files',
+    title: 'Files',
+    items: Array.from({ length: n }, (_, i) => ({
+      group: 'files' as const,
+      id: `f${i}`,
+      label: `f${i}.md`,
+      path: `f${i}.md`,
+      kind: 'file' as const,
+      score: n - i,
+    })),
+  };
+}
+
+test('buildSuggestSections shows 8 per group with a Show more row, all 30 when expanded', () => {
+  const group = manyFiles(30);
+  const [collapsed] = buildSuggestSections([group]);
+  assert.equal(collapsed.rows.length, 9);
+  assert.deepEqual(collapsed.rows[8], { type: 'more', group: 'files', label: 'Show 22 more files' });
+  assert.equal(collapsed.note, undefined);
+
+  const [open] = buildSuggestSections([group], new Set(['files']));
+  assert.equal(open.rows.length, 30);
+  assert.ok(open.rows.every((r) => r.type === 'item'));
+  assert.equal(open.note, undefined);
+
+  // Exactly 8 results: nothing to expand.
+  assert.equal(buildSuggestSections([manyFiles(8)])[0].rows.length, 8);
+});
+
+test('buildSuggestSections tells the user when an expanded group was still cut off', () => {
+  const cut = { ...manyFiles(30), total: 75 };
+  assert.match(buildSuggestSections([cut], new Set(['files']))[0].note ?? '', /Refine your search/);
+  assert.equal(buildSuggestSections([cut])[0].note, undefined);
+});
+
+test('renderSuggestionsHtml numbers the Show more row as the next option', () => {
+  const html = renderSuggestionsHtml([manyFiles(12)], 8, 'o');
+  assert.match(html, /id="o-8" class="sb-addr-item sb-addr-more is-active" role="option" aria-selected="true" data-addr-idx="8">Show 4 more files</);
+  assert.doesNotMatch(html, /id="o-9"/);
+  assert.match(renderSuggestionsHtml([manyFiles(12)], -1, 'o', '', { expanded: new Set(['files']) }), /id="o-11"/);
+});
+
+test('createAddressBar expands a group with the keyboard and resets on a new query', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const selected: SuggestItem[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [manyFiles(12)],
+    onSelect: (it) => selected.push(it),
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  bar.focus();
+  assert.match(dropdown.innerHTML, /Show 4 more files/);
+  for (let i = 0; i < 9; i++) input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'Enter', preventDefault() {} });
+  assert.equal(selected.length, 0, 'Enter on Show more must not open anything');
+  assert.doesNotMatch(dropdown.innerHTML, /Show 4 more files/);
+  assert.match(dropdown.innerHTML, /id="[^"]*-11"/);
+
+  input.value = 'f';
+  input.fire('input');
+  assert.match(dropdown.innerHTML, /Show 4 more files/);
   bar.destroy();
 });

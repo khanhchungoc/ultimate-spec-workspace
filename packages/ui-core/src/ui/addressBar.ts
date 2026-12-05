@@ -1,5 +1,13 @@
 import { escapeHtml } from '../markdown/renderer.ts';
-import { matchRanges, sortSuggestGroups, type SearchScope, type SuggestGroup, type SuggestItem } from '../search.ts';
+import {
+  matchRanges,
+  SUGGEST_COLLAPSED_LIMIT,
+  sortSuggestGroups,
+  type SearchScope,
+  type SuggestGroup,
+  type SuggestGroupKind,
+  type SuggestItem,
+} from '../search.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 
 /** Progress of the host-side text search for the current query. */
@@ -71,17 +79,53 @@ function itemIconHtml(item: SuggestItem): string {
   return `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(item.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(item.path), 14)}</span>`;
 }
 
+/** One keyboard-navigable row of the dropdown: a result, or the "Show more" row of a group. */
+export type SuggestRow =
+  | { type: 'item'; item: SuggestItem }
+  | { type: 'more'; group: SuggestGroupKind; label: string };
+
+export interface SuggestSection {
+  group: SuggestGroup;
+  rows: SuggestRow[];
+  /** Shown under an expanded group whose results were still cut off. */
+  note?: string;
+}
+
+/** Decide which rows are visible: first few per group until the group is expanded. */
+export function buildSuggestSections(
+  groups: readonly SuggestGroup[],
+  expanded: ReadonlySet<SuggestGroupKind> = new Set()
+): SuggestSection[] {
+  return groups
+    .filter((group) => group.items.length > 0)
+    .map((group) => {
+      const isExpanded = expanded.has(group.kind);
+      const visible = isExpanded ? group.items : group.items.slice(0, SUGGEST_COLLAPSED_LIMIT);
+      const rows: SuggestRow[] = visible.map((item) => ({ type: 'item', item }));
+      const hidden = group.items.length - visible.length;
+      if (hidden > 0) {
+        rows.push({ type: 'more', group: group.kind, label: `Show ${hidden} more ${group.title.toLowerCase()}` });
+      }
+      const cutOff = isExpanded && (group.total ?? group.items.length) > group.items.length;
+      return {
+        group,
+        rows,
+        ...(cutOff ? { note: 'Showing the first results. Refine your search to narrow it down.' } : {}),
+      };
+    });
+}
+
 /** Pure HTML renderer for address bar suggestion groups. */
 export function renderSuggestionsHtml(
   groups: readonly SuggestGroup[],
   activeIndex: number,
   optionIdPrefix: string,
   query = '',
-  opts: { status?: SearchStatus; folderSearch?: boolean } = {}
+  opts: { status?: SearchStatus; folderSearch?: boolean; expanded?: ReadonlySet<SuggestGroupKind> } = {}
 ): string {
   const status = opts.status ?? 'idle';
-  const nonEmpty = groups.filter((g) => g.items.length > 0);
-  if (nonEmpty.length === 0 && status !== 'searching') {
+  const sections = buildSuggestSections(groups, opts.expanded);
+  if (sections.length === 0 && status !== 'searching') {
     return '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
   }
 
@@ -90,18 +134,22 @@ export function renderSuggestionsHtml(
     ? '<div class="sb-addr-status is-loading" role="status" aria-live="polite"><span class="sb-search-spinner" aria-hidden="true"></span>Searching workspace files…</div>'
     : status === 'error'
       ? '<div class="sb-addr-status" role="status">Text search failed.</div>'
-      : status === 'complete' && nonEmpty.length > 0
+      : status === 'complete' && sections.length > 0
         ? '<div class="sb-addr-status" role="status">Search complete</div>'
         : '';
-  return nonEmpty
-    .map((group) => {
-      const itemsHtml = group.items
-        .map((item) => {
+  return sections
+    .map(({ group, rows, note }) => {
+      const rowsHtml = rows
+        .map((row) => {
           const idx = flatIdx++;
           const active = idx === activeIndex;
           const optId = `${optionIdPrefix}-${idx}`;
-          const missingCls = item.missing ? ' is-missing' : '';
           const activeCls = active ? ' is-active' : '';
+          if (row.type === 'more') {
+            return `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-more${activeCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}">${escapeHtml(row.label)}</div>`;
+          }
+          const item = row.item;
+          const missingCls = item.missing ? ' is-missing' : '';
           const detail = item.missing
             ? 'Not in this workspace'
             : item.detail ?? (item.line !== undefined ? `${item.path}:${item.line}` : item.path);
@@ -120,7 +168,8 @@ export function renderSuggestionsHtml(
       return (
         `<div class="sb-addr-group" role="group" aria-label="${escapeHtml(group.title)}">` +
         `<div class="sb-addr-group-title">${escapeHtml(group.title)}</div>` +
-        `${itemsHtml}` +
+        `${rowsHtml}` +
+        (note ? `<div class="sb-addr-group-note" role="status">${escapeHtml(note)}</div>` : '') +
         `</div>`
       );
     })
@@ -182,7 +231,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let isOpen = false;
   let syncGroups: SuggestGroup[] = [];
   let asyncGroups: SuggestGroup[] = [];
-  let flatItems: SuggestItem[] = [];
+  let flatRows: SuggestRow[] = [];
+  const expandedGroups = new Set<SuggestGroupKind>();
   let activeIndex = -1;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
@@ -198,13 +248,14 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function renderDropdown() {
     const merged = mergeGroups(syncGroups, asyncGroups);
-    flatItems = merged.flatMap((g) => g.items);
-    if (activeIndex >= flatItems.length) activeIndex = flatItems.length - 1;
+    flatRows = buildSuggestSections(merged, expandedGroups).flatMap((section) => section.rows);
+    if (activeIndex >= flatRows.length) activeIndex = flatRows.length - 1;
 
     dropdownEl.innerHTML =
       renderSuggestionsHtml(merged, activeIndex, optionPrefix, inputEl.value, {
         status,
         folderSearch: Boolean(host.onSearchWithinChange),
+        expanded: expandedGroups,
       }) +
       (host.getSearchScope && host.onSearchScopeChange
         ? renderSearchFooterHtml(host.getSearchScope(), host.getSearchWithin?.() ?? '')
@@ -212,8 +263,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     updateActiveDescendant();
   }
 
+  function expandGroup(kind: SuggestGroupKind) {
+    expandedGroups.add(kind);
+    renderDropdown();
+  }
+
   function updateActiveDescendant() {
-    if (isOpen && activeIndex >= 0 && activeIndex < flatItems.length) {
+    if (isOpen && activeIndex >= 0 && activeIndex < flatRows.length) {
       const optId = `${optionPrefix}-${activeIndex}`;
       inputEl.setAttribute('aria-activedescendant', optId);
       const activeEl = dropdownEl.querySelector(`#${optId}`) as HTMLElement | null;
@@ -237,6 +293,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function refreshSuggestions(query: string) {
     clearPendingSearch();
+    expandedGroups.clear();
     syncGroups = host.getSuggestions(query);
     asyncGroups = [];
     activeIndex = -1;
@@ -332,8 +389,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       if (!isOpen) {
         openDropdown(inputEl.value === currentPath ? '' : inputEl.value);
       }
-      if (flatItems.length > 0) {
-        const next = activeIndex < 0 ? 0 : (activeIndex + 1) % flatItems.length;
+      if (flatRows.length > 0) {
+        const next = activeIndex < 0 ? 0 : (activeIndex + 1) % flatRows.length;
         setActiveIndex(next);
       }
       return;
@@ -344,8 +401,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       if (!isOpen) {
         openDropdown(inputEl.value === currentPath ? '' : inputEl.value);
       }
-      if (flatItems.length > 0) {
-        const next = activeIndex <= 0 ? flatItems.length - 1 : activeIndex - 1;
+      if (flatRows.length > 0) {
+        const next = activeIndex <= 0 ? flatRows.length - 1 : activeIndex - 1;
         setActiveIndex(next);
       }
       return;
@@ -361,8 +418,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (activeIndex >= 0 && flatItems[activeIndex]) {
-        selectItem(flatItems[activeIndex]);
+      const activeRow = activeIndex >= 0 ? flatRows[activeIndex] : undefined;
+      if (activeRow?.type === 'more') {
+        expandGroup(activeRow.group);
+        return;
+      }
+      if (activeRow) {
+        selectItem(activeRow.item);
         return;
       }
       const q = inputEl.value.trim();
@@ -370,7 +432,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         close();
         return;
       }
-      const exactFile = flatItems.find((it) => it.group === 'files' && it.path === q);
+      const resultItems = flatRows.flatMap((row) => (row.type === 'item' ? [row.item] : []));
+      const exactFile = resultItems.find((it) => it.group === 'files' && it.path === q);
       if (exactFile) {
         selectItem(exactFile);
         return;
@@ -380,8 +443,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         host.onOpenPath(q);
       } else if (host.onFullSearch) {
         host.onFullSearch(q);
-      } else if (flatItems.length > 0) {
-        host.onSelect(flatItems[0]);
+      } else if (resultItems.length > 0) {
+        host.onSelect(resultItems[0]);
       } else {
         host.onOpenPath(q);
       }
@@ -418,8 +481,11 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     const opt = (e.target as HTMLElement).closest('.sb-addr-item') as HTMLElement | null;
     if (!opt) return;
     const idx = Number(opt.dataset.addrIdx);
-    if (Number.isInteger(idx) && flatItems[idx]) {
-      selectItem(flatItems[idx]);
+    const row = Number.isInteger(idx) ? flatRows[idx] : undefined;
+    if (row?.type === 'more') {
+      expandGroup(row.group);
+    } else if (row) {
+      selectItem(row.item);
     }
   });
 
