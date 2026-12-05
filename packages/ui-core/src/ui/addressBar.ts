@@ -34,6 +34,8 @@ export interface AddressBarController {
   setPath(path: string): void;
   setBookmarked(bookmarked: boolean, visible: boolean): void;
   focus(): void;
+  /** Show the same suggestions under other search inputs (e.g. the Home page's) inside `root`. */
+  bindSearchRoot(root: HTMLElement, selector: string): () => void;
   close(): void;
   destroy(): void;
 }
@@ -214,16 +216,20 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, headings, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
     `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
-    `</div>` +
-    `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>`;
+    `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
+    `</div>`;
 
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
+  const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
 
   let currentPath = '';
   let isOpen = false;
+  // The input the dropdown currently serves: this bar's own, or one bound with `bindSearchRoot`.
+  let activeInput = inputEl;
+  let activeAnchor = fieldEl;
   let syncGroups: SuggestGroup[] = [];
   let asyncGroups: SuggestGroup[] = [];
   let flatRows: SuggestRow[] = [];
@@ -263,14 +269,35 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     renderDropdown();
   }
 
+  /** Point the dropdown at `input`, placed under `anchor` (the input's own box). */
+  function activate(input: HTMLInputElement, anchor: HTMLElement) {
+    if (input !== activeInput) {
+      activeInput.setAttribute('aria-expanded', 'false');
+      activeInput.removeAttribute('aria-activedescendant');
+      activeInput = input;
+    }
+    if (anchor !== activeAnchor) {
+      activeAnchor = anchor;
+      anchor.appendChild(dropdownEl);
+    }
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', listboxId);
+  }
+
+  /** What to search for: the bar shows the open file's path when idle, which is not a query. */
+  function queryOf(input: HTMLInputElement): string {
+    return input === inputEl && input.value === currentPath ? '' : input.value;
+  }
+
   function updateActiveDescendant() {
     if (isOpen && activeIndex >= 0 && activeIndex < flatRows.length) {
       const optId = `${optionPrefix}-${activeIndex}`;
-      inputEl.setAttribute('aria-activedescendant', optId);
+      activeInput.setAttribute('aria-activedescendant', optId);
       const activeEl = dropdownEl.querySelector(`#${optId}`) as HTMLElement | null;
       activeEl?.scrollIntoView?.({ block: 'nearest' });
     } else {
-      inputEl.removeAttribute('aria-activedescendant');
+      activeInput.removeAttribute('aria-activedescendant');
     }
   }
 
@@ -322,7 +349,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   function openDropdown(query: string) {
     isOpen = true;
     el.classList.add('is-open');
-    inputEl.setAttribute('aria-expanded', 'true');
+    activeInput.setAttribute('aria-expanded', 'true');
     dropdownEl.hidden = false;
     refreshSuggestions(query);
   }
@@ -334,15 +361,17 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     isOpen = false;
     activeIndex = -1;
     el.classList.remove('is-open');
-    inputEl.setAttribute('aria-expanded', 'false');
-    inputEl.removeAttribute('aria-activedescendant');
+    activeInput.setAttribute('aria-expanded', 'false');
+    activeInput.removeAttribute('aria-activedescendant');
     dropdownEl.hidden = true;
+    activate(inputEl, fieldEl);
   }
 
   function selectItem(item: SuggestItem) {
+    const input = activeInput;
     close();
     host.onSelect(item);
-    inputEl.blur();
+    input.blur();
   }
 
   homeBtn?.addEventListener('click', () => {
@@ -354,36 +383,23 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     host.onToggleBookmark();
   });
 
-  inputEl.addEventListener('focus', () => {
-    inputEl.select?.();
-    if (!isOpen) {
-      const query = inputEl.value === currentPath ? '' : inputEl.value;
-      openDropdown(query);
-    }
-  });
+  function onFocus(input: HTMLInputElement, anchor: HTMLElement) {
+    activate(input, anchor);
+    input.select?.();
+    if (!isOpen) openDropdown(queryOf(input));
+  }
 
-  inputEl.addEventListener('click', () => {
-    if (!isOpen) {
-      inputEl.select?.();
-      const query = inputEl.value === currentPath ? '' : inputEl.value;
-      openDropdown(query);
-    }
-  });
+  function onInput(input: HTMLInputElement, anchor: HTMLElement) {
+    activate(input, anchor);
+    if (!isOpen) openDropdown(input.value);
+    else refreshSuggestions(input.value);
+  }
 
-  inputEl.addEventListener('input', () => {
-    if (!isOpen) {
-      openDropdown(inputEl.value);
-    } else {
-      refreshSuggestions(inputEl.value);
-    }
-  });
-
-  inputEl.addEventListener('keydown', (e) => {
+  function onKeydown(e: KeyboardEvent, input: HTMLInputElement, anchor: HTMLElement) {
+    activate(input, anchor);
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (!isOpen) {
-        openDropdown(inputEl.value === currentPath ? '' : inputEl.value);
-      }
+      if (!isOpen) openDropdown(queryOf(input));
       if (flatRows.length > 0) {
         const next = activeIndex < 0 ? 0 : (activeIndex + 1) % flatRows.length;
         setActiveIndex(next);
@@ -393,9 +409,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (!isOpen) {
-        openDropdown(inputEl.value === currentPath ? '' : inputEl.value);
-      }
+      if (!isOpen) openDropdown(queryOf(input));
       if (flatRows.length > 0) {
         const next = activeIndex <= 0 ? flatRows.length - 1 : activeIndex - 1;
         setActiveIndex(next);
@@ -406,8 +420,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
-      inputEl.value = currentPath;
-      inputEl.blur();
+      if (input === inputEl) input.value = currentPath;
+      input.blur();
       return;
     }
 
@@ -422,7 +436,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         selectItem(activeRow.item);
         return;
       }
-      const q = inputEl.value.trim();
+      const q = input.value.trim();
       if (!q) {
         close();
         return;
@@ -443,9 +457,38 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       } else {
         host.onOpenPath(q);
       }
-      inputEl.blur();
+      input.blur();
     }
+  }
+
+  inputEl.addEventListener('focus', () => onFocus(inputEl, fieldEl));
+  inputEl.addEventListener('click', () => {
+    if (!isOpen) onFocus(inputEl, fieldEl);
   });
+  inputEl.addEventListener('input', () => onInput(inputEl, fieldEl));
+  inputEl.addEventListener('keydown', (e) => onKeydown(e, inputEl, fieldEl));
+
+  /**
+   * Give inputs inside `root` (matching `selector`) the same suggestions, shown right under the
+   * input's parent box. Delegated, so inputs that are re-rendered later keep working.
+   */
+  function bindSearchRoot(root: HTMLElement, selector: string): () => void {
+    const hit = (e: Event) => {
+      const input = (e.target as HTMLElement).closest?.(selector) as HTMLInputElement | null;
+      const anchor = input?.parentElement;
+      return input && anchor ? { input, anchor } : null;
+    };
+    const handlers: Array<[string, (e: Event) => void]> = [
+      ['focusin', (e) => { const h = hit(e); if (h) onFocus(h.input, h.anchor); }],
+      ['click', (e) => { const h = hit(e); if (h && !isOpen) onFocus(h.input, h.anchor); }],
+      ['input', (e) => { const h = hit(e); if (h) onInput(h.input, h.anchor); }],
+      ['keydown', (e) => { const h = hit(e); if (h) onKeydown(e as KeyboardEvent, h.input, h.anchor); }],
+    ];
+    for (const [type, fn] of handlers) root.addEventListener(type, fn);
+    return () => {
+      for (const [type, fn] of handlers) root.removeEventListener(type, fn);
+    };
+  }
 
   dropdownEl.addEventListener('mousedown', (e) => {
     // Keep input focused until click fires
@@ -454,7 +497,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   dropdownEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
-    const rerun = () => refreshSuggestions(inputEl.value === currentPath ? '' : inputEl.value);
+    const rerun = () => refreshSuggestions(queryOf(activeInput));
     const folderButton = target.closest('.sb-addr-folder-search') as HTMLButtonElement | null;
     if (folderButton) {
       e.stopPropagation();
@@ -487,9 +530,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   function onDocPointerDown(e: Event) {
     if (!isOpen) return;
     const target = e.target as Node | null;
-    if (target && !el.contains(target)) {
+    // Inside the bar, or inside the box the dropdown is attached to (home search).
+    const inside = target && (el.contains(target) || activeAnchor.contains(target));
+    if (target && !inside) {
+      const wasBar = activeInput === inputEl;
       close();
-      inputEl.value = currentPath;
+      if (wasBar) inputEl.value = currentPath;
     }
   }
 
@@ -512,10 +558,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       bookmarkBtn.setAttribute('aria-label', label);
     },
     focus() {
+      activate(inputEl, fieldEl);
       inputEl.focus();
       inputEl.select?.();
-      openDropdown(inputEl.value === currentPath ? '' : inputEl.value);
+      openDropdown(queryOf(inputEl));
     },
+    bindSearchRoot,
     close,
     destroy() {
       clearPendingSearch();

@@ -1128,12 +1128,17 @@ body::-webkit-scrollbar-button,
 .sb-file-browser-view .sb-file-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 
 .sb-file-browser-view .sb-fb-outline {
   grid-column: 1 / -1;
   grid-row: 3;
+}
+
+.sb-file-browser-view .sb-fb-bookmarks {
+  grid-column: 1 / -1;
+  grid-row: 4;
 }
 
 .sb-file-browser-view .sb-drawer-header {
