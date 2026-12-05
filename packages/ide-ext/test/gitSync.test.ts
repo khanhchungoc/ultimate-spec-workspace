@@ -77,7 +77,7 @@ test('a pull refreshes the reviewed copies of changed, added and removed Markdow
   }
 });
 
-test('a file with your own edits on top of the pull keeps its reviewed copy', async () => {
+test('a file with your own edits on top of the pull shows only your edits', async () => {
   const s = setup();
   try {
     await s.store.set('a.md', 'A1\n');
@@ -88,8 +88,42 @@ test('a file with your own edits on top of the pull keeps its reviewed copy', as
     git(s.local, 'pull', '-q');
     // Edited after the pull (git would refuse to pull over it), before the next look.
     fs.writeFileSync(path.join(s.local, 'a.md'), 'A1\nremote line\nmy edit\n');
+    assert.deepEqual(await rebaselineAfterGitMove(move(s, oldHead)), ['a.md']);
+    assert.equal(await s.store.get('a.md'), 'A1\nremote line\n');
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('an edited file whose copy was already behind HEAD is left alone', async () => {
+  const s = setup();
+  try {
+    await s.store.set('a.md', 'older\n');
+    const oldHead = git(s.local, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(s.other, 'a.md'), 'A1\nremote line\n');
+    git(s.other, 'commit', '-q', '-am', 'remote');
+    git(s.other, 'push', '-q', 'origin', 'HEAD:main');
+    git(s.local, 'pull', '-q');
+    fs.writeFileSync(path.join(s.local, 'a.md'), 'A1\nremote line\nmy edit\n');
     assert.deepEqual(await rebaselineAfterGitMove(move(s, oldHead)), []);
-    assert.equal(await s.store.get('a.md'), 'A1\n');
+    assert.equal(await s.store.get('a.md'), 'older\n');
+  } finally {
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('a pull after one of your own commits does nothing (cannot tell them apart)', async () => {
+  const s = setup();
+  try {
+    await s.store.set('a.md', 'A1\n');
+    const oldHead = git(s.local, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(s.local, 'a.md'), 'A1\nmine\n');
+    git(s.local, 'commit', '-q', '-am', 'mine');
+    fs.writeFileSync(path.join(s.other, 'b.md'), 'B2\n');
+    git(s.other, 'commit', '-q', '-am', 'remote');
+    git(s.other, 'push', '-q', 'origin', 'HEAD:main');
+    git(s.local, 'pull', '--no-rebase', '--no-edit', '-q');
+    assert.deepEqual(await rebaselineAfterGitMove(move(s, oldHead)), []);
   } finally {
     fs.rmSync(s.dir, { recursive: true, force: true });
   }

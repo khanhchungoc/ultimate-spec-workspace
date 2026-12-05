@@ -45,16 +45,35 @@ export interface GitMove {
   keyOf(abs: string): string | null;
 }
 
+const lf = (t: string) => t.replace(/\r\n/g, '\n');
+
 /**
- * Refresh the reviewed copies of Markdown files that Git changed between `oldHead` and `newHead`
- * and that match HEAD now. Files with other edits on top stay as they are (those edits are the
- * author's). Returns the keys that were updated (for the tabs to refresh).
- * Does nothing after a local commit (the author wrote those changes and still needs to review them).
+ * True when every reflog entry after `oldHead` is something Git brought in (pull, merge, checkout,
+ * rebase), none a local commit. False when `oldHead` is not in the log (cannot tell).
+ */
+async function onlyExternalMoves(gitPath: string, repoRoot: string, oldHead: string): Promise<boolean> {
+  const log = await git(gitPath, ['reflog', '-n', '300', '--format=%H%x09%gs', 'HEAD'], repoRoot);
+  if (log === null) return false;
+  for (const line of log.split('\n')) {
+    if (!line) continue;
+    const tab = line.indexOf('\t');
+    if (line.slice(0, tab) === oldHead) return true;
+    if (isLocalCommitReflog(line.slice(tab + 1))) return false;
+  }
+  return false;
+}
+
+/**
+ * Refresh the reviewed copies of Markdown files that Git changed between `oldHead` and `newHead`.
+ * - Clean files (same as HEAD now): the copy becomes what is on disk.
+ * - Files with your uncommitted edits on top: if they were fully reviewed before, the copy becomes
+ *   the new commit's text, so only your own edits stay in the list.
+ * Does nothing when a local commit is among the moves (the author wrote those and still reviews them).
+ * Returns the keys that were updated (for the tabs to refresh).
  */
 export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
   const { gitPath, repoRoot, oldHead, newHead, store, keyOf } = move;
-  const subject = await git(gitPath, ['reflog', '-1', '--format=%gs', 'HEAD'], repoRoot);
-  if (subject === null || isLocalCommitReflog(subject)) return [];
+  if (!(await onlyExternalMoves(gitPath, repoRoot, oldHead))) return [];
   const [moved, dirty] = await Promise.all([
     git(gitPath, ['diff', '--name-only', '--no-renames', '-z', oldHead, newHead], repoRoot),
     git(gitPath, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'], repoRoot),
@@ -63,10 +82,21 @@ export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
   const dirtySet = new Set(parseNameList(dirty));
   const updated: string[] = [];
   for (const rel of parseNameList(moved)) {
-    if (!isMarkdown(rel) || dirtySet.has(rel)) continue;
+    if (!isMarkdown(rel)) continue;
     const abs = path.join(repoRoot, rel);
     const key = keyOf(abs);
     if (!key) continue;
+    if (dirtySet.has(rel)) {
+      const [copy, before, after] = await Promise.all([
+        store.get(key),
+        git(gitPath, ['show', `${oldHead}:${rel}`], repoRoot),
+        git(gitPath, ['show', `${newHead}:${rel}`], repoRoot),
+      ]);
+      if (copy === null || before === null || after === null || lf(copy) !== lf(before)) continue;
+      await store.set(key, after);
+      updated.push(key);
+      continue;
+    }
     let text: string | null;
     try {
       text = await fsp.readFile(abs, 'utf8');
