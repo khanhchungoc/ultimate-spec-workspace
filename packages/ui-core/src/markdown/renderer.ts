@@ -1,7 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
+import { isLayoutWrapperRaw, normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
@@ -285,7 +285,7 @@ function formatCommentPillLabel(raw: string): string {
     const body = parsedComment.text.replace(/\s+/g, ' ').trim();
     return body ? `${status}: ${body}` : status;
   }
-  return 'Comment';
+  return /^\s*<!--/.test(raw) ? 'Comment' : 'HTML';
 }
 
 function isTableConfigComment(raw: string): boolean {
@@ -509,7 +509,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':
-      if (isTableConfigComment(block.raw)) return '';
+      if (isTableConfigComment(block.raw) || isLayoutWrapperRaw(block.raw)) return '';
       if (block.details === 'open') {
         return `<button type="button" class="spec-details-toggle" aria-expanded="false" title="Double-click to rename">${escapeHtml(block.summary ?? '')}</button>`;
       }
@@ -537,6 +537,7 @@ export function renderMarkdownDocument(markdown: string): string {
         return '</details>';
       }
       if (block.details === 'summary') return '';
+      if (isLayoutWrapperRaw(block.raw)) return '';
       return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
     })
     .join('');

@@ -663,6 +663,11 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
   return blocks;
 }
 
+/** A lone open or close layout tag (`<div align="center">`, `</div>`): wraps blocks, shows nothing itself. */
+export function isLayoutWrapperRaw(raw: string): boolean {
+  return /^\s*<\/?(div|center|section|article|header|footer|main|span)(\s[^>]*)?>\s*$/i.test(raw);
+}
+
 const DETAILS_OPEN_RE = /^<details(\s[^>]*)?>/i;
 const SUMMARY_RE = /<summary[^>]*>([\s\S]*?)<\/summary>/i;
 
