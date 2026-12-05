@@ -137,6 +137,8 @@ To use the browser version, open the [web app](https://khanhchungoc.github.io/ul
 
 VS Code 1.85 or later, or a recent Cursor, Kiro or Antigravity.
 
+
+
 ## License
 
 [MIT](https://github.com/khanhchungoc/ultimate-spec-workspace/blob/main/LICENSE)
