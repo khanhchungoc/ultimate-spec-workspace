@@ -113,15 +113,27 @@ function slugifyHeading(text: string): string {
 }
 
 const DEFAULT_LIMIT = 50;
-const DEFAULT_MAX_FILES = 500;
+/** Capacity used by indexed spec content. Fallback scans must cover files beyond it. */
+export const MAX_INDEXED_SPEC_FILES = 10_000;
+const DEFAULT_MAX_FILES = Number.POSITIVE_INFINITY;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 const NUL_CHECK_BYTES = 4096;
 const MAX_SNIPPET_CHARS = 160;
+const SPEC_TEXT_EXTENSIONS = new Set(['.md', '.markdown', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml']);
+
+function isSpecSearchFile(filePath: string): boolean {
+  const normalized = normalizeSlashes(filePath);
+  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 && SPEC_TEXT_EXTENSIONS.has(base.slice(dot).toLowerCase());
+}
 
 export interface SearchWorkspaceTextOptions {
   limit?: number;
   maxFiles?: number;
   maxBytes?: number;
+  scope?: 'spec' | 'full';
+  withinPath?: string;
 }
 
 function normalizeSlashes(p: string): string {
@@ -173,6 +185,8 @@ export function searchWorkspaceText(
   if (limit <= 0 || maxFiles <= 0) return [];
 
   const qLower = trimmedQuery.toLowerCase();
+  const scope = opts.scope ?? 'spec';
+  const withinPath = opts.withinPath ? normalizeSlashes(opts.withinPath).replace(/^\.\//, '').replace(/\/$/, '') : '';
   const hits: TextHit[] = [];
   let scannedFiles = 0;
 
@@ -184,7 +198,9 @@ export function searchWorkspaceText(
       path.isAbsolute(fileEntry) ? path.relative(rootDir, absPath) : fileEntry
     );
 
-    if (isExcludedCodeFile(relPath) || isBinaryExtension(absPath)) continue;
+    if (withinPath && relPath !== withinPath && !relPath.startsWith(`${withinPath}/`)) continue;
+    if (isBinaryExtension(absPath)) continue;
+    if (scope === 'spec' && (isExcludedCodeFile(relPath) || !isSpecSearchFile(relPath))) continue;
 
     let stat: fs.Stats;
     try {
