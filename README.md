@@ -42,7 +42,7 @@ Click the **bookmark icon** next to the search box to bookmark a spec, or a sing
 When an AI assistant or a teammate edits a spec, the changes are marked where they happened. Removed words are red, added words are green, and table cells show old → new.
 
 - **Accept or reject** each change, or a whole file at once.
-- The **Changes** list shows every spec that changed since you last reviewed it, including files that were closed at the time.
+- The **Changes** list shows every spec that changed since you last reviewed it, including files that were closed at the time. Files that arrive through Git (pull, merge, checkout, rebase) are not listed: only your own and your tools' edits are.
 - Your reading position stays put while the file updates.
 
 ## Compare with any earlier version
