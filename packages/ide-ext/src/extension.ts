@@ -682,6 +682,8 @@ function bindSpecBrowserWebview(
   onDispose?: () => void
 ): void {
   let currentRelPath = initialRelPath;
+  // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
+  const panelWebview = webviewPanel.webview;
   // Each panel saves review snips in its own folder so sessions never clear each other's images.
   const snipDirRel = `${reviewSnipDirRel()}/s${++snipSessionCounter}`;
   const removeSnipFolder = () => {
@@ -1227,8 +1229,8 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     disposed = true;
-    specBrowserWebviews.delete(webviewPanel.webview);
-    cancelConfirms(webviewPanel.webview);
+    specBrowserWebviews.delete(panelWebview);
+    cancelConfirms(panelWebview);
     if (currentRelPath) specFilesView?.clearActiveFile(currentRelPath);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
