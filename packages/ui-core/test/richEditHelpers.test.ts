@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  typedListMarkerKind,
   indentListItem,
   isCaretAtStartOfListItem,
   outdentListItem,
@@ -202,6 +203,17 @@ function el(doc: FakeDoc, tag: string, children: FakeNode[] = [], attrs: Record<
   children.forEach((c) => node.appendChild(c));
   return node;
 }
+
+test('typed list markers convert only with trailing space', () => {
+  assert.equal(typedListMarkerKind('- '), 'ul');
+  assert.equal(typedListMarkerKind('* '), 'ul');
+  assert.equal(typedListMarkerKind('1. '), 'ol');
+  assert.equal(typedListMarkerKind('12. '), 'ol');
+  assert.equal(typedListMarkerKind('-'), null);
+  assert.equal(typedListMarkerKind('*'), null);
+  assert.equal(typedListMarkerKind('1.'), null);
+  assert.equal(typedListMarkerKind('text - '), null);
+});
 
 test('indentListItem nests a list item under its preceding sibling and refuses first item', () => {
   const doc = createFakeDom();
