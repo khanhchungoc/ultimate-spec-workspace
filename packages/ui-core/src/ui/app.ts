@@ -1859,7 +1859,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     selectedBlockAnchor = null;
     selectedBlockLabel = '';
     activePath = relPath;
-    fileBrowser.setActivePath(relPath);
+    // Text is loaded below; defer outline reading until that value is available.
+    fileBrowser.setActivePath(relPath, null);
     editingBlockId = null;
     activeEditor = null;
     activeEditorDirty = false;
@@ -2024,6 +2025,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (loadSeq !== activeLoadSeq) return;
     currentText = diskText;
     savedText = currentText;
+    // Reuse loaded text for the shared outline instead of reading the active file again.
+    fileBrowser.setActivePath(relPath, currentText);
     // Highlight everything changed since the user last reviewed this file (even while it was closed).
     lastReviewedText = reviewedCopy ?? currentText;
     diffEntries = [];
@@ -2091,7 +2094,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    fileBrowser.updateHeadings(relPath, currentText);
     headingCache.set(relPath, extractHeadingsFromMarkdown(relPath, currentText));
 
     const blocks = parseSpecBlocks(currentText);
