@@ -73,6 +73,7 @@ import {
   formatQuoteForChat,
   getSectionLineRange,
   getSectionMoveTargets,
+  isLayoutWrapperRaw,
   moveBlockLines,
   parseSpecBlocks,
   serializeTableMarkdown,
@@ -562,7 +563,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return {
       bookmarks: settings.bookmarks ?? [],
       folders: settings.bookmarkFolders ?? [],
-      recentBookmarkIds: settings.recentBookmarks ?? [],
       recentFiles: settings.recentFiles ?? [],
       workspaceRoot,
       knownPaths,
@@ -4934,7 +4934,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         (/table-config:/i.test(block.raw) ||
           isSpecCommentRaw(block.raw) ||
           block.details === 'summary' ||
-          block.details === 'close')
+          block.details === 'close' ||
+          isLayoutWrapperRaw(block.raw))
       ) {
         continue;
       }
