@@ -7,7 +7,13 @@ import {
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
 import { renderHomePageHtml } from '../src/ui/homePage.ts';
-import { createAddressBar, looksLikePath, renderSuggestionsHtml } from '../src/ui/addressBar.ts';
+import {
+  buildSuggestSections,
+  createAddressBar,
+  looksLikePath,
+  renderSearchFooterHtml,
+  renderSuggestionsHtml,
+} from '../src/ui/addressBar.ts';
 import type { Bookmark, BookmarkFolder, BookmarkTreeNode } from '../src/bookmarks.ts';
 import type { SuggestGroup, SuggestItem } from '../src/search.ts';
 
@@ -185,6 +191,66 @@ test('renderSuggestionsHtml renders grouped options with ARIA attributes and mis
   assert.match(html, /id="opt-1" class="sb-addr-item is-active" role="option" aria-selected="true"/);
 });
 
+test('renderSuggestionsHtml shows folder-search buttons only for existing folders when enabled', () => {
+  const groups: SuggestGroup[] = [
+    {
+      kind: 'folders',
+      title: 'Folders',
+      items: [{ group: 'folders', id: 'd1', label: 'docs', path: 'docs', kind: 'dir', score: 5 }],
+    },
+    {
+      kind: 'bookmarks',
+      title: 'Bookmarks',
+      items: [
+        { group: 'bookmarks', id: 'b1', label: 'gone', path: '/x/gone', kind: 'dir', missing: true, score: 4 },
+        { group: 'bookmarks', id: 'b2', label: 'a.md', path: 'a.md', kind: 'file', score: 3 },
+      ],
+    },
+  ];
+  const on = renderSuggestionsHtml(groups, -1, 'o', '', { folderSearch: true });
+  assert.equal(on.match(/sb-addr-folder-search/g)?.length, 1);
+  assert.match(on, /data-folder-path="docs"/);
+  assert.doesNotMatch(renderSuggestionsHtml(groups, -1, 'o'), /sb-addr-folder-search/);
+});
+
+test('renderSuggestionsHtml shows search progress and failure, and highlights matches safely', () => {
+  const groups: SuggestGroup[] = [
+    { kind: 'files', title: 'Files', items: [{ group: 'files', id: 'f', label: 'Login <b>.md', path: 'login.md', score: 1 }] },
+  ];
+  assert.match(renderSuggestionsHtml([], -1, 'o', 'x', { status: 'searching' }), /Searching workspace files/);
+  assert.match(renderSuggestionsHtml(groups, -1, 'o', 'login', { status: 'error' }), /Text search failed/);
+  assert.match(renderSuggestionsHtml(groups, -1, 'o', 'login', { status: 'complete' }), /Search complete/);
+  const html = renderSuggestionsHtml(groups, -1, 'o', 'login');
+  assert.match(html, /<mark class="sb-search-highlight">Login<\/mark> &lt;b&gt;\.md/);
+});
+
+test('renderSearchFooterHtml marks the active scope and escapes the folder chip', () => {
+  const html = renderSearchFooterHtml('full', 'docs/<x>');
+  assert.match(html, /data-scope="full" aria-pressed="true"/);
+  assert.match(html, /data-scope="spec" aria-pressed="false"/);
+  assert.match(html, /<b>docs\/&lt;x&gt;<\/b>/);
+  assert.match(html, /sb-addr-within-clear/);
+  assert.doesNotMatch(renderSearchFooterHtml('spec', ''), /sb-addr-within/);
+});
+
+test('renderHomePageHtml offers folder search only on available folder bookmarks', () => {
+  const dir = makeBookmark({ id: 'd', absPath: '/workspace/docs', label: 'Docs', kind: 'dir' });
+  const file = makeBookmark({ id: 'f', absPath: '/workspace/docs/a.md', label: 'A' });
+  const gone = makeBookmark({ id: 'g', absPath: '/other/dir', label: 'Gone', kind: 'dir' });
+  const data = {
+    bookmarks: [dir, file, gone],
+    folders: [],
+    recentBookmarkIds: [],
+    recentFiles: [],
+    workspaceRoot: ROOT,
+    knownPaths: new Set(['docs', 'docs/a.md']),
+  };
+  const withSearch = renderHomePageHtml(data, { showFolderSearch: true });
+  assert.equal(withSearch.match(/data-home-action="search-folder"/g)?.length, 1);
+  assert.match(withSearch, /data-folder-path="docs"/);
+  assert.doesNotMatch(renderHomePageHtml(data), /search-folder/);
+});
+
 test('looksLikePath distinguishes paths from free-text queries', () => {
   assert.equal(looksLikePath('docs/spec.md'), true);
   assert.equal(looksLikePath('README.md'), true);
@@ -246,7 +312,7 @@ class StubEl {
   }
 }
 
-test('createAddressBar keyboard navigation, star toggle, and Esc restore', () => {
+test('createAddressBar keyboard navigation, bookmark toggle, and Esc restore', () => {
   const docStub = new StubEl();
   const doc = {
     createElement: () => new StubEl(),
@@ -269,19 +335,19 @@ test('createAddressBar keyboard navigation, star toggle, and Esc restore', () =>
 
   const el = bar.el as unknown as StubEl;
   const input = el.querySelector('.sb-addr-input');
-  const star = el.querySelector('.sb-addr-star');
+  const bookmarkBtn = el.querySelector('.sb-addr-bookmark');
   const dropdown = el.querySelector('.sb-addr-dropdown');
 
   bar.setPath('docs/intro.md');
   assert.equal(input.value, 'docs/intro.md');
 
   bar.setBookmarked(false, false);
-  assert.equal(star.hidden, true);
+  assert.equal(bookmarkBtn.hidden, true);
 
   bar.setBookmarked(true, true);
-  assert.equal(star.hidden, false);
-  assert.equal(star.attrs.get('aria-pressed'), 'true');
-  star.fire('click');
+  assert.equal(bookmarkBtn.hidden, false);
+  assert.equal(bookmarkBtn.attrs.get('aria-pressed'), 'true');
+  bookmarkBtn.fire('click');
   assert.equal(toggled, 1);
 
   bar.focus();
@@ -303,5 +369,106 @@ test('createAddressBar keyboard navigation, star toggle, and Esc restore', () =>
   assert.equal(input.value, 'docs/intro.md');
   assert.equal(dropdown.hidden, true);
 
+  bar.destroy();
+});
+
+test('createAddressBar lifts the folder limit when it closes', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  let within = 'docs';
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    getSearchWithin: () => within,
+    onSearchWithinChange: (p) => {
+      within = p;
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  bar.focus();
+  assert.equal(within, 'docs');
+  bar.close();
+  assert.equal(within, '');
+  bar.destroy();
+});
+
+function manyFiles(n: number): SuggestGroup {
+  return {
+    kind: 'files',
+    title: 'Files',
+    items: Array.from({ length: n }, (_, i) => ({
+      group: 'files' as const,
+      id: `f${i}`,
+      label: `f${i}.md`,
+      path: `f${i}.md`,
+      kind: 'file' as const,
+      score: n - i,
+    })),
+  };
+}
+
+test('buildSuggestSections shows 8 per group with a Show more row, all 30 when expanded', () => {
+  const group = manyFiles(30);
+  const [collapsed] = buildSuggestSections([group]);
+  assert.equal(collapsed.rows.length, 9);
+  assert.deepEqual(collapsed.rows[8], { type: 'more', group: 'files', label: 'Show 22 more files' });
+  assert.equal(collapsed.note, undefined);
+
+  const [open] = buildSuggestSections([group], new Set(['files']));
+  assert.equal(open.rows.length, 30);
+  assert.ok(open.rows.every((r) => r.type === 'item'));
+  assert.equal(open.note, undefined);
+
+  // Exactly 8 results: nothing to expand.
+  assert.equal(buildSuggestSections([manyFiles(8)])[0].rows.length, 8);
+});
+
+test('buildSuggestSections tells the user when an expanded group was still cut off', () => {
+  const cut = { ...manyFiles(30), total: 75 };
+  assert.match(buildSuggestSections([cut], new Set(['files']))[0].note ?? '', /Refine your search/);
+  assert.equal(buildSuggestSections([cut])[0].note, undefined);
+});
+
+test('renderSuggestionsHtml numbers the Show more row as the next option', () => {
+  const html = renderSuggestionsHtml([manyFiles(12)], 8, 'o');
+  assert.match(html, /id="o-8" class="sb-addr-item sb-addr-more is-active" role="option" aria-selected="true" data-addr-idx="8">Show 4 more files</);
+  assert.doesNotMatch(html, /id="o-9"/);
+  assert.match(renderSuggestionsHtml([manyFiles(12)], -1, 'o', '', { expanded: new Set(['files']) }), /id="o-11"/);
+});
+
+test('createAddressBar expands a group with the keyboard and resets on a new query', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const selected: SuggestItem[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [manyFiles(12)],
+    onSelect: (it) => selected.push(it),
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  bar.focus();
+  assert.match(dropdown.innerHTML, /Show 4 more files/);
+  for (let i = 0; i < 9; i++) input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'Enter', preventDefault() {} });
+  assert.equal(selected.length, 0, 'Enter on Show more must not open anything');
+  assert.doesNotMatch(dropdown.innerHTML, /Show 4 more files/);
+  assert.match(dropdown.innerHTML, /id="[^"]*-11"/);
+
+  input.value = 'f';
+  input.fire('input');
+  assert.match(dropdown.innerHTML, /Show 4 more files/);
   bar.destroy();
 });

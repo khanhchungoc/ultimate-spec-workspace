@@ -20,6 +20,8 @@ export interface UserSettings {
   fontFamily?: 'inter' | 'vscode';
   theme?: 'auto' | 'light' | 'dark';
   diffMode?: 'sticky' | 'flash';
+  /** VS Code host: hide its file-path breadcrumb bar while a viewer tab is active (default on). */
+  autoHideBreadcrumbs?: boolean;
   ideTheme?: 'light' | 'dark';
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;
@@ -40,6 +42,8 @@ export interface UserSettings {
   recentBookmarks?: string[];
   /** Most recently opened workspace-relative file paths (newest first, capped at ~20). */
   recentFiles?: string[];
+  /** Search scope used by navbar and home-page search. */
+  searchScope?: 'spec' | 'full';
   bookmarksOpen?: boolean;
   bookmarksHeight?: number;
   collapsedBookmarkFolders?: string[];
@@ -225,8 +229,13 @@ export interface StorageAdapter {
   onReviewedCopyChanged?(callback: (relativePath: string) => void): () => void;
   /** Workspace root identifier for absolute bookmark paths (disk path in VS Code, picked folder name in web). */
   getWorkspaceRoot?(): Promise<string>;
-  /** Full-text search across non-code workspace files (host-side, capped). */
-  searchText?(query: string, opts?: { limit?: number }): Promise<TextHit[]>;
+  /** Full-text search across indexed and live workspace files. */
+  searchText?(
+    query: string,
+    opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string }
+  ): Promise<TextHit[]>;
+  /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
+  onSearchInFolder?(callback: (relativePath: string) => void): () => void;
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
