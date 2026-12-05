@@ -2,11 +2,13 @@ import {
   addFrontmatterField,
   deleteFrontmatterField,
   formatPickedDate,
+  moveFrontmatterField,
   parseDateValue,
+  spliceFrontmatterList,
   spliceFrontmatterValue,
 } from '../markdown/frontmatter.ts';
 import type { DateValue } from '../markdown/frontmatter.ts';
-import { renderFrontmatterValueHtml, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
+import { renderFrontmatterValueHtml, splitInlineList, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { resolveInsertTarget } from './tableEditor.ts';
 import { computeInsertLayout, computeRowHandlePosition } from './tableSelection.ts';
@@ -23,6 +25,10 @@ export interface FrontmatterTableOptions {
 
 const KEY_RE = /^[A-Za-z0-9_.-]+$/;
 
+/** What a value shows while it is being edited: the text, or a list as `a, b, c`. */
+const editText = (entry: FrontmatterEntry): string =>
+  entry.items ? entry.items.map((item) => (/[,"']/.test(item) ? `"${item.replace(/"/g, "'")}"` : item)).join(', ') : (entry.text ?? '');
+
 /** Message for a new field that cannot be added (empty, invalid or duplicate name). */
 export function describeFieldNameProblem(key: string): string {
   if (!key) return 'Enter a field name.';
@@ -32,8 +38,9 @@ export function describeFieldNameProblem(key: string): string {
 
 /**
  * The Details table: a Key / Value table that behaves like a Markdown table in the page body.
- * Hover a row for its ⋮ handle (Insert Above / Insert Below / Delete Row), hover a row border for the
- * + marker, click a scalar value to edit it. A new field is a blank row you type into.
+ * Hover a row for its ⋮ handle (click for Insert Above / Insert Below / Delete Row, drag to move the
+ * row), hover a row border for the + marker, click a value to edit it (a list as comma-separated text).
+ * A new field is a blank row you type into.
  */
 export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLElement {
   const { entries, getText, apply, linkFor } = opts;
@@ -220,29 +227,30 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     return row;
   };
 
-  /** The value plus a calendar button that opens the browser's own date (and time) picker. */
+  /**
+   * The value plus a calendar icon. The browser's own date (or date and time) field sits invisibly over the
+   * icon, so a real click on it opens the picker; that works in a VS Code panel too, where a script cannot.
+   */
   const buildDatePicker = (key: string, value: HTMLElement, date: DateValue): HTMLElement => {
     const wrap = document.createElement('div');
     wrap.className = 'sb-fm-value-wrap';
+    const picker = document.createElement('span');
+    picker.className = 'sb-fm-icon-btn sb-fm-date-picker';
+    const label = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
+    const icon = document.createElement('span');
+    icon.className = 'sb-fm-date-icon';
+    icon.innerHTML = iconSvg('calendar', 14);
     const input = document.createElement('input');
     input.type = date.input;
     input.value = date.pickerValue;
     input.className = 'sb-fm-date-input';
-    input.tabIndex = -1;
-    input.setAttribute('aria-hidden', 'true');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'sb-fm-icon-btn';
-    btn.title = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
-    btn.setAttribute('aria-label', `${btn.title} for ${key}`);
-    btn.innerHTML = iconSvg('calendar', 14);
-    // Keep focus where it is, so the value does not save-and-redraw before the picker opens.
-    btn.addEventListener('mousedown', (e) => e.preventDefault());
-    btn.addEventListener('click', () => {
+    input.title = label;
+    input.setAttribute('aria-label', `${label} for ${key}`);
+    input.addEventListener('click', () => {
       try {
         input.showPicker();
       } catch {
-        input.focus();
+        // The native icon click inside the field already opened it.
       }
     });
     input.addEventListener('change', () => {
@@ -250,7 +258,8 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       const next = spliceFrontmatterValue(getText(), key, formatPickedDate(input.value, date.sep));
       if (next !== null && next !== getText()) apply(next);
     });
-    wrap.append(value, btn, input);
+    picker.append(icon, input);
+    wrap.append(value, picker);
     return wrap;
   };
 
@@ -268,7 +277,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     btn.addEventListener('click', () => {
       value.contentEditable = 'true';
       value.tabIndex = 0;
-      value.textContent = entry.text ?? '';
+      value.textContent = editText(entry);
       value.focus();
       const selection = window.getSelection();
       selection?.selectAllChildren(value);
@@ -290,12 +299,15 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     const valueCell = document.createElement('td');
     const value = document.createElement('div');
     value.className = 'sb-fm-crud-value sb-cell-editable';
-    const editable = !entry.multiline && !entry.items;
+    const editable = !entry.multiline;
     const dateValue = editable && entry.text ? parseDateValue(entry.text) : null;
     // A link value opens on click; the pencil button switches it to text for editing.
-    const isLink = editable && !dateValue && Boolean(entry.text && linkFor?.(entry.key, entry.text));
+    const isLink =
+      editable &&
+      !dateValue &&
+      (entry.items ? entry.items.some((item) => linkFor?.(entry.key, item)) : Boolean(entry.text && linkFor?.(entry.key, entry.text)));
     // Same tag / status styling as the rendered view; empty editable values stay truly empty.
-    if (editable && !entry.text) value.textContent = '';
+    if (editable && !entry.text && !entry.items?.length) value.textContent = '';
     else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
     value.contentEditable = String(editable && !isLink);
     value.setAttribute('role', 'textbox');
@@ -322,11 +334,21 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       const commit = () => {
         if (done) return;
         done = true;
-        const next = spliceFrontmatterValue(getText(), entry.key, value.textContent ?? '');
+        const text = value.textContent ?? '';
+        const next = entry.items
+          ? spliceFrontmatterList(getText(), entry.key, text.trim() ? splitInlineList(text) : [])
+          : spliceFrontmatterValue(getText(), entry.key, text);
         if (next !== null && next !== getText()) apply(next);
         else render();
       };
       value.addEventListener('focus', () => {
+        // A list shows as pills; while editing it is plain `a, b, c` text.
+        if (entry.items && value.querySelector('.spec-frontmatter-tags, .spec-frontmatter-empty')) {
+          value.textContent = editText(entry);
+          const selection = window.getSelection();
+          selection?.selectAllChildren(value);
+          selection?.collapseToEnd();
+        }
         original = value.textContent ?? '';
         done = false;
       });
@@ -337,7 +359,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         } else if (e.key === 'Escape') {
           e.preventDefault();
           done = true;
-          value.textContent = original;
           render();
         }
       });
@@ -354,7 +375,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     wrapEl.innerHTML = '';
     const table = document.createElement('table');
     table.className = 'sb-edit-table sb-fm-table';
-    table.innerHTML = '<thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>';
     const tbody = document.createElement('tbody');
 
     const draftIdx =
@@ -438,6 +458,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
 
   host.addEventListener('mousemove', (e) => {
     const target = e.target as HTMLElement;
+    if (host.classList.contains('sb-fm-dragging')) return;
     if (menuIdx !== null || draftBefore !== undefined) {
       hideInsertMarker();
       return;
@@ -463,11 +484,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
-    const headerBottom = table.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
     // Rows only: the Details table has no columns to insert.
     const hit = resolveInsertTarget(
       { x: e.clientX, y: e.clientY },
-      { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+      { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom: tableRect.top },
       rowRects,
       []
     );
@@ -506,12 +526,61 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   });
   rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
 
-  for (const btn of [rowHandleBtn, insertMarkerBtn]) {
-    btn.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    });
-  }
+  insertMarkerBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  /** Dragging the ⋮ handle moves the row; a plain click still opens the menu. */
+  let justDragged = false;
+  rowHandleBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.button !== 0 || activeRowIdx === null || activeRowIdx >= entries.length) return;
+    const from = activeRowIdx;
+    const startY = e.clientY;
+    let dragging = false;
+    let target = from;
+    const rowEls = () => Array.from(wrapEl.querySelectorAll<HTMLElement>('tbody tr[data-row-idx]'));
+    const onMove = (ev: MouseEvent) => {
+      if (!dragging && Math.abs(ev.clientY - startY) < 4) return;
+      if (!dragging) {
+        dragging = true;
+        closeMenu();
+        hideInsertMarker();
+        host.classList.add('sb-fm-dragging');
+        rowEls()[from]?.classList.add('sb-table-row-selected');
+      }
+      const rects = rowEls().map((row) => row.getBoundingClientRect());
+      const below = rects.findIndex((r) => ev.clientY < r.top + r.height / 2);
+      target = below === -1 ? rects.length : below;
+      if (rects.length === 0) return;
+      const hostRect = host.getBoundingClientRect();
+      const tableRect = (wrapEl.querySelector('table') as HTMLElement).getBoundingClientRect();
+      const y = target === rects.length ? rects[rects.length - 1].bottom : rects[target].top;
+      Object.assign(insertLineEl.style, {
+        display: 'block',
+        left: `${tableRect.left - hostRect.left}px`,
+        width: `${tableRect.width}px`,
+        top: `${y - hostRect.top - 1}px`,
+        height: '2px',
+      });
+    };
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove, true);
+      document.removeEventListener('mouseup', onUp, true);
+      host.classList.remove('sb-fm-dragging');
+      if (!dragging) return;
+      justDragged = true;
+      setTimeout(() => (justDragged = false), 0);
+      hideInsertMarker();
+      rowEls()[from]?.classList.remove('sb-table-row-selected');
+      const next = target === from || target === from + 1 ? null : moveFrontmatterField(getText(), entries[from].key, entries[target]?.key ?? null);
+      if (next !== null && next !== getText()) apply(next);
+    };
+    document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('mouseup', onUp, true);
+  });
   ctxMenu.addEventListener('mousedown', (e) => e.stopPropagation());
 
   insertMarkerBtn.addEventListener('click', (e) => {
@@ -521,6 +590,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   });
   rowHandleBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (justDragged) return;
     if (activeRowIdx !== null && activeRowIdx < entries.length) openMenu(activeRowIdx);
   });
   ctxMenu.addEventListener('click', (e) => {

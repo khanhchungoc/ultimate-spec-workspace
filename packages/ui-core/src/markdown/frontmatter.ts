@@ -284,6 +284,71 @@ export function addFrontmatterField(
   return next.map((s) => s.text + s.eol).join('');
 }
 
+/** Comment lines directly above a field belong to it, so they move with it. */
+function fieldStartWithComments(lines: string[], keyLine: number, firstLine: number): number {
+  let start = keyLine;
+  while (start - 1 >= firstLine && /^\s*#/.test(lines[start - 1])) start--;
+  return start;
+}
+
+/** Moves a field (with its list items and the comments above it) above `beforeKey`, or to the end when null. */
+export function moveFrontmatterField(markdown: string, key: string, beforeKey: string | null): string | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return null;
+  const metas = parseFrontmatterLineMeta(markdown);
+  const meta = metas.find((m) => m.key === key);
+  if (!meta) return null;
+  const start = fieldStartWithComments(lines, meta.lineIndex, bounds.startIdx);
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  let insertAt = bounds.endIdx;
+  if (beforeKey !== null) {
+    const before = metas.find((m) => m.key === beforeKey);
+    if (!before) return null;
+    insertAt = fieldStartWithComments(lines, before.lineIndex, bounds.startIdx);
+  }
+  if (insertAt >= start && insertAt <= end + 1) return markdown;
+  const block = segments.slice(start, end + 1);
+  const rest = [...segments.slice(0, start), ...segments.slice(end + 1)];
+  rest.splice(insertAt > end ? insertAt - block.length : insertAt, 0, ...block);
+  return rest.map((s) => s.text + s.eol).join('');
+}
+
+/** List items need quotes where a bare word would split or confuse the list. */
+function formatListItem(value: string): string {
+  const formatted = formatYamlScalar(value);
+  return formatted === value && /[,[\]{}]/.test(value) ? `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : formatted;
+}
+
+/** Replaces the items of a list field, keeping its style: `[a, b]` stays inline, `- a` lines stay a block. */
+export function spliceFrontmatterList(markdown: string, key: string, items: string[]): string | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  const meta = parseFrontmatterLineMeta(markdown).find((m) => m.key === key);
+  if (!bounds || !meta) return null;
+  const match = lines[meta.lineIndex].match(KEY_LINE_RE);
+  if (!match) return null;
+  const [, rawKey, colon, afterColon] = match;
+  const { leadingWs, rawValue, trailing } = splitValueAndComment(afterColon);
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  const eol = segments[meta.lineIndex].eol;
+  const clean = items.map((item) => item.trim()).filter(Boolean);
+  const isBlock = !rawValue.startsWith('[');
+  let replacement: string[];
+  if (isBlock && clean.length > 0) {
+    const indent = lines.slice(meta.lineIndex + 1, end + 1).map((l) => l.match(/^(\s*)-\s/)).find(Boolean)?.[1] ?? '  ';
+    replacement = [`${rawKey}${colon}${afterColon}`, ...clean.map((item) => `${indent}- ${formatYamlScalar(item)}`)];
+  } else {
+    const comment = trailing.startsWith('#') ? ` ${trailing}` : trailing;
+    replacement = [`${rawKey}${colon}${leadingWs || ' '}[${clean.map(formatListItem).join(', ')}]${comment}`];
+  }
+  const next = [...segments];
+  next.splice(meta.lineIndex, end - meta.lineIndex + 1, ...replacement.map((text) => ({ text, eol })));
+  return next.map((s) => s.text + s.eol).join('');
+}
+
 export function deleteFrontmatterField(markdown: string, key: string): string | null {
   const segments = splitLineSegments(markdown);
   const lines = segments.map((s) => s.text);

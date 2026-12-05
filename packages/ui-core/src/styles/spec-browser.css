@@ -2173,11 +2173,22 @@ body::-webkit-scrollbar-button,
   color: var(--sb-muted);
 }
 
-.sb-fm-table-host .sb-fm-table-wrap { display: block; width: 100%; margin: 0; max-width: 100%; }
-.sb-fm-table-host .sb-fm-table { width: 100%; table-layout: fixed; }
-.sb-fm-table th:nth-child(1) { width: 28%; }
+.sb-fm-table-host .sb-fm-table-wrap { display: block; width: 100%; margin: 0; max-width: 100%; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+/* No border and no header row; the key column is as wide as its longest key, on one line. */
+.sb-fm-table-host .sb-fm-table { width: 100%; table-layout: auto; border: 0; }
+.sb-fm-table-host .sb-fm-table td,
+.sb-fm-table-host .sb-fm-table td.freeze-col { border: 0; background: transparent; }
+.sb-fm-table-host .sb-fm-table td:first-child { width: 1%; white-space: nowrap; padding-right: var(--space-12); }
+.sb-fm-table-host .sb-fm-table tbody tr:hover td { background: color-mix(in srgb, var(--sb-fg) 4%, transparent); }
+.sb-fm-table-host .sb-fm-table tbody tr.sb-table-row-selected td { background: color-mix(in srgb, var(--sb-accent) 10%, transparent); }
+.sb-fm-table-host.sb-fm-dragging { cursor: grabbing; user-select: none; }
+.sb-fm-table-host.sb-fm-dragging .sb-row-handle-btn { cursor: grabbing; }
+.sb-fm-table-host .sb-row-handle-btn { cursor: grab; }
 .sb-fm-table .sb-fm-crud-key { color: var(--sb-muted); font-size: var(--text-sm); }
-.sb-fm-table .sb-fm-crud-value { min-width: 8px; max-width: 100%; overflow-wrap: anywhere; }
+/* An editable cell is one big click target: the cell has no padding of its own, its text box fills it. */
+.sb-fm-table-host .sb-fm-table td:has(> .sb-cell-editable, > .sb-fm-value-wrap) { padding: 0; }
+.sb-fm-table .sb-fm-crud-value { display: block; box-sizing: border-box; min-width: 8px; min-height: 2.25em; padding: 6px 10px; max-width: 100%; overflow-wrap: anywhere; }
+.sb-fm-table .sb-fm-draft td:first-child .sb-fm-crud-value { min-width: 10ch; }
 .sb-fm-table .sb-cell-editable[contenteditable="true"] { cursor: text; }
 .sb-fm-table .sb-cell-editable[contenteditable="true"]:focus {
   cursor: text;
@@ -2227,8 +2238,34 @@ body::-webkit-scrollbar-button,
   color: var(--sb-fg);
   background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
 }
-/* Only here so the browser can anchor its picker next to the button; never seen or tabbed to. */
-.sb-fm-table .sb-fm-date-input { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* The native date field lies invisibly over the calendar icon: clicking the icon is clicking the field. */
+.sb-fm-table .sb-fm-date-picker { position: relative; }
+.sb-fm-table .sb-fm-date-icon { display: inline-flex; pointer-events: none; }
+.sb-fm-table .sb-fm-date-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-date-picker:hover,
+.sb-fm-table .sb-fm-date-picker:focus-within {
+  color: var(--sb-fg);
+  background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
+}
 .spec-frontmatter-link-warn {
   display: inline-flex;
   vertical-align: middle;

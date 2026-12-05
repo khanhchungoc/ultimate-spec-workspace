@@ -5295,6 +5295,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return listEl;
   }
 
+  /** Remembers where the page and every scrolled parent of the document are; the returned function puts them back. */
+  function captureScrollPositions(): () => void {
+    const saved: Array<[Element, number]> = [];
+    for (let el: Element | null = docEl; el; el = el.parentElement) {
+      if (el.scrollTop > 0) saved.push([el, el.scrollTop]);
+    }
+    const { scrollX, scrollY } = window;
+    return () => {
+      for (const [el, top] of saved) if (el.scrollTop !== top) el.scrollTop = top;
+      if (window.scrollY !== scrollY || window.scrollX !== scrollX) window.scrollTo(scrollX, scrollY);
+    };
+  }
+
   function createDetailsAccordion(jiraFrontmatter: {
     block: SpecBlock | null;
     blockIdx: number;
@@ -5327,10 +5340,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           getText: () => currentText,
           linkFor: (key, text) => resolveFrontmatterLink(key, text, activePath, knownFiles),
           apply: (next) => {
+            const restoreScroll = captureScrollPositions();
             applyDocumentMutation(next);
             recomputeDiffs();
             updateSaveUi();
             renderDocument();
+            // Editing a field must not move the page, however the page scrolls (window or a parent panel).
+            restoreScroll();
+            requestAnimationFrame(restoreScroll);
           },
         })
       );
