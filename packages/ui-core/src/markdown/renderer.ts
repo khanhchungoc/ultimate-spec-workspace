@@ -437,15 +437,17 @@ export function priorityTone(value: string): FrontmatterTone {
   return PRIORITY_TONES[toneKey(value).split(' ')[0]] ?? 'neutral';
 }
 
-/** Turns a value into a link target (or null); lets the caller decide what counts as a link. */
-export type FrontmatterLinkResolver = (key: string, text: string) => string | null;
+/** Link for a value (or null); lets the caller decide what counts as a link. `warning` marks a best guess. */
+export type FrontmatterLinkResolver = (key: string, text: string) => { href: string; warning?: string } | null;
 
 export function renderFrontmatterValueHtml(entry: FrontmatterEntry, linkFor?: FrontmatterLinkResolver): string {
   const linked = (text: string): string => {
-    const href = linkFor?.(entry.key, text);
-    return href
-      ? `<a href="${escapeHtml(href)}" data-spec-link="true">${escapeHtml(text)}</a>`
-      : escapeHtml(text);
+    const link = linkFor?.(entry.key, text);
+    if (!link) return escapeHtml(text);
+    const anchor = `<a href="${escapeHtml(link.href)}" data-spec-link="true">${escapeHtml(text)}</a>`;
+    if (!link.warning) return anchor;
+    const warning = escapeHtml(link.warning);
+    return `${anchor}<span class="spec-frontmatter-link-warn" role="img" title="${warning}" aria-label="${warning}">${iconSvg('alert-warning', 12)}</span>`;
   };
   if (entry.items) {
     return entry.items.length > 0
