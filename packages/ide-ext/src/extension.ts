@@ -6,6 +6,7 @@ import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { makeExcludeMatcher } from './explorerExclude';
+import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
@@ -125,6 +126,7 @@ function wasOwnChange(fsPath: string): boolean {
 }
 
 let specFilesView: SpecFilesView | undefined;
+let syncBreadcrumbs: (() => void) | undefined;
 
 function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
   const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
@@ -591,6 +593,7 @@ async function saveUserSettings(
   const dirs = nextSettings?.expandedDirs ?? [];
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
+  syncBreadcrumbs?.();
 }
 
 /** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
@@ -1457,7 +1460,8 @@ export function activate(context: vscode.ExtensionContext) {
         },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
-  for (const viewType of ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']) {
+  const specViewTypes = ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor'];
+  for (const viewType of specViewTypes) {
     context.subscriptions.push(
       vscode.window.registerCustomEditorProvider(viewType, specEditorProvider, {
         webviewOptions: { retainContextWhenHidden: true },
@@ -1465,6 +1469,29 @@ export function activate(context: vscode.ExtensionContext) {
       })
     );
   }
+
+  // VS Code's own file-path breadcrumb bar sits above the viewer; hide it only while a viewer tab is active.
+  const crumbState = 'baSpecBrowser.hiddenBreadcrumbs';
+  const crumbs = () => vscode.workspace.getConfiguration('breadcrumbs');
+  const breadcrumbToggle = createBreadcrumbToggle({
+    featureOn: () => readSettings(context).autoHideBreadcrumbs !== false,
+    viewerActive: () => {
+      const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return input instanceof vscode.TabInputCustom && specViewTypes.includes(input.viewType);
+    },
+    enabled: () => crumbs().get<boolean>('enabled', true),
+    globalValue: () => crumbs().inspect<boolean>('enabled')?.globalValue,
+    write: (value) => crumbs().update('enabled', value, vscode.ConfigurationTarget.Global),
+    saved: () => context.globalState.get<SavedBreadcrumb>(crumbState),
+    save: (state) => context.globalState.update(crumbState, state),
+  });
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabs(() => void breadcrumbToggle.sync()),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => void breadcrumbToggle.sync()),
+    { dispose: () => void breadcrumbToggle.restore() }
+  );
+  syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
+  void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
   const openOrRevealPanel = (targetUri?: vscode.Uri, opts?: { preserveFocus?: boolean }) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];

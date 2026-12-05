@@ -20,6 +20,8 @@ export interface UserSettings {
   fontFamily?: 'inter' | 'vscode';
   theme?: 'auto' | 'light' | 'dark';
   diffMode?: 'sticky' | 'flash';
+  /** VS Code host: hide its file-path breadcrumb bar while a viewer tab is active (default on). */
+  autoHideBreadcrumbs?: boolean;
   ideTheme?: 'light' | 'dark';
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;

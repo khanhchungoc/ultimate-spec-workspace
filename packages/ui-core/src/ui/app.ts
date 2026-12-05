@@ -441,6 +441,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
           <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
         </div>
+        ${
+          adapter.capabilities.hostShowsFilePath
+            ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
+        <div style="display:flex;gap:6px;">
+          <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
+          <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
+        </div>`
+            : ''
+        }
       </div>
       <div id="sb-conflict-host"></div>
       <div id="sb-notice-host"></div>
@@ -1271,6 +1280,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
+      autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
       drawerPinned: s.drawerPinned ?? settings.drawerPinned,
@@ -1331,6 +1341,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
+    );
+    settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
+      b.setAttribute(
+        'aria-pressed',
+        String(((b as HTMLElement).dataset.crumbOpt === 'auto') === (settings.autoHideBreadcrumbs !== false))
+      )
     );
   }
 
@@ -7287,6 +7303,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySettings({ ...settings, theme });
       void adapter.saveSettings(settings);
       renderDocument();
+      setSettingsOpen(false);
+    });
+  });
+  settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applySettings({ ...settings, autoHideBreadcrumbs: (btn as HTMLElement).dataset.crumbOpt === 'auto' });
+      void adapter.saveSettings(settings);
       setSettingsOpen(false);
     });
   });
