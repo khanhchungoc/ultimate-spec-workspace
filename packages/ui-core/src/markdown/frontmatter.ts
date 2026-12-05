@@ -239,3 +239,55 @@ export function spliceFrontmatterValue(
 
   return segments.map((s) => s.text + s.eol).join('');
 }
+
+function findFieldEnd(lines: string[], start: number, end: number): number {
+  let last = start;
+  for (let i = start + 1; i < end; i++) {
+    if (!lines[i].trim()) {
+      last = i;
+      continue;
+    }
+    if (/^(?:\s+|-\s+)/.test(lines[i])) last = i;
+    else break;
+  }
+  return last;
+}
+
+export function addFrontmatterField(
+  markdown: string,
+  key: string,
+  value: string
+): string | null {
+  if (!/^[A-Za-z0-9_.-]+$/.test(key.trim())) return null;
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  const formatted = formatYamlScalar(value);
+
+  if (!bounds) {
+    const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+    const prefix = `---${eol}${key.trim()}: ${formatted}${eol}---${eol}${eol}`;
+    return prefix + markdown;
+  }
+  if (parseFrontmatterLineMeta(markdown).some((meta) => meta.key === key.trim())) return null;
+
+  const insertAt = bounds.endIdx;
+  const next = [...segments];
+  const eol = segments[Math.max(0, insertAt - 1)]?.eol || (markdown.includes('\r\n') ? '\r\n' : '\n');
+  next.splice(insertAt, 0, { text: `${key.trim()}: ${formatted}`, eol });
+  return next.map((s) => s.text + s.eol).join('');
+}
+
+export function deleteFrontmatterField(markdown: string, key: string): string | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return null;
+  const meta = parseFrontmatterLineMeta(markdown).find((item) => item.key === key);
+  if (!meta) return null;
+
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  const next = segments.slice();
+  next.splice(meta.lineIndex, end - meta.lineIndex + 1);
+  return next.map((s) => s.text + s.eol).join('');
+}

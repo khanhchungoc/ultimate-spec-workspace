@@ -89,6 +89,11 @@ import {
   renderInlineMarkdown,
   renderMarkdownDocument,
 } from '../markdown/renderer.ts';
+import {
+  addFrontmatterField,
+  deleteFrontmatterField,
+  spliceFrontmatterValue,
+} from '../markdown/frontmatter.ts';
 import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
 import {
   buildCommentMarkdown,
@@ -4827,7 +4832,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (block.type === 'frontmatter' && !activeDiff) {
         const parsedFm = parseYamlFrontmatter(block.value ?? '');
-        if (parsedFm.isPurePairs) {
+        if (parsedFm.entries.length > 0 || (block.value ?? '').trim()) {
           jiraFrontmatter = {
             block,
             blockIdx: i,
@@ -5204,7 +5209,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function createDetailsAccordion(jiraFrontmatter: {
-    block: SpecBlock;
+    block: SpecBlock | null;
     blockIdx: number;
     gridHtml: string;
   }): HTMLDetailsElement {
@@ -5223,20 +5228,121 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     header.className = 'sb-file-meta-summary sb-jira-panel-header';
     header.innerHTML = `
       <span class="sb-file-meta-title">Details</span>
-      <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
+      <button type="button" class="sb-btn sb-btn-compact sb-jira-raw-btn" title="Edit raw YAML">Raw YAML</button>
+      <button type="button" class="sb-btn sb-btn-compact primary sb-jira-add-btn" title="Add front matter field">Add field</button>
     `;
 
     const body = document.createElement('div');
     body.className = 'sb-jira-panel-body';
-    body.innerHTML = jiraFrontmatter.gridHtml;
+    const renderGrid = () => {
+      body.innerHTML = '';
+      if (!jiraFrontmatter.block) {
+        const empty = document.createElement('div');
+        empty.className = 'sb-fm-no-frontmatter';
+        empty.textContent = 'No front matter yet. Add a field to create it at the top of this file.';
+        body.appendChild(empty);
+        return;
+      }
+      const parsed = parseYamlFrontmatter(jiraFrontmatter.block.value ?? '');
+      const tableWrap = document.createElement('div');
+      tableWrap.className = 'spec-table-wrap sb-table-grid-wrap sb-fm-table-wrap';
+      const table = document.createElement('table');
+      table.className = 'sb-edit-table sb-fm-table';
+      table.innerHTML = '<thead><tr><th scope="col">Key</th><th scope="col">Value</th><th scope="col" class="sb-fm-actions-heading">Actions</th></tr></thead>';
+      const tbody = document.createElement('tbody');
+      for (const entry of parsed.entries) {
+        const row = document.createElement('tr');
+        const keyCell = document.createElement('td');
+        const key = document.createElement('code');
+        key.className = 'sb-fm-crud-key';
+        key.textContent = entry.key;
+        keyCell.appendChild(key);
+        const valueCell = document.createElement('td');
+        const value = document.createElement('div');
+        value.className = 'sb-fm-crud-value sb-cell-editable';
+        value.textContent = entry.items ? entry.items.join(', ') : entry.text ?? '';
+        const editable = !entry.multiline && !entry.items;
+        if (!editable) value.title = 'Edit this value in Raw YAML';
+        value.contentEditable = String(editable);
+        value.setAttribute('role', 'textbox');
+        value.setAttribute('aria-label', `${entry.key} value`);
+        value.setAttribute('tabindex', editable ? '0' : '-1');
+        if (editable) value.dataset.editable = 'true';
+        valueCell.appendChild(value);
+        const actionsCell = document.createElement('td');
+        actionsCell.className = 'sb-fm-crud-actions-cell';
+        const actions = document.createElement('span');
+        actions.className = 'sb-fm-crud-actions';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'sb-btn sb-btn-compact';
+        remove.textContent = 'Delete';
+        remove.disabled = Boolean(entry.multiline || entry.items);
+        remove.addEventListener('click', () => {
+          const next = deleteFrontmatterField(currentText, entry.key);
+          if (next !== null) {
+            applyDocumentMutation(next);
+            recomputeDiffs();
+            updateSaveUi();
+            renderDocument();
+          }
+        });
+        if (editable) actions.append(remove);
+        else {
+          const fallback = document.createElement('span');
+          fallback.className = 'sb-fm-raw-hint';
+          fallback.textContent = 'Raw YAML';
+          actions.append(fallback);
+        }
+        actionsCell.appendChild(actions);
+        row.append(keyCell, valueCell, actionsCell);
+        tbody.appendChild(row);
+
+        if (editable) {
+          let originalValue = value.textContent ?? '';
+          let committed = false;
+          const commit = () => {
+            if (committed) return;
+            committed = true;
+            const next = spliceFrontmatterValue(currentText, entry.key, value.textContent ?? '');
+            if (next !== null && next !== currentText) {
+              applyDocumentMutation(next);
+              recomputeDiffs();
+              updateSaveUi();
+            }
+            renderDocument();
+          };
+          value.addEventListener('focus', () => {
+            originalValue = value.textContent ?? '';
+            committed = false;
+          });
+          value.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+              event.preventDefault();
+              commit();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              committed = true;
+              value.textContent = originalValue;
+              renderGrid();
+            }
+          });
+          value.addEventListener('blur', commit);
+        }
+      }
+      table.appendChild(tbody);
+      tableWrap.appendChild(table);
+      body.appendChild(tableWrap);
+    };
+    renderGrid();
 
     card.append(header, body);
 
-    const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
-    editBtn.addEventListener('click', (ev) => {
+    const rawBtn = header.querySelector('.sb-jira-raw-btn') as HTMLButtonElement;
+    rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       card.open = true;
-      const val = jiraFrontmatter.block.value ?? '';
+      const val = jiraFrontmatter.block?.value ?? '';
       body.innerHTML = '';
       const textarea = document.createElement('textarea');
       textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
@@ -5251,12 +5357,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       `;
 
       body.append(textarea, actions);
-      editBtn.hidden = true;
+      rawBtn.hidden = true;
       textarea.focus();
 
       const saveFm = () => {
         const nextMd = `---\n${textarea.value}\n---`;
-        if (nextMd !== jiraFrontmatter.block.raw) {
+        if (jiraFrontmatter.block && nextMd !== jiraFrontmatter.block.raw) {
           applyDocumentMutation(
             spliceBlockLines(
               currentText,
@@ -5284,6 +5390,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     });
 
+    const addBtn = header.querySelector('.sb-jira-add-btn') as HTMLButtonElement;
+    addBtn.addEventListener('click', () => {
+      const row = document.createElement('div');
+      row.className = 'sb-fm-add-row';
+      row.innerHTML = '<input class="sb-fm-inline-input" placeholder="key" aria-label="Field name"><input class="sb-fm-inline-input" placeholder="value" aria-label="Field value"><button type="button" class="sb-btn sb-btn-compact primary">Save</button><button type="button" class="sb-btn sb-btn-compact">Cancel</button>';
+      body.prepend(row);
+      const inputs = row.querySelectorAll('input');
+      const save = () => {
+        const key = inputs[0]?.value.trim() ?? '';
+        const value = inputs[1]?.value ?? '';
+        if (!key) return;
+        const next = addFrontmatterField(currentText, key, value);
+        if (next === null) return;
+        applyDocumentMutation(next);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+      };
+      row.querySelector('button')?.addEventListener('click', save);
+      row.querySelectorAll('button')[1]?.addEventListener('click', renderGrid);
+      inputs[0]?.focus();
+    });
+
     return card;
   }
 
@@ -5298,11 +5427,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     hostEl.hidden = false;
-    hostEl.classList.toggle('is-narrow-only', !jiraFrontmatter);
-
-    if (jiraFrontmatter) {
-      hostEl.appendChild(createDetailsAccordion(jiraFrontmatter));
-    }
+    hostEl.classList.remove('is-narrow-only');
+    hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1, gridHtml: '' }));
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const narrowFileMeta = createFileMetadataSection(document, {

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addFrontmatterField,
+  deleteFrontmatterField,
   parseFrontmatterLineMeta,
   spliceFrontmatterValue,
 } from '../src/markdown/frontmatter.ts';
@@ -128,4 +130,19 @@ test('returns empty meta and null splice when document has no valid frontmatter'
   const noFm = '---\nJust a thematic break\n---\n';
   assert.deepEqual(parseFrontmatterLineMeta(noFm), []);
   assert.equal(spliceFrontmatterValue(noFm, 'title', 'X'), null);
+});
+
+test('adds fields to existing frontmatter and creates frontmatter when absent', () => {
+  const existing = '---\ntitle: Spec\n---\n\nBody';
+  assert.equal(addFrontmatterField(existing, 'status', 'draft'), '---\ntitle: Spec\nstatus: draft\n---\n\nBody');
+  assert.equal(addFrontmatterField(existing, 'title', 'Other'), null);
+  assert.equal(addFrontmatterField('Body', 'title', 'Spec'), '---\ntitle: Spec\n---\n\nBody');
+  assert.equal(addFrontmatterField('Body', 'bad key', 'x'), null);
+});
+
+test('deletes scalar and block-list fields without touching body', () => {
+  const md = ['---', 'title: Spec', 'tags:', '  - api', '  - v2', 'status: draft', '---', '', 'Body'].join('\n');
+  assert.equal(deleteFrontmatterField(md, 'title'), ['---', 'tags:', '  - api', '  - v2', 'status: draft', '---', '', 'Body'].join('\n'));
+  assert.equal(deleteFrontmatterField(md, 'tags'), ['---', 'title: Spec', 'status: draft', '---', '', 'Body'].join('\n'));
+  assert.equal(deleteFrontmatterField(md, 'missing'), null);
 });
