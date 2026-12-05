@@ -988,6 +988,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  // The Home page search box shows the same suggestions, right under itself.
+  addressBar.bindSearchRoot(docEl, '[data-home-search]');
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
@@ -4686,15 +4688,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeHomePage = mountHomePage(docEl, buildHomePageData(), {
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
-          onFocusSearch: () => addressBar.focus(),
-          onSearchQuery: (query) => {
-            addressBar.focus();
-            const input = addressBar.el.querySelector('.sb-addr-input') as HTMLInputElement | null;
-            if (input) {
-              input.value = query;
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-          },
           onSearchFolder: searchInFolder,
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({

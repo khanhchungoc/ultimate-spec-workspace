@@ -141,6 +141,10 @@
   outline-offset: -1px;
 }
 
+.sb-addr-field {
+  position: relative;
+}
+
 .sb-addr-dropdown {
   position: absolute;
   top: calc(100% + 4px);
@@ -661,6 +665,7 @@
 }
 
 .sb-home-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);

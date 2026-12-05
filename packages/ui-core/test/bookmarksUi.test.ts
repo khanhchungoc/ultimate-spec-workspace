@@ -297,6 +297,10 @@ class StubEl {
   querySelectorAll() {
     return [];
   }
+  appended: StubEl[] = [];
+  appendChild(child: StubEl) {
+    this.appended.push(child);
+  }
   contains() {
     return false;
   }
@@ -368,6 +372,45 @@ test('createAddressBar keyboard navigation, bookmark toggle, and Esc restore', (
   input.fire('keydown', { key: 'Escape', preventDefault() {} });
   assert.equal(input.value, 'docs/intro.md');
   assert.equal(dropdown.hidden, true);
+
+  bar.destroy();
+});
+
+test('createAddressBar shows its dropdown under a bound Home search input and returns it on close', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const item: SuggestItem = { group: 'files', id: 'f1', label: 'spec.md', path: 'docs/spec.md', score: 10 };
+  const selected: SuggestItem[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [{ kind: 'files', title: 'Files', items: [item] }],
+    onSelect: (it) => selected.push(it),
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+  const field = el.querySelector('.sb-addr-field');
+
+  const anchor = new StubEl();
+  const homeInput = Object.assign(new StubEl(), { closest: () => homeInput, parentElement: anchor });
+  const root = new StubEl();
+  bar.bindSearchRoot(root as unknown as HTMLElement, '[data-home-search]');
+
+  root.fire('focusin', { target: homeInput });
+  assert.deepEqual(anchor.appended, [dropdown]);
+  assert.equal(dropdown.hidden, false);
+  assert.equal(homeInput.attrs.get('aria-expanded'), 'true');
+
+  homeInput.value = 'spec';
+  root.fire('keydown', { target: homeInput, key: 'ArrowDown', preventDefault() {} });
+  root.fire('keydown', { target: homeInput, key: 'Enter', preventDefault() {} });
+  assert.equal(selected[0]?.path, 'docs/spec.md');
+  assert.equal(dropdown.hidden, true);
+  assert.equal(field.appended.at(-1), dropdown);
 
   bar.destroy();
 });
