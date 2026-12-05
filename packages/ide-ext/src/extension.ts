@@ -1426,20 +1426,24 @@ function watchGitMoves(context: vscode.ExtensionContext) {
       return; // Git extension disabled: pulled files stay in the changes list
     }
     const watch = (repo: GitRepo) => {
-      let head = repo.state.HEAD?.commit;
+      const root = repo.rootUri.fsPath;
+      const stateKey = `baSpecBrowser.lastHead:${root}`;
+      let head = context.workspaceState.get<string>(stateKey);
       let queue: Promise<unknown> = Promise.resolve();
-      context.subscriptions.push(
-        repo.state.onDidChange(() => {
-          const next = repo.state.HEAD?.commit;
-          if (!next || next === head) return;
-          const prev = head;
-          head = next;
-          if (!prev || !reviewedCopies) return;
-          const store = reviewedCopies;
-          queue = queue.then(async () => {
+      // Runs after each move, and once at start for moves made while VS Code was closed.
+      const check = () => {
+        const next = repo.state.HEAD?.commit;
+        if (!next || next === head) return;
+        const prev = head;
+        head = next;
+        void context.workspaceState.update(stateKey, next);
+        if (!prev || !reviewedCopies) return;
+        const store = reviewedCopies;
+        queue = queue
+          .then(async () => {
             const keys = await rebaselineAfterGitMove({
               gitPath: await resolveGitPath(),
-              repoRoot: repo.rootUri.fsPath,
+              repoRoot: root,
               oldHead: prev,
               newHead: next,
               store,
@@ -1448,9 +1452,11 @@ function watchGitMoves(context: vscode.ExtensionContext) {
             if (keys.length === 0) return;
             recentScan = null;
             for (const key of keys) broadcastReviewedCopyChanged(key, undefined);
-          }).catch(() => undefined);
-        })
-      );
+          })
+          .catch(() => undefined);
+      };
+      context.subscriptions.push(repo.state.onDidChange(check));
+      check();
     };
     api.repositories.forEach(watch);
     context.subscriptions.push(api.onDidOpenRepository(watch));
