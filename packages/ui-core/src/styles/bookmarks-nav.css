@@ -200,10 +200,6 @@
   color: var(--sb-muted);
 }
 
-.sb-addr-item-star {
-  color: var(--sb-alert-warning);
-}
-
 .sb-addr-item-label {
   flex: 0 1 auto;
   min-width: 0;

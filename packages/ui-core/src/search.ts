@@ -334,12 +334,23 @@ const GROUP_TITLES: Record<SuggestGroupKind, string> = {
   text: 'Text matches',
 };
 
-const GROUP_ORDER: readonly SuggestGroupKind[] = ['bookmarks', 'files', 'folders', 'headings', 'text'];
+/** Display order of result groups: folders, files, headings, text matches, then bookmarks last. */
+export const SUGGEST_GROUP_ORDER: readonly SuggestGroupKind[] = ['folders', 'files', 'headings', 'text', 'bookmarks'];
+
+/** Put result groups into display order (used when text results arrive after the first render). */
+export function sortSuggestGroups(groups: readonly SuggestGroup[]): SuggestGroup[] {
+  return [...groups].sort((a, b) => SUGGEST_GROUP_ORDER.indexOf(a.kind) - SUGGEST_GROUP_ORDER.indexOf(b.kind));
+}
 
 function basenameOf(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/');
   const idx = normalized.lastIndexOf('/');
   return idx === -1 ? normalized : normalized.slice(idx + 1);
+}
+
+/** A typed path ("specs/ref") matches the whole path; a plain word matches the name only. */
+function matchTarget(query: string, filePath: string): string {
+  return /[\\/]/.test(query) ? filePath : basenameOf(filePath);
 }
 
 function dirnameOf(filePath: string): string | undefined {
@@ -427,8 +438,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
 
     for (const entry of bookmarkEntries) {
       const labelMatch = fuzzyScore(q, entry.bookmark.label);
-      const pathTarget = entry.relPath ?? entry.bookmark.absPath;
-      const pathMatch = fuzzyScore(q, pathTarget);
+      const pathMatch = fuzzyScore(q, matchTarget(q, entry.relPath ?? entry.bookmark.absPath));
       const best =
         labelMatch && pathMatch
           ? Math.max(labelMatch.score + 15, pathMatch.score)
@@ -442,7 +452,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     }
 
     for (const folderPath of folders) {
-      const match = fuzzyScore(q, folderPath);
+      const match = fuzzyScore(q, matchTarget(q, folderPath));
       if (!match) continue;
       byGroup.folders.push({
         group: 'folders',
@@ -457,7 +467,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
 
     for (const filePath of files) {
       if (isExcludedCodeFile(filePath) && scope !== 'full') continue;
-      const match = fuzzyScore(q, filePath);
+      const match = fuzzyScore(q, matchTarget(q, filePath));
       if (!match) continue;
       const boost = recentRank.has(filePath) ? 25 + (recentRank.get(filePath) ?? 0) : 0;
       byGroup.files.push({
@@ -474,7 +484,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     for (const h of input.headings ?? []) {
       if (isExcludedCodeFile(h.path) || !isWithinSearchPath(h.path, withinPath)) continue;
       const textMatch = fuzzyScore(q, h.text);
-      const combinedMatch = fuzzyScore(q, `${h.path} ${h.text}`);
+      const combinedMatch = /[\\/]/.test(q) ? fuzzyScore(q, `${h.path} ${h.text}`) : null;
       const best =
         textMatch && combinedMatch
           ? Math.max(textMatch.score + 10, combinedMatch.score)
@@ -517,7 +527,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
   }
 
   const groups: SuggestGroup[] = [];
-  for (const kind of GROUP_ORDER) {
+  for (const kind of SUGGEST_GROUP_ORDER) {
     const items = byGroup[kind];
     if (!items.length) continue;
     items.sort((a, b) => b.score - a.score);

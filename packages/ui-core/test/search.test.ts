@@ -6,10 +6,12 @@ import {
   isSpecSearchFile,
   isWithinSearchPath,
   matchRanges,
+  sortSuggestGroups,
   fuzzyScore,
   suggest,
   extractHeadingsFromMarkdown,
   type SearchHeading,
+  type SuggestGroup,
   type TextHit,
 } from '../src/search.ts';
 import type { Bookmark } from '../src/bookmarks.ts';
@@ -88,13 +90,13 @@ test('suggest empty query returns bookmarks and recents (excluding code files) w
 
   assert.deepEqual(
     withRecents.map((g) => g.kind),
-    ['bookmarks', 'files']
+    ['files', 'bookmarks']
   );
   // Explicitly bookmarked code files remain visible in bookmarks group.
-  assert.equal(withRecents[0].items[0].bookmarkId, 'bm-1');
+  assert.equal(withRecents[1].items[0].bookmarkId, 'bm-1');
   // Code files are excluded from recent files.
   assert.deepEqual(
-    withRecents[1].items.map((i) => i.path),
+    withRecents[0].items.map((i) => i.path),
     ['specs/recent.md']
   );
 
@@ -146,21 +148,21 @@ test('suggest non-empty query returns ordered groups, filters code files, boosts
 
   assert.deepEqual(
     groups.map((g) => g.kind),
-    ['bookmarks', 'files', 'headings', 'text']
+    ['files', 'headings', 'text', 'bookmarks']
   );
   assert.equal(groups[0].items.length, 1);
-  assert.equal(groups[0].items[0].headingSlug, 'oauth-flow');
-  assert.equal(groups[1].items.length, 1);
-  assert.equal(groups[1].items[0].path, 'specs/auth-v2.md');
+  assert.equal(groups[0].items[0].path, 'specs/auth-v2.md');
   assert.deepEqual(
-    groups[2].items.map((i) => i.path),
+    groups[1].items.map((i) => i.path),
     ['specs/auth.md']
   );
   assert.deepEqual(
-    groups[3].items.map((i) => i.path),
+    groups[2].items.map((i) => i.path),
     ['specs/billing.md']
   );
-  assert.equal(groups[3].items[0].line, 12);
+  assert.equal(groups[2].items[0].line, 12);
+  assert.equal(groups[3].items.length, 1);
+  assert.equal(groups[3].items[0].headingSlug, 'oauth-flow');
 });
 
 test('extractHeadingsFromMarkdown ignores fenced code blocks and matches slugifyHeading', () => {
@@ -256,4 +258,33 @@ test('suggest folder limit also filters bookmarks, headings and text hits; full 
   assert.deepEqual(paths('spec').filter((p) => p.startsWith('headings:')), ['headings:docs/a.md']);
   assert.deepEqual(paths('spec').filter((p) => p.startsWith('text:')), ['text:docs/a.md']);
   assert.deepEqual(paths('full').filter((p) => p.startsWith('text:')).sort(), ['text:docs/a.md', 'text:docs/run.ts']);
+});
+
+test('plain words match names only; typed paths match the whole path', () => {
+  const input = {
+    files: ['specs/reference/glossary.md', 'specs/spec-notes.md'],
+    folders: ['specs', 'specs/reference'],
+    headings: [{ path: 'specs/overview.md', text: 'Screens', slug: 'screens', depth: 2 }],
+    bookmarks: [
+      {
+        bookmark: { id: 'b', absPath: '/w/specs/pw.md', kind: 'file', label: 'Passwords', createdAt: 1 } as Bookmark,
+        relPath: 'specs/pw.md',
+      },
+    ],
+  };
+  const byKind = (query: string) =>
+    Object.fromEntries(suggest(query, input).map((g) => [g.kind, g.items.map((i) => i.path)]));
+
+  // "spec" appears in other items only through a parent folder, so only name matches remain.
+  assert.deepEqual(byKind('spec'), { folders: ['specs'], files: ['specs/spec-notes.md'] });
+  // A typed path matches the whole path.
+  assert.deepEqual(byKind('specs/gloss').files, ['specs/reference/glossary.md']);
+});
+
+test('sortSuggestGroups orders folders, files, headings, text, bookmarks', () => {
+  const g = (kind: SuggestGroup['kind']): SuggestGroup => ({ kind, title: kind, items: [] });
+  assert.deepEqual(
+    sortSuggestGroups([g('bookmarks'), g('text'), g('files'), g('headings'), g('folders')]).map((x) => x.kind),
+    ['folders', 'files', 'headings', 'text', 'bookmarks']
+  );
 });
