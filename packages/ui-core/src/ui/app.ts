@@ -281,7 +281,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
   let workspaceRoot = '';
   let knownFiles: string[] = [];
+  let knownFolders: string[] = [];
   let knownPaths = new Set<string>(['']);
+  let searchWithinPath = '';
   const headingCache = new Map<string, SearchHeading[]>();
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
@@ -443,6 +445,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
           <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
         </div>
+        ${
+          adapter.capabilities.hostShowsFilePath
+            ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
+        <div style="display:flex;gap:6px;">
+          <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
+          <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
+        </div>`
+            : ''
+        }
       </div>
       <div id="sb-conflict-host"></div>
       <div id="sb-notice-host"></div>
@@ -508,6 +519,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function updateTreePaths(nodes: FileTreeNode[]) {
     const before = knownFiles;
     knownFiles = collectFilePaths(nodes);
+    const folders: string[] = [];
+    const collectFolders = (items: readonly FileTreeNode[]) => {
+      for (const node of items) {
+        if (node.kind === 'dir') {
+          folders.push(normalizePath(node.path).replace(/^\//, ''));
+          if (node.children) collectFolders(node.children);
+        }
+      }
+    };
+    collectFolders(nodes);
+    knownFolders = folders;
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
     // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
@@ -562,7 +584,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
-  function updateAddressBarStar() {
+  function updateAddressBarBookmark() {
     if (!activePath) {
       addressBar.setBookmarked(false, false);
       return;
@@ -579,7 +601,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths,
     });
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     if (!activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
@@ -656,6 +678,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarkUndoTimer = null;
       if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
     }, 5000);
+  }
+
+  /** Limit address-bar search to a folder and open the search dropdown. */
+  function searchInFolder(relPath: string) {
+    searchWithinPath = relPath;
+    addressBar.focus();
   }
 
   function revealFolderPath(relPath: string) {
@@ -801,19 +829,34 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     getSuggestions: (query) =>
       suggest(query, {
         files: knownFiles,
+        folders: knownFolders,
+        withinPath: searchWithinPath || undefined,
+        scope: settings.searchScope ?? 'spec',
         headings: getAllCachedHeadings(),
         recents: settings.recentFiles,
         bookmarks: getResolvedBookmarksForSuggest(),
       }),
+    getSearchScope: () => settings.searchScope ?? 'spec',
+    onSearchScopeChange: (scope) => {
+      settings = { ...settings, searchScope: scope };
+      void adapter.saveSettings(settings);
+    },
+    getSearchWithin: () => searchWithinPath,
+    onSearchWithinChange: (path) => {
+      searchWithinPath = path;
+    },
     searchText: adapter.searchText
       ? async (query) => {
-          const textHits = await adapter.searchText!(query, { limit: 50 });
+          const textHits = await adapter.searchText!(query, {
+            limit: 50,
+            scope: settings.searchScope ?? 'spec',
+            withinPath: searchWithinPath || undefined,
+          });
           return suggest(query, {
             files: knownFiles,
-            headings: getAllCachedHeadings(),
-            recents: settings.recentFiles,
-            bookmarks: getResolvedBookmarksForSuggest(),
             textHits,
+            withinPath: searchWithinPath || undefined,
+            scope: settings.searchScope ?? 'spec',
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
@@ -846,6 +889,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // The file browser is the shared component (also the VS Code sidebar view).
   // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
   const fileBrowser = createFileBrowser(document, {
+    searchFolder: searchInFolder,
     listTree: async () => {
       const nodes = await adapter.listTree();
       updateTreePaths(nodes);
@@ -1061,7 +1105,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setFilepath(path: string) {
     addressBar.setPath(activePath);
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     filepathEl.textContent = '';
     filepathEl.title = path;
     const { dir, name } = splitFilePath(path);
@@ -1257,6 +1301,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
+      autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
       drawerPinned: s.drawerPinned ?? settings.drawerPinned,
@@ -1317,6 +1362,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
+    );
+    settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
+      b.setAttribute(
+        'aria-pressed',
+        String(((b as HTMLElement).dataset.crumbOpt === 'auto') === (settings.autoHideBreadcrumbs !== false))
+      )
     );
   }
 
@@ -4636,6 +4687,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onFocusSearch: () => addressBar.focus(),
+          onSearchQuery: (query) => {
+            addressBar.focus();
+            const input = addressBar.el.querySelector('.sb-addr-input') as HTMLInputElement | null;
+            if (input) {
+              input.value = query;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          },
+          onSearchFolder: searchInFolder,
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({
               ...cur,
@@ -6413,7 +6473,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (slug) {
           selectedBlockAnchor = { headingSlug: slug };
           selectedBlockLabel = headingText;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (blockEl && docEl.contains(blockEl)) {
         const allBlocks = Array.from(docEl.querySelectorAll<HTMLElement>('[data-block-index], .sb-block[data-block-idx]'));
@@ -6424,12 +6484,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (Number.isInteger(blockIndex) && blockIndex >= 0) {
           selectedBlockAnchor = textHint ? { blockIndex, textHint } : { blockIndex };
           selectedBlockLabel = textHint;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (selectedBlockAnchor) {
         selectedBlockAnchor = null;
         selectedBlockLabel = '';
-        updateAddressBarStar();
+        updateAddressBarBookmark();
       }
     }
 
@@ -7310,6 +7370,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
     });
   });
+  settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applySettings({ ...settings, autoHideBreadcrumbs: (btn as HTMLElement).dataset.crumbOpt === 'auto' });
+      void adapter.saveSettings(settings);
+      setSettingsOpen(false);
+    });
+  });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
@@ -7986,6 +8053,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fileBrowser.setExpandedDirs(dirs);
     fileBrowser.render();
   });
+  adapter.onSearchInFolder?.(searchInFolder);
   adapter.onSettingsChanged?.((next) => {
     settings = {
       ...settings,
@@ -7993,6 +8061,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
       recentFiles: next.recentFiles ?? settings.recentFiles,
+      searchScope: next.searchScope ?? settings.searchScope,
       bookmarksOpen: next.bookmarksOpen ?? settings.bookmarksOpen,
       bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,

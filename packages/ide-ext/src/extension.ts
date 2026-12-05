@@ -6,6 +6,7 @@ import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { makeExcludeMatcher } from './explorerExclude';
+import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
@@ -125,6 +126,7 @@ function wasOwnChange(fsPath: string): boolean {
 }
 
 let specFilesView: SpecFilesView | undefined;
+let syncBreadcrumbs: (() => void) | undefined;
 
 function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
   const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
@@ -591,6 +593,7 @@ async function saveUserSettings(
   const dirs = nextSettings?.expandedDirs ?? [];
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
+  syncBreadcrumbs?.();
 }
 
 /** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
@@ -1093,9 +1096,17 @@ function bindSpecBrowserWebview(
         case 'searchText': {
           const query = String(msg.query ?? '');
           const limit = Number(msg.limit) || 50;
-          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, { limit }));
+          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, {
+            limit,
+            scope: msg.scope,
+            withinPath: msg.withinPath,
+          }));
           break;
         }
+        case 'takePendingSearchFolder':
+          reply(true, pendingSearchFolder);
+          pendingSearchFolder = null;
+          break;
         case 'revealFolder': {
           const relPath = String(msg.relativePath ?? '');
           try {
@@ -1232,6 +1243,8 @@ function bindSpecBrowserWebview(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+/** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
+let pendingSearchFolder: string | null = null;
 let activeDefaultViewerPath = '';
 
 function syncActiveDefaultViewer() {
@@ -1447,7 +1460,8 @@ export function activate(context: vscode.ExtensionContext) {
         },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
-  for (const viewType of ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']) {
+  const specViewTypes = ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor'];
+  for (const viewType of specViewTypes) {
     context.subscriptions.push(
       vscode.window.registerCustomEditorProvider(viewType, specEditorProvider, {
         webviewOptions: { retainContextWhenHidden: true },
@@ -1455,6 +1469,29 @@ export function activate(context: vscode.ExtensionContext) {
       })
     );
   }
+
+  // VS Code's own file-path breadcrumb bar sits above the viewer; hide it only while a viewer tab is active.
+  const crumbState = 'baSpecBrowser.hiddenBreadcrumbs';
+  const crumbs = () => vscode.workspace.getConfiguration('breadcrumbs');
+  const breadcrumbToggle = createBreadcrumbToggle({
+    featureOn: () => readSettings(context).autoHideBreadcrumbs !== false,
+    viewerActive: () => {
+      const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return input instanceof vscode.TabInputCustom && specViewTypes.includes(input.viewType);
+    },
+    enabled: () => crumbs().get<boolean>('enabled', true),
+    globalValue: () => crumbs().inspect<boolean>('enabled')?.globalValue,
+    write: (value) => crumbs().update('enabled', value, vscode.ConfigurationTarget.Global),
+    saved: () => context.globalState.get<SavedBreadcrumb>(crumbState),
+    save: (state) => context.globalState.update(crumbState, state),
+  });
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabs(() => void breadcrumbToggle.sync()),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => void breadcrumbToggle.sync()),
+    { dispose: () => void breadcrumbToggle.restore() }
+  );
+  syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
+  void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
   const openOrRevealPanel = (targetUri?: vscode.Uri, opts?: { preserveFocus?: boolean }) => {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
@@ -1539,6 +1576,15 @@ export function activate(context: vscode.ExtensionContext) {
     getTheme: getIdeThemeKind,
     getReviewState: () => (reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE),
     addFileNote: requestFileNote,
+    searchInFolder: (relPath) => {
+      const panelWasOpen = Boolean(standalonePanel);
+      pendingSearchFolder = relPath;
+      openOrRevealPanel();
+      if (panelWasOpen && standalonePanel) {
+        pendingSearchFolder = null;
+        safePostMessage(standalonePanel, { type: 'searchInFolder', path: relPath });
+      }
+    },
     watchGlob: WATCH_GLOB,
   });
 
@@ -1611,6 +1657,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const treeChangedListeners = new Set();
     const reviewedCopyListeners = new Set();
     const settingsChangedListeners = new Set();
+    const searchInFolderListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -1636,6 +1683,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         themeChangedListeners.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'settingsChanged') {
         settingsChangedListeners.forEach((cb) => cb(msg.settings));
+      } else if (msg.type === 'searchInFolder') {
+        searchInFolderListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
@@ -1708,11 +1757,21 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
-      searchText: (query, opts) => callHost('searchText', { query, limit: opts?.limit }),
+      searchText: (query, opts) => callHost('searchText', {
+        query,
+        limit: opts?.limit,
+        scope: opts?.scope,
+        withinPath: opts?.withinPath,
+      }),
       revealFolder: (relativePath) => callHost('revealFolder', { relativePath }),
       onSettingsChanged: (cb) => {
         settingsChangedListeners.add(cb);
         return () => settingsChangedListeners.delete(cb);
+      },
+      onSearchInFolder: (cb) => {
+        searchInFolderListeners.add(cb);
+        callHost('takePendingSearchFolder').then((folder) => { if (folder) cb(folder); }, () => {});
+        return () => searchInFolderListeners.delete(cb);
       },
       getTheme: () => callHost('getTheme'),
       onExternalChange: (cb) => {

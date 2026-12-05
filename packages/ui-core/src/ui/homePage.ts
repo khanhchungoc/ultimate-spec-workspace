@@ -14,6 +14,7 @@ export interface HomePageHost {
   onOpenFile(relPath: string): void;
   onFocusSearch(): void;
   onSearchQuery?(query: string): void;
+  onSearchFolder?(path: string): void;
   onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
@@ -34,6 +35,7 @@ export interface HomePageData {
 export interface HomePageRenderOptions {
   collapsedFolderIds?: ReadonlySet<string>;
   showBookmarkActions?: boolean;
+  showFolderSearch?: boolean;
   showCreateFolder?: boolean;
 }
 
@@ -107,11 +109,13 @@ function renderHomeTreeNodes(
       const missing = res.status === 'missing';
       const detail = bookmarkDetailText(bm, res);
       const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
-      const actions = opts.showBookmarkActions
-        ? `<span class="sb-home-row-actions">` +
-          `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
-          `</span>`
+      const searchBtn = opts.showFolderSearch && bm.kind === 'dir' && res.status === 'ok'
+        ? `<button type="button" class="sb-bm-action-btn" data-home-action="search-folder" data-folder-path="${escapeHtml(res.relPath)}" title="Search in this folder" aria-label="Search in ${escapeHtml(bm.label)}">${iconSvg('search', 12)}</button>`
         : '';
+      const removeBtn = opts.showBookmarkActions
+        ? `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>`
+        : '';
+      const actions = searchBtn || removeBtn ? `<span class="sb-home-row-actions">${searchBtn}${removeBtn}</span>` : '';
 
       parts.push(
         `<li class="sb-home-tree-li" role="treeitem">` +
@@ -188,7 +192,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
       `</div></section>`;
 
   const bookmarksBody = tree.length === 0
-    ? '<p class="sb-home-empty">No bookmarks yet. Click the star in the address bar to bookmark any file or heading.</p>'
+    ? '<p class="sb-home-empty">No bookmarks yet. Click the bookmark icon in the address bar to bookmark any file or heading.</p>'
     : `<ul class="sb-home-tree-list" role="tree" aria-label="Bookmarks">${renderHomeTreeNodes(tree, data, opts, 0)}</ul>`;
 
   const bookmarksHtml =
@@ -234,6 +238,7 @@ export function mountHomePage(
     container.innerHTML = renderHomePageHtml(currentData, {
       collapsedFolderIds,
       showBookmarkActions: Boolean(host.onRemoveBookmark),
+      showFolderSearch: Boolean(host.onSearchFolder),
       showCreateFolder: Boolean(host.onCreateFolder),
     });
   }
@@ -263,6 +268,11 @@ export function mountHomePage(
       if (!bm) return;
       const res = resolveBookmark(bm, currentData.workspaceRoot, currentData.knownPaths);
       host.onOpenBookmark(bm, res);
+      return;
+    }
+
+    if (action === 'search-folder') {
+      host.onSearchFolder?.(actionEl.dataset.folderPath ?? '');
       return;
     }
 

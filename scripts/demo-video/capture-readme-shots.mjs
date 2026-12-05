@@ -311,7 +311,7 @@ const SHOTS = {
     const clip = { x: 44, y: 36, width: 1556, height: 960 };
     await annotate(page, [
       { selector: '.sb-addr-group', text: 'Headings', ring: false, label: 'Bookmarks, files, headings and text in one list', side: 'below' },
-      { selector: '.sb-addr-star', label: 'Star to bookmark', side: 'left', pad: 4 },
+      { selector: '.sb-addr-bookmark', label: 'Bookmark this page', side: 'left', pad: 4 },
       { selector: '#spec-sidebar-host .sb-bm-section, #spec-sidebar-host [class*="bookmarks"]', text: 'Release 1.0', label: 'Bookmarks, in folders', side: 'right' },
     ], clip);
     await shot(page, '02-search-bookmarks', clip);

@@ -71,6 +71,8 @@ export interface FileBrowserHost {
   saveOutline?(state: OutlineState): void;
   /** Bookmarks pane & tree context-menu bookmarking. */
   bookmarks?: FileBrowserBookmarksHost;
+  /** Tree context-menu "Search in This Folder". */
+  searchFolder?(relPath: string): void;
   /** Activity changed (lets the host refresh things like an "Updating" badge). */
   onActivityChange?(): void;
   /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
@@ -910,6 +912,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         onBookmark: host.bookmarks
           ? (relPath, kind) => host.bookmarks!.addBookmarkFromTree(relPath, kind)
           : undefined,
+        onSearchFolder: host.searchFolder ? (dirPath) => host.searchFolder!(dirPath) : undefined,
         nativeContextMenu: host.nativeContextMenu,
       })
     : null;
