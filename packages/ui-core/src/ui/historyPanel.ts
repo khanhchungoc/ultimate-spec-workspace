@@ -136,6 +136,8 @@ export interface HistoryPanelOptions {
   load(skip: number): Promise<GitLogResult>;
   /** A row was clicked: the commit, or null when the selected row was clicked again. */
   onSelect(commit: GitCommitInfo | null): void;
+  /** The first page showed the file is not in a Git repository (the host can drop the panel). */
+  onNotRepo?(): void;
   now?: () => number;
 }
 
@@ -184,6 +186,7 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
             ? { kind: 'ready', commits: res.commits, changedSinceHead: res.changedSinceHead, hasMore: res.hasMore, loadingMore: false }
             : { kind: res.status };
         render();
+        if (res.status === 'not-repo') opts.onNotRepo?.();
       },
       (err) => {
         if (destroyed || mySeq !== seq) return;
