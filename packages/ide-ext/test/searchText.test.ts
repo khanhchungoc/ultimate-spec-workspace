@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { EXCLUDED_CODE_EXTENSIONS, MAX_INDEXED_SPEC_FILES, searchWorkspaceText } from '../src/searchText.ts';
-import { EXCLUDED_CODE_EXTENSIONS as UI_CORE_EXCLUDED } from '../../ui-core/src/search.ts';
+import {
+  MAX_SEARCH_FILE_BYTES,
+  MAX_SEARCH_FILES,
+  SPEC_SEARCH_EXTENSIONS,
+  searchWorkspaceText,
+} from '../src/searchText.ts';
+import {
+  MAX_SEARCH_FILE_BYTES as UI_CORE_MAX_BYTES,
+  MAX_SEARCH_FILES as UI_CORE_MAX_FILES,
+  SPEC_SEARCH_EXTENSIONS as UI_CORE_SPEC,
+} from '../../ui-core/src/search.ts';
 
 function withTempWorkspace(fn: (root: string) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-spec-search-'));
@@ -15,21 +24,32 @@ function withTempWorkspace(fn: (root: string) => void): void {
   }
 }
 
-test('EXCLUDED_CODE_EXTENSIONS stays in exact sync with ui-core SSOT', () => {
-  assert.deepEqual([...EXCLUDED_CODE_EXTENSIONS].sort(), [...UI_CORE_EXCLUDED].sort());
+test('spec extension list and caps stay in exact sync with ui-core SSOT', () => {
+  assert.deepEqual([...SPEC_SEARCH_EXTENSIONS].sort(), [...UI_CORE_SPEC].sort());
+  assert.equal(MAX_SEARCH_FILES, UI_CORE_MAX_FILES);
+  assert.equal(MAX_SEARCH_FILE_BYTES, UI_CORE_MAX_BYTES);
 });
 
-test('indexed spec capacity is 10,000 and scope and folder filters work', () => {
-  assert.equal(MAX_INDEXED_SPEC_FILES, 10_000);
+test('scope and folder filters work; spec scope includes csv', () => {
   withTempWorkspace((root) => {
     fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
     fs.writeFileSync(path.join(root, 'docs/spec.md'), 'needle', 'utf8');
     fs.writeFileSync(path.join(root, 'docs/code.ts'), 'needle', 'utf8');
     fs.writeFileSync(path.join(root, 'notes.txt'), 'needle', 'utf8');
-    const files = ['docs/spec.md', 'docs/code.ts', 'notes.txt'];
-    assert.deepEqual(searchWorkspaceText(root, files, 'needle').map((h) => h.path), ['docs/spec.md', 'notes.txt']);
-    assert.deepEqual(searchWorkspaceText(root, files, 'needle', { scope: 'full' }).map((h) => h.path), ['docs/spec.md', 'docs/code.ts', 'notes.txt']);
+    fs.writeFileSync(path.join(root, 'data.csv'), 'needle', 'utf8');
+    const files = ['docs/spec.md', 'docs/code.ts', 'notes.txt', 'data.csv'];
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle').map((h) => h.path), ['docs/spec.md', 'notes.txt', 'data.csv']);
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle', { scope: 'full' }).map((h) => h.path), ['docs/spec.md', 'docs/code.ts', 'notes.txt', 'data.csv']);
     assert.deepEqual(searchWorkspaceText(root, files, 'needle', { scope: 'full', withinPath: 'docs' }).map((h) => h.path), ['docs/spec.md', 'docs/code.ts']);
+  });
+});
+
+test('stops reading after maxFiles and skips files over maxBytes', () => {
+  withTempWorkspace((root) => {
+    for (const name of ['a.md', 'b.md', 'c.md']) fs.writeFileSync(path.join(root, name), 'needle', 'utf8');
+    fs.writeFileSync(path.join(root, 'big.md'), `needle ${'x'.repeat(100)}`, 'utf8');
+    const files = ['big.md', 'a.md', 'b.md', 'c.md'];
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle', { maxFiles: 2, maxBytes: 50 }).map((h) => h.path), ['a.md', 'b.md']);
   });
 });
 

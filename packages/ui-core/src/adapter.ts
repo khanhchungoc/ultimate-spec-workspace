@@ -232,6 +232,8 @@ export interface StorageAdapter {
     query: string,
     opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string }
   ): Promise<TextHit[]>;
+  /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
+  onSearchInFolder?(callback: (relativePath: string) => void): () => void;
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */

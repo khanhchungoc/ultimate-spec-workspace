@@ -84,8 +84,6 @@ export interface SearchHeading {
 
 export type SearchScope = 'spec' | 'full';
 
-export type SearchResultKind = 'file' | 'folder' | 'content';
-
 /** Half-open character range used by renderers to highlight a match. */
 export interface SearchMatchRange {
   start: number;
@@ -97,46 +95,7 @@ export interface TextHit {
   line: number;
   snippet: string;
   headingSlug?: string;
-  headingContext?: string;
-  ranges?: readonly SearchMatchRange[];
 }
-
-export interface SearchFileEntry {
-  path: string;
-  kind?: 'file' | 'folder';
-  name?: string;
-  parentPath?: string;
-  extension?: string;
-  searchable?: boolean;
-}
-
-export interface SearchFileResult {
-  kind: 'file';
-  path: string;
-  name: string;
-  parentPath?: string;
-  ranges: SearchMatchRange[];
-}
-
-export interface SearchFolderResult {
-  kind: 'folder';
-  path: string;
-  name: string;
-  parentPath?: string;
-  ranges: SearchMatchRange[];
-}
-
-export interface SearchContentResult {
-  kind: 'content';
-  path: string;
-  line: number;
-  snippet: string;
-  headingContext?: string;
-  headingSlug?: string;
-  ranges: SearchMatchRange[];
-}
-
-export type SearchResult = SearchFileResult | SearchFolderResult | SearchContentResult;
 
 /** Return every case-insensitive literal occurrence in `text`. */
 export function matchRanges(text: string, query: string): SearchMatchRange[] {
@@ -155,10 +114,8 @@ export function matchRanges(text: string, query: string): SearchMatchRange[] {
   return ranges;
 }
 
-export const calculateMatchRanges = matchRanges;
-
 function normalizeSearchPath(path: string): string {
-  const normalized = path.replace(/\\/g, '/').replace(/^\\+|\\+$/g, '');
+  const normalized = path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   return normalized === '.' ? '' : normalized;
 }
 
@@ -170,7 +127,34 @@ export function isWithinSearchPath(path: string, withinPath?: string): boolean {
   return candidate === parent || candidate.startsWith(`${parent}/`);
 }
 
-/** Spec scope indexes readable specification/data files, not source-code files. */
+/**
+ * Single source of truth for the "Spec" search scope: readable specification and data files.
+ * Full scope searches every non-binary file. `ide-ext` keeps a mirrored copy (it cannot import
+ * from `ui-core/src`), verified in `packages/ide-ext/test/searchText.test.ts`.
+ */
+export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.md', '.markdown', '.mmd', '.mermaid', '.puml', '.plantuml',
+  '.html', '.htm',
+  '.txt', '.text', '.log', '.rst', '.adoc',
+  '.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
+  '.csv', '.tsv',
+  '.eml',
+]);
+
+/** Most files one text search reads before stopping, in both hosts. */
+export const MAX_SEARCH_FILES = 10_000;
+/** Largest single file read by a text search (larger files are skipped). */
+export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
+
+/** True when `filePath` has an extension in `SPEC_SEARCH_EXTENSIONS`. */
+export function isSpecSearchFile(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, '/');
+  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 && SPEC_SEARCH_EXTENSIONS.has(base.slice(dot).toLowerCase());
+}
+
+/** Spec scope hides source-code files from file-name suggestions; Full scope shows everything. */
 export function isSearchableInScope(path: string, scope: SearchScope = 'spec'): boolean {
   return scope === 'full' || !isExcludedCodeFile(path);
 }
@@ -182,40 +166,6 @@ export function filterSearchPaths(
 ): string[] {
   return paths.filter((path) => isWithinSearchPath(path, withinPath) && isSearchableInScope(path, scope));
 }
-
-export function filterSearchEntries(
-  entries: readonly SearchFileEntry[],
-  scope: SearchScope = 'spec',
-  withinPath?: string
-): SearchFileEntry[] {
-  return entries.filter((entry) => {
-    if (!isWithinSearchPath(entry.path, withinPath)) return false;
-    if (entry.kind === 'folder') return true;
-    if (entry.searchable === false) return false;
-    return isSearchableInScope(entry.path, scope);
-  });
-}
-
-/** Keep newest-first recent paths, removing duplicates and paths absent from `existingPaths`. */
-export function capRecentFiles(
-  recentPaths: readonly string[],
-  existingPaths?: readonly string[],
-  limit = 5
-): string[] {
-  if (limit <= 0) return [];
-  const existing = existingPaths ? new Set(existingPaths) : undefined;
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const path of recentPaths) {
-    if (seen.has(path) || (existing && !existing.has(path))) continue;
-    seen.add(path);
-    result.push(path);
-    if (result.length >= limit) break;
-  }
-  return result;
-}
-
-export const limitRecentFiles = capRecentFiles;
 
 export interface FuzzyMatch {
   score: number;
@@ -440,9 +390,13 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
   const withinPath = input.withinPath;
   const files = filterSearchPaths(input.files, scope, withinPath);
   const folders = (input.folders ?? []).filter((path) => isWithinSearchPath(path, withinPath));
+  // A folder limit hides bookmarks that are missing or outside that folder.
+  const bookmarkEntries = (input.bookmarks ?? []).filter(
+    (entry) => !withinPath || (entry.relPath !== undefined && isWithinSearchPath(entry.relPath, withinPath))
+  );
 
   if (!q) {
-    const bookmarks = input.bookmarks ?? [];
+    const bookmarks = bookmarkEntries;
     for (let i = 0; i < Math.min(bookmarks.length, limit); i++) {
       byGroup.bookmarks.push(bookmarkToSuggestItem(bookmarks[i], bookmarks.length - i));
     }
@@ -471,7 +425,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
       if (!recentRank.has(recents[i])) recentRank.set(recents[i], recents.length - i);
     }
 
-    for (const entry of input.bookmarks ?? []) {
+    for (const entry of bookmarkEntries) {
       const labelMatch = fuzzyScore(q, entry.bookmark.label);
       const pathTarget = entry.relPath ?? entry.bookmark.absPath;
       const pathMatch = fuzzyScore(q, pathTarget);
@@ -518,7 +472,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     }
 
     for (const h of input.headings ?? []) {
-      if (isExcludedCodeFile(h.path)) continue;
+      if (isExcludedCodeFile(h.path) || !isWithinSearchPath(h.path, withinPath)) continue;
       const textMatch = fuzzyScore(q, h.text);
       const combinedMatch = fuzzyScore(q, `${h.path} ${h.text}`);
       const best =
@@ -545,7 +499,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     const textHits = input.textHits ?? [];
     for (let i = 0; i < textHits.length; i++) {
       const hit = textHits[i];
-      if (isExcludedCodeFile(hit.path)) continue;
+      if (!isSearchableInScope(hit.path, scope) || !isWithinSearchPath(hit.path, withinPath)) continue;
       const snippetMatch = fuzzyScore(q, hit.snippet);
       const score = snippetMatch ? snippetMatch.score : Math.max(1, textHits.length - i);
       byGroup.text.push({

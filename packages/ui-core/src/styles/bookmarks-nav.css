@@ -286,6 +286,71 @@
   outline-offset: -1px;
 }
 
+.sb-addr-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-top: 1px solid var(--sb-border);
+  background: var(--sb-bg);
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+}
+
+.sb-addr-scope {
+  display: inline-flex;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.sb-addr-scope-btn {
+  padding: 2px var(--space-8);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-addr-scope-btn.is-active {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-addr-within {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+  min-width: 0;
+}
+
+.sb-addr-within b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sb-fg);
+  font-weight: 600;
+}
+
+.sb-addr-within-clear {
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sb-addr-within-clear:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
 /* ===== Sidebar Bookmarks Pane ===== */
 .sb-fb-bookmarks {
   position: relative;

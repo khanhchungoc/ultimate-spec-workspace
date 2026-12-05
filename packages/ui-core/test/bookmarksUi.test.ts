@@ -7,7 +7,12 @@ import {
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
 import { renderHomePageHtml } from '../src/ui/homePage.ts';
-import { createAddressBar, looksLikePath, renderSuggestionsHtml } from '../src/ui/addressBar.ts';
+import {
+  createAddressBar,
+  looksLikePath,
+  renderSearchFooterHtml,
+  renderSuggestionsHtml,
+} from '../src/ui/addressBar.ts';
 import type { Bookmark, BookmarkFolder, BookmarkTreeNode } from '../src/bookmarks.ts';
 import type { SuggestGroup, SuggestItem } from '../src/search.ts';
 
@@ -185,6 +190,66 @@ test('renderSuggestionsHtml renders grouped options with ARIA attributes and mis
   assert.match(html, /id="opt-1" class="sb-addr-item is-active" role="option" aria-selected="true"/);
 });
 
+test('renderSuggestionsHtml shows folder-search buttons only for existing folders when enabled', () => {
+  const groups: SuggestGroup[] = [
+    {
+      kind: 'folders',
+      title: 'Folders',
+      items: [{ group: 'folders', id: 'd1', label: 'docs', path: 'docs', kind: 'dir', score: 5 }],
+    },
+    {
+      kind: 'bookmarks',
+      title: 'Bookmarks',
+      items: [
+        { group: 'bookmarks', id: 'b1', label: 'gone', path: '/x/gone', kind: 'dir', missing: true, score: 4 },
+        { group: 'bookmarks', id: 'b2', label: 'a.md', path: 'a.md', kind: 'file', score: 3 },
+      ],
+    },
+  ];
+  const on = renderSuggestionsHtml(groups, -1, 'o', '', { folderSearch: true });
+  assert.equal(on.match(/sb-addr-folder-search/g)?.length, 1);
+  assert.match(on, /data-folder-path="docs"/);
+  assert.doesNotMatch(renderSuggestionsHtml(groups, -1, 'o'), /sb-addr-folder-search/);
+});
+
+test('renderSuggestionsHtml shows search progress and failure, and highlights matches safely', () => {
+  const groups: SuggestGroup[] = [
+    { kind: 'files', title: 'Files', items: [{ group: 'files', id: 'f', label: 'Login <b>.md', path: 'login.md', score: 1 }] },
+  ];
+  assert.match(renderSuggestionsHtml([], -1, 'o', 'x', { status: 'searching' }), /Searching workspace files/);
+  assert.match(renderSuggestionsHtml(groups, -1, 'o', 'login', { status: 'error' }), /Text search failed/);
+  assert.match(renderSuggestionsHtml(groups, -1, 'o', 'login', { status: 'complete' }), /Search complete/);
+  const html = renderSuggestionsHtml(groups, -1, 'o', 'login');
+  assert.match(html, /<mark class="sb-search-highlight">Login<\/mark> &lt;b&gt;\.md/);
+});
+
+test('renderSearchFooterHtml marks the active scope and escapes the folder chip', () => {
+  const html = renderSearchFooterHtml('full', 'docs/<x>');
+  assert.match(html, /data-scope="full" aria-pressed="true"/);
+  assert.match(html, /data-scope="spec" aria-pressed="false"/);
+  assert.match(html, /<b>docs\/&lt;x&gt;<\/b>/);
+  assert.match(html, /sb-addr-within-clear/);
+  assert.doesNotMatch(renderSearchFooterHtml('spec', ''), /sb-addr-within/);
+});
+
+test('renderHomePageHtml offers folder search only on available folder bookmarks', () => {
+  const dir = makeBookmark({ id: 'd', absPath: '/workspace/docs', label: 'Docs', kind: 'dir' });
+  const file = makeBookmark({ id: 'f', absPath: '/workspace/docs/a.md', label: 'A' });
+  const gone = makeBookmark({ id: 'g', absPath: '/other/dir', label: 'Gone', kind: 'dir' });
+  const data = {
+    bookmarks: [dir, file, gone],
+    folders: [],
+    recentBookmarkIds: [],
+    recentFiles: [],
+    workspaceRoot: ROOT,
+    knownPaths: new Set(['docs', 'docs/a.md']),
+  };
+  const withSearch = renderHomePageHtml(data, { showFolderSearch: true });
+  assert.equal(withSearch.match(/data-home-action="search-folder"/g)?.length, 1);
+  assert.match(withSearch, /data-folder-path="docs"/);
+  assert.doesNotMatch(renderHomePageHtml(data), /search-folder/);
+});
+
 test('looksLikePath distinguishes paths from free-text queries', () => {
   assert.equal(looksLikePath('docs/spec.md'), true);
   assert.equal(looksLikePath('README.md'), true);
@@ -303,5 +368,30 @@ test('createAddressBar keyboard navigation, star toggle, and Esc restore', () =>
   assert.equal(input.value, 'docs/intro.md');
   assert.equal(dropdown.hidden, true);
 
+  bar.destroy();
+});
+
+test('createAddressBar lifts the folder limit when it closes', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  let within = 'docs';
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    getSearchWithin: () => within,
+    onSearchWithinChange: (p) => {
+      within = p;
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  bar.focus();
+  assert.equal(within, 'docs');
+  bar.close();
+  assert.equal(within, '');
   bar.destroy();
 });
