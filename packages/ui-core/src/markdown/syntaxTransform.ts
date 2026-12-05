@@ -100,7 +100,7 @@ export function buildSyntaxSnippet(kind: InsertSyntaxKind): string {
  */
 export function buildCommentMarkdown(commentText: string, target?: CommentTarget): string {
   return serializeCommentMarkdown({
-    id: createCommentId(),
+    ...(target ? { id: createCommentId() } : {}),
     status: 'open',
     text: commentText,
     replies: [],
