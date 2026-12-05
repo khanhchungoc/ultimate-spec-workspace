@@ -11,6 +11,8 @@ import {
   isSpecBrowserFile,
   SPEC_TEXT_EXTENSIONS,
 } from '../../ui-core/src/previews/previewTypes.ts';
+import { slugifyHeading } from '../../ui-core/src/markdown/linkSlicer.ts';
+import { isExcludedCodeFile, type TextHit } from '../../ui-core/src/search.ts';
 import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
 import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
 
@@ -28,6 +30,15 @@ const SNIP_DIR = '.spec-review/snips';
 const SWEEP_EVERY_MS = 5000;
 const SCAN_BATCH = 20;
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
+const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_SEARCH_FILES = 500;
+const MAX_SNIPPET_CHARS = 160;
+const BINARY_PROBE_BYTES = 4096;
+const BINARY_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.xlsx', '.zip',
+  '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mov', '.exe', '.dll',
+  '.vsix', '.ico', '.bmp', '.avif', '.eml', '.msg',
+]);
 
 /** Everything the web host needs from the page around it (the browser, or fakes in tests). */
 export interface WebHostEnv {
@@ -96,6 +107,32 @@ function flattenFiles(nodes: FileTreeNode[], out = new Set<string>()): Set<strin
   return out;
 }
 
+function hasNullByte(bytes: Uint8Array): boolean {
+  const end = Math.min(bytes.length, BINARY_PROBE_BYTES);
+  for (let i = 0; i < end; i++) {
+    if (bytes[i] === 0) return true;
+  }
+  return false;
+}
+
+function isBinaryExtension(path: string): boolean {
+  const base = baseName(path);
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return false;
+  return BINARY_EXTENSIONS.has(base.slice(dot).toLowerCase());
+}
+
+function isMarkdownDoc(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower.endsWith('.md') || lower.endsWith('.markdown');
+}
+
+function formatSnippet(line: string): string {
+  const trimmed = line.trim();
+  if (trimmed.length <= MAX_SNIPPET_CHARS) return trimmed;
+  return `${trimmed.slice(0, MAX_SNIPPET_CHARS - 1)}…`;
+}
+
 export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapter {
   let currentPath = normalizePath(env.initialPath) ?? '';
   let pendingHeading: { path: string; slug: string } | null =
@@ -118,6 +155,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const switchFile = listeners<[string, string | null]>();
   const themeChanged = listeners<['light' | 'dark']>();
   const treeChanged = listeners<[]>();
+  const settingsChanged = listeners<[UserSettings]>();
   env.onThemeChange((t) => themeChanged.emit(t));
 
   const exists = async (path: string | null) => path !== null && (await store.info(path)) !== null;
@@ -272,6 +310,77 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     return result;
   }
 
+  async function searchText(query: string, opts?: { limit?: number }): Promise<TextHit[]> {
+    const trimmed = query.trim();
+    if (!trimmed) return [];
+    const limit = Math.max(1, Math.min(opts?.limit ?? 50, 200));
+    const needle = trimmed.toLowerCase();
+    const files = [...flattenFiles(await walk(''))];
+    const hits: TextHit[] = [];
+    let scanned = 0;
+
+    for (const path of files) {
+      if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
+      if (isExcludedCodeFile(path) || isBinaryExtension(path)) continue;
+      scanned++;
+
+      let bytes: Uint8Array;
+      try {
+        const info = await store.info(path);
+        if (!info || info.size > MAX_SEARCH_FILE_BYTES) continue;
+        bytes = await store.readBytes(path);
+      } catch {
+        continue;
+      }
+      if (bytes.length > MAX_SEARCH_FILE_BYTES || hasNullByte(bytes)) continue;
+
+      const text = decoder.decode(bytes);
+      const lines = text.split(/\r?\n/);
+      const trackHeadings = isMarkdownDoc(path);
+      let currentHeadingSlug: string | undefined;
+      let fenceChar: '`' | '~' | null = null;
+      let fenceLen = 0;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (trackHeadings) {
+          if (fenceChar) {
+            const closeMatch = line.match(/^\s*(`+|~+)\s*$/);
+            if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+              fenceChar = null;
+              fenceLen = 0;
+            }
+          } else {
+            const openMatch = line.match(/^\s*(`{3,}|~{3,})/);
+            if (openMatch) {
+              fenceChar = openMatch[1][0] as '`' | '~';
+              fenceLen = openMatch[1].length;
+            } else {
+              const headingMatch = line.match(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+              if (headingMatch) {
+                const slug = slugifyHeading(headingMatch[1].trim());
+                if (slug) currentHeadingSlug = slug;
+              }
+            }
+          }
+        }
+
+        if (line.toLowerCase().includes(needle)) {
+          const hit: TextHit = {
+            path,
+            line: i + 1,
+            snippet: formatSnippet(line),
+          };
+          if (currentHeadingSlug) hit.headingSlug = currentHeadingSlug;
+          hits.push(hit);
+          if (hits.length >= limit) break;
+        }
+      }
+    }
+
+    return hits;
+  }
+
   async function changed(path: string): Promise<boolean> {
     const info = await store.info(path);
     const before = known.get(path);
@@ -369,7 +478,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     async saveSettings(settings) {
       env.storeSettings(JSON.stringify(settings));
+      settingsChanged.emit({ ...DEFAULT_SETTINGS, ...settings, ideTheme: env.getTheme() });
     },
+    getWorkspaceRoot: async () => store.name,
+    searchText,
     getTheme: async () => env.getTheme(),
     async saveReviewSnip(fileName, pngBase64) {
       if (!/^[\w.-]+\.png$/.test(fileName)) throw new Error('Invalid snip name');
@@ -388,6 +500,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     onSwitchFile: switchFile.add,
     onThemeChanged: themeChanged.add,
     onTreeChanged: treeChanged.add,
+    onSettingsChanged: settingsChanged.add,
 
     navigate(rel, headingSlug) {
       const path = normalizePath(rel);

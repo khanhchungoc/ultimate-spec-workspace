@@ -357,3 +357,79 @@ test('closed Markdown files: change event once per change, none on first sightin
   await adapter.checkForChanges();
   assert.equal(activity.filter(([p]) => p === 'b.md').length, 1, 'no repeat without a new change');
 });
+
+test('getWorkspaceRoot returns the picked folder name', async () => {
+  const { adapter } = setup({});
+  assert.equal(await adapter.getWorkspaceRoot!(), 'memory');
+  const named = adapterFor(createMemoryStore({}, 'my-specs'));
+  assert.equal(await named.getWorkspaceRoot!(), 'my-specs');
+});
+
+test('onSettingsChanged fires when saveSettings runs and supports unsubscribe', async () => {
+  const { adapter } = setup({});
+  const seen: string[] = [];
+  const off = adapter.onSettingsChanged!((s) => seen.push(s.fontSize));
+  await adapter.saveSettings({ fontSize: 'large', theme: 'light' });
+  off();
+  await adapter.saveSettings({ fontSize: 'small', theme: 'dark' });
+  assert.deepEqual(seen, ['large']);
+});
+
+test('searchText finds matches in md, txt, json with markdown headingSlug and excludes code files', async () => {
+  const { adapter } = setup({
+    'docs/spec.md': '# Overview\n\nIntro paragraph.\n\n## Payment Flow\n\nHandle checkout token here.\n',
+    'notes.txt': 'Reminder: CHECKOUT token expires in 5m.',
+    'config.json': '{"feature": "checkout-v2"}',
+    'src/app.ts': 'const checkout = true;',
+    'src/Service.cs': 'public class Checkout {}',
+    'scripts/run.py': 'checkout = 1',
+  });
+
+  const hits = await adapter.searchText!('checkout');
+  assert.deepEqual(hits, [
+    {
+      path: 'docs/spec.md',
+      line: 7,
+      snippet: 'Handle checkout token here.',
+      headingSlug: 'payment-flow',
+    },
+    {
+      path: 'config.json',
+      line: 1,
+      snippet: '{"feature": "checkout-v2"}',
+    },
+    {
+      path: 'notes.txt',
+      line: 1,
+      snippet: 'Reminder: CHECKOUT token expires in 5m.',
+    },
+  ]);
+
+  assert.deepEqual(await adapter.searchText!('   '), []);
+});
+
+test('searchText respects limit and skips binary files (extension and NUL bytes)', async () => {
+  const { adapter, store } = setup({
+    'a.md': '# Section\nneedle one\nneedle two\nneedle three',
+    'b.txt': 'needle four',
+    'image.png': 'needle in png',
+    'archive.zip': 'needle in zip',
+    'raw.dat': 'placeholder',
+  });
+  await store.writeBytes('raw.dat', new Uint8Array([0x6e, 0x65, 0x65, 0x64, 0x6c, 0x65, 0x00, 0x78]));
+
+  const all = await adapter.searchText!('needle');
+  assert.deepEqual(
+    all.map((h) => [h.path, h.line, h.headingSlug]),
+    [
+      ['a.md', 2, 'section'],
+      ['a.md', 3, 'section'],
+      ['a.md', 4, 'section'],
+      ['b.txt', 1, undefined],
+    ]
+  );
+
+  const limited = await adapter.searchText!('needle', { limit: 2 });
+  assert.equal(limited.length, 2);
+  assert.deepEqual(limited.map((h) => h.line), [2, 3]);
+});

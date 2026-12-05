@@ -2,7 +2,7 @@
   "name": "ultimate-spec-browser",
   "displayName": "Ultimate Spec Explorer",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "1.0.28",
+  "version": "1.0.38",
   "publisher": "KhanhChu",
   "license": "MIT",
   "repository": {
@@ -30,6 +30,7 @@
     "onCustomEditor:baSpecBrowser.editor",
     "onCustomEditor:baSpecBrowser.htmlEditor",
     "onCommand:baSpecBrowser.open",
+    "onCommand:baSpecBrowser.home",
     "onCommand:baSpecBrowser.focusMode",
     "onCommand:baSpecBrowser.installDiagramSkill"
   ],
@@ -70,6 +71,10 @@
       {
         "command": "baSpecBrowser.open",
         "title": "Ultimate Spec Explorer: Open"
+      },
+      {
+        "command": "baSpecBrowser.home",
+        "title": "Ultimate Spec Explorer: Home"
       },
       {
         "command": "baSpecBrowser.focusMode",
@@ -118,6 +123,10 @@
       {
         "command": "baSpecBrowser.ctx.reveal",
         "title": "Reveal in File Explorer"
+      },
+      {
+        "command": "baSpecBrowser.ctx.bookmark",
+        "title": "Bookmark"
       },
       {
         "command": "baSpecBrowser.ctx.rename",
@@ -188,6 +197,11 @@
           "group": "4_reveal@1"
         },
         {
+          "command": "baSpecBrowser.ctx.bookmark",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
+          "group": "4_reveal@2"
+        },
+        {
           "command": "baSpecBrowser.ctx.rename",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "5_modify@1"
@@ -240,6 +254,10 @@
           "when": "false"
         },
         {
+          "command": "baSpecBrowser.ctx.bookmark",
+          "when": "false"
+        },
+        {
           "command": "baSpecBrowser.ctx.rename",
           "when": "false"
         },
@@ -279,9 +297,10 @@
     }
   },
   "scripts": {
-    "build": "node scripts/copy-ui.mjs && node scripts/copy-skill.mjs && tsc -p ./",
+    "build": "node scripts/sync-readme.mjs && node scripts/copy-ui.mjs && node scripts/copy-skill.mjs && tsc -p ./",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "publish:openvsx": "npm run build && npm run package && npx ovsx publish ultimate-spec-browser-$npm_package_version.vsix"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

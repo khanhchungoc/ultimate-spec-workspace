@@ -1531,6 +1531,27 @@ body::-webkit-scrollbar-button,
   gap: var(--space-16);
 }
 
+.sb-fb-menu-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sb-fb-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--sb-secondary);
+}
+
+.sb-table-ctx-menu.sb-fb-menu button.sb-ctx-danger .sb-fb-menu-icon {
+  color: inherit;
+}
+
 .sb-fb-menu-keys {
   font: inherit;
   font-size: var(--text-xs);
@@ -1841,7 +1862,22 @@ body::-webkit-scrollbar-button,
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  position: relative;
 }
+
+.sb-fb-outline-level {
+  display: inline-block;
+  width: 3px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--sb-accent) 28%, transparent);
+  vertical-align: -1px;
+}
+
+.sb-fb-outline-item[data-depth="1"] .sb-fb-outline-level { opacity: .9; }
+.sb-fb-outline-item[data-depth="2"] .sb-fb-outline-level { opacity: .55; }
+.sb-fb-outline-item[data-depth="3"] .sb-fb-outline-level { opacity: .3; }
 
 .sb-fb-outline-item:hover {
   background: var(--sb-hover);

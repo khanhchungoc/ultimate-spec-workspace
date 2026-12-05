@@ -6,57 +6,72 @@ import {
 import type {
   ExternalChangeEvent,
   FileMetadata,
+  FileOp,
+  FileOpResult,
   FileTreeNode,
   ReviewSyncState,
   StorageAdapter,
   UserSettings,
 } from '@ui-core/index.ts';
 import {
-  AI_UPDATED_ORDER_SETTLEMENT,
-  INITIAL_FILES,
-  PAYOUT_CONSOLE_SVG,
-} from './demoFixtures.ts';
+  README_ACTIVE_PATH,
+  README_AI_EDITS,
+  README_AI_REPLY,
+  README_CHAT_PROMPT,
+  README_FILES,
+  README_HISTORY,
+  README_SCREENS_SVG,
+  README_WORKSPACE,
+} from './readmeFixtures.ts';
 
 type ActivityKind = 'created' | 'changed' | 'deleted';
 
+// One scenario (readmeFixtures.ts) for the README screenshots and the demo video: a product spec
+// set with bookmarks, a comment thread, version history and search.
+const WORKSPACE = README_WORKSPACE;
+const WORKSPACE_ROOT = `/work/${WORKSPACE}`;
+const IMAGE = { match: 'login-screens', svg: README_SCREENS_SVG, width: 1680, height: 800 };
+
 const files = new Map<string, { content: string; modifiedAt: string }>();
-for (const [p, entry] of Object.entries(INITIAL_FILES)) {
+for (const [p, entry] of Object.entries(README_FILES)) {
   files.set(p, { ...entry });
 }
 
-const svgBlob = new Blob([PAYOUT_CONSOLE_SVG], { type: 'image/svg+xml' });
-const payoutConsoleUrl = URL.createObjectURL(svgBlob);
+const reviewed = new Map([...files].map(([p, e]) => [p, e.content]));
 
-// Pre-render the Payout Console SVG to a real crisp PNG (data URL + Uint8Array) so image snipping
+const svgBlob = new Blob([IMAGE.svg], { type: 'image/svg+xml' });
+const screensUrl = URL.createObjectURL(svgBlob);
+
+// Pre-render the screens SVG to a real crisp PNG (data URL + Uint8Array) so image snipping
 // works seamlessly on canvas without SVG-to-canvas security restrictions in headless Chromium.
-let payoutConsolePngUrl = payoutConsoleUrl;
-let payoutConsolePngBytes: Uint8Array | null = null;
+let screensPngUrl = screensUrl;
+let screensPngBytes: Uint8Array | null = null;
 
-async function preparePayoutConsolePng(): Promise<void> {
+async function prepareScreensPng(): Promise<void> {
   try {
     const img = new Image();
-    img.src = payoutConsoleUrl;
+    img.src = screensUrl;
     await new Promise<void>((res, rej) => {
       img.onload = () => res();
       img.onerror = () => rej(new Error('img load failed'));
     });
     const canvas = document.createElement('canvas');
-    canvas.width = 1680;
-    canvas.height = 680;
+    canvas.width = IMAGE.width;
+    canvas.height = IMAGE.height;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
     if (!blob) return;
-    payoutConsolePngBytes = new Uint8Array(await blob.arrayBuffer());
-    payoutConsolePngUrl = URL.createObjectURL(blob);
+    screensPngBytes = new Uint8Array(await blob.arrayBuffer());
+    screensPngUrl = URL.createObjectURL(blob);
   } catch {
     // Fallback to SVG URL
   }
 }
-const pngReady = preparePayoutConsolePng();
+const pngReady = prepareScreensPng();
 
-let activePath = 'specs/order-settlement.md';
+let activePath = README_ACTIVE_PATH;
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -69,6 +84,24 @@ let settings: UserSettings = {
   fileMetadataCollapsed: true,
   expandedDirs: ['specs', 'specs/reference'],
 };
+{
+  const abs = (rel: string) => `${WORKSPACE_ROOT}/${rel}`;
+  const t = Date.parse('2026-12-01T09:00:00Z');
+  settings = {
+    ...settings,
+    bookmarkFolders: [{ id: 'f-r1', name: 'Release 1.0', createdAt: t }],
+    bookmarks: [
+      { id: 'bm-1', absPath: abs('specs/sign-up-and-login.md'), kind: 'file', label: 'Sign-up and Login', parentId: 'f-r1', createdAt: t },
+      { id: 'bm-2', absPath: abs('specs/password-rules.md'), kind: 'file', anchor: { headingSlug: 'password-requirements' }, label: 'Password requirements', parentId: 'f-r1', createdAt: t + 1 },
+      { id: 'bm-3', absPath: abs('specs/reference/glossary.md'), kind: 'file', label: 'Glossary', createdAt: t + 2 },
+      { id: 'bm-4', absPath: abs('specs/reference'), kind: 'dir', label: 'reference', createdAt: t + 3 },
+    ],
+    recentBookmarks: ['bm-1', 'bm-2', 'bm-3'],
+    recentFiles: ['specs/sign-up-and-login.md', 'specs/password-rules.md', 'specs/release-notes.md', 'specs/reference/glossary.md'],
+    bookmarksOpen: true,
+  };
+}
+const settingsListeners = new Set<(s: UserSettings) => void>();
 let reviewState: ReviewSyncState = { active: false, counts: {} };
 let lastClipboardText = '';
 const savedSnips = new Map<string, string>();
@@ -153,15 +186,15 @@ const adapter: StorageAdapter = {
   },
   async readBinary(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
-      return payoutConsolePngBytes ?? new TextEncoder().encode(PAYOUT_CONSOLE_SVG);
+    if (relativePath.includes(IMAGE.match)) {
+      return screensPngBytes ?? new TextEncoder().encode(IMAGE.svg);
     }
     return new Uint8Array();
   },
   async getAssetUrl(relativePath: string) {
     await pngReady;
-    if (relativePath.includes('payout-console')) {
-      return payoutConsolePngUrl;
+    if (relativePath.includes(IMAGE.match)) {
+      return screensPngUrl;
     }
     return '';
   },
@@ -210,6 +243,47 @@ const adapter: StorageAdapter = {
   },
   async saveSettings(next: UserSettings) {
     settings = { ...next };
+    settingsListeners.forEach((cb) => cb({ ...settings }));
+  },
+  onSettingsChanged(callback) {
+    settingsListeners.add(callback);
+    return () => settingsListeners.delete(callback);
+  },
+  async getWorkspaceRoot() {
+    return WORKSPACE_ROOT;
+  },
+  // Reviewed copies: every file starts reviewed, so the AI edit shows up in the Changes list.
+  async getReviewedCopy(relativePath: string) {
+    return reviewed.get(relativePath) ?? null;
+  },
+  async saveReviewedCopy(relativePath: string, text: string) {
+    reviewed.set(relativePath, text);
+  },
+  async deleteReviewedCopy(relativePath: string) {
+    reviewed.delete(relativePath);
+  },
+  async scanReviewedCopies() {
+    const changed = [...files].filter(([p, e]) => reviewed.has(p) && reviewed.get(p) !== e.content).map(([p]) => p);
+    return { changed, deleted: [], untracked: 0 };
+  },
+  async searchText(query: string, opts?: { limit?: number }) {
+    const q = query.toLowerCase();
+    const hits: { path: string; line: number; snippet: string }[] = [];
+    for (const [p, entry] of files) {
+      entry.content.split('\n').forEach((text, i) => {
+        if (text.toLowerCase().includes(q)) hits.push({ path: p, line: i + 1, snippet: text.trim() });
+      });
+    }
+    return hits.slice(0, opts?.limit ?? 50);
+  },
+  git: {
+    async getLog(relativePath: string) {
+      const commits = README_HISTORY[relativePath]?.commits ?? [];
+      return { status: 'ok' as const, commits, changedSinceHead: false, hasMore: false };
+    },
+    async getFileAtCommit(relativePath: string, hash: string) {
+      return README_HISTORY[relativePath]?.versions[hash] ?? files.get(relativePath)?.content ?? '';
+    },
   },
   async getTheme() {
     return 'light';
@@ -252,6 +326,115 @@ const adapter: StorageAdapter = {
   },
 };
 
+// ---- Moving files (the Spec Files list) -------------------------------------------------------
+// shortcut: the demo only moves files and fixes plain relative Markdown links; the extension's
+// linkRewrite.ts covers folders, HTML links and more. Enough to show the feature on camera.
+
+const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+function joinPath(dir: string, rel: string): string {
+  const out: string[] = dir ? dir.split('/') : [];
+  for (const part of rel.split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return out.join('/');
+}
+function relativePath(fromDir: string, to: string): string {
+  const a = fromDir ? fromDir.split('/') : [];
+  const b = to.split('/');
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/');
+}
+
+/** Rewrites one file's links to moved files; `fileAt` is where the file itself ends up. */
+function rewriteLinks(text: string, fileAt: string, moved: Map<string, string>): string {
+  return text.replace(/\]\(([^)#\s]+)(#[^)\s]*)?\)/g, (whole, target: string, hash = '') => {
+    if (/^[a-z]+:/i.test(target)) return whole;
+    const to = moved.get(joinPath(dirOf(fileAt), target));
+    return to ? `](${relativePath(dirOf(fileAt), to)}${hash})` : whole;
+  });
+}
+
+/** VS Code's own modal question, drawn over the window. Resolves to the picked button id, or null. */
+function askLikeVsCode(headline: string, detail: string, buttons: { id: string; label: string }[]): Promise<string | null> {
+  const modal = document.getElementById('demo-vscode-modal')!;
+  document.getElementById('demo-vscode-modal-headline')!.textContent = headline;
+  document.getElementById('demo-vscode-modal-detail')!.textContent = detail;
+  const row = document.getElementById('demo-vscode-modal-buttons')!;
+  row.innerHTML = '';
+  modal.classList.add('is-visible');
+  return new Promise((resolve) => {
+    for (const b of [...buttons, { id: '', label: 'Cancel' }]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = b.label;
+      btn.dataset.modalAct = b.id || 'cancel';
+      if (b === buttons[0]) btn.className = 'primary';
+      btn.addEventListener('click', () => {
+        modal.classList.remove('is-visible');
+        resolve(b.id || null);
+      });
+      row.appendChild(btn);
+    }
+  });
+}
+
+async function runFileOp(op: FileOp): Promise<FileOpResult> {
+  if (op.op === 'copyText') {
+    lastClipboardText = op.text;
+    return { paths: [] };
+  }
+  if (op.op !== 'move') return { paths: [] };
+  const moved = new Map<string, string>();
+  for (const from of op.paths) {
+    if (files.has(from)) moved.set(from, joinPath(op.targetDir, from.split('/').pop()!));
+  }
+  if (!moved.size) return { paths: [] };
+  const updates = new Map<string, string>();
+  for (const [p, entry] of files) {
+    const next = rewriteLinks(entry.content, moved.get(p) ?? p, moved);
+    if (next !== entry.content) updates.set(p, next);
+  }
+  if (updates.size) {
+    const what = moved.size === 1 ? `"${[...moved.keys()][0].split('/').pop()}"` : `${moved.size} items`;
+    const n = updates.size;
+    const pick = await askLikeVsCode(
+      `Moving ${what} affects links in ${n} ${n === 1 ? 'file' : 'files'}.`,
+      `Files with affected links:\n${[...updates.keys()].map((p) => `• ${moved.get(p) ?? p}`).join('\n')}`,
+      [
+        { id: 'update', label: 'Update links' },
+        { id: 'skip', label: 'Move without updating' },
+      ]
+    );
+    if (!pick) return { paths: [] };
+    if (pick === 'skip') updates.clear();
+  }
+  for (const [p, text] of updates) files.set(p, { content: text, modifiedAt: new Date().toISOString() });
+  for (const [from, to] of moved) {
+    files.set(to, files.get(from)!);
+    files.delete(from);
+    const copy = reviewed.get(from);
+    reviewed.delete(from);
+    if (copy !== undefined) reviewed.set(to, copy);
+  }
+  // Bookmarks follow the moved files, as in the extension.
+  const abs = (rel: string) => `${WORKSPACE_ROOT}/${rel}`;
+  const movedAbs = new Map([...moved].map(([from, to]) => [abs(from), abs(to)]));
+  if (settings.bookmarks?.some((b) => movedAbs.has(b.absPath))) {
+    const bookmarks = settings.bookmarks.map((b) => (movedAbs.has(b.absPath) ? { ...b, absPath: movedAbs.get(b.absPath)! } : b));
+    void adapter.saveSettings({ ...settings, bookmarks });
+  }
+  // Reviewed copies get the same link fixes, so only earlier, unreviewed changes stay marked.
+  for (const p of updates.keys()) {
+    const at = moved.get(p) ?? p;
+    const copy = reviewed.get(at);
+    if (copy !== undefined) reviewed.set(at, rewriteLinks(copy, at, moved));
+    if (at === activePath) externalChangeListeners.forEach((cb) => cb({ path: at, content: files.get(at)!.content }));
+  }
+  return { paths: [...moved.values()] };
+}
+
 const sidebarHost = document.getElementById('spec-sidebar-host')!;
 const editorHost = document.getElementById('spec-editor-host')!;
 
@@ -266,6 +449,16 @@ mountFileBrowserView(sidebarHost, {
     activeFileListeners.forEach((cb) => cb(p, true));
   },
   getSettings: () => adapter.getSettings(),
+  saveSettings: (next) => adapter.saveSettings(next),
+  getWorkspaceRoot: () => Promise.resolve(WORKSPACE_ROOT),
+  fileOp: (op) => runFileOp(op),
+  onSettingsChanged: (cb) => adapter.onSettingsChanged!(cb),
+  copyToClipboard: (text) => adapter.copyToClipboard(text),
+  openBookmark: (_bookmark, resolution) => {
+    if (resolution.status !== 'ok') return;
+    switchFileListeners.forEach((cb) => cb(resolution.relPath, _bookmark.anchor?.headingSlug ?? null));
+    activeFileListeners.forEach((cb) => cb(resolution.relPath, true));
+  },
   getTheme: () => Promise.resolve('light'),
   onFileActivity: (cb) => {
     fileActivityListeners.add(cb);
@@ -296,6 +489,11 @@ mountFileBrowserView(sidebarHost, {
 
 mountSpecBrowser(editorHost, adapter);
 
+{
+  const prompt = document.querySelector('#chat-messages .chat-msg-body');
+  if (prompt) prompt.textContent = README_CHAT_PROMPT;
+}
+
 // Chat box interactions
 const chatMessagesEl = document.getElementById('chat-messages')!;
 const chatInputEl = document.getElementById('chat-input') as HTMLTextAreaElement;
@@ -317,11 +515,11 @@ chatSendBtn.addEventListener('click', () => {
   const escaped = txt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   appendChatMessage(
     'user',
-    `<div>Please address these review citations:</div><pre>${escaped}</pre>`,
+    `<div>Please look at these notes:</div><pre>${escaped}</pre>`,
     '09:16'
   );
   chatInputEl.value = '';
-  chatStatusEl.textContent = 'Sent 4 citations to AI Chat';
+  chatStatusEl.textContent = 'Sent';
 });
 
 // Expose demo director API on window for Playwright choreography
@@ -343,40 +541,15 @@ const demoApi = {
   },
   getCameraEvents: () => cameraEvents,
   triggerAiBatchEdit: () => {
-    // 1. Mark changelog and validation-rules as edited by AI in the sidebar
-    const changelog = files.get('specs/changelog.md')!;
-    files.set('specs/changelog.md', {
-      content: changelog.content + '\n- Updated dual-approval gate to USD 20,000.\n',
-      modifiedAt: new Date().toISOString(),
+    README_AI_EDITS.forEach(({ path: p, content }, i) => {
+      setTimeout(() => {
+        files.set(p, { content, modifiedAt: new Date().toISOString() });
+        fileActivityListeners.forEach((cb) => cb(p, 'changed'));
+        if (p === activePath) externalChangeListeners.forEach((cb) => cb({ path: p, content }));
+      }, i * 550);
     });
-    fileActivityListeners.forEach((cb) => cb('specs/changelog.md', 'changed'));
-
-    setTimeout(() => {
-      const val = files.get('specs/validation-rules.md')!;
-      files.set('specs/validation-rules.md', {
-        content: val.content.replace('USD 25,000', 'USD 20,000'),
-        modifiedAt: new Date().toISOString(),
-      });
-      fileActivityListeners.forEach((cb) => cb('specs/validation-rules.md', 'changed'));
-    }, 550);
-
-    // 2. Push external change to active order-settlement.md
-    setTimeout(() => {
-      files.set('specs/order-settlement.md', {
-        content: AI_UPDATED_ORDER_SETTLEMENT,
-        modifiedAt: new Date().toISOString(),
-      });
-      fileActivityListeners.forEach((cb) => cb('specs/order-settlement.md', 'changed'));
-      externalChangeListeners.forEach((cb) =>
-        cb({ path: 'specs/order-settlement.md', content: AI_UPDATED_ORDER_SETTLEMENT })
-      );
-    }, 1100);
-
-    appendChatMessage(
-      'assistant',
-      `Updated the Q1 settlement thresholds across 3 spec files.<div class="chat-tool-chip"><span class="pulse-dot"></span>Edited order-settlement.md · validation-rules.md · changelog.md</div>`,
-      '09:14'
-    );
+    const names = README_AI_EDITS.map((e) => e.path.split('/').pop()).reverse().join(' · ');
+    appendChatMessage('assistant', `${README_AI_REPLY}<div class="chat-tool-chip"><span class="pulse-dot"></span>Edited ${names}</div>`, '09:14');
   },
   appendAgentReply: (text: string, chip?: string) => {
     const chipHtml = chip
@@ -388,7 +561,7 @@ const demoApi = {
     chatInputEl.value = lastClipboardText;
     chatInputEl.focus();
     chatInputEl.scrollTop = chatInputEl.scrollHeight;
-    chatStatusEl.textContent = 'Pasted structured @path citations';
+    chatStatusEl.textContent = 'Pasted from Cite for Chat';
   },
   showCaption: (tag: string, text: string) => {
     const cap = document.getElementById('demo-caption')!;
@@ -411,9 +584,6 @@ const demoApi = {
   },
   hideCard: () => {
     document.getElementById('demo-card-overlay')!.classList.remove('is-visible');
-  },
-  showGitDiffCard: (visible: boolean) => {
-    document.getElementById('demo-git-diff-card')!.classList.toggle('is-visible', visible);
   },
   moveCursor: (x: number, y: number) => {
     const c = document.getElementById('demo-cursor')!;

@@ -71,6 +71,37 @@
   --sb-comment-hi: #f59e0b;
 }
 
+/* Citation mode frame: tinted inner border around citeable areas (tab body and file browser). */
+.sb-root.sb-review-mode:not(.sb-file-browser-view)::after {
+  content: '';
+  position: absolute;
+  top: 44px;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-warning, #d9a000) 75%, transparent);
+  pointer-events: none;
+  z-index: var(--sb-z-popover);
+}
+
+.sb-root.sb-review-mode.sb-docked.sb-docked-open::after,
+.sb-root.sb-review-mode.sb-drawer-pinned::after {
+  left: var(--sb-drawer-width, 280px);
+}
+
+.sb-root.sb-file-browser-view.sb-review-mode::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-warning, #d9a000) 75%, transparent);
+  pointer-events: none;
+  z-index: var(--sb-z-popover);
+}
+
+.sb-root.sb-review-mode .sb-drawer.open {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-warning, #d9a000) 75%, transparent);
+}
+
 /* Editing controls (drag, add, block menu) are hidden while reviewing; clicks add notes instead. */
 .sb-review-mode .sb-block-gutter {
   display: none;
@@ -161,10 +192,12 @@ img.sb-review-noted,
   max-height: 50vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   z-index: var(--sb-z-popover);
 }
 
 .sb-review-tray-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -191,6 +224,7 @@ img.sb-review-noted,
 }
 
 .sb-review-tray-hint {
+  flex-shrink: 0;
   margin: 0;
   padding: 0 var(--space-12) var(--space-4);
   color: var(--sb-muted);
@@ -198,9 +232,9 @@ img.sb-review-noted,
 }
 
 .sb-review-copied-text {
+  flex: 0 1 auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
+  overflow-y: auto;
 }
 
 .sb-review-copied-text[hidden] {
@@ -208,6 +242,9 @@ img.sb-review-noted,
 }
 
 .sb-review-copied-text > summary {
+  position: sticky;
+  top: 0;
+  background: var(--sb-surface);
   padding: var(--space-4) var(--space-12) var(--space-8);
   color: var(--sb-muted);
   font-size: var(--text-xs);
@@ -221,8 +258,6 @@ img.sb-review-noted,
 .sb-review-raw {
   margin: 0;
   padding: 0 var(--space-12) var(--space-8);
-  max-height: 40vh;
-  overflow: auto;
   font-family: var(--sb-font-mono);
   font-size: var(--text-xs);
   white-space: pre-wrap;
@@ -231,6 +266,7 @@ img.sb-review-noted,
 }
 
 .sb-review-snips {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
