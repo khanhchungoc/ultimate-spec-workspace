@@ -97,13 +97,12 @@ test('bookmarks pane height clamping mirrors outline pane rules', () => {
   assert.equal(clampBookmarksHeight(900, 600), 460);
 });
 
-test('renderHomePageHtml renders header, search box, recent bookmarks, tree, and recent files', () => {
+test('renderHomePageHtml renders header, search box, tree, and recent files (no Recent Bookmarks)', () => {
   const b1 = makeBookmark({ id: 'b1', absPath: '/workspace/docs/a.md', label: 'Spec A' });
   const b2 = makeBookmark({ id: 'b2', absPath: '/other/missing.md', label: 'Missing Spec' });
   const html = renderHomePageHtml({
     bookmarks: [b1, b2],
     folders: [],
-    recentBookmarkIds: ['b1'],
     recentFiles: ['docs/a.md', 'docs/deleted.md'],
     workspaceRoot: ROOT,
     knownPaths: new Set(['docs/a.md']),
@@ -113,8 +112,7 @@ test('renderHomePageHtml renders header, search box, recent bookmarks, tree, and
   assert.match(html, /Ultimate Spec Explorer/);
   assert.match(html, /Pick a file or search\./);
   assert.match(html, /data-home-search/);
-  assert.match(html, /Recent Bookmarks/);
-  assert.match(html, /sb-home-card"[^>]*data-bookmark-id="b1"/);
+  assert.doesNotMatch(html, /Recent Bookmarks/);
   assert.match(html, /sb-home-tree-bookmark is-missing"[^>]*title="Not in this workspace"/);
   assert.match(html, /Recent Files/);
   assert.match(html, /data-rel-path="docs\/a\.md"/);
@@ -141,7 +139,6 @@ test('renderHomePageHtml puts missing bookmarks last and marks rows draggable', 
   const html = renderHomePageHtml({
     bookmarks: [missingBm, okBm],
     folders: [makeFolder({ id: 'f1', name: 'Core' })],
-    recentBookmarkIds: ['b-miss', 'b-ok'],
     recentFiles: [],
     workspaceRoot: ROOT,
     knownPaths: new Set(['docs/a.md']),
@@ -151,11 +148,10 @@ test('renderHomePageHtml puts missing bookmarks last and marks rows draggable', 
   assert.match(html, /sb-home-tree-bookmark"[^>]*draggable="true"/);
 });
 
-test('renderHomePageHtml omits Recent Bookmarks and Recent Files when empty', () => {
+test('renderHomePageHtml omits Recent Files when empty', () => {
   const html = renderHomePageHtml({
     bookmarks: [],
     folders: [],
-    recentBookmarkIds: [],
     recentFiles: [],
     workspaceRoot: ROOT,
     knownPaths: new Set(),
@@ -240,7 +236,6 @@ test('renderHomePageHtml offers folder search only on available folder bookmarks
   const data = {
     bookmarks: [dir, file, gone],
     folders: [],
-    recentBookmarkIds: [],
     recentFiles: [],
     workspaceRoot: ROOT,
     knownPaths: new Set(['docs', 'docs/a.md']),
