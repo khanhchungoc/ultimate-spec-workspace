@@ -915,7 +915,7 @@ function bindSpecBrowserWebview(
             break;
           }
           reply(true, {
-            name: path.basename(target.resolved),
+            name: path.basename(target!.resolved),
             size: stat.size,
             modifiedAt: stat.mtime.toISOString(),
           });

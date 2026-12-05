@@ -17,7 +17,7 @@ import {
 test('extractMarkdownHeadings reuses Markdown parsing and skips frontmatter and deep headings', () => {
   const headings = extractMarkdownHeadings('---\ntitle: Hidden\n---\n\n# One *title*\n\n## Two\n\n#### Four', 3);
   assert.deepEqual(headings, [
-    { depth: 1, text: 'One title' },
+    { depth: 1, text: 'One *title*' },
     { depth: 2, text: 'Two' },
   ]);
 });

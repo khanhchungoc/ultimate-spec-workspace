@@ -101,7 +101,7 @@ export interface FileBrowserController {
   reload(): Promise<void>;
   render(): void;
   /** The file open in the browser; `text` refreshes its heading list. */
-  setActivePath(path: string, text?: string): void;
+  setActivePath(path: string, text?: string | null): void;
   /** Refresh a file's heading list in the Outline pane. */
   updateHeadings(path: string, text: string): void;
   /** Highlight the heading in view in the Outline pane ('' for none). */
@@ -943,8 +943,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         if (changed) persistExpandedDirs();
       }
-      if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      else void loadHeadings(path);
+      if (text !== undefined && text !== null) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      else if (text === undefined) void loadHeadings(path);
       showOutline();
       updateActivityUi();
       render();

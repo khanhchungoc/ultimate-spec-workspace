@@ -535,7 +535,7 @@ export function extractMarkdownHeadings(text: string, maxDepth = 6): MarkdownHea
       return {
         depth: node.depth,
         // Keep existing outline semantics: use source text, not rendered inline text.
-        text: raw.replace(/^#{1,6}\\s+/, '').trim(),
+        text: raw.replace(/^#{1,6}\s+/, '').trim(),
       };
     });
 }
