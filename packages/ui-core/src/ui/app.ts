@@ -279,7 +279,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
   let workspaceRoot = '';
   let knownFiles: string[] = [];
+  let knownFolders: string[] = [];
   let knownPaths = new Set<string>(['']);
+  let searchWithinPath = '';
   const headingCache = new Map<string, SearchHeading[]>();
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
@@ -509,6 +511,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateTreePaths(nodes: FileTreeNode[]) {
     knownFiles = collectFilePaths(nodes);
+    const folders: string[] = [];
+    const collectFolders = (items: readonly FileTreeNode[]) => {
+      for (const node of items) {
+        if (node.kind === 'dir') {
+          folders.push(normalizePath(node.path).replace(/^\//, ''));
+          if (node.children) collectFolders(node.children);
+        }
+      }
+    };
+    collectFolders(nodes);
+    knownFolders = folders;
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
   }
@@ -550,7 +563,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
-  function updateAddressBarStar() {
+  function updateAddressBarBookmark() {
     if (!activePath) {
       addressBar.setBookmarked(false, false);
       return;
@@ -567,7 +580,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths,
     });
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     if (!activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
@@ -644,6 +657,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarkUndoTimer = null;
       if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
     }, 5000);
+  }
+
+  /** Limit address-bar search to a folder and open the search dropdown. */
+  function searchInFolder(relPath: string) {
+    searchWithinPath = relPath;
+    addressBar.focus();
   }
 
   function revealFolderPath(relPath: string) {
@@ -789,19 +808,34 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     getSuggestions: (query) =>
       suggest(query, {
         files: knownFiles,
+        folders: knownFolders,
+        withinPath: searchWithinPath || undefined,
+        scope: settings.searchScope ?? 'spec',
         headings: getAllCachedHeadings(),
         recents: settings.recentFiles,
         bookmarks: getResolvedBookmarksForSuggest(),
       }),
+    getSearchScope: () => settings.searchScope ?? 'spec',
+    onSearchScopeChange: (scope) => {
+      settings = { ...settings, searchScope: scope };
+      void adapter.saveSettings(settings);
+    },
+    getSearchWithin: () => searchWithinPath,
+    onSearchWithinChange: (path) => {
+      searchWithinPath = path;
+    },
     searchText: adapter.searchText
       ? async (query) => {
-          const textHits = await adapter.searchText!(query, { limit: 50 });
+          const textHits = await adapter.searchText!(query, {
+            limit: 50,
+            scope: settings.searchScope ?? 'spec',
+            withinPath: searchWithinPath || undefined,
+          });
           return suggest(query, {
             files: knownFiles,
-            headings: getAllCachedHeadings(),
-            recents: settings.recentFiles,
-            bookmarks: getResolvedBookmarksForSuggest(),
             textHits,
+            withinPath: searchWithinPath || undefined,
+            scope: settings.searchScope ?? 'spec',
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
@@ -834,6 +868,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // The file browser is the shared component (also the VS Code sidebar view).
   // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
   const fileBrowser = createFileBrowser(document, {
+    searchFolder: searchInFolder,
     listTree: async () => {
       const nodes = await adapter.listTree();
       updateTreePaths(nodes);
@@ -1049,7 +1084,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setFilepath(path: string) {
     addressBar.setPath(activePath);
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     filepathEl.textContent = '';
     filepathEl.title = path;
     const { dir, name } = splitFilePath(path);
@@ -4619,6 +4654,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onFocusSearch: () => addressBar.focus(),
+          onSearchQuery: (query) => {
+            addressBar.focus();
+            const input = addressBar.el.querySelector('.sb-addr-input') as HTMLInputElement | null;
+            if (input) {
+              input.value = query;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          },
+          onSearchFolder: searchInFolder,
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({
               ...cur,
@@ -6365,7 +6409,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (slug) {
           selectedBlockAnchor = { headingSlug: slug };
           selectedBlockLabel = headingText;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (blockEl && docEl.contains(blockEl)) {
         const allBlocks = Array.from(docEl.querySelectorAll<HTMLElement>('[data-block-index], .sb-block[data-block-idx]'));
@@ -6376,12 +6420,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (Number.isInteger(blockIndex) && blockIndex >= 0) {
           selectedBlockAnchor = textHint ? { blockIndex, textHint } : { blockIndex };
           selectedBlockLabel = textHint;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (selectedBlockAnchor) {
         selectedBlockAnchor = null;
         selectedBlockLabel = '';
-        updateAddressBarStar();
+        updateAddressBarBookmark();
       }
     }
 
@@ -7945,6 +7989,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fileBrowser.setExpandedDirs(dirs);
     fileBrowser.render();
   });
+  adapter.onSearchInFolder?.(searchInFolder);
   adapter.onSettingsChanged?.((next) => {
     settings = {
       ...settings,
@@ -7952,6 +7997,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
       recentFiles: next.recentFiles ?? settings.recentFiles,
+      searchScope: next.searchScope ?? settings.searchScope,
       bookmarksOpen: next.bookmarksOpen ?? settings.bookmarksOpen,
       bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,

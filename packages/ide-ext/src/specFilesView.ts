@@ -25,6 +25,7 @@ const MENU_ACTIONS = [
   'copyRelativePath',
   'reveal',
   'bookmark',
+  'searchFolder',
   'rename',
   'delete',
 ] as const;
@@ -76,6 +77,8 @@ export interface SpecFilesViewDeps {
   getReviewState(): unknown;
   /** Forward a whole-file note request to the spec browser in review mode. */
   addFileNote(relPath: string): void;
+  /** Open the spec browser's address-bar search limited to a folder. */
+  searchInFolder(relPath: string): void;
   watchGlob: string;
 }
 
@@ -178,6 +181,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return reply(true, deps.getReviewState());
             case 'addFileNote':
               deps.addFileNote(String(msg.relativePath ?? ''));
+              return reply(true);
+            case 'searchInFolder':
+              deps.searchInFolder(String(msg.relativePath ?? ''));
               return reply(true);
             case 'saveExpandedDirs':
               return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
@@ -349,6 +355,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
       copyToClipboard: (text) => callHost('copyToClipboard', { text }),
       showNotice: (message) => void callHost('showNotice', { message }),
+      searchInFolder: (relPath) => void callHost('searchInFolder', { relativePath: relPath }),
       onRevealFolder: on('revealFolder'),
       getTheme: () => callHost('getTheme'),
       onThemeChanged: on('themeChanged'),

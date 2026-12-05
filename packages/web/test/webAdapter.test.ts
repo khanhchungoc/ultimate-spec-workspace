@@ -406,6 +406,16 @@ test('searchText finds matches in md, txt, json with markdown headingSlug and ex
   ]);
 
   assert.deepEqual(await adapter.searchText!('   '), []);
+
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'spec' })).map((hit) => hit.path).sort(), [
+    'config.json', 'docs/spec.md', 'notes.txt',
+  ]);
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'full' })).map((hit) => hit.path).sort(), [
+    'config.json', 'docs/spec.md', 'notes.txt', 'scripts/run.py', 'src/Service.cs', 'src/app.ts',
+  ]);
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'full', withinPath: 'docs' })).map((hit) => hit.path), [
+    'docs/spec.md',
+  ]);
 });
 
 test('searchText respects limit and skips binary files (extension and NUL bytes)', async () => {
@@ -432,4 +442,14 @@ test('searchText respects limit and skips binary files (extension and NUL bytes)
   const limited = await adapter.searchText!('needle', { limit: 2 });
   assert.equal(limited.length, 2);
   assert.deepEqual(limited.map((h) => h.line), [2, 3]);
+});
+
+test('searchText spec scope includes csv; files over the size limit are skipped', async () => {
+  const { adapter } = setup({
+    'data/rows.csv': 'id,name\n1,needle\n',
+    'big.md': `needle ${'x'.repeat(10 * 1024 * 1024 + 1)}`,
+    'small.md': 'needle',
+  });
+  const paths = (await adapter.searchText!('needle')).map((h) => h.path).sort();
+  assert.deepEqual(paths, ['data/rows.csv', 'small.md']);
 });

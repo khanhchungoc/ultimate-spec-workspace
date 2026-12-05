@@ -129,6 +129,10 @@
         "title": "Bookmark"
       },
       {
+        "command": "baSpecBrowser.ctx.searchFolder",
+        "title": "Search in This Folder"
+      },
+      {
         "command": "baSpecBrowser.ctx.rename",
         "title": "Rename…"
       },
@@ -202,6 +206,11 @@
           "group": "4_reveal@2"
         },
         {
+          "command": "baSpecBrowser.ctx.searchFolder",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect",
+          "group": "4_reveal@3"
+        },
+        {
           "command": "baSpecBrowser.ctx.rename",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "5_modify@1"
@@ -255,6 +264,10 @@
         },
         {
           "command": "baSpecBrowser.ctx.bookmark",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.searchFolder",
           "when": "false"
         },
         {
