@@ -426,10 +426,47 @@ export function outdentListItem(
   return unwrapListItemToParagraph(li, parentList, doc, sel, true);
 }
 
-/**
- * Handles `Tab` (indent), `Shift+Tab` (outdent), and `Backspace` at start of list item (outdent).
- * Returns true if the event was handled.
- */
+export function typedListMarkerKind(text: string): 'ul' | 'ol' | null {
+  if (/^(?:- |\* )$/.test(text)) return 'ul';
+  if (/^\d+\. $/.test(text)) return 'ol';
+  return null;
+}
+
+/** Converts a freshly typed Markdown list marker on an otherwise empty editable line. */
+export function convertTypedListMarker(editableEl: HTMLElement): boolean {
+  if (typeof window === 'undefined') return false;
+  const sel = window.getSelection?.();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+  const range = sel.getRangeAt(0);
+  if (!editableEl.contains(range.startContainer)) return false;
+
+  let line: HTMLElement | null = range.startContainer.nodeType === 1
+    ? (range.startContainer as HTMLElement).closest('p')
+    : range.startContainer.parentElement?.closest('p') ?? null;
+  if (!line || !editableEl.contains(line)) {
+    line = editableEl.classList.contains('sb-cell-editable') ? editableEl : null;
+  }
+  if (!line || (line === editableEl && line.childElementCount > 0)) return false;
+  const text = line.textContent ?? '';
+  const kind = typedListMarkerKind(text);
+  if (!kind) return false;
+  const before = range.cloneRange();
+  before.selectNodeContents(line);
+  before.setEnd(range.startContainer, range.startOffset);
+  if (before.toString().length !== text.length) return false;
+
+  const list = line.ownerDocument.createElement(kind);
+  const item = line.ownerDocument.createElement('li');
+  list.appendChild(item);
+  line.replaceWith(list);
+  const next = line.ownerDocument.createRange();
+  next.selectNodeContents(item);
+  next.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(next);
+  return true;
+}
+
 export function handleListIndentKeyDown(
   e: KeyboardEvent,
   editableEl: HTMLElement,
