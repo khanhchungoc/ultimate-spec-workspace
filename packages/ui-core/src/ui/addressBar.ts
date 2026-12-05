@@ -54,7 +54,7 @@ function highlightHtml(value: string, query: string): string {
     match = lower.indexOf(needle, cursor);
   }
   parts.push(escapeHtml(value.slice(cursor)));
-  return parts.join('');
+  return parts.join('') + statusHtml;
 }
 
 function itemIconHtml(item: SuggestItem): string {
@@ -123,7 +123,7 @@ export function renderSuggestionsHtml(
         `</div>`
       );
     })
-    .join('');
+    .join('') + statusHtml;
 }
 
 /** Heuristic: does the typed string look like a direct workspace path? */
@@ -422,6 +422,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     },
   };
 }
+
 
 
 
