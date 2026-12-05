@@ -37,6 +37,8 @@ export interface FileBrowserViewHost {
   copyToClipboard?(text: string): Promise<void>;
   /** Surface a short status/notice message to the user. */
   showNotice?(message: string): void;
+  /** "Search in This Folder" from the tree menu (opens the address-bar search elsewhere). */
+  searchInFolder?(relPath: string): void;
   /** Another view asked the sidebar to expand and scroll to a folder. */
   onRevealFolder?(callback: (relPath: string) => void): () => void;
   getTheme?(): Promise<'light' | 'dark'>;
@@ -127,6 +129,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
+    searchFolder: host.searchInFolder ? (relPath) => host.searchInFolder!(relPath) : undefined,
     addWorkspaceFolder: host.addWorkspaceFolder,
     removeWorkspaceFolder: host.removeWorkspaceFolder,
     bookmarks: {

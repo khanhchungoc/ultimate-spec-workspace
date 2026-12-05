@@ -24,81 +24,6 @@ function isBinaryExtension(file: string): boolean {
   return dot !== -1 && BINARY_EXTENSIONS.has(file.slice(dot).toLowerCase());
 }
 
-/**
- * Mirrors `EXCLUDED_CODE_EXTENSIONS` in `packages/ui-core/src/search.ts`.
- * `ide-ext` compiles with CommonJS + `rootDir: "src"` and packages standalone without
- * importing from `ui-core/src` (ESM with `.ts` extensions), so we keep this set in sync
- * and verify parity in `packages/ide-ext/test/searchText.test.ts`.
- */
-export const EXCLUDED_CODE_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.cs',
-  '.py',
-  '.java',
-  '.kt',
-  '.kts',
-  '.go',
-  '.rs',
-  '.cpp',
-  '.cc',
-  '.cxx',
-  '.c',
-  '.h',
-  '.hpp',
-  '.hh',
-  '.swift',
-  '.rb',
-  '.php',
-  '.scala',
-  '.sh',
-  '.bash',
-  '.zsh',
-  '.ps1',
-  '.psm1',
-  '.bat',
-  '.cmd',
-  '.sql',
-  '.graphql',
-  '.gql',
-  '.proto',
-  '.css',
-  '.scss',
-  '.sass',
-  '.less',
-  '.vue',
-  '.svelte',
-  '.dart',
-  '.lua',
-  '.r',
-  '.m',
-  '.mm',
-  '.pl',
-  '.ex',
-  '.exs',
-  '.erl',
-  '.hs',
-  '.clj',
-  '.fs',
-  '.fsx',
-  '.vb',
-  '.groovy',
-  '.zig',
-  '.nim',
-]);
-
-export function isExcludedCodeFile(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
-  const dot = base.lastIndexOf('.');
-  if (dot <= 0) return false;
-  return EXCLUDED_CODE_EXTENSIONS.has(base.slice(dot).toLowerCase());
-}
-
 /** Mirrors `slugifyHeading` in `packages/ui-core/src/markdown/linkSlicer.ts`. */
 function slugifyHeading(text: string): string {
   return text
@@ -113,15 +38,36 @@ function slugifyHeading(text: string): string {
 }
 
 const DEFAULT_LIMIT = 50;
-const DEFAULT_MAX_FILES = 500;
-const DEFAULT_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+/** Mirrors `MAX_SEARCH_FILES` in `ui-core/src/search.ts` (parity checked in tests). */
+export const MAX_SEARCH_FILES = 10_000;
+/** Mirrors `MAX_SEARCH_FILE_BYTES` in `ui-core/src/search.ts` (parity checked in tests). */
+export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
 const NUL_CHECK_BYTES = 4096;
 const MAX_SNIPPET_CHARS = 160;
+
+/** Mirrors `SPEC_SEARCH_EXTENSIONS` in `ui-core/src/search.ts` (parity checked in tests). */
+export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.md', '.markdown', '.mmd', '.mermaid', '.puml', '.plantuml',
+  '.html', '.htm',
+  '.txt', '.text', '.log', '.rst', '.adoc',
+  '.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
+  '.csv', '.tsv',
+  '.eml',
+]);
+
+function isSpecSearchFile(filePath: string): boolean {
+  const normalized = normalizeSlashes(filePath);
+  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 && SPEC_SEARCH_EXTENSIONS.has(base.slice(dot).toLowerCase());
+}
 
 export interface SearchWorkspaceTextOptions {
   limit?: number;
   maxFiles?: number;
   maxBytes?: number;
+  scope?: 'spec' | 'full';
+  withinPath?: string;
 }
 
 function normalizeSlashes(p: string): string {
@@ -168,11 +114,13 @@ export function searchWorkspaceText(
   if (!trimmedQuery) return [];
 
   const limit = opts.limit ?? DEFAULT_LIMIT;
-  const maxFiles = opts.maxFiles ?? DEFAULT_MAX_FILES;
-  const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+  const maxFiles = opts.maxFiles ?? MAX_SEARCH_FILES;
+  const maxBytes = opts.maxBytes ?? MAX_SEARCH_FILE_BYTES;
   if (limit <= 0 || maxFiles <= 0) return [];
 
   const qLower = trimmedQuery.toLowerCase();
+  const scope = opts.scope ?? 'spec';
+  const withinPath = opts.withinPath ? normalizeSlashes(opts.withinPath).replace(/^\.\//, '').replace(/\/$/, '') : '';
   const hits: TextHit[] = [];
   let scannedFiles = 0;
 
@@ -184,7 +132,9 @@ export function searchWorkspaceText(
       path.isAbsolute(fileEntry) ? path.relative(rootDir, absPath) : fileEntry
     );
 
-    if (isExcludedCodeFile(relPath) || isBinaryExtension(absPath)) continue;
+    if (withinPath && relPath !== withinPath && !relPath.startsWith(`${withinPath}/`)) continue;
+    if (isBinaryExtension(absPath)) continue;
+    if (scope === 'spec' && !isSpecSearchFile(relPath)) continue;
 
     let stat: fs.Stats;
     try {
