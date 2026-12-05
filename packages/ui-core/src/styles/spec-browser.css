@@ -3666,7 +3666,7 @@ a[data-spec-link]:focus-visible,
   line-height: 1.5;
   text-align: left;
   background: var(--sb-bg);
-  vertical-align: middle;
+  vertical-align: top;
   position: relative;
   box-sizing: border-box;
   overflow-wrap: break-word;
