@@ -52,8 +52,17 @@ export interface FileOpsDeps {
   listWorkspaceFiles(): string[];
   /** Files and folders the browser changes itself: no "changed outside" markers. */
   markOwnChange(absPath: string): void;
-  /** Tell every file list to reload, and open tabs to follow moved files. */
-  afterChange(moves: { from: string; to: string }[]): void;
+  /**
+   * Tell every file list to reload, and open tabs to follow moved files. `linksUpdated`: files
+   * (absolute, at their new place) whose links were just updated for a move.
+   */
+  afterChange(moves: { from: string; to: string }[], linksUpdated?: string[]): void;
+  /**
+   * Before a move: give the "last reviewed" copies of the files whose links are about to be
+   * updated the same fixes, so the update is not shown as a change. `fix` returns the fixed text,
+   * or null when the copy needs none.
+   */
+  updateReviewedCopies?(files: { oldAbs: string; fix(text: string): string | null }[]): Promise<void>;
 }
 
 const isWin = process.platform === 'win32';
@@ -105,7 +114,8 @@ export function createFileOps(deps: FileOpsDeps) {
 
   // ---- link updates -----------------------------------------------------------
 
-  type LinkPlan = { oldAbs: string; newAbs: string; text: string }[];
+  /** `fix`: the same link updates for another version of the file (its reviewed copy). */
+  type LinkPlan = { oldAbs: string; newAbs: string; text: string; fix(text: string): string | null }[];
   interface LinkCheck {
     plan: LinkPlan;
     /** Workspace-relative paths of other files that name a moved item. */
@@ -166,7 +176,13 @@ export function createFileOps(deps: FileOpsDeps) {
     return {
       plan: found.affected.map((a) => {
         const newS = mover(a.file) ?? a.file;
-        return { oldAbs: path.normalize(a.file), newAbs: path.normalize(newS), text: a.text };
+        return {
+          oldAbs: path.normalize(a.file),
+          newAbs: path.normalize(newS),
+          text: a.text,
+          fix: (text: string) =>
+            rewriteLinks(text, a.file, newS, mover, { root: slash(deps.rootOf(a.file)), exists: cachedExists }),
+        };
       }),
       mentioned: found.mentioned.map((f) => rel(path.normalize(f))),
     };
@@ -229,13 +245,15 @@ export function createFileOps(deps: FileOpsDeps) {
     if (moves.length === 0) return [];
     const plan = await confirmLinkUpdates(moves, verb, confirm);
     if (!plan) return [];
+    // Before anything moves: link checks look at the files where they are now.
+    if (plan.length) await deps.updateReviewedCopies?.(plan).catch(() => undefined);
     for (const m of moves) {
       deps.markOwnChange(m.from);
       deps.markOwnChange(m.to);
       await vscode.workspace.fs.rename(vscode.Uri.file(m.from), vscode.Uri.file(m.to), { overwrite: false });
     }
     writeLinkPlan(plan);
-    deps.afterChange(moves);
+    deps.afterChange(moves, plan.map((p) => p.newAbs));
     return moves.map((m) => deps.toRel(m.to));
   }
 
