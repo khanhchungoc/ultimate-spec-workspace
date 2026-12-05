@@ -164,8 +164,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-drawer-header-actions">
-        <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">+ Folder</button>
-        <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">− Folder</button>
+        <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">${iconSvg('folder-plus', 14)}</button>
+        <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
       </div>
     </div>
