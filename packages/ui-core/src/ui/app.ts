@@ -7968,6 +7968,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (document.visibilityState === 'hidden') flushReviewedCopySave();
   });
 
+  // The reviewed copy of the open file changed (accepted in another tab, or links updated after a
+  // move): compare against it. The file is re-read with it, so a link update never shows as a change.
+  adapter.onReviewedCopyChanged?.((relPath) => {
+    if (relPath !== activePath || reviewedCopyPath !== activePath) return;
+    void Promise.all([loadReviewedCopy(relPath), adapter.readFile(relPath)]).then(([reviewed, disk]) => {
+      if (relPath !== activePath || reviewed === null || isDirty || editingBlockId || activeEditorDirty) return;
+      if (reviewed === lastReviewedText && disk === currentText) return;
+      lastReviewedText = reviewed;
+      if (disk !== currentText) applyDiskVersion(disk);
+      else {
+        recomputeDiffs();
+        renderDocument();
+      }
+    });
+  });
+
   adapter.onExternalChange((evt) => {
     if (evt.path !== activePath) return;
     if (isBinaryOrReferencePreview(activePath)) {

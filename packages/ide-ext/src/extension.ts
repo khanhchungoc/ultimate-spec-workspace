@@ -426,13 +426,21 @@ const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>()
 /** Each spec's "last reviewed" copy (extension storage, outside the workspace); unset without a workspace. */
 let reviewedCopies: ReviewedCopyStore | undefined;
 
-/** After a file operation: every file list reloads; tabs showing a moved file follow it. */
-function afterFileOp(moves: { from: string; to: string }[]) {
+/**
+ * After a file operation: every file list reloads; tabs showing a moved file follow it. Tabs
+ * re-read the reviewed copies of files whose links were updated (the store runs this after the moves).
+ */
+function afterFileOp(moves: { from: string; to: string }[], linksUpdated: string[] = []) {
+  const root = primaryRoot();
   for (const m of moves) {
-    const root = primaryRoot();
     const fromRel = toWorkspaceRelPath(vscode.Uri.file(m.from), root);
     const toRel = toWorkspaceRelPath(vscode.Uri.file(m.to), root);
     if (fromRel && toRel) void reviewedCopies?.move(fromRel, toRel).catch(() => undefined);
+  }
+  for (const abs of linksUpdated) {
+    const rel = toWorkspaceRelPath(vscode.Uri.file(abs), root);
+    if (!rel) continue;
+    for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reviewedCopyChanged', path: rel });
   }
   for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reload' });
   // File-browser operations refresh their own cached tree after the operation completes.
@@ -1252,6 +1260,18 @@ const runFileOp = createFileOps({
   listWorkspaceFiles: () => listWorkspaceFiles(primaryRoot()),
   markOwnChange,
   afterChange: afterFileOp,
+  async updateReviewedCopies(files) {
+    if (!reviewedCopies) return;
+    const root = primaryRoot();
+    const entries: { key: string; text: string }[] = [];
+    for (const f of files) {
+      const key = toWorkspaceRelPath(vscode.Uri.file(f.oldAbs), root);
+      const copy = key ? await reviewedCopies.get(key) : null;
+      const fixed = copy === null ? null : f.fix(copy);
+      if (key && fixed !== null) entries.push({ key, text: fixed });
+    }
+    if (entries.length) await reviewedCopies.setMany(entries);
+  },
 });
 
 const SKILL_STATE_KEY = 'baSpecBrowser.ultimateDiagramSkill';
