@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { renderFrontmatterValueHtml } from '../src/markdown/renderer.ts';
+import { describeFieldNameProblem } from '../src/ui/frontmatterTable.ts';
 import {
+  addFrontmatterField,
+  deleteFrontmatterField,
+  formatPickedDate,
+  parseDateValue,
   parseFrontmatterLineMeta,
   spliceFrontmatterValue,
 } from '../src/markdown/frontmatter.ts';
@@ -128,4 +134,69 @@ test('returns empty meta and null splice when document has no valid frontmatter'
   const noFm = '---\nJust a thematic break\n---\n';
   assert.deepEqual(parseFrontmatterLineMeta(noFm), []);
   assert.equal(spliceFrontmatterValue(noFm, 'title', 'X'), null);
+});
+
+test('adds fields to existing frontmatter and creates frontmatter when absent', () => {
+  const existing = '---\ntitle: Spec\n---\n\nBody';
+  assert.equal(addFrontmatterField(existing, 'status', 'draft'), '---\ntitle: Spec\nstatus: draft\n---\n\nBody');
+  assert.equal(addFrontmatterField(existing, 'title', 'Other'), null);
+  assert.equal(addFrontmatterField('Body', 'title', 'Spec'), '---\ntitle: Spec\n---\n\nBody');
+  assert.equal(addFrontmatterField('Body', 'bad key', 'x'), null);
+});
+
+test('deletes scalar and block-list fields without touching body', () => {
+  const md = ['---', 'title: Spec', 'tags:', '  - api', '  - v2', 'status: draft', '---', '', 'Body'].join('\n');
+  assert.equal(deleteFrontmatterField(md, 'title'), ['---', 'tags:', '  - api', '  - v2', 'status: draft', '---', '', 'Body'].join('\n'));
+  assert.equal(deleteFrontmatterField(md, 'tags'), ['---', 'title: Spec', 'status: draft', '---', '', 'Body'].join('\n'));
+  assert.equal(deleteFrontmatterField(md, 'missing'), null);
+});
+
+test('delete keeps the blank line between fields and only removes the field itself', () => {
+  const md = '---\ntitle: A\n\nstatus: d\n\n---\nBody';
+  assert.equal(deleteFrontmatterField(md, 'title'), '---\n\nstatus: d\n\n---\nBody');
+  assert.equal(deleteFrontmatterField(md, 'status'), '---\ntitle: A\n\n\n---\nBody');
+  const list = '---\ntags:\n  - a\n\n  - b\n\nz: 1\n---\nBody';
+  assert.equal(deleteFrontmatterField(list, 'tags'), '---\n\nz: 1\n---\nBody');
+});
+
+test('creating frontmatter keeps a leading BOM at the start of the file', () => {
+  assert.equal(addFrontmatterField('﻿Body', 'id', '1'), '﻿---\nid: 1\n---\n\nBody');
+});
+
+test('details value html keeps status lozenge and tag styling', () => {
+  assert.match(renderFrontmatterValueHtml({ key: 'status', text: 'Done' }), /spec-frontmatter-status/);
+  assert.match(renderFrontmatterValueHtml({ key: 'tags', items: ['api'] }), /spec-frontmatter-tag/);
+  assert.equal(renderFrontmatterValueHtml({ key: 'title', text: 'A & B' }), 'A &amp; B');
+});
+
+test('adds a field above a given key, keeping that key\'s comment attached', () => {
+  const md = '---\ntitle: A\n# who owns it\nowner: B\n---\nBody';
+  assert.equal(
+    addFrontmatterField(md, 'status', 'draft', 'owner'),
+    '---\ntitle: A\nstatus: draft\n# who owns it\nowner: B\n---\nBody'
+  );
+  assert.equal(addFrontmatterField(md, 'status', 'draft', 'title'), '---\nstatus: draft\ntitle: A\n# who owns it\nowner: B\n---\nBody');
+  assert.equal(addFrontmatterField(md, 'status', 'draft', 'missing'), '---\ntitle: A\n# who owns it\nowner: B\nstatus: draft\n---\nBody');
+  assert.equal(addFrontmatterField(md, 'status', 'draft', null), '---\ntitle: A\n# who owns it\nowner: B\nstatus: draft\n---\nBody');
+});
+
+test('explains why a new field name is rejected', () => {
+  assert.equal(describeFieldNameProblem(''), 'Enter a field name.');
+  assert.match(describeFieldNameProblem('bad key'), /letters, numbers/);
+  assert.match(describeFieldNameProblem('title'), /already exists/);
+});
+
+test('recognises plain ISO dates and date-times, and nothing else', () => {
+  assert.deepEqual(parseDateValue('2026-12-31'), { input: 'date', pickerValue: '2026-12-31', sep: 'T' });
+  assert.deepEqual(parseDateValue('2026-12-31T14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: 'T' });
+  assert.deepEqual(parseDateValue('2026-12-31 14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: ' ' });
+  for (const bad of ['', 'next Friday', '12/05/2026', '2026-02-30', '2026-13-01', '2026-12-31T25:00', '2026-12-31T14:30:00', '2026-12-31T14:30Z', '2026-12-31T14:30+07:00', '2026-1-5'])
+    assert.equal(parseDateValue(bad), null, bad);
+});
+
+test('picked dates keep the file\'s separator and only change that line', () => {
+  assert.equal(formatPickedDate('2026-12-31T14:30', ' '), '2026-12-31 14:30');
+  assert.equal(formatPickedDate('2026-12-31T14:30', 'T'), '2026-12-31T14:30');
+  const md = '---\ndue: 2026-12-31 # ship it\nowner: A\n---\nBody';
+  assert.equal(spliceFrontmatterValue(md, 'due', formatPickedDate('2027-01-15', 'T')), '---\ndue: 2027-01-15 # ship it\nowner: A\n---\nBody');
 });

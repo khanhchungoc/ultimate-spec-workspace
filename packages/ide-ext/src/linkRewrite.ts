@@ -66,7 +66,37 @@ export function rewriteLinks(
   let out = text.replace(INLINE_LINK, (m, lead: string, target: string) => track(m, lead + fix(target)));
   out = out.replace(REFERENCE_DEF, (m, lead: string, target: string) => track(m, lead + fix(target)));
   out = out.replace(HTML_ATTR, (m, lead: string, q: string, target: string) => track(m, `${lead}${q}${fix(target)}${q}`));
+  out = rewriteFrontmatterPaths(out, fix, track);
   return changed ? out : null;
+}
+
+// key: value   (one plain scalar, optionally quoted, optional trailing comment)
+const FRONTMATTER_SCALAR = /^([ \t]*[A-Za-z_][\w.-]*[ \t]*:[ \t]*)(["']?)([^"'\n\r]*?[^"'\s])\2([ \t]+#.*|[ \t]*)$/;
+
+/**
+ * Front matter values that point at a file by path (`epic: epics/EP-12.md#goals`) follow a moved
+ * file like Markdown links do. Only values with a "/" count: the spec browser links those by path,
+ * while bare names and IDs (`EP-12`) are found by search and never go stale.
+ */
+function rewriteFrontmatterPaths(
+  text: string,
+  fix: (target: string) => string,
+  track: (before: string, after: string) => string
+): string {
+  const lines = text.split('\n');
+  const first = lines[0].replace(/^\uFEFF/, '');
+  if (first.trimEnd() !== '---') return text;
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '');
+    if (/^(---|\.\.\.)\s*$/.test(line)) break;
+    const m = FRONTMATTER_SCALAR.exec(line);
+    if (!m || !m[3].includes('/')) continue;
+    const fixed = fix(m[3]);
+    if (fixed === m[3]) continue;
+    const eol = lines[i].endsWith('\r') ? '\r' : '';
+    lines[i] = track(lines[i], `${m[1]}${m[2]}${fixed}${m[2]}${m[4]}${eol}`);
+  }
+  return lines.join('\n');
 }
 
 /** The new spelling of one link target, or null to leave it as it is. */

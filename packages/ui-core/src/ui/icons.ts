@@ -23,6 +23,7 @@ export type IconName =
   | 'list-ul'
   | 'list-ol'
   | 'plus'
+  | 'calendar'
   | 'close'
   | 'maximize'
   | 'minimize'
@@ -114,6 +115,8 @@ const ICON_PATHS: Record<IconName, string> = {
   'list-ol':
     '<path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  calendar:
+    '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   maximize:
     '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',

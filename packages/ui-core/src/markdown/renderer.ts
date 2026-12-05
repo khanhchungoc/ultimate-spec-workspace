@@ -312,6 +312,29 @@ function unquoteYamlScalar(raw: string): string {
   return s;
 }
 
+/** Splits `a, "b, c", d` at commas that are outside quotes, and removes the quotes. */
+function splitInlineList(inner: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (const ch of inner) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ',') {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts.map((part) => unquoteYamlScalar(part)).filter(Boolean);
+}
+
 export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
   const lines = yaml.replace(/\r\n/g, '\n').split('\n');
   const entries: FrontmatterEntry[] = [];
@@ -332,11 +355,7 @@ export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
 
     if (rest && rest !== '|' && rest !== '>') {
       if (rest.startsWith('[') && rest.endsWith(']')) {
-        const inner = rest.slice(1, -1).trim();
-        const items = inner
-          ? inner.split(',').map((part) => unquoteYamlScalar(part)).filter(Boolean)
-          : [];
-        entries.push({ key, items });
+        entries.push({ key, items: splitInlineList(rest.slice(1, -1)) });
       } else {
         entries.push({ key, text: unquoteYamlScalar(rest) });
       }
@@ -385,38 +404,74 @@ export function tagTone(text: string): number {
   return h % TAG_TONES;
 }
 
-const STATUS_KEY_RE = /^(status|state|stage|priority)$/i;
+const STATUS_KEY_RE = /^(status|state|stage)$/i;
+const PRIORITY_KEY_RE = /^priority$/i;
 
-/** Colour for a status-like value: done (green), active (blue), blocked (red), waiting (amber), else neutral. */
-export function statusTone(value: string): 'done' | 'active' | 'blocked' | 'waiting' | 'neutral' {
-  const v = value.toLowerCase();
-  if (/\b(done|complete|completed|approved|accepted|released|closed|signed)\b/.test(v)) return 'done';
-  if (/\b(block|blocked|rejected|cancel|cancelled|high|critical|urgent)\b/.test(v)) return 'blocked';
-  if (/\b(review|in progress|progress|active|doing|wip|medium)\b/.test(v)) return 'active';
-  if (/\b(pending|waiting|on hold|hold|proposed)\b/.test(v)) return 'waiting';
-  return 'neutral';
+export type FrontmatterTone = 'done' | 'active' | 'blocked' | 'waiting' | 'neutral';
+
+/** Lower-case, with spaces, dashes and underscores treated alike: `In-Review` = `in review`. */
+function toneKey(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+}
+
+const STATUS_TONES: Record<string, FrontmatterTone> = {
+  done: 'done', complete: 'done', completed: 'done', approved: 'done', accepted: 'done', released: 'done', closed: 'done', signed: 'done',
+  blocked: 'blocked', rejected: 'blocked', cancelled: 'blocked', canceled: 'blocked',
+  review: 'active', 'in review': 'active', progress: 'active', 'in progress': 'active', active: 'active', doing: 'active', wip: 'active',
+  pending: 'waiting', waiting: 'waiting', 'on hold': 'waiting', hold: 'waiting', proposed: 'waiting',
+};
+
+/** Colour for a status value. Only the words listed here are coloured; anything else stays neutral. */
+export function statusTone(value: string): FrontmatterTone {
+  return STATUS_TONES[toneKey(value)] ?? 'neutral';
+}
+
+const PRIORITY_TONES: Record<string, FrontmatterTone> = {
+  p0: 'blocked', p1: 'blocked', blocker: 'blocked', critical: 'blocked', highest: 'blocked', urgent: 'blocked',
+  p2: 'waiting', high: 'waiting',
+  p3: 'active', medium: 'active',
+};
+
+/** Colour for a priority: red (P0, P1, blocker, critical, highest, urgent), amber (P2, high), blue (P3, medium), else neutral. */
+export function priorityTone(value: string): FrontmatterTone {
+  return PRIORITY_TONES[toneKey(value).split(' ')[0]] ?? 'neutral';
+}
+
+/** Link for a value (or null); lets the caller decide what counts as a link. `warning` marks a best guess. */
+export type FrontmatterLinkResolver = (key: string, text: string) => { href: string; warning?: string } | null;
+
+export function renderFrontmatterValueHtml(entry: FrontmatterEntry, linkFor?: FrontmatterLinkResolver): string {
+  const linked = (text: string): string => {
+    const link = linkFor?.(entry.key, text);
+    if (!link) return escapeHtml(text);
+    const anchor = `<a href="${escapeHtml(link.href)}" data-spec-link="true">${escapeHtml(text)}</a>`;
+    if (!link.warning) return anchor;
+    const warning = escapeHtml(link.warning);
+    return `${anchor}<span class="spec-frontmatter-link-warn" role="img" title="${warning}" aria-label="${warning}">${iconSvg('alert-warning', 12)}</span>`;
+  };
+  if (entry.items) {
+    return entry.items.length > 0
+      ? `<span class="spec-frontmatter-tags">${entry.items
+          .map((item) => `<span class="spec-frontmatter-tag" data-tone="${tagTone(item)}">${linked(item)}</span>`)
+          .join('')}</span>`
+      : '<span class="spec-frontmatter-empty">—</span>';
+  }
+  if (entry.multiline) {
+    return `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
+  }
+  if (entry.text && (STATUS_KEY_RE.test(entry.key) || PRIORITY_KEY_RE.test(entry.key))) {
+    const tone = PRIORITY_KEY_RE.test(entry.key) ? priorityTone(entry.text) : statusTone(entry.text);
+    return `<span class="spec-frontmatter-status" data-status="${tone}">${escapeHtml(entry.text)}</span>`;
+  }
+  return entry.text ? linked(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
 }
 
 export function renderFrontmatterGridHtml(entries: FrontmatterEntry[]): string {
   const rows = entries
-    .map((entry) => {
-      let valHtml: string;
-      if (entry.items) {
-        valHtml =
-          entry.items.length > 0
-            ? `<span class="spec-frontmatter-tags">${entry.items
-                .map((item) => `<span class="spec-frontmatter-tag" data-tone="${tagTone(item)}">${escapeHtml(item)}</span>`)
-                .join('')}</span>`
-            : '<span class="spec-frontmatter-empty">—</span>';
-      } else if (entry.multiline) {
-        valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
-      } else if (entry.text && STATUS_KEY_RE.test(entry.key)) {
-        valHtml = `<span class="spec-frontmatter-status" data-status="${statusTone(entry.text)}">${escapeHtml(entry.text)}</span>`;
-      } else {
-        valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
-      }
-      return `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${valHtml}</dd>`;
-    })
+    .map(
+      (entry) =>
+        `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${renderFrontmatterValueHtml(entry)}</dd>`
+    )
     .join('');
   return `<dl class="spec-frontmatter-grid">${rows}</dl>`;
 }
