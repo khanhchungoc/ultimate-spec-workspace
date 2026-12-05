@@ -1053,6 +1053,10 @@ export function mountTableEditor(
   wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
   gridWrap.addEventListener('input', () => {
+    if (editingCell && convertTypedListMarker(editingCell)) {
+      checkDirty();
+      return;
+    }
     checkDirty();
   });
 
