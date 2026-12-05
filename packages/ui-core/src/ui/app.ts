@@ -1449,9 +1449,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           else void adapter.openSourceFile?.(relPath, activePath);
         },
         onQuoteFile: (suffix) => {
-          const isPage = suffix?.startsWith('page=');
-          const ref = isPage ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
-          void adapter.copyToClipboard(ref, isPage ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
+          const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
+          const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, isAnchor ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
         },
       });
       return () => handle.destroy();
@@ -1865,9 +1865,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         },
         onQuoteFile: (suffix) => {
-          const isPage = suffix?.startsWith('page=');
-          const ref = isPage ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
-          void adapter.copyToClipboard(ref, isPage ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
+          const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
+          const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
+          void adapter.copyToClipboard(ref, isAnchor ? `${relPath} [${suffix}]` : suffix ? `${relPath} [${suffix}]` : relPath);
         },
         onTableRendered: () =>
           requestAnimationFrame(() => {
@@ -6273,7 +6273,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
