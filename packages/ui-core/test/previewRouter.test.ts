@@ -127,7 +127,7 @@ function createSimpleDoc() {
   return doc;
 }
 
-test('classifyPreviewFile classifies images, spreadsheets, delimited data, emails, and markdown', () => {
+test('classifyPreviewFile classifies images, spreadsheets, delimited data, emails, office files, and markdown', () => {
   for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.avif', '.bmp', '.ico']) {
     assert.equal(classifyPreviewFile(`assets/diagram${ext}`), 'image');
     assert.equal(isBinaryOrReferencePreview(`assets/diagram${ext}`), true);
@@ -138,6 +138,8 @@ test('classifyPreviewFile classifies images, spreadsheets, delimited data, email
   assert.equal(classifyPreviewFile('mail/signoff.eml'), 'email');
   assert.equal(classifyPreviewFile('mail/signoff.msg'), 'email');
   assert.equal(classifyPreviewFile('docs/requirements.pdf'), 'pdf');
+  assert.equal(classifyPreviewFile('docs/brief.docx'), 'docx');
+  assert.equal(classifyPreviewFile('docs/brief.pptx'), 'pptx');
   assert.equal(classifyPreviewFile('specs/payment.md'), 'markdown');
   assert.equal(isBinaryOrReferencePreview('specs/payment.md'), false);
 });

@@ -38,9 +38,12 @@ test('file list opens only spec files in the spec browser', async () => {
   for (const p of ['a.md', 'd/flow.mmd', 'x.html', 'pic.PNG', 'data.xlsx', 't.csv', 'mail.eml', 'notes.txt', 'NOTES.TEXT', 'run.log', 'config.json', 'ci.yaml', 'ci.yml', 'pom.xml']) {
     assert.equal(isSpecBrowserFile(p), true, p);
   }
-  for (const p of ['src/app.cs', 'main.js', 'brief.docx', 'Makefile', 'x.drawio']) {
+  for (const p of ['src/app.cs', 'main.js', 'Makefile']) {
     assert.equal(isSpecBrowserFile(p), false, p);
   }
+  assert.equal(isSpecBrowserFile('brief.docx'), true);
+  assert.equal(isSpecBrowserFile('brief.pptx'), true);
+  assert.equal(isSpecBrowserFile('x.drawio'), false);
 });
 
 test('placeMenu: below-right when it fits, else flips above / left, else clamps', async () => {

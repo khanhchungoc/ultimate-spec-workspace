@@ -53,6 +53,14 @@ export async function mountBinaryPreview(
       const { mountPdfPreview } = await import('./pdfPreview.ts');
       if (cancelled) return { destroy: () => {} };
       innerHandle = await mountPdfPreview(container, ctx);
+    } else if (kind === 'docx') {
+      const { mountDocxPreview } = await import('./docxPreview.ts');
+      if (cancelled) return { destroy: () => {} };
+      innerHandle = await mountDocxPreview(container, ctx);
+    } else if (kind === 'pptx') {
+      const { mountPptxPreview } = await import('./pptxPreview.ts');
+      if (cancelled) return { destroy: () => {} };
+      innerHandle = await mountPptxPreview(container, ctx);
     } else {
       throw new Error(`Unsupported preview format: ${ctx.relativePath}`);
     }
