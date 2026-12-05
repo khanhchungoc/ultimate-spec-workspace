@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderFrontmatterValueHtml } from '../src/markdown/renderer.ts';
+import { describeFieldNameProblem } from '../src/ui/frontmatterTable.ts';
 import {
   addFrontmatterField,
   deleteFrontmatterField,
@@ -164,4 +165,21 @@ test('details value html keeps status lozenge and tag styling', () => {
   assert.match(renderFrontmatterValueHtml({ key: 'status', text: 'Done' }), /spec-frontmatter-status/);
   assert.match(renderFrontmatterValueHtml({ key: 'tags', items: ['api'] }), /spec-frontmatter-tag/);
   assert.equal(renderFrontmatterValueHtml({ key: 'title', text: 'A & B' }), 'A &amp; B');
+});
+
+test('adds a field above a given key, keeping that key\'s comment attached', () => {
+  const md = '---\ntitle: A\n# who owns it\nowner: B\n---\nBody';
+  assert.equal(
+    addFrontmatterField(md, 'status', 'draft', 'owner'),
+    '---\ntitle: A\nstatus: draft\n# who owns it\nowner: B\n---\nBody'
+  );
+  assert.equal(addFrontmatterField(md, 'status', 'draft', 'title'), '---\nstatus: draft\ntitle: A\n# who owns it\nowner: B\n---\nBody');
+  assert.equal(addFrontmatterField(md, 'status', 'draft', 'missing'), '---\ntitle: A\n# who owns it\nowner: B\nstatus: draft\n---\nBody');
+  assert.equal(addFrontmatterField(md, 'status', 'draft', null), '---\ntitle: A\n# who owns it\nowner: B\nstatus: draft\n---\nBody');
+});
+
+test('explains why a new field name is rejected', () => {
+  assert.equal(describeFieldNameProblem(''), 'Enter a field name.');
+  assert.match(describeFieldNameProblem('bad key'), /letters, numbers/);
+  assert.match(describeFieldNameProblem('title'), /already exists/);
 });

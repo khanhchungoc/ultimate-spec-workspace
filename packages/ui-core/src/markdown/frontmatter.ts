@@ -251,10 +251,12 @@ function findFieldEnd(lines: string[], start: number, end: number): number {
   return last;
 }
 
+/** Adds `key: value`. With `beforeKey`, inserts above that field (and the comment lines directly above it); otherwise at the end. */
 export function addFrontmatterField(
   markdown: string,
   key: string,
-  value: string
+  value: string,
+  beforeKey: string | null = null
 ): string | null {
   if (!/^[A-Za-z0-9_.-]+$/.test(key.trim())) return null;
   const segments = splitLineSegments(markdown);
@@ -270,7 +272,12 @@ export function addFrontmatterField(
   }
   if (parseFrontmatterLineMeta(markdown).some((meta) => meta.key === key.trim())) return null;
 
-  const insertAt = bounds.endIdx;
+  let insertAt = bounds.endIdx;
+  const before = beforeKey === null ? undefined : parseFrontmatterLineMeta(markdown).find((m) => m.key === beforeKey);
+  if (before) {
+    insertAt = before.lineIndex;
+    while (insertAt - 1 >= bounds.startIdx && /^\s*#/.test(lines[insertAt - 1])) insertAt--;
+  }
   const next = [...segments];
   const eol = segments[Math.max(0, insertAt - 1)]?.eol || (markdown.includes('\r\n') ? '\r\n' : '\n');
   next.splice(insertAt, 0, { text: `${key.trim()}: ${formatted}`, eol });
