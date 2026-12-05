@@ -175,6 +175,15 @@ function isInsideRoot(targetPath: string, rootDir: string): boolean {
   return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
 }
 
+/** Return filesystem metadata without a separate existence probe. */
+function statIfPresent(fsPath: string): fs.Stats | undefined {
+  try {
+    return fs.statSync(fsPath);
+  } catch {
+    return undefined;
+  }
+}
+
 function pushSyntaxColors() {
   const css = currentSyntaxCss();
   for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'syntaxColors', css });
@@ -340,23 +349,23 @@ function resolveReadablePath(
     const docTarget = resolveWorkspacePath(docRelativePath, fallbackRootDir);
     if (docTarget) {
       const docRelResolved = path.resolve(path.dirname(docTarget.resolved), relPath);
-      if (isInsideRoot(docRelResolved, docTarget.rootDir) && fs.existsSync(docRelResolved)) {
+      if (isInsideRoot(docRelResolved, docTarget.rootDir) && statIfPresent(docRelResolved)) {
         return { rootDir: docTarget.rootDir, resolved: docRelResolved };
       }
       const rootRelResolved = path.resolve(docTarget.rootDir, relPath);
-      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && fs.existsSync(rootRelResolved)) {
+      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && statIfPresent(rootRelResolved)) {
         return { rootDir: docTarget.rootDir, resolved: rootRelResolved };
       }
     }
     const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-    if (direct && fs.existsSync(direct.resolved)) {
+    if (direct && statIfPresent(direct.resolved)) {
       return direct;
     }
     return null;
   }
 
   const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-  if (direct && fs.existsSync(direct.resolved)) {
+  if (direct && statIfPresent(direct.resolved)) {
     return direct;
   }
 
@@ -382,7 +391,9 @@ function readHtmlDiagramsFromDisk(
   const docDir = path.dirname(docAbsPath);
   for (const rel of paths) {
     const resolved = path.resolve(docDir, rel);
-    if (isInsideRoot(resolved, rootDir) && fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+    if (!isInsideRoot(resolved, rootDir)) continue;
+    const stat = statIfPresent(resolved);
+    if (stat?.isFile()) {
       out[rel] = fs.readFileSync(resolved, 'utf8');
     }
   }
@@ -775,7 +786,7 @@ function bindSpecBrowserWebview(
 
       if (ext === '.html' && currentRelPath && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
         const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
-        if (docTarget && fs.existsSync(docTarget.resolved)) {
+        if (docTarget && statIfPresent(docTarget.resolved)) {
           const docDir = path.dirname(docTarget.resolved);
           const changedAbs = path.resolve(uri.fsPath);
           const matchesActiveDiagram = lastHtmlDiagramPaths.some((diagRel) => {
@@ -854,7 +865,7 @@ function bindSpecBrowserWebview(
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          if (!target || !statIfPresent(target.resolved)?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -865,7 +876,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          if (!target || !statIfPresent(target.resolved)?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -876,7 +887,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          if (!target || !statIfPresent(target.resolved)?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -887,7 +898,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          if (!target || !statIfPresent(target.resolved)?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -898,11 +909,11 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          const stat = target ? statIfPresent(target.resolved) : undefined;
+          if (!stat?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          const stat = fs.statSync(target.resolved);
           reply(true, {
             name: path.basename(target.resolved),
             size: stat.size,
@@ -914,7 +925,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved)) {
+          if (!target || !statIfPresent(target.resolved)) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -962,7 +973,7 @@ function bindSpecBrowserWebview(
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved)) {
+          if (!target || !statIfPresent(target.resolved)) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -985,7 +996,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !fs.existsSync(target.resolved)) {
+          if (!target || !statIfPresent(target.resolved)) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -1053,7 +1064,7 @@ function bindSpecBrowserWebview(
           fs.mkdirSync(dirTarget.resolved, { recursive: true });
           // .gitignore sits in .spec-review/ (two levels above this session's folder).
           const ignoreFile = path.join(path.dirname(path.dirname(dirTarget.resolved)), '.gitignore');
-          if (!fs.existsSync(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
+          if (!statIfPresent(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
           const filePath = path.join(dirTarget.resolved, name);
           markRecentlySaved(filePath);
           fs.writeFileSync(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
@@ -1073,7 +1084,7 @@ function bindSpecBrowserWebview(
         case 'openMergeEditor': {
           const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (target && fs.existsSync(target.resolved)) {
+          if (target && statIfPresent(target.resolved)) {
             await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target.resolved), 'default');
           }
           reply(true);
@@ -1182,7 +1193,7 @@ function bindSpecBrowserWebview(
         case 'gitGetCommentOrigin': {
           const rel = String(msg.relativePath ?? '');
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (!target || !fs.existsSync(target.resolved) || !fs.statSync(target.resolved).isFile()) {
+          if (!target || !statIfPresent(target.resolved)?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -1592,7 +1603,7 @@ export function activate(context: vscode.ExtensionContext) {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     readFile: (relPath) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
-      return target && fs.existsSync(target.resolved) ? fs.readFileSync(target.resolved, 'utf8') : null;
+      return target && statIfPresent(target.resolved) ? fs.readFileSync(target.resolved, 'utf8') : null;
     },
     toRelPath: (uri) => {
       const rel = toWorkspaceRelPath(uri, sidebarRoot());
