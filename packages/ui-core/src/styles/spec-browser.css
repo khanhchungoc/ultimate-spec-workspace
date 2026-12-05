@@ -2229,6 +2229,15 @@ body::-webkit-scrollbar-button,
 }
 /* Only here so the browser can anchor its picker next to the button; never seen or tabbed to. */
 .sb-fm-table .sb-fm-date-input { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.spec-frontmatter-link-warn {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: var(--space-4);
+  color: var(--sb-alert-warning);
+  opacity: 0.8;
+  cursor: help;
+}
+.spec-frontmatter-link-warn:hover { opacity: 1; }
 .sb-fm-add-error { color: var(--sb-danger); font-size: var(--text-xs); margin: 4px 0 8px; }
 
 .sb-jira-raw-textarea {

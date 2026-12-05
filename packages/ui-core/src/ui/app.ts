@@ -500,10 +500,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return out;
   }
 
+  /** Redraws the Details table when the file list changes, so its links follow moved or renamed files. */
+  let refreshDetailsTable: (() => void) | null = null;
+
   function updateTreePaths(nodes: FileTreeNode[]) {
+    const before = knownFiles;
     knownFiles = collectFilePaths(nodes);
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
+    if (before.length !== knownFiles.length || before.some((file, i) => file !== knownFiles[i])) {
+      refreshDetailsTable?.();
+    }
   }
 
   function homeHintText(): string {
@@ -5245,6 +5252,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
     };
     renderGrid();
+    refreshDetailsTable = () => {
+      // Not while someone is typing in the table: the next redraw picks the change up.
+      if (!body.isConnected || body.contains(document.activeElement)) return;
+      renderGrid();
+    };
 
     card.append(header, body);
 
@@ -5254,6 +5266,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ev.preventDefault();
       card.open = true;
       const val = jiraFrontmatter.block?.value ?? '';
+      refreshDetailsTable = null; // The raw editor is open: leave it alone.
       body.innerHTML = '';
       const textarea = document.createElement('textarea');
       textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
