@@ -5016,11 +5016,66 @@ tr.sb-diff-row-modified > :first-child {
   font-size: 12px;
 }
 
-.sb-pdf-canvas {
-  display: block;
-  max-width: 100%;
-  height: auto;
-}
+  .sb-pdf-canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .sb-office-content,
+  .sb-pptx-slides {
+    max-width: 900px;
+    margin: 16px auto;
+    padding: 0 16px 24px;
+  }
+
+  .sb-office-content {
+    color: var(--sb-fg);
+    background: var(--sb-bg);
+    line-height: 1.55;
+  }
+
+  .sb-office-content table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .sb-office-content th,
+  .sb-office-content td {
+    padding: 8px;
+    border: 1px solid var(--sb-border);
+    text-align: left;
+  }
+
+  .sb-office-block {
+    position: relative;
+  }
+
+  .sb-office-cite-btn {
+    float: right;
+    margin: 4px 0 4px 8px;
+    font-size: var(--text-xs);
+  }
+
+  .sb-pptx-slide {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid var(--sb-border);
+    border-radius: var(--radius-lg);
+    background: var(--sb-surface);
+  }
+
+  .sb-pptx-slide-heading {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-weight: 700;
+    color: var(--sb-accent);
+  }
+
+  .sb-pptx-slide-body {
+    white-space: pre-wrap;
+  }
 
 .sb-email-card {
   border: 1px solid var(--sb-border);
