@@ -443,3 +443,13 @@ test('searchText respects limit and skips binary files (extension and NUL bytes)
   assert.equal(limited.length, 2);
   assert.deepEqual(limited.map((h) => h.line), [2, 3]);
 });
+
+test('searchText spec scope includes csv; files over the size limit are skipped', async () => {
+  const { adapter } = setup({
+    'data/rows.csv': 'id,name\n1,needle\n',
+    'big.md': `needle ${'x'.repeat(10 * 1024 * 1024 + 1)}`,
+    'small.md': 'needle',
+  });
+  const paths = (await adapter.searchText!('needle')).map((h) => h.path).sort();
+  assert.deepEqual(paths, ['data/rows.csv', 'small.md']);
+});

@@ -301,6 +301,7 @@ function createTreeHarness(nativeContextMenu: boolean) {
   let rendered = 0;
   let reloaded = 0;
   const opened: string[] = [];
+  const searched: string[] = [];
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
     const ctrl = attachFileManagement({
@@ -318,10 +319,11 @@ function createTreeHarness(nativeContextMenu: boolean) {
       isExpanded: (d) => expanded.has(d),
       expandDir: (d) => { expanded.add(d); },
       open: (p) => { opened.push(p); },
+      onSearchFolder: (p) => { searched.push(p); },
       nativeContextMenu,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
-    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened };
+    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, searched };
   });
 }
 
@@ -434,4 +436,12 @@ test('runMenuAction routes context actions to fileOp and inline editing', async 
   const renameInput = h.fileA.querySelector('.sb-tree-item-label')?.firstElementChild;
   assert.equal(renameInput?.value, 'a.md');
   assert.deepEqual(renameInput?.selectionRange, [0, 1]);
+});
+
+test('searchFolder menu action searches folders only', async () => {
+  const h = await createTreeHarness(true);
+  h.ctrl.runMenuAction('searchFolder', 'docs');
+  h.ctrl.runMenuAction('searchFolder', 'docs/a.md');
+  h.ctrl.runMenuAction('searchFolder', null);
+  assert.deepEqual(h.searched, ['docs']);
 });

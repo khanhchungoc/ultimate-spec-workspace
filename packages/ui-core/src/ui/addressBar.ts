@@ -1,16 +1,19 @@
 import { escapeHtml } from '../markdown/renderer.ts';
-import type { SuggestGroup, SuggestItem } from '../search.ts';
+import { matchRanges, type SearchScope, type SuggestGroup, type SuggestItem } from '../search.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 
-export type SearchStatus = 'idle' | 'searching-index' | 'searching-files' | 'complete' | 'cancelled' | 'error';
+/** Progress of the host-side text search for the current query. */
+export type SearchStatus = 'idle' | 'searching' | 'complete' | 'error';
 
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
-  searchText?(query: string, options?: { scope?: 'spec' | 'full'; withinPath?: string }): Promise<SuggestGroup[]>;
-  /** Optional live-search status, used for progressive Full-search feedback. */
-  getSearchStatus?(): SearchStatus;
-  /** Starts a search restricted to folder and its descendants. */
-  onSearchFolder?(path: string): void;
+  searchText?(query: string): Promise<SuggestGroup[]>;
+  /** Search scope switch shown under the results (omit both to hide it). */
+  getSearchScope?(): SearchScope;
+  onSearchScopeChange?(scope: SearchScope): void;
+  /** Folder the search is limited to ('' = whole workspace) and how to lift the limit. */
+  getSearchWithin?(): string;
+  onSearchWithinChange?(path: string): void;
   onSelect(item: SuggestItem): void;
   onOpenPath(path: string): void;
   onFullSearch?(query: string): void;
@@ -40,21 +43,13 @@ function homeSvg(): string {
 }
 
 function highlightHtml(value: string, query: string): string {
-  const trimmed = query.trim();
-  if (!trimmed) return escapeHtml(value);
-  const parts: string[] = [];
-  const lower = value.toLocaleLowerCase();
-  const needle = trimmed.toLocaleLowerCase();
   let cursor = 0;
-  let match = lower.indexOf(needle, cursor);
-  while (match >= 0) {
-    parts.push(escapeHtml(value.slice(cursor, match)));
-    parts.push(`<mark class="sb-search-highlight">${escapeHtml(value.slice(match, match + trimmed.length))}</mark>`);
-    cursor = match + trimmed.length;
-    match = lower.indexOf(needle, cursor);
+  let html = '';
+  for (const { start, end } of matchRanges(value, query)) {
+    html += `${escapeHtml(value.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(value.slice(start, end))}</mark>`;
+    cursor = end;
   }
-  parts.push(escapeHtml(value.slice(cursor)));
-  return parts.join('');
+  return html + escapeHtml(value.slice(cursor));
 }
 
 function itemIconHtml(item: SuggestItem): string {
@@ -82,19 +77,22 @@ export function renderSuggestionsHtml(
   activeIndex: number,
   optionIdPrefix: string,
   query = '',
-  status: SearchStatus = 'idle'
+  opts: { status?: SearchStatus; folderSearch?: boolean } = {}
 ): string {
+  const status = opts.status ?? 'idle';
   const nonEmpty = groups.filter((g) => g.items.length > 0);
-  if (nonEmpty.length === 0 && status !== 'searching-index' && status !== 'searching-files') {
+  if (nonEmpty.length === 0 && status !== 'searching') {
     return '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
   }
 
   let flatIdx = 0;
-  const statusHtml = status === 'searching-index' || status === 'searching-files'
-    ? `<div class="sb-addr-status is-loading" role="status" aria-live="polite"><span class="sb-search-spinner" aria-hidden="true"></span>${status === 'searching-files' ? 'Searching workspace files…' : 'Searching index…'}</div>`
-    : status === 'complete' && nonEmpty.length > 0
-      ? '<div class="sb-addr-status" role="status">Search complete</div>'
-      : '';
+  const statusHtml = status === 'searching'
+    ? '<div class="sb-addr-status is-loading" role="status" aria-live="polite"><span class="sb-search-spinner" aria-hidden="true"></span>Searching workspace files…</div>'
+    : status === 'error'
+      ? '<div class="sb-addr-status" role="status">Text search failed.</div>'
+      : status === 'complete' && nonEmpty.length > 0
+        ? '<div class="sb-addr-status" role="status">Search complete</div>'
+        : '';
   return nonEmpty
     .map((group) => {
       const itemsHtml = group.items
@@ -112,6 +110,9 @@ export function renderSuggestionsHtml(
             `${itemIconHtml(item)}` +
             `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
             (detail ? `<span class="sb-addr-item-detail">${highlightHtml(detail, query)}</span>` : '') +
+            (opts.folderSearch && item.kind === 'dir' && !item.missing
+              ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
+              : '') +
             `</div>`
           );
         })
@@ -124,6 +125,16 @@ export function renderSuggestionsHtml(
       );
     })
     .join('') + statusHtml;
+}
+
+/** Scope switch and "searching in <folder>" chip shown under the results. */
+export function renderSearchFooterHtml(scope: SearchScope, within: string): string {
+  const btn = (value: SearchScope, label: string) =>
+    `<button type="button" class="sb-addr-scope-btn${scope === value ? ' is-active' : ''}" data-scope="${value}" aria-pressed="${scope === value}">${label}</button>`;
+  const chip = within
+    ? `<span class="sb-addr-within">In <b>${escapeHtml(within)}</b><button type="button" class="sb-addr-within-clear" aria-label="Search the whole workspace" title="Search the whole workspace">×</button></span>`
+    : '';
+  return `<div class="sb-addr-footer"><span class="sb-addr-scope" role="group" aria-label="Search scope">${btn('spec', 'Spec files')}${btn('full', 'All files')}</span>${chip}</div>`;
 }
 
 /** Heuristic: does the typed string look like a direct workspace path? */
@@ -175,6 +186,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let activeIndex = -1;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
+  let status: SearchStatus = 'idle';
 
   function clearPendingSearch() {
     if (searchTimer !== null) {
@@ -189,7 +201,14 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     flatItems = merged.flatMap((g) => g.items);
     if (activeIndex >= flatItems.length) activeIndex = flatItems.length - 1;
 
-    dropdownEl.innerHTML = renderSuggestionsHtml(merged, activeIndex, optionPrefix, inputEl.value, host.getSearchStatus?.() ?? 'idle');
+    dropdownEl.innerHTML =
+      renderSuggestionsHtml(merged, activeIndex, optionPrefix, inputEl.value, {
+        status,
+        folderSearch: Boolean(host.onSearchWithinChange),
+      }) +
+      (host.getSearchScope && host.onSearchScopeChange
+        ? renderSearchFooterHtml(host.getSearchScope(), host.getSearchWithin?.() ?? '')
+        : '');
     updateActiveDescendant();
   }
 
@@ -221,21 +240,27 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     syncGroups = host.getSuggestions(query);
     asyncGroups = [];
     activeIndex = -1;
+    status = 'idle';
     renderDropdown();
 
     const trimmed = query.trim();
     if (host.searchText && trimmed.length >= 2) {
       const seq = ++searchSeq;
+      status = 'searching';
+      renderDropdown();
       searchTimer = setTimeout(() => {
         searchTimer = null;
         host.searchText!(trimmed).then(
           (extra) => {
             if (!isOpen || seq !== searchSeq) return;
             asyncGroups = extra;
+            status = 'complete';
             renderDropdown();
           },
           () => {
-            // ignore cancelled/failed async search
+            if (!isOpen || seq !== searchSeq) return;
+            status = 'error';
+            renderDropdown();
           }
         );
       }, SEARCH_DEBOUNCE_MS);
@@ -252,6 +277,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function close() {
     clearPendingSearch();
+    // A folder limit only lasts for one search session.
+    if (host.getSearchWithin?.()) host.onSearchWithinChange?.('');
     isOpen = false;
     activeIndex = -1;
     el.classList.remove('is-open');
@@ -368,10 +395,24 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   });
 
   dropdownEl.addEventListener('click', (e) => {
-    const folderButton = (e.target as HTMLElement).closest('.sb-addr-folder-search') as HTMLButtonElement | null;
+    const target = e.target as HTMLElement;
+    const rerun = () => refreshSuggestions(inputEl.value === currentPath ? '' : inputEl.value);
+    const folderButton = target.closest('.sb-addr-folder-search') as HTMLButtonElement | null;
     if (folderButton) {
       e.stopPropagation();
-      host.onSearchFolder?.(folderButton.dataset.folderPath ?? '');
+      host.onSearchWithinChange?.(folderButton.dataset.folderPath ?? '');
+      rerun();
+      return;
+    }
+    const scopeButton = target.closest('.sb-addr-scope-btn') as HTMLButtonElement | null;
+    if (scopeButton) {
+      host.onSearchScopeChange?.(scopeButton.dataset.scope === 'full' ? 'full' : 'spec');
+      rerun();
+      return;
+    }
+    if (target.closest('.sb-addr-within-clear')) {
+      host.onSearchWithinChange?.('');
+      rerun();
       return;
     }
     const opt = (e.target as HTMLElement).closest('.sb-addr-item') as HTMLElement | null;
@@ -422,9 +463,3 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     },
   };
 }
-
-
-
-
-
-

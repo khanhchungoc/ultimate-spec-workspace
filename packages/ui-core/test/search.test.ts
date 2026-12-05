@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   EXCLUDED_CODE_EXTENSIONS,
   isExcludedCodeFile,
+  isSpecSearchFile,
+  isWithinSearchPath,
+  matchRanges,
   fuzzyScore,
   suggest,
   extractHeadingsFromMarkdown,
@@ -182,4 +185,75 @@ test('extractHeadingsFromMarkdown ignores fenced code blocks and matches slugify
     { path: 'specs/guide.md', text: '[API](https://example.com) `v2`', slug: 'api-v2', depth: 2 },
     { path: 'specs/guide.md', text: 'Deep Dive', slug: 'deep-dive', depth: 3 },
   ]);
+});
+
+test('isSpecSearchFile allows spec and data files (including csv) and rejects code, binaries and bare names', () => {
+  for (const f of ['a.md', 'docs/b.MMD', 'data.csv', 'rows.tsv', 'conf.yaml', 'mail.eml', 'page.html']) {
+    assert.equal(isSpecSearchFile(f), true, f);
+  }
+  for (const f of ['a.ts', 'img.png', 'LICENSE', '.gitignore', 'scripts/run.py']) {
+    assert.equal(isSpecSearchFile(f), false, f);
+  }
+});
+
+test('matchRanges finds every case-insensitive literal occurrence', () => {
+  assert.deepEqual(matchRanges('Login login LOGIN', 'login'), [
+    { start: 0, end: 5 },
+    { start: 6, end: 11 },
+    { start: 12, end: 17 },
+  ]);
+  assert.deepEqual(matchRanges('abc', '   '), []);
+  assert.deepEqual(matchRanges('abc', 'x'), []);
+});
+
+test('isWithinSearchPath respects folder boundaries and slash variants', () => {
+  assert.equal(isWithinSearchPath('docs/a.md', 'docs'), true);
+  assert.equal(isWithinSearchPath('docs/a.md', '/docs/'), true);
+  assert.equal(isWithinSearchPath('docs\\a.md', 'docs'), true);
+  assert.equal(isWithinSearchPath('docs2/a.md', 'docs'), false);
+  assert.equal(isWithinSearchPath('docs', 'docs'), true);
+  assert.equal(isWithinSearchPath('anything.md', ''), true);
+  assert.equal(isWithinSearchPath('anything.md', undefined), true);
+});
+
+test('suggest limits to withinPath and hides code files only in spec scope', () => {
+  const input = {
+    files: ['docs/a.md', 'docs/run.ts', 'other/a.md'],
+    folders: ['docs', 'other'],
+  };
+  const flat = (scope: 'spec' | 'full') =>
+    suggest('a', { ...input, scope, withinPath: 'docs' })
+      .flatMap((g) => g.items)
+      .map((i) => i.path)
+      .sort();
+  assert.deepEqual(flat('spec'), ['docs/a.md']);
+  assert.ok(flat('full').includes('docs/a.md'));
+  assert.ok(!flat('full').some((p) => p.startsWith('other')));
+});
+
+test('suggest folder limit also filters bookmarks, headings and text hits; full scope keeps code text hits', () => {
+  const bm = (id: string, relPath?: string) => ({
+    bookmark: { id, absPath: `/w/${relPath ?? 'gone'}`, kind: 'file', label: `note ${id}`, createdAt: 1 } as Bookmark,
+    relPath,
+  });
+  const input = {
+    files: [],
+    withinPath: 'docs',
+    bookmarks: [bm('in', 'docs/a.md'), bm('out', 'other/a.md'), bm('gone')],
+    headings: [
+      { path: 'docs/a.md', text: 'note in', slug: 'note-in', depth: 1 },
+      { path: 'other/a.md', text: 'note out', slug: 'note-out', depth: 1 },
+    ],
+    textHits: [
+      { path: 'docs/a.md', line: 1, snippet: 'note in docs' },
+      { path: 'docs/run.ts', line: 2, snippet: 'note in code' },
+      { path: 'other/a.md', line: 3, snippet: 'note elsewhere' },
+    ],
+  };
+  const paths = (scope: 'spec' | 'full') =>
+    suggest('note', { ...input, scope }).flatMap((g) => g.items.map((i) => `${g.kind}:${i.path}`));
+  assert.deepEqual(paths('spec').filter((p) => p.startsWith('bookmarks:')), ['bookmarks:docs/a.md']);
+  assert.deepEqual(paths('spec').filter((p) => p.startsWith('headings:')), ['headings:docs/a.md']);
+  assert.deepEqual(paths('spec').filter((p) => p.startsWith('text:')), ['text:docs/a.md']);
+  assert.deepEqual(paths('full').filter((p) => p.startsWith('text:')).sort(), ['text:docs/a.md', 'text:docs/run.ts']);
 });

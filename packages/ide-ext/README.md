@@ -33,6 +33,8 @@ Markdown files open here automatically. To see the raw text, choose **Reopen Edi
 
 Type in the search box at the top. Results are grouped into bookmarks, files, headings and matching text across the whole folder.
 
+By default the search reads specs and data files (Markdown, text, JSON, YAML, CSV and similar). Switch to **All files** under the results to include code too. To search inside one folder, right-click it in the file list and pick **Search in This Folder**, or use the small search button next to a folder in the results.
+
 Click the **star** to bookmark a spec, or a single section of it. Group bookmarks into folders, such as one per release.
 
 ## See exactly what your AI changed

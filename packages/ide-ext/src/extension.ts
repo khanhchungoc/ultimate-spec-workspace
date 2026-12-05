@@ -1100,6 +1100,10 @@ function bindSpecBrowserWebview(
           }));
           break;
         }
+        case 'takePendingSearchFolder':
+          reply(true, pendingSearchFolder);
+          pendingSearchFolder = null;
+          break;
         case 'revealFolder': {
           const relPath = String(msg.relativePath ?? '');
           try {
@@ -1236,6 +1240,8 @@ function bindSpecBrowserWebview(
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
+/** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
+let pendingSearchFolder: string | null = null;
 let activeDefaultViewerPath = '';
 
 function syncActiveDefaultViewer() {
@@ -1543,6 +1549,15 @@ export function activate(context: vscode.ExtensionContext) {
     getTheme: getIdeThemeKind,
     getReviewState: () => (reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE),
     addFileNote: requestFileNote,
+    searchInFolder: (relPath) => {
+      const panelWasOpen = Boolean(standalonePanel);
+      pendingSearchFolder = relPath;
+      openOrRevealPanel();
+      if (panelWasOpen && standalonePanel) {
+        pendingSearchFolder = null;
+        safePostMessage(standalonePanel, { type: 'searchInFolder', path: relPath });
+      }
+    },
     watchGlob: WATCH_GLOB,
   });
 
@@ -1615,6 +1630,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const treeChangedListeners = new Set();
     const reviewedCopyListeners = new Set();
     const settingsChangedListeners = new Set();
+    const searchInFolderListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -1640,6 +1656,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         themeChangedListeners.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'settingsChanged') {
         settingsChangedListeners.forEach((cb) => cb(msg.settings));
+      } else if (msg.type === 'searchInFolder') {
+        searchInFolderListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
@@ -1722,6 +1740,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onSettingsChanged: (cb) => {
         settingsChangedListeners.add(cb);
         return () => settingsChangedListeners.delete(cb);
+      },
+      onSearchInFolder: (cb) => {
+        searchInFolderListeners.add(cb);
+        callHost('takePendingSearchFolder').then((folder) => { if (folder) cb(folder); }, () => {});
+        return () => searchInFolderListeners.delete(cb);
       },
       getTheme: () => callHost('getTheme'),
       onExternalChange: (cb) => {

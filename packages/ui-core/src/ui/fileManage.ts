@@ -105,6 +105,7 @@ export type FileMenuAction =
   | 'copyPath'
   | 'copyRelativePath'
   | 'bookmark'
+  | 'searchFolder'
   | 'reveal'
   | 'rename'
   | 'delete';
@@ -125,6 +126,8 @@ export interface FileManageContext {
   open(path: string): void;
   /** Bookmark a file or folder from the tree context menu. */
   onBookmark?: (path: string, kind: 'file' | 'dir') => void;
+  /** Limit the address-bar search to a folder. */
+  onSearchFolder?: (dirPath: string) => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
 }
@@ -396,6 +399,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     copyPath: (row: Row) => void fileOp({ op: 'copyPath', paths: pathsFor(row) }),
     copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
     bookmark: (row: Row) => ctx.onBookmark?.(row.path, row.isDir ? 'dir' : 'file'),
+    searchFolder: (row: Row) => {
+      if (row.isDir) ctx.onSearchFolder?.(row.path);
+    },
     reveal: (row: Row) => void fileOp({ op: 'reveal', path: row.path }),
     rename: (row: Row) => startRename(row),
     delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
@@ -440,6 +446,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       );
       if (!many) {
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
+        if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
         items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) }, 'sep');
       }
       if (!many) items.push({ label: 'Rename…', icon: 'edit', keys: 'F2', run: () => actions.rename(row) });
@@ -540,6 +547,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'copyPath':
       case 'copyRelativePath':
       case 'bookmark':
+      case 'searchFolder':
       case 'reveal':
       case 'rename':
       case 'delete':

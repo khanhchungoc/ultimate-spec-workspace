@@ -35,6 +35,7 @@ export interface HomePageData {
 export interface HomePageRenderOptions {
   collapsedFolderIds?: ReadonlySet<string>;
   showBookmarkActions?: boolean;
+  showFolderSearch?: boolean;
   showCreateFolder?: boolean;
 }
 
@@ -108,11 +109,13 @@ function renderHomeTreeNodes(
       const missing = res.status === 'missing';
       const detail = bookmarkDetailText(bm, res);
       const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
-      const actions = opts.showBookmarkActions
-        ? `<span class="sb-home-row-actions">` +
-          `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
-          `</span>`
+      const searchBtn = opts.showFolderSearch && bm.kind === 'dir' && res.status === 'ok'
+        ? `<button type="button" class="sb-bm-action-btn" data-home-action="search-folder" data-folder-path="${escapeHtml(res.relPath)}" title="Search in this folder" aria-label="Search in ${escapeHtml(bm.label)}">${iconSvg('search', 12)}</button>`
         : '';
+      const removeBtn = opts.showBookmarkActions
+        ? `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>`
+        : '';
+      const actions = searchBtn || removeBtn ? `<span class="sb-home-row-actions">${searchBtn}${removeBtn}</span>` : '';
 
       parts.push(
         `<li class="sb-home-tree-li" role="treeitem">` +
@@ -235,6 +238,7 @@ export function mountHomePage(
     container.innerHTML = renderHomePageHtml(currentData, {
       collapsedFolderIds,
       showBookmarkActions: Boolean(host.onRemoveBookmark),
+      showFolderSearch: Boolean(host.onSearchFolder),
       showCreateFolder: Boolean(host.onCreateFolder),
     });
   }
@@ -243,11 +247,6 @@ export function mountHomePage(
     const target = e.target as HTMLElement;
     if (target.closest('[data-home-search]')) {
       host.onFocusSearch();
-      return;
-    }
-    const folderSearch = target.closest('[data-home-folder-search]') as HTMLElement | null;
-    if (folderSearch) {
-      host.onSearchFolder?.(folderSearch.dataset.folderPath ?? '');
       return;
     }
     const actionEl = target.closest('[data-home-action]') as HTMLElement | null;
@@ -269,6 +268,11 @@ export function mountHomePage(
       if (!bm) return;
       const res = resolveBookmark(bm, currentData.workspaceRoot, currentData.knownPaths);
       host.onOpenBookmark(bm, res);
+      return;
+    }
+
+    if (action === 'search-folder') {
+      host.onSearchFolder?.(actionEl.dataset.folderPath ?? '');
       return;
     }
 

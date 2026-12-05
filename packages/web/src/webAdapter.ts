@@ -12,7 +12,12 @@ import {
   SPEC_TEXT_EXTENSIONS,
 } from '../../ui-core/src/previews/previewTypes.ts';
 import { slugifyHeading } from '../../ui-core/src/markdown/linkSlicer.ts';
-import { isExcludedCodeFile, type TextHit } from '../../ui-core/src/search.ts';
+import {
+  isSpecSearchFile,
+  MAX_SEARCH_FILE_BYTES,
+  MAX_SEARCH_FILES,
+  type TextHit,
+} from '../../ui-core/src/search.ts';
 import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
 import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
 
@@ -30,9 +35,6 @@ const SNIP_DIR = '.spec-review/snips';
 const SWEEP_EVERY_MS = 5000;
 const SCAN_BATCH = 20;
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
-const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
-/** Reserved capacity for a future indexed spec-file store; searches never truncate at this boundary. */
-export const MAX_INDEXED_SPEC_FILES = 10_000;
 const MAX_SNIPPET_CHARS = 160;
 const BINARY_PROBE_BYTES = 4096;
 const BINARY_EXTENSIONS = new Set([
@@ -325,13 +327,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const files = [...flattenFiles(await walk(''))].filter((file) => {
       if (withinPath && file !== withinPath && !file.startsWith(`${withinPath}/`)) return false;
       if (isBinaryExtension(file)) return false;
-      if (scope === 'spec' && isExcludedCodeFile(file)) return false;
-      return scope === 'full' || (SPEC_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(file));
+      return scope === 'full' || isSpecSearchFile(file);
     });
     const hits: TextHit[] = [];
+    let scanned = 0;
 
     for (const path of files) {
-      if (hits.length >= limit) break;
+      if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
 
       let bytes: Uint8Array;
       try {
@@ -342,6 +344,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         continue;
       }
       if (bytes.length > MAX_SEARCH_FILE_BYTES || hasNullByte(bytes)) continue;
+      scanned++;
 
       const text = decoder.decode(bytes);
       const lines = text.split(/\r?\n/);
