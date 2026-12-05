@@ -114,6 +114,7 @@ const reviewStateListeners = new Set<(state: ReviewSyncState) => void>();
 const addFileNoteListeners = new Set<(relPath: string) => void>();
 const expandedDirListeners = new Set<(dirs: string[]) => void>();
 const treeChangedListeners = new Set<() => void>();
+const reviewedCopyListeners = new Set<(relPath: string) => void>();
 
 function buildTree(): FileTreeNode[] {
   const root: FileTreeNode[] = [];
@@ -261,6 +262,10 @@ const adapter: StorageAdapter = {
   },
   async deleteReviewedCopy(relativePath: string) {
     reviewed.delete(relativePath);
+  },
+  onReviewedCopyChanged(callback: (relPath: string) => void) {
+    reviewedCopyListeners.add(callback);
+    return () => reviewedCopyListeners.delete(callback);
   },
   async scanReviewedCopies() {
     const changed = [...files].filter(([p, e]) => reviewed.has(p) && reviewed.get(p) !== e.content).map(([p]) => p);
@@ -430,7 +435,8 @@ async function runFileOp(op: FileOp): Promise<FileOpResult> {
     const at = moved.get(p) ?? p;
     const copy = reviewed.get(at);
     if (copy !== undefined) reviewed.set(at, rewriteLinks(copy, at, moved));
-    if (at === activePath) externalChangeListeners.forEach((cb) => cb({ path: at, content: files.get(at)!.content }));
+    // As the extension does: open tabs re-read the reviewed copy together with the file.
+    reviewedCopyListeners.forEach((cb) => cb(at));
   }
   return { paths: [...moved.values()] };
 }
