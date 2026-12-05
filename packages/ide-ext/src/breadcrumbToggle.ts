@@ -9,7 +9,7 @@ export interface SavedBreadcrumb {
 }
 
 export interface BreadcrumbHost {
-  /** The `baSpecBrowser.hideBreadcrumbs` opt-out. */
+  /** The viewer settings panel opt-out ("Always show"). */
   featureOn(): boolean;
   viewerActive(): boolean;
   /** Effective value of `breadcrumbs.enabled`. */

@@ -126,6 +126,7 @@ function wasOwnChange(fsPath: string): boolean {
 }
 
 let specFilesView: SpecFilesView | undefined;
+let syncBreadcrumbs: (() => void) | undefined;
 
 function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
   const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
@@ -592,6 +593,7 @@ async function saveUserSettings(
   const dirs = nextSettings?.expandedDirs ?? [];
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
+  syncBreadcrumbs?.();
 }
 
 /** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
@@ -1462,7 +1464,7 @@ export function activate(context: vscode.ExtensionContext) {
   const crumbState = 'baSpecBrowser.hiddenBreadcrumbs';
   const crumbs = () => vscode.workspace.getConfiguration('breadcrumbs');
   const breadcrumbToggle = createBreadcrumbToggle({
-    featureOn: () => vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('hideBreadcrumbs', true),
+    featureOn: () => readSettings(context).autoHideBreadcrumbs !== false,
     viewerActive: () => {
       const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       return input instanceof vscode.TabInputCustom && specViewTypes.includes(input.viewType);
@@ -1476,11 +1478,9 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(() => void breadcrumbToggle.sync()),
     vscode.window.tabGroups.onDidChangeTabGroups(() => void breadcrumbToggle.sync()),
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('baSpecBrowser.hideBreadcrumbs')) void breadcrumbToggle.sync();
-    }),
     { dispose: () => void breadcrumbToggle.restore() }
   );
+  syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
   void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
   const openOrRevealPanel = (targetUri?: vscode.Uri, opts?: { preserveFocus?: boolean }) => {
