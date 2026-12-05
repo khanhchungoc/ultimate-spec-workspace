@@ -23,7 +23,6 @@ export interface HomePageHost {
 export interface HomePageData {
   bookmarks: readonly Bookmark[];
   folders: readonly BookmarkFolder[];
-  recentBookmarkIds: readonly string[];
   recentFiles: readonly string[];
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
@@ -139,19 +138,6 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
   const byId = new Map<string, Bookmark>();
   for (const b of data.bookmarks) byId.set(b.id, b);
 
-  const recentBookmarksAvailable: Bookmark[] = [];
-  const recentBookmarksMissing: Bookmark[] = [];
-  for (const id of data.recentBookmarkIds) {
-    const bm = byId.get(id);
-    if (!bm) continue;
-    if (resolveBookmark(bm, data.workspaceRoot, data.knownPaths).status === 'missing') {
-      recentBookmarksMissing.push(bm);
-    } else {
-      recentBookmarksAvailable.push(bm);
-    }
-  }
-  const recentBookmarks = [...recentBookmarksAvailable, ...recentBookmarksMissing];
-
   const recentFiles = data.knownPaths.size > 0
     ? data.recentFiles.filter((p) => data.knownPaths.has(p))
     : [...data.recentFiles];
@@ -167,27 +153,6 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search files, headings, bookmarks, or text… (Ctrl+L)" aria-label="Search files, headings, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
     `</header>`;
-
-  const recentBmHtml = recentBookmarks.length === 0
-    ? ''
-    : `<section class="sb-home-section" aria-label="Recent Bookmarks">` +
-      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Bookmarks</h2></div>` +
-      `<div class="sb-home-cards">` +
-      recentBookmarks
-        .map((bm) => {
-          const res = resolveBookmark(bm, data.workspaceRoot, data.knownPaths);
-          const missing = res.status === 'missing';
-          const detail = bookmarkDetailText(bm, res);
-          const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
-          return (
-            `<button type="button" class="sb-home-card${missing ? ' is-missing' : ''}" data-home-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>` +
-            `<span class="sb-home-card-top">${bookmarkIconHtml(bm, 16)}<span class="sb-home-card-label">${escapeHtml(bm.label)}</span></span>` +
-            `<span class="sb-home-card-detail">${escapeHtml(detail)}</span>` +
-            `</button>`
-          );
-        })
-        .join('') +
-      `</div></section>`;
 
   const bookmarksBody = tree.length === 0
     ? '<p class="sb-home-empty">No bookmarks yet. Click the bookmark icon in the address bar to bookmark any file or heading.</p>'
@@ -221,7 +186,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
         .join('') +
       `</ul></section>`;
 
-  return `<div class="sb-home">${headerHtml}${recentBmHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
+  return `<div class="sb-home">${headerHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
 }
 
 export function mountHomePage(
