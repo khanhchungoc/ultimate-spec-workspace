@@ -397,26 +397,29 @@ export function statusTone(value: string): 'done' | 'active' | 'blocked' | 'wait
   return 'neutral';
 }
 
+export function renderFrontmatterValueHtml(entry: FrontmatterEntry): string {
+  if (entry.items) {
+    return entry.items.length > 0
+      ? `<span class="spec-frontmatter-tags">${entry.items
+          .map((item) => `<span class="spec-frontmatter-tag" data-tone="${tagTone(item)}">${escapeHtml(item)}</span>`)
+          .join('')}</span>`
+      : '<span class="spec-frontmatter-empty">—</span>';
+  }
+  if (entry.multiline) {
+    return `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
+  }
+  if (entry.text && STATUS_KEY_RE.test(entry.key)) {
+    return `<span class="spec-frontmatter-status" data-status="${statusTone(entry.text)}">${escapeHtml(entry.text)}</span>`;
+  }
+  return entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
+}
+
 export function renderFrontmatterGridHtml(entries: FrontmatterEntry[]): string {
   const rows = entries
-    .map((entry) => {
-      let valHtml: string;
-      if (entry.items) {
-        valHtml =
-          entry.items.length > 0
-            ? `<span class="spec-frontmatter-tags">${entry.items
-                .map((item) => `<span class="spec-frontmatter-tag" data-tone="${tagTone(item)}">${escapeHtml(item)}</span>`)
-                .join('')}</span>`
-            : '<span class="spec-frontmatter-empty">—</span>';
-      } else if (entry.multiline) {
-        valHtml = `<pre class="spec-frontmatter-nested">${escapeHtml(entry.text ?? '')}</pre>`;
-      } else if (entry.text && STATUS_KEY_RE.test(entry.key)) {
-        valHtml = `<span class="spec-frontmatter-status" data-status="${statusTone(entry.text)}">${escapeHtml(entry.text)}</span>`;
-      } else {
-        valHtml = entry.text ? escapeHtml(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
-      }
-      return `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${valHtml}</dd>`;
-    })
+    .map(
+      (entry) =>
+        `<dt class="spec-frontmatter-key">${escapeHtml(entry.key)}</dt><dd class="spec-frontmatter-val">${renderFrontmatterValueHtml(entry)}</dd>`
+    )
     .join('');
   return `<dl class="spec-frontmatter-grid">${rows}</dl>`;
 }

@@ -1,6 +1,6 @@
 # Plan: Notion / Confluence Interaction Patterns for the Spec Browser
 
-Status: **Proposed** (2026-12-03). Nothing in this plan is implemented yet.
+Status: **Proposed** (2026-12-03). Only item 8 (click-to-edit page details, plus add / delete field) is implemented; the rest is not.
 Reference file for review: `test-artifacts/01-master-specification.md`.
 
 ## 1. Goal

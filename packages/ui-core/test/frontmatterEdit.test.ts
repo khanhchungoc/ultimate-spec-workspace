@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { renderFrontmatterValueHtml } from '../src/markdown/renderer.ts';
 import {
   addFrontmatterField,
   deleteFrontmatterField,
@@ -145,4 +146,22 @@ test('deletes scalar and block-list fields without touching body', () => {
   assert.equal(deleteFrontmatterField(md, 'title'), ['---', 'tags:', '  - api', '  - v2', 'status: draft', '---', '', 'Body'].join('\n'));
   assert.equal(deleteFrontmatterField(md, 'tags'), ['---', 'title: Spec', 'status: draft', '---', '', 'Body'].join('\n'));
   assert.equal(deleteFrontmatterField(md, 'missing'), null);
+});
+
+test('delete keeps the blank line between fields and only removes the field itself', () => {
+  const md = '---\ntitle: A\n\nstatus: d\n\n---\nBody';
+  assert.equal(deleteFrontmatterField(md, 'title'), '---\n\nstatus: d\n\n---\nBody');
+  assert.equal(deleteFrontmatterField(md, 'status'), '---\ntitle: A\n\n\n---\nBody');
+  const list = '---\ntags:\n  - a\n\n  - b\n\nz: 1\n---\nBody';
+  assert.equal(deleteFrontmatterField(list, 'tags'), '---\n\nz: 1\n---\nBody');
+});
+
+test('creating frontmatter keeps a leading BOM at the start of the file', () => {
+  assert.equal(addFrontmatterField('﻿Body', 'id', '1'), '﻿---\nid: 1\n---\n\nBody');
+});
+
+test('details value html keeps status lozenge and tag styling', () => {
+  assert.match(renderFrontmatterValueHtml({ key: 'status', text: 'Done' }), /spec-frontmatter-status/);
+  assert.match(renderFrontmatterValueHtml({ key: 'tags', items: ['api'] }), /spec-frontmatter-tag/);
+  assert.equal(renderFrontmatterValueHtml({ key: 'title', text: 'A & B' }), 'A &amp; B');
 });

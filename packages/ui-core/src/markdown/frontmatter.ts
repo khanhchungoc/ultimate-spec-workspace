@@ -241,12 +241,10 @@ export function spliceFrontmatterValue(
 }
 
 function findFieldEnd(lines: string[], start: number, end: number): number {
+  // Blank lines count only when more child lines follow, so the gap before the next key stays.
   let last = start;
   for (let i = start + 1; i < end; i++) {
-    if (!lines[i].trim()) {
-      last = i;
-      continue;
-    }
+    if (!lines[i].trim()) continue;
     if (/^(?:\s+|-\s+)/.test(lines[i])) last = i;
     else break;
   }
@@ -266,8 +264,9 @@ export function addFrontmatterField(
 
   if (!bounds) {
     const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+    const bom = markdown.startsWith('\uFEFF') ? '\uFEFF' : '';
     const prefix = `---${eol}${key.trim()}: ${formatted}${eol}---${eol}${eol}`;
-    return prefix + markdown;
+    return bom + prefix + markdown.slice(bom.length);
   }
   if (parseFrontmatterLineMeta(markdown).some((meta) => meta.key === key.trim())) return null;
 

@@ -665,7 +665,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active),
-.sb-jira-panel-header .sb-jira-edit-btn,
+.sb-jira-panel-header .sb-btn,
 .sb-jira-edit-actions .sb-btn:not(.primary),
 .sb-review-tray .sb-btn:not(.primary),
 .sb-review-popover .sb-btn:not(.primary) {
@@ -674,7 +674,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active):hover:not(:disabled),
-.sb-jira-panel-header .sb-jira-edit-btn:hover:not(:disabled),
+.sb-jira-panel-header .sb-btn:hover:not(:disabled),
 .sb-jira-edit-actions .sb-btn:not(.primary):hover:not(:disabled),
 .sb-review-tray .sb-btn:not(.primary):hover:not(:disabled),
 .sb-review-popover .sb-btn:not(.primary):hover:not(:disabled) {
@@ -2128,7 +2128,8 @@ body::-webkit-scrollbar-button,
   padding: var(--space-4) var(--space-4) var(--space-8) var(--space-12);
 }
 
-.sb-jira-panel-header .sb-jira-edit-btn {
+.sb-jira-panel-header .sb-jira-raw-btn,
+.sb-jira-panel-header .sb-jira-raw-btn[hidden] + .sb-jira-add-btn {
   margin-left: auto;
 }
 
@@ -2194,6 +2195,10 @@ body::-webkit-scrollbar-button,
   box-shadow: inset 0 0 0 2px var(--sb-accent);
 }
 .sb-fm-add-row { display: grid; grid-template-columns: minmax(90px, .35fr) minmax(0, 1fr) auto auto; gap: 4px; margin-bottom: 8px; }
+.sb-fm-add-error { color: var(--vscode-errorForeground, #f48771); font-size: var(--text-xs); margin: -4px 0 8px; }
+@media (hover: none) {
+  .sb-fm-table .sb-fm-crud-actions .sb-btn { opacity: 1; }
+}
 .sb-fm-no-frontmatter { color: var(--sb-muted); font-size: var(--text-sm); padding: 4px 0; }
 
 .sb-jira-raw-textarea {

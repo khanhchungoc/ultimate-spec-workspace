@@ -84,7 +84,7 @@ import {
   escapeHtml,
   parseYamlFrontmatter,
   renderBlockHtml,
-  renderFrontmatterGridHtml,
+  renderFrontmatterValueHtml,
   renderCodeBlockHtml,
   renderInlineMarkdown,
   renderMarkdownDocument,
@@ -4809,7 +4809,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     };
 
-    let jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null = null;
+    let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
     const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
 
     for (let i = 0; i < blocks.length; i++) {
@@ -4836,7 +4836,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           jiraFrontmatter = {
             block,
             blockIdx: i,
-            gridHtml: renderFrontmatterGridHtml(parsedFm.entries),
           };
           continue;
         }
@@ -5211,7 +5210,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function createDetailsAccordion(jiraFrontmatter: {
     block: SpecBlock | null;
     blockIdx: number;
-    gridHtml: string;
   }): HTMLDetailsElement {
     const card = document.createElement('details');
     card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
@@ -5229,7 +5227,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     header.innerHTML = `
       <span class="sb-file-meta-title">Details</span>
       <button type="button" class="sb-btn sb-btn-compact sb-jira-raw-btn" title="Edit raw YAML">Raw YAML</button>
-      <button type="button" class="sb-btn sb-btn-compact primary sb-jira-add-btn" title="Add front matter field">Add field</button>
+      <button type="button" class="sb-btn sb-btn-compact sb-jira-add-btn" title="Add front matter field">Add field</button>
     `;
 
     const body = document.createElement('div');
@@ -5260,8 +5258,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const valueCell = document.createElement('td');
         const value = document.createElement('div');
         value.className = 'sb-fm-crud-value sb-cell-editable';
-        value.textContent = entry.items ? entry.items.join(', ') : entry.text ?? '';
         const editable = !entry.multiline && !entry.items;
+        // Same tag / status styling as the rendered view; empty editable values stay truly empty.
+        if (editable && !entry.text) value.textContent = '';
+        else value.innerHTML = renderFrontmatterValueHtml(entry);
         if (!editable) value.title = 'Edit this value in Raw YAML';
         value.contentEditable = String(editable);
         value.setAttribute('role', 'textbox');
@@ -5339,6 +5339,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     card.append(header, body);
 
     const rawBtn = header.querySelector('.sb-jira-raw-btn') as HTMLButtonElement;
+    rawBtn.hidden = !jiraFrontmatter.block;
     rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       card.open = true;
@@ -5397,12 +5398,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       row.innerHTML = '<input class="sb-fm-inline-input" placeholder="key" aria-label="Field name"><input class="sb-fm-inline-input" placeholder="value" aria-label="Field value"><button type="button" class="sb-btn sb-btn-compact primary">Save</button><button type="button" class="sb-btn sb-btn-compact">Cancel</button>';
       body.prepend(row);
       const inputs = row.querySelectorAll('input');
+      const error = document.createElement('div');
+      error.className = 'sb-fm-add-error';
+      error.setAttribute('role', 'alert');
+      error.hidden = true;
+      row.after(error);
       const save = () => {
         const key = inputs[0]?.value.trim() ?? '';
         const value = inputs[1]?.value ?? '';
-        if (!key) return;
-        const next = addFrontmatterField(currentText, key, value);
-        if (next === null) return;
+        const next = key ? addFrontmatterField(currentText, key, value) : null;
+        if (next === null) {
+          error.textContent = !key
+            ? 'Enter a field name.'
+            : /^[A-Za-z0-9_.-]+$/.test(key)
+              ? `"${key}" already exists. Edit its value in the table.`
+              : 'Field names can use letters, numbers, "_", "-" and "." only.';
+          error.hidden = false;
+          inputs[0]?.focus();
+          return;
+        }
         applyDocumentMutation(next);
         recomputeDiffs();
         updateSaveUi();
@@ -5418,7 +5432,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderDocumentTopAccordions(
     hostEl: HTMLElement,
-    jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null,
+    jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null,
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
     hostEl.innerHTML = '';
@@ -5428,7 +5442,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     hostEl.classList.remove('is-narrow-only');
-    hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1, gridHtml: '' }));
+    hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const narrowFileMeta = createFileMetadataSection(document, {
