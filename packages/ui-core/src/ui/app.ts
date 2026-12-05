@@ -296,6 +296,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // Outside edits (AI agents, other tools) that arrived while the buffer had unsaved work.
   let pendingExternal: string | null = null;
   let keepMineFor: string | null = null;
+  /** The open file vanished from the file list (moved, renamed or deleted elsewhere). */
+  let activeFileGone = false;
   let showExternalReview = false;
   let removedNotice: { notes: RemovedNote[]; unplaced: RemovedNote[] } | null = null;
   let suppressNextClickBlockId: string | null = null;
@@ -508,6 +510,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     knownFiles = collectFilePaths(nodes);
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
+    // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
+    const gone =
+      Boolean(activePath) &&
+      knownFiles.length > 0 &&
+      !knownFiles.includes(activePath) &&
+      (activeFileGone || before.includes(activePath));
+    if (gone !== activeFileGone) {
+      activeFileGone = gone;
+      renderNotices();
+    }
     if (before.length !== knownFiles.length || before.some((file, i) => file !== knownFiles[i])) {
       refreshDetailsTable?.();
     }
@@ -1801,6 +1813,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
+    activeFileGone = false;
     showExternalReview = false;
     removedNotice = null;
     renderNotices();
@@ -2540,6 +2553,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderNotices() {
     noticeHostEl.innerHTML = '';
+    if (activeFileGone) {
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      msg.textContent =
+        'This file was moved, renamed or deleted outside the editor. Relative links on this page may not work until you reopen it from the file list.';
+      banner.appendChild(msg);
+      noticeHostEl.appendChild(banner);
+    }
     if (activePath && diagramDiskPending !== null && !isMarkdownFile(activePath)) {
       const theirs = diagramDiskPending;
       const banner = document.createElement('div');
@@ -5252,11 +5276,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
     };
     renderGrid();
+    let refreshWaiting = false;
     refreshDetailsTable = () => {
-      // Not while someone is typing in the table: the next redraw picks the change up.
-      if (!body.isConnected || body.contains(document.activeElement)) return;
+      if (!body.isConnected) return;
+      // Not while someone is typing in the table: redraw once they leave it.
+      if (body.contains(document.activeElement)) {
+        refreshWaiting = true;
+        return;
+      }
+      refreshWaiting = false;
       renderGrid();
     };
+    body.addEventListener('focusout', () => {
+      if (!refreshWaiting) return;
+      // Let a pending edit commit first (it redraws the page itself), then catch up.
+      setTimeout(() => {
+        if (refreshWaiting && body.isConnected && !body.contains(document.activeElement)) refreshDetailsTable?.();
+      }, 0);
+    });
 
     card.append(header, body);
 
@@ -7993,6 +8030,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('pagehide', () => flushReviewedCopySave());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushReviewedCopySave();
+    // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
+    else if (hostFileList) {
+      void adapter
+        .listTree()
+        .then((nodes) => updateTreePaths(nodes))
+        .catch(() => {});
+    }
   });
 
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a
