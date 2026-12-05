@@ -1,8 +1,8 @@
 import { relativePath } from '../ui/fileManage.ts';
 import { parseLocalMarkdownLink } from './linkSlicer.ts';
 
-/** Keys whose values are labels or lozenges, never references to another file. */
-const NO_LINK_KEYS = /^(title|status|state|stage|priority)$/i;
+/** Keys whose values are labels or lozenges (tags like `c4` are not file names), never references to another file. */
+const NO_LINK_KEYS = /^(title|status|state|stage|priority|tags?|labels?|keywords?|categor(y|ies))$/i;
 const ID_RE = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 const MARKDOWN_RE = /\.(md|markdown)$/i;
 const SHOWN_OTHERS = 4;
