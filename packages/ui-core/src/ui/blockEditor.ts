@@ -9,6 +9,7 @@ import {
   blockNavDirection,
   handleEditorFormattingShortcut,
   handleListIndentKeyDown,
+  convertTypedListMarker,
   isCaretOnEdgeLine,
   placeCaretAtEdge,
   type BlockNavDirection,
@@ -757,6 +758,10 @@ export function mountVisualBlockEditor(
   };
 
   const onVisualInput = () => {
+    if (convertTypedListMarker(targetEl)) {
+      checkVisualDirty();
+      return;
+    }
     checkVisualDirty();
     if (!callbacks.onSlashCommand) return;
     const caretInfo = getTextBeforeCaret(targetEl);

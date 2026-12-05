@@ -16,7 +16,7 @@ import {
 } from './blockEditor.ts';
 import { iconSvg } from './icons.ts';
 import { closeActiveMoveMenu } from './leftMoveTab.ts';
-import { handleEditorFormattingShortcut, handleListIndentKeyDown } from './richEditHelpers.ts';
+import { convertTypedListMarker, handleEditorFormattingShortcut, handleListIndentKeyDown } from './richEditHelpers.ts';
 import {
   applyTsvMatrix,
   cellsInRect,
@@ -1053,6 +1053,10 @@ export function mountTableEditor(
   wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
   gridWrap.addEventListener('input', () => {
+    if (editingCell && convertTypedListMarker(editingCell)) {
+      checkDirty();
+      return;
+    }
     checkDirty();
   });
 
@@ -1285,6 +1289,11 @@ export function mountTableEditor(
       const editCell = target.closest('.sb-cell-editable') as HTMLElement | null;
       if (editCell && editCell === editingCell) {
         if (handleListIndentKeyDown(e, editCell, checkDirty)) {
+          return;
+        }
+        if (e.key === ' ' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && convertTypedListMarker(editCell)) {
+          e.preventDefault();
+          checkDirty();
           return;
         }
 
