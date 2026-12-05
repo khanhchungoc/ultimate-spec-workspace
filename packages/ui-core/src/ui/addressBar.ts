@@ -2,9 +2,15 @@ import { escapeHtml } from '../markdown/renderer.ts';
 import type { SuggestGroup, SuggestItem } from '../search.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 
+export type SearchStatus = 'idle' | 'searching-index' | 'searching-files' | 'complete' | 'cancelled' | 'error';
+
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
   searchText?(query: string): Promise<SuggestGroup[]>;
+  /** Optional live-search status, used for progressive Full-search feedback. */
+  getSearchStatus?(): SearchStatus;
+  /** Starts a search restricted to folder and its descendants. */
+  onSearchFolder?(path: string): void;
   onSelect(item: SuggestItem): void;
   onOpenPath(path: string): void;
   onFullSearch?(query: string): void;
@@ -33,6 +39,24 @@ function homeSvg(): string {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
 }
 
+function highlightHtml(value: string, query: string): string {
+  const trimmed = query.trim();
+  if (!trimmed) return escapeHtml(value);
+  const parts: string[] = [];
+  const lower = value.toLocaleLowerCase();
+  const needle = trimmed.toLocaleLowerCase();
+  let cursor = 0;
+  let match = lower.indexOf(needle, cursor);
+  while (match >= 0) {
+    parts.push(escapeHtml(value.slice(cursor, match)));
+    parts.push(`<mark class="sb-search-highlight">${escapeHtml(value.slice(match, match + trimmed.length))}</mark>`);
+    cursor = match + trimmed.length;
+    match = lower.indexOf(needle, cursor);
+  }
+  parts.push(escapeHtml(value.slice(cursor)));
+  return parts.join('');
+}
+
 function itemIconHtml(item: SuggestItem): string {
   if (item.group === 'bookmarks') {
     if (item.kind === 'dir') {
@@ -56,14 +80,21 @@ function itemIconHtml(item: SuggestItem): string {
 export function renderSuggestionsHtml(
   groups: readonly SuggestGroup[],
   activeIndex: number,
-  optionIdPrefix: string
+  optionIdPrefix: string,
+  query = '',
+  status: SearchStatus = 'idle'
 ): string {
   const nonEmpty = groups.filter((g) => g.items.length > 0);
-  if (nonEmpty.length === 0) {
+  if (nonEmpty.length === 0 && status !== 'searching-index' && status !== 'searching-files') {
     return '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
   }
 
   let flatIdx = 0;
+  const statusHtml = status === 'searching-index' || status === 'searching-files'
+    ? `<div class="sb-addr-status is-loading" role="status" aria-live="polite"><span class="sb-search-spinner" aria-hidden="true"></span>${status === 'searching-files' ? 'Searching workspace files…' : 'Searching index…'}</div>`
+    : status === 'complete' && nonEmpty.length > 0
+      ? '<div class="sb-addr-status" role="status">Search complete</div>'
+      : '';
   return nonEmpty
     .map((group) => {
       const itemsHtml = group.items
@@ -79,8 +110,8 @@ export function renderSuggestionsHtml(
           return (
             `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}">` +
             `${itemIconHtml(item)}` +
-            `<span class="sb-addr-item-label">${escapeHtml(item.label)}</span>` +
-            (detail ? `<span class="sb-addr-item-detail">${escapeHtml(detail)}</span>` : '') +
+            `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
+            (detail ? `<span class="sb-addr-item-detail">${highlightHtml(detail, query)}</span>` : '') +
             `</div>`
           );
         })
@@ -158,7 +189,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     flatItems = merged.flatMap((g) => g.items);
     if (activeIndex >= flatItems.length) activeIndex = flatItems.length - 1;
 
-    dropdownEl.innerHTML = renderSuggestionsHtml(merged, activeIndex, optionPrefix);
+    dropdownEl.innerHTML = renderSuggestionsHtml(merged, activeIndex, optionPrefix, inputEl.value, host.getSearchStatus?.() ?? 'idle');
     updateActiveDescendant();
   }
 
@@ -337,6 +368,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   });
 
   dropdownEl.addEventListener('click', (e) => {
+    const folderButton = (e.target as HTMLElement).closest('.sb-addr-folder-search') as HTMLButtonElement | null;
+    if (folderButton) {
+      e.stopPropagation();
+      host.onSearchFolder?.(folderButton.dataset.folderPath ?? '');
+      return;
+    }
     const opt = (e.target as HTMLElement).closest('.sb-addr-item') as HTMLElement | null;
     if (!opt) return;
     const idx = Number(opt.dataset.addrIdx);
@@ -385,3 +422,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     },
   };
 }
+
+
+
+

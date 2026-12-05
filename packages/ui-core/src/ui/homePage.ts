@@ -14,6 +14,7 @@ export interface HomePageHost {
   onOpenFile(relPath: string): void;
   onFocusSearch(): void;
   onSearchQuery?(query: string): void;
+  onSearchFolder?(path: string): void;
   onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
@@ -242,6 +243,11 @@ export function mountHomePage(
     const target = e.target as HTMLElement;
     if (target.closest('[data-home-search]')) {
       host.onFocusSearch();
+      return;
+    }
+    const folderSearch = target.closest('[data-home-folder-search]') as HTMLElement | null;
+    if (folderSearch) {
+      host.onSearchFolder?.(folderSearch.dataset.folderPath ?? '');
       return;
     }
     const actionEl = target.closest('[data-home-action]') as HTMLElement | null;
