@@ -2206,9 +2206,9 @@ body::-webkit-scrollbar-button,
 }
 .sb-fm-table .sb-fm-add-btn:hover,
 .sb-fm-table .sb-fm-add-btn:focus-visible { color: var(--sb-fg); }
-.sb-fm-table .sb-fm-date-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
-.sb-fm-table .sb-fm-date-wrap .sb-fm-crud-value { flex: 1 1 auto; }
-.sb-fm-table .sb-fm-date-btn {
+.sb-fm-table .sb-fm-value-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
+.sb-fm-table .sb-fm-value-wrap .sb-fm-crud-value { flex: 1 1 auto; }
+.sb-fm-table .sb-fm-icon-btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -2222,8 +2222,8 @@ body::-webkit-scrollbar-button,
   color: var(--sb-muted);
   cursor: pointer;
 }
-.sb-fm-table .sb-fm-date-btn:hover,
-.sb-fm-table .sb-fm-date-btn:focus-visible {
+.sb-fm-table .sb-fm-icon-btn:hover,
+.sb-fm-table .sb-fm-icon-btn:focus-visible {
   color: var(--sb-fg);
   background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
 }

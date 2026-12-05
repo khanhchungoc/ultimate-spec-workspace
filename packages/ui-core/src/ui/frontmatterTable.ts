@@ -6,7 +6,7 @@ import {
   spliceFrontmatterValue,
 } from '../markdown/frontmatter.ts';
 import type { DateValue } from '../markdown/frontmatter.ts';
-import { renderFrontmatterValueHtml, type FrontmatterEntry } from '../markdown/renderer.ts';
+import { renderFrontmatterValueHtml, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { resolveInsertTarget } from './tableEditor.ts';
 import { computeInsertLayout, computeRowHandlePosition } from './tableSelection.ts';
@@ -17,6 +17,8 @@ export interface FrontmatterTableOptions {
   getText: () => string;
   /** Writes the new markdown and refreshes the page. */
   apply: (next: string) => void;
+  /** Which values are links to other files or pages (see `resolveFrontmatterLink`). */
+  linkFor?: FrontmatterLinkResolver;
 }
 
 const KEY_RE = /^[A-Za-z0-9_.-]+$/;
@@ -34,7 +36,7 @@ export function describeFieldNameProblem(key: string): string {
  * + marker, click a scalar value to edit it. A new field is a blank row you type into.
  */
 export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLElement {
-  const { entries, getText, apply } = opts;
+  const { entries, getText, apply, linkFor } = opts;
 
   const host = document.createElement('div');
   host.className = 'sb-fm-table-host';
@@ -221,7 +223,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   /** The value plus a calendar button that opens the browser's own date (and time) picker. */
   const buildDatePicker = (key: string, value: HTMLElement, date: DateValue): HTMLElement => {
     const wrap = document.createElement('div');
-    wrap.className = 'sb-fm-date-wrap';
+    wrap.className = 'sb-fm-value-wrap';
     const input = document.createElement('input');
     input.type = date.input;
     input.value = date.pickerValue;
@@ -230,7 +232,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     input.setAttribute('aria-hidden', 'true');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'sb-fm-date-btn';
+    btn.className = 'sb-fm-icon-btn';
     btn.title = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
     btn.setAttribute('aria-label', `${btn.title} for ${key}`);
     btn.innerHTML = iconSvg('calendar', 14);
@@ -252,6 +254,30 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     return wrap;
   };
 
+  /** The link value plus a pencil button that turns it into editable text. */
+  const buildEditButton = (entry: FrontmatterEntry, value: HTMLElement): HTMLElement => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-fm-value-wrap';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sb-fm-icon-btn';
+    btn.title = 'Edit value';
+    btn.setAttribute('aria-label', `Edit ${entry.key} value`);
+    btn.innerHTML = iconSvg('edit', 14);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      value.contentEditable = 'true';
+      value.tabIndex = 0;
+      value.textContent = entry.text ?? '';
+      value.focus();
+      const selection = window.getSelection();
+      selection?.selectAllChildren(value);
+      selection?.collapseToEnd();
+    });
+    wrap.append(value, btn);
+    return wrap;
+  };
+
   const buildEntryRow = (entry: FrontmatterEntry, idx: number): HTMLTableRowElement => {
     const row = document.createElement('tr');
     row.dataset.rowIdx = String(idx);
@@ -265,22 +291,26 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     const value = document.createElement('div');
     value.className = 'sb-fm-crud-value sb-cell-editable';
     const editable = !entry.multiline && !entry.items;
+    const dateValue = editable && entry.text ? parseDateValue(entry.text) : null;
+    // A link value opens on click; the pencil button switches it to text for editing.
+    const isLink = editable && !dateValue && Boolean(entry.text && linkFor?.(entry.key, entry.text));
     // Same tag / status styling as the rendered view; empty editable values stay truly empty.
     if (editable && !entry.text) value.textContent = '';
-    else value.innerHTML = renderFrontmatterValueHtml(entry);
-    value.contentEditable = String(editable);
+    else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
+    value.contentEditable = String(editable && !isLink);
     value.setAttribute('role', 'textbox');
     value.setAttribute('aria-label', `${entry.key} value`);
-    value.tabIndex = editable ? 0 : -1;
+    value.tabIndex = editable && !isLink ? 0 : -1;
     if (editable) {
       value.dataset.placeholder = 'value';
     } else {
       value.title = 'Edit this value in Raw YAML';
       value.setAttribute('aria-readonly', 'true');
     }
-    const dateValue = editable && entry.text ? parseDateValue(entry.text) : null;
     if (dateValue) {
       valueCell.appendChild(buildDatePicker(entry.key, value, dateValue));
+    } else if (isLink) {
+      valueCell.appendChild(buildEditButton(entry, value));
     } else {
       valueCell.appendChild(value);
     }

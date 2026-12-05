@@ -197,6 +197,7 @@ import {
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
+import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -5233,6 +5234,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         createFrontmatterTable({
           entries: parseYamlFrontmatter(jiraFrontmatter.block?.value ?? '').entries,
           getText: () => currentText,
+          linkFor: (key, text) => resolveFrontmatterLink(key, text, activePath, knownFiles),
           apply: (next) => {
             applyDocumentMutation(next);
             recomputeDiffs();
@@ -6399,7 +6401,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // link editor); the "Open in…" bar stays hidden. The block context menu below does the rest.
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
     clearTimeout(linkHoverTimer);
     linkController.closeAll();
     const sel = window.getSelection();
@@ -6415,7 +6417,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let linkHoverTimer: ReturnType<typeof setTimeout> | undefined;
   docEl.addEventListener('mouseover', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing, .sb-fm-table-host')) return;
     clearTimeout(linkHoverTimer);
     linkHoverTimer = setTimeout(() => linkController.showLinkToolbar(anchor, { hover: true }), 350);
     anchor.addEventListener('mouseleave', () => clearTimeout(linkHoverTimer), { once: true });
