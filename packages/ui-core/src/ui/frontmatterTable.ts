@@ -1,8 +1,11 @@
 import {
   addFrontmatterField,
   deleteFrontmatterField,
+  formatPickedDate,
+  parseDateValue,
   spliceFrontmatterValue,
 } from '../markdown/frontmatter.ts';
+import type { DateValue } from '../markdown/frontmatter.ts';
 import { renderFrontmatterValueHtml, type FrontmatterEntry } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { resolveInsertTarget } from './tableEditor.ts';
@@ -215,6 +218,40 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     return row;
   };
 
+  /** The value plus a calendar button that opens the browser's own date (and time) picker. */
+  const buildDatePicker = (key: string, value: HTMLElement, date: DateValue): HTMLElement => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-fm-date-wrap';
+    const input = document.createElement('input');
+    input.type = date.input;
+    input.value = date.pickerValue;
+    input.className = 'sb-fm-date-input';
+    input.tabIndex = -1;
+    input.setAttribute('aria-hidden', 'true');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sb-fm-date-btn';
+    btn.title = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
+    btn.setAttribute('aria-label', `${btn.title} for ${key}`);
+    btn.innerHTML = iconSvg('calendar', 14);
+    // Keep focus where it is, so the value does not save-and-redraw before the picker opens.
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      try {
+        input.showPicker();
+      } catch {
+        input.focus();
+      }
+    });
+    input.addEventListener('change', () => {
+      if (!input.value || input.value === date.pickerValue) return;
+      const next = spliceFrontmatterValue(getText(), key, formatPickedDate(input.value, date.sep));
+      if (next !== null && next !== getText()) apply(next);
+    });
+    wrap.append(value, btn, input);
+    return wrap;
+  };
+
   const buildEntryRow = (entry: FrontmatterEntry, idx: number): HTMLTableRowElement => {
     const row = document.createElement('tr');
     row.dataset.rowIdx = String(idx);
@@ -241,7 +278,12 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       value.title = 'Edit this value in Raw YAML';
       value.setAttribute('aria-readonly', 'true');
     }
-    valueCell.appendChild(value);
+    const dateValue = editable && entry.text ? parseDateValue(entry.text) : null;
+    if (dateValue) {
+      valueCell.appendChild(buildDatePicker(entry.key, value, dateValue));
+    } else {
+      valueCell.appendChild(value);
+    }
     row.append(keyCell, valueCell);
 
     if (editable) {
