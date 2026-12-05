@@ -11,6 +11,7 @@ import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
+import { rebaselineAfterGitMove } from './gitSync';
 import { scanReviewedCopies, type ReviewedScanResult, type ScanFile } from './reviewedScan';
 import { searchWorkspaceText } from './searchText';
 import { makeMover } from './linkRewrite';
@@ -523,7 +524,7 @@ function requestFileNote(relPath: string) {
 
 /** Folders opened or closed in one file list: show the same in every other one. */
 /** A reviewed copy was saved or forgotten in one tab: the other tabs refresh that file's changes. */
-function broadcastReviewedCopyChanged(relPath: string, except: vscode.Webview) {
+function broadcastReviewedCopyChanged(relPath: string, except: vscode.Webview | undefined) {
   for (const webview of specBrowserWebviews) {
     if (webview !== except) safePostMessage(webview, { type: 'reviewedCopyChanged', path: relPath });
   }
@@ -1404,10 +1405,69 @@ async function maybePromptDiagramSkillInstall(context: vscode.ExtensionContext):
   }
 }
 
+/**
+ * Files that arrive through Git (pull, merge, checkout, rebase) are not the author's edits: when a
+ * repository's HEAD moves by anything but a local commit, their reviewed copies are refreshed.
+ */
+type GitRepo = {
+  rootUri: vscode.Uri;
+  state: { HEAD?: { commit?: string }; onDidChange: vscode.Event<void> };
+};
+type GitApi = { repositories: GitRepo[]; onDidOpenRepository: vscode.Event<GitRepo> };
+
+function watchGitMoves(context: vscode.ExtensionContext) {
+  const ext = vscode.extensions.getExtension<{ getAPI(v: 1): GitApi }>('vscode.git');
+  if (!ext) return;
+  void (async () => {
+    let api: GitApi;
+    try {
+      api = (ext.isActive ? ext.exports : await ext.activate()).getAPI(1);
+    } catch {
+      return; // Git extension disabled: pulled files stay in the changes list
+    }
+    const watch = (repo: GitRepo) => {
+      const root = repo.rootUri.fsPath;
+      const stateKey = `baSpecBrowser.lastHead:${root}`;
+      let head = context.workspaceState.get<string>(stateKey);
+      let queue: Promise<unknown> = Promise.resolve();
+      // Runs after each move, and once at start for moves made while VS Code was closed.
+      const check = () => {
+        const next = repo.state.HEAD?.commit;
+        if (!next || next === head) return;
+        const prev = head;
+        head = next;
+        void context.workspaceState.update(stateKey, next);
+        if (!prev || !reviewedCopies) return;
+        const store = reviewedCopies;
+        queue = queue
+          .then(async () => {
+            const keys = await rebaselineAfterGitMove({
+              gitPath: await resolveGitPath(),
+              repoRoot: root,
+              oldHead: prev,
+              newHead: next,
+              store,
+              keyOf: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()) || null,
+            });
+            if (keys.length === 0) return;
+            recentScan = null;
+            for (const key of keys) broadcastReviewedCopyChanged(key, undefined);
+          })
+          .catch(() => undefined);
+      };
+      context.subscriptions.push(repo.state.onDidChange(check));
+      check();
+    };
+    api.repositories.forEach(watch);
+    context.subscriptions.push(api.onDidOpenRepository(watch));
+  })();
+}
+
 export function activate(context: vscode.ExtensionContext) {
   if (context.storageUri) {
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
   }
+  watchGitMoves(context);
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBarItem.text = '$(book) Spec Browser';
   statusBarItem.command = 'baSpecBrowser.open';
