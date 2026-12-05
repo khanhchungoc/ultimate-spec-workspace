@@ -670,7 +670,7 @@ export function createCommentsController(
     });
     card.appendChild(targetBtn);
 
-    const author = authors.get(comment.raw);
+    const author = authors.get(comment.id ?? comment.blockId);
     if (author) {
       const authorEl = document.createElement('div');
       authorEl.className = 'sb-comment-author';
