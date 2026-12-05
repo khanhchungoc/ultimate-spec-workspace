@@ -1091,7 +1091,8 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'getWorkspaceRoot':
-          reply(true, fallbackRootDir);
+          // Same root as the sidebar, so bookmarks resolve alike in both.
+          reply(true, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fallbackRootDir);
           break;
         case 'searchText': {
           const query = String(msg.query ?? '');

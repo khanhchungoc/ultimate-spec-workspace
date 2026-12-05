@@ -352,6 +352,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
   let historyPanelPath = '';
+  /** The file whose folder is not in a Git repository: it gets no History section. */
+  let notRepoPath = '';
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
   let reviewedCopyPath = '';
   /** Last reviewed copy written to (or read from) the host, per file. */
@@ -361,8 +363,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Floating list of files changed since they were last reviewed (null when the host keeps no copies). */
   let changes: ChangesController | null = null;
   let openCommentsCount = 0;
-  let fileMetadataCollapsed = true;
-  /** Side panel accordions start expanded; the narrow in-document copy starts collapsed. */
+  /** Side panel accordions start expanded. */
   let panelMetaOpen = true;
   let panelHistoryOpen = true;
   let detailsCollapsed = false;
@@ -411,9 +412,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
-          <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
+        <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
@@ -990,6 +991,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  // The Home page search box shows the same suggestions, right under itself.
+  addressBar.bindSearchRoot(docEl, '[data-home-search]');
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
@@ -1128,9 +1131,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const forwardEntry = navHistory.peekForward();
     navBackBtnEl.disabled = !backEntry;
     navForwardBtnEl.disabled = !forwardEntry;
-    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path} (Alt+Left)` : 'Back (Alt+Left)';
+    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path || 'Home'} (Alt+Left)` : 'Back (Alt+Left)';
     navForwardBtnEl.title = forwardEntry
-      ? `Forward to ${forwardEntry.path} (Alt+Right)`
+      ? `Forward to ${forwardEntry.path || 'Home'} (Alt+Right)`
       : 'Forward (Alt+Right)';
   }
 
@@ -1210,7 +1213,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function historyAvailable(): boolean {
-    return Boolean(adapter.capabilities.gitHistory && adapter.git && activePath && isMarkdownFile(activePath));
+    return Boolean(
+      adapter.capabilities.gitHistory && adapter.git && activePath && isMarkdownFile(activePath) && notRepoPath !== activePath
+    );
   }
 
   function shownRightPanelTab(): RightPanelTab {
@@ -1236,10 +1241,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     detailsCollapsed = collapsed;
     settings = { ...settings, detailsCollapsed };
     void adapter.saveSettings(settings);
-  }
-
-  function setFileMetadataCollapsed(collapsed: boolean) {
-    fileMetadataCollapsed = collapsed;
   }
 
   function resetActiveFileMetadata() {
@@ -1674,11 +1675,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diagramHandles.forEach((h) => h.updateContent(text));
   }
 
-  /** Opens a link clicked in a spec or an HTML page: same file scrolls, other files open in the browser. */
+  /**
+   * Opens a link clicked in a spec or an HTML page: same file scrolls, other files open in the browser.
+   * From the Home page the file opens in place, so Back returns to Home.
+   */
   function openLinkedPath(relPath: string, headingSlug: string | null) {
     if (relPath === activePath) {
       scrollToHeadingSlug(headingSlug);
-    } else if (adapter.openInNewTab) {
+    } else if (activePath && adapter.openInNewTab) {
       void adapter.openInNewTab(relPath, headingSlug, activePath).catch(() => {
         void loadFile(relPath, headingSlug);
       });
@@ -1872,6 +1876,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderNotices();
     collapsedHeadings.clear();
     if (!relPath) {
+      if (options?.recordHistory !== false) navHistory.push('');
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
@@ -2008,7 +2013,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     setReadOnlyBinaryToolbar(false);
     if (isMarkdownFile(relPath)) {
-      fileMetadataCollapsed = true;
       void refreshActiveFileMetadata(relPath);
     } else {
       resetActiveFileMetadata();
@@ -4690,15 +4694,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeHomePage = mountHomePage(docEl, buildHomePageData(), {
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
-          onFocusSearch: () => addressBar.focus(),
-          onSearchQuery: (query) => {
-            addressBar.focus();
-            const input = addressBar.el.querySelector('.sb-addr-input') as HTMLInputElement | null;
-            if (input) {
-              input.value = query;
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-          },
           onSearchFolder: searchInFolder,
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({
@@ -5237,7 +5232,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
-    renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter, outlineHeadings);
+    renderDocumentTopAccordions(topAccordionsEl, jiraFrontmatter);
     renderRightPanel();
     applyHeadingCollapse();
     enhanceInlineImages();
@@ -5437,8 +5432,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderDocumentTopAccordions(
     hostEl: HTMLElement,
-    jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null,
-    outlineHeadings: Array<{ id: string; depth: number; title: string }>
+    jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null
   ) {
     hostEl.innerHTML = '';
     if (!activePath) {
@@ -5446,40 +5440,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     hostEl.hidden = false;
-    hostEl.classList.remove('is-narrow-only');
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
-
-    const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
-    const narrowFileMeta = createFileMetadataSection(document, {
-      entries: buildFileMetadataEntries({
-        relativePath: activePath,
-        text: currentText,
-        fileMeta: metaForActive,
-        loadState: activeFileMetaState,
-      }),
-      open: !fileMetadataCollapsed,
-      onToggle: (isOpen) => setFileMetadataCollapsed(!isOpen),
-    });
-    narrowFileMeta.classList.add('sb-narrow-only');
-    hostEl.appendChild(narrowFileMeta);
-
-    if (outlineHeadings.length > 0) {
-      const narrowOutline = document.createElement('details');
-      narrowOutline.className = 'sb-file-meta-panel sb-doc-outline-panel sb-narrow-only';
-      narrowOutline.open = false;
-      narrowOutline.setAttribute('aria-label', 'Document outline');
-
-      const summary = document.createElement('summary');
-      summary.className = 'sb-file-meta-summary';
-      summary.innerHTML = '<span class="sb-file-meta-title">Outline</span>';
-
-      const body = document.createElement('div');
-      body.className = 'sb-doc-outline-body';
-      body.appendChild(buildOutlineList(outlineHeadings));
-
-      narrowOutline.append(summary, body);
-      hostEl.appendChild(narrowOutline);
-    }
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {
@@ -5532,6 +5493,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onSelect: (commit) => {
         if (!commit) exitCompare();
         else void enterCompare(commit);
+      },
+      onNotRepo: () => {
+        notRepoPath = path;
+        if (path === activePath) historyPanel?.el.closest('details')?.setAttribute('hidden', '');
       },
     });
     return historyPanel;
@@ -8086,6 +8051,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksOpen: next.bookmarksOpen ?? settings.bookmarksOpen,
       bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
+      rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
     };
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,
@@ -8093,6 +8060,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedFolderIds: settings.collapsedBookmarkFolders,
     });
     refreshBookmarksUi();
+    // Another tab opened or closed the side panel: this one follows.
+    if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
+    if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') rightPanelTab = settings.rightPanelTab;
+    applyRightPanelLayout();
   });
 
   changes = createChangesController(adapter, rootEl, {
@@ -8211,6 +8182,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       .catch(() => {});
     const initial = await adapter.getActivePath();
     if (!initial) {
+      navHistory.push('');
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
       renderDocument();
     } else {
