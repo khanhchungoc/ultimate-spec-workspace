@@ -2121,7 +2121,6 @@ body::-webkit-scrollbar-button,
 .sb-doc-top-accordions {
   margin-bottom: var(--space-16);
   padding-bottom: var(--space-8);
-  border-bottom: 1px solid var(--sb-border);
 }
 
 
