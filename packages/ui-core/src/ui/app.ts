@@ -563,7 +563,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return {
       bookmarks: settings.bookmarks ?? [],
       folders: settings.bookmarkFolders ?? [],
-      recentBookmarkIds: settings.recentBookmarks ?? [],
       recentFiles: settings.recentFiles ?? [],
       workspaceRoot,
       knownPaths,
