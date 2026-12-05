@@ -313,7 +313,7 @@ function unquoteYamlScalar(raw: string): string {
 }
 
 /** Splits `a, "b, c", d` at commas that are outside quotes, and removes the quotes. */
-function splitInlineList(inner: string): string[] {
+export function splitInlineList(inner: string): string[] {
   const parts: string[] = [];
   let current = '';
   let quote: string | null = null;

@@ -132,3 +132,11 @@ test('inline lists keep commas inside quotes', () => {
   assert.deepEqual(parseYamlFrontmatter('tags: []').entries[0].items, []);
   assert.equal(parseYamlFrontmatter('tags: a, b, c').entries[0].items, undefined);
 });
+
+test('tag-like keys never link, even when a file has the same name', () => {
+  const files = [...FILES, 'specs/c4.md', 'specs/gantt.md'];
+  assert.equal(link('tags', 'c4', files), null);
+  assert.equal(link('labels', 'gantt', files), null);
+  assert.equal(link('Keywords', 'c4', files), null);
+  assert.ok(link('diagram', 'c4', files));
+});
