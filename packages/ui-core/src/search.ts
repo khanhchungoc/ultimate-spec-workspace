@@ -307,10 +307,18 @@ export interface SuggestItem {
   score: number;
 }
 
+/** Results shown per group before "Show more". */
+export const SUGGEST_COLLAPSED_LIMIT = 8;
+/** Most results kept per group; shown once the group is expanded. */
+export const SUGGEST_EXPANDED_LIMIT = 30;
+
 export interface SuggestGroup {
   kind: SuggestGroupKind;
   title: string;
+  /** Best matches, at most `SUGGEST_EXPANDED_LIMIT` (the UI shows the first few until expanded). */
   items: SuggestItem[];
+  /** Number of matches before the cap; more than `items.length` when results were cut off. */
+  total?: number;
 }
 
 export interface SuggestInput {
@@ -386,7 +394,7 @@ function bookmarkToSuggestItem(
  * Code files are excluded from files, headings, recents, and textHits (bookmarks stay visible).
  */
 export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
-  const limit = input.maxPerGroup ?? 8;
+  const limit = input.maxPerGroup ?? SUGGEST_EXPANDED_LIMIT;
   if (limit <= 0) return [];
 
   const q = query.trim();
@@ -535,6 +543,7 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
       kind,
       title: GROUP_TITLES[kind],
       items: items.slice(0, limit),
+      total: items.length,
     });
   }
   return groups;

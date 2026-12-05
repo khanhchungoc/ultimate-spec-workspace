@@ -288,3 +288,10 @@ test('sortSuggestGroups orders folders, files, headings, text, bookmarks', () =>
     ['folders', 'files', 'headings', 'text', 'bookmarks']
   );
 });
+
+test('suggest keeps up to 30 results per group and reports the full total', () => {
+  const files = Array.from({ length: 45 }, (_, i) => `docs/note-${i}.md`);
+  const [group] = suggest('note', { files });
+  assert.equal(group.items.length, 30);
+  assert.equal(group.total, 45);
+});
