@@ -154,6 +154,32 @@ const NARROW_COLUMN = 96;
 /** Insert + sits outside the table: this far above it (columns) or left of it (rows), centred on the line. */
 export const INSERT_LANE = 17;
 
+/**
+ * Invisible strips beside a table: on its left, and above it when columns can be inserted. The pointer
+ * only reaches the + lane through them, so the + shows before the pointer is over the table itself.
+ */
+export function createInsertHoverStrips(withTop: boolean): HTMLElement[] {
+  return (withTop ? ['left', 'top'] : ['left']).map((side) => {
+    const strip = document.createElement('div');
+    strip.className = 'sb-table-hover-strip';
+    strip.dataset.side = side;
+    strip.setAttribute('aria-hidden', 'true');
+    return strip;
+  });
+}
+
+/** Clicking the insert line anywhere does what clicking the + does. */
+export function makeInsertLineClickable(line: HTMLElement, marker: HTMLElement): void {
+  line.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  line.addEventListener('click', (e) => {
+    e.stopPropagation();
+    marker.click();
+  });
+}
+
 /** Puts the column 3-dots handle inside its header cell at the right end, vertically centred. */
 export function computeColHandlePosition(a: {
   thLeft: number;
