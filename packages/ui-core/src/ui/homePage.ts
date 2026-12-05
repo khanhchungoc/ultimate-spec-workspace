@@ -192,7 +192,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
       `</div></section>`;
 
   const bookmarksBody = tree.length === 0
-    ? '<p class="sb-home-empty">No bookmarks yet. Click the star in the address bar to bookmark any file or heading.</p>'
+    ? '<p class="sb-home-empty">No bookmarks yet. Click the bookmark icon in the address bar to bookmark any file or heading.</p>'
     : `<ul class="sb-home-tree-list" role="tree" aria-label="Bookmarks">${renderHomeTreeNodes(tree, data, opts, 0)}</ul>`;
 
   const bookmarksHtml =

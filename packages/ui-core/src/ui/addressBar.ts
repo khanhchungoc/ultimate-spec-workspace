@@ -41,11 +41,6 @@ export interface AddressBarController {
 const SEARCH_DEBOUNCE_MS = 150;
 let nextInstanceId = 1;
 
-function starSvg(filled: boolean): string {
-  const fill = filled ? 'currentColor' : 'none';
-  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
-}
-
 function homeSvg(): string {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
 }
@@ -218,13 +213,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, headings, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
-    `<button type="button" class="sb-addr-star" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${starSvg(false)}</button>` +
+    `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
     `</div>` +
     `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>`;
 
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
-  const starBtn = el.querySelector('.sb-addr-star') as HTMLButtonElement;
+  const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
 
   let currentPath = '';
@@ -355,7 +350,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     host.onGoHome?.();
   });
 
-  starBtn.addEventListener('click', () => {
+  bookmarkBtn.addEventListener('click', () => {
     host.onToggleBookmark();
   });
 
@@ -509,13 +504,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       }
     },
     setBookmarked(bookmarked, visible) {
-      starBtn.hidden = !visible;
-      starBtn.classList.toggle('is-bookmarked', bookmarked);
-      starBtn.setAttribute('aria-pressed', String(bookmarked));
+      bookmarkBtn.hidden = !visible;
+      bookmarkBtn.classList.toggle('is-bookmarked', bookmarked);
+      bookmarkBtn.setAttribute('aria-pressed', String(bookmarked));
       const label = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
-      starBtn.title = label;
-      starBtn.setAttribute('aria-label', label);
-      starBtn.innerHTML = starSvg(bookmarked);
+      bookmarkBtn.title = label;
+      bookmarkBtn.setAttribute('aria-label', label);
     },
     focus() {
       inputEl.focus();

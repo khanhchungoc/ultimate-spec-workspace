@@ -27,13 +27,13 @@ Markdown files open here automatically. To see the raw text, choose **Reopen Edi
 
 ## Find any spec in seconds
 
-![Typing in the search box lists matching bookmarks, files and headings; the star bookmarks a spec; bookmarks are grouped in folders](docs/media/readme/02-search-bookmarks.png)
+![Typing in the search box lists matching bookmarks, files and headings; the bookmark icon bookmarks a spec; bookmarks are grouped in folders](docs/media/readme/02-search-bookmarks.png)
 
 Type in the search box at the top. Results are grouped into bookmarks, files, headings and matching text across the whole folder.
 
 By default the search reads specs and data files (Markdown, text, JSON, YAML, CSV and similar). Switch to **All files** under the results to include code too. To search inside one folder, right-click it in the file list and pick **Search in This Folder**, or use the small search button next to a folder in the results.
 
-Click the **star** to bookmark a spec, or a single section of it. Group bookmarks into folders, such as one per release.
+Click the **bookmark icon** next to the search box to bookmark a spec, or a single section of it. Group bookmarks into folders, such as one per release.
 
 ## See exactly what your AI changed
 
