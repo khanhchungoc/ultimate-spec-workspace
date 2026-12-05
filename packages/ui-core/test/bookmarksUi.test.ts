@@ -312,7 +312,7 @@ class StubEl {
   }
 }
 
-test('createAddressBar keyboard navigation, star toggle, and Esc restore', () => {
+test('createAddressBar keyboard navigation, bookmark toggle, and Esc restore', () => {
   const docStub = new StubEl();
   const doc = {
     createElement: () => new StubEl(),
@@ -335,19 +335,19 @@ test('createAddressBar keyboard navigation, star toggle, and Esc restore', () =>
 
   const el = bar.el as unknown as StubEl;
   const input = el.querySelector('.sb-addr-input');
-  const star = el.querySelector('.sb-addr-star');
+  const bookmarkBtn = el.querySelector('.sb-addr-bookmark');
   const dropdown = el.querySelector('.sb-addr-dropdown');
 
   bar.setPath('docs/intro.md');
   assert.equal(input.value, 'docs/intro.md');
 
   bar.setBookmarked(false, false);
-  assert.equal(star.hidden, true);
+  assert.equal(bookmarkBtn.hidden, true);
 
   bar.setBookmarked(true, true);
-  assert.equal(star.hidden, false);
-  assert.equal(star.attrs.get('aria-pressed'), 'true');
-  star.fire('click');
+  assert.equal(bookmarkBtn.hidden, false);
+  assert.equal(bookmarkBtn.attrs.get('aria-pressed'), 'true');
+  bookmarkBtn.fire('click');
   assert.equal(toggled, 1);
 
   bar.focus();

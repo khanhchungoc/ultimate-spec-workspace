@@ -554,7 +554,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
-  function updateAddressBarStar() {
+  function updateAddressBarBookmark() {
     if (!activePath) {
       addressBar.setBookmarked(false, false);
       return;
@@ -571,7 +571,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths,
     });
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     if (!activePath && activeHomePage) {
       activeHomePage.update(buildHomePageData());
     }
@@ -1075,7 +1075,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setFilepath(path: string) {
     addressBar.setPath(activePath);
-    updateAddressBarStar();
+    updateAddressBarBookmark();
     filepathEl.textContent = '';
     filepathEl.title = path;
     const { dir, name } = splitFilePath(path);
@@ -6393,7 +6393,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (slug) {
           selectedBlockAnchor = { headingSlug: slug };
           selectedBlockLabel = headingText;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (blockEl && docEl.contains(blockEl)) {
         const allBlocks = Array.from(docEl.querySelectorAll<HTMLElement>('[data-block-index], .sb-block[data-block-idx]'));
@@ -6404,12 +6404,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (Number.isInteger(blockIndex) && blockIndex >= 0) {
           selectedBlockAnchor = textHint ? { blockIndex, textHint } : { blockIndex };
           selectedBlockLabel = textHint;
-          updateAddressBarStar();
+          updateAddressBarBookmark();
         }
       } else if (selectedBlockAnchor) {
         selectedBlockAnchor = null;
         selectedBlockLabel = '';
-        updateAddressBarStar();
+        updateAddressBarBookmark();
       }
     }
 

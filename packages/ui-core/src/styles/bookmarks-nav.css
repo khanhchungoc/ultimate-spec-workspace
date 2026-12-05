@@ -103,7 +103,7 @@
   color: var(--sb-muted);
 }
 
-.sb-addr-star {
+.sb-addr-bookmark {
   appearance: none;
   flex: none;
   display: inline-flex;
@@ -119,20 +119,24 @@
   cursor: pointer;
 }
 
-.sb-addr-star[hidden] {
+.sb-addr-bookmark[hidden] {
   display: none;
 }
 
-.sb-addr-star:hover {
+.sb-addr-bookmark:hover {
   background: var(--sb-action-hover);
   color: var(--sb-fg);
 }
 
-.sb-addr-star.is-bookmarked {
-  color: var(--sb-alert-warning);
+.sb-addr-bookmark.is-bookmarked {
+  color: var(--sb-warning, #d97706);
 }
 
-.sb-addr-star:focus-visible {
+.sb-addr-bookmark.is-bookmarked svg {
+  fill: currentColor;
+}
+
+.sb-addr-bookmark:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: -1px;
 }
