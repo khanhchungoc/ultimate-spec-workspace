@@ -1,0 +1,543 @@
+import {
+  addFrontmatterField,
+  deleteFrontmatterField,
+  formatPickedDate,
+  parseDateValue,
+  spliceFrontmatterValue,
+} from '../markdown/frontmatter.ts';
+import type { DateValue } from '../markdown/frontmatter.ts';
+import { renderFrontmatterValueHtml, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
+import { iconSvg } from './icons.ts';
+import { resolveInsertTarget } from './tableEditor.ts';
+import { computeInsertLayout, computeRowHandlePosition } from './tableSelection.ts';
+
+export interface FrontmatterTableOptions {
+  entries: FrontmatterEntry[];
+  /** Current full markdown of the file. */
+  getText: () => string;
+  /** Writes the new markdown and refreshes the page. */
+  apply: (next: string) => void;
+  /** Which values are links to other files or pages (see `resolveFrontmatterLink`). */
+  linkFor?: FrontmatterLinkResolver;
+}
+
+const KEY_RE = /^[A-Za-z0-9_.-]+$/;
+
+/** Message for a new field that cannot be added (empty, invalid or duplicate name). */
+export function describeFieldNameProblem(key: string): string {
+  if (!key) return 'Enter a field name.';
+  if (!KEY_RE.test(key)) return 'Field names can use letters, numbers, "_", "-" and "." only.';
+  return `"${key}" already exists. Edit its value in the table.`;
+}
+
+/**
+ * The Details table: a Key / Value table that behaves like a Markdown table in the page body.
+ * Hover a row for its ⋮ handle (Insert Above / Insert Below / Delete Row), hover a row border for the
+ * + marker, click a scalar value to edit it. A new field is a blank row you type into.
+ */
+export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLElement {
+  const { entries, getText, apply, linkFor } = opts;
+
+  const host = document.createElement('div');
+  host.className = 'sb-fm-table-host';
+  host.style.position = 'relative';
+
+  const wrapEl = document.createElement('div');
+  wrapEl.className = 'spec-table-wrap sb-table-grid-wrap sb-fm-table-wrap';
+
+  const rowHandleBtn = document.createElement('button');
+  rowHandleBtn.type = 'button';
+  rowHandleBtn.className = 'sb-row-handle-btn';
+  rowHandleBtn.setAttribute('aria-label', 'Row actions');
+  rowHandleBtn.setAttribute('aria-expanded', 'false');
+  rowHandleBtn.title = 'Row actions';
+  rowHandleBtn.innerHTML = iconSvg('more', 14).replace(
+    /<circle cx="12" cy="12" r="1"\/>.*$/,
+    '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>'
+  );
+  rowHandleBtn.style.display = 'none';
+
+  const insertMarkerBtn = document.createElement('button');
+  insertMarkerBtn.type = 'button';
+  insertMarkerBtn.className = 'sb-table-insert-marker';
+  insertMarkerBtn.setAttribute('aria-label', 'Insert row');
+  insertMarkerBtn.title = 'Insert row';
+  insertMarkerBtn.innerHTML = iconSvg('plus', 12);
+  insertMarkerBtn.style.display = 'none';
+
+  const insertLineEl = document.createElement('div');
+  insertLineEl.className = 'sb-table-insert-line';
+  insertLineEl.setAttribute('aria-hidden', 'true');
+  insertLineEl.style.display = 'none';
+
+  const ctxMenu = document.createElement('div');
+  ctxMenu.className = 'sb-table-ctx-menu';
+  ctxMenu.setAttribute('role', 'menu');
+  ctxMenu.style.display = 'none';
+
+  const errorEl = document.createElement('div');
+  errorEl.className = 'sb-fm-add-error';
+  errorEl.setAttribute('role', 'alert');
+  errorEl.hidden = true;
+
+  host.append(wrapEl, errorEl, rowHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+
+  /** `undefined`: no new-field row open. `null`: open at the end. A key: open above that field. */
+  let draftBefore: string | null | undefined;
+  let activeRowIdx: number | null = null;
+  let menuIdx: number | null = null;
+  let activeInsertIndex: number | null = null;
+  let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const setError = (message: string) => {
+    errorEl.textContent = message;
+    errorEl.hidden = !message;
+  };
+
+  const hideInsertMarker = () => {
+    activeInsertIndex = null;
+    insertMarkerBtn.style.display = 'none';
+    insertLineEl.style.display = 'none';
+  };
+
+  const cancelHideHandles = () => {
+    if (hideHandlesTimer !== null) clearTimeout(hideHandlesTimer);
+    hideHandlesTimer = null;
+  };
+
+  const hideRowHandle = () => {
+    rowHandleBtn.classList.remove('visible');
+    rowHandleBtn.style.display = 'none';
+  };
+
+  const scheduleHideHandles = () => {
+    if (menuIdx !== null) return;
+    cancelHideHandles();
+    hideHandlesTimer = setTimeout(() => {
+      hideHandlesTimer = null;
+      hideRowHandle();
+      hideInsertMarker();
+    }, 180);
+  };
+
+  const onOutsideMouseDown = (e: MouseEvent) => {
+    const target = e.target as Node;
+    if (!host.isConnected || !(ctxMenu.contains(target) || rowHandleBtn.contains(target))) closeMenu();
+  };
+  const onMenuKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') closeMenu();
+  };
+
+  function closeMenu(): void {
+    menuIdx = null;
+    ctxMenu.style.display = 'none';
+    ctxMenu.innerHTML = '';
+    host.style.minHeight = '';
+    rowHandleBtn.setAttribute('aria-expanded', 'false');
+    wrapEl.querySelectorAll('.sb-table-row-selected').forEach((el) => el.classList.remove('sb-table-row-selected'));
+    document.removeEventListener('mousedown', onOutsideMouseDown, true);
+    document.removeEventListener('keydown', onMenuKeyDown, true);
+  }
+
+  const startDraft = (beforeKey: string | null) => {
+    closeMenu();
+    hideInsertMarker();
+    hideRowHandle();
+    setError('');
+    draftBefore = beforeKey;
+    render();
+  };
+
+  const buildDraftRow = (): HTMLTableRowElement => {
+    const row = document.createElement('tr');
+    row.className = 'sb-fm-draft';
+    const keyCell = document.createElement('td');
+    const valueCell = document.createElement('td');
+    const keyEl = document.createElement('div');
+    const valueEl = document.createElement('div');
+    for (const [el, label, hint] of [
+      [keyEl, 'New field name', 'field name'],
+      [valueEl, 'New field value', 'value'],
+    ] as const) {
+      el.className = 'sb-cell-editable sb-fm-crud-value';
+      el.contentEditable = 'true';
+      el.setAttribute('role', 'textbox');
+      el.setAttribute('aria-label', label);
+      el.dataset.placeholder = hint;
+    }
+    keyCell.appendChild(keyEl);
+    valueCell.appendChild(valueEl);
+    row.append(keyCell, valueCell);
+
+    let finished = false;
+    const cancel = () => {
+      if (finished) return;
+      finished = true;
+      draftBefore = undefined;
+      setError('');
+      render();
+    };
+    const commit = (refocus: boolean) => {
+      if (finished) return;
+      const key = (keyEl.textContent ?? '').trim();
+      const value = valueEl.textContent ?? '';
+      if (!key && !value.trim()) {
+        cancel();
+        return;
+      }
+      const next = key ? addFrontmatterField(getText(), key, value, draftBefore ?? null) : null;
+      if (next === null) {
+        setError(describeFieldNameProblem(key));
+        keyEl.setAttribute('aria-invalid', 'true');
+        if (refocus) keyEl.focus();
+        return;
+      }
+      finished = true;
+      apply(next);
+    };
+
+    keyEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        valueEl.focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancel();
+      }
+    });
+    valueEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        commit(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancel();
+      }
+    });
+    row.addEventListener('focusout', (e) => {
+      if (!row.contains(e.relatedTarget as Node | null)) commit(false);
+    });
+    return row;
+  };
+
+  /** The value plus a calendar button that opens the browser's own date (and time) picker. */
+  const buildDatePicker = (key: string, value: HTMLElement, date: DateValue): HTMLElement => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-fm-value-wrap';
+    const input = document.createElement('input');
+    input.type = date.input;
+    input.value = date.pickerValue;
+    input.className = 'sb-fm-date-input';
+    input.tabIndex = -1;
+    input.setAttribute('aria-hidden', 'true');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sb-fm-icon-btn';
+    btn.title = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
+    btn.setAttribute('aria-label', `${btn.title} for ${key}`);
+    btn.innerHTML = iconSvg('calendar', 14);
+    // Keep focus where it is, so the value does not save-and-redraw before the picker opens.
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      try {
+        input.showPicker();
+      } catch {
+        input.focus();
+      }
+    });
+    input.addEventListener('change', () => {
+      if (!input.value || input.value === date.pickerValue) return;
+      const next = spliceFrontmatterValue(getText(), key, formatPickedDate(input.value, date.sep));
+      if (next !== null && next !== getText()) apply(next);
+    });
+    wrap.append(value, btn, input);
+    return wrap;
+  };
+
+  /** The link value plus a pencil button that turns it into editable text. */
+  const buildEditButton = (entry: FrontmatterEntry, value: HTMLElement): HTMLElement => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-fm-value-wrap';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sb-fm-icon-btn';
+    btn.title = 'Edit value';
+    btn.setAttribute('aria-label', `Edit ${entry.key} value`);
+    btn.innerHTML = iconSvg('edit', 14);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => {
+      value.contentEditable = 'true';
+      value.tabIndex = 0;
+      value.textContent = entry.text ?? '';
+      value.focus();
+      const selection = window.getSelection();
+      selection?.selectAllChildren(value);
+      selection?.collapseToEnd();
+    });
+    wrap.append(value, btn);
+    return wrap;
+  };
+
+  const buildEntryRow = (entry: FrontmatterEntry, idx: number): HTMLTableRowElement => {
+    const row = document.createElement('tr');
+    row.dataset.rowIdx = String(idx);
+    const keyCell = document.createElement('td');
+    const key = document.createElement('code');
+    key.className = 'sb-fm-crud-key';
+    key.textContent = entry.key;
+    keyCell.appendChild(key);
+
+    const valueCell = document.createElement('td');
+    const value = document.createElement('div');
+    value.className = 'sb-fm-crud-value sb-cell-editable';
+    const editable = !entry.multiline && !entry.items;
+    const dateValue = editable && entry.text ? parseDateValue(entry.text) : null;
+    // A link value opens on click; the pencil button switches it to text for editing.
+    const isLink = editable && !dateValue && Boolean(entry.text && linkFor?.(entry.key, entry.text));
+    // Same tag / status styling as the rendered view; empty editable values stay truly empty.
+    if (editable && !entry.text) value.textContent = '';
+    else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
+    value.contentEditable = String(editable && !isLink);
+    value.setAttribute('role', 'textbox');
+    value.setAttribute('aria-label', `${entry.key} value`);
+    value.tabIndex = editable && !isLink ? 0 : -1;
+    if (editable) {
+      value.dataset.placeholder = 'value';
+    } else {
+      value.title = 'Edit this value in Raw YAML';
+      value.setAttribute('aria-readonly', 'true');
+    }
+    if (dateValue) {
+      valueCell.appendChild(buildDatePicker(entry.key, value, dateValue));
+    } else if (isLink) {
+      valueCell.appendChild(buildEditButton(entry, value));
+    } else {
+      valueCell.appendChild(value);
+    }
+    row.append(keyCell, valueCell);
+
+    if (editable) {
+      let original = value.textContent ?? '';
+      let done = false;
+      const commit = () => {
+        if (done) return;
+        done = true;
+        const next = spliceFrontmatterValue(getText(), entry.key, value.textContent ?? '');
+        if (next !== null && next !== getText()) apply(next);
+        else render();
+      };
+      value.addEventListener('focus', () => {
+        original = value.textContent ?? '';
+        done = false;
+      });
+      value.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          done = true;
+          value.textContent = original;
+          render();
+        }
+      });
+      value.addEventListener('blur', commit);
+    }
+    return row;
+  };
+
+  function render(): void {
+    cancelHideHandles();
+    hideRowHandle();
+    hideInsertMarker();
+    closeMenu();
+    wrapEl.innerHTML = '';
+    const table = document.createElement('table');
+    table.className = 'sb-edit-table sb-fm-table';
+    table.innerHTML = '<thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>';
+    const tbody = document.createElement('tbody');
+
+    const draftIdx =
+      draftBefore === undefined
+        ? -1
+        : draftBefore === null
+          ? entries.length
+          : Math.max(0, entries.findIndex((entry) => entry.key === draftBefore));
+    entries.forEach((entry, idx) => {
+      if (idx === draftIdx) tbody.appendChild(buildDraftRow());
+      tbody.appendChild(buildEntryRow(entry, idx));
+    });
+    if (draftIdx === entries.length) tbody.appendChild(buildDraftRow());
+
+    if (draftIdx < 0) {
+      const addRow = document.createElement('tr');
+      addRow.className = 'sb-fm-add-trigger';
+      const cell = document.createElement('td');
+      cell.colSpan = 2;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sb-fm-add-btn';
+      btn.innerHTML = `${iconSvg('plus', 12)}<span>${entries.length ? 'New field' : 'Add a field. Front matter is created at the top of the file.'}</span>`;
+      btn.addEventListener('click', () => startDraft(null));
+      cell.appendChild(btn);
+      addRow.appendChild(cell);
+      tbody.appendChild(addRow);
+    }
+
+    table.appendChild(tbody);
+    wrapEl.appendChild(table);
+    // A new-field row only opens after the table is on the page, so it can take focus right away.
+    if (draftIdx >= 0) (tbody.querySelector('.sb-fm-draft .sb-cell-editable') as HTMLElement | null)?.focus();
+  }
+
+  const positionRowHandle = (idx: number) => {
+    const tr = wrapEl.querySelector(`tbody tr[data-row-idx="${idx}"]`) as HTMLElement | null;
+    if (!tr) return;
+    const hostRect = host.getBoundingClientRect();
+    const trRect = tr.getBoundingClientRect();
+    const pos = computeRowHandlePosition({
+      trTop: trRect.top,
+      trHeight: trRect.height,
+      gridLeft: wrapEl.getBoundingClientRect().left,
+      wrapLeft: hostRect.left,
+      wrapTop: hostRect.top,
+    });
+    rowHandleBtn.style.display = 'inline-flex';
+    rowHandleBtn.classList.add('visible');
+    rowHandleBtn.style.top = `${pos.top}px`;
+    rowHandleBtn.style.left = `${pos.left}px`;
+  };
+
+  const openMenu = (idx: number) => {
+    if (menuIdx === idx) {
+      closeMenu();
+      return;
+    }
+    closeMenu();
+    menuIdx = idx;
+    rowHandleBtn.setAttribute('aria-expanded', 'true');
+    wrapEl.querySelector(`tbody tr[data-row-idx="${idx}"]`)?.classList.add('sb-table-row-selected');
+    ctxMenu.innerHTML = `
+      <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
+      <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
+      <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>Delete Row</span></button>
+    `;
+    ctxMenu.style.display = 'block';
+    const hostRect = host.getBoundingClientRect();
+    const btnRect = rowHandleBtn.getBoundingClientRect();
+    const menuWidth = ctxMenu.offsetWidth || 180;
+    const left = Math.max(0, Math.min(Math.max(0, host.clientWidth - menuWidth), btnRect.left - hostRect.left));
+    const top = Math.round(btnRect.bottom - hostRect.top + 4);
+    ctxMenu.style.top = `${top}px`;
+    ctxMenu.style.left = `${Math.round(left)}px`;
+    // The Details panel clips anything past its edge (it animates open / closed), so grow it to hold the menu.
+    host.style.minHeight = `${top + ctxMenu.offsetHeight + 4}px`;
+    document.addEventListener('mousedown', onOutsideMouseDown, true);
+    document.addEventListener('keydown', onMenuKeyDown, true);
+  };
+
+  host.addEventListener('mousemove', (e) => {
+    const target = e.target as HTMLElement;
+    if (menuIdx !== null || draftBefore !== undefined) {
+      hideInsertMarker();
+      return;
+    }
+    if (target.closest('.sb-table-insert-marker, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+      cancelHideHandles();
+      return;
+    }
+    const tr = target.closest('tbody tr[data-row-idx]') as HTMLElement | null;
+    if (tr) {
+      cancelHideHandles();
+      activeRowIdx = Number(tr.dataset.rowIdx);
+      positionRowHandle(activeRowIdx);
+    } else {
+      scheduleHideHandles();
+    }
+
+    const table = wrapEl.querySelector('table');
+    if (!table) return;
+    const tableRect = table.getBoundingClientRect();
+    const gridRect = wrapEl.getBoundingClientRect();
+    const rowRects = Array.from(table.querySelectorAll('tbody tr[data-row-idx]')).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    const headerBottom = table.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
+    // Rows only: the Details table has no columns to insert.
+    const hit = resolveInsertTarget(
+      { x: e.clientX, y: e.clientY },
+      { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+      rowRects,
+      []
+    );
+    if (!hit || hit.axis !== 'row') {
+      hideInsertMarker();
+      return;
+    }
+    const hostRect = host.getBoundingClientRect();
+    const layout = computeInsertLayout({
+      axis: 'row',
+      pos: hit.pos,
+      tableTop: tableRect.top,
+      tableBottom: tableRect.bottom,
+      gridLeft: gridRect.left,
+      gridRight: Math.min(tableRect.right, gridRect.right),
+      wrapLeft: hostRect.left,
+      wrapTop: hostRect.top,
+    });
+    activeInsertIndex = hit.index;
+    insertMarkerBtn.style.display = 'inline-flex';
+    insertMarkerBtn.style.left = `${layout.marker.left}px`;
+    insertMarkerBtn.style.top = `${layout.marker.top}px`;
+    Object.assign(insertLineEl.style, {
+      display: 'block',
+      left: `${layout.line.left}px`,
+      top: `${layout.line.top}px`,
+      width: `${layout.line.width}px`,
+      height: `${layout.line.height}px`,
+    });
+    // The row ⋮ and the row + share the left strip: only one shows at a time.
+    hideRowHandle();
+  });
+  host.addEventListener('mouseleave', () => {
+    scheduleHideHandles();
+    hideInsertMarker();
+  });
+  rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
+
+  for (const btn of [rowHandleBtn, insertMarkerBtn]) {
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+  ctxMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+
+  insertMarkerBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (activeInsertIndex === null) return;
+    startDraft(entries[activeInsertIndex]?.key ?? null);
+  });
+  rowHandleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (activeRowIdx !== null && activeRowIdx < entries.length) openMenu(activeRowIdx);
+  });
+  ctxMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const btn = (e.target as HTMLElement).closest('button[data-menu-act]') as HTMLButtonElement | null;
+    if (!btn || menuIdx === null) return;
+    const idx = menuIdx;
+    const act = btn.dataset.menuAct;
+    if (act === 'row-insert-above') startDraft(entries[idx].key);
+    else if (act === 'row-insert-below') startDraft(entries[idx + 1]?.key ?? null);
+    else if (act === 'row-del') {
+      closeMenu();
+      const next = deleteFrontmatterField(getText(), entries[idx].key);
+      if (next !== null) apply(next);
+    }
+  });
+
+  render();
+  return host;
+}

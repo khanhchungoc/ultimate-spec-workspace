@@ -84,7 +84,7 @@ import {
   escapeHtml,
   parseYamlFrontmatter,
   renderBlockHtml,
-  renderFrontmatterGridHtml,
+  renderFrontmatterValueHtml,
   renderCodeBlockHtml,
   renderInlineMarkdown,
   renderMarkdownDocument,
@@ -196,6 +196,8 @@ import {
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
+import { createFrontmatterTable } from './frontmatterTable.ts';
+import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -296,6 +298,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // Outside edits (AI agents, other tools) that arrived while the buffer had unsaved work.
   let pendingExternal: string | null = null;
   let keepMineFor: string | null = null;
+  /** The open file vanished from the file list (moved, renamed or deleted elsewhere). */
+  let activeFileGone = false;
   let showExternalReview = false;
   let removedNotice: { notes: RemovedNote[]; unplaced: RemovedNote[] } | null = null;
   let suppressNextClickBlockId: string | null = null;
@@ -509,7 +513,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return out;
   }
 
+  /** Redraws the Details table when the file list changes, so its links follow moved or renamed files. */
+  let refreshDetailsTable: (() => void) | null = null;
+
   function updateTreePaths(nodes: FileTreeNode[]) {
+    const before = knownFiles;
     knownFiles = collectFilePaths(nodes);
     const folders: string[] = [];
     const collectFolders = (items: readonly FileTreeNode[]) => {
@@ -524,6 +532,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     knownFolders = folders;
     knownPaths = collectKnownPaths(nodes);
     refreshBookmarksUi();
+    // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
+    const gone =
+      Boolean(activePath) &&
+      knownFiles.length > 0 &&
+      !knownFiles.includes(activePath) &&
+      (activeFileGone || before.includes(activePath));
+    if (gone !== activeFileGone) {
+      activeFileGone = gone;
+      renderNotices();
+    }
+    if (before.length !== knownFiles.length || before.some((file, i) => file !== knownFiles[i])) {
+      refreshDetailsTable?.();
+    }
   }
 
   function homeHintText(): string {
@@ -1843,6 +1864,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
+    activeFileGone = false;
     showExternalReview = false;
     removedNotice = null;
     renderNotices();
@@ -2582,6 +2604,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderNotices() {
     noticeHostEl.innerHTML = '';
+    if (activeFileGone) {
+      const banner = document.createElement('div');
+      banner.className = 'sb-conflict-banner sb-notice-banner';
+      banner.setAttribute('role', 'status');
+      const msg = document.createElement('span');
+      msg.className = 'sb-notice-text';
+      msg.textContent =
+        'This file was moved, renamed or deleted outside the editor. Relative links on this page may not work until you reopen it from the file list.';
+      banner.appendChild(msg);
+      noticeHostEl.appendChild(banner);
+    }
     if (activePath && diagramDiskPending !== null && !isMarkdownFile(activePath)) {
       const theirs = diagramDiskPending;
       const banner = document.createElement('div');
@@ -4864,7 +4897,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     };
 
-    let jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null = null;
+    let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
     const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
 
     for (let i = 0; i < blocks.length; i++) {
@@ -4887,11 +4920,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (block.type === 'frontmatter' && !activeDiff) {
         const parsedFm = parseYamlFrontmatter(block.value ?? '');
-        if (parsedFm.isPurePairs) {
+        if (parsedFm.entries.length > 0 || (block.value ?? '').trim()) {
           jiraFrontmatter = {
             block,
             blockIdx: i,
-            gridHtml: renderFrontmatterGridHtml(parsedFm.entries),
           };
           continue;
         }
@@ -5264,9 +5296,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function createDetailsAccordion(jiraFrontmatter: {
-    block: SpecBlock;
+    block: SpecBlock | null;
     blockIdx: number;
-    gridHtml: string;
   }): HTMLDetailsElement {
     const card = document.createElement('details');
     card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
@@ -5283,20 +5314,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     header.className = 'sb-file-meta-summary sb-jira-panel-header';
     header.innerHTML = `
       <span class="sb-file-meta-title">Details</span>
-      <button type="button" class="sb-btn sb-btn-compact sb-jira-edit-btn" title="Edit frontmatter">Edit</button>
+      <button type="button" class="sb-btn sb-btn-compact sb-jira-raw-btn" title="Edit raw YAML">Raw YAML</button>
     `;
 
     const body = document.createElement('div');
     body.className = 'sb-jira-panel-body';
-    body.innerHTML = jiraFrontmatter.gridHtml;
+    const renderGrid = () => {
+      body.innerHTML = '';
+      body.appendChild(
+        createFrontmatterTable({
+          entries: parseYamlFrontmatter(jiraFrontmatter.block?.value ?? '').entries,
+          getText: () => currentText,
+          linkFor: (key, text) => resolveFrontmatterLink(key, text, activePath, knownFiles),
+          apply: (next) => {
+            applyDocumentMutation(next);
+            recomputeDiffs();
+            updateSaveUi();
+            renderDocument();
+          },
+        })
+      );
+    };
+    renderGrid();
+    let refreshWaiting = false;
+    refreshDetailsTable = () => {
+      if (!body.isConnected) return;
+      // Not while someone is typing in the table: redraw once they leave it.
+      if (body.contains(document.activeElement)) {
+        refreshWaiting = true;
+        return;
+      }
+      refreshWaiting = false;
+      renderGrid();
+    };
+    body.addEventListener('focusout', () => {
+      if (!refreshWaiting) return;
+      // Let a pending edit commit first (it redraws the page itself), then catch up.
+      setTimeout(() => {
+        if (refreshWaiting && body.isConnected && !body.contains(document.activeElement)) refreshDetailsTable?.();
+      }, 0);
+    });
 
     card.append(header, body);
 
-    const editBtn = header.querySelector('.sb-jira-edit-btn') as HTMLButtonElement;
-    editBtn.addEventListener('click', (ev) => {
+    const rawBtn = header.querySelector('.sb-jira-raw-btn') as HTMLButtonElement;
+    rawBtn.hidden = !jiraFrontmatter.block;
+    rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       card.open = true;
-      const val = jiraFrontmatter.block.value ?? '';
+      const val = jiraFrontmatter.block?.value ?? '';
+      refreshDetailsTable = null; // The raw editor is open: leave it alone.
       body.innerHTML = '';
       const textarea = document.createElement('textarea');
       textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
@@ -5311,12 +5378,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       `;
 
       body.append(textarea, actions);
-      editBtn.hidden = true;
+      rawBtn.hidden = true;
       textarea.focus();
 
       const saveFm = () => {
         const nextMd = `---\n${textarea.value}\n---`;
-        if (nextMd !== jiraFrontmatter.block.raw) {
+        if (jiraFrontmatter.block && nextMd !== jiraFrontmatter.block.raw) {
           applyDocumentMutation(
             spliceBlockLines(
               currentText,
@@ -5349,7 +5416,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderDocumentTopAccordions(
     hostEl: HTMLElement,
-    jiraFrontmatter: { block: SpecBlock; blockIdx: number; gridHtml: string } | null,
+    jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null,
     outlineHeadings: Array<{ id: string; depth: number; title: string }>
   ) {
     hostEl.innerHTML = '';
@@ -5358,11 +5425,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     hostEl.hidden = false;
-    hostEl.classList.toggle('is-narrow-only', !jiraFrontmatter);
-
-    if (jiraFrontmatter) {
-      hostEl.appendChild(createDetailsAccordion(jiraFrontmatter));
-    }
+    hostEl.classList.remove('is-narrow-only');
+    hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
 
     const metaForActive = activeFileMetaPath === activePath ? activeFileMeta : null;
     const narrowFileMeta = createFileMetadataSection(document, {
@@ -6447,7 +6511,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // link editor); the "Open in…" bar stays hidden. The block context menu below does the rest.
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
     clearTimeout(linkHoverTimer);
     linkController.closeAll();
     const sel = window.getSelection();
@@ -6463,7 +6527,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let linkHoverTimer: ReturnType<typeof setTimeout> | undefined;
   docEl.addEventListener('mouseover', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing')) return;
+    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing, .sb-fm-table-host')) return;
     clearTimeout(linkHoverTimer);
     linkHoverTimer = setTimeout(() => linkController.showLinkToolbar(anchor, { hover: true }), 350);
     anchor.addEventListener('mouseleave', () => clearTimeout(linkHoverTimer), { once: true });
@@ -8035,6 +8099,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('pagehide', () => flushReviewedCopySave());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushReviewedCopySave();
+    // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
+    else if (hostFileList) {
+      void adapter
+        .listTree()
+        .then((nodes) => updateTreePaths(nodes))
+        .catch(() => {});
+    }
   });
 
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a

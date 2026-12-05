@@ -56,3 +56,38 @@ test('case-insensitive matching for Windows paths', () => {
   const mover = makeMover([{ from: 'C:/W/Docs', to: 'C:/W/Old' }], true);
   assert.equal(mover('c:/w/docs/a.md'), 'C:/W/Old/a.md');
 });
+
+test('front matter paths follow a moved file, names and IDs stay', () => {
+  const mover = makeMover([{ from: '/w/docs/a.md', to: '/w/archive/a.md' }]);
+  const text = [
+    '---',
+    'title: Docs / notes',
+    'epic: docs/a.md#goals',
+    'see: "./docs/a.md" # the epic',
+    'ref: EP-12',
+    'web: https://e.com/docs/a.md',
+    '---',
+    'docs/a.md in the body is plain text',
+  ].join('\n');
+  const out = rewriteLinks(text, '/w/spec.md', '/w/spec.md', mover, opts);
+  assert.equal(
+    out,
+    [
+      '---',
+      'title: Docs / notes',
+      'epic: archive/a.md#goals',
+      'see: "./archive/a.md" # the epic',
+      'ref: EP-12',
+      'web: https://e.com/docs/a.md',
+      '---',
+      'docs/a.md in the body is plain text',
+    ].join('\n')
+  );
+});
+
+test('front matter paths of a moved file are re-based, CRLF kept; no block means no change', () => {
+  const mover = makeMover([{ from: '/w/docs/b.md', to: '/w/deep/x/b.md' }]);
+  const out = rewriteLinks('---\r\nup: ../spec.md\r\n---\r\n', '/w/docs/b.md', '/w/deep/x/b.md', mover, opts);
+  assert.equal(out, '---\r\nup: ../../spec.md\r\n---\r\n');
+  assert.equal(rewriteLinks('up: ../spec.md\n', '/w/docs/b.md', '/w/deep/x/b.md', mover, opts), null);
+});

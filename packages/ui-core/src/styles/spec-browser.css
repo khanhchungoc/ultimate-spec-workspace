@@ -665,7 +665,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active),
-.sb-jira-panel-header .sb-jira-edit-btn,
+.sb-jira-panel-header .sb-btn,
 .sb-jira-edit-actions .sb-btn:not(.primary),
 .sb-review-tray .sb-btn:not(.primary),
 .sb-review-popover .sb-btn:not(.primary) {
@@ -674,7 +674,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active):hover:not(:disabled),
-.sb-jira-panel-header .sb-jira-edit-btn:hover:not(:disabled),
+.sb-jira-panel-header .sb-btn:hover:not(:disabled),
 .sb-jira-edit-actions .sb-btn:not(.primary):hover:not(:disabled),
 .sb-review-tray .sb-btn:not(.primary):hover:not(:disabled),
 .sb-review-popover .sb-btn:not(.primary):hover:not(:disabled) {
@@ -2128,7 +2128,7 @@ body::-webkit-scrollbar-button,
   padding: var(--space-4) var(--space-4) var(--space-8) var(--space-12);
 }
 
-.sb-jira-panel-header .sb-jira-edit-btn {
+.sb-jira-panel-header .sb-jira-raw-btn {
   margin-left: auto;
 }
 
@@ -2172,6 +2172,73 @@ body::-webkit-scrollbar-button,
   font-weight: 500;
   color: var(--sb-muted);
 }
+
+.sb-fm-table-host .sb-fm-table-wrap { display: block; width: 100%; margin: 0; max-width: 100%; }
+.sb-fm-table-host .sb-fm-table { width: 100%; table-layout: fixed; }
+.sb-fm-table th:nth-child(1) { width: 28%; }
+.sb-fm-table .sb-fm-crud-key { color: var(--sb-muted); font-size: var(--text-sm); }
+.sb-fm-table .sb-fm-crud-value { min-width: 8px; max-width: 100%; overflow-wrap: anywhere; }
+.sb-fm-table .sb-cell-editable[contenteditable="true"] { cursor: text; }
+.sb-fm-table .sb-cell-editable[contenteditable="true"]:focus {
+  cursor: text;
+  outline: none;
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-bg));
+  box-shadow: inset 0 0 0 2px var(--sb-accent);
+}
+.sb-fm-table [contenteditable="true"]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--sb-muted);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.sb-fm-table .sb-fm-add-trigger td { padding: 2px 8px; }
+.sb-fm-table .sb-fm-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-add-btn:hover,
+.sb-fm-table .sb-fm-add-btn:focus-visible { color: var(--sb-fg); }
+.sb-fm-table .sb-fm-value-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
+.sb-fm-table .sb-fm-value-wrap .sb-fm-crud-value { flex: 1 1 auto; }
+.sb-fm-table .sb-fm-icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-icon-btn:hover,
+.sb-fm-table .sb-fm-icon-btn:focus-visible {
+  color: var(--sb-fg);
+  background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
+}
+/* Only here so the browser can anchor its picker next to the button; never seen or tabbed to. */
+.sb-fm-table .sb-fm-date-input { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.spec-frontmatter-link-warn {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: var(--space-4);
+  color: var(--sb-alert-warning);
+  opacity: 0.8;
+  cursor: help;
+}
+.spec-frontmatter-link-warn:hover { opacity: 1; }
+.sb-fm-add-error { color: var(--sb-danger); font-size: var(--text-xs); margin: 4px 0 8px; }
 
 .sb-jira-raw-textarea {
   width: 100%;

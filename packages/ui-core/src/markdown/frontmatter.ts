@@ -239,3 +239,90 @@ export function spliceFrontmatterValue(
 
   return segments.map((s) => s.text + s.eol).join('');
 }
+
+function findFieldEnd(lines: string[], start: number, end: number): number {
+  // Blank lines count only when more child lines follow, so the gap before the next key stays.
+  let last = start;
+  for (let i = start + 1; i < end; i++) {
+    if (!lines[i].trim()) continue;
+    if (/^(?:\s+|-\s+)/.test(lines[i])) last = i;
+    else break;
+  }
+  return last;
+}
+
+/** Adds `key: value`. With `beforeKey`, inserts above that field (and the comment lines directly above it); otherwise at the end. */
+export function addFrontmatterField(
+  markdown: string,
+  key: string,
+  value: string,
+  beforeKey: string | null = null
+): string | null {
+  if (!/^[A-Za-z0-9_.-]+$/.test(key.trim())) return null;
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  const formatted = formatYamlScalar(value);
+
+  if (!bounds) {
+    const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+    const bom = markdown.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const prefix = `---${eol}${key.trim()}: ${formatted}${eol}---${eol}${eol}`;
+    return bom + prefix + markdown.slice(bom.length);
+  }
+  if (parseFrontmatterLineMeta(markdown).some((meta) => meta.key === key.trim())) return null;
+
+  let insertAt = bounds.endIdx;
+  const before = beforeKey === null ? undefined : parseFrontmatterLineMeta(markdown).find((m) => m.key === beforeKey);
+  if (before) {
+    insertAt = before.lineIndex;
+    while (insertAt - 1 >= bounds.startIdx && /^\s*#/.test(lines[insertAt - 1])) insertAt--;
+  }
+  const next = [...segments];
+  const eol = segments[Math.max(0, insertAt - 1)]?.eol || (markdown.includes('\r\n') ? '\r\n' : '\n');
+  next.splice(insertAt, 0, { text: `${key.trim()}: ${formatted}`, eol });
+  return next.map((s) => s.text + s.eol).join('');
+}
+
+export function deleteFrontmatterField(markdown: string, key: string): string | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return null;
+  const meta = parseFrontmatterLineMeta(markdown).find((item) => item.key === key);
+  if (!meta) return null;
+
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  const next = segments.slice();
+  next.splice(meta.lineIndex, end - meta.lineIndex + 1);
+  return next.map((s) => s.text + s.eol).join('');
+}
+
+export interface DateValue {
+  /** Which native picker fits the value. */
+  input: 'date' | 'datetime-local';
+  /** The value in the picker's own format (`YYYY-MM-DD` or `YYYY-MM-DDTHH:mm`). */
+  pickerValue: string;
+  /** Separator between date and time in the file (`T` or a space). */
+  sep: 'T' | ' ';
+}
+
+/**
+ * Recognises a plain ISO date (`2026-12-31`) or date and time without seconds or zone
+ * (`2026-12-31T14:30`, `2026-12-31 14:30`). Anything else, or an impossible date, returns null.
+ */
+export function parseDateValue(text: string): DateValue | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:([T ])(\d{2}):(\d{2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const [, y, mo, d, sep, h, mi] = m;
+  const probe = new Date(Date.UTC(+y, +mo - 1, +d));
+  if (probe.getUTCFullYear() !== +y || probe.getUTCMonth() !== +mo - 1 || probe.getUTCDate() !== +d) return null;
+  if (sep === undefined) return { input: 'date', pickerValue: `${y}-${mo}-${d}`, sep: 'T' };
+  if (+h > 23 || +mi > 59) return null;
+  return { input: 'datetime-local', pickerValue: `${y}-${mo}-${d}T${h}:${mi}`, sep: sep as 'T' | ' ' };
+}
+
+/** Turns a picker value back into file text, keeping the separator the file used. */
+export function formatPickedDate(picked: string, sep: 'T' | ' '): string {
+  return picked.replace('T', sep);
+}
