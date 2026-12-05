@@ -88,7 +88,7 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
   });
   // Browsers cannot watch files. The open file is checked every 2 seconds while
   // the page is visible (agents edit it beside the browser); the whole file list
-  // only when the tab comes back, as large folders are slow to re-read.
+  // when the tab comes back and every 20 seconds, as large folders are slow to re-read.
   let checking = false;
   const check = async (withTree: boolean) => {
     if (checking || document.visibilityState !== 'visible') return;
@@ -104,6 +104,8 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
   window.addEventListener('focus', () => void check(true));
   document.addEventListener('visibilitychange', () => void check(true));
   setInterval(() => void check(false), 2000);
+  // The file list too, now and then, so links to moved files follow while the page stays in view.
+  setInterval(() => void check(true), 20000);
 }
 
 async function useFolder(folder: FileSystemDirectoryHandle) {
