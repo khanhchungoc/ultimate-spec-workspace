@@ -288,6 +288,11 @@
     "configuration": {
       "title": "Ultimate Spec Explorer",
       "properties": {
+        "baSpecBrowser.hideBreadcrumbs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Hide VS Code's file-path breadcrumb bar while an Ultimate Spec Explorer tab is active. It temporarily turns off your user-level 'breadcrumbs.enabled' setting and restores it when you switch to another tab."
+        },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",
           "default": true,
