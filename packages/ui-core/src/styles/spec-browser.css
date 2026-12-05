@@ -2206,6 +2206,29 @@ body::-webkit-scrollbar-button,
 }
 .sb-fm-table .sb-fm-add-btn:hover,
 .sb-fm-table .sb-fm-add-btn:focus-visible { color: var(--sb-fg); }
+.sb-fm-table .sb-fm-date-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
+.sb-fm-table .sb-fm-date-wrap .sb-fm-crud-value { flex: 1 1 auto; }
+.sb-fm-table .sb-fm-date-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.sb-fm-table .sb-fm-date-btn:hover,
+.sb-fm-table .sb-fm-date-btn:focus-visible {
+  color: var(--sb-fg);
+  background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
+}
+/* Only here so the browser can anchor its picker next to the button; never seen or tabbed to. */
+.sb-fm-table .sb-fm-date-input { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .sb-fm-add-error { color: var(--sb-danger); font-size: var(--text-xs); margin: 4px 0 8px; }
 
 .sb-jira-raw-textarea {

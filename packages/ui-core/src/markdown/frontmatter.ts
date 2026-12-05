@@ -297,3 +297,32 @@ export function deleteFrontmatterField(markdown: string, key: string): string | 
   next.splice(meta.lineIndex, end - meta.lineIndex + 1);
   return next.map((s) => s.text + s.eol).join('');
 }
+
+export interface DateValue {
+  /** Which native picker fits the value. */
+  input: 'date' | 'datetime-local';
+  /** The value in the picker's own format (`YYYY-MM-DD` or `YYYY-MM-DDTHH:mm`). */
+  pickerValue: string;
+  /** Separator between date and time in the file (`T` or a space). */
+  sep: 'T' | ' ';
+}
+
+/**
+ * Recognises a plain ISO date (`2026-12-31`) or date and time without seconds or zone
+ * (`2026-12-31T14:30`, `2026-12-31 14:30`). Anything else, or an impossible date, returns null.
+ */
+export function parseDateValue(text: string): DateValue | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:([T ])(\d{2}):(\d{2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const [, y, mo, d, sep, h, mi] = m;
+  const probe = new Date(Date.UTC(+y, +mo - 1, +d));
+  if (probe.getUTCFullYear() !== +y || probe.getUTCMonth() !== +mo - 1 || probe.getUTCDate() !== +d) return null;
+  if (sep === undefined) return { input: 'date', pickerValue: `${y}-${mo}-${d}`, sep: 'T' };
+  if (+h > 23 || +mi > 59) return null;
+  return { input: 'datetime-local', pickerValue: `${y}-${mo}-${d}T${h}:${mi}`, sep: sep as 'T' | ' ' };
+}
+
+/** Turns a picker value back into file text, keeping the separator the file used. */
+export function formatPickedDate(picked: string, sep: 'T' | ' '): string {
+  return picked.replace('T', sep);
+}
