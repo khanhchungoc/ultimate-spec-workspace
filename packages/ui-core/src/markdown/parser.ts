@@ -5,6 +5,13 @@ import { toString } from 'mdast-util-to-string';
 import { parseTableConfigComment } from './tableCells.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/diagramRouter.ts';
 
+const markdownParser = unified().use(remarkParse).use(remarkGfm);
+
+export interface MarkdownHeading {
+  depth: number;
+  text: string;
+}
+
 export type SpecBlockType =
   | 'frontmatter'
   | 'heading'
@@ -511,6 +518,28 @@ export function normalizeListIndentationForParsing(text: string): string {
   return out.join('\n');
 }
 
+export function extractMarkdownHeadings(text: string, maxDepth = 6): MarkdownHeading[] {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const frontmatter = extractYamlFrontmatter(lines);
+  const source = frontmatter
+    ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
+    : normalized;
+  const tree = markdownParser.parse(normalizeListIndentationForParsing(source)) as any;
+  return (tree.children ?? [])
+    .filter((node: any) => node.type === 'heading' && node.depth <= maxDepth)
+    .map((node: any) => {
+      const startLine = node.position?.start?.line ?? 1;
+      const endLine = node.position?.end?.line ?? startLine;
+      const raw = lines.slice(startLine - 1, endLine).join('\n');
+      return {
+        depth: node.depth,
+        // Keep existing outline semantics: use source text, not rendered inline text.
+        text: raw.replace(/^#{1,6}\\s+/, '').trim(),
+      };
+    });
+}
+
 export function parseSpecBlocks(text: string): SpecBlock[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -519,7 +548,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
     : normalized;
   const parseSource = normalizeListIndentationForParsing(baseSource);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
+  const tree = markdownParser.parse(parseSource) as any;
 
   const blocks: SpecBlock[] = [];
   if (frontmatter) {
