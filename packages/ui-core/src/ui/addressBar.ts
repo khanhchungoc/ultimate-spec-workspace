@@ -1,5 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
-import { matchRanges, type SearchScope, type SuggestGroup, type SuggestItem } from '../search.ts';
+import { matchRanges, sortSuggestGroups, type SearchScope, type SuggestGroup, type SuggestItem } from '../search.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 
 /** Progress of the host-side text search for the current query. */
@@ -57,7 +57,7 @@ function itemIconHtml(item: SuggestItem): string {
     if (item.kind === 'dir') {
       return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>`;
     }
-    return `<span class="sb-addr-item-icon sb-addr-item-star" aria-hidden="true">${starSvg(true)}</span>`;
+    return `<span class="sb-addr-item-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', 14)}</span>`;
   }
   if (item.group === 'headings') {
     return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('heading-2', 14)}</span>`;
@@ -149,7 +149,7 @@ function mergeGroups(syncGroups: SuggestGroup[], asyncGroups: SuggestGroup[]): S
   if (asyncGroups.length === 0) return syncGroups;
   const asyncKinds = new Set(asyncGroups.map((g) => g.kind));
   const kept = syncGroups.filter((g) => !asyncKinds.has(g.kind));
-  return [...kept, ...asyncGroups];
+  return sortSuggestGroups([...kept, ...asyncGroups]);
 }
 
 export function createAddressBar(doc: Document, host: AddressBarHost): AddressBarController {
