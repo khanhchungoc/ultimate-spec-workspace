@@ -24,6 +24,8 @@ import {
   clearRect,
   computeColHandlePosition,
   computeInsertLayout,
+  createInsertHoverStrips,
+  makeInsertLineClickable,
   computeRowHandlePosition,
   setColumnEdgeHot,
   normalizeRect,
@@ -228,7 +230,8 @@ export function mountTableEditor(
   ctxMenu.style.position = 'absolute';
   ctxMenu.style.display = 'none';
 
-  wrap.append(gridWrap, rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+  wrap.append(gridWrap, ...createInsertHoverStrips(true), rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+  makeInsertLineClickable(insertLineEl, insertMarkerBtn);
   blockEl.appendChild(wrap);
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
 
@@ -1008,6 +1011,7 @@ export function mountTableEditor(
     });
     activeInsertMarker = hit;
     insertMarkerBtn.dataset.axis = hit.axis;
+    insertLineEl.dataset.axis = hit.axis;
     insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
     insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
     insertMarkerBtn.style.display = 'inline-flex';

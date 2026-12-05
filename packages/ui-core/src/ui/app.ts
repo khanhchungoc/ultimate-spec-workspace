@@ -201,6 +201,8 @@ import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
+  createInsertHoverStrips,
+  makeInsertLineClickable,
   computeRowHandlePosition,
   setColumnEdgeHot,
   selectionToCsv,
@@ -3412,7 +3414,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     insertLineEl.setAttribute('aria-hidden', 'true');
     insertLineEl.style.display = 'none';
 
-    wrapper.append(rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+    wrapper.append(...createInsertHoverStrips(true), rowHandleBtn, colHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+    makeInsertLineClickable(insertLineEl, insertMarkerBtn);
 
     let colWidths = [...(block.table.colWidths ?? [])];
     let colgroup = tableEl.querySelector('colgroup') as HTMLTableColElement | null;
@@ -3774,6 +3777,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       activeInsertMarker = hit;
       insertMarkerBtn.dataset.axis = hit.axis;
+      insertLineEl.dataset.axis = hit.axis;
       insertMarkerBtn.setAttribute('aria-label', hit.axis === 'row' ? 'Insert row' : 'Insert column');
       insertMarkerBtn.title = hit.axis === 'row' ? 'Insert row' : 'Insert column';
       insertMarkerBtn.style.display = 'inline-flex';

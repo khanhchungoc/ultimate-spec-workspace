@@ -11,7 +11,7 @@ import type { DateValue } from '../markdown/frontmatter.ts';
 import { renderFrontmatterValueHtml, splitInlineList, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { resolveInsertTarget } from './tableEditor.ts';
-import { computeInsertLayout, computeRowHandlePosition } from './tableSelection.ts';
+import { computeInsertLayout, computeRowHandlePosition, createInsertHoverStrips, makeInsertLineClickable } from './tableSelection.ts';
 
 export interface FrontmatterTableOptions {
   entries: FrontmatterEntry[];
@@ -87,7 +87,8 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   errorEl.setAttribute('role', 'alert');
   errorEl.hidden = true;
 
-  host.append(wrapEl, errorEl, rowHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+  host.append(wrapEl, errorEl, ...createInsertHoverStrips(false), rowHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
+  makeInsertLineClickable(insertLineEl, insertMarkerBtn);
 
   /** `undefined`: no new-field row open. `null`: open at the end. A key: open above that field. */
   let draftBefore: string | null | undefined;
