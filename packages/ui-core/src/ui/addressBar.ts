@@ -6,7 +6,7 @@ export type SearchStatus = 'idle' | 'searching-index' | 'searching-files' | 'com
 
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
-  searchText?(query: string): Promise<SuggestGroup[]>;
+  searchText?(query: string, options?: { scope?: 'spec' | 'full'; withinPath?: string }): Promise<SuggestGroup[]>;
   /** Optional live-search status, used for progressive Full-search feedback. */
   getSearchStatus?(): SearchStatus;
   /** Starts a search restricted to folder and its descendants. */
@@ -54,7 +54,7 @@ function highlightHtml(value: string, query: string): string {
     match = lower.indexOf(needle, cursor);
   }
   parts.push(escapeHtml(value.slice(cursor)));
-  return parts.join('') + statusHtml;
+  return parts.join('');
 }
 
 function itemIconHtml(item: SuggestItem): string {

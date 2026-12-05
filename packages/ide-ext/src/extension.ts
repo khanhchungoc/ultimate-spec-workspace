@@ -1093,7 +1093,11 @@ function bindSpecBrowserWebview(
         case 'searchText': {
           const query = String(msg.query ?? '');
           const limit = Number(msg.limit) || 50;
-          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, { limit }));
+          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, {
+            limit,
+            scope: msg.scope,
+            withinPath: msg.withinPath,
+          }));
           break;
         }
         case 'revealFolder': {
@@ -1708,7 +1712,12 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
-      searchText: (query, opts) => callHost('searchText', { query, limit: opts?.limit }),
+      searchText: (query, opts) => callHost('searchText', {
+        query,
+        limit: opts?.limit,
+        scope: opts?.scope,
+        withinPath: opts?.withinPath,
+      }),
       revealFolder: (relativePath) => callHost('revealFolder', { relativePath }),
       onSettingsChanged: (cb) => {
         settingsChangedListeners.add(cb);
