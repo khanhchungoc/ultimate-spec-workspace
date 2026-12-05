@@ -13,8 +13,9 @@
   align-items: center;
 }
 
+/* The address bar fills the row up to the tool buttons; no spacer gap. */
 .sb-toolbar .sb-spacer {
-  flex: 0 1 16px;
+  display: none;
 }
 
 /* Keep legacy hidden filepath label truly hidden */
@@ -139,6 +140,10 @@
 .sb-addr-bookmark:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: -1px;
+}
+
+.sb-addr-field {
+  position: relative;
 }
 
 .sb-addr-dropdown {
@@ -661,6 +666,7 @@
 }
 
 .sb-home-search {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);

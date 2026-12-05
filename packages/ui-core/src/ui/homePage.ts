@@ -12,8 +12,6 @@ import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
-  onFocusSearch(): void;
-  onSearchQuery?(query: string): void;
   onSearchFolder?(path: string): void;
   onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
@@ -245,10 +243,6 @@ export function mountHomePage(
 
   function onClick(e: Event) {
     const target = e.target as HTMLElement;
-    if (target.closest('[data-home-search]')) {
-      host.onFocusSearch();
-      return;
-    }
     const actionEl = target.closest('[data-home-action]') as HTMLElement | null;
     if (!actionEl) return;
     const action = actionEl.dataset.homeAction;
@@ -285,16 +279,6 @@ export function mountHomePage(
     if (action === 'open-file') {
       const relPath = actionEl.dataset.relPath;
       if (relPath) host.onOpenFile(relPath);
-    }
-  }
-
-  function onInput(e: Event) {
-    const input = (e.target as HTMLElement).closest('[data-home-search]') as HTMLInputElement | null;
-    if (!input) return;
-    if (host.onSearchQuery) {
-      host.onSearchQuery(input.value);
-    } else {
-      host.onFocusSearch();
     }
   }
 
@@ -379,7 +363,6 @@ export function mountHomePage(
   }
 
   container.addEventListener('click', onClick);
-  container.addEventListener('input', onInput);
   container.addEventListener('dragstart', onDragStart);
   container.addEventListener('dragover', onDragOver);
   container.addEventListener('dragleave', onDragLeave);
@@ -394,7 +377,6 @@ export function mountHomePage(
     },
     destroy() {
       container.removeEventListener('click', onClick);
-      container.removeEventListener('input', onInput);
       container.removeEventListener('dragstart', onDragStart);
       container.removeEventListener('dragover', onDragOver);
       container.removeEventListener('dragleave', onDragLeave);
