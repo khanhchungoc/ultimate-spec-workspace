@@ -58,10 +58,13 @@ const rawDur = durMatch
   ? Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3])
   : 95;
 
-const introStart = Math.max(0, (trackData.beatTimes.beat0_intro ?? 2.5) - 0.15);
+// Beat names and GIF highlights come from record-demo.mjs (camera-track.json).
+const { beatTimes, highlights = [] } = trackData;
+const introStart = Math.max(0, (beatTimes.intro ?? 2.5) - 0.15);
 const trimmedDur = Math.max(10, rawDur - introStart);
-const TARGET_SEC = 88;
-const speedFactor = trimmedDur > 92 ? trimmedDur / TARGET_SEC : 1.0;
+// Speed up only as much as needed to stay near this length, so captions stay readable.
+const TARGET_SEC = 80;
+const speedFactor = Math.max(1, trimmedDur / TARGET_SEC);
 const finalDur = trimmedDur / speedFactor;
 console.log(
   `Raw: ${rawDur.toFixed(1)}s | Trim start: ${introStart.toFixed(2)}s | Final: ${finalDur.toFixed(1)}s | Speedup: ${speedFactor.toFixed(3)}x`
@@ -81,9 +84,9 @@ runFF(
     '-vf', desktopVf,
     '-c:v', 'libx264',
     '-preset', 'medium',
-    '-crf', '24',
-    '-maxrate', '840k',
-    '-bufsize', '1680k',
+    '-crf', '21',
+    '-maxrate', '1000k',
+    '-bufsize', '2000k',
     '-pix_fmt', 'yuv420p',
     '-movflags', '+faststart',
     '-an',
@@ -109,8 +112,8 @@ const rawTrack = (trackData.cameraTrack || []).map((p) => ({
   zoom: p.zoom,
 }));
 
-const endCardT = ((trackData.beatTimes.beat8_end_card ?? rawDur - 4) - introStart) / speedFactor;
-const introEndT = ((trackData.beatTimes.beat1_ai_activity ?? introStart + 3) - introStart) / speedFactor;
+const endCardT = ((beatTimes.end ?? rawDur - 4) - introStart) / speedFactor;
+const introEndT = ((beatTimes.start ?? introStart + 3) - introStart) / speedFactor;
 
 // Sample damped camera at 0.25s, then decimate to 0.75s keyframes for zoompan piecewise-linear expressions
 const dense = [];
@@ -202,13 +205,7 @@ console.log(`Mobile Zoom-Follow MP4: ${mobileMp4} (${mobileMb} MB)`);
 // Extract 5 inspection frames from the Mobile Zoom-Follow MP4
 const mobileShotsDir = path.join(WORK_DIR, 'mobile-frames');
 fs.mkdirSync(mobileShotsDir, { recursive: true });
-const sampleBeats = [
-  ['m1-ai', (trackData.beatTimes.beat1_ai_activity ?? 7) + 2.5],
-  ['m2-diff', (trackData.beatTimes.beat3_visual_diffs ?? 16) + 5.0],
-  ['m3-cite', (trackData.beatTimes.beat4_cite_for_chat ?? 25) + 14.0],
-  ['m4-mermaid', (trackData.beatTimes.beat5_mermaid_interactive ?? 48) + 8.5],
-  ['m5-spotlight', (trackData.beatTimes.beat7_editing_spotlight ?? 73) + 5.5],
-];
+const sampleBeats = highlights.map((h) => [`m-${h.name}`, h.t + h.duration / 2]);
 for (const [name, rawSec] of sampleBeats) {
   const outSec = Math.max(0.5, Math.min(finalDur - 0.5, (rawSec - introStart) / speedFactor));
   runFF(
@@ -219,28 +216,28 @@ for (const [name, rawSec] of sampleBeats) {
 
 // -----------------------------------------------------------------------------
 // 3. MARKETPLACE TEASER GIF (< 3 MB)
-//    Built from the static-frame desktop MP4 (cropped slightly to center/app area)
-//    so inter-frame GIF delta compression keeps the file compact (< 3 MB).
+//    Short clips at the highlights record-demo.mjs marked, each cropped to its area so the text
+//    stays readable at GIF size. Cut from the steady desktop cut: still frames compress well.
 // -----------------------------------------------------------------------------
 const gifPath = path.join(WORK_DIR, 'ultimate-spec-explorer-teaser.gif');
 const palettePath = path.join(WORK_DIR, 'teaser-palette.png');
+if (!highlights.length) throw new Error('No highlights in camera-track.json: run record-demo.mjs first');
 
 const toOut = (rawSec) => Math.max(0, Math.min(finalDur - 3.0, (rawSec - introStart) / speedFactor));
-const g1 = toOut((trackData.beatTimes.beat3_visual_diffs ?? 16) + 3.8);
-const g2 = toOut((trackData.beatTimes.beat4_cite_for_chat ?? 25) + 18.0);
-const g3 = toOut((trackData.beatTimes.beat5_mermaid_interactive ?? 48) + 8.5);
-const g4 = toOut((trackData.beatTimes.beat7_editing_spotlight ?? 73) + 5.0);
-
+const clips = highlights.map((h, i) => {
+  const { x, y, w, h: ch } = h.crop;
+  return (
+    `[0:v]trim=start=${toOut(h.t).toFixed(2)}:duration=${(h.duration / speedFactor).toFixed(2)},setpts=PTS-STARTPTS,` +
+    `crop=${w}:${ch}:${x}:${y},scale=960:540:flags=lanczos,setsar=1[v${i}]`
+  );
+});
 const concatFilter = [
-  `[0:v]trim=start=${g1.toFixed(2)}:duration=2.5,setpts=PTS-STARTPTS[v0]`,
-  `[0:v]trim=start=${g2.toFixed(2)}:duration=2.5,setpts=PTS-STARTPTS[v1]`,
-  `[0:v]trim=start=${g3.toFixed(2)}:duration=2.8,setpts=PTS-STARTPTS[v2]`,
-  `[0:v]trim=start=${g4.toFixed(2)}:duration=2.4,setpts=PTS-STARTPTS[v3]`,
-  `[v0][v1][v2][v3]concat=n=4:v=1:a=0,fps=8,scale=720:-1:flags=lanczos[outv]`,
+  ...clips,
+  `${highlights.map((_, i) => `[v${i}]`).join('')}concat=n=${highlights.length}:v=1:a=0,fps=8[outv]`,
 ].join(';');
 
 runFF(
-  ['-y', '-i', desktopMp4, '-filter_complex', `${concatFilter};[outv]palettegen=max_colors=80:stats_mode=diff[p]`, '-map', '[p]', palettePath],
+  ['-y', '-i', desktopMp4, '-filter_complex', `${concatFilter};[outv]palettegen=max_colors=96:stats_mode=diff[p]`, '-map', '[p]', palettePath],
   'Teaser GIF palette'
 );
 runFF(

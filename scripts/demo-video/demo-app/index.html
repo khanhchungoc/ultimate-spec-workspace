@@ -389,55 +389,62 @@
       gap: 14px;
     }
 
-    /* Clean Git diff toast overlay for Beat 7 */
-    #demo-git-diff-card {
+    /* VS Code's modal question (as asked before moving a file whose links need updating) */
+    #demo-vscode-modal {
       position: fixed;
-      right: 365px;
-      bottom: 92px;
-      width: 470px;
-      background: #0f172a;
-      color: #e2e8f0;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.42);
-      overflow: hidden;
-      z-index: 9500;
-      opacity: 0;
-      transform: translateY(14px) scale(0.98);
-      pointer-events: none;
-      transition: opacity 260ms ease, transform 260ms ease;
+      inset: 0;
+      z-index: 9600;
+      display: none;
+      justify-content: center;
+      align-items: flex-start;
+      padding-top: 170px;
+      background: rgba(15, 23, 42, 0.28);
     }
-    #demo-git-diff-card.is-visible {
-      opacity: 1;
-      transform: translateY(0) scale(1);
+    #demo-vscode-modal.is-visible { display: flex; }
+    .vscode-modal-box {
+      width: 520px;
+      padding: 22px 24px 18px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+      display: grid;
+      grid-template-columns: 40px 1fr;
+      gap: 6px 14px;
+      color: #1f2328;
     }
-    .git-diff-head {
+    .vscode-modal-icon {
+      grid-row: span 2;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #bf8700;
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 20px;
+    }
+    #demo-vscode-modal-headline { font-size: 16px; font-weight: 700; line-height: 1.4; }
+    #demo-vscode-modal-detail { font-size: 14px; line-height: 1.55; color: #57606a; white-space: pre-line; }
+    #demo-vscode-modal-buttons {
+      grid-column: 1 / -1;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 14px;
-      background: #1e293b;
-      border-bottom: 1px solid #334155;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .git-diff-stat {
-      display: flex;
+      justify-content: flex-end;
       gap: 8px;
-      font-family: "JetBrains Mono", Consolas, monospace;
-      font-size: 11px;
+      margin-top: 14px;
     }
-    .git-diff-stat .add { color: #4ade80; }
-    .git-diff-stat .del { color: #f87171; }
-    .git-diff-body {
-      padding: 10px 14px;
-      font-family: "JetBrains Mono", Consolas, monospace;
-      font-size: 11.5px;
-      line-height: 1.55;
+    #demo-vscode-modal-buttons button {
+      font: inherit;
+      font-size: 13.5px;
+      padding: 6px 14px;
+      border-radius: 4px;
+      border: 1px solid #d0d7de;
+      background: #f6f8fa;
+      color: #1f2328;
+      cursor: pointer;
     }
-    .git-diff-line.ctx { color: #94a3b8; }
-    .git-diff-line.del { background: rgba(239, 68, 68, 0.16); color: #fca5a5; padding: 1px 4px; border-radius: 3px; }
-    .git-diff-line.add { background: rgba(34, 197, 94, 0.18); color: #86efac; padding: 1px 4px; border-radius: 3px; }
+    #demo-vscode-modal-buttons button.primary { background: #0969da; border-color: #0969da; color: #fff; }
 
     /* Visual demo cursor */
     #demo-cursor {
@@ -552,20 +559,19 @@
     #demo-caption {
       position: fixed;
       left: 50%;
-      bottom: 36px;
+      bottom: 130px;
       transform: translateX(-50%) translateY(10px);
       z-index: 9700;
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 10px 20px;
+      gap: 16px;
+      padding: 18px 34px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.36);
-      color: #f8fafc;
-      font-size: 16.5px;
+      background: rgba(255, 255, 255, 0.97);
+      border: 3px solid #2563eb;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+      color: #0f172a;
+      font-size: 36px;
       font-weight: 600;
       letter-spacing: -0.01em;
       white-space: nowrap;
@@ -578,14 +584,12 @@
       transform: translateX(-50%) translateY(0);
     }
     .caption-tag {
-      padding: 3px 10px;
+      padding: 5px 16px;
       border-radius: 999px;
       background: #2563eb;
       color: #ffffff;
-      font-size: 12px;
+      font-size: 26px;
       font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
     }
   </style>
 </head>
@@ -606,7 +610,7 @@
       </div>
       <div class="ide-title-center">
         <img src="./icon.png" alt="Ultimate Spec Explorer" />
-        <span>order-settlement.md — payments-specs — Ultimate Spec Explorer</span>
+        <span>sign-up-and-login.md — mobile-app-specs</span>
       </div>
       <div class="ide-titlebar-right">
         <span class="ide-pill">Focus Mode</span>
@@ -620,7 +624,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         </div>
         <div class="act-icon is-active" title="Ultimate Spec Explorer">
-          <img src="./icon.png" alt="" style="width:20px;height:20px;border-radius:4px;" />
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v3"/><path d="M13 3v5h5"/><circle cx="8" cy="7.5" r="1.25" fill="currentColor" stroke="none"/><path d="M8 9v6h2.5M8 12h3.5"/><path d="M12 14a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2h-4l-3 2.5v-2.5a2 2 0 0 1-2-2z"/><path d="M17.5 13.5Q17.5 16.25 20.25 16.25Q17.5 16.25 17.5 19Q17.5 16.25 14.75 16.25Q17.5 16.25 17.5 13.5Z" fill="currentColor" stroke-width=".6"/></svg>
         </div>
         <div class="act-icon" title="Source Control">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
@@ -633,7 +637,7 @@
       <aside class="ide-sidebar">
         <div class="ide-pane-header">
           <span>Spec Files</span>
-          <span style="font-size:10px;color:#64748b;text-transform:none;letter-spacing:0;">payments-specs</span>
+          <span style="font-size:10px;color:#64748b;text-transform:none;letter-spacing:0;">mobile-app-specs</span>
         </div>
         <div class="ide-sidebar-body" id="spec-sidebar-host"></div>
       </aside>
@@ -642,11 +646,11 @@
         <div class="ide-tabs">
           <div class="ide-tab is-active">
             <img src="./icon.png" alt="" style="width:14px;height:14px;border-radius:3px;" />
-            <span id="ide-active-tab-name">order-settlement.md</span>
+            <span id="ide-active-tab-name">sign-up-and-login.md</span>
             <span class="ide-tab-badge">Spec Explorer</span>
           </div>
           <div class="ide-tab">
-            <span>validation-rules.md</span>
+            <span>password-rules.md</span>
           </div>
         </div>
         <div id="spec-editor-host"></div>
@@ -661,18 +665,17 @@
           <div class="chat-msg user">
             <div class="chat-msg-role"><span>You</span><span>09:14</span></div>
             <div class="chat-msg-body">
-              Tighten our Q1 settlement limits: lower dual approval to USD 20,000, move domestic cut-off to 16:30 UTC, and bump EU-SEPA &amp; SG-FAST auto-release caps.
-            </div>
+              </div>
           </div>
         </div>
         <div class="chat-composer">
           <textarea
             id="chat-input"
             class="chat-textarea"
-            placeholder="Paste citations from Ultimate Spec Explorer (Ctrl+V)..."
+            placeholder="Ask your AI assistant…"
           ></textarea>
           <div class="chat-composer-footer">
-            <span id="chat-status">Ready for citations</span>
+            <span id="chat-status">Ready</span>
             <button id="chat-send-btn" class="chat-send-btn" type="button">Send ↵</button>
           </div>
         </div>
@@ -682,8 +685,8 @@
     <footer class="ide-statusbar">
       <div class="ide-status-group">
         <span>⎇ main</span>
-        <span>payments-specs</span>
-        <span id="status-sync">Clean Markdown on disk</span>
+        <span>mobile-app-specs</span>
+        <span id="status-sync">Plain Markdown files</span>
       </div>
       <div class="ide-status-group">
         <span>UTF-8</span>
@@ -693,20 +696,14 @@
     </footer>
   </div>
 
-  <div id="demo-git-diff-card">
-    <div class="git-diff-head">
-      <span>git diff specs/order-settlement.md</span>
-      <span class="git-diff-stat"><span class="add">+2</span><span class="del">-1</span></span>
-    </div>
-    <div class="git-diff-body">
-      <div class="git-diff-line ctx">@@ -27,5 +27,6 @@</div>
-      <div class="git-diff-line ctx"> - [x] Confirm T+1 clearing schedule with Treasury Ops</div>
-      <div class="git-diff-line del">- - [ ] Approve automated fallback for weekend bank holidays</div>
-      <div class="git-diff-line add">+- [x] Approve automated fallback for weekend bank holidays</div>
-      <div class="git-diff-line add">+- **Note:** All untouched paragraphs &amp; tables stay byte-identical.</div>
+  <div id="demo-vscode-modal" role="dialog" aria-modal="true">
+    <div class="vscode-modal-box">
+      <div class="vscode-modal-icon">!</div>
+      <div id="demo-vscode-modal-headline"></div>
+      <div id="demo-vscode-modal-detail"></div>
+      <div id="demo-vscode-modal-buttons"></div>
     </div>
   </div>
-
   <div id="demo-caption">
     <span class="caption-tag" id="demo-caption-tag"></span>
     <span id="demo-caption-text"></span>

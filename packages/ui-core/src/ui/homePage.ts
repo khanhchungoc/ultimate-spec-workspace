@@ -1,0 +1,396 @@
+import {
+  buildBookmarkTree,
+  resolveBookmark,
+  type Bookmark,
+  type BookmarkFolder,
+  type BookmarkResolution,
+  type BookmarkTreeNode,
+} from '../bookmarks.ts';
+import { escapeHtml } from '../markdown/renderer.ts';
+import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+
+export interface HomePageHost {
+  onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
+  onOpenFile(relPath: string): void;
+  onFocusSearch(): void;
+  onSearchQuery?(query: string): void;
+  onCreateFolder?(name: string, parentId?: string): void;
+  onRenameBookmark?(id: string, name: string): void;
+  onRemoveBookmark?(id: string): void;
+  onMoveBookmark?(id: string, targetFolderId?: string): void;
+  onMoveFolder?(id: string, targetFolderId?: string): void;
+}
+
+export interface HomePageData {
+  bookmarks: readonly Bookmark[];
+  folders: readonly BookmarkFolder[];
+  recentBookmarkIds: readonly string[];
+  recentFiles: readonly string[];
+  workspaceRoot: string;
+  knownPaths: ReadonlySet<string>;
+  hintText?: string;
+}
+
+export interface HomePageRenderOptions {
+  collapsedFolderIds?: ReadonlySet<string>;
+  showBookmarkActions?: boolean;
+  showCreateFolder?: boolean;
+}
+
+const HOME_DRAG_MIME = 'application/x-sb-bookmark';
+
+function bookmarkIconHtml(bm: Bookmark, size = 15): string {
+  if (bm.kind === 'dir') {
+    return `<span class="sb-home-item-icon" aria-hidden="true">${iconSvg('folder', size)}</span>`;
+  }
+  return `<span class="sb-home-item-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', size)}</span>`;
+}
+
+function orderHomeNodesAvailableFirst(
+  nodes: readonly BookmarkTreeNode[],
+  workspaceRoot: string,
+  knownPaths: ReadonlySet<string>
+): BookmarkTreeNode[] {
+  const available: BookmarkTreeNode[] = [];
+  const missing: BookmarkTreeNode[] = [];
+  for (const node of nodes) {
+    if (node.kind === 'folder') {
+      available.push(node);
+    } else if (resolveBookmark(node.bookmark, workspaceRoot, knownPaths).status === 'missing') {
+      missing.push(node);
+    } else {
+      available.push(node);
+    }
+  }
+  return [...available, ...missing];
+}
+
+function bookmarkDetailText(bm: Bookmark, res: BookmarkResolution): string {
+  if (res.status === 'missing') return 'Not in this workspace';
+  return bm.anchor?.headingSlug ? `${res.relPath}#${bm.anchor.headingSlug}` : res.relPath;
+}
+
+function renderHomeTreeNodes(
+  nodes: readonly BookmarkTreeNode[],
+  data: HomePageData,
+  opts: HomePageRenderOptions,
+  depth: number
+): string {
+  const collapsed = opts.collapsedFolderIds;
+  const parts: string[] = [];
+  const ordered = orderHomeNodesAvailableFirst(nodes, data.workspaceRoot, data.knownPaths);
+
+  for (const node of ordered) {
+    const pad = 8 + depth * 16;
+    if (node.kind === 'folder') {
+      const folder = node.folder;
+      const isCollapsed = collapsed?.has(folder.id) ?? false;
+      const chevron = iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 14);
+      const folderIcon = iconSvg(isCollapsed ? 'folder' : 'folder-open', 15);
+      const children = !isCollapsed && node.children.length > 0
+        ? `<ul class="sb-home-tree-list" role="group">${renderHomeTreeNodes(node.children, data, opts, depth + 1)}</ul>`
+        : '';
+
+      parts.push(
+        `<li class="sb-home-tree-li" role="treeitem" aria-expanded="${!isCollapsed}">` +
+          `<button type="button" class="sb-home-tree-row sb-home-tree-folder" data-home-action="toggle-folder" data-bm-kind="folder" data-folder-id="${escapeHtml(folder.id)}" draggable="true" style="padding-left:${pad}px">` +
+          `<span class="sb-home-chevron" aria-hidden="true">${chevron}</span>` +
+          `<span class="sb-home-item-icon" aria-hidden="true">${folderIcon}</span>` +
+          `<span class="sb-home-row-label">${escapeHtml(folder.name)}</span>` +
+          `</button>` +
+          `${children}` +
+          `</li>`
+      );
+    } else {
+      const bm = node.bookmark;
+      const res = resolveBookmark(bm, data.workspaceRoot, data.knownPaths);
+      const missing = res.status === 'missing';
+      const detail = bookmarkDetailText(bm, res);
+      const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
+      const actions = opts.showBookmarkActions
+        ? `<span class="sb-home-row-actions">` +
+          `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
+          `</span>`
+        : '';
+
+      parts.push(
+        `<li class="sb-home-tree-li" role="treeitem">` +
+          `<div class="sb-home-tree-row sb-home-tree-bookmark${missing ? ' is-missing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" draggable="true"${titleAttr} style="padding-left:${pad}px">` +
+          `<button type="button" class="sb-home-tree-open" data-home-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>` +
+          `<span class="sb-home-spacer" aria-hidden="true"></span>` +
+          `${bookmarkIconHtml(bm)}` +
+          `<span class="sb-home-row-label">${escapeHtml(bm.label)}</span>` +
+          `<span class="sb-home-row-detail">${escapeHtml(detail)}</span>` +
+          `</button>` +
+          `${actions}` +
+          `</div>` +
+          `</li>`
+      );
+    }
+  }
+
+  return parts.join('');
+}
+
+/** Pure, XSS-safe HTML renderer for the Home page. */
+export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptions = {}): string {
+  const byId = new Map<string, Bookmark>();
+  for (const b of data.bookmarks) byId.set(b.id, b);
+
+  const recentBookmarksAvailable: Bookmark[] = [];
+  const recentBookmarksMissing: Bookmark[] = [];
+  for (const id of data.recentBookmarkIds) {
+    const bm = byId.get(id);
+    if (!bm) continue;
+    if (resolveBookmark(bm, data.workspaceRoot, data.knownPaths).status === 'missing') {
+      recentBookmarksMissing.push(bm);
+    } else {
+      recentBookmarksAvailable.push(bm);
+    }
+  }
+  const recentBookmarks = [...recentBookmarksAvailable, ...recentBookmarksMissing];
+
+  const recentFiles = data.knownPaths.size > 0
+    ? data.recentFiles.filter((p) => data.knownPaths.has(p))
+    : [...data.recentFiles];
+
+  const tree = buildBookmarkTree(data.folders, data.bookmarks);
+
+  const headerHtml =
+    `<header class="sb-home-header">` +
+    `<h1 class="sb-home-title">Ultimate Spec Explorer</h1>` +
+    (data.hintText ? `<p class="sb-home-hint">${escapeHtml(data.hintText)}</p>` : '') +
+    `<div class="sb-home-search">` +
+    `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
+    `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search files, headings, bookmarks, or text… (Ctrl+L)" aria-label="Search files, headings, bookmarks, or text" autocomplete="off" />` +
+    `</div>` +
+    `</header>`;
+
+  const recentBmHtml = recentBookmarks.length === 0
+    ? ''
+    : `<section class="sb-home-section" aria-label="Recent Bookmarks">` +
+      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Bookmarks</h2></div>` +
+      `<div class="sb-home-cards">` +
+      recentBookmarks
+        .map((bm) => {
+          const res = resolveBookmark(bm, data.workspaceRoot, data.knownPaths);
+          const missing = res.status === 'missing';
+          const detail = bookmarkDetailText(bm, res);
+          const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
+          return (
+            `<button type="button" class="sb-home-card${missing ? ' is-missing' : ''}" data-home-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>` +
+            `<span class="sb-home-card-top">${bookmarkIconHtml(bm, 16)}<span class="sb-home-card-label">${escapeHtml(bm.label)}</span></span>` +
+            `<span class="sb-home-card-detail">${escapeHtml(detail)}</span>` +
+            `</button>`
+          );
+        })
+        .join('') +
+      `</div></section>`;
+
+  const bookmarksBody = tree.length === 0
+    ? '<p class="sb-home-empty">No bookmarks yet. Click the star in the address bar to bookmark any file or heading.</p>'
+    : `<ul class="sb-home-tree-list" role="tree" aria-label="Bookmarks">${renderHomeTreeNodes(tree, data, opts, 0)}</ul>`;
+
+  const bookmarksHtml =
+    `<section class="sb-home-section sb-home-bookmarks-section" aria-label="Bookmarks">` +
+    `<div class="sb-home-section-head">` +
+    `<h2 class="sb-home-section-title">Bookmarks</h2>` +
+    `</div>` +
+    `${bookmarksBody}` +
+    `</section>`;
+
+  const recentFilesHtml = recentFiles.length === 0
+    ? ''
+    : `<section class="sb-home-section" aria-label="Recent Files">` +
+      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Files</h2></div>` +
+      `<ul class="sb-home-list">` +
+      recentFiles
+        .map((relPath) => {
+          const base = relPath.split('/').pop() ?? relPath;
+          const dir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
+          return (
+            `<li><button type="button" class="sb-home-file-row" data-home-action="open-file" data-rel-path="${escapeHtml(relPath)}" title="${escapeHtml(relPath)}">` +
+            `<span class="sb-home-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(relPath)}" aria-hidden="true">${iconSvg(getFileTreeIconName(relPath), 15)}</span>` +
+            `<span class="sb-home-row-label">${escapeHtml(base)}</span>` +
+            (dir ? `<span class="sb-home-row-detail">${escapeHtml(dir)}</span>` : '') +
+            `</button></li>`
+          );
+        })
+        .join('') +
+      `</ul></section>`;
+
+  return `<div class="sb-home">${headerHtml}${recentBmHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
+}
+
+export function mountHomePage(
+  container: HTMLElement,
+  initialData: HomePageData,
+  host: HomePageHost
+): { update(data: HomePageData): void; destroy(): void } {
+  let currentData = initialData;
+  const collapsedFolderIds = new Set<string>();
+
+  function render() {
+    container.innerHTML = renderHomePageHtml(currentData, {
+      collapsedFolderIds,
+      showBookmarkActions: Boolean(host.onRemoveBookmark),
+      showCreateFolder: Boolean(host.onCreateFolder),
+    });
+  }
+
+  function onClick(e: Event) {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-home-search]')) {
+      host.onFocusSearch();
+      return;
+    }
+    const actionEl = target.closest('[data-home-action]') as HTMLElement | null;
+    if (!actionEl) return;
+    const action = actionEl.dataset.homeAction;
+
+    if (action === 'toggle-folder') {
+      const folderId = actionEl.dataset.folderId;
+      if (!folderId) return;
+      if (collapsedFolderIds.has(folderId)) collapsedFolderIds.delete(folderId);
+      else collapsedFolderIds.add(folderId);
+      render();
+      return;
+    }
+
+    if (action === 'open-bookmark') {
+      const id = actionEl.dataset.bookmarkId;
+      const bm = currentData.bookmarks.find((b) => b.id === id);
+      if (!bm) return;
+      const res = resolveBookmark(bm, currentData.workspaceRoot, currentData.knownPaths);
+      host.onOpenBookmark(bm, res);
+      return;
+    }
+
+    if (action === 'remove-bookmark') {
+      const id = actionEl.dataset.bookmarkId;
+      if (id) host.onRemoveBookmark?.(id);
+      return;
+    }
+
+    if (action === 'open-file') {
+      const relPath = actionEl.dataset.relPath;
+      if (relPath) host.onOpenFile(relPath);
+    }
+  }
+
+  function onInput(e: Event) {
+    const input = (e.target as HTMLElement).closest('[data-home-search]') as HTMLInputElement | null;
+    if (!input) return;
+    if (host.onSearchQuery) {
+      host.onSearchQuery(input.value);
+    } else {
+      host.onFocusSearch();
+    }
+  }
+
+  let dragPayload: { kind: 'bookmark' | 'folder'; id: string } | null = null;
+
+  function clearDragHighlights() {
+    container.querySelectorAll('.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
+  }
+
+  function readDragPayload(ev: DragEvent): { kind: 'bookmark' | 'folder'; id: string } | null {
+    if (dragPayload) return dragPayload;
+    const raw = ev.dataTransfer?.getData(HOME_DRAG_MIME);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if ((parsed.kind === 'bookmark' || parsed.kind === 'folder') && typeof parsed.id === 'string') {
+        return parsed;
+      }
+    } catch {
+      // ignore malformed drag payload
+    }
+    return null;
+  }
+
+  function onDragStart(e: Event) {
+    const ev = e as DragEvent;
+    const row = (ev.target as HTMLElement).closest('.sb-home-tree-row[draggable="true"]') as HTMLElement | null;
+    if (!row) return;
+    const kind = row.dataset.bmKind as 'bookmark' | 'folder' | undefined;
+    const id = kind === 'folder' ? row.dataset.folderId : row.dataset.bookmarkId;
+    if (!kind || !id) return;
+    dragPayload = { kind, id };
+    if (ev.dataTransfer) {
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData(HOME_DRAG_MIME, JSON.stringify(dragPayload));
+      ev.dataTransfer.setData('text/plain', id);
+    }
+  }
+
+  function onDragOver(e: Event) {
+    const ev = e as DragEvent;
+    const section = (ev.target as HTMLElement).closest('.sb-home-bookmarks-section') as HTMLElement | null;
+    if (!section) return;
+    const payload = readDragPayload(ev);
+    if (!payload) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+    clearDragHighlights();
+    const folderRow = (ev.target as HTMLElement).closest('.sb-home-tree-folder') as HTMLElement | null;
+    if (folderRow) {
+      if (payload.kind === 'folder' && folderRow.dataset.folderId === payload.id) return;
+      folderRow.classList.add('is-drag-over');
+    } else {
+      section.classList.add('is-drag-over');
+    }
+  }
+
+  function onDragLeave(e: Event) {
+    const ev = e as DragEvent;
+    const folderRow = (ev.target as HTMLElement).closest('.sb-home-tree-folder') as HTMLElement | null;
+    if (folderRow) folderRow.classList.remove('is-drag-over');
+  }
+
+  function onDrop(e: Event) {
+    const ev = e as DragEvent;
+    const section = (ev.target as HTMLElement).closest('.sb-home-bookmarks-section') as HTMLElement | null;
+    const payload = readDragPayload(ev);
+    clearDragHighlights();
+    dragPayload = null;
+    if (!section || !payload) return;
+    ev.preventDefault();
+    const folderRow = (ev.target as HTMLElement).closest('.sb-home-tree-folder') as HTMLElement | null;
+    const targetFolderId = folderRow?.dataset.folderId || undefined;
+    if (payload.kind === 'folder' && targetFolderId === payload.id) return;
+    if (payload.kind === 'bookmark') host.onMoveBookmark?.(payload.id, targetFolderId);
+    else host.onMoveFolder?.(payload.id, targetFolderId);
+  }
+
+  function onDragEnd() {
+    clearDragHighlights();
+    dragPayload = null;
+  }
+
+  container.addEventListener('click', onClick);
+  container.addEventListener('input', onInput);
+  container.addEventListener('dragstart', onDragStart);
+  container.addEventListener('dragover', onDragOver);
+  container.addEventListener('dragleave', onDragLeave);
+  container.addEventListener('drop', onDrop);
+  container.addEventListener('dragend', onDragEnd);
+  render();
+
+  return {
+    update(nextData) {
+      currentData = nextData;
+      render();
+    },
+    destroy() {
+      container.removeEventListener('click', onClick);
+      container.removeEventListener('input', onInput);
+      container.removeEventListener('dragstart', onDragStart);
+      container.removeEventListener('dragover', onDragOver);
+      container.removeEventListener('dragleave', onDragLeave);
+      container.removeEventListener('drop', onDrop);
+      container.removeEventListener('dragend', onDragEnd);
+      container.innerHTML = '';
+    },
+  };
+}

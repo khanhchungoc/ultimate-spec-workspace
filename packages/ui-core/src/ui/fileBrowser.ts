@@ -28,6 +28,18 @@ import {
 } from './fileActivity.ts';
 import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
+  createBookmarksPane,
+  type BookmarksPaneController,
+  type BookmarksPaneHost,
+  type BookmarksPaneState,
+} from './bookmarksPane.ts';
+import {
+  collectKnownPaths,
+  normalizePath,
+  type Bookmark,
+  type BookmarkFolder,
+} from '../bookmarks.ts';
+import {
   changeMarkerHtml,
   groupNoteSlot,
   noMatchHtml,
@@ -43,6 +55,10 @@ import {
  * `headerActionsEl`; keep any such difference minimal and documented.
  */
 
+export interface FileBrowserBookmarksHost extends BookmarksPaneHost {
+  addBookmarkFromTree(relPath: string, kind: 'file' | 'dir'): void;
+}
+
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
   /** File text, used to list the open Markdown file's headings in the Outline pane. */
@@ -53,6 +69,8 @@ export interface FileBrowserHost {
   saveExpandedDirs(dirs: string[]): void;
   /** Persist the Outline pane's open/closed state and height. */
   saveOutline?(state: OutlineState): void;
+  /** Bookmarks pane & tree context-menu bookmarking. */
+  bookmarks?: FileBrowserBookmarksHost;
   /** Activity changed (lets the host refresh things like an "Updating" badge). */
   onActivityChange?(): void;
   /** Review mode: the user asked for a whole-file note (button or N key on a file row). */
@@ -87,6 +105,15 @@ export interface FileBrowserController {
   /** Highlight the heading in view in the Outline pane ('' for none). */
   setActiveHeading(slug: string): void;
   setOutlineState(state: Partial<OutlineState> | undefined): void;
+  setBookmarksData(data: {
+    bookmarks: readonly Bookmark[];
+    folders: readonly BookmarkFolder[];
+    workspaceRoot: string;
+    knownPaths?: ReadonlySet<string>;
+  }): void;
+  setBookmarksState(state: Partial<BookmarksPaneState> | undefined): void;
+  /** Expand a folder and its ancestors, persist, re-render, and scroll it into view. */
+  revealFolder(relPath: string): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
@@ -155,12 +182,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     save: (state) => host.saveOutline?.(state),
   });
   el.appendChild(outline.el);
-  /** The Outline's height limits depend on the room left under the filter row. */
-  function layoutOutline() {
+  const bookmarksPane: BookmarksPaneController | null = host.bookmarks
+    ? createBookmarksPane(doc, host.bookmarks)
+    : null;
+  if (bookmarksPane) el.appendChild(bookmarksPane.el);
+  /** The bottom panes' height limits depend on the room left under the filter row. */
+  function layoutBottomPanes() {
     const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    outline.layout(el.clientHeight - top);
+    const room = el.clientHeight - top;
+    outline.layout(room);
+    bookmarksPane?.layout(room);
   }
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutOutline).observe(el);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
@@ -179,6 +212,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   removeWorkspaceFolderBtnEl.addEventListener('click', () => void host.removeWorkspaceFolder?.().then(() => reload()));
 
   let cachedTree: FileTreeNode[] = [];
+  let bookmarksRaw: {
+    bookmarks: readonly Bookmark[];
+    folders: readonly BookmarkFolder[];
+    workspaceRoot: string;
+    knownPaths?: ReadonlySet<string>;
+  } | null = null;
+  function syncBookmarksPane() {
+    if (!bookmarksPane || !bookmarksRaw) return;
+    bookmarksPane.setData({
+      bookmarks: bookmarksRaw.bookmarks,
+      folders: bookmarksRaw.folders,
+      workspaceRoot: bookmarksRaw.workspaceRoot,
+      knownPaths: cachedTree.length > 0 ? collectKnownPaths(cachedTree) : (bookmarksRaw.knownPaths ?? collectKnownPaths(cachedTree)),
+    });
+  }
   /** Shown instead of the list until a tree has loaded, or when loading failed. */
   let statusText: string | null = 'Loading files…';
   let activePath = '';
@@ -645,6 +693,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
     }
     updateCollapseAllButton();
+    syncBookmarksPane();
     render();
   }
 
@@ -858,6 +907,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           render(dir);
         },
         open: (path) => activateFile(path, null),
+        onBookmark: host.bookmarks
+          ? (relPath, kind) => host.bookmarks!.addBookmarkFromTree(relPath, kind)
+          : undefined,
         nativeContextMenu: host.nativeContextMenu,
       })
     : null;
@@ -875,12 +927,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         selection.add(path);
       }
       activePath = path;
-      if (path) fileActivity.markSeen(path);
+      if (path) {
+        fileActivity.markSeen(path);
+        const clean = normalizePath(path).replace(/^\//, '');
+        const parts = clean.split('/').filter(Boolean);
+        let changed = false;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const dir = parts.slice(0, i + 1).join('/');
+          if (!expandedDirs.has(dir)) {
+            expandedDirs.add(dir);
+            changed = true;
+          }
+        }
+        if (changed) persistExpandedDirs();
+      }
       if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
       else void loadHeadings(path);
       showOutline();
       updateActivityUi();
       render();
+      if (path) {
+        const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${CSS.escape(path)}"]`);
+        row?.scrollIntoView?.({ block: 'nearest' });
+      }
     },
     updateHeadings(path, text) {
       fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
@@ -888,6 +957,36 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     setActiveHeading: (slug) => outline.setActive(slug),
     setOutlineState: (state) => outline.setState(state),
+    setBookmarksData(data) {
+      bookmarksRaw = data;
+      syncBookmarksPane();
+    },
+    setBookmarksState(state) {
+      bookmarksPane?.setState(state);
+    },
+    revealFolder(relPath) {
+      const clean = normalizePath(relPath).replace(/^\//, '');
+      if (!clean) {
+        treeEl.scrollTop = 0;
+        return;
+      }
+      const parts = clean.split('/').filter(Boolean);
+      let changed = false;
+      for (let i = 0; i < parts.length; i++) {
+        const dir = parts.slice(0, i + 1).join('/');
+        if (!expandedDirs.has(dir)) {
+          expandedDirs.add(dir);
+          changed = true;
+        }
+      }
+      if (changed) {
+        persistExpandedDirs();
+        updateCollapseAllButton();
+      }
+      render();
+      const row = findDirEl(clean);
+      row?.scrollIntoView?.({ block: 'center' });
+    },
     setExpandedDirs(dirs) {
       expandedDirs.clear();
       for (const dir of restoreExpandedDirs(dirs)) expandedDirs.add(dir);

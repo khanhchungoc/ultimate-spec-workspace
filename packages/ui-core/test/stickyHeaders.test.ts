@@ -8,6 +8,8 @@ import {
   splitFilePath,
   HEADING_ACTIVE_THRESHOLD,
   HEADING_JUMP_OFFSET,
+  headingJumpOffset,
+  headingActiveThreshold,
   STICKY_BREADCRUMB_HEIGHT,
   STICKY_TOOLBAR_HEIGHT,
 } from '../src/ui/stickyHeaders.ts';
@@ -112,4 +114,11 @@ test('shouldShowStickyTableScrollbar shows only when table overflows horizontall
   // Table is in view and bottom extends past viewport
   assert.equal(shouldShowStickyTableScrollbar(100, 1200, 1000, 600, 800), true);
   assert.equal(shouldShowStickyTableScrollbar(-300, 1200, 1000, 600, 800), true);
+});
+
+test('heading jump offset and threshold drop the breadcrumb bar height when the host hides it', () => {
+  assert.equal(headingJumpOffset(true), HEADING_JUMP_OFFSET);
+  assert.equal(headingJumpOffset(false), HEADING_JUMP_OFFSET - STICKY_BREADCRUMB_HEIGHT);
+  assert.equal(headingActiveThreshold(true), HEADING_ACTIVE_THRESHOLD);
+  assert.equal(headingActiveThreshold(false), HEADING_ACTIVE_THRESHOLD - STICKY_BREADCRUMB_HEIGHT);
 });

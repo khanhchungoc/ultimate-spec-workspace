@@ -1,4 +1,37 @@
-import type { FileMetadata, GitCommitInfo, StorageAdapter, UserSettings } from '../adapter.ts';
+import type { FileMetadata, FileTreeNode, GitCommitInfo, StorageAdapter, UserSettings } from '../adapter.ts';
+import {
+  addBookmark,
+  addFolder,
+  clipboardText,
+  collectKnownPaths,
+  deleteFolder,
+  findBlockIndex,
+  findBookmark,
+  makeTextHint,
+  moveBookmark,
+  moveFolder,
+  normalizePath,
+  pruneRecentBookmarks,
+  removeBookmark,
+  renameBookmark,
+  renameFolder,
+  resolveBookmark,
+  toAbsPath,
+  touchRecent,
+  type Bookmark,
+  type BookmarkAnchor,
+  type BookmarkFolder,
+  type BookmarkResolution,
+  type DeleteFolderMode,
+} from '../bookmarks.ts';
+import {
+  extractHeadingsFromMarkdown,
+  suggest,
+  type SearchHeading,
+  type SuggestItem,
+} from '../search.ts';
+import { createAddressBar } from './addressBar.ts';
+import { mountHomePage, type HomePageData } from './homePage.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
@@ -124,9 +157,9 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
-  HEADING_ACTIVE_THRESHOLD,
+  headingActiveThreshold,
   computeNearestScrollTop,
-  HEADING_JUMP_OFFSET,
+  headingJumpOffset,
   splitFilePath,
   computeStickyTableHeaderOffset,
   shouldShowStickyTableScrollbar,
@@ -244,6 +277,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   let htmlDiagrams: Record<string, string> = {};
   let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
+  let workspaceRoot = '';
+  let knownFiles: string[] = [];
+  let knownPaths = new Set<string>(['']);
+  const headingCache = new Map<string, SearchHeading[]>();
+  let selectedBlockAnchor: BookmarkAnchor | null = null;
+  let selectedBlockLabel = '';
+  let activeHomePage: { update(data: HomePageData): void; destroy(): void } | null = null;
+  let pendingBlockAnchor: BookmarkAnchor | null = null;
+  let bookmarkUndoTimer: ReturnType<typeof setTimeout> | null = null;
   let ideTheme: 'light' | 'dark' = 'light';
   let editingBlockId: string | null = null;
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
@@ -288,6 +330,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let isRawDocMode = false;
   /** Browser layout: the file list is a full-height left panel (`drawerPinned` = panel shown, default open). */
   const dockedPanel = adapter.capabilities.dockedFilePanel === true;
+  // The host (VS Code) draws its own heading bar or wants none; the viewer then skips its sticky heading trail.
+  const hideHeadingBar = adapter.capabilities.hideHeadingBreadcrumbs === true;
   /** VS Code: the host's own "Spec Files" sidebar replaces the in-viewer drawer entirely. */
   const hostFileList = adapter.capabilities.sidebarFileBrowser === true;
   let drawerPinned = dockedPanel;
@@ -330,7 +374,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const docHistory = createDocumentHistory();
 
   container.innerHTML = `
-    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}" data-font-size="medium">
+    <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}${hideHeadingBar ? ' sb-no-heading-breadcrumbs' : ''}" data-font-size="medium">
       <div class="sb-toolbar">
         <button class="sb-btn sb-btn-icon" id="sb-drawer-btn" type="button" aria-expanded="false" aria-controls="sb-drawer" ${dockedPanel ? 'aria-pressed="false" aria-label="Toggle side panel" title="Toggle side panel (Ctrl+B)"' : 'aria-label="Files" title="Files (Ctrl+B)"'}${hostFileList ? ' hidden' : ''}>${iconSvg(dockedPanel ? 'panel-left' : 'files', 16)}</button>
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
@@ -342,7 +386,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-redo-btn" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>${iconSvg('redo', 16)}</button>
         </div>
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
-        <span class="sb-filepath" id="sb-filepath" title="Select a spec..."><span class="sb-filepath-name">Select a spec...</span></span>
+        <div class="sb-addr-slot" id="sb-addr-slot"></div>
+        <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
@@ -355,7 +400,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
-          <button class="sb-btn sb-btn-icon" id="sb-find-btn" type="button" aria-label="Find and replace" title="Find (Ctrl+F) · Replace (Ctrl+H)">${iconSvg('search', 16)}</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
@@ -412,6 +456,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
+  const addrSlotEl = container.querySelector('#sb-addr-slot') as HTMLElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
   const fileActivityEl = container.querySelector('#sb-file-activity') as HTMLElement;
   const drawerBtnEl = container.querySelector('#sb-drawer-btn') as HTMLButtonElement;
@@ -441,10 +486,350 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
   const drawerResizerEl = container.querySelector('#sb-drawer-resizer') as HTMLElement;
+  function collectFilePaths(nodes: readonly FileTreeNode[]): string[] {
+    const out: string[] = [];
+    const walk = (items: readonly FileTreeNode[]) => {
+      for (const n of items) {
+        if (n.kind === 'file') out.push(normalizePath(n.path).replace(/^\//, ''));
+        else if (n.children?.length) walk(n.children);
+      }
+    };
+    walk(nodes);
+    return out;
+  }
+
+  function updateTreePaths(nodes: FileTreeNode[]) {
+    knownFiles = collectFilePaths(nodes);
+    knownPaths = collectKnownPaths(nodes);
+    refreshBookmarksUi();
+  }
+
+  function homeHintText(): string {
+    return hostFileList
+      ? 'Select a specification from the Spec Files sidebar, or search above.'
+      : dockedPanel
+        ? 'Select a specification from the file panel (Ctrl+B), or search above.'
+        : 'Select a specification from the Files drawer (Ctrl+B), or search above.';
+  }
+
+  function buildHomePageData(): HomePageData {
+    return {
+      bookmarks: settings.bookmarks ?? [],
+      folders: settings.bookmarkFolders ?? [],
+      recentBookmarkIds: settings.recentBookmarks ?? [],
+      recentFiles: settings.recentFiles ?? [],
+      workspaceRoot,
+      knownPaths,
+      hintText: homeHintText(),
+    };
+  }
+
+  function getResolvedBookmarksForSuggest() {
+    return (settings.bookmarks ?? []).map((bookmark) => {
+      const res = resolveBookmark(bookmark, workspaceRoot, knownPaths);
+      return res.status === 'ok'
+        ? { bookmark, relPath: res.relPath, missing: false }
+        : { bookmark, missing: true };
+    });
+  }
+
+  function getAllCachedHeadings(): SearchHeading[] {
+    const all: SearchHeading[] = [];
+    for (const list of headingCache.values()) {
+      for (const h of list) all.push(h);
+    }
+    return all;
+  }
+
+  function updateAddressBarStar() {
+    if (!activePath) {
+      addressBar.setBookmarked(false, false);
+      return;
+    }
+    const absPath = toAbsPath(workspaceRoot, activePath);
+    const existing = findBookmark(settings.bookmarks ?? [], absPath, selectedBlockAnchor ?? undefined);
+    addressBar.setBookmarked(Boolean(existing), true);
+  }
+
+  function refreshBookmarksUi() {
+    fileBrowser.setBookmarksData({
+      bookmarks: settings.bookmarks ?? [],
+      folders: settings.bookmarkFolders ?? [],
+      workspaceRoot,
+      knownPaths,
+    });
+    updateAddressBarStar();
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+  }
+
+  function updateBookmarkSettings(mutator: (current: UserSettings) => UserSettings) {
+    const next = mutator(settings);
+    const prunedRecents = pruneRecentBookmarks(next.recentBookmarks, next.bookmarks ?? []);
+    settings = { ...next, recentBookmarks: prunedRecents };
+    void adapter.saveSettings(settings);
+    refreshBookmarksUi();
+  }
+
+  function recordRecentFile(relPath: string) {
+    if (!relPath) return;
+    const nextRecents = touchRecent(settings.recentFiles, relPath, 20);
+    if (
+      settings.recentFiles?.length === nextRecents.length &&
+      settings.recentFiles.every((v, i) => v === nextRecents[i])
+    ) {
+      return;
+    }
+    settings = { ...settings, recentFiles: nextRecents };
+    void adapter.saveSettings(settings);
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+  }
+
+  function recordRecentBookmark(id: string) {
+    if (!id) return;
+    const nextRecents = touchRecent(settings.recentBookmarks, id, 10);
+    if (
+      settings.recentBookmarks?.length === nextRecents.length &&
+      settings.recentBookmarks.every((v, i) => v === nextRecents[i])
+    ) {
+      return;
+    }
+    settings = { ...settings, recentBookmarks: nextRecents };
+    void adapter.saveSettings(settings);
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+  }
+
+  function showBookmarkRemovedUndo(removed: Bookmark) {
+    if (bookmarkUndoTimer) {
+      clearTimeout(bookmarkUndoTimer);
+      bookmarkUndoTimer = null;
+    }
+    saveStatusEl.classList.remove('dirty');
+    saveStatusEl.textContent = '';
+    const text = document.createElement('span');
+    text.textContent = 'Bookmark removed ';
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'sb-btn sb-btn-compact';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', () => {
+      if (bookmarkUndoTimer) {
+        clearTimeout(bookmarkUndoTimer);
+        bookmarkUndoTimer = null;
+      }
+      updateBookmarkSettings((cur) => {
+        const list = cur.bookmarks ?? [];
+        if (list.some((b) => b.id === removed.id)) return cur;
+        return { ...cur, bookmarks: [...list, removed] };
+      });
+      flashStatus('Bookmark restored');
+    });
+    saveStatusEl.append(text, undoBtn);
+    pulseElement(saveStatusEl);
+    bookmarkUndoTimer = setTimeout(() => {
+      bookmarkUndoTimer = null;
+      if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
+    }, 5000);
+  }
+
+  function revealFolderPath(relPath: string) {
+    if (adapter.capabilities.sidebarFileBrowser && adapter.revealFolder) {
+      void adapter.revealFolder(relPath);
+      return;
+    }
+    const doReveal = () => {
+      fileBrowser.revealFolder(relPath);
+    };
+    if (!dockedPanel && !drawerEl.classList.contains('open')) {
+      void toggleDrawer(true).then(doReveal);
+    } else if (dockedPanel && !drawerPinned) {
+      void toggleDrawer(true).then(doReveal);
+    } else {
+      doReveal();
+    }
+  }
+
+  function scrollToBlockAnchor(anchor: BookmarkAnchor | null | undefined) {
+    if (!anchor) return;
+    if (anchor.headingSlug) {
+      scrollToHeadingSlug(anchor.headingSlug);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const blocks = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-block-idx]'));
+      if (blocks.length === 0) return;
+      const texts = blocks.map((el) => el.textContent ?? '');
+      const idx = findBlockIndex(anchor, texts);
+      if (idx < 0 || !blocks[idx]) return;
+      const target = blocks[idx];
+      revealIfSectionHidden(target);
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      pulseElement(target);
+    });
+  }
+
+  function openBookmark(bookmark: Bookmark, resolution: BookmarkResolution) {
+    if (resolution.status === 'missing') {
+      flashStatus(`Not in this workspace: ${bookmark.label}`);
+      return;
+    }
+    recordRecentBookmark(bookmark.id);
+    if (bookmark.kind === 'dir') {
+      revealFolderPath(resolution.relPath);
+      return;
+    }
+    const slug = bookmark.anchor?.headingSlug ?? null;
+    const hasBlockTarget = Boolean(!slug && (bookmark.anchor?.blockIndex !== undefined || bookmark.anchor?.textHint));
+    if (resolution.relPath === activePath) {
+      if (slug) scrollToHeadingSlug(slug);
+      else if (hasBlockTarget) scrollToBlockAnchor(bookmark.anchor);
+      return;
+    }
+    pendingBlockAnchor = hasBlockTarget ? bookmark.anchor ?? null : null;
+    openLinkedPath(resolution.relPath, slug);
+  }
+
+  function addBookmarkFromTree(relPath: string, kind: 'file' | 'dir') {
+    const absPath = toAbsPath(workspaceRoot, relPath);
+    const label = getFileBasename(relPath) || relPath || workspaceRoot || 'Workspace';
+    let created: Bookmark | null = null;
+    updateBookmarkSettings((cur) => {
+      const res = addBookmark(cur.bookmarks ?? [], { absPath, kind, label });
+      created = res.bookmark;
+      return { ...cur, bookmarks: res.list };
+    });
+    if (created) {
+      void adapter.copyToClipboard(clipboardText(created), label);
+      flashStatus('Bookmarked and copied path');
+    }
+  }
+
+  function toggleCurrentPageBookmark() {
+    if (!activePath) return;
+    const absPath = toAbsPath(workspaceRoot, activePath);
+    const anchor = selectedBlockAnchor ?? undefined;
+    const existing = findBookmark(settings.bookmarks ?? [], absPath, anchor);
+    if (existing) {
+      updateBookmarkSettings((cur) => ({
+        ...cur,
+        bookmarks: removeBookmark(cur.bookmarks ?? [], existing.id),
+      }));
+      showBookmarkRemovedUndo(existing);
+      return;
+    }
+    const label =
+      selectedBlockLabel ||
+      anchor?.textHint ||
+      anchor?.headingSlug ||
+      getFileBasename(activePath) ||
+      activePath;
+    let created: Bookmark | null = null;
+    updateBookmarkSettings((cur) => {
+      const res = addBookmark(cur.bookmarks ?? [], {
+        absPath,
+        kind: 'file',
+        anchor,
+        label,
+      });
+      created = res.bookmark;
+      return { ...cur, bookmarks: res.list };
+    });
+    if (created) {
+      void adapter.copyToClipboard(clipboardText(created), label);
+      flashStatus('Bookmarked and copied path');
+    }
+  }
+
+  function openTypedPath(typedPath: string) {
+    const clean = normalizePath(typedPath).replace(/^\//, '');
+    if (!clean) return;
+    if (clean === activePath) return;
+    if (!isSpecBrowserFile(clean) && adapter.openInNewTab) {
+      void adapter.openInNewTab(clean).catch(() => void loadFile(clean, null));
+      return;
+    }
+    void loadFile(clean, null);
+  }
+
+  function handleAddressBarSelect(item: SuggestItem) {
+    if (item.group === 'bookmarks') {
+      const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+      if (bm) {
+        const res = resolveBookmark(bm, workspaceRoot, knownPaths);
+        openBookmark(bm, res);
+        return;
+      }
+    }
+    if (item.kind === 'dir') {
+      revealFolderPath(item.path);
+      return;
+    }
+    if (!isSpecBrowserFile(item.path) && adapter.openInNewTab) {
+      void adapter.openInNewTab(item.path, item.headingSlug ?? null, activePath);
+      return;
+    }
+    openLinkedPath(item.path, item.headingSlug ?? null);
+  }
+
+  const addressBar = createAddressBar(document, {
+    getSuggestions: (query) =>
+      suggest(query, {
+        files: knownFiles,
+        headings: getAllCachedHeadings(),
+        recents: settings.recentFiles,
+        bookmarks: getResolvedBookmarksForSuggest(),
+      }),
+    searchText: adapter.searchText
+      ? async (query) => {
+          const textHits = await adapter.searchText!(query, { limit: 50 });
+          return suggest(query, {
+            files: knownFiles,
+            headings: getAllCachedHeadings(),
+            recents: settings.recentFiles,
+            bookmarks: getResolvedBookmarksForSuggest(),
+            textHits,
+          }).filter((g) => g.kind === 'text');
+        }
+      : undefined,
+    onSelect: (item) => handleAddressBarSelect(item),
+    onOpenPath: (typedPath) => openTypedPath(typedPath),
+    onToggleBookmark: () => toggleCurrentPageBookmark(),
+    onGoHome: () => {
+      void loadFile('');
+    },
+  });
+  addrSlotEl.appendChild(addressBar.el);
+
+  async function confirmDeleteBookmarkFolder(
+    folder: BookmarkFolder,
+    hasChildren: boolean
+  ): Promise<DeleteFolderMode | null> {
+    if (!hasChildren) return 'move-up';
+    const choice = await showConfirmDialog(rootEl, {
+      title: `Delete folder "${folder.name}"?`,
+      message: 'This bookmark folder contains items. Choose what to do with its contents.',
+      buttons: [
+        { id: 'move-up', label: 'Move contents up', primary: true },
+        { id: 'delete-all', label: 'Delete all', danger: true },
+      ],
+    });
+    if (choice === 'move-up' || choice === 'delete-all') return choice;
+    return null;
+  }
+
   // The file browser is the shared component (also the VS Code sidebar view).
   // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
   const fileBrowser = createFileBrowser(document, {
-    listTree: () => adapter.listTree(),
+    listTree: async () => {
+      const nodes = await adapter.listTree();
+      updateTreePaths(nodes);
+      return nodes;
+    },
     readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
     open: (path, headingSlug) => {
       if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
@@ -459,6 +844,62 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveOutline: (state) => {
       settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
       void adapter.saveSettings(settings);
+    },
+    bookmarks: {
+      openBookmark,
+      addBookmarkFromTree,
+      createFolder: (name, parentId) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarkFolders: addFolder(cur.bookmarkFolders ?? [], name, parentId).folders,
+        }));
+      },
+      renameBookmark: (id, name) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarks: renameBookmark(cur.bookmarks ?? [], id, name),
+        }));
+      },
+      removeBookmark: (id) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarks: removeBookmark(cur.bookmarks ?? [], id),
+        }));
+      },
+      renameFolder: (id, name) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarkFolders: renameFolder(cur.bookmarkFolders ?? [], id, name),
+        }));
+      },
+      deleteFolder: (id, mode) => {
+        updateBookmarkSettings((cur) => {
+          const res = deleteFolder(cur.bookmarkFolders ?? [], cur.bookmarks ?? [], id, mode);
+          return { ...cur, bookmarkFolders: res.folders, bookmarks: res.bookmarks };
+        });
+      },
+      moveBookmark: (id, targetFolderId) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarks: moveBookmark(cur.bookmarks ?? [], id, targetFolderId, cur.bookmarkFolders ?? []),
+        }));
+      },
+      moveFolder: (id, targetFolderId) => {
+        updateBookmarkSettings((cur) => ({
+          ...cur,
+          bookmarkFolders: moveFolder(cur.bookmarkFolders ?? [], id, targetFolderId),
+        }));
+      },
+      saveState: (state) => {
+        settings = {
+          ...settings,
+          bookmarksOpen: state.open,
+          bookmarksHeight: state.height,
+          collapsedBookmarkFolders: state.collapsedFolderIds,
+        };
+        void adapter.saveSettings(settings);
+      },
+      confirmDeleteFolder: confirmDeleteBookmarkFolder,
     },
     onActivityChange: () => updateFileActivityUi(),
     onAddFileNote: (path, anchor) =>
@@ -486,7 +927,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
   const formatBtnEl = container.querySelector('#sb-format-btn') as HTMLButtonElement;
-  const findBtnEl = container.querySelector('#sb-find-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
     if (!activePath) return;
@@ -512,7 +952,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
   rootEl.appendChild(findBar.el);
-  findBtnEl.addEventListener('click', () => (findBar.isOpen() ? findBar.close() : findBar.open(false)));
 
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -600,6 +1039,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function setFilepath(path: string) {
+    addressBar.setPath(activePath);
+    updateAddressBarStar();
     filepathEl.textContent = '';
     filepathEl.title = path;
     const { dir, name } = splitFilePath(path);
@@ -806,9 +1247,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
       outlineOpen: s.outlineOpen ?? settings.outlineOpen,
       outlineHeight: s.outlineHeight ?? settings.outlineHeight,
+      bookmarks: s.bookmarks ?? settings.bookmarks,
+      bookmarkFolders: s.bookmarkFolders ?? settings.bookmarkFolders,
+      recentBookmarks: s.recentBookmarks ?? settings.recentBookmarks,
+      recentFiles: s.recentFiles ?? settings.recentFiles,
+      bookmarksOpen: s.bookmarksOpen ?? settings.bookmarksOpen,
+      bookmarksHeight: s.bookmarksHeight ?? settings.bookmarksHeight,
+      collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
     };
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
+    fileBrowser.setBookmarksState({
+      open: settings.bookmarksOpen,
+      height: settings.bookmarksHeight,
+      collapsedFolderIds: settings.collapsedBookmarkFolders,
+    });
+    refreshBookmarksUi();
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
@@ -1322,6 +1776,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeSpotlight.handle.close();
     }
     activeSpotlight = null;
+    activeHomePage?.destroy();
+    activeHomePage = null;
+    selectedBlockAnchor = null;
+    selectedBlockLabel = '';
     activePath = relPath;
     fileBrowser.setActivePath(relPath);
     editingBlockId = null;
@@ -1339,6 +1797,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderNotices();
     collapsedHeadings.clear();
     if (!relPath) {
+      pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
       currentText = '';
@@ -1352,6 +1811,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
+      void adapter.openFile('').catch(() => {});
       return;
     }
 
@@ -1359,6 +1819,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       navHistory.push(relPath, headingSlug);
     }
     updateNavUi();
+    recordRecentFile(relPath);
 
     await adapter.openFile(relPath);
     if (loadSeq !== activeLoadSeq) return;
@@ -1552,6 +2013,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     fileBrowser.updateHeadings(relPath, currentText);
+    headingCache.set(relPath, extractHeadingsFromMarkdown(relPath, currentText));
 
     const blocks = parseSpecBlocks(currentText);
     const diagramPaths = blocks
@@ -1563,7 +2025,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
-    scrollToHeadingSlug(headingSlug);
+    if (headingSlug) {
+      pendingBlockAnchor = null;
+      scrollToHeadingSlug(headingSlug);
+    } else if (pendingBlockAnchor) {
+      const targetAnchor = pendingBlockAnchor;
+      pendingBlockAnchor = null;
+      scrollToBlockAnchor(targetAnchor);
+    }
   }
 
   function applyStickyOffsetsIn(container: HTMLElement) {
@@ -1596,7 +2065,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let lastBreadcrumbKey = '';
 
   // Page jumps (outline, breadcrumbs, links) land headings below the sticky bars.
-  document.documentElement.style.scrollPaddingTop = `${HEADING_JUMP_OFFSET}px`;
+  document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(!hideHeadingBar)}px`;
 
   /**
    * Marks the outline item for the current heading (same id that drives the
@@ -1751,6 +2220,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const canShowBreadcrumbs =
       Boolean(activePath) &&
+      !hideHeadingBar &&
       !isRawDocMode &&
       !detectMergeConflict(currentText) &&
       !activePreviewHandle;
@@ -1780,7 +2250,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       });
 
-      const trail = computeActiveHeadingTrail(headingItems, HEADING_ACTIVE_THRESHOLD);
+      const trail = computeActiveHeadingTrail(headingItems, headingActiveThreshold(!hideHeadingBar));
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
       // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
       const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
@@ -3791,6 +4261,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       toolbarHost: editHostEl,
       initialCaret,
       initialPoint,
+      onEnterAtEnd: () => {
+        if (block.type !== 'heading' || blockIdx !== blocks.length - 1) return false;
+        activeEditor?.handle.commit();
+        openInsertDraft(block.endLine, blockEl);
+        return true;
+      },
       onNavigate: (dir) => {
         const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
         // No block at all in that direction: leave the key to the browser.
@@ -4120,18 +4596,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       commentsController.clearHighlights();
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
-      docEl.innerHTML = `
-        <div class="sb-empty-state">
-          <h3>BA Spec Browser</h3>
-          <p>${hostFileList
-            ? 'Select a Markdown specification from the <strong>Spec Files</strong> sidebar to view and edit.'
-            : dockedPanel
-              ? 'Select a Markdown specification from the file panel (<code>Ctrl+B</code> to show or hide it) to view and edit.'
-              : 'Select a Markdown specification from the <strong>Files</strong> drawer (<code>Ctrl+B</code>) to view and edit.'}</p>
-        </div>
-      `;
+      if (activeHomePage) {
+        activeHomePage.update(buildHomePageData());
+      } else {
+        activeHomePage = mountHomePage(docEl, buildHomePageData(), {
+          onOpenBookmark: (bm, res) => openBookmark(bm, res),
+          onOpenFile: (relPath) => openLinkedPath(relPath, null),
+          onFocusSearch: () => addressBar.focus(),
+          onCreateFolder: (name, parentId) => {
+            updateBookmarkSettings((cur) => ({
+              ...cur,
+              bookmarkFolders: addFolder(cur.bookmarkFolders ?? [], name, parentId).folders,
+            }));
+          },
+          onRenameBookmark: (id, name) => {
+            updateBookmarkSettings((cur) => ({
+              ...cur,
+              bookmarks: renameBookmark(cur.bookmarks ?? [], id, name),
+            }));
+          },
+          onRemoveBookmark: (id) => {
+            updateBookmarkSettings((cur) => ({
+              ...cur,
+              bookmarks: removeBookmark(cur.bookmarks ?? [], id),
+            }));
+          },
+          onMoveBookmark: (id, targetFolderId) => {
+            updateBookmarkSettings((cur) => ({
+              ...cur,
+              bookmarks: moveBookmark(cur.bookmarks ?? [], id, targetFolderId, cur.bookmarkFolders ?? []),
+            }));
+          },
+          onMoveFolder: (id, targetFolderId) => {
+            updateBookmarkSettings((cur) => ({
+              ...cur,
+              bookmarkFolders: moveFolder(cur.bookmarkFolders ?? [], id, targetFolderId),
+            }));
+          },
+        });
+      }
       scheduleStickyUpdate();
       return;
+    }
+
+    if (activeHomePage) {
+      activeHomePage.destroy();
+      activeHomePage = null;
     }
 
     if (detectMergeConflict(currentText)) {
@@ -4198,6 +4708,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const blocks = parseSpecBlocks(currentText);
+    headingCache.set(activePath, extractHeadingsFromMarkdown(activePath, currentText));
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
 
@@ -5253,6 +5764,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearReviewHover();
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
+    const reviewLabelEl = reviewBtnEl.querySelector('span');
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Cite for Chat';
+    reviewBtnEl.title = on
+      ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
+      : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
     if (on) {
       hideSelectionBar();
@@ -5820,7 +6336,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   wireDetailsHoverOutline();
 
   docEl.addEventListener('click', (e) => {
-    const anchor = (e.target as HTMLElement | null)?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
+    const target = e.target as HTMLElement | null;
+    if (activePath && target && !target.closest('.sb-home')) {
+      const headingEl = target.closest('h1, h2, h3, h4, h5, h6, [data-heading-slug]') as HTMLElement | null;
+      const blockEl = target.closest('[data-block-index], .sb-block[data-block-idx]') as HTMLElement | null;
+      if (headingEl && docEl.contains(headingEl)) {
+        const explicitSlug = headingEl.getAttribute('data-heading-slug') || headingEl.id;
+        const clone = headingEl.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('.sb-collapse-btn').forEach((b) => b.remove());
+        const headingText = (clone.textContent ?? '').trim();
+        const slug = explicitSlug || slugifyHeading(headingText);
+        if (slug) {
+          selectedBlockAnchor = { headingSlug: slug };
+          selectedBlockLabel = headingText;
+          updateAddressBarStar();
+        }
+      } else if (blockEl && docEl.contains(blockEl)) {
+        const allBlocks = Array.from(docEl.querySelectorAll<HTMLElement>('[data-block-index], .sb-block[data-block-idx]'));
+        const attrIdx = blockEl.getAttribute('data-block-index') ?? blockEl.getAttribute('data-block-idx');
+        const domIdx = allBlocks.indexOf(blockEl);
+        const blockIndex = domIdx >= 0 ? domIdx : Number(attrIdx);
+        const textHint = makeTextHint(blockEl.textContent ?? '');
+        if (Number.isInteger(blockIndex) && blockIndex >= 0) {
+          selectedBlockAnchor = textHint ? { blockIndex, textHint } : { blockIndex };
+          selectedBlockLabel = textHint;
+          updateAddressBarStar();
+        }
+      } else if (selectedBlockAnchor) {
+        selectedBlockAnchor = null;
+        selectedBlockLabel = '';
+        updateAddressBarStar();
+      }
+    }
+
+    const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
     if (!anchor) return;
     const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
     if (anchor.closest('.sb-editing') && !insideTable) return;
@@ -6396,6 +6945,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ? blocks.find((b) => b.id === actionBarAnchor.blockId) ?? null
         : pendingQuoteBlock;
       performQuote(targetBlock);
+    },
+    onBookmark: () => {
+      if (!activePath) return;
+      const selText = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() ?? '';
+      const blocks = parseSpecBlocks(currentText);
+      const blockIdx = actionBarAnchor.blockId
+        ? blocks.findIndex((b) => b.id === actionBarAnchor.blockId)
+        : -1;
+      const targetBlock = blockIdx >= 0 ? blocks[blockIdx] : null;
+      let anchor: BookmarkAnchor | undefined;
+      let label = '';
+      if (targetBlock?.type === 'heading') {
+        const headingText = targetBlock.raw.replace(/^#{1,6}\s+/, '').trim();
+        const slug = slugifyHeading(headingText);
+        if (slug) anchor = { headingSlug: slug };
+        label = selText.slice(0, 60) || headingText;
+      } else if (blockIdx >= 0) {
+        const textHint = (selText || targetBlock?.raw.replace(/\s+/g, ' ').trim() || '').slice(0, 80);
+        anchor = textHint ? { blockIndex: blockIdx, textHint } : { blockIndex: blockIdx };
+        label = (selText || textHint).slice(0, 60);
+      } else if (selectedBlockAnchor) {
+        anchor = selectedBlockAnchor;
+        label = selText.slice(0, 60) || selectedBlockLabel;
+      } else if (selText) {
+        anchor = { textHint: selText.slice(0, 80) };
+        label = selText.slice(0, 60);
+      }
+      const absPath = toAbsPath(workspaceRoot, activePath);
+      const existing = findBookmark(settings.bookmarks ?? [], absPath, anchor);
+      if (existing) {
+        void adapter.copyToClipboard(clipboardText(existing), existing.label);
+        flashStatus('Already bookmarked · copied path');
+        return;
+      }
+      const finalLabel = label || getFileBasename(activePath) || activePath;
+      let created: Bookmark | null = null;
+      updateBookmarkSettings((cur) => {
+        const res = addBookmark(cur.bookmarks ?? [], {
+          absPath,
+          kind: 'file',
+          anchor,
+          label: finalLabel,
+        });
+        created = res.bookmark;
+        return { ...cur, bookmarks: res.list };
+      });
+      if (created) {
+        void adapter.copyToClipboard(clipboardText(created), finalLabel);
+        flashStatus('Bookmarked and copied path');
+      }
     },
     onEditBlock: () => {
       if (!actionBarAnchor.blockId) return;
@@ -7120,11 +7719,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   document.addEventListener('keydown', (e) => {
+    const isAddressBarKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l';
     const isFindKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
     const isReplaceKey =
       (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'h') ||
       (e.metaKey && e.altKey && e.code === 'KeyF');
-    if (isFindKey || isReplaceKey) {
+    if (isAddressBarKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      addressBar.focus();
+    } else if (isFindKey || isReplaceKey) {
       e.preventDefault();
       e.stopPropagation();
       findBar.open(isReplaceKey);
@@ -7304,11 +7908,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Live "being updated" signal: any write the host reports, for any file.
   adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
-  adapter.onTreeChanged?.(() => void fileBrowser.reload());
+  adapter.onTreeChanged?.(() => {
+    void fileBrowser.reload();
+    if (hostFileList) {
+      void adapter
+        .listTree()
+        .then((nodes) => updateTreePaths(nodes))
+        .catch(() => {});
+    }
+  });
   adapter.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
     fileBrowser.setExpandedDirs(dirs);
     fileBrowser.render();
+  });
+  adapter.onSettingsChanged?.((next) => {
+    settings = {
+      ...settings,
+      bookmarks: next.bookmarks ?? settings.bookmarks,
+      bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
+      recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
+      recentFiles: next.recentFiles ?? settings.recentFiles,
+      bookmarksOpen: next.bookmarksOpen ?? settings.bookmarksOpen,
+      bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
+      collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
+    };
+    fileBrowser.setBookmarksState({
+      open: settings.bookmarksOpen,
+      height: settings.bookmarksHeight,
+      collapsedFolderIds: settings.collapsedBookmarkFolders,
+    });
+    refreshBookmarksUi();
   });
 
   changes = createChangesController(adapter, rootEl, {
@@ -7389,11 +8019,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('resize', scheduleStickyUpdate, { passive: true });
 
   void (async () => {
-    const loadedSettings = await adapter.getSettings();
+    const [loadedSettings, root] = await Promise.all([
+      adapter.getSettings(),
+      adapter.getWorkspaceRoot ? adapter.getWorkspaceRoot().catch(() => '') : Promise.resolve(''),
+    ]);
+    workspaceRoot = root;
     if (adapter.getTheme) {
       ideTheme = await adapter.getTheme();
     }
     applySettings({ ...loadedSettings, ideTheme: loadedSettings.ideTheme ?? ideTheme });
+    void adapter
+      .listTree()
+      .then((nodes) => updateTreePaths(nodes))
+      .catch(() => {});
     const initial = await adapter.getActivePath();
     if (!initial) {
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);

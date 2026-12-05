@@ -1,89 +1,140 @@
+<!-- Generated from the repository's README.md by scripts/sync-readme.mjs. Edit that file instead. -->
+
+<div align="center">
+
 # Ultimate Spec Explorer
 
 **Created by a BA, for BAs (and everyone else).**
 
-A visual workspace for Markdown specifications in VS Code, Cursor, Kiro, and Antigravity. Read specs like modern documents, review AI changes visually, cite exact context into your AI chat, preview diagrams, and edit tables without losing clean Markdown on disk.
+Read, review and edit your specifications like a real document, with your AI assistant right beside you. Your files stay plain Markdown, so AI tools and Git keep working as before.
 
-[Install from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [Try the web version](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [View the project README](https://github.com/khanhchungoc/ultimate-spec-workspace)
+[**Install for VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Try in your browser, no install**](https://khanhchungoc.github.io/ultimate-spec-workspace/)
 
-![Ultimate Spec Explorer demo highlights](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
+Works in VS Code, Cursor, Kiro and Antigravity.
 
-- **Watch full walkthrough (1080p desktop):** [Download / play MP4](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo.mp4)
-- **Watch mobile-friendly zoom-follow walkthrough (720p):** [Download / play MP4](https://github.com/khanhchungoc/ultimate-spec-workspace/raw/main/docs/media/ultimate-spec-explorer-demo-mobile.mp4)
+</div>
 
-## Features
+![A quick tour of Ultimate Spec Explorer](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
 
-### Navigate and understand specs
+## Get started
 
-- **Spec Files sidebar:** Browse the whole workspace and see files changed by an AI agent or another editor.
-- **Outline panel:** Browse the heading hierarchy, jump between sections, and track the current section.
-- **File Metadata:** See the active file's name, path, size, modified time, line count, and word count.
-- **Front matter:** Read status, priority, and tags as document metadata.
+![Three numbered steps: click the Ultimate Spec Explorer button on the left, pick a spec, or search everything](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/01-get-started.png)
 
-### Review AI changes visually
+1. **Install** the extension from the Visual Studio Marketplace.
+2. **Open the folder** that holds your specifications.
+3. **Click the Ultimate Spec Explorer button** in the bar on the far left. Your specs appear in the **Spec Files** list.
+4. **Pick a spec**, or start from the **Home** page: your bookmarks, recent files and a search box.
 
-- External edits reload without losing your scroll position.
-- Changes made while a file was closed are highlighted when you open it: each file's last reviewed version is remembered (in the extension's own storage, not in your workspace).
-- Changes list (`Alt+Shift+C`): every Markdown file changed since you last reviewed it, with summaries and Accept / Reject per change, per file or for all.
-- Prose additions and removals appear inline.
-- Table changes show old and new cell values.
-- Changed diagrams receive an update marker.
-- Jump between changes and accept or reject individual blocks or all changes.
-- **Version History:** the right panel's History tab lists the commits that changed the open spec (following renames). Pick one to see the differences from it, hide them one by one, or restore old parts as unsaved edits.
+Markdown files open here automatically. To see the raw text, choose **Reopen Editor With… → Text Editor**.
 
-### Cite to Chat
+## Find any spec in seconds
 
-Use **Cite for Chat** or `Ctrl+Shift+Q` / `Cmd+Shift+Q` to collect context for an AI conversation:
+![Typing in the search box lists matching bookmarks, files and headings; the star bookmarks a spec; bookmarks are grouped in folders](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/02-search-bookmarks.png)
 
-- Select text and add a note.
-- Cite table rows with header context.
-- Drag over an image or diagram to create a snippet.
-- Add a whole-file note from the Spec Files sidebar.
-- Paste the complete review package into your AI chat in one step.
+Type in the search box at the top. Results are grouped into bookmarks, files, headings and matching text across the whole folder.
 
-References include file paths and line ranges. Review snippets are saved under `.spec-review/` and ignored by Git.
+Click the **star** to bookmark a spec, or a single section of it. Group bookmarks into folders, such as one per release.
 
-### Diagrams and linked specifications
+## See exactly what your AI changed
 
-- Preview Mermaid flowcharts, sequence diagrams, ERDs, use cases, C4 diagrams, and Gantt charts.
-- Edit Mermaid source and save it back to Markdown or `.mmd` / `.mermaid` files.
-- Pan, zoom, and open diagrams fullscreen.
-- Preview standalone HTML diagrams in a sandbox, edit them, and save straight back to the file (diagrams made with Ultimate Diagram 1.7.0 or later).
-- Preview any other HTML page as a normal page (its own styles, images and links) with **Open in text editor**, and cite parts of it for chat.
-- Includes the bundled **Ultimate Diagram** AI skill (optional prompt on first launch, or run **Ultimate Spec Explorer: Install Ultimate Diagram Skill** anytime) to install user-level diagram generation for Claude Code, GitHub Copilot, OpenAI Codex, Gemini CLI, Antigravity, and Kiro.
-- Open linked Markdown files and heading-specific sections in a read-only bottom-sheet preview.
-- Open a linked file in its own tab or edit it in a modal.
+![A table with old values struck out in red, new values in green, and Accept / Reject on each changed row](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/03-review-changes.png)
 
-### Confluence-like Markdown editing
+When an AI assistant or a teammate edits a spec, the changes are marked where they happened. Removed words are red, added words are green, and table cells show old → new.
 
-- Edit paragraphs and blocks in place.
-- Insert headings, lists, quotes, callouts, code, links, and task checkboxes.
-- Freeze the first table column while scrolling.
-- Resize and reorder table columns and rows.
-- Copy and paste rows, columns, and cell ranges from Excel or TSV.
-- Edit lists inside table cells.
-- Open wide tables in a fullscreen spotlight view.
-- Save with the button or `Ctrl+S` / `Cmd+S`.
+- **Accept or reject** each change, or a whole file at once.
+- The **Changes** list shows every spec that changed since you last reviewed it, including files that were closed at the time.
+- Your reading position stays put while the file updates.
 
-Surgical source updates keep unrelated Markdown stable, so visual editing does not create noisy Git diffs.
+## Compare with any earlier version
 
-## Getting started
+![An earlier version picked in History, with the words changed since then marked in the spec](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/04-history.png)
 
-1. Open a folder containing your specification files in VS Code.
-2. Select **Ultimate Spec Explorer** in the activity bar, then choose a file from **Spec Files**.
-3. Alternatively, right-click a supported file in Explorer and select **Ultimate Spec Explorer: Open**.
-4. For Markdown, use **Open With... → Ultimate Spec Explorer** when needed.
+Open **History** in the side panel and pick an earlier version. Its differences are marked in the spec, the same way as AI changes. Bring back old wording if you need it; it comes back as an unsaved edit you can check first.
 
-Use **Focus Mode** to keep the spec browser central while leaving AI Chat available beside it. Use **Save** or `Ctrl+S` / `Cmd+S` to write changes to disk.
+History needs the folder to be in Git, which most teams already use.
 
-## Supported files
+## Give your AI precise feedback
 
-Ultimate Spec Explorer renders Markdown, Mermaid (`.mmd`, `.mermaid`), standalone HTML diagrams and pages, images, Excel (`.xlsx`), delimited data (`.csv`, `.tsv`), and email metadata (`.eml`, `.msg`). Other files open in VS Code's normal editor or an installed viewer.
+![Cite for Chat in three steps: select text, or click a table row, then paste into your AI chat with file, lines and notes](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/05-cite-for-chat.png)
+
+Turn on **Cite for Chat**, then point at what needs work:
+
+- select a sentence,
+- click a table row,
+- drag a box over a picture or diagram,
+- or add a note to a whole file from the Spec Files list.
+
+Write a short note for each one. Everything is copied in one go. Paste it into your AI chat, and the AI gets the file name, the exact lines and your notes.
+
+## Discuss with reviewers
+
+![A comment on a sentence, with a reply and Reply / Resolve buttons in the side panel](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/06-comments.png)
+
+Comment on a sentence, a table row or a whole section. Reply, resolve, and see who wrote what once the file is saved to Git. Comments are stored inside the spec, so they travel with it.
+
+## Edit like a document
+
+![The column menu on a table: insert, freeze, copy as CSV or Markdown, open full screen](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/07-tables.png)
+
+Click anywhere and type. Add headings, lists, callouts, checkboxes, links and code from the toolbar.
+
+Tables work like a spreadsheet:
+
+- insert, move and resize rows and columns;
+- freeze the first columns while you scroll sideways;
+- paste straight from Excel;
+- open a wide table full screen.
+
+Saving changes only the lines you edited, so reviewers see small, clean differences.
+
+## Diagrams in place
+
+![A sign-up flowchart typed as text in the spec and shown as a diagram, with a Present button](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/08-diagrams.png)
+
+Mermaid diagrams written in a spec show as pictures: flowcharts, sequence diagrams, data models, use cases, C4 and Gantt charts. Zoom, present full screen, or edit and save them back.
+
+HTML diagrams and pages show as they would in a browser. The bundled **Ultimate Diagram** skill helps your AI assistant draw them. Accept the offer on first launch, or run **Ultimate Spec Explorer: Install Ultimate Diagram Skill** later.
+
+## Follow links without losing your place
+
+![Clicking a link to another spec opens that section right under the link](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/09-linked-specs.png)
+
+Click a link to another spec to open the linked section right under the link, or preview it in a small window. Open it in its own tab when you need more.
+
+![A web link from a table, a design board, previewed in a sheet over the spec, with Open in Tab](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/10-external-links.png)
+
+Web links in a table, such as a design board or a policy page, open in a sheet over your spec. Use **Open in Tab** to open the page in your browser. Some websites don't allow previews; open those in your browser instead.
+
+Reorganize freely: drag a spec into another folder, or rename it, in the **Spec Files** list. Links to it from other specs are updated for you, and you see which files will change before anything moves.
+
+## Opens more than Markdown
+
+Alongside specs, Ultimate Spec Explorer shows:
+
+- Mermaid files (`.mmd`, `.mermaid`) and HTML pages;
+- pictures and PDFs;
+- Excel sheets (`.xlsx`) and CSV / TSV files;
+- emails (`.eml`, `.msg`);
+- text, JSON and YAML files.
+
+Anything else opens in the editor's usual viewer.
+
+## Two ways to use it
+
+| | In VS Code, Cursor, Kiro or Antigravity | In your browser |
+|---|---|---|
+| **Best for** | Daily work beside your AI chat | A quick look without installing anything |
+| **Your files** | The folder open in your editor | A folder you pick in Chrome or Edge on a computer |
+| **Version history** | Yes | No |
+| **Move and rename files** | Yes, links update for you | No |
+| **Privacy** | Files stay in your folder | Files stay on your computer; nothing is uploaded |
+
+To use the browser version, open the [web app](https://khanhchungoc.github.io/ultimate-spec-workspace/), choose your folder, and browse.
 
 ## Requirements
 
-VS Code 1.85.0 or later. Open a workspace folder to browse its files.
+VS Code 1.85 or later, or a recent Cursor, Kiro or Antigravity.
 
 ## License
 
-MIT. The license is included with the extension.
+[MIT](https://github.com/khanhchungoc/ultimate-spec-workspace/blob/main/LICENSE)
