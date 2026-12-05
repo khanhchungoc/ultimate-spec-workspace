@@ -3426,7 +3426,44 @@ a[data-spec-link]:focus-visible,
   z-index: 7;
   border-radius: 2px;
   background: var(--sb-accent);
+  cursor: pointer;
+}
+
+/* The whole line is a click target for + (a column line only above the table, so resizing keeps its border). */
+.sb-table-insert-line::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+.sb-table-insert-line[data-axis="col"] {
   pointer-events: none;
+}
+
+.sb-table-insert-line[data-axis="col"]::before {
+  inset: 0 -5px auto;
+  height: 17px;
+  pointer-events: auto;
+}
+
+/* Invisible strips beside a table, so the + shows when the pointer is next to it, not only over it. */
+.sb-table-hover-strip {
+  position: absolute;
+  z-index: 1;
+}
+
+.sb-table-hover-strip[data-side="left"] {
+  left: -26px;
+  width: 26px;
+  top: 0;
+  bottom: 0;
+}
+
+.sb-table-hover-strip[data-side="top"] {
+  left: 0;
+  right: 0;
+  top: -16px;
+  height: 16px;
 }
 
 .sb-table-insert-marker {
