@@ -1,7 +1,7 @@
 import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
-import { parseSpecBlocks } from '../markdown/parser.ts';
+import { extractMarkdownHeadings } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
@@ -101,7 +101,7 @@ export interface FileBrowserController {
   reload(): Promise<void>;
   render(): void;
   /** The file open in the browser; `text` refreshes its heading list. */
-  setActivePath(path: string, text?: string): void;
+  setActivePath(path: string, text?: string | null): void;
   /** Refresh a file's heading list in the Outline pane. */
   updateHeadings(path: string, text: string): void;
   /** Highlight the heading in view in the Outline pane ('' for none). */
@@ -131,12 +131,11 @@ export function isMarkdownFile(filePath: string): boolean {
 }
 
 export function extractHeadingsUpToH3(md: string): Heading[] {
-  return parseSpecBlocks(md)
-    .filter((b) => b.type === 'heading' && (b.depth ?? 1) <= 3)
-    .map((b) => {
-      const text = b.raw.replace(/^#{1,6}\s+/, '').trim();
-      return { depth: b.depth ?? 1, text, slug: slugifyHeading(text) };
-    });
+  return extractMarkdownHeadings(md, 3).map(({ depth, text }) => ({
+    depth,
+    text,
+    slug: slugifyHeading(text),
+  }));
 }
 
 
@@ -944,8 +943,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         if (changed) persistExpandedDirs();
       }
-      if (text !== undefined) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
-      else void loadHeadings(path);
+      if (text !== undefined && text !== null) fileHeadingsCache.set(path, extractHeadingsUpToH3(text));
+      else if (text === undefined) void loadHeadings(path);
       showOutline();
       updateActivityUi();
       render();
