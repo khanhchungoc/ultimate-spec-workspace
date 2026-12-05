@@ -647,7 +647,7 @@ body::-webkit-scrollbar-button,
 }
 
 /* The panel button keeps its slot when it is not offered, so the other buttons never shift. */
-.sb-toolbar-view-tools #sb-right-panel-btn[hidden] {
+.sb-toolbar #sb-right-panel-btn[hidden] {
   display: inline-flex;
   visibility: hidden;
 }
@@ -2124,14 +2124,6 @@ body::-webkit-scrollbar-button,
   border-bottom: 1px solid var(--sb-border);
 }
 
-.sb-doc-top-accordions.is-narrow-only,
-.sb-doc-top-accordions > .sb-narrow-only {
-  display: none;
-}
-
-.sb-doc-outline-body {
-  padding: var(--space-4) var(--space-4) var(--space-8) var(--space-12);
-}
 
 .sb-jira-panel-header .sb-jira-raw-btn {
   margin-left: auto;
@@ -2502,46 +2494,19 @@ body::-webkit-scrollbar-button,
   }
 }
 
+/* Narrow window: an open side panel floats over the page's right edge instead of squeezing the text. */
 @media (max-width: 960px) {
-  .sb-doc-top-accordions.is-narrow-only,
-  .sb-doc-top-accordions > .sb-narrow-only {
-    display: block;
-  }
-
-  #sb-rp-tab-outline,
-  #sb-rp-pane-outline {
-    display: none;
-  }
-
-  .sb-right-panel .sb-comments-pane[hidden] {
-    display: block;
-  }
-
-  #sb-rp-tab-comments {
-    color: var(--sb-fg);
-    border-bottom-color: var(--sb-accent);
-  }
-
-  .sb-main-layout {
-    flex-direction: column;
-    padding-right: 0;
-    gap: var(--space-8);
-  }
-
-  .sb-main-layout > .sb-doc {
-    width: 100%;
-    box-sizing: border-box;
-    padding-bottom: var(--space-32);
-  }
-
   .sb-right-panel {
-    position: static;
-    width: 100%;
+    position: fixed;
+    top: 60px;
+    right: 0;
+    width: min(280px, 85vw);
     flex: none;
-    height: auto;
-    overflow: visible;
-    box-sizing: border-box;
-    padding: 0 var(--space-24) var(--space-32) 60px;
+    z-index: var(--sb-z-sticky);
+    padding: var(--space-20) var(--space-12) var(--space-16);
+    background: var(--sb-bg);
+    border-left: 1px solid var(--sb-border);
+    box-shadow: var(--sb-shadow-lg);
   }
 }
 
