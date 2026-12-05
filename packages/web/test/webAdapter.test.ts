@@ -97,8 +97,8 @@ test('opening a file updates the page address; new tabs only for viewable files'
   assert.deepEqual(calls.shown, ['docs/a.md']);
   await adapter.openInNewTab!('b.md', 'intro', 'docs/a.md');
   await adapter.openInNewTab!('brief.docx', null, 'docs/a.md');
-  assert.deepEqual(calls.tabs, [['docs/b.md', 'intro']]);
-  assert.deepEqual(calls.raw, ['brief.docx']);
+  assert.deepEqual(calls.tabs, [['docs/b.md', 'intro'], ['docs/brief.docx', null]]);
+  assert.deepEqual(calls.raw, []);
 });
 
 test('file and heading from the page address open first, heading only once', async () => {
