@@ -418,6 +418,13 @@ async function runFileOp(op: FileOp): Promise<FileOpResult> {
     reviewed.delete(from);
     if (copy !== undefined) reviewed.set(to, copy);
   }
+  // Bookmarks follow the moved files, as in the extension.
+  const abs = (rel: string) => `${WORKSPACE_ROOT}/${rel}`;
+  const movedAbs = new Map([...moved].map(([from, to]) => [abs(from), abs(to)]));
+  if (settings.bookmarks?.some((b) => movedAbs.has(b.absPath))) {
+    const bookmarks = settings.bookmarks.map((b) => (movedAbs.has(b.absPath) ? { ...b, absPath: movedAbs.get(b.absPath)! } : b));
+    void adapter.saveSettings({ ...settings, bookmarks });
+  }
   // Reviewed copies get the same link fixes, so only earlier, unreviewed changes stay marked.
   for (const p of updates.keys()) {
     const at = moved.get(p) ?? p;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bookmarks now follow a file or folder you move or rename in the Spec Files list, so they keep working instead of greying out.
 - Bookmarks, Home page, and browser-style address bar:
   - Collapsible **Bookmarks** section in the file browser (sidebar and drawer) with nested folders, create/rename/delete/drag-to-move, right-click "Bookmark" on files and folders, and greyed-out state for targets outside the current workspace.
   - Browser-style **address bar** (`Ctrl+L` / `Cmd+L`) with grouped fuzzy suggestions (Bookmarks, Files, Headings, and full-text matches across non-code files) plus a **star button** that toggles bookmarks (including selected blocks/headings) and copies the full path to the clipboard.
