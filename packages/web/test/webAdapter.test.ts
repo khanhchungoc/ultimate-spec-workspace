@@ -406,6 +406,16 @@ test('searchText finds matches in md, txt, json with markdown headingSlug and ex
   ]);
 
   assert.deepEqual(await adapter.searchText!('   '), []);
+
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'spec' })).map((hit) => hit.path).sort(), [
+    'config.json', 'docs/spec.md', 'notes.txt',
+  ]);
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'full' })).map((hit) => hit.path).sort(), [
+    'config.json', 'docs/spec.md', 'notes.txt', 'scripts/run.py', 'src/Service.cs', 'src/app.ts',
+  ]);
+  assert.deepEqual((await adapter.searchText!('checkout', { scope: 'full', withinPath: 'docs' })).map((hit) => hit.path), [
+    'docs/spec.md',
+  ]);
 });
 
 test('searchText respects limit and skips binary files (extension and NUL bytes)', async () => {

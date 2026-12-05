@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { EXCLUDED_CODE_EXTENSIONS, searchWorkspaceText } from '../src/searchText.ts';
+import { EXCLUDED_CODE_EXTENSIONS, MAX_INDEXED_SPEC_FILES, searchWorkspaceText } from '../src/searchText.ts';
 import { EXCLUDED_CODE_EXTENSIONS as UI_CORE_EXCLUDED } from '../../ui-core/src/search.ts';
 
 function withTempWorkspace(fn: (root: string) => void): void {
@@ -17,6 +17,20 @@ function withTempWorkspace(fn: (root: string) => void): void {
 
 test('EXCLUDED_CODE_EXTENSIONS stays in exact sync with ui-core SSOT', () => {
   assert.deepEqual([...EXCLUDED_CODE_EXTENSIONS].sort(), [...UI_CORE_EXCLUDED].sort());
+});
+
+test('indexed spec capacity is 10,000 and scope and folder filters work', () => {
+  assert.equal(MAX_INDEXED_SPEC_FILES, 10_000);
+  withTempWorkspace((root) => {
+    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'docs/spec.md'), 'needle', 'utf8');
+    fs.writeFileSync(path.join(root, 'docs/code.ts'), 'needle', 'utf8');
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'needle', 'utf8');
+    const files = ['docs/spec.md', 'docs/code.ts', 'notes.txt'];
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle').map((h) => h.path), ['docs/spec.md', 'notes.txt']);
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle', { scope: 'full' }).map((h) => h.path), ['docs/spec.md', 'docs/code.ts', 'notes.txt']);
+    assert.deepEqual(searchWorkspaceText(root, files, 'needle', { scope: 'full', withinPath: 'docs' }).map((h) => h.path), ['docs/spec.md', 'docs/code.ts']);
+  });
 });
 
 test('matches case-insensitively and tracks latest markdown headingSlug', () => {
