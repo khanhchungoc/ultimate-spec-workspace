@@ -113,6 +113,8 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 
 **Option C: Both A and B behind a setting.** This is the most flexible option, and the most to test.
 
+**Status:** Option A done. Markdown editor tabs and preview tabs no longer keep their page loaded while hidden; the Focus Mode tab and the sidebar still do. Each tab saves its state (open file, unsaved edits, review notes, scroll position, collapsed sections, raw-file toggle) through VS Code's per-tab state, and restores it when the page reloads. Side panel and drawer choices already live in the shared settings. Messages the extension sends to a hidden tab (switch file, add note, review notice, folder search, syntax colours, reviewed-copy updates) wait in a per-tab queue until the reloaded page reports it is ready. Undo and redo history is not restored. A block still being typed in is saved to the buffer when the tab is hidden. Edits inside a diagram editor that is not yet saved are not restored. Still to check inside real VS Code: step V4.
+
 **Recommendation:** Option A for editor and preview tabs. It fixes the cause without changing how people open files. Ship it after Phases 1–2, so the gains can be measured separately.
 
 ### Phase 4: Guard rails (low risk, about 0.5 day)
@@ -131,6 +133,7 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 | V2 | Unit test: `renderTree` does not visit children of closed folders. The file-activity tracker stays within its cap. | Phase 1 |
 | V3 | Manual baseline, before and after each phase: open a real code repository with `node_modules`, open 10 spec tabs, run `npm install`, and record memory in **Help → Open Process Explorer**. | Each phase |
 | V4 | Phase 3 only: switch away from and back to tabs with unsaved edits, review notes, scroll position and open panels. Nothing may be lost. | Phase 3 |
+| V5 | Repeat V3 and V4 in Cursor, Antigravity and Kiro (VS Code-based editors that install the same `.vsix`): open two specs, make an unsaved edit and a review note in one, switch tabs and back, confirm nothing is lost and memory drops in each editor's Process Explorer. | Phase 3 |
 
 ## 5. Confirm on your machine (5 minutes, no code)
 

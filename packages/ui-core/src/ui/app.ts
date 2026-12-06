@@ -216,6 +216,13 @@ import {
   type BlockRect,
 } from './scrollAnchor.ts';
 import { openTableSpotlightDialog, type TableSpotlightHandle } from './tableSpotlight.ts';
+import {
+  buildViewState,
+  decideDirtyRestore,
+  layoutFor,
+  parseViewState,
+  type ViewState,
+} from './viewState.ts';
 import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
@@ -382,6 +389,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const toggledDetails = new Set<string>();
   const navHistory = createNavigationHistory();
   const docHistory = createDocumentHistory();
+  // Tab state kept by the host so a reloaded page (VS Code unloads hidden tabs) comes back as it was left.
+  // Nothing is saved until the first load is done, so a half-built page never overwrites good state.
+  let viewStateReady = false;
+  let startupSettled = false;
+  let viewStateTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastViewStateJson = '';
+  let pendingHeadingSlug: string | null = null;
 
   container.innerHTML = `
     <div class="sb-root${adapter.capabilities.hostShowsFilePath ? ' sb-host-shows-path' : ''}${dockedPanel ? ' sb-docked' : ''}${hideHeadingBar ? ' sb-no-heading-breadcrumbs' : ''}" data-font-size="medium">
@@ -1829,12 +1843,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function loadFile(
     relPath: string,
     headingSlug?: string | null,
-    options?: { recordHistory?: boolean }
+    options?: { recordHistory?: boolean; restore?: ViewState | null; restoreMovedFile?: boolean }
   ) {
     if (relPath !== activePath && !(await confirmLeaveDirtyDiagrams())) {
       fileBrowser.setActivePath(activePath);
       return;
     }
+    // After a failed restore the first user navigation starts saving state again.
+    if (startupSettled) viewStateReady = true;
+    pendingHeadingSlug = headingSlug || null;
     const loadSeq = ++activeLoadSeq;
     clearFlashTimer();
     endCompareState();
@@ -2026,10 +2043,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (loadSeq !== activeLoadSeq) return;
     currentText = diskText;
     savedText = currentText;
-    // Reuse loaded text for the shared outline instead of reading the active file again.
-    fileBrowser.setActivePath(relPath, currentText);
     // Highlight everything changed since the user last reviewed this file (even while it was closed).
     lastReviewedText = reviewedCopy ?? currentText;
+    // Unsaved edits from before the tab was unloaded come back as the buffer; if the file changed
+    // meanwhile, that is handled like an outside change that arrived while the buffer was dirty.
+    const dirtyRestore = decideDirtyRestore(options?.restore ?? null, relPath, diskText, options?.restoreMovedFile);
+    if (dirtyRestore.kind === 'reapply') {
+      currentText = dirtyRestore.text;
+      isDirty = true;
+    } else if (dirtyRestore.kind === 'conflict') {
+      currentText = dirtyRestore.text;
+      savedText = dirtyRestore.baseText;
+      isDirty = true;
+      pendingExternal = dirtyRestore.diskText;
+      renderNotices();
+    }
+    // Reuse loaded text for the shared outline instead of reading the active file again.
+    fileBrowser.setActivePath(relPath, currentText);
     diffEntries = [];
     syncFocusModeClasses();
     if (isMarkdownFile(relPath)) reviewedCopyPath = relPath;
@@ -2106,8 +2136,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docHistory.reset(currentText);
     recomputeDiffs();
     updateSaveUi();
+    const savedLayout = layoutFor(options?.restore ?? null, relPath, currentText);
+    if (savedLayout) {
+      savedLayout.collapsed.forEach((id) => collapsedHeadings.add(id));
+      savedLayout.details.forEach((id) => toggledDetails.add(id));
+      isRawDocMode = savedLayout.raw;
+      rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
+    }
     renderDocument();
-    if (headingSlug) {
+    if (savedLayout?.scroll) {
+      restoreScrollPosition(savedLayout.scroll, relPath, loadSeq);
+    } else if (headingSlug) {
       pendingBlockAnchor = null;
       scrollToHeadingSlug(headingSlug);
     } else if (pendingBlockAnchor) {
@@ -2424,6 +2463,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     syncEditSep();
     scheduleReviewedCopySave();
+    scheduleViewStateSave();
   }
 
   function applyDocumentMutation(nextText: string) {
@@ -4435,6 +4475,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     applyDetailsCollapse(blockEls);
     scheduleStickyUpdate();
+    scheduleViewStateSave();
   }
 
   /**
@@ -4656,6 +4697,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function renderDocument() {
+    scheduleViewStateSave();
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
     requestAnimationFrame(() => diffOverview.refresh());
@@ -5850,6 +5892,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const counts = countReviewNotesByPath(reviewNotes);
     fileBrowser.setReviewState({ active: reviewMode, counts });
     adapter.reviewStateChanged?.({ active: reviewMode, counts: Object.fromEntries(counts) });
+    scheduleViewStateSave();
   }
 
   /** Every change re-copies the whole list, so one paste always carries every note. */
@@ -5866,7 +5909,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     copyReviewNotes();
   }
 
-  function setReviewMode(on: boolean) {
+  function setReviewMode(on: boolean, restored?: { notes: ReviewNote[]; snipSeq: number }) {
     if (on === reviewMode) return;
     if (on) exitCompare();
     reviewMode = on;
@@ -5887,8 +5930,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (on) {
       hideSelectionBar();
       // Snips from the previous review were kept until now so the agent could still read them.
-      void adapter.clearReviewSnips?.().catch(() => undefined);
-      reviewSnipSeq = 0;
+      // A review brought back after a tab reload keeps its snips and notes.
+      if (!restored) void adapter.clearReviewSnips?.().catch(() => undefined);
+      reviewSnipSeq = restored?.snipSeq ?? 0;
+      if (restored) reviewNotes = restored.notes;
       reviewTray = createReviewTray(document, {
         onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
@@ -5897,6 +5942,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }, { supportsSnips: true });
       rootEl.appendChild(reviewTray.el);
       renderReviewTray();
+      if (restored) paintReviewMarks();
     } else {
       reviewTray?.destroy();
       reviewTray = null;
@@ -8092,9 +8138,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('resize', () => syncBottomLeftBars(), { passive: true });
 
   // Closing the tab or window: write any pending reviewed copy now.
-  window.addEventListener('pagehide', () => flushReviewedCopySave());
+  window.addEventListener('pagehide', () => {
+    flushReviewedCopySave();
+    flushViewState();
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushReviewedCopySave();
+    if (document.visibilityState === 'hidden') {
+      flushReviewedCopySave();
+      flushViewState();
+    }
     // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
     else if (hostFileList) {
       void adapter
@@ -8168,7 +8220,75 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   window.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
+  window.addEventListener('scroll', () => {
+    pendingHeadingSlug = null;
+    scheduleViewStateSave();
+  }, { passive: true });
   window.addEventListener('resize', scheduleStickyUpdate, { passive: true });
+
+  // ── Tab state (see viewState.ts) ──────────────────────────────────────────
+
+  function captureViewState(): ViewState {
+    const anchor = activePath && !isRawDocMode
+      ? captureScrollAnchor(collectVisibleBlockRects(docEl), window.innerHeight)
+      : null;
+    return buildViewState({
+      path: activePath,
+      heading: pendingHeadingSlug,
+      isDirty,
+      currentText,
+      savedText,
+      review: { active: reviewMode, notes: reviewNotes, snipSeq: reviewSnipSeq },
+      scroll: anchor ? { blockId: anchor.id, offset: anchor.offsetTop, y: window.scrollY } : null,
+      collapsed: collapsedHeadings,
+      details: toggledDetails,
+      raw: isRawDocMode,
+    });
+  }
+
+  function writeViewState() {
+    viewStateTimer = null;
+    if (!viewStateReady || !adapter.saveViewState) return;
+    const state = captureViewState();
+    const json = JSON.stringify(state);
+    if (json === lastViewStateJson) return;
+    lastViewStateJson = json;
+    adapter.saveViewState(state);
+  }
+
+  /** Saves a moment after the last change; the page can be destroyed without warning while hidden. */
+  function scheduleViewStateSave() {
+    if (!adapter.saveViewState || !viewStateReady || viewStateTimer) return;
+    viewStateTimer = setTimeout(writeViewState, 250);
+  }
+
+  /** The tab is going away: save right now. A block still being typed in is kept in the buffer first. */
+  function flushViewState() {
+    if (!adapter.saveViewState || !viewStateReady) return;
+    if (viewStateTimer) clearTimeout(viewStateTimer);
+    if (activeEditor && activeEditorDirty) activeEditor.handle.commit();
+    writeViewState();
+  }
+
+  /** Puts the page back to the saved scroll anchor; images and diagrams may still be settling, so it retries once. */
+  function restoreScrollPosition(
+    saved: { blockId: string; offset: number; y: number },
+    relPath: string,
+    loadSeq: number
+  ) {
+    const apply = () => {
+      if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+      const el = docEl.querySelector<HTMLElement>(`.sb-block[data-block-id="${CSS.escape(saved.blockId)}"]`);
+      if (!el || el.classList.contains('sb-section-hidden')) {
+        window.scrollTo(0, saved.y);
+        return;
+      }
+      const delta = el.getBoundingClientRect().top - saved.offset;
+      if (Math.abs(delta) > 0.5) window.scrollTo(0, Math.max(0, window.scrollY + delta));
+    };
+    requestAnimationFrame(apply);
+    setTimeout(apply, 400);
+  }
 
   void (async () => {
     const [loadedSettings, root] = await Promise.all([
@@ -8185,6 +8305,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       .then((nodes) => updateTreePaths(nodes))
       .catch(() => {});
     const initial = await adapter.getActivePath();
+    // State from before this page was unloaded. The host's current file wins; edits made on a
+    // file that has since been moved still come back (the move keeps the same text).
+    const saved = parseViewState(adapter.getViewState?.());
+    const restore: ViewState | null =
+      saved && initial && saved.path === initial
+        ? saved
+        : saved?.dirty && initial
+          ? { ...saved, path: initial, heading: undefined }
+          : null;
     if (!initial) {
       navHistory.push('');
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
@@ -8193,9 +8322,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const initialHeading = adapter.consumeInitialHeading
         ? await adapter.consumeInitialHeading(initial)
         : null;
-      await loadFile(initial, initialHeading);
+      await loadFile(initial, initialHeading ?? restore?.heading ?? null, {
+        restore,
+        restoreMovedFile: Boolean(restore && saved && saved.path !== initial),
+      });
     }
+    if (saved?.review && !reviewMode) setReviewMode(true, saved.review);
     changes?.layout();
     changes?.start();
-  })();
+  })().then(
+    () => {
+      startupSettled = true;
+      viewStateReady = true;
+      scheduleViewStateSave();
+      adapter.viewReady?.();
+    },
+    (err) => {
+      // The saved state stays untouched until the user opens something; queued host messages still go out.
+      console.error(err);
+      startupSettled = true;
+      adapter.viewReady?.();
+    }
+  );
 }
