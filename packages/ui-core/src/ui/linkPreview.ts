@@ -6,7 +6,6 @@ import {
 import { iconSvg } from './icons.ts';
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile } from '../previews/previewTypes.ts';
-import { mountCodeFileView } from './codeFileView.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
 export interface LinkPreviewCallbacks {
@@ -92,6 +91,8 @@ async function mountLinkPreviewBody(
   if (isCancelled()) return;
   if (isPlainTextFile(parsed.targetPath)) {
     // Same editor view as the main page (line numbers, fold, colours), read-only here.
+    const { mountCodeFileView } = await import('./codeFileView.ts');
+    if (isCancelled()) return;
     bodyEl.innerHTML = '';
     const host = bodyEl.ownerDocument.createElement('div');
     host.className = 'sb-code-file';

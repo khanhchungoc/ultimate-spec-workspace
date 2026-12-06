@@ -81,6 +81,8 @@ export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
   if (moved === null || dirty === null) return [];
   const dirtySet = new Set(parseNameList(dirty));
   const updated: string[] = [];
+  const toSet: Array<{ key: string; text: string }> = [];
+  const toDelete: string[] = [];
   for (const rel of parseNameList(moved)) {
     if (!isMarkdown(rel)) continue;
     const abs = path.join(repoRoot, rel);
@@ -93,7 +95,7 @@ export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
         git(gitPath, ['show', `${newHead}:${rel}`], repoRoot),
       ]);
       if (copy === null || before === null || after === null || lf(copy) !== lf(before)) continue;
-      await store.set(key, after);
+      toSet.push({ key, text: after });
       updated.push(key);
       continue;
     }
@@ -103,9 +105,11 @@ export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
     } catch {
       text = null; // removed by the move
     }
-    if (text === null) await store.delete(key);
-    else await store.set(key, text);
+    if (text === null) toDelete.push(key);
+    else toSet.push({ key, text });
     updated.push(key);
   }
+  if (toSet.length) await store.setMany(toSet);
+  if (toDelete.length) await store.deleteMany(toDelete);
   return updated;
 }

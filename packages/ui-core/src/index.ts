@@ -38,6 +38,7 @@ export type {
   ReviewSyncState,
   StorageAdapter,
   StorageCapabilities,
+  UndoHistorySnapshot,
   UserSettings,
 } from './adapter.js';
 export {
