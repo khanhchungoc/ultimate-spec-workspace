@@ -6,7 +6,7 @@ import {
   detectLiveMarkdownTrigger,
   handleEditorFormattingShortcut,
 } from '../src/ui/richEditHelpers.ts';
-import { mountVisualBlockEditor } from '../src/ui/blockEditor.ts';
+import { isCalloutTrailingLineEmpty, mountVisualBlockEditor } from '../src/ui/blockEditor.ts';
 import { createActionBar } from '../src/ui/actionBar.ts';
 import { mountTableEditor } from '../src/ui/tableEditor.ts';
 import { createDocumentHistory } from '../src/ui/documentHistory.ts';
@@ -1000,5 +1000,119 @@ test('table Tab and Shift+Tab immediately activate cell editing on the target ce
     assert.equal(doc.activeElement, cells[2]);
 
     handle.cancel();
+  });
+});
+
+test('Enter inside heading splits heading or adds new line below without removing heading', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const row = doc.createElement('div');
+    row.className = 'sb-heading-row';
+    const h1 = doc.createElement('h1');
+    const textNode = doc.createTextNode('HelloWorld');
+    h1.appendChild(textNode);
+    row.appendChild(h1);
+    blockEl.appendChild(row);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'h1', type: 'heading', depth: 1, startLine: 1, endLine: 1, raw: '# HelloWorld' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onSplitParagraph: (beforeMd, afterMd) => {
+          splits.push({ beforeMd, afterMd });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(textNode, 10);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const endEnter = makeKeyEvent('Enter', { target: h1 });
+    h1.dispatchEvent(endEnter);
+    assert.equal(endEnter.defaultPrevented, true);
+
+    range.setStart(textNode, 5);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const midEnter = makeKeyEvent('Enter', { target: h1 });
+    h1.dispatchEvent(midEnter);
+    assert.equal(midEnter.defaultPrevented, true);
+
+    assert.deepEqual(splits, [
+      { beforeMd: '# HelloWorld', afterMd: '' },
+      { beforeMd: '# Hello', afterMd: 'World' },
+    ]);
+
+    handle.detach?.();
+  });
+});
+
+test('Enter on empty bullet or numbered list item exits list to new line', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ul = doc.createElement('ul');
+    const li1 = doc.createElement('li');
+    li1.appendChild(doc.createTextNode('First'));
+    const li2 = doc.createElement('li');
+    li2.appendChild(doc.createElement('br'));
+    ul.append(li1, li2);
+    blockEl.appendChild(ul);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'l1', type: 'list', startLine: 1, endLine: 2, raw: '- First\n- ' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onSplitParagraph: (beforeMd, afterMd) => {
+          splits.push({ beforeMd, afterMd });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(li2, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const enterEv = makeKeyEvent('Enter', { target: ul });
+    ul.dispatchEvent(enterEv);
+    assert.equal(enterEv.defaultPrevented, true);
+    assert.deepEqual(splits, [{ beforeMd: '- First', afterMd: '' }]);
+
+    handle.detach?.();
+  });
+});
+
+test('isCalloutTrailingLineEmpty detects empty trailing line in standard blockquote', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const bq = doc.createElement('blockquote');
+    bq.appendChild(doc.createTextNode('Quote text'));
+    const br = doc.createElement('br');
+    bq.appendChild(br);
+    blockEl.appendChild(bq);
+    doc.body.appendChild(blockEl);
+
+    const range = doc.createRange();
+    range.setStart(bq, 2);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    assert.equal(isCalloutTrailingLineEmpty(blockEl as any), true);
   });
 });
