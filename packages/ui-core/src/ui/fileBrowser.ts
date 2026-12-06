@@ -4,6 +4,7 @@ export type { FileMenuAction };
 import { extractMarkdownHeadings } from '../markdown/parser.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
+import { matchRanges } from '../search.ts';
 import {
   TREE_BASE_PAD,
   TREE_ICON,
@@ -565,7 +566,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const dirManage = manageAttrs(n.path);
       return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
-    if (q && !n.path.toLowerCase().includes(q)) return '';
+    if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
     const isActive = n.path === activePath;
     const activeCls = isActive ? ' active' : '';
@@ -573,13 +574,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
       // Ghost row: the file is gone from disk; click dismisses it.
       const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-      return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
+      return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
     const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
     const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {

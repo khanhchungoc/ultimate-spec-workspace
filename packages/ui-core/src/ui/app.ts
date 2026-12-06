@@ -7,7 +7,13 @@ import {
   recordVisit,
   removeHistoryEntry,
 } from '../accessHistory.ts';
-import { mountAccessHistoryPage, type AccessHistoryPageHandle } from './accessHistoryPage.ts';
+import {
+  closeHistoryView as closeHistoryViewState,
+  mountAccessHistoryPage,
+  toggleHistoryView as toggleHistoryViewState,
+  type AccessHistoryPageHandle,
+  type HistoryViewToggleHost,
+} from './accessHistoryPage.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import type {
   AuthorUncertainty,
@@ -660,45 +666,50 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
+  function renderAccessHistoryView() {
+    docEl.style.minHeight = '';
+    lastRenderedPath = '';
+    conflictHostEl.innerHTML = '';
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+    if (activeHomePage) {
+      activeHomePage.destroy();
+      activeHomePage = null;
+    }
+    if (activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    } else {
+      activeHistoryPage = mountAccessHistoryPage(
+        docEl,
+        { entries: accessHistory, knownPaths },
+        {
+          onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
+          onRemoveEntry: (id) => {
+            accessHistory = removeHistoryEntry(accessHistory, id);
+            void adapter.saveAccessHistory?.(accessHistory);
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+          },
+          onClearHistory: (range: ClearHistoryRange) => {
+            accessHistory = clearHistoryByRange(accessHistory, range);
+            void adapter.saveAccessHistory?.(accessHistory);
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+          },
+          onClose: () => closeHistoryView(),
+        }
+      );
+      activeHistoryPage.focusSearch();
+    }
+    scheduleStickyUpdate();
+  }
+
   function updateAddressBarBookmark() {
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -769,6 +780,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     void loadFile(HISTORY_VIEW_PATH, null, options);
+  }
+
+  const historyToggleHost: HistoryViewToggleHost = {
+    getActivePath: () => activePath,
+    canGoBack: () => navHistory.canGoBack(),
+    goBack: () => navigateBack(),
+    openHome: () => void loadFile('', null),
+    openHistory: () => openHistoryView(),
+  };
+
+  function closeHistoryView() {
+    closeHistoryViewState(historyToggleHost);
+  }
+
+  function toggleHistoryView() {
+    toggleHistoryViewState(historyToggleHost);
   }
 
   function recordRecentFile(relPath: string) {
@@ -5084,43 +5111,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setFilepath(activePath || 'No file selected');
 
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -5912,43 +5903,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     hostEl.innerHTML = '';
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -6826,7 +6781,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
-  accessHistoryBtnEl.addEventListener('click', () => openHistoryView());
+  accessHistoryBtnEl.addEventListener('click', () => toggleHistoryView());
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
