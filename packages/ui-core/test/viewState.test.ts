@@ -103,3 +103,27 @@ test('layout only applies to the text it was taken on', () => {
   assert.equal(layoutFor(state, 'b.md', 'mine'), null);
   assert.equal(layoutFor(null, 'a.md', 'mine'), null);
 });
+
+test('dirty state tracks whether unsaved edits match review baseline across tab switches', () => {
+  const synced = buildViewState(input({ reviewInSync: true, reviewedText: 'mine' }));
+  const syncedParsed = parseViewState(JSON.parse(JSON.stringify(synced)));
+  assert.equal(syncedParsed?.dirty?.reviewInSync, true);
+  assert.equal(syncedParsed?.dirty?.reviewedText, undefined);
+  assert.deepEqual(decideDirtyRestore(syncedParsed, 'a.md', 'base'), {
+    kind: 'reapply',
+    text: 'mine',
+    reviewInSync: true,
+  });
+
+  const diverged = buildViewState(input({ reviewInSync: false, reviewedText: 'earlier-review' }));
+  const divergedParsed = parseViewState(JSON.parse(JSON.stringify(diverged)));
+  assert.deepEqual(decideDirtyRestore(divergedParsed, 'a.md', 'changed-on-disk'), {
+    kind: 'conflict',
+    text: 'mine',
+    baseText: 'base',
+    diskText: 'changed-on-disk',
+    reviewInSync: false,
+    reviewedText: 'earlier-review',
+  });
+});
+

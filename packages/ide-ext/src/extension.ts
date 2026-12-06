@@ -1101,7 +1101,7 @@ async function openSpecFileInNewTab(
     return;
   }
 
-  if (ext === '.md') {
+  if (ext === '.md' || ext === '.mmd' || ext === '.mermaid') {
     if (forceNewTab) {
       forceNewTabPaths.add(fsKey);
       setTimeout(() => forceNewTabPaths.delete(fsKey), 10_000);

@@ -919,3 +919,47 @@ export function placeCaretAtEdge(el: HTMLElement, edge: 'start' | 'end'): void {
   sel.removeAllRanges();
   sel.addRange(range);
 }
+
+function fragmentHasMeaningfulContent(
+  frag: DocumentFragment,
+  editableEl: HTMLElement
+): boolean {
+  frag.querySelectorAll('[contenteditable="false"]').forEach((el) => el.remove());
+  if ((frag.textContent ?? '').length > 0) return true;
+  if (frag.querySelector('img, input, hr')) return true;
+  const brs = frag.querySelectorAll('br');
+  if (brs.length === 0) return false;
+  const editableEmpty =
+    (editableEl.textContent ?? '').length === 0 && !editableEl.querySelector('img, input, hr');
+  return !(editableEmpty && brs.length === 1);
+}
+
+/**
+ * True when the collapsed caret sits at the very start (`edge === 'start'`) or very end
+ * (`edge === 'end'`) of `editableEl`'s editable content.
+ */
+export function isCaretAtBlockEdge(editableEl: HTMLElement, edge: 'start' | 'end'): boolean {
+  if (typeof window === 'undefined') return false;
+  const sel = window.getSelection?.();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+  const range = sel.getRangeAt(0);
+  if (!editableEl.contains(range.startContainer)) return false;
+
+  if (edge === 'start') {
+    const firstLi = editableEl.querySelector('li') as HTMLElement | null;
+    if (firstLi) {
+      const closestLi = findClosestListItem(range.startContainer, editableEl);
+      return closestLi === firstLi && isCaretAtStartOfListItem(range, firstLi);
+    }
+  }
+
+  const doc = editableEl.ownerDocument;
+  const checkRange = doc.createRange();
+  checkRange.selectNodeContents(editableEl);
+  if (edge === 'start') {
+    checkRange.setEnd(range.startContainer, range.startOffset);
+  } else {
+    checkRange.setStart(range.startContainer, range.startOffset);
+  }
+  return !fragmentHasMeaningfulContent(checkRange.cloneContents(), editableEl);
+}
