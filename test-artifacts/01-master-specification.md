@@ -480,7 +480,6 @@ sequenceDiagram
 
 ```mermaid
 ---
----
 title: "Scroll-Freeze & Navigation Pipeline"
 ---
 flowchart TB
@@ -513,14 +512,7 @@ flowchart TB
   UpdateCrumb & PinCols & UnpinThead --> Ready
   class lane_main c1
   classDef c1 fill:#e0f2fe
-  Start --> CheckMerge -->|"Yes"| MergeBanner --> LockEditor
-  CheckMerge -->|"No"| ParseMD --> ExtractMeta --> BuildTree --> MountDiagrams --> ObserveScroll --> ScrollVert
-  ScrollVert -->|"Yes"| UpdateCrumb
-  ScrollVert -->|"No"| CheckTable -->|"Yes"| PinThead --> PinCols
-  CheckTable -->|"No"| UnpinThead
-  UpdateCrumb & PinCols & UnpinThead --> Ready
-  class lane_main c1
-  classDef c1 fill:#e0f2fe
+```
 
 ### 4.7 Embedded HTML, SVG & Raster Assets
 
