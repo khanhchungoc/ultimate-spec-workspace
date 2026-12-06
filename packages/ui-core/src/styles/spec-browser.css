@@ -4188,6 +4188,36 @@ th:focus-within .sb-col-handle-btn,
   position: relative;
 }
 
+.sb-diagram-lazy-placeholder {
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sb-surface, var(--sb-bg));
+  color: var(--sb-muted);
+}
+
+.sb-diagram-lazy-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.sb-diagram-lazy-badge {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--sb-border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.sb-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
+}
+
 /* Click-to-interact shield: lets the page scroll until the diagram is clicked. */
 .sb-diagram-card.is-diagram-active,
 .sb-diagram-card.is-diagram-selected {
