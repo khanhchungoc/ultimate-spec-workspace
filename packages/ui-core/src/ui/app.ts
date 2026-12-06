@@ -151,7 +151,14 @@ import {
   isPlainTextFile,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
-import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
+import {
+  applyInlineFormat,
+  isCalloutTrailingLineEmpty,
+  mountVisualBlockEditor,
+  openLinkPopover,
+  stripSlashQueryAtCaret,
+  type EditorHandle,
+} from './blockEditor.ts';
 import {
   buildFileMetadataEntries,
   createFileMetadataSection,
@@ -191,6 +198,7 @@ import {
   STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
   computeStickyTableHeaderOffset,
+  computeSettingsPopoverPosition,
   shouldShowStickyTableScrollbar,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
@@ -230,6 +238,7 @@ import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
+  computeTableMenuPosition,
   createInsertHoverStrips,
   makeInsertLineClickable,
   computeRowHandlePosition,
@@ -1896,10 +1905,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
 
 
+  function positionSettingsPopover() {
+    const btnRect = settingsBtnEl.getBoundingClientRect();
+    if (btnRect.width === 0 && btnRect.height === 0) return;
+    const pos = computeSettingsPopoverPosition(
+      btnRect,
+      { width: settingsPopEl.offsetWidth || 240, height: settingsPopEl.offsetHeight || 280 },
+      { width: window.innerWidth || 1280, height: window.innerHeight || 720 }
+    );
+    settingsPopEl.style.top = `${pos.top}px`;
+    settingsPopEl.style.left = `${pos.left}px`;
+    settingsPopEl.style.right = 'auto';
+  }
+
   function setSettingsOpen(open: boolean) {
     settingsPopEl.classList.toggle('open', open);
     settingsBtnEl.classList.toggle('active', open);
     settingsBtnEl.setAttribute('aria-expanded', String(open));
+    if (open) {
+      positionSettingsPopover();
+    }
     if (open && !dockedPanel && !drawerPinned && drawerEl.classList.contains('open')) {
       void toggleDrawer(false);
     }
@@ -4177,11 +4202,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ctxMenu.style.display = 'block';
       const wrapperRect = wrapper.getBoundingClientRect();
       const btnRect = anchorBtn.getBoundingClientRect();
-      const menuWidth = ctxMenu.offsetWidth || 180;
-      const rawLeft = btnRect.left - wrapperRect.left;
-      const clampedLeft = Math.max(0, Math.min(Math.max(0, wrapper.clientWidth - menuWidth), rawLeft));
-      ctxMenu.style.top = `${Math.round(btnRect.bottom - wrapperRect.top + 4)}px`;
-      ctxMenu.style.left = `${Math.round(clampedLeft)}px`;
+      const pos = computeTableMenuPosition(
+        btnRect,
+        { top: wrapperRect.top, left: wrapperRect.left, width: wrapper.clientWidth },
+        { width: ctxMenu.offsetWidth || 180, height: ctxMenu.offsetHeight || 200 },
+        window.innerHeight || 720
+      );
+      ctxMenu.classList.toggle('is-open-up', pos.flipped);
+      ctxMenu.style.top = `${pos.top}px`;
+      ctxMenu.style.left = `${pos.left}px`;
     };
 
     rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
@@ -4831,11 +4860,59 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
+    const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
       initialCaret,
       initialPoint,
+      onSlashCommand: isCalloutBlock
+        ? {
+            onOpen: (query) => {
+              actionBarAnchor = {
+                blockId: block.id,
+                afterLine: block.endLine,
+                target: { kind: 'block', line: block.startLine },
+              };
+              activeCalloutSlashCleanup = () => {
+                stripSlashQueryAtCaret(blockEl);
+                const startLine = block.startLine;
+                activeEditor?.handle.commit();
+                const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+                if (refreshed) actionBarAnchor.afterLine = refreshed.endLine;
+              };
+              actionBar.openInsertMenu(blockEl);
+              actionBar.setMenuFilter(query);
+            },
+            onFilter: (query) => {
+              actionBar.setMenuFilter(query);
+            },
+            onKeyDown: (e) => {
+              if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+                return actionBar.focusMenu();
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                return actionBar.pickFirstMenuItem();
+              }
+              return false;
+            },
+            onClose: () => {
+              activeCalloutSlashCleanup = null;
+              if (actionBar.getMode() === 'insert') actionBar.close();
+            },
+          }
+        : undefined,
       onEnterAtEnd: () => {
+        if (isCalloutBlock) {
+          if (!isCalloutTrailingLineEmpty(blockEl)) return false;
+          const startLine = block.startLine;
+          activeEditor?.handle.commit();
+          const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+          const refreshedEl = refreshed
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
+            : null;
+          openInsertDraft(refreshed?.endLine ?? block.endLine, refreshedEl);
+          return true;
+        }
         if (block.type !== 'heading' || blockIdx !== blocks.length - 1) return false;
         activeEditor?.handle.commit();
         openInsertDraft(block.endLine, blockEl);
@@ -7570,6 +7647,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     deleteRange(range.startLine, range.endLine);
   }
 
+  let activeCalloutSlashCleanup: (() => void) | null = null;
   const actionBar = createActionBar(rootEl, {
     onInlineFormat: (cmd, triggerBtn) => {
       applySelectionInlineFormat(cmd, triggerBtn);
@@ -7578,6 +7656,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySelectionClearFormatting();
     },
     onInsertSyntax: (kind) => {
+      activeCalloutSlashCleanup?.();
+      activeCalloutSlashCleanup = null;
       discardInsertDraft();
       insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
     },
@@ -8868,7 +8948,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     pendingHeadingSlug = null;
     scheduleViewStateSave();
   }, { passive: true });
-  window.addEventListener('resize', scheduleStickyUpdate, { passive: true });
+  window.addEventListener(
+    'resize',
+    () => {
+      scheduleStickyUpdate();
+      if (settingsPopEl.classList.contains('open')) positionSettingsPopover();
+    },
+    { passive: true }
+  );
 
   // ── Tab state (see viewState.ts) ──────────────────────────────────────────
 
