@@ -58,3 +58,37 @@ export function makeExcludeMatcher(
     return false;
   };
 }
+
+/**
+ * Dependency, build and cache folders. File lists still show them (as VS Code's Explorer
+ * does) but read their contents only when opened, and ignore file changes inside them:
+ * walking them up front made the sidebar slow to start and laggy in code repositories.
+ */
+export const LAZY_DIR_NAMES: ReadonlySet<string> = new Set([
+  'node_modules',
+  'bin',
+  'obj',
+  'dist',
+  'out',
+  'build',
+  'target',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.next',
+  '.nuxt',
+  '.gradle',
+  '.vscode-test',
+]);
+
+/** True when a folder of this name is read only when opened. */
+export function isLazyDirName(name: string): boolean {
+  return LAZY_DIR_NAMES.has(name);
+}
+
+/** True when a path ("a/node_modules/x/y.js") lies inside a folder that is read only when opened. */
+export function isInsideLazyDir(relPath: string): boolean {
+  const segments = relPath.replace(/\\/g, '/').split('/').filter(Boolean);
+  return segments.slice(0, -1).some(isLazyDirName);
+}

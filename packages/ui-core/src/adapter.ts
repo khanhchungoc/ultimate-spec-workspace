@@ -6,6 +6,8 @@ export interface FileTreeNode {
   path: string;
   kind: 'file' | 'dir';
   children?: FileTreeNode[];
+  /** Folder not read yet (dependency / build folder): its children come from `listDir` when opened. */
+  lazy?: boolean;
 }
 
 export interface FileMetadata {
@@ -157,6 +159,8 @@ export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
   listTree(rootPath?: string): Promise<FileTreeNode[]>;
+  /** One level of a `lazy` folder from `listTree` (its sub-folders are lazy too). */
+  listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;
   readBinary?(relativePath: string, docRelativePath?: string): Promise<Uint8Array>;

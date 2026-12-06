@@ -23,6 +23,8 @@ import { applyRootTheme } from './rootTheme.ts';
 /** What a host (the VS Code sidebar view) provides to the standalone file browser. */
 export interface FileBrowserViewHost {
   listTree(): Promise<FileTreeNode[]>;
+  /** One level of a lazy (dependency / build) folder. */
+  listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null): void;
@@ -122,6 +124,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
 
   const browser = createFileBrowser(document, {
     listTree: () => host.listTree(),
+    listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     readText: (path) => host.readFile(path),
     open: (path, headingSlug) => host.open(path, headingSlug),
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),

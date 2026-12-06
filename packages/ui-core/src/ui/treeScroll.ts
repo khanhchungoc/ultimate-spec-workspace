@@ -1,3 +1,5 @@
+import type { FileTreeNode } from '../adapter.ts';
+
 /**
  * Returns the direct parent folder path for a file path, or '' for root-level files.
  */
@@ -23,4 +25,23 @@ export function isTreeDirCollapsed(
   filterQuery: string
 ): boolean {
   return !filterQuery.trim() && !expandedDirs.has(dirPath);
+}
+
+/** Deepest level of any row (0 = top), also below closed folders. */
+export function maxTreeDepth(nodes: FileTreeNode[], depth = 0): number {
+  let max = nodes.length ? depth : 0;
+  for (const n of nodes) {
+    if (n.kind === 'dir' && n.children?.length) max = Math.max(max, maxTreeDepth(n.children, depth + 1));
+  }
+  return max;
+}
+
+/** The folder node at `dirPath`, or undefined. */
+export function findDirNode(nodes: FileTreeNode[], dirPath: string): FileTreeNode | undefined {
+  for (const n of nodes) {
+    if (n.kind !== 'dir') continue;
+    if (n.path === dirPath) return n;
+    if (dirPath.startsWith(`${n.path}/`)) return findDirNode(n.children ?? [], dirPath);
+  }
+  return undefined;
 }
