@@ -434,6 +434,11 @@ const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
 const pendingHeadingByPath = new Map<string, string>();
 /** Every open spec browser webview, to keep their file lists in step. */
 const specBrowserWebviews = new Set<vscode.Webview>();
+/** Panel-specific file handling fed by the single workspace watcher below. */
+const specBrowserFileEventHandlers = new Set<(
+  uri: vscode.Uri,
+  kind: 'created' | 'changed' | 'deleted'
+) => void>();
 /** Each open panel's "show this file at its new place" hook, for moves and renames. */
 const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>();
 
@@ -730,7 +735,6 @@ function bindSpecBrowserWebview(
   };
   moveFollowers.add(followMoves);
 
-  const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
   // New and deleted files: report them so the file list can mark them and refresh.
   const postFileEvent = (uri: vscode.Uri, kind: 'created' | 'deleted') => {
     if (wasOwnChange(uri.fsPath)) return;
@@ -743,10 +747,11 @@ function bindSpecBrowserWebview(
     }
     safePostMessage(webviewPanel, { type: 'fileActivity', path: rel, kind });
   };
-  const createSub = watcher.onDidCreate((uri) => postFileEvent(uri, 'created'));
-  const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
-
-  const watcherSub = watcher.onDidChange((uri) => {
+  const handleFileEvent = (uri: vscode.Uri, kind: 'created' | 'changed' | 'deleted') => {
+    if (kind === 'created' || kind === 'deleted') {
+      postFileEvent(uri, kind);
+      return;
+    }
     if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath) || isFolderEvent(uri.fsPath, 'changed')) return;
     const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
     if (!changedRel || hasSkippedDirSegment(changedRel)) return;
@@ -1223,6 +1228,7 @@ function bindSpecBrowserWebview(
       reply(false, undefined, err instanceof Error ? err.message : String(err));
     }
   });
+  specBrowserFileEventHandlers.add(handleFileEvent);
 
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
@@ -1245,10 +1251,7 @@ function bindSpecBrowserWebview(
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
     removeSnipFolder();
     viewStateSub.dispose();
-    watcherSub.dispose();
-    createSub.dispose();
-    deleteSub.dispose();
-    watcher.dispose();
+    specBrowserFileEventHandlers.delete(handleFileEvent);
     themeSub.dispose();
     msgSub.dispose();
     onDispose?.();
@@ -1475,6 +1478,18 @@ function watchGitMoves(context: vscode.ExtensionContext) {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  // One workspace watcher feeds all open panels. A watcher per panel multiplies native
+  // file-system subscriptions and event processing in large or active workspaces.
+  const sharedWatcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
+  const dispatchFileEvent = (uri: vscode.Uri, kind: 'created' | 'changed' | 'deleted') => {
+    for (const handler of specBrowserFileEventHandlers) handler(uri, kind);
+  };
+  context.subscriptions.push(
+    sharedWatcher,
+    sharedWatcher.onDidCreate((uri) => dispatchFileEvent(uri, 'created')),
+    sharedWatcher.onDidChange((uri) => dispatchFileEvent(uri, 'changed')),
+    sharedWatcher.onDidDelete((uri) => dispatchFileEvent(uri, 'deleted'))
+  );
   if (context.storageUri) {
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
   }
