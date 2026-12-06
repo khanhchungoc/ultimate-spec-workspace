@@ -1,18 +1,19 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { spawnSync } from 'child_process';
+import { execFile } from 'child_process';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
-import { currentSyntaxCss } from './syntaxThemeLoader';
+import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
 import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
+import { createUndoHistoryStore, type UndoHistorySnapshot, type UndoHistoryStore } from './undoHistoryStore';
 import { rebaselineAfterGitMove } from './gitSync';
 import type { ReviewedScanResult, ScanFile } from './reviewedScan';
 import { createReviewedScanCache } from './reviewedScanCache';
@@ -200,6 +201,7 @@ async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
 const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
 
 function pushSyntaxColors() {
+  if (specBrowserWebviews.size === 0) return;
   const css = currentSyntaxCss();
   for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'syntaxColors', css });
 }
@@ -214,54 +216,80 @@ function getIdeThemeKind(): 'light' | 'dark' {
 /** VS Code's `files.exclude` for a folder: the file lists hide what its Explorer hides. */
 /** One matcher per root folder, rebuilt when `files.exclude` changes (watcher events ask for it often). */
 const excludeMatchers = new Map<string, (relPath: string) => boolean>();
-vscode.workspace.onDidChangeConfiguration((e) => {
-  if (e.affectsConfiguration('files.exclude')) {
-    excludeMatchers.clear();
-    workspaceTreeCache.invalidate();
-  }
-});
+
+interface LazyDirCacheEntry {
+  at: number;
+  matcher: LazyDirMatcher;
+  /** Sorted ignored dirs signature from Git, or null when fallback matcher is active. */
+  ignoredSig: string | null;
+}
 
 /** Per root folder: which folders are read only when opened, and when that was worked out. */
-const lazyDirMatchers = new Map<string, { at: number; matcher: LazyDirMatcher }>();
+const lazyDirMatchers = new Map<string, LazyDirCacheEntry>();
+const lazyDirInFlight = new Set<string>();
+let lazyDirGeneration = 0;
 /** Tabs and the sidebar reload together: one Git call serves them all. */
 const LAZY_DIRS_REUSE_MS = 2000;
-vscode.workspace.onDidChangeConfiguration((e) => {
-  if (e.affectsConfiguration('search.exclude')) {
-    lazyDirMatchers.clear();
-    workspaceTreeCache.invalidate();
-  }
-});
 
-/**
- * Folders under `rootPath` that the file lists read only when opened: those Git ignores plus
- * `search.exclude` (as VS Code's search skips them), or the fallback name list outside Git.
- * `fresh`: re-ask Git when the last answer is older than LAZY_DIRS_REUSE_MS (tree reads);
- * otherwise reuse any answer (watcher events, which can come by the thousand).
- */
-function lazyDirsFor(rootPath: string, fresh = false): LazyDirMatcher {
-  const cached = lazyDirMatchers.get(rootPath);
-  if (cached && (!fresh || Date.now() - cached.at < LAZY_DIRS_REUSE_MS)) return cached.matcher;
-  let ignoredDirs: Set<string> | null = null;
-  try {
-    const res = spawnSync(syncGitPath, [...GIT_IGNORED_DIRS_ARGS], {
+function buildLazyMatcher(rootPath: string, ignoredDirs: Set<string> | null): LazyDirMatcher {
+  const rootUri = vscode.Uri.file(rootPath);
+  const searchExclude = vscode.workspace.getConfiguration('search', rootUri).get<Record<string, unknown>>('exclude');
+  return makeLazyDirMatcher({
+    ignoredDirs,
+    isSearchExcluded: makeExcludeMatcher(searchExclude, process.platform === 'win32'),
+  });
+}
+
+function refreshLazyDirsAsync(rootPath: string): void {
+  if (lazyDirInFlight.has(rootPath)) return;
+  lazyDirInFlight.add(rootPath);
+  const gen = lazyDirGeneration;
+  execFile(
+    syncGitPath,
+    [...GIT_IGNORED_DIRS_ARGS],
+    {
       cwd: rootPath,
       encoding: 'utf8',
       timeout: 3000,
       maxBuffer: 20 * 1024 * 1024,
       windowsHide: true,
-    });
-    if (res.status === 0 && typeof res.stdout === 'string') ignoredDirs = parseIgnoredDirs(res.stdout);
-  } catch {
-    /* Not a Git folder or no Git: fallback name list */
+    },
+    (err, stdout) => {
+      lazyDirInFlight.delete(rootPath);
+      if (gen !== lazyDirGeneration) return;
+      const ignoredDirs = !err && typeof stdout === 'string' ? parseIgnoredDirs(stdout) : null;
+      const nextSig = ignoredDirs ? Array.from(ignoredDirs).sort().join('\0') : null;
+      const prev = lazyDirMatchers.get(rootPath);
+      const changed = !prev || prev.ignoredSig !== nextSig;
+      const matcher = buildLazyMatcher(rootPath, ignoredDirs);
+      lazyDirMatchers.set(rootPath, { at: Date.now(), matcher, ignoredSig: nextSig });
+      if (changed) {
+        workspaceTreeCache.invalidate();
+        for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+        specFilesView?.treeChanged();
+      }
+    }
+  );
+}
+
+/**
+ * Folders under `rootPath` that the file lists read only when opened: those Git ignores plus
+ * `search.exclude` (as VS Code's search skips them), or the fallback name list outside Git.
+ * Never blocks the extension host: returns the cached matcher or fallback immediately while
+ * refreshing from Git asynchronously, invalidating the tree cache if the ignored set changed.
+ */
+function lazyDirsFor(rootPath: string, fresh = false): LazyDirMatcher {
+  const cached = lazyDirMatchers.get(rootPath);
+  if (cached) {
+    if (fresh && Date.now() - cached.at >= LAZY_DIRS_REUSE_MS) {
+      refreshLazyDirsAsync(rootPath);
+    }
+    return cached.matcher;
   }
-  const rootUri = vscode.Uri.file(rootPath);
-  const searchExclude = vscode.workspace.getConfiguration('search', rootUri).get<Record<string, unknown>>('exclude');
-  const matcher = makeLazyDirMatcher({
-    ignoredDirs,
-    isSearchExcluded: makeExcludeMatcher(searchExclude, process.platform === 'win32'),
-  });
-  lazyDirMatchers.set(rootPath, { at: Date.now(), matcher });
-  return matcher;
+  const fallback = buildLazyMatcher(rootPath, null);
+  lazyDirMatchers.set(rootPath, { at: 0, matcher: fallback, ignoredSig: null });
+  refreshLazyDirsAsync(rootPath);
+  return fallback;
 }
 
 function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolean {
@@ -487,13 +515,21 @@ async function readHtmlDiagramsFromDisk(
 ): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const docDir = path.dirname(docAbsPath);
-  for (const rel of paths) {
-    const resolved = path.resolve(docDir, rel);
-    if (!isInsideRoot(resolved, rootDir)) continue;
-    const stat = await statAsync(resolved);
-    if (stat?.isFile()) {
-      out[rel] = await fs.promises.readFile(resolved, 'utf8');
-    }
+  const entries = await Promise.all(
+    paths.map(async (rel): Promise<[string, string] | null> => {
+      const resolved = path.resolve(docDir, rel);
+      if (!isInsideRoot(resolved, rootDir)) return null;
+      const stat = await statAsync(resolved);
+      if (!stat?.isFile()) return null;
+      try {
+        return [rel, await fs.promises.readFile(resolved, 'utf8')];
+      } catch {
+        return null;
+      }
+    })
+  );
+  for (const entry of entries) {
+    if (entry) out[entry[0]] = entry[1];
   }
   return out;
 }
@@ -575,6 +611,10 @@ const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>()
 
 /** Each spec's "last reviewed" copy (extension storage, outside the workspace); unset without a workspace. */
 let reviewedCopies: ReviewedCopyStore | undefined;
+/** Disk-backed undo history per file (extension storage, outside the workspace); unset without a workspace. */
+let undoHistoryStore: UndoHistoryStore | undefined;
+/** Starts deferred background services (Git move watcher, skill install prompt) on first use or idle. */
+let startWorkspaceServices: (() => void) | undefined;
 
 /**
  * After a file operation: every file list reloads; tabs showing a moved file follow it. Tabs
@@ -687,6 +727,14 @@ function flattenMarkdownFiles(nodes: FileTreeNode[], out: string[] = []): string
   return out;
 }
 
+function flattenTreeFiles(nodes: FileTreeNode[], out: string[] = []): string[] {
+  for (const node of nodes) {
+    if (node.kind === 'dir') flattenTreeFiles(node.children ?? [], out);
+    else out.push(node.path);
+  }
+  return out;
+}
+
 /** Incremental cache for workspace reviewed-copy scans, updated per-file from the shared watcher. */
 const reviewedScanCache = createReviewedScanCache();
 
@@ -706,7 +754,7 @@ function scanWorkspaceReviewedCopies(store: ReviewedCopyStore, fallbackRootDir: 
 }
 
 async function updateReviewedScanPath(relPath: string, deleted: boolean): Promise<void> {
-  if (!reviewedCopies || !relPath.toLowerCase().endsWith('.md')) return;
+  if (!reviewedCopies || !reviewedScanCache.has() || !relPath.toLowerCase().endsWith('.md')) return;
   const store = reviewedCopies;
   if (deleted) {
     await reviewedScanCache.updatePath(store, relPath, null);
@@ -804,14 +852,16 @@ function openOrRevealPanel(
     pendingHeadingByPath.set(normalizeFsKey(targetUri.fsPath), opts.headingSlug);
   }
 
+  startWorkspaceServices?.();
+
   standalonePanel = vscode.window.createWebviewPanel(
     'baSpecBrowser.panel',
     initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
     { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
-    { enableScripts: true, retainContextWhenHidden: true }
+    { enableScripts: true }
   );
 
-  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, true, () => {
+  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, false, () => {
     standalonePanel = undefined;
   });
 }
@@ -913,7 +963,9 @@ function bindSpecBrowserWebview(
   retainsContext: boolean,
   onDispose?: () => void
 ): void {
+  startWorkspaceServices?.();
   let currentRelPath = initialRelPath;
+  let searchAbort: AbortController | null = null;
   // The page starts "not ready" and says so itself (`viewReady`). A tab that is not kept loaded while
   // hidden is not ready again whenever it is hidden, because VS Code reloads its page on return.
   const outbox = createWebviewOutbox((message) => safePostMessage(webviewPanel, message));
@@ -961,7 +1013,7 @@ function bindSpecBrowserWebview(
   moveFollowers.add(followMoves);
 
   const onWatchBatch = (batch: WatchBatch) => {
-    if (disposed) return;
+    if (disposed || !outbox.isReady()) return;
     if (batch.events.length > 0) {
       postToSpec(webviewPanel, {
         type: 'fileActivityBatch',
@@ -971,6 +1023,7 @@ function bindSpecBrowserWebview(
     }
     void (async () => {
       for (const ev of batch.events) {
+        if (disposed || !outbox.isReady()) return;
         if (ev.kind !== 'changed') continue;
         const changedRel = ev.path;
         const target = resolveWorkspacePath(changedRel, fallbackRootDir);
@@ -998,7 +1051,7 @@ function bindSpecBrowserWebview(
                 );
               }
             }
-            if (disposed) return;
+            if (disposed || !outbox.isReady()) return;
             postToSpec(webviewPanel, {
               type: 'externalChange',
               path: currentRelPath,
@@ -1020,13 +1073,15 @@ function bindSpecBrowserWebview(
                   : candidate === changedAbs;
               });
               if (matchesActiveDiagram) {
-                const content = await fs.promises.readFile(docTarget.resolved, 'utf8');
-                const htmlDiagrams = await readHtmlDiagramsFromDisk(
-                  docTarget.resolved,
-                  docTarget.rootDir,
-                  lastHtmlDiagramPaths
-                );
-                if (disposed) return;
+                const [content, htmlDiagrams] = await Promise.all([
+                  fs.promises.readFile(docTarget.resolved, 'utf8'),
+                  readHtmlDiagramsFromDisk(
+                    docTarget.resolved,
+                    docTarget.rootDir,
+                    lastHtmlDiagramPaths
+                  ),
+                ]);
+                if (disposed || !outbox.isReady()) return;
                 postToSpec(webviewPanel, {
                   type: 'externalChange',
                   path: currentRelPath,
@@ -1036,16 +1091,6 @@ function bindSpecBrowserWebview(
                 continue;
               }
             }
-          }
-
-          if (ext === '.mmd' || ext === '.mermaid' || ext === '.html') {
-            const content = await fs.promises.readFile(target.resolved, 'utf8');
-            if (disposed) return;
-            postToSpec(webviewPanel, {
-              type: 'externalChange',
-              path: changedRel,
-              content,
-            });
           }
         } catch {
           // Ignore transient read errors during external writes
@@ -1343,13 +1388,28 @@ function bindSpecBrowserWebview(
           reply(true, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fallbackRootDir);
           break;
         case 'searchText': {
+          searchAbort?.abort();
+          const controller = new AbortController();
+          searchAbort = controller;
           const query = String(msg.query ?? '');
           const limit = Number(msg.limit) || 50;
-          reply(true, searchWorkspaceText(fallbackRootDir, await listWorkspaceFiles(fallbackRootDir), query, {
+          const tree = await listWorkspaceTree(fallbackRootDir);
+          if (controller.signal.aborted) {
+            reply(true, []);
+            break;
+          }
+          const files: string[] = [];
+          for (const rel of flattenTreeFiles(tree)) {
+            const target = resolveWorkspacePath(rel, fallbackRootDir);
+            if (target) files.push(target.resolved);
+          }
+          const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
             limit,
             scope: msg.scope,
             withinPath: msg.withinPath,
-          }));
+            signal: controller.signal,
+          });
+          reply(true, controller.signal.aborted ? [] : hits);
           break;
         }
         case 'takePendingSearchFolder':
@@ -1448,6 +1508,34 @@ function bindSpecBrowserWebview(
           }
           break;
         }
+        case 'loadUndoHistory': {
+          const rel = String(msg.relativePath ?? '');
+          if (!undoHistoryStore || !rel || !resolveWorkspacePath(rel, fallbackRootDir)) {
+            reply(true, null);
+            break;
+          }
+          reply(true, await undoHistoryStore.load(rel));
+          break;
+        }
+        case 'saveUndoHistory': {
+          const rel = String(msg.relativePath ?? '');
+          const snap = msg.snapshot as Partial<UndoHistorySnapshot> | undefined;
+          if (
+            undoHistoryStore &&
+            rel &&
+            resolveWorkspacePath(rel, fallbackRootDir) &&
+            snap &&
+            Array.isArray(snap.entries) &&
+            typeof snap.index === 'number'
+          ) {
+            await undoHistoryStore.save(rel, {
+              entries: snap.entries.map(String),
+              index: snap.index,
+            });
+          }
+          reply(true);
+          break;
+        }
         case 'fileOp':
           reply(true, await runFileOp(msg.op as FileOp, (req) => confirmInWebview(webviewPanel.webview, req)));
           break;
@@ -1488,6 +1576,8 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     disposed = true;
+    searchAbort?.abort();
+    searchAbort = null;
     clearTimeout(readyFallback);
     specOutboxes.delete(webviewPanel.webview);
     specBrowserWebviews.delete(webviewPanel.webview);
@@ -1727,13 +1817,46 @@ function watchGitMoves(context: vscode.ExtensionContext) {
 
 export function activate(context: vscode.ExtensionContext) {
   void resolveGitPath().then((gitPath) => {
-    syncGitPath = gitPath;
-    lazyDirMatchers.clear();
+    if (gitPath !== syncGitPath) {
+      syncGitPath = gitPath;
+      lazyDirGeneration++;
+      lazyDirMatchers.clear();
+      lazyDirInFlight.clear();
+    }
   });
   if (context.storageUri) {
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
+    undoHistoryStore = createUndoHistoryStore(path.join(context.storageUri.fsPath, 'undo-history'));
   }
-  watchGitMoves(context);
+
+  let workspaceServicesStarted = false;
+  let deferredServicesTimer: ReturnType<typeof setTimeout> | undefined;
+  const ensureWorkspaceServicesStarted = () => {
+    if (workspaceServicesStarted) return;
+    workspaceServicesStarted = true;
+    if (deferredServicesTimer) {
+      clearTimeout(deferredServicesTimer);
+      deferredServicesTimer = undefined;
+    }
+    watchGitMoves(context);
+    void maybePromptDiagramSkillInstall(context);
+  };
+  startWorkspaceServices = ensureWorkspaceServicesStarted;
+  deferredServicesTimer = setTimeout(() => {
+    deferredServicesTimer = undefined;
+    ensureWorkspaceServicesStarted();
+  }, 5000);
+  deferredServicesTimer.unref?.();
+  context.subscriptions.push({
+    dispose: () => {
+      if (deferredServicesTimer) {
+        clearTimeout(deferredServicesTimer);
+        deferredServicesTimer = undefined;
+      }
+      startWorkspaceServices = undefined;
+    },
+  });
+
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBarItem.text = '$(book) Spec Browser';
   statusBarItem.command = 'baSpecBrowser.open';
@@ -1753,7 +1876,7 @@ export function activate(context: vscode.ExtensionContext) {
   // Single shared workspace file watcher + debounced batcher fanned out to all tabs and the sidebar.
   const watcherBatcher = createWorkspaceWatcherBatcher({
     debounceMs: 250,
-    shouldIgnore: (rel) => !rel || hasSkippedDirSegment(rel),
+    shouldIgnore: (rel) => !rel,
     onBatch: (batch) => {
       if (batch.treeChanged) workspaceTreeCache.invalidate();
       for (const ev of batch.events) {
@@ -1767,17 +1890,19 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
+    if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible() && !reviewedScanCache.has()) {
+      if (kind !== 'changed') workspaceTreeCache.invalidate();
+      return;
+    }
     if (wasOwnChange(uri.fsPath)) return;
     if (kind !== 'deleted' && wasRecentlySaved(uri.fsPath)) return;
     const rel = toWorkspaceRelPath(uri, primaryRoot());
     if (!rel || hasSkippedDirSegment(rel)) return;
-    if (await isFolderEventAsync(uri.fsPath, kind)) {
-      if (kind !== 'changed') {
-        workspaceTreeCache.invalidate();
-        reviewedScanCache.invalidate();
-        for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
-        specFilesView?.treeChanged();
-      }
+    if (kind !== 'changed' && (await isFolderEventAsync(uri.fsPath, kind))) {
+      workspaceTreeCache.invalidate();
+      reviewedScanCache.invalidate();
+      for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+      specFilesView?.treeChanged();
       return;
     }
     watcherBatcher.push(rel, kind);
@@ -1795,8 +1920,23 @@ export function activate(context: vscode.ExtensionContext) {
   // The file lists follow VS Code's Explorer: re-list when its hidden-files setting changes.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('files.exclude')) afterFileOp([]);
-      if (e.affectsConfiguration('workbench.colorTheme') || e.affectsConfiguration('editor.tokenColorCustomizations')) {
+      if (e.affectsConfiguration('files.exclude')) {
+        excludeMatchers.clear();
+        workspaceTreeCache.invalidate();
+        afterFileOp([]);
+      }
+      if (e.affectsConfiguration('search.exclude')) {
+        lazyDirGeneration++;
+        lazyDirMatchers.clear();
+        lazyDirInFlight.clear();
+        workspaceTreeCache.invalidate();
+      }
+      if (
+        e.affectsConfiguration('workbench.colorTheme') ||
+        e.affectsConfiguration('editor.tokenColorCustomizations') ||
+        e.affectsConfiguration('window.autoDetectColorScheme')
+      ) {
+        invalidateSyntaxCssCache();
         pushSyntaxColors();
       }
     }),
@@ -1805,9 +1945,10 @@ export function activate(context: vscode.ExtensionContext) {
       reviewedScanCache.invalidate();
     }),
     // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
-    vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors()),
-    vscode.window.tabGroups.onDidChangeTabs(() => syncActiveDefaultViewer()),
-    vscode.window.tabGroups.onDidChangeTabGroups(() => syncActiveDefaultViewer())
+    vscode.window.onDidChangeActiveColorTheme(() => {
+      invalidateSyntaxCssCache();
+      pushSyntaxColors();
+    })
   );
   syncActiveDefaultViewer();
 
@@ -1874,9 +2015,13 @@ export function activate(context: vscode.ExtensionContext) {
     saved: () => context.globalState.get<SavedBreadcrumb>(crumbState),
     save: (state) => context.globalState.update(crumbState, state),
   });
+  const onTabChange = () => {
+    syncActiveDefaultViewer();
+    void breadcrumbToggle.sync();
+  };
   context.subscriptions.push(
-    vscode.window.tabGroups.onDidChangeTabs(() => void breadcrumbToggle.sync()),
-    vscode.window.tabGroups.onDidChangeTabGroups(() => void breadcrumbToggle.sync()),
+    vscode.window.tabGroups.onDidChangeTabs(onTabChange),
+    vscode.window.tabGroups.onDidChangeTabGroups(onTabChange),
     { dispose: () => void breadcrumbToggle.restore() }
   );
   syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
@@ -1924,6 +2069,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (message) void vscode.window.showInformationMessage(message);
     },
     onViewVisible: () => {
+      ensureWorkspaceServicesStarted();
       if (!hasOpenSpecTab()) {
         openOrRevealPanel(context, undefined, { preserveFocus: true });
       }
@@ -1992,11 +2138,11 @@ export function activate(context: vscode.ExtensionContext) {
       await runDiagramSkillInstall(context, { force: true });
     })
   );
-
-  void maybePromptDiagramSkillInstall(context);
 }
 
-export function deactivate() {}
+export function deactivate(): Promise<void> {
+  return Promise.all([reviewedCopies?.flush(), undoHistoryStore?.flush()]).then(() => undefined);
+}
 
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'));
@@ -2006,7 +2152,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
   <link rel="stylesheet" href="${cssUri}" />
@@ -2184,6 +2330,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       // VS Code unloads hidden tabs: the tab's state is kept here and the host is told when the page is ready again.
       getViewState: () => (vscode.getState() || {}).view,
       saveViewState: (view) => vscode.setState({ ...(vscode.getState() || {}), view }),
+      loadUndoHistory: (relativePath) => callHost('loadUndoHistory', { relativePath }),
+      saveUndoHistory: (relativePath, snapshot) => callHost('saveUndoHistory', { relativePath, snapshot }),
       viewReady: () => vscode.postMessage({ type: 'viewReady' }),
       saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
       clearReviewSnips: () => callHost('clearReviewSnips'),

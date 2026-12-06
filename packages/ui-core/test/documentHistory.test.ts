@@ -50,3 +50,95 @@ test('documentHistory caps stored snapshots at maxEntries', () => {
   assert.equal(history.undo(), 'v1');
   assert.equal(history.undo(), null);
 });
+
+test('documentHistory defaults maxEntries to 50', () => {
+  const history = createDocumentHistory();
+  history.reset('v0');
+  for (let i = 1; i <= 60; i++) {
+    history.push(`v${i}`);
+  }
+
+  const snapshot = history.exportSnapshot();
+  assert.equal(snapshot.entries.length, 50);
+  assert.equal(snapshot.index, 49);
+  assert.equal(snapshot.entries[0], 'v11');
+  assert.equal(snapshot.entries[49], 'v60');
+});
+
+test('documentHistory exportSnapshot returns a defensive copy and restoreSnapshot restores valid history', () => {
+  const history = createDocumentHistory(10);
+  history.reset('v0');
+  history.push('v1');
+  history.push('v2');
+  history.undo();
+
+  const exported = history.exportSnapshot();
+  assert.deepEqual(exported, { entries: ['v0', 'v1', 'v2'], index: 1 });
+
+  // Mutating exported entries must not mutate internal history
+  exported.entries.push('tampered');
+  assert.deepEqual(history.exportSnapshot(), { entries: ['v0', 'v1', 'v2'], index: 1 });
+
+  const restored = createDocumentHistory(10);
+  restored.reset('v1');
+  assert.equal(restored.restoreSnapshot({ entries: ['v0', 'v1', 'v2'], index: 1 }, 'v1'), true);
+  assert.equal(restored.current(), 'v1');
+  assert.equal(restored.canUndo(), true);
+  assert.equal(restored.canRedo(), true);
+  assert.equal(restored.undo(), 'v0');
+  assert.equal(restored.redo(), 'v1');
+  assert.equal(restored.redo(), 'v2');
+});
+
+test('documentHistory restoreSnapshot rejects invalid snapshots without mutating existing history', () => {
+  const history = createDocumentHistory(10);
+  history.reset('keep0');
+  history.push('keep1');
+
+  // Null / undefined / empty entries
+  assert.equal(history.restoreSnapshot(null, 'keep1'), false);
+  assert.equal(history.restoreSnapshot(undefined, 'keep1'), false);
+  assert.equal(history.restoreSnapshot({ entries: [], index: 0 }, 'keep1'), false);
+
+  // Mismatched currentText
+  assert.equal(history.restoreSnapshot({ entries: ['a', 'b'], index: 1 }, 'different'), false);
+
+  // Out-of-bounds or non-integer index
+  assert.equal(history.restoreSnapshot({ entries: ['a', 'b'], index: -1 }, 'a'), false);
+  assert.equal(history.restoreSnapshot({ entries: ['a', 'b'], index: 2 }, 'b'), false);
+  assert.equal(history.restoreSnapshot({ entries: ['a', 'b'], index: 0.5 }, 'a'), false);
+
+  // Non-string entry
+  assert.equal(
+    history.restoreSnapshot({ entries: ['a', 123 as unknown as string], index: 0 }, 'a'),
+    false
+  );
+
+  // Original history remains intact
+  assert.deepEqual(history.exportSnapshot(), { entries: ['keep0', 'keep1'], index: 1 });
+});
+
+test('documentHistory restoreSnapshot trims oversized snapshots to maxEntries while preserving index', () => {
+  // Index near end: keeps latest maxEntries including redo branch
+  const tailHistory = createDocumentHistory(3);
+  assert.equal(
+    tailHistory.restoreSnapshot({ entries: ['v0', 'v1', 'v2', 'v3', 'v4'], index: 3 }, 'v3'),
+    true
+  );
+  assert.deepEqual(tailHistory.exportSnapshot(), { entries: ['v2', 'v3', 'v4'], index: 1 });
+  assert.equal(tailHistory.current(), 'v3');
+  assert.equal(tailHistory.undo(), 'v2');
+  assert.equal(tailHistory.redo(), 'v3');
+  assert.equal(tailHistory.redo(), 'v4');
+
+  // Index earlier in history: keeps maxEntries window covering index
+  const midHistory = createDocumentHistory(3);
+  assert.equal(
+    midHistory.restoreSnapshot({ entries: ['v0', 'v1', 'v2', 'v3', 'v4', 'v5'], index: 2 }, 'v2'),
+    true
+  );
+  assert.deepEqual(midHistory.exportSnapshot(), { entries: ['v0', 'v1', 'v2'], index: 2 });
+  assert.equal(midHistory.current(), 'v2');
+  assert.equal(midHistory.canRedo(), false);
+  assert.equal(midHistory.undo(), 'v1');
+});

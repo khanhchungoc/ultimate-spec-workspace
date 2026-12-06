@@ -94,6 +94,8 @@ export interface SpecFilesView {
   reviewStateChanged(state: unknown): void;
   /** Reveal and expand a folder in the sidebar file tree. */
   revealFolder(relPath: string): void;
+  /** Whether the sidebar webview is currently visible. */
+  isVisible(): boolean;
 }
 
 export function registerSpecFilesView(context: vscode.ExtensionContext, deps: SpecFilesViewDeps): SpecFilesView {
@@ -105,7 +107,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     log.push({ path, kind, at: Date.now() });
     if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
   };
-  const post = (msg: Record<string, unknown>) => safePostMessage(view, msg);
+  const post = (msg: Record<string, unknown>) => {
+    if (!view || !view.visible) return;
+    safePostMessage(view, msg);
+  };
 
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(webviewView) {
@@ -217,9 +222,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   context.subscriptions.push(
     vscode.window.onDidChangeActiveColorTheme(() => post({ type: 'themeChanged', theme: deps.getTheme() })),
     vscode.workspace.onDidChangeWorkspaceFolders(() => post({ type: 'reload' })),
-    vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
+    vscode.window.registerWebviewViewProvider(VIEW_ID, provider),
     ...MENU_ACTIONS.map((action) =>
       vscode.commands.registerCommand(`baSpecBrowser.ctx.${action}`, (ctx?: { targetPath?: unknown }) => {
         const targetPath = typeof ctx?.targetPath === 'string' ? ctx.targetPath : null;
@@ -266,11 +269,14 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     revealFolder(relPath) {
       post({ type: 'revealFolder', path: relPath });
     },
+    isVisible() {
+      return Boolean(view?.visible);
+    },
   };
 }
 
 function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-  const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'));
+  const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'file-browser.js'));
   const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'));
   return `<!DOCTYPE html>
 <html lang="en">

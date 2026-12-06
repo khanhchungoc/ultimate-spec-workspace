@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMover } from '../src/linkRewrite.ts';
-import { isBinaryExtension, looksBinary, scanForLinks, searchNeedles, type ScanMove } from '../src/linkScan.ts';
+import {
+  createLinkScanner,
+  isBinaryExtension,
+  looksBinary,
+  scanForLinks,
+  searchNeedles,
+  type ScanMove,
+} from '../src/linkScan.ts';
 
 const isLinking = (f: string) => /\.(md|html)$/i.test(f);
 
@@ -147,4 +154,24 @@ test('case-insensitive folder move ignores prose and matches path variants', () 
     true
   );
   assert.deepEqual(r.mentioned.sort(), ['C:/w/end.txt', 'C:/w/hit.txt']);
+});
+
+test('createLinkScanner streams files incrementally and matches scanForLinks', () => {
+  const moves: ScanMove[] = [{ from: '/w/docs/x.md', to: '/w/archive/x.md', isDir: false }];
+  const scanner = createLinkScanner(moves, {
+    caseInsensitive: false,
+    mover: makeMover(moves, false),
+    isLinking,
+    rewrite: (f) => `${f.text}!`,
+  });
+  scanner.scanFile({ file: '/w/a.md', text: 'see docs/x.md' });
+  scanner.scanFile({ file: '/w/b.md', text: 'unrelated' });
+  scanner.scanFile({ file: '/w/notes.txt', text: 'mentions x.md' });
+  scanner.scanFile({ file: '/w/docs/x.md', text: 'self' });
+  const r = scanner.finish();
+  assert.deepEqual(
+    r.affected.map((a) => a.file),
+    ['/w/a.md', '/w/docs/x.md']
+  );
+  assert.deepEqual(r.mentioned, ['/w/notes.txt']);
 });
