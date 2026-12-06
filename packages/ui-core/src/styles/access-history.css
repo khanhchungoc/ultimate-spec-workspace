@@ -164,26 +164,26 @@
   letter-spacing: var(--tracking-caps);
 }
 
-.sb-doc .sb-history-list,
-.sb-history-list {
+.sb-doc .sb-history-page .sb-history-list,
+.sb-history-page .sb-history-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.sb-doc .sb-history-list li,
-.sb-history-list li {
+.sb-doc .sb-history-page .sb-history-list li,
+.sb-history-page .sb-history-list li {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.sb-doc .sb-history-list li::marker,
-.sb-history-list li::marker {
+.sb-doc .sb-history-page .sb-history-list li::marker,
+.sb-history-page .sb-history-list li::marker {
   content: none;
 }
 
-.sb-history-row {
+.sb-history-page .sb-history-row {
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -195,11 +195,11 @@
   color: var(--sb-fg);
 }
 
-.sb-history-row:hover {
+.sb-history-page .sb-history-row:hover {
   background: var(--sb-hover);
 }
 
-.sb-history-row.is-missing {
+.sb-history-page .sb-history-row.is-missing {
   opacity: 0.55;
   color: var(--sb-muted);
 }
