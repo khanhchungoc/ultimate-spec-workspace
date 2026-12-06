@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   package:
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: sync ultimate-diagram')
+    if: >-
+      github.event_name != 'push' ||
+      !startsWith(github.event.head_commit.message, 'chore: sync ultimate-diagram')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
