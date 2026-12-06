@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   deleteBlockLines,
   detectMergeConflict,
@@ -16,6 +19,7 @@ import {
 import {
   renderBlockHtml,
   renderInlineMarkdown,
+  renderMarkdownDocument,
   sanitizeImageSrc,
   sanitizeLinkHref,
 } from '../src/markdown/renderer.ts';
@@ -358,6 +362,61 @@ test('renderInlineMarkdown and renderBlockHtml neutralize dangerous link and ima
   const paraParensHtml = renderBlockHtml(paraParens[0]);
   assert.ok(!paraParensHtml.includes('<img'));
   assert.ok(!paraParensHtml.includes('javascript:'));
+});
+
+test('renderInlineMarkdown and renderMarkdownDocument support autolinks and reference-style links', () => {
+  const autolinks = renderInlineMarkdown(
+    'Visit <https://example.com/spec>, <mailto:qa@example.com>, and literal `<https://ignored.test>`.'
+  );
+  assert.ok(autolinks.includes('<a href="https://example.com/spec" data-spec-link="true">https://example.com/spec</a>'));
+  assert.ok(autolinks.includes('<a href="mailto:qa@example.com" data-spec-link="true">mailto:qa@example.com</a>'));
+  assert.ok(autolinks.includes('<code>&lt;https://ignored.test&gt;</code>'));
+
+  const md = [
+    'See [Validation Rules (`#rules`)][ref-validation], [Collapsed][], and [shortcut-ref].',
+    '',
+    '1. [PKCE Flow][ref-pkce]',
+    '',
+    '[ref-validation]: ./domains/validation.md#rules "Validation"',
+    '[collapsed]: https://example.com/collapsed',
+    '[shortcut-ref]: ./domains/shortcut.md',
+  ].join('\n');
+
+  const html = renderMarkdownDocument(md);
+  assert.ok(html.includes('<a href="./domains/validation.md#rules" title="Validation" data-spec-link="true">Validation Rules (<code>#rules</code>)</a>'));
+  assert.ok(html.includes('<a href="https://example.com/collapsed" data-spec-link="true">Collapsed</a>'));
+  assert.ok(html.includes('<a href="./domains/shortcut.md" data-spec-link="true">shortcut-ref</a>'));
+  assert.ok(html.includes('<a href="https://example.com/collapsed" data-spec-link="true">Collapsed</a>'));
+  assert.ok(!html.includes('[ref-validation]:'));
+
+  const blocks = parseSpecBlocks(md);
+  const listBlock = blocks.find((b) => b.type === 'list');
+  assert.ok(listBlock);
+  const listHtml = renderBlockHtml(listBlock);
+  assert.ok(listHtml.includes('<a href="./domains/pkce.md"') === false);
+
+  const mdWithPkce = `${md}\n[ref-pkce]: ./domains/pkce.md`;
+  const pkceHtml = renderMarkdownDocument(mdWithPkce);
+  assert.ok(pkceHtml.includes('<a href="./domains/pkce.md" data-spec-link="true">PKCE Flow</a>'));
+});
+
+test('test-artifacts Sample badge image path resolves to an existing asset and renders cleanly', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const specPath = resolve(testDir, '../../../test-artifacts/01-master-specification.md');
+  const specMd = readFileSync(specPath, 'utf8');
+  const match = specMd.match(/!\[Sample badge\]\(([^)]+)\)/);
+  assert.ok(match, 'Sample badge image syntax should exist in 01-master-specification.md');
+  const imgRelPath = match[1];
+  assert.equal(imgRelPath, './assets/sample-badge.png');
+  assert.equal(existsSync(resolve(dirname(specPath), imgRelPath)), true);
+
+  const html = renderMarkdownDocument(specMd);
+  assert.ok(
+    html.includes('<a href="./assets/sample-badge.png" data-spec-link="true"><img src="./assets/sample-badge.png" alt="Sample badge" class="spec-inline-img" /></a>')
+  );
+  assert.ok(html.includes('<a href="https://example.com/spec" data-spec-link="true">https://example.com/spec</a>'));
+  assert.ok(html.includes('<a href="mailto:qa@example.com" data-spec-link="true">mailto:qa@example.com</a>'));
+  assert.ok(html.includes('<a href="./domains/payments/checkout/rules/validation-rules.md#validation-rules" data-spec-link="true">Validation Rules</a>'));
 });
 
 
