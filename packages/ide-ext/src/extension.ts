@@ -1154,11 +1154,13 @@ function bindSpecBrowserWebview(
 ): void {
   startWorkspaceServices?.();
   let currentRelPath = initialRelPath;
+  // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
+  const panelWebview = webviewPanel.webview;
   let searchAbort: AbortController | null = null;
   // The page starts "not ready" and says so itself (`viewReady`). A tab that is not kept loaded while
   // hidden is not ready again whenever it is hidden, because VS Code reloads its page on return.
   const outbox = createWebviewOutbox((message) => safePostMessage(webviewPanel, message));
-  specOutboxes.set(webviewPanel.webview, outbox);
+  specOutboxes.set(panelWebview, outbox);
   let disposed = false;
   let readyFallback: ReturnType<typeof setTimeout> | undefined;
   // Each panel saves review snips in its own folder so sessions never clear each other's images.
@@ -1923,13 +1925,13 @@ function bindSpecBrowserWebview(
     searchAbort?.abort();
     searchAbort = null;
     clearTimeout(readyFallback);
-    specOutboxes.delete(webviewPanel.webview);
-    specBrowserWebviews.delete(webviewPanel.webview);
+    specOutboxes.delete(panelWebview);
+    specBrowserWebviews.delete(panelWebview);
     aliveSpecPanels.delete(webviewPanel);
     specTabRegistry.unregister(webviewPanel);
     if (lastActiveSpecPanel === webviewPanel) lastActiveSpecPanel = undefined;
     watchBatchListeners.delete(onWatchBatch);
-    cancelConfirms(webviewPanel.webview);
+    cancelConfirms(panelWebview);
     if (currentRelPath) specFilesView?.clearActiveFile(currentRelPath);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
