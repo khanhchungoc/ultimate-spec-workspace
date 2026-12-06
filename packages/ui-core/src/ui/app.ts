@@ -59,6 +59,8 @@ import {
   type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
+import { mountLazyDiagramCard, type LazyDiagramMountHandle } from '../diagrams/lazyDiagram.ts';
+import { computeBlockRenderKey } from './blockReuse.ts';
 import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
 import {
   locateTextLines,
@@ -338,6 +340,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let suppressNextClickBlockId: string | null = null;
   let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
+  let lazyDiagramHandles: LazyDiagramMountHandle[] = [];
+  let renderedBlocks: SpecBlock[] = [];
   // Standalone plain HTML page preview (not an ultimate diagram).
   let activeHtmlPage: HtmlPageHandle | null = null;
   let activeCodeView: CodeFileView | null = null;
@@ -1043,8 +1047,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return null;
   }
 
+  let treeStale = false;
+  let lastTreeFetchMs = 0;
   const refreshWorkspaceTree = async () => {
     const nodes = await adapter.listTree();
+    lastTreeFetchMs = Date.now();
+    treeStale = false;
     updateTreePaths(nodes);
     return nodes;
   };
@@ -2098,7 +2106,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function loadFile(
     relPath: string,
     headingSlug?: string | null,
-    options?: { recordHistory?: boolean; restore?: ViewState | null; restoreMovedFile?: boolean }
+    options?: {
+      recordHistory?: boolean;
+      restore?: ViewState | null;
+      restoreMovedFile?: boolean;
+      preloaded?: { text?: string; reviewedCopy?: string | null; skipOpenFile?: boolean };
+    }
   ) {
     if (relPath !== activePath && !(await confirmLeaveDirtyDiagrams())) {
       fileBrowser.setActivePath(activePath);
@@ -2181,8 +2194,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recordRecentFile(relPath);
     recordFileAccess(relPath, headingSlug);
 
-    await adapter.openFile(relPath);
-    if (loadSeq !== activeLoadSeq) return;
+    if (!options?.preloaded?.skipOpenFile) {
+      await adapter.openFile(relPath);
+      if (loadSeq !== activeLoadSeq) return;
+    }
 
     if (isBinaryOrReferencePreview(relPath)) {
       resetActiveFileMetadata();
@@ -2298,8 +2313,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       resetActiveFileMetadata();
     }
     const [diskText, reviewedCopy] = await Promise.all([
-      adapter.readFile(relPath),
-      isMarkdownFile(relPath) ? loadReviewedCopy(relPath) : Promise.resolve(null),
+      options?.preloaded?.text !== undefined ? Promise.resolve(options.preloaded.text) : adapter.readFile(relPath),
+      options?.preloaded?.reviewedCopy !== undefined
+        ? Promise.resolve(options.preloaded.reviewedCopy)
+        : isMarkdownFile(relPath)
+          ? loadReviewedCopy(relPath)
+          : Promise.resolve(null),
     ]);
     if (loadSeq !== activeLoadSeq) return;
     currentText = diskText;
@@ -2393,8 +2412,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const diagramPaths = blocks
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
       .map((b) => b.diagramPath as string);
-    htmlDiagrams = diagramPaths.length > 0 ? await adapter.readHtmlDiagrams(relPath, diagramPaths) : {};
-    if (loadSeq !== activeLoadSeq) return;
+    htmlDiagrams = {};
+    if (diagramPaths.length > 0) {
+      void adapter
+        .readHtmlDiagrams(relPath, diagramPaths)
+        .then((loaded) => {
+          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          htmlDiagrams = loaded;
+          for (const [diagPath, html] of Object.entries(loaded)) {
+            for (const entry of renderedDiagrams) {
+              if (entry.key.endsWith(`:${diagPath}`) || entry.key === diagPath) {
+                entry.handle.updateContent(html);
+              }
+            }
+          }
+        })
+        .catch(() => {});
+    }
     docHistory.reset(currentText);
     if (adapter.loadUndoHistory) {
       void adapter
@@ -4992,6 +5026,89 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  docEl.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement | null;
+    const wrapper = target?.closest<HTMLElement>('.sb-block');
+    if (!wrapper) return;
+    const idxAttr = wrapper.dataset.blockIdx;
+    if (idxAttr === undefined) return;
+    const idx = Number(idxAttr);
+    const block = renderedBlocks[idx];
+    if (!block) return;
+    if (block.type === 'thematicBreak' || block.type === 'htmlComment') return;
+    if (block.type === 'table' || block.type === 'diagram' || block.type === 'htmlDiagram') return;
+    if (wrapper.classList.contains('sb-diff-block')) return;
+    if (suppressNextClickBlockId === block.id) {
+      suppressNextClickBlockId = null;
+      return;
+    }
+    if (
+      target?.closest('.sb-collapse-btn') ||
+      target?.closest('.sb-left-tab') ||
+      target?.closest('.sb-comment-body-badge') ||
+      target?.closest('.spec-frontmatter-summary') ||
+      target?.closest('a[data-spec-link="true"]') ||
+      activeEditor?.el === wrapper
+    ) {
+      return;
+    }
+    if (window.getSelection()?.toString().trim()) return;
+    openBlockEditor(wrapper, renderedBlocks, idx, undefined, undefined, undefined, undefined, false, {
+      x: e.clientX,
+      y: e.clientY,
+    });
+  });
+
+  docEl.addEventListener('dragover', (e) => {
+    const wrapper = (e.target as HTMLElement | null)?.closest<HTMLElement>('.sb-block');
+    if (!wrapper) return;
+    const types = e.dataTransfer?.types;
+    if (types?.includes('application/x-sb-new-table') || types?.includes('application/x-sb-move-block')) {
+      e.preventDefault();
+      wrapper.classList.add('sb-drop-zone');
+    }
+  });
+
+  docEl.addEventListener('dragleave', (e) => {
+    const wrapper = (e.target as HTMLElement | null)?.closest<HTMLElement>('.sb-block');
+    if (!wrapper) return;
+    wrapper.classList.remove('sb-drop-zone');
+  });
+
+  docEl.addEventListener('drop', (e) => {
+    const wrapper = (e.target as HTMLElement | null)?.closest<HTMLElement>('.sb-block');
+    if (!wrapper) return;
+    wrapper.classList.remove('sb-drop-zone');
+    const idxAttr = wrapper.dataset.blockIdx;
+    if (idxAttr === undefined) return;
+    const block = renderedBlocks[Number(idxAttr)];
+    if (!block) return;
+    if (e.dataTransfer?.getData('application/x-sb-new-table') === '1') {
+      e.preventDefault();
+      void insertTableAfterLine(block.endLine);
+      return;
+    }
+    const moveRaw = e.dataTransfer?.getData('application/x-sb-move-block');
+    if (moveRaw) {
+      e.preventDefault();
+      try {
+        const parsed = JSON.parse(moveRaw) as { startLine: number; endLine: number };
+        void moveRangeAfter(parsed.startLine, parsed.endLine, block.endLine);
+      } catch {
+        // ignore malformed drag payload
+      }
+    }
+  });
+
+  docEl.addEventListener('contextmenu', (e) => {
+    const wrapper = (e.target as HTMLElement | null)?.closest<HTMLElement>('.sb-block');
+    if (!wrapper) return;
+    const idxAttr = wrapper.dataset.blockIdx;
+    if (idxAttr === undefined) return;
+    const block = renderedBlocks[Number(idxAttr)];
+    if (block) pendingQuoteBlock = block;
+  });
+
   function renderDocument() {
     scheduleViewStateSave();
     clearReviewHover();
@@ -5012,6 +5129,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       diagramHandles.forEach((h) => h.destroy());
       diagramHandles = [];
+      lazyDiagramHandles = [];
       renderedDiagrams = [];
     };
 
@@ -5286,6 +5404,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
     const outlineHeadings: Array<{ id: string; depth: number; title: string }> = [];
+    renderedBlocks = blocks;
+    const reusableBlockPool = new Map<string, HTMLElement[]>();
+    if (sameFile) {
+      for (const child of Array.from(docEl.children)) {
+        const el = child as HTMLElement;
+        const rk = el.dataset.reuseKey;
+        if (rk) {
+          const list = reusableBlockPool.get(rk);
+          if (list) list.push(el);
+          else reusableBlockPool.set(rk, [el]);
+        }
+      }
+    }
 
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
@@ -5328,11 +5459,47 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         continue;
       }
 
+      const isDiagramBlock = (block.type === 'diagram' || block.type === 'htmlDiagram') && Boolean(block.diagram);
+      const isReuseEligible =
+        !isDiagramBlock && block.type !== 'table' && !activeDiff && editingBlockId !== block.id;
+      const reuseKey = isReuseEligible
+        ? computeBlockRenderKey({
+            id: block.id,
+            type: block.type,
+            raw: block.raw,
+            startLine: block.startLine,
+            endLine: block.endLine,
+            depth: block.depth,
+            details: block.details,
+            startsOpen: block.startsOpen,
+            detailsEndLine: block.detailsEndLine,
+            isCollapsed: collapsedHeadings.has(block.id),
+            hasDiff: false,
+            isEditing: false,
+          })
+        : null;
+      if (sameFile && reuseKey) {
+        const reusedWrapper = reusableBlockPool.get(reuseKey)?.shift();
+        if (reusedWrapper) {
+          reusedWrapper.setAttribute('data-block-idx', String(i));
+          reusedWrapper.setAttribute('data-start-line', String(block.startLine));
+          reusedWrapper.setAttribute('data-end-line', String(block.endLine));
+          if (i >= 15) {
+            reusedWrapper.querySelectorAll('.sb-table-wrap, .sb-diagram-card, pre').forEach((el) => {
+              el.classList.add('sb-cv-auto');
+            });
+          }
+          nextChildren.push(reusedWrapper);
+          continue;
+        }
+      }
+
       const wrapper = document.createElement('div');
       wrapper.className = 'sb-block';
       wrapper.setAttribute('data-block-id', block.id);
       wrapper.setAttribute('data-block-idx', String(i));
       wrapper.setAttribute('data-block-type', block.type);
+      if (reuseKey) wrapper.setAttribute('data-reuse-key', reuseKey);
       wrapper.setAttribute('data-start-line', String(block.startLine));
       wrapper.setAttribute('data-end-line', String(block.endLine));
       if (block.depth) wrapper.setAttribute('data-heading-depth', String(block.depth));
@@ -5456,8 +5623,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
           reusedCard = cached.card;
         } else {
-          const handle = mountDiagramCard(wrapper, block.diagram, initialContent, callbacks);
+          const handle = mountLazyDiagramCard(wrapper, block.diagram, initialContent, callbacks, {
+            eager: i < 6,
+          });
           diagramHandles.push(handle);
+          lazyDiagramHandles.push(handle);
           renderedDiagrams.push({ key: cacheKey, card: handle.getCard(), handle });
           const iframe = handle.getIframe();
           if (iframe && block.diagramPath) {
@@ -5528,30 +5698,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               });
             }
           }
-          if (block.type !== 'thematicBreak' && block.type !== 'htmlComment') {
-            wrapper.addEventListener('click', (e) => {
-              if (suppressNextClickBlockId === block.id) {
-                suppressNextClickBlockId = null;
-                return;
-              }
-              const target = e.target as HTMLElement;
-              if (
-                target.closest('.sb-collapse-btn') ||
-                target.closest('.sb-left-tab') ||
-                target.closest('.sb-comment-body-badge') ||
-                target.closest('.spec-frontmatter-summary') ||
-                target.closest('a[data-spec-link="true"]') ||
-                activeEditor?.el === wrapper
-              ) {
-                return;
-              }
-              if (window.getSelection()?.toString().trim()) return;
-              openBlockEditor(wrapper, blocks, i, undefined, undefined, undefined, undefined, false, {
-                x: e.clientX,
-                y: e.clientY,
-              });
-            });
-          }
         }
       }
 
@@ -5567,38 +5713,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       }
 
-      wrapper.addEventListener('dragover', (e) => {
-        const types = e.dataTransfer?.types;
-        if (types?.includes('application/x-sb-new-table') || types?.includes('application/x-sb-move-block')) {
-          e.preventDefault();
-          wrapper.classList.add('sb-drop-zone');
-        }
-      });
-      wrapper.addEventListener('dragleave', () => {
-        wrapper.classList.remove('sb-drop-zone');
-      });
-      wrapper.addEventListener('drop', (e) => {
-        wrapper.classList.remove('sb-drop-zone');
-        if (e.dataTransfer?.getData('application/x-sb-new-table') === '1') {
-          e.preventDefault();
-          void insertTableAfterLine(block.endLine);
-          return;
-        }
-        const moveRaw = e.dataTransfer?.getData('application/x-sb-move-block');
-        if (moveRaw) {
-          e.preventDefault();
-          try {
-            const parsed = JSON.parse(moveRaw) as { startLine: number; endLine: number };
-            void moveRangeAfter(parsed.startLine, parsed.endLine, block.endLine);
-          } catch {
-            // ignore malformed drag payload
-          }
-        }
-      });
-
-      wrapper.addEventListener('contextmenu', () => {
-        pendingQuoteBlock = block;
-      });
+      if (i >= 15) {
+        wrapper.querySelectorAll('.sb-table-wrap, .sb-diagram-card, pre').forEach((el) => {
+          el.classList.add('sb-cv-auto');
+        });
+      }
 
       nextChildren.push(wrapper);
     }
@@ -8616,6 +8735,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
   }
   adapter.onTreeChanged?.(() => {
+    treeStale = true;
     void fileBrowser.reload();
   });
   adapter.onExpandedDirsChanged?.((dirs) => {
@@ -8714,16 +8834,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     flushUndoHistorySave();
     flushViewState();
   });
+  let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       cancelPendingChangesStart();
       flushReviewedCopySave();
       flushUndoHistorySave();
       flushViewState();
+      if (idleHibernateTimer !== null) clearTimeout(idleHibernateTimer);
+      idleHibernateTimer = setTimeout(() => {
+        idleHibernateTimer = null;
+        for (const h of lazyDiagramHandles) {
+          if (!h.isDirty()) h.hibernate();
+        }
+      }, 300_000);
     } else {
+      if (idleHibernateTimer !== null) {
+        clearTimeout(idleHibernateTimer);
+        idleHibernateTimer = null;
+      }
       if (changesStartRequested && !changesStarted) scheduleChangesStart();
       // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
-      if (hostFileList) {
+      if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
         void refreshWorkspaceTree().catch(() => {});
       }
     }
@@ -8874,19 +9006,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   void (async () => {
-    const [loadedSettings, root, loadedHistory] = await Promise.all([
-      adapter.getSettings(),
-      adapter.getWorkspaceRoot ? adapter.getWorkspaceRoot().catch(() => '') : Promise.resolve(''),
-      adapter.getAccessHistory ? adapter.getAccessHistory().catch(() => []) : Promise.resolve([]),
-    ]);
+    let loadedSettings: UserSettings;
+    let root: string;
+    let loadedHistory: AccessHistoryEntry[];
+    let initial: string;
+    let initialHeading: string | null = null;
+    let initialFileText: string | undefined;
+    let initialReviewedCopy: string | null | undefined;
+
+    if (adapter.getBootstrap) {
+      const boot = await adapter.getBootstrap();
+      loadedSettings = boot.settings;
+      root = boot.workspaceRoot;
+      loadedHistory = boot.accessHistory;
+      ideTheme = boot.theme;
+      initial = boot.activePath;
+      initialHeading = boot.initialHeading;
+      initialFileText = boot.initialFileText;
+      initialReviewedCopy = boot.initialReviewedCopy;
+    } else {
+      [loadedSettings, root, loadedHistory] = await Promise.all([
+        adapter.getSettings(),
+        adapter.getWorkspaceRoot ? adapter.getWorkspaceRoot().catch(() => '') : Promise.resolve(''),
+        adapter.getAccessHistory ? adapter.getAccessHistory().catch(() => []) : Promise.resolve([]),
+      ]);
+      if (adapter.getTheme) {
+        ideTheme = await adapter.getTheme();
+      }
+      initial = await adapter.getActivePath();
+      if (initial && adapter.consumeInitialHeading) {
+        initialHeading = await adapter.consumeInitialHeading(initial);
+      }
+    }
+
     accessHistory = loadedHistory;
     workspaceRoot = root;
-    if (adapter.getTheme) {
-      ideTheme = await adapter.getTheme();
-    }
     applySettings({ ...loadedSettings, ideTheme: loadedSettings.ideTheme ?? ideTheme });
-    void refreshWorkspaceTree().catch(() => {});
-    const initial = await adapter.getActivePath();
+    if (hostFileList && initial) {
+      const scheduleTree = () => void refreshWorkspaceTree().catch(() => {});
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(scheduleTree);
+      } else {
+        setTimeout(scheduleTree, 1500);
+      }
+    } else {
+      void refreshWorkspaceTree().catch(() => {});
+    }
     // State from before this page was unloaded. The host's current file wins; edits made on a
     // file that has since been moved still come back (the move keeps the same text).
     const saved = parseViewState(adapter.getViewState?.());
@@ -8901,12 +9066,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!dockedPanel && !hostFileList) await toggleDrawer(true);
       renderDocument();
     } else {
-      const initialHeading = adapter.consumeInitialHeading
-        ? await adapter.consumeInitialHeading(initial)
-        : null;
       await loadFile(initial, initialHeading ?? restore?.heading ?? null, {
         restore,
         restoreMovedFile: Boolean(restore && saved && saved.path !== initial),
+        preloaded:
+          initialFileText !== undefined
+            ? { text: initialFileText, reviewedCopy: initialReviewedCopy, skipOpenFile: true }
+            : undefined,
       });
     }
     if (saved?.review && !reviewMode) setReviewMode(true, saved.review);
