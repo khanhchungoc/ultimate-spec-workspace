@@ -7,3 +7,5 @@ out/
 packages/ide-ext/media/
 packages/ide-ext/resources/ultimate-diagram/
 scripts/demo-video/.out/
+test-results/
+playwright-report/
