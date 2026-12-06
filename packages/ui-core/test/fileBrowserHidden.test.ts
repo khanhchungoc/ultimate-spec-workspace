@@ -1,0 +1,332 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createFileBrowser, isHiddenTreeNode } from '../src/ui/fileBrowser.ts';
+import type { FileTreeNode } from '../src/adapter.ts';
+
+if (!('CSS' in globalThis)) {
+  (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
+}
+if (!('getComputedStyle' in globalThis)) {
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ paddingLeft: '0' });
+}
+
+class DomStub {
+  tagName: string;
+  children: DomStub[] = [];
+  parentElement: DomStub | null = null;
+  dataset: Record<string, string> = {};
+  attrs = new Map<string, string>();
+  classes = new Set<string>();
+  listeners = new Map<string, Array<(e: unknown) => void>>();
+  hidden = false;
+  tabIndex = 0;
+  type = '';
+  value = '';
+  placeholder = '';
+  spellcheck = true;
+  disabled = false;
+  title = '';
+  draggable = false;
+  textContent = '';
+  clientWidth = 240;
+  clientHeight = 600;
+  offsetWidth = 140;
+  offsetHeight = 200;
+  scrollTop = 0;
+  scrollLeft = 0;
+  scrollWidth = 100;
+  style = {
+    height: '',
+    left: '',
+    top: '',
+    maxHeight: '',
+    overflowY: '',
+    right: '',
+    scrollPaddingTop: '',
+    props: new Map<string, string>(),
+    setProperty: (k: string, v: string) => {
+      this.style.props.set(k, v);
+    },
+    getPropertyValue: (k: string) => this.style.props.get(k) ?? '',
+  };
+  private _html = '';
+  classList = {
+    add: (...c: string[]) => c.forEach((x) => this.classes.add(x)),
+    remove: (...c: string[]) => c.forEach((x) => this.classes.delete(x)),
+    toggle: (c: string, force?: boolean) => {
+      if (force === undefined) {
+        if (this.classes.has(c)) { this.classes.delete(c); return false; }
+        this.classes.add(c); return true;
+      }
+      if (force) this.classes.add(c); else this.classes.delete(c);
+      return force;
+    },
+    contains: (c: string) => this.classes.has(c),
+  };
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+  set className(v: string) {
+    this.classes = new Set(v.split(/\s+/).filter(Boolean));
+  }
+  get className(): string {
+    return [...this.classes].join(' ');
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, v);
+    if (k.startsWith('data-')) {
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[camel] = v;
+    }
+  }
+  getAttribute(k: string): string | null {
+    return this.attrs.get(k) ?? null;
+  }
+  removeAttribute(k: string) {
+    this.attrs.delete(k);
+  }
+  appendChild(child: DomStub): DomStub {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+  append(...nodes: Array<DomStub | string>) {
+    for (const n of nodes) if (n instanceof DomStub) this.appendChild(n);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+    this.parentElement = null;
+  }
+  contains(node: unknown): boolean {
+    if (node === this) return true;
+    return this.children.some((c) => c.contains(node));
+  }
+  getBoundingClientRect() {
+    return { top: 0, left: 0, bottom: 22, right: 200, width: 200, height: 22 };
+  }
+  focus() {}
+  select() {}
+  scrollIntoView() {}
+  addEventListener(type: string, fn: (e: unknown) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  fire(type: string, event: Record<string, unknown> = {}) {
+    const ev = { preventDefault() {}, stopPropagation() {}, ...event };
+    for (const fn of this.listeners.get(type) ?? []) fn(ev);
+  }
+  set innerHTML(html: string) {
+    this._html = html;
+    this.children = [];
+    if (!html.includes('<')) {
+      this.textContent = html;
+      return;
+    }
+    const stack: DomStub[] = [this];
+    const tagRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>/g;
+    let lastIdx = 0;
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(html)) !== null) {
+      if (m.index > lastIdx && stack.length > 0) {
+        const text = html.slice(lastIdx, m.index).trim();
+        if (text) stack[stack.length - 1].textContent += text;
+      }
+      lastIdx = m.index + m[0].length;
+      if (m[0].startsWith('</')) {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const el = new DomStub(m[1]);
+      const attrRe = /([a-zA-Z0-9-:]+)(?:="([^"]*)")?/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(m[2])) !== null) {
+        const key = am[1];
+        const val = am[2] ?? '';
+        if (key === 'class') el.className = val;
+        else if (key === 'hidden') el.hidden = true;
+        else el.setAttribute(key, val);
+      }
+      stack[stack.length - 1].appendChild(el);
+      const voidTag = /^(input|br|hr|img|path|rect|circle|line|polyline|polygon)$/i.test(m[1]);
+      if (!m[0].endsWith('/>') && !voidTag) stack.push(el);
+    }
+  }
+  get innerHTML(): string {
+    return this._html;
+  }
+  private matches(sel: string): boolean {
+    for (const part of sel.split(',').map((s) => s.trim())) {
+      if (this.matchesOne(part)) return true;
+    }
+    return false;
+  }
+  private matchesOne(sel: string): boolean {
+    const attrMatches = [...sel.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)];
+    const stripped = sel.replace(/\[[^\]]+\]/g, '');
+    const classMatches = [...stripped.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+    if (!classMatches.length && !attrMatches.length) return false;
+    if (!classMatches.every((c) => this.classes.has(c))) return false;
+    for (const [, name, val] of attrMatches) {
+      const got = this.attrs.get(name);
+      if (got === undefined) return false;
+      if (val !== undefined && got !== val) return false;
+    }
+    return true;
+  }
+  querySelectorAll(sel: string): DomStub[] {
+    const out: DomStub[] = [];
+    const walk = (n: DomStub) => {
+      for (const c of n.children) {
+        if (c.matches(sel)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel: string): DomStub | null {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+  closest(sel: string): DomStub | null {
+    let cur: DomStub | null = this;
+    while (cur) {
+      if (cur.matches(sel)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+}
+
+function makeDoc(): Document {
+  return {
+    activeElement: null as DomStub | null,
+    defaultView: { addEventListener() {} },
+    createElement: (tag: string) => new DomStub(tag),
+    addEventListener() {},
+  } as unknown as Document;
+}
+
+const sampleTree: FileTreeNode[] = [
+  { kind: 'dir', name: '.github', path: '.github', children: [{ kind: 'file', name: 'ci.yml', path: '.github/ci.yml' }] },
+  {
+    kind: 'dir',
+    name: 'docs',
+    path: 'docs',
+    children: [
+      { kind: 'file', name: '.env', path: 'docs/.env' },
+      { kind: 'file', name: 'guide.md', path: 'docs/guide.md' },
+    ],
+  },
+  {
+    kind: 'dir',
+    name: 'plain',
+    path: 'plain',
+    children: [{ kind: 'file', name: 'index.md', path: 'plain/index.md' }],
+  },
+  { kind: 'file', name: '.gitignore', path: '.gitignore' },
+  { kind: 'file', name: 'README.md', path: 'README.md' },
+];
+
+test('isHiddenTreeNode detects dot-prefixed entries only', () => {
+  assert.equal(isHiddenTreeNode({ name: '.gitignore' }), true);
+  assert.equal(isHiddenTreeNode({ name: '.github' }), true);
+  assert.equal(isHiddenTreeNode({ name: 'README.md' }), false);
+  assert.equal(isHiddenTreeNode({ name: 'docs' }), false);
+});
+
+test('hidden files and folders are collapsed under (show hidden) at the bottom of each folder tree', async () => {
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Root: visible items shown, hidden items (.github, .gitignore) hidden behind root (show hidden)
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+  assert.ok(treeEl.querySelector('[data-toggle-dir="docs"]'));
+  assert.equal(treeEl.querySelector('[data-open-path=".gitignore"]'), null);
+  assert.equal(treeEl.querySelector('[data-toggle-dir=".github"]'), null);
+
+  const rootToggle = treeEl.querySelector('[data-toggle-hidden=""]')!;
+  assert.ok(rootToggle);
+  assert.equal(rootToggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(rootToggle.querySelector('.sb-label-head')!.textContent.includes('(show hidden)'));
+
+  // Root (show hidden) sits at the bottom of the root list
+  const inner = treeEl.querySelector('.sb-tree-inner')!;
+  assert.equal(inner.children[inner.children.length - 1], rootToggle);
+
+  // Clicking root (show hidden) reveals .github and .gitignore under it
+  treeEl.fire('click', { target: rootToggle });
+  assert.equal(treeEl.querySelector('[data-toggle-hidden=""]')!.getAttribute('aria-expanded'), 'true');
+  const rootHiddenWrap = treeEl.querySelector('[data-hidden-children=""]')!;
+  assert.ok(rootHiddenWrap.querySelector('[data-open-path=".gitignore"]'));
+  assert.ok(rootHiddenWrap.querySelector('[data-toggle-dir=".github"]'));
+
+  // Clicking again hides them
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-hidden=""]')! });
+  assert.equal(treeEl.querySelector('[data-open-path=".gitignore"]'), null);
+  assert.equal(treeEl.querySelector('[data-toggle-dir=".github"]'), null);
+});
+
+test('each expanded subfolder has its own (show hidden) toggle when it contains hidden items', async () => {
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Expand "docs" (has .env) and "plain" (no hidden items)
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="docs"]')! });
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="plain"]')! });
+
+  assert.ok(treeEl.querySelector('[data-open-path="docs/guide.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="docs/.env"]'), null);
+  assert.ok(treeEl.querySelector('[data-toggle-hidden="docs"]'));
+  assert.equal(treeEl.querySelector('[data-toggle-hidden="plain"]'), null);
+
+  // Expanding docs's (show hidden) reveals docs/.env without affecting root's hidden items
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-hidden="docs"]')! });
+  assert.ok(treeEl.querySelector('[data-open-path="docs/.env"]'));
+  assert.equal(treeEl.querySelector('[data-open-path=".gitignore"]'), null);
+});
+
+test('filter search finds hidden items and setActivePath reveals hidden ancestors', async () => {
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const searchEl = browser.searchEl as unknown as DomStub;
+
+  // Typing in filter shows matching hidden file directly
+  searchEl.value = '.env';
+  searchEl.fire('input');
+  assert.ok(treeEl.querySelector('[data-open-path="docs/.env"]'));
+  assert.equal(treeEl.querySelector('[data-toggle-hidden]'), null);
+
+  // Clearing filter hides it again
+  searchEl.value = '';
+  searchEl.fire('input');
+  assert.equal(treeEl.querySelector('[data-open-path="docs/.env"]'), null);
+
+  // Opening a hidden file via setActivePath reveals its (show hidden) parent
+  browser.setActivePath('.github/ci.yml', 'name: ci');
+  assert.ok(treeEl.querySelector('[data-open-path=".github/ci.yml"]'));
+});

@@ -143,6 +143,10 @@ export function isMarkdownFile(filePath: string): boolean {
   return /\.(md|markdown)$/i.test(filePath);
 }
 
+export function isHiddenTreeNode(node: Pick<FileTreeNode, 'name'>): boolean {
+  return node.name.startsWith('.');
+}
+
 export function extractHeadingsUpToH3(md: string): Heading[] {
   return extractMarkdownHeadings(md, 3).map(({ depth, text }) => ({
     depth,
@@ -256,6 +260,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let statusText: string | null = 'Loading files…';
   let activePath = '';
   const expandedDirs = new Set<string>();
+  const shownHiddenDirs = new Set<string>();
   const fileHeadingsCache = new LruCache<string, Heading[]>(50);
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -383,7 +388,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const STICKY_ROW = 22;
   let stickyAll = false;
   let lastStickyKey = '';
-  const rowPath = (row: HTMLElement) => row.dataset.toggleDir ?? row.dataset.openPath ?? row.dataset.dismissDeleted ?? '';
+  const rowPath = (row: HTMLElement) =>
+    row.dataset.toggleDir ??
+    row.dataset.openPath ??
+    row.dataset.dismissDeleted ??
+    (row.dataset.toggleHidden !== undefined
+      ? row.dataset.toggleHidden
+        ? `${row.dataset.toggleHidden}/(hidden)`
+        : ''
+      : '');
   const parentsOf = (path: string) => {
     const parts = path.split('/');
     return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
@@ -528,47 +541,63 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Depth of the deepest row drawn by the last `renderTree` (sets the indent step). */
   let renderedMaxDepth = 0;
 
-  function renderTree(nodes: FileTreeNode[], filter: string, depth = 0): string {
+  function renderTreeNode(n: FileTreeNode, filter: string, depth: number): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
-    return nodes
-      .map((n) => {
-        if (n.kind === 'dir') {
-          renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-          const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
-          // Rows under closed folders are never shown: skip building them (big trees redraw fast).
-          if (!isCollapsed && n.lazy && !q) loadLazyDir(n.path);
-          const childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], filter, depth + 1);
-          if (!childrenHtml && q) return '';
-          const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
-          // Every folder on the open file's path keeps its guide line visible (others show on hover).
-          const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
-          const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
-          const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
-          const dirMarker = fileActivityMarker(n.path, true);
-          const childrenWrap = isCollapsed
-            ? ''
-            : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
-          const dirManage = manageAttrs(n.path);
-          return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
-        }
-        if (q && !n.path.toLowerCase().includes(q)) return '';
-        renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-        const isActive = n.path === activePath;
-        const activeCls = isActive ? ' active' : '';
-        const marker = fileActivityMarker(n.path, false);
-        if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
-          // Ghost row: the file is gone from disk; click dismisses it.
-          const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-          return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
-        }
-        const ariaCurrent = isActive ? ' aria-current="page"' : '';
-        const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-        const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
-        const fileManage = manageAttrs(n.path);
-        return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
-      })
-      .join('');
+    if (n.kind === 'dir') {
+      renderedMaxDepth = Math.max(renderedMaxDepth, depth);
+      const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
+      // Rows under closed folders are never shown: skip building them (big trees redraw fast).
+      if (!isCollapsed && n.lazy && !q) loadLazyDir(n.path);
+      const childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], filter, depth + 1, n.path);
+      if (!childrenHtml && q) return '';
+      const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
+      // Every folder on the open file's path keeps its guide line visible (others show on hover).
+      const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
+      const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
+      const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
+      const dirMarker = fileActivityMarker(n.path, true);
+      const childrenWrap = isCollapsed
+        ? ''
+        : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
+      const dirManage = manageAttrs(n.path);
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+    }
+    if (q && !n.path.toLowerCase().includes(q)) return '';
+    renderedMaxDepth = Math.max(renderedMaxDepth, depth);
+    const isActive = n.path === activePath;
+    const activeCls = isActive ? ' active' : '';
+    const marker = fileActivityMarker(n.path, false);
+    if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
+      // Ghost row: the file is gone from disk; click dismisses it.
+      const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+      return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(marker.html)}</div>`;
+    }
+    const ariaCurrent = isActive ? ' aria-current="page"' : '';
+    const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+    const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
+    const fileManage = manageAttrs(n.path);
+    return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+  }
+
+  function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
+    const q = filter.trim();
+    if (q) {
+      return nodes.map((n) => renderTreeNode(n, filter, depth)).join('');
+    }
+    const visible: FileTreeNode[] = [];
+    const hidden: FileTreeNode[] = [];
+    for (const n of nodes) {
+      if (isHiddenTreeNode(n)) hidden.push(n);
+      else visible.push(n);
+    }
+    const visibleHtml = visible.map((n) => renderTreeNode(n, filter, depth)).join('');
+    if (!hidden.length) return visibleHtml;
+    const isHiddenShown = shownHiddenDirs.has(parentPath);
+    const toggleHtml = `<div class="sb-tree-item sb-tree-hidden-toggle" role="button" tabindex="0" aria-expanded="${String(isHiddenShown)}" data-toggle-hidden="${escapeHtml(parentPath)}" style="--sb-depth:${depth}">${treeChevronHtml(isHiddenShown)}<span class="sb-tree-item-label">${treeLabelHtml('(show hidden)')}</span></div>`;
+    if (!isHiddenShown) return visibleHtml + toggleHtml;
+    const hiddenHtml = hidden.map((n) => renderTreeNode(n, filter, depth + 1)).join('');
+    return `${visibleHtml}${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(parentPath)}" style="--sb-depth:${depth}">${hiddenHtml}</div>`;
   }
 
   function findDirEl(dirPath: string): HTMLElement | undefined {
@@ -711,11 +740,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     renderedDeletedKey = [...deleted].sort().join('\n');
     // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
     const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
-    const focusKey = focused
-      ? (['toggleDir', 'openPath', 'dismissDeleted'] as const)
-          .map((k) => focused.dataset[k] ?? '')
-          .join('\u0000')
-      : null;
+    const focusKeys = ['toggleDir', 'openPath', 'dismissDeleted', 'toggleHidden'] as const;
+    const focusKeyOf = (node: HTMLElement) =>
+      focusKeys.map((k) => (node.dataset[k] !== undefined ? `1:${node.dataset[k]}` : '0')).join('\u0000');
+    const focusKey = focused ? focusKeyOf(focused) : null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
     renderedMaxDepth = searchEl.value.trim() ? 0 : maxTreeDepth(cachedTree);
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
@@ -729,10 +757,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     applyIndent();
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
-        (node) =>
-          (['toggleDir', 'openPath', 'dismissDeleted'] as const)
-            .map((k) => node.dataset[k] ?? '')
-            .join('\u0000') === focusKey
+        (node) => focusKeyOf(node) === focusKey
       );
       again?.focus({ preventScroll: true });
     }
@@ -837,6 +862,33 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     });
   }
 
+  function toggleHiddenSection(dirPath: string, toggleEl?: HTMLElement | null) {
+    const expanding = !shownHiddenDirs.has(dirPath);
+    if (expanding) {
+      shownHiddenDirs.add(dirPath);
+      render();
+      const childrenEl = treeEl.querySelector(
+        `.sb-tree-children[data-hidden-children="${CSS.escape(dirPath)}"]`
+      ) as HTMLElement | null;
+      animateFolderExpand(childrenEl);
+      return;
+    }
+    shownHiddenDirs.delete(dirPath);
+    if (toggleEl) {
+      toggleEl.setAttribute('aria-expanded', 'false');
+      const chevronHost = toggleEl.querySelector('.sb-tree-chevron');
+      if (chevronHost) chevronHost.innerHTML = iconSvg('chevron-right', TREE_ICON);
+    }
+    const childrenEl = treeEl.querySelector(
+      `.sb-tree-children[data-hidden-children="${CSS.escape(dirPath)}"]`
+    ) as HTMLElement | null;
+    animateFolderCollapse(childrenEl, () => {
+      if (!shownHiddenDirs.has(dirPath)) {
+        render();
+      }
+    });
+  }
+
   function dismissDeletedRow(rawTarget: HTMLElement): boolean {
     const ghost = rawTarget.closest('[data-dismiss-deleted]') as HTMLElement | null;
     if (!ghost?.dataset.dismissDeleted) return false;
@@ -847,6 +899,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function activateFromEvent(rawTarget: HTMLElement): boolean {
     if (dismissDeletedRow(rawTarget)) return true;
+    const hiddenTarget = rawTarget.closest('[data-toggle-hidden]') as HTMLElement | null;
+    if (hiddenTarget && hiddenTarget.dataset.toggleHidden !== undefined) {
+      toggleHiddenSection(hiddenTarget.dataset.toggleHidden, hiddenTarget);
+      return true;
+    }
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       toggleFolderNode(dirTarget.dataset.toggleDir, dirTarget);
@@ -1007,6 +1064,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       })
     : null;
 
+  function revealHiddenAncestors(relPath: string) {
+    const clean = normalizePath(relPath).replace(/^\//, '');
+    const parts = clean.split('/').filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].startsWith('.')) {
+        shownHiddenDirs.add(parts.slice(0, i).join('/'));
+      }
+    }
+  }
+
   return {
     el,
     headerActionsEl,
@@ -1022,6 +1089,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       activePath = path;
       if (path) {
         fileActivity.markSeen(path);
+        revealHiddenAncestors(path);
         const clean = normalizePath(path).replace(/^\//, '');
         const parts = clean.split('/').filter(Boolean);
         let changed = false;
@@ -1063,6 +1131,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         treeEl.scrollTop = 0;
         return;
       }
+      revealHiddenAncestors(clean);
       const parts = clean.split('/').filter(Boolean);
       let changed = false;
       for (let i = 0; i < parts.length; i++) {
