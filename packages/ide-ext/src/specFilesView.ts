@@ -223,7 +223,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   context.subscriptions.push(
     vscode.window.onDidChangeActiveColorTheme(() => post({ type: 'themeChanged', theme: deps.getTheme() })),
     vscode.workspace.onDidChangeWorkspaceFolders(() => post({ type: 'reload' })),
-    vscode.window.registerWebviewViewProvider(VIEW_ID, provider),
+    vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     ...MENU_ACTIONS.map((action) =>
       vscode.commands.registerCommand(`baSpecBrowser.ctx.${action}`, (ctx?: { targetPath?: unknown }) => {
         const targetPath = typeof ctx?.targetPath === 'string' ? ctx.targetPath : null;

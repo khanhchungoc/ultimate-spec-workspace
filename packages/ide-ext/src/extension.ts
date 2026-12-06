@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
+import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
@@ -645,6 +646,7 @@ const pendingHeadingByPath = new Map<string, string>();
 const specBrowserWebviews = new Set<vscode.Webview>();
 /** Every live spec browser panel, used to pick a reusable tab safely. */
 const aliveSpecPanels = new Set<vscode.WebviewPanel>();
+const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
 /** Most recently active/visible spec browser panel (for single-tab reuse). */
 let lastActiveSpecPanel: vscode.WebviewPanel | undefined;
 /** Normalized fs paths explicitly requested via "Open in New Tab" (bypass single-tab redirect). */
@@ -968,6 +970,22 @@ function openOrRevealPanel(
       ? toWorkspaceRelPath(targetUri, fallbackRoot)
       : '';
 
+  if (targetUri && !reviewOwner) {
+    const targetFsKey = normalizeFsKey(targetUri.fsPath);
+    const alreadyOpen = specTabRegistry.findByFile(targetFsKey);
+    if (alreadyOpen && aliveSpecPanels.has(alreadyOpen)) {
+      alreadyOpen.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
+      if (opts?.headingSlug) {
+        postToSpec(alreadyOpen, {
+          type: 'switchFile',
+          path: initialRel,
+          headingSlug: opts.headingSlug,
+        });
+      }
+      return;
+    }
+  }
+
   if (standalonePanel) {
     standalonePanel.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
     if (initialRel) {
@@ -991,10 +1009,10 @@ function openOrRevealPanel(
     'baSpecBrowser.panel',
     initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
     { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
-    { enableScripts: true }
+    { enableScripts: true, retainContextWhenHidden: true }
   );
 
-  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, false, () => {
+  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, true, () => {
     standalonePanel = undefined;
   });
 }
@@ -1029,6 +1047,15 @@ async function openSpecFileInNewTab(
         await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
       }
       postToSpec(owner, { type: 'reviewNotice', path: targetRel });
+    }
+    return;
+  }
+
+  const alreadyOpen = specTabRegistry.findByFile(fsKey);
+  if (alreadyOpen && aliveSpecPanels.has(alreadyOpen)) {
+    alreadyOpen.reveal(undefined, false);
+    if (headingSlug) {
+      postToSpec(alreadyOpen, { type: 'switchFile', path: targetRel, headingSlug });
     }
     return;
   }
@@ -1130,6 +1157,12 @@ function bindSpecBrowserWebview(
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
   specBrowserWebviews.add(webviewPanel.webview);
   aliveSpecPanels.add(webviewPanel);
+  const initialTarget = initialRelPath ? resolveWorkspacePath(initialRelPath, fallbackRootDir) : null;
+  specTabRegistry.register(
+    webviewPanel,
+    initialTarget ? normalizeFsKey(initialTarget.resolved) : undefined,
+    initialRelPath
+  );
   if (webviewPanel.active || webviewPanel.visible) {
     lastActiveSpecPanel = webviewPanel;
   }
@@ -1141,6 +1174,10 @@ function bindSpecBrowserWebview(
     if (!rel) return;
     // A hidden tab loads the moved file when it comes back, even if the message below is held up.
     currentRelPath = rel;
+    const movedTarget = resolveWorkspacePath(rel, fallbackRootDir);
+    if (movedTarget) {
+      specTabRegistry.setFile(webviewPanel, normalizeFsKey(movedTarget.resolved), rel);
+    }
     postToSpec(webviewPanel, { type: 'switchFile', path: rel });
   };
   moveFollowers.add(followMoves);
@@ -1248,6 +1285,66 @@ function bindSpecBrowserWebview(
 
     try {
       switch (msg.type) {
+        case 'getBootstrap': {
+          const settings = readSettings(context);
+          const workspaceRoot = fallbackRootDir;
+          const accessHistory = readAccessHistory(context);
+          const theme = getIdeThemeKind();
+          let activePath = currentRelPath;
+          if (!activePath) {
+            const activeDoc = vscode.window.activeTextEditor?.document;
+            if (activeDoc && activeDoc.fileName.toLowerCase().endsWith('.md')) {
+              const rel = toWorkspaceRelPath(activeDoc.uri, fallbackRootDir);
+              if (rel && resolveWorkspacePath(rel, fallbackRootDir)) {
+                currentRelPath = rel;
+                activePath = rel;
+              }
+            }
+          }
+          const target = activePath ? resolveWorkspacePath(activePath, fallbackRootDir) : null;
+          const fsKey = target ? normalizeFsKey(target.resolved) : '';
+          const initialHeading = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
+          if (fsKey) pendingHeadingByPath.delete(fsKey);
+          if (activePath && fsKey) {
+            webviewPanel.title = path.basename(activePath);
+            specFilesView?.setActiveFile(activePath);
+            specTabRegistry.setFile(webviewPanel, fsKey, activePath);
+          }
+          let initialFileText: string | undefined;
+          let initialReviewedCopy: unknown;
+          if (target) {
+            const ext = path.extname(target.resolved).toLowerCase();
+            const isTextSpec =
+              ext === '.md' ||
+              ext === '.mmd' ||
+              ext === '.mermaid' ||
+              ext === '.html' ||
+              ext === '.htm' ||
+              ext === '.svg' ||
+              ext === '.txt';
+            if (isTextSpec) {
+              const [textRes, reviewedRes] = await Promise.all([
+                fs.promises.readFile(target.resolved, 'utf8').catch(() => undefined),
+                ext === '.md' && reviewedCopies
+                  ? Promise.resolve(reviewedCopies.get(target.resolved)).catch(() => undefined)
+                  : Promise.resolve(undefined),
+              ]);
+              initialFileText = textRes;
+              initialReviewedCopy = reviewedRes;
+            }
+          }
+          reply(true, {
+            settings,
+            workspaceRoot,
+            accessHistory,
+            theme,
+            activePath,
+            initialHeading,
+            initialFileText,
+            initialReviewedCopy,
+          });
+          break;
+        }
         case 'getActivePath': {
           if (currentRelPath) {
             reply(true, currentRelPath);
@@ -1256,9 +1353,11 @@ function bindSpecBrowserWebview(
           const activeDoc = vscode.window.activeTextEditor?.document;
           if (activeDoc && activeDoc.fileName.toLowerCase().endsWith('.md')) {
             const rel = toWorkspaceRelPath(activeDoc.uri, fallbackRootDir);
-            if (rel && resolveWorkspacePath(rel, fallbackRootDir)) {
+            const activeTarget = rel ? resolveWorkspacePath(rel, fallbackRootDir) : null;
+            if (rel && activeTarget) {
               currentRelPath = rel;
               webviewPanel.title = path.basename(rel);
+              specTabRegistry.setFile(webviewPanel, normalizeFsKey(activeTarget.resolved), rel);
               reply(true, rel);
               break;
             }
@@ -1382,6 +1481,7 @@ function bindSpecBrowserWebview(
             lastHtmlDiagramDoc = '';
             lastHtmlDiagramPaths = [];
             webviewPanel.title = 'Ultimate Spec Explorer';
+            specTabRegistry.clearFile(webviewPanel);
             reply(true);
             break;
           }
@@ -1395,6 +1495,7 @@ function bindSpecBrowserWebview(
           lastHtmlDiagramPaths = [];
           webviewPanel.title = path.basename(currentRelPath);
           specFilesView?.setActiveFile(currentRelPath);
+          specTabRegistry.setFile(webviewPanel, normalizeFsKey(target.resolved), currentRelPath);
           reply(true);
           break;
         }
@@ -1768,6 +1869,7 @@ function bindSpecBrowserWebview(
     specOutboxes.delete(webviewPanel.webview);
     specBrowserWebviews.delete(webviewPanel.webview);
     aliveSpecPanels.delete(webviewPanel);
+    specTabRegistry.unregister(webviewPanel);
     if (lastActiveSpecPanel === webviewPanel) lastActiveSpecPanel = undefined;
     watchBatchListeners.delete(onWatchBatch);
     cancelConfirms(webviewPanel.webview);
@@ -2211,15 +2313,28 @@ export function activate(context: vscode.ExtensionContext) {
       const fsKey = normalizeFsKey(document.uri.fsPath);
       const forcedNew = forceNewTabPaths.delete(fsKey);
 
-      // Redirect into active review session, or into the reusable spec tab when single-tab mode is enabled.
+      // Redirect into active review session, an already-open tab for this file, or the reusable spec tab.
       const owner = reviewOwner;
       let redirectTarget: vscode.WebviewPanel | undefined;
       if (owner && owner !== webviewPanel) {
         redirectTarget = owner;
-      } else if (!owner && !forcedNew && isReuseSingleTabEnabled()) {
-        const existing = getReusableSpecPanel();
-        if (existing && existing !== webviewPanel) {
-          redirectTarget = existing;
+      } else if (!owner) {
+        const alreadyOpen = specTabRegistry.findByFile(fsKey);
+        if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel) {
+          const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
+          pendingHeadingByPath.delete(fsKey);
+          alreadyOpen.reveal(undefined, false);
+          if (headingSlug) {
+            postToSpec(alreadyOpen, { type: 'switchFile', path: relPath, headingSlug });
+          }
+          setTimeout(() => webviewPanel.dispose(), 0);
+          return;
+        }
+        if (!forcedNew && isReuseSingleTabEnabled()) {
+          const existing = getReusableSpecPanel();
+          if (existing && existing !== webviewPanel) {
+            redirectTarget = existing;
+          }
         }
       }
 
@@ -2426,6 +2541,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
+  <style>html,body{background:var(--vscode-editor-background);margin:0;}</style>
   <link rel="stylesheet" href="${cssUri}" />
   <style id="sb-syntax-theme">${currentSyntaxCss()}</style>
 </head>
@@ -2540,6 +2656,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         reviewedCopyListeners.add(cb);
         return () => reviewedCopyListeners.delete(cb);
       },
+      getBootstrap: () => callHost('getBootstrap'),
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
