@@ -333,5 +333,5 @@ export function convertSelectedPartInBlock(
  */
 export function isBlockMarkerPrefix(text: string): boolean {
   // `12 ` also waits: committing it would drop the space before the next word.
-  return /^(#{1,6}|[-*+>]|\d{1,9}[.)]?|\d{1,9} +)$/.test(text);
+  return /^(#{1,6}|-{1,2}|[*+>]|\d{1,9}[.)]?|\d{1,9} +|`{1,2})$/.test(text);
 }

@@ -211,6 +211,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     };
 
     keyEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         valueEl.focus();
@@ -220,6 +224,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       }
     });
     valueEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
         commit(true);
@@ -360,6 +368,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         done = false;
       });
       value.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+          e.stopPropagation();
+          return;
+        }
         if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
           e.preventDefault();
           commit();

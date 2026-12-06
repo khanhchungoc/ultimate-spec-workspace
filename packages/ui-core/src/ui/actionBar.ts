@@ -1371,14 +1371,16 @@ export function createActionBar(
 
   bar.addEventListener('mousedown', (e) => {
     // Keep text selection alive when clicking toolbar buttons in selection mode
-    if ((e.target as HTMLElement).closest('button')) {
+    const targetEl = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (targetEl && !targetEl.closest('input, textarea, select')) {
       e.preventDefault();
     }
   });
 
   subPop.addEventListener('mousedown', (e) => {
     // Keep text selection alive when clicking submenu items in selection mode (allow inputs to focus).
-    if ((e.target as HTMLElement).closest('button:not([type="submit"])')) {
+    const targetEl = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (targetEl && !targetEl.closest('input, textarea, select, button[type="submit"]')) {
       e.preventDefault();
     }
   });
