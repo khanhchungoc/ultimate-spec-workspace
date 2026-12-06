@@ -44,6 +44,7 @@ export interface BlockEditorCallbacks {
   onSlashCommand?: {
     onOpen: (query: string, anchorRect: DOMRect | null, close: () => void) => void;
     onFilter: (query: string) => void;
+    onKeyDown?: (e: KeyboardEvent) => boolean;
     onClose: () => void;
   };
 }
@@ -381,20 +382,90 @@ export function computeFloatingToolbarPosition(
   rect: { top: number; bottom: number; left: number; width: number },
   barSize: { width: number; height: number },
   viewport: { width: number; height: number },
-  minTop = 48
+  minTop = 48,
+  bounds?: { minLeft?: number; maxRight?: number }
 ): { top: number; left: number; flipped: boolean } {
   const above = rect.top - barSize.height - 8;
   const flipped = above < minTop;
   const rawTop = flipped ? rect.bottom + 8 : above;
   const top = Math.max(8, Math.min(viewport.height - barSize.height - 8, rawTop));
+  const minLeft = Math.max(8, bounds?.minLeft ?? 8);
+  const maxRight = Math.min(viewport.width - 8, bounds?.maxRight ?? viewport.width - 8);
+  const maxLeft = Math.max(minLeft, maxRight - barSize.width);
   const rawLeft = rect.left + rect.width / 2 - barSize.width / 2;
-  const left = Math.max(8, Math.min(viewport.width - barSize.width - 8, rawLeft));
+  const left = Math.max(minLeft, Math.min(maxLeft, rawLeft));
   return { top, left, flipped };
 }
 
 export function detectSlashQuery(textBeforeCaret: string): string | null {
   const match = textBeforeCaret.match(/(?:^|\s)\/([^\s]*)$/);
   return match ? match[1] : null;
+}
+
+/** Removes the `/query` token immediately before the collapsed caret inside `root`. */
+export function stripSlashQueryAtCaret(root: HTMLElement): boolean {
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer) || range.startContainer.nodeType !== 3) return false;
+  const textNode = range.startContainer as Text;
+  const before = textNode.data.slice(0, range.startOffset);
+  const match = before.match(/(^|\s)(\/[^\s]*)$/);
+  if (!match) return false;
+  const slashStart = before.length - match[2].length;
+  textNode.deleteData(slashStart, match[2].length);
+  range.setStart(textNode, slashStart);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return true;
+}
+
+/**
+ * Returns true when the collapsed caret sits on an empty trailing line at the
+ * end of a callout (`.spec-alert`), so a second Enter can exit the callout.
+ */
+export function isCalloutTrailingLineEmpty(alertEl: HTMLElement): boolean {
+  const body = (alertEl.querySelector('.spec-alert-body') as HTMLElement | null) ?? alertEl;
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+  const range = sel.getRangeAt(0);
+  if (!body.contains(range.startContainer)) return false;
+
+  // Case 1: Caret is inside an empty block child (<div><br></div> or <p><br></p>) at the end of body.
+  let el: HTMLElement | null =
+    range.startContainer.nodeType === 1
+      ? (range.startContainer as HTMLElement)
+      : range.startContainer.parentElement;
+  while (el && el !== body) {
+    if (el.parentElement === body && (el.tagName === 'DIV' || el.tagName === 'P')) {
+      const isLast =
+        !el.nextElementSibling &&
+        (!el.nextSibling || (el.nextSibling.nodeType === 3 && !el.nextSibling.textContent?.trim()));
+      if (isLast && (el.textContent ?? '').replace(/\u00a0/g, '').trim() === '') {
+        return true;
+      }
+    }
+    el = el.parentElement;
+  }
+
+  // Case 2: Caret is directly in body after a <br> with no trailing non-whitespace text.
+  if (range.startContainer === body) {
+    const idx = range.startOffset;
+    const prev = idx > 0 ? body.childNodes[idx - 1] : null;
+    if (prev && prev.nodeType === 1 && (prev as HTMLElement).tagName === 'BR') {
+      for (let i = idx; i < body.childNodes.length; i++) {
+        const n = body.childNodes[i];
+        if (n.nodeType === 3 && (n.textContent ?? '').replace(/\u00a0/g, '').trim() !== '') return false;
+        if (n.nodeType === 1 && (n as HTMLElement).tagName !== 'BR' && (n.textContent ?? '').trim() !== '') {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function getTextBeforeCaret(root: HTMLElement): { text: string; rect: DOMRect | null } | null {
@@ -426,10 +497,18 @@ export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElemen
       }
     }
   }
+  const docPane = fallbackEl.closest('.sb-doc, .sb-table-spotlight-body') as HTMLElement | null;
+  const paneRect = docPane?.getBoundingClientRect();
+  const bounds =
+    paneRect && paneRect.width > 0
+      ? { minLeft: Math.round(paneRect.left) + 8, maxRight: Math.round(paneRect.right) - 8 }
+      : undefined;
   const pos = computeFloatingToolbarPosition(
     rect,
     { width: bar.offsetWidth || 320, height: bar.offsetHeight || 34 },
-    { width: window.innerWidth, height: window.innerHeight }
+    { width: window.innerWidth, height: window.innerHeight },
+    48,
+    bounds
   );
   bar.style.top = `${pos.top}px`;
   bar.style.left = `${pos.left}px`;
@@ -842,6 +921,10 @@ export function mountVisualBlockEditor(
           e.preventDefault();
           return;
         }
+      }
+      if (slashMenuOpen && callbacks.onSlashCommand?.onKeyDown?.(e)) {
+        e.preventDefault();
+        return;
       }
       if (
         e.key === 'Enter' &&

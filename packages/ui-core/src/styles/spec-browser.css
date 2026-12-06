@@ -467,10 +467,10 @@ body::-webkit-scrollbar-button,
   z-index: var(--sb-z-sticky);
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-4) var(--space-8);
   min-height: 44px;
-  height: auto;
+  height: 44px;
   padding: var(--space-4) var(--space-12);
   box-sizing: border-box;
   min-width: 0;
@@ -672,7 +672,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active),
-.sb-jira-panel-header .sb-btn,
+.sb-jira-panel-header .sb-btn:not(.primary),
 .sb-jira-edit-actions .sb-btn:not(.primary),
 .sb-review-tray .sb-btn:not(.primary) {
   background: transparent;
@@ -680,7 +680,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active):hover:not(:disabled),
-.sb-jira-panel-header .sb-btn:hover:not(:disabled),
+.sb-jira-panel-header .sb-btn:not(.primary):hover:not(:disabled),
 .sb-jira-edit-actions .sb-btn:not(.primary):hover:not(:disabled),
 .sb-review-tray .sb-btn:not(.primary):hover:not(:disabled) {
   background: var(--vscode-toolbar-hoverBackground, var(--sb-action-hover));
@@ -1929,7 +1929,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-settings-pop {
-  position: absolute;
+  position: fixed;
   top: 48px;
   right: var(--space-16);
   z-index: calc(var(--sb-z-popover) + 1);
@@ -1941,6 +1941,8 @@ body::-webkit-scrollbar-button,
   display: none;
   min-width: 200px;
   max-width: calc(100% - 2 * var(--space-16));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   box-sizing: border-box;
 }
 
@@ -1950,10 +1952,6 @@ body::-webkit-scrollbar-button,
 
 .sb-settings-pop.open {
   display: block;
-}
-
-.sb-root:has(.sb-find-bar:not([hidden])) .sb-settings-pop.open {
-  top: 136px;
 }
 
 .sb-conflict-banner {
@@ -3490,6 +3488,9 @@ a[data-spec-link]:focus-visible,
 
 .spec-table-wrap {
   position: relative;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--sb-table-line);
   border-radius: var(--radius-md);
   overflow-x: auto;
