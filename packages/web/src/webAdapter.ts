@@ -43,6 +43,14 @@ const BINARY_EXTENSIONS = new Set([
   '.vsix', '.ico', '.bmp', '.avif', '.eml', '.msg',
 ]);
 
+export interface AccessHistoryEntry {
+  id: string;
+  path: string;
+  headingSlug?: string | null;
+  visitedAt: number;
+  edited?: boolean;
+}
+
 /** Everything the web host needs from the page around it (the browser, or fakes in tests). */
 export interface WebHostEnv {
   /** File in the page address when it loaded ('' for none). */
@@ -51,6 +59,9 @@ export interface WebHostEnv {
   /** Saved settings text (JSON) or null. */
   loadSettings(): string | null;
   storeSettings(json: string): void;
+  /** Saved access history text (JSON) for a workspace, or null. */
+  loadAccessHistory?(workspaceKey: string): string | null;
+  storeAccessHistory?(workspaceKey: string, value: string): void;
   getTheme(): 'light' | 'dark';
   onThemeChange(cb: (theme: 'light' | 'dark') => void): void;
   copyText(text: string): Promise<void>;
@@ -84,6 +95,9 @@ export interface WebAdapter extends StorageAdapter {
   checkForChanges(withTree?: boolean): Promise<void>;
   /** The page address changed (back/forward): show that file. */
   navigate(path: string, headingSlug: string | null): void;
+  getAccessHistory(): Promise<AccessHistoryEntry[]>;
+  saveAccessHistory(entries: AccessHistoryEntry[]): Promise<void>;
+  onAccessHistoryChanged(callback: (entries: AccessHistoryEntry[]) => void): () => void;
 }
 
 type Listener<A extends unknown[]> = (...args: A) => void;
@@ -136,6 +150,18 @@ function formatSnippet(line: string): string {
   return `${trimmed.slice(0, MAX_SNIPPET_CHARS - 1)}…`;
 }
 
+function isAccessHistoryEntry(value: unknown): value is AccessHistoryEntry {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || typeof entry.path !== 'string') return false;
+  if (typeof entry.visitedAt !== 'number' || !Number.isFinite(entry.visitedAt)) return false;
+  if (entry.headingSlug !== undefined && entry.headingSlug !== null && typeof entry.headingSlug !== 'string') {
+    return false;
+  }
+  if (entry.edited !== undefined && typeof entry.edited !== 'boolean') return false;
+  return true;
+}
+
 export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapter {
   let currentPath = normalizePath(env.initialPath) ?? '';
   let pendingHeading: { path: string; slug: string } | null =
@@ -159,6 +185,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const themeChanged = listeners<['light' | 'dark']>();
   const treeChanged = listeners<[]>();
   const settingsChanged = listeners<[UserSettings]>();
+  const accessHistoryChanged = listeners<[AccessHistoryEntry[]]>();
   env.onThemeChange((t) => themeChanged.emit(t));
 
   const exists = async (path: string | null) => path !== null && (await store.info(path)) !== null;
@@ -492,6 +519,19 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       env.storeSettings(JSON.stringify(settings));
       settingsChanged.emit({ ...DEFAULT_SETTINGS, ...settings, ideTheme: env.getTheme() });
     },
+    async getAccessHistory() {
+      try {
+        const parsed = JSON.parse(env.loadAccessHistory?.(store.name) ?? '[]');
+        return Array.isArray(parsed) ? parsed.filter(isAccessHistoryEntry) : [];
+      } catch {
+        return [];
+      }
+    },
+    async saveAccessHistory(entries) {
+      const valid = Array.isArray(entries) ? entries.filter(isAccessHistoryEntry) : [];
+      env.storeAccessHistory?.(store.name, JSON.stringify(valid));
+      accessHistoryChanged.emit(valid);
+    },
     getWorkspaceRoot: async () => store.name,
     searchText,
     getTheme: async () => env.getTheme(),
@@ -513,6 +553,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     onThemeChanged: themeChanged.add,
     onTreeChanged: treeChanged.add,
     onSettingsChanged: settingsChanged.add,
+    onAccessHistoryChanged: accessHistoryChanged.add,
 
     navigate(rel, headingSlug) {
       const path = normalizePath(rel);
