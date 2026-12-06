@@ -12,6 +12,7 @@ import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
+  onOpenHistory?(): void;
   onSearchFolder?(path: string): void;
   onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
@@ -24,6 +25,7 @@ export interface HomePageData {
   bookmarks: readonly Bookmark[];
   folders: readonly BookmarkFolder[];
   recentFiles: readonly string[];
+  editedPaths?: ReadonlySet<string>;
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
   hintText?: string;
@@ -34,6 +36,7 @@ export interface HomePageRenderOptions {
   showBookmarkActions?: boolean;
   showFolderSearch?: boolean;
   showCreateFolder?: boolean;
+  showOpenHistory?: boolean;
 }
 
 const HOME_DRAG_MIME = 'application/x-sb-bookmark';
@@ -169,16 +172,25 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
   const recentFilesHtml = recentFiles.length === 0
     ? ''
     : `<section class="sb-home-section" aria-label="Recent Files">` +
-      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Files</h2></div>` +
+      `<div class="sb-home-section-head">` +
+      `<h2 class="sb-home-section-title">Recent Files</h2>` +
+      (opts.showOpenHistory
+        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history">View all history (Alt+H)</button>`
+        : '') +
+      `</div>` +
       `<ul class="sb-home-list">` +
       recentFiles
         .map((relPath) => {
           const base = relPath.split('/').pop() ?? relPath;
           const dir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
+          const editedBadge = data.editedPaths?.has(relPath)
+            ? `<span class="sb-home-edited-badge">Edited</span>`
+            : '';
           return (
             `<li><button type="button" class="sb-home-file-row" data-home-action="open-file" data-rel-path="${escapeHtml(relPath)}" title="${escapeHtml(relPath)}">` +
             `<span class="sb-home-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(relPath)}" aria-hidden="true">${iconSvg(getFileTreeIconName(relPath), 15)}</span>` +
             `<span class="sb-home-row-label">${escapeHtml(base)}</span>` +
+            editedBadge +
             (dir ? `<span class="sb-home-row-detail">${escapeHtml(dir)}</span>` : '') +
             `</button></li>`
           );
@@ -203,6 +215,7 @@ export function mountHomePage(
       showBookmarkActions: Boolean(host.onRemoveBookmark),
       showFolderSearch: Boolean(host.onSearchFolder),
       showCreateFolder: Boolean(host.onCreateFolder),
+      showOpenHistory: Boolean(host.onOpenHistory),
     });
   }
 
@@ -244,6 +257,11 @@ export function mountHomePage(
     if (action === 'open-file') {
       const relPath = actionEl.dataset.relPath;
       if (relPath) host.onOpenFile(relPath);
+      return;
+    }
+
+    if (action === 'open-history') {
+      host.onOpenHistory?.();
     }
   }
 

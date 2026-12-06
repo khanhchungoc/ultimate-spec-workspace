@@ -1,3 +1,14 @@
+import type { AccessHistoryEntry, ClearHistoryRange } from '../accessHistory.ts';
+import {
+  clearHistoryByRange,
+  deriveRecentPaths,
+  HISTORY_VIEW_PATH,
+  markVisitEdited,
+  recordVisit,
+  removeHistoryEntry,
+} from '../accessHistory.ts';
+import { mountAccessHistoryPage, type AccessHistoryPageHandle } from './accessHistoryPage.ts';
+import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import type { FileMetadata, FileTreeNode, GitCommitInfo, StorageAdapter, UserSettings } from '../adapter.ts';
 import {
   addBookmark,
@@ -300,6 +311,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
   let activeHomePage: { update(data: HomePageData): void; destroy(): void } | null = null;
+  let activeHistoryPage: AccessHistoryPageHandle | null = null;
+  let accessHistory: AccessHistoryEntry[] = [];
   let pendingBlockAnchor: BookmarkAnchor | null = null;
   let bookmarkUndoTimer: ReturnType<typeof setTimeout> | null = null;
   let ideTheme: 'light' | 'dark' = 'light';
@@ -408,6 +421,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-access-history-btn" type="button" title="Browsing history (Alt+H)" aria-label="Browsing history" aria-pressed="false">${iconSvg('history', 16)}</button>
         </div>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
@@ -493,6 +507,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
+  const accessHistoryBtnEl = container.querySelector('#sb-access-history-btn') as HTMLButtonElement;
   const addrSlotEl = container.querySelector('#sb-addr-slot') as HTMLElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
   const fileActivityEl = container.querySelector('#sb-file-activity') as HTMLElement;
@@ -577,11 +592,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         : 'Select a specification from the Files drawer (Ctrl+B), or search above.';
   }
 
+  function getRecentFilePaths(): string[] {
+    const fromHistory = deriveRecentPaths(accessHistory, 20);
+    return fromHistory.length > 0 ? fromHistory : (settings.recentFiles ?? []);
+  }
+
+  function getEditedRecentPaths(): ReadonlySet<string> {
+    const edited = new Set<string>();
+    const seen = new Set<string>();
+    for (const entry of accessHistory) {
+      if (seen.has(entry.path)) continue;
+      seen.add(entry.path);
+      if (entry.edited) edited.add(entry.path);
+    }
+    return edited;
+  }
+
   function buildHomePageData(): HomePageData {
     return {
       bookmarks: settings.bookmarks ?? [],
       folders: settings.bookmarkFolders ?? [],
-      recentFiles: settings.recentFiles ?? [],
+      recentFiles: getRecentFilePaths(),
+      editedPaths: getEditedRecentPaths(),
       workspaceRoot,
       knownPaths,
       hintText: homeHintText(),
@@ -606,6 +638,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateAddressBarBookmark() {
+    if (activePath === HISTORY_VIEW_PATH) {
+      docEl.style.minHeight = '';
+      lastRenderedPath = '';
+      conflictHostEl.innerHTML = '';
+      hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
+      rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
+      if (activeHomePage) {
+        activeHomePage.destroy();
+        activeHomePage = null;
+      }
+      if (activeHistoryPage) {
+        activeHistoryPage.update({ entries: accessHistory, knownPaths });
+      } else {
+        activeHistoryPage = mountAccessHistoryPage(
+          docEl,
+          { entries: accessHistory, knownPaths },
+          {
+            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
+            onRemoveEntry: (id) => {
+              accessHistory = removeHistoryEntry(accessHistory, id);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+            onClearHistory: (range: ClearHistoryRange) => {
+              accessHistory = clearHistoryByRange(accessHistory, range);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+          }
+        );
+        activeHistoryPage.focusSearch();
+      }
+      scheduleStickyUpdate();
+      return;
+    }
+
+    if (activeHistoryPage) {
+      activeHistoryPage.destroy();
+      activeHistoryPage = null;
+    }
+
     if (!activePath) {
       addressBar.setBookmarked(false, false);
       return;
@@ -634,6 +712,38 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = { ...next, recentBookmarks: prunedRecents };
     void adapter.saveSettings(settings);
     refreshBookmarksUi();
+  }
+
+  function recordFileAccess(relPath: string, headingSlug?: string | null) {
+    if (!relPath || relPath === HISTORY_VIEW_PATH) return;
+    accessHistory = recordVisit(accessHistory, { path: relPath, headingSlug: headingSlug ?? null });
+    void adapter.saveAccessHistory?.(accessHistory);
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    }
+  }
+
+  function markFileAccessEdited(relPath: string) {
+    if (!relPath || relPath === HISTORY_VIEW_PATH) return;
+    accessHistory = markVisitEdited(accessHistory, relPath);
+    void adapter.saveAccessHistory?.(accessHistory);
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    }
+  }
+
+  function openHistoryView(options?: { recordHistory?: boolean }) {
+    if (activePath === HISTORY_VIEW_PATH) {
+      activeHistoryPage?.focusSearch();
+      return;
+    }
+    void loadFile(HISTORY_VIEW_PATH, null, options);
   }
 
   function recordRecentFile(relPath: string) {
@@ -854,7 +964,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         withinPath: searchWithinPath || undefined,
         scope: settings.searchScope ?? 'spec',
         headings: getAllCachedHeadings(),
-        recents: settings.recentFiles,
+        recents: getRecentFilePaths(),
         bookmarks: getResolvedBookmarksForSuggest(),
       }),
     getSearchScope: () => settings.searchScope ?? 'spec',
@@ -1212,8 +1322,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     navForwardBtnEl.disabled = !forwardEntry;
     navBackBtnEl.title = backEntry ? `Back to ${backEntry.path || 'Home'} (Alt+Left)` : 'Back (Alt+Left)';
     navForwardBtnEl.title = forwardEntry
-      ? `Forward to ${forwardEntry.path || 'Home'} (Alt+Right)`
+      ? `Forward to ${forwardEntry.path === HISTORY_VIEW_PATH ? 'Browsing History' : forwardEntry.path || 'Home'} (Alt+Right)`
       : 'Forward (Alt+Right)';
+    accessHistoryBtnEl.setAttribute('aria-pressed', activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
 
 
@@ -1746,6 +1857,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function saveDirtyDiagrams(): Promise<boolean> {
     const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
     const ok = results.every(Boolean);
+    if (ok && activePath && activePath !== HISTORY_VIEW_PATH) {
+      markFileAccessEdited(activePath);
+    }
     flashStatus(ok ? 'Saved' : 'Diagram not saved');
     updateSaveUi();
     return ok;
@@ -1963,6 +2077,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeSpotlight = null;
     activeHomePage?.destroy();
     activeHomePage = null;
+    activeHistoryPage?.destroy();
+    activeHistoryPage = null;
     selectedBlockAnchor = null;
     selectedBlockLabel = '';
     activePath = relPath;
@@ -1983,8 +2099,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     removedNotice = null;
     renderNotices();
     collapsedHeadings.clear();
-    if (!relPath) {
-      if (options?.recordHistory !== false) navHistory.push('');
+    if (!relPath || relPath === HISTORY_VIEW_PATH) {
+      if (options?.recordHistory !== false) navHistory.push(relPath);
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
@@ -1999,7 +2115,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
-      void adapter.openFile('').catch(() => {});
+      if (!relPath) {
+        void adapter.openFile('').catch(() => {});
+      }
       return;
     }
 
@@ -2008,6 +2126,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     updateNavUi();
     recordRecentFile(relPath);
+    recordFileAccess(relPath, headingSlug);
 
     await adapter.openFile(relPath);
     if (loadSeq !== activeLoadSeq) return;
@@ -2905,6 +3024,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeEditorDirty = false;
     setEditingToolbar(false);
     updateSaveUi();
+    markFileAccessEdited(activePath);
     flashSaved();
     renderDocument();
     if (activeCodeView) void refreshCodeBaseline(activePath);
@@ -4824,6 +4944,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     setFilepath(activePath || 'No file selected');
 
+    if (activePath === HISTORY_VIEW_PATH) {
+      docEl.style.minHeight = '';
+      lastRenderedPath = '';
+      conflictHostEl.innerHTML = '';
+      hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
+      rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
+      if (activeHomePage) {
+        activeHomePage.destroy();
+        activeHomePage = null;
+      }
+      if (activeHistoryPage) {
+        activeHistoryPage.update({ entries: accessHistory, knownPaths });
+      } else {
+        activeHistoryPage = mountAccessHistoryPage(
+          docEl,
+          { entries: accessHistory, knownPaths },
+          {
+            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
+            onRemoveEntry: (id) => {
+              accessHistory = removeHistoryEntry(accessHistory, id);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+            onClearHistory: (range: ClearHistoryRange) => {
+              accessHistory = clearHistoryByRange(accessHistory, range);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+          }
+        );
+        activeHistoryPage.focusSearch();
+      }
+      scheduleStickyUpdate();
+      return;
+    }
+
+    if (activeHistoryPage) {
+      activeHistoryPage.destroy();
+      activeHistoryPage = null;
+    }
+
     if (!activePath) {
       destroyAllDiagrams();
       docEl.style.minHeight = '';
@@ -4842,6 +5008,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeHomePage = mountHomePage(docEl, buildHomePageData(), {
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
+          onOpenHistory: () => openHistoryView(),
           onSearchFolder: searchInFolder,
           onCreateFolder: (name, parentId) => {
             updateBookmarkSettings((cur) => ({
@@ -5584,6 +5751,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null
   ) {
     hostEl.innerHTML = '';
+    if (activePath === HISTORY_VIEW_PATH) {
+      docEl.style.minHeight = '';
+      lastRenderedPath = '';
+      conflictHostEl.innerHTML = '';
+      hasRightPanelContent = false;
+      activeOutlineHostEl = null;
+      activeCommentsHostEl = null;
+      openCommentsCount = 0;
+      commentsController.clearHighlights();
+      rightPanelEl.innerHTML = '';
+      applyRightPanelLayout();
+      if (activeHomePage) {
+        activeHomePage.destroy();
+        activeHomePage = null;
+      }
+      if (activeHistoryPage) {
+        activeHistoryPage.update({ entries: accessHistory, knownPaths });
+      } else {
+        activeHistoryPage = mountAccessHistoryPage(
+          docEl,
+          { entries: accessHistory, knownPaths },
+          {
+            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
+            onRemoveEntry: (id) => {
+              accessHistory = removeHistoryEntry(accessHistory, id);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+            onClearHistory: (range: ClearHistoryRange) => {
+              accessHistory = clearHistoryByRange(accessHistory, range);
+              void adapter.saveAccessHistory?.(accessHistory);
+              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+            },
+          }
+        );
+        activeHistoryPage.focusSearch();
+      }
+      scheduleStickyUpdate();
+      return;
+    }
+
+    if (activeHistoryPage) {
+      activeHistoryPage.destroy();
+      activeHistoryPage = null;
+    }
+
     if (!activePath) {
       hostEl.hidden = true;
       return;
@@ -6434,6 +6647,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
+  accessHistoryBtnEl.addEventListener('click', () => openHistoryView());
+  attachNavHistoryMenu(navBackBtnEl, {
+    direction: 'back',
+    getItems: () => navHistory.getBackList(),
+    onJump: (index) => {
+      const entry = navHistory.goTo(index);
+      if (!entry) return;
+      updateNavUi();
+      void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+    },
+    onOpenFullHistory: () => openHistoryView(),
+  });
+  attachNavHistoryMenu(navForwardBtnEl, {
+    direction: 'forward',
+    getItems: () => navHistory.getForwardList(),
+    onJump: (index) => {
+      const entry = navHistory.goTo(index);
+      if (!entry) return;
+      updateNavUi();
+      void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+    },
+    onOpenFullHistory: () => openHistoryView(),
+  });
   drawerBtnEl.addEventListener('click', () => {
     void toggleDrawer();
   });
@@ -8062,6 +8298,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else {
         e.stopPropagation();
       }
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyH') {
+      const target = e.target as HTMLElement | null;
+      const isEditingText = Boolean(
+        target?.closest('input, textarea, [contenteditable="true"]')
+      );
+      if (!isEditingText) {
+        e.preventDefault();
+        openHistoryView();
+      }
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       const target = e.target as HTMLElement | null;
       const isEditingText = Boolean(
@@ -8434,11 +8679,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setTimeout(apply, 400);
   }
 
+  adapter.onAccessHistoryChanged?.((next) => {
+    accessHistory = next;
+    if (!activePath && activeHomePage) {
+      activeHomePage.update(buildHomePageData());
+    }
+    if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    }
+  });
+
   void (async () => {
-    const [loadedSettings, root] = await Promise.all([
+    const [loadedSettings, root, loadedHistory] = await Promise.all([
       adapter.getSettings(),
       adapter.getWorkspaceRoot ? adapter.getWorkspaceRoot().catch(() => '') : Promise.resolve(''),
+      adapter.getAccessHistory ? adapter.getAccessHistory().catch(() => []) : Promise.resolve([]),
     ]);
+    accessHistory = loadedHistory;
     workspaceRoot = root;
     if (adapter.getTheme) {
       ideTheme = await adapter.getTheme();

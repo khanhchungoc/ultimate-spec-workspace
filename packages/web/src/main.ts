@@ -4,6 +4,7 @@ import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
 import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
 
 const SETTINGS_KEY = 'ultimate-spec-browser.settings';
+const ACCESS_HISTORY_PREFIX = 'sb-access-history:';
 const MIME: Record<string, string> = {
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
   webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', pdf: 'application/pdf',
@@ -58,6 +59,20 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
         localStorage.setItem(SETTINGS_KEY, json);
       } catch {
         // Private window or blocked storage: settings last for this visit only.
+      }
+    },
+    loadAccessHistory: (workspaceKey) => {
+      try {
+        return localStorage.getItem(`${ACCESS_HISTORY_PREFIX}${workspaceKey}`);
+      } catch {
+        return null;
+      }
+    },
+    storeAccessHistory: (workspaceKey, value) => {
+      try {
+        localStorage.setItem(`${ACCESS_HISTORY_PREFIX}${workspaceKey}`, value);
+      } catch {
+        // Private window or blocked storage: history lasts for this visit only.
       }
     },
     getTheme: () => (dark.matches ? 'dark' : 'light'),
