@@ -210,6 +210,15 @@ export interface BootstrapData {
   initialHeading: string | null;
   initialFileText?: string;
   initialReviewedCopy?: string | null;
+  canSendToChat?: boolean;
+}
+
+export type SendToChatOutcome = 'prefilled' | 'clipboard';
+
+export interface SendToChatPayload {
+  text: string;
+  filePaths?: string[];
+  preserveFocus?: boolean;
 }
 
 export interface StorageAdapter {
@@ -237,6 +246,8 @@ export interface StorageAdapter {
   readHtmlDiagrams(docRelativePath: string, paths: string[]): Promise<Record<string, string>>;
   saveHtmlDiagram(docRelativePath: string, relativePath: string, html: string): Promise<void>;
   copyToClipboard(text: string, label?: string): Promise<void>;
+  /** Copy citations and pre-fill the host IDE's AI chat box when supported. */
+  sendToChat?(payload: SendToChatPayload): Promise<SendToChatOutcome>;
   openMergeEditor(relativePath: string): Promise<void>;
   getSettings(): Promise<UserSettings>;
   saveSettings(settings: UserSettings): Promise<void>;

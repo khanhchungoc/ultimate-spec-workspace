@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
+import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
@@ -1333,6 +1334,9 @@ function bindSpecBrowserWebview(
               initialReviewedCopy = reviewedRes;
             }
           }
+          const canSendToChat = await vscode.commands
+            .getCommands(true)
+            .then((cmds) => isSupportedChatHost(vscode.env.appName, cmds), () => false);
           reply(true, {
             settings,
             workspaceRoot,
@@ -1342,6 +1346,7 @@ function bindSpecBrowserWebview(
             initialHeading,
             initialFileText,
             initialReviewedCopy,
+            canSendToChat,
           });
           break;
         }
@@ -1583,6 +1588,30 @@ function bindSpecBrowserWebview(
             vscode.window.showInformationMessage(`Copied quote @${msg.label}`);
           }
           reply(true);
+          break;
+        }
+        case 'sendToChat': {
+          const filePaths = Array.isArray(msg.filePaths)
+            ? msg.filePaths.filter((p: unknown): p is string => typeof p === 'string' && p.length > 0)
+            : undefined;
+          const outcome = await sendToChat(
+            {
+              appName: vscode.env.appName,
+              getCommands: () => vscode.commands.getCommands(true),
+              executeCommand: (cmd, ...args) => vscode.commands.executeCommand(cmd, ...args),
+              writeClipboard: (text) => vscode.env.clipboard.writeText(text),
+              resolveFileUri: (relPath) => {
+                const resolvedTarget = resolveWorkspacePath(relPath, fallbackRootDir);
+                return resolvedTarget ? vscode.Uri.file(resolvedTarget.resolved) : null;
+              },
+            },
+            {
+              text: String(msg.text ?? ''),
+              filePaths,
+              preserveFocus: msg.preserveFocus !== false,
+            }
+          );
+          reply(true, outcome);
           break;
         }
         case 'saveReviewSnip': {
@@ -2676,6 +2705,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
       saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
       copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
+      sendToChat: (payload) => callHost('sendToChat', payload),
       openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
