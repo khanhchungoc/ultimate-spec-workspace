@@ -72,6 +72,81 @@ export function findClosestListItem(node: Node | null, boundary: HTMLElement): H
   return closestTag(node, ['li'], boundary);
 }
 
+/**
+ * Returns true when a list item has no text or inline media outside nested sublists and task checkboxes.
+ */
+export function isListItemEmpty(li: HTMLElement): boolean {
+  const hasContent = (node: Node): boolean => {
+    if (node.nodeType === 3) {
+      const parentEl = node.parentElement;
+      const inTaskRow = Boolean(parentEl?.classList?.contains('spec-task-row'));
+      const txt = (node.textContent ?? '').replace(/\u00a0/g, ' ').trim();
+      if (inTaskRow && txt === '') return false;
+      return txt.length > 0;
+    }
+    if (node.nodeType !== 1) return false;
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'ul' || tag === 'ol' || tag === 'br') return false;
+    if (tag === 'input' && (el as HTMLInputElement).type === 'checkbox') return false;
+    if (tag === 'img' || tag === 'hr') return true;
+    for (const child of Array.from(el.childNodes)) {
+      if (hasContent(child)) return true;
+    }
+    return false;
+  };
+  for (const child of Array.from(li.childNodes)) {
+    if (hasContent(child)) return false;
+  }
+  return true;
+}
+
+/**
+ * Splits a task-list `<li>` at `range`, inserting a new unchecked task item right after it.
+ */
+export function splitTaskListItem(
+  li: HTMLElement,
+  range: Range,
+  sel?: Selection | null
+): boolean {
+  const row = li.querySelector(':scope > .spec-task-row') as HTMLElement | null;
+  if (!row) return false;
+  const textSpan = (row.querySelector('span:last-child') as HTMLElement | null) ?? row;
+  const doc = li.ownerDocument;
+
+  const afterRange = doc.createRange();
+  afterRange.selectNodeContents(textSpan);
+  if (textSpan.contains(range.startContainer)) {
+    afterRange.setStart(range.startContainer, range.startOffset);
+  } else {
+    afterRange.collapse(false);
+  }
+  const trailingFrag = afterRange.extractContents();
+
+  const newLi = doc.createElement('li');
+  newLi.className = 'spec-task-item';
+  const bullet = li.getAttribute('data-bullet');
+  if (bullet) newLi.setAttribute('data-bullet', bullet);
+
+  const newRow = doc.createElement('span');
+  newRow.className = 'spec-task-row';
+  const cb = doc.createElement('input');
+  cb.type = 'checkbox';
+  cb.className = 'spec-task-check';
+  const newSpan = doc.createElement('span');
+  newSpan.appendChild(trailingFrag);
+  if (!newSpan.textContent && !newSpan.querySelector('img, code, a, strong, em')) {
+    newSpan.appendChild(doc.createElement('br'));
+  }
+  newRow.append(cb, doc.createTextNode(' '), newSpan);
+  newLi.appendChild(newRow);
+  li.after(newLi);
+
+  const target = findFirstTextOrInlineAnchor(newSpan);
+  restoreRangeBookmark(sel, doc, target.node, target.offset);
+  return true;
+}
+
 function getPreviousElementSibling(el: HTMLElement): HTMLElement | null {
   let prev = el.previousSibling;
   while (prev) {
