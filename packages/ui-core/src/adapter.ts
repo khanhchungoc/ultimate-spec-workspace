@@ -201,8 +201,20 @@ export interface FileActivityEvent {
   kind: 'created' | 'changed' | 'deleted';
 }
 
+export interface BootstrapData {
+  settings: UserSettings;
+  workspaceRoot: string;
+  accessHistory: AccessHistoryEntry[];
+  theme: 'light' | 'dark';
+  activePath: string;
+  initialHeading: string | null;
+  initialFileText?: string;
+  initialReviewedCopy?: string | null;
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
+  getBootstrap?(): Promise<BootstrapData>;
   getActivePath(): Promise<string>;
   listTree(rootPath?: string): Promise<FileTreeNode[]>;
   /** One level of a `lazy` folder from `listTree` (its sub-folders are lazy too). */

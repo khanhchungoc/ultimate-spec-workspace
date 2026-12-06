@@ -1,0 +1,80 @@
+export interface SpecTabEntry {
+  fsKey: string;
+  relPath: string;
+}
+
+export interface SpecTabRegistry<TPanel> {
+  register(panel: TPanel, fsKey?: string, relPath?: string): void;
+  setFile(panel: TPanel, fsKey: string, relPath: string): void;
+  clearFile(panel: TPanel): void;
+  unregister(panel: TPanel): void;
+  findByFile(fsKey: string): TPanel | undefined;
+  getFile(panel: TPanel): SpecTabEntry | undefined;
+  getAllPanels(): TPanel[];
+}
+
+/**
+ * Tracks open spec webview panels and their currently displayed file (`fsKey`),
+ * enabling O(1) lookup to reveal an already-open tab instead of opening a duplicate.
+ */
+export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
+  const panelToFile = new Map<TPanel, SpecTabEntry>();
+  const fileToPanel = new Map<string, TPanel>();
+
+  function deleteFileMapping(panel: TPanel): void {
+    const existing = panelToFile.get(panel);
+    if (!existing) return;
+    if (fileToPanel.get(existing.fsKey) === panel) {
+      fileToPanel.delete(existing.fsKey);
+    }
+    panelToFile.delete(panel);
+  }
+
+  return {
+    register(panel: TPanel, fsKey?: string, relPath?: string): void {
+      if (fsKey) {
+        this.setFile(panel, fsKey, relPath ?? '');
+      } else if (!panelToFile.has(panel)) {
+        // Track panel existence without a file mapping so getAllPanels() includes Home tabs.
+        panelToFile.set(panel, { fsKey: '', relPath: '' });
+      }
+    },
+
+    setFile(panel: TPanel, fsKey: string, relPath: string): void {
+      if (!fsKey) {
+        this.clearFile(panel);
+        return;
+      }
+      const prev = panelToFile.get(panel);
+      if (prev && prev.fsKey && prev.fsKey !== fsKey && fileToPanel.get(prev.fsKey) === panel) {
+        fileToPanel.delete(prev.fsKey);
+      }
+      panelToFile.set(panel, { fsKey, relPath });
+      fileToPanel.set(fsKey, panel);
+    },
+
+    clearFile(panel: TPanel): void {
+      deleteFileMapping(panel);
+      panelToFile.set(panel, { fsKey: '', relPath: '' });
+    },
+
+    unregister(panel: TPanel): void {
+      deleteFileMapping(panel);
+    },
+
+    findByFile(fsKey: string): TPanel | undefined {
+      if (!fsKey) return undefined;
+      return fileToPanel.get(fsKey);
+    },
+
+    getFile(panel: TPanel): SpecTabEntry | undefined {
+      const entry = panelToFile.get(panel);
+      if (!entry || !entry.fsKey) return undefined;
+      return entry;
+    },
+
+    getAllPanels(): TPanel[] {
+      return Array.from(panelToFile.keys());
+    },
+  };
+}
