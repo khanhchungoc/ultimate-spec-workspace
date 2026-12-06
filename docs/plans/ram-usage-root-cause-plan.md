@@ -73,6 +73,23 @@ With the skip list applied, this repo's tree drops from 15,186 entries to 347.
 
 ## 3. Remediation plan
 
+### Status overview (2026-12-06)
+
+| Item | Status | Where |
+| --- | --- | --- |
+| Phase 1.1–1.3: lazy Git-ignored folders, no rows for closed folders, cached `files.exclude` matcher | **Merged** to `main` (PR #123, v1.0.50) | |
+| Phase 3 Option A: unload hidden tabs, restore state, per-tab message queue | **Done on branch** `ccr-7c9e7a64-g8unx5`, not merged; waiting for a test in real VS Code, Cursor, Antigravity and Kiro (V4, V5) | Test build shared with the user |
+| F1: tab return re-runs the full changes scan (new cost from Option A) | **Planned, recommended before merging Option A** | Section 3a |
+| Phase 1.4: cap the file-activity tracker | Planned | |
+| Phase 2: one shared watcher and file list | Planned | |
+| F2: move file reading off the extension's main thread | Planned | Section 3a |
+| Phase 4: binary preview size cap, fewer copies, heading cache cap | Planned | |
+| F3: no automatic Home tab at startup | Planned (needs a decision) | Section 3a |
+| F4: trim the 0.5 MB style sheet | Planned (low priority) | Section 3a |
+| Phase 3 Option B: reuse one spec tab, browser-style "open in new tab" (also from VS Code's Explorer) | **Decided, after Option A ships** (it changes how files open) | |
+
+**Recommended order:** F1 (into the Option A PR) → merge Option A → Phase 2 + F2 together (both change how the extension reads files) → Phase 1.4 + Phase 4 → Option B → F3, F4.
+
 Phases are ordered by impact per effort. Each phase is a separate, shippable PR.
 
 ### Phase 1: Quick wins (low risk, about 1 day)
@@ -124,6 +141,17 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 | 4.1 | Size cap for in-tab binary previews (for example over 50 MB: "Too large to preview" plus "Open in default app"). | RC6 |
 | 4.2 | Load binary previews from a file address (`asWebviewUri` + `fetch`) instead of text-encoded data through messages, to avoid two extra copies. | RC6 |
 | 4.3 | Cap the heading caches (keep the 50 most recent files). | RC5 |
+
+## 3a. Further optimizations found after Phase 1 and Option A
+
+These come from reading the code, not from profiling. CPU and disk use have not been measured on the user's machine yet (see section 5).
+
+| # | Finding | Fix | Helps | Effort |
+| --- | --- | --- | --- | --- |
+| F1 | **With Option A, returning to a tab re-runs the "what changed since last review" scan.** Every reloaded page calls `scanReviewedCopies` (`app.ts`, `changes?.start()`), which reads every Markdown file and its reviewed copy. Results are shared for only 10 s (`SCAN_REUSE_MS` in `extension.ts`), so most tab switches pay for a full scan. Large spec workspaces get disk and CPU spikes and slower tab returns. | The extension keeps one up-to-date changed-files result, refreshed only for files the shared watcher reports as changed; a returning tab gets it at once. | Disk, CPU | about 0.5 day |
+| F2 | **Blocking file access on the extension's main thread.** 13 spots in `extension.ts` use `readFileSync` / `statSync` / `readdirSync`, including the folder walk. While they run, every extension in the window waits. | Use the asynchronous versions; do it with Phase 2, which rewrites the same code paths. | CPU, responsiveness | about 1 day |
+| F3 | **A Home tab opens automatically at startup** when the Spec Files sidebar is visible and no spec tab is open (`onViewVisible`). That is a full spec page loading at every VS Code start. | Open it only on the first click, or add a setting. Behaviour change: needs the user's choice. | Startup CPU, RAM | about 2 hours |
+| F4 | **The page's style sheet is about 0.5 MB** (`ui-core.css`) and every tab reload parses it again, which happens more often with Option A. | Remove unused styles. | CPU (tab load) | about 0.5 day |
 
 ## 4. Verification plan
 
