@@ -178,9 +178,10 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
-  headingActiveThreshold,
+  computeHeadingJumpOffsets,
   computeNearestScrollTop,
   headingJumpOffset,
+  STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
   computeStickyTableHeaderOffset,
   shouldShowStickyTableScrollbar,
@@ -1713,15 +1714,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  let pendingHeadingJump: { target: HTMLElement; offset: number; expiresAt: number } | null = null;
+  const clearPendingHeadingJump = () => {
+    pendingHeadingJump = null;
+  };
+  window.addEventListener('wheel', clearPendingHeadingJump, { passive: true });
+  window.addEventListener('touchstart', clearPendingHeadingJump, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'PageUp' ||
+      e.key === 'PageDown' ||
+      e.key === 'Home' ||
+      e.key === 'End' ||
+      e.key === ' '
+    ) {
+      clearPendingHeadingJump();
+    }
+  }, { passive: true });
+
   function scrollHeadingIntoView(target: HTMLElement) {
     const toolbarH = toolbarEl.getBoundingClientRect().height;
-    const breadcrumbH = hideHeadingBar ? 0 : breadcrumbsEl.getBoundingClientRect().height || 32;
-    const offset = Math.max(
-      headingJumpOffset(!hideHeadingBar),
-      Math.ceil(toolbarH + breadcrumbH + 8)
-    );
-    target.style.scrollMarginTop = `${offset}px`;
+    const breadcrumbH = hideHeadingBar
+      ? 0
+      : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
+    const { jumpOffset } = computeHeadingJumpOffsets(toolbarH, breadcrumbH, !hideHeadingBar);
+    pendingHeadingJump = {
+      target,
+      offset: jumpOffset,
+      expiresAt: Date.now() + 1500,
+    };
+    target.style.scrollMarginTop = `${jumpOffset}px`;
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scheduleStickyUpdate();
   }
 
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
@@ -2651,7 +2677,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       });
 
-      const trail = computeActiveHeadingTrail(headingItems, headingActiveThreshold(!hideHeadingBar));
+      const breadcrumbH = hideHeadingBar
+        ? 0
+        : (breadcrumbsEl.hidden ? STICKY_BREADCRUMB_HEIGHT : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT);
+      const { activeThreshold } = computeHeadingJumpOffsets(
+        toolbarEl.getBoundingClientRect().height || toolbarBottom,
+        breadcrumbH,
+        !hideHeadingBar
+      );
+      const trail = computeActiveHeadingTrail(headingItems, activeThreshold);
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
       // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
       const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
@@ -3457,10 +3491,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyStickyOffsets();
   }
 
-  // Document width the tables were last sized for (the side panels can change it after a render).
+  // Document width/height changes after initial render (panels, lazy-rendered diagrams, images).
   let tablesSizedForWidth = 0;
+  let lastObservedDocHeight = 0;
   let refitTimer: ReturnType<typeof setTimeout> | null = null;
   new ResizeObserver(() => {
+    const curHeight = docEl.scrollHeight;
+    if (curHeight !== lastObservedDocHeight) {
+      lastObservedDocHeight = curHeight;
+      if (pendingHeadingJump) {
+        if (Date.now() < pendingHeadingJump.expiresAt && pendingHeadingJump.target.isConnected) {
+          const delta = pendingHeadingJump.target.getBoundingClientRect().top - pendingHeadingJump.offset;
+          if (Math.abs(delta) > 1) {
+            window.scrollTo(0, Math.max(0, window.scrollY + delta));
+          }
+        } else {
+          pendingHeadingJump = null;
+        }
+      }
+      scheduleStickyUpdate();
+    }
     if (!tablesSizedForWidth || docEl.clientWidth === tablesSizedForWidth) return;
     if (refitTimer) clearTimeout(refitTimer);
     refitTimer = setTimeout(refitAutoTables, 80);
