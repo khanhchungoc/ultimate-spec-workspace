@@ -207,3 +207,71 @@ test("iframeFitHeight leaves room for the app padding and chrome around the 80% 
   assert.equal(iframeFitHeight(124, 54), Math.ceil(124 * 0.8 + 80 + 54));
   assert.equal(iframeFitHeight(100, 0, 1), 180);
 });
+
+test('attachDiagramInteraction posts sb-diagram-refit on fullscreen transitions', () => {
+  const posted: unknown[] = [];
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const classSet = new Set<string>();
+  const card = {
+    classList: {
+      add: (c: string) => classSet.add(c),
+      remove: (c: string) => classSet.delete(c),
+      toggle: (c: string, f?: boolean) => (f ? classSet.add(c) : classSet.delete(c)),
+      contains: (c: string) => classSet.has(c),
+    },
+    appendChild: () => {},
+    contains: () => false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const iframe = {
+    parentNode: card,
+    offsetTop: 0,
+    offsetLeft: 0,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    style: {} as Record<string, string>,
+    contentWindow: { postMessage: (msg: unknown) => posted.push(msg) },
+  };
+  const mockDoc = {
+    defaultView: null,
+    fullscreenElement: null as unknown,
+    createElement: () => ({
+      className: '',
+      tabIndex: 0,
+      style: {} as Record<string, string>,
+      hidden: false,
+      textContent: '',
+      classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+      setAttribute: () => {},
+      appendChild: () => {},
+      addEventListener: () => {},
+    }),
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      const list = docListeners.get(type) ?? [];
+      list.push(fn);
+      docListeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => {
+      docListeners.set(type, (docListeners.get(type) ?? []).filter((f) => f !== fn));
+    },
+  };
+
+  const interaction = attachDiagramInteraction(
+    mockDoc as unknown as Document,
+    card as unknown as HTMLElement,
+    () => iframe as unknown as HTMLElement
+  );
+  classSet.add('sb-diagram-fullscreen');
+  mockDoc.fullscreenElement = card;
+  for (const fn of docListeners.get('fullscreenchange') ?? []) fn({});
+  assert.equal(posted.some((m) => (m as { type?: string }).type === 'sb-diagram-refit'), true);
+
+  posted.length = 0;
+  classSet.delete('sb-diagram-fullscreen');
+  mockDoc.fullscreenElement = null;
+  for (const fn of docListeners.get('fullscreenchange') ?? []) fn({});
+  assert.equal(posted.some((m) => (m as { type?: string }).type === 'sb-diagram-refit'), true);
+
+  interaction.destroy();
+});

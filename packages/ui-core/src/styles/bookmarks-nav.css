@@ -6,8 +6,8 @@
 }
 
 .sb-addr-slot {
-  flex: 1 1 360px;
-  min-width: 200px;
+  flex: 1 1 200px;
+  min-width: 120px;
   max-width: none;
   display: flex;
   align-items: center;
@@ -27,7 +27,7 @@
 .sb-addr-bar {
   position: relative;
   flex: 1 1 auto;
-  min-width: 180px;
+  min-width: 100px;
   max-width: none;
   width: 100%;
   display: flex;
@@ -992,7 +992,7 @@
 }
 
 .sb-home-row-detail {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
