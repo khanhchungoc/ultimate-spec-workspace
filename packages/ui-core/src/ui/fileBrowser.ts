@@ -235,6 +235,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   removeWorkspaceFolderBtnEl.addEventListener('click', () => void host.removeWorkspaceFolder?.().then(() => reload()));
 
   let cachedTree: FileTreeNode[] = [];
+  let revealTimer: ReturnType<typeof setTimeout> | null = null;
+  let revealedEl: HTMLElement | null = null;
   let bookmarksRaw: {
     bookmarks: readonly Bookmark[];
     folders: readonly BookmarkFolder[];
@@ -1077,6 +1079,20 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       render();
       const row = findDirEl(clean);
       row?.scrollIntoView?.({ block: 'center' });
+      if (revealTimer) {
+        clearTimeout(revealTimer);
+        revealTimer = null;
+      }
+      revealedEl?.classList.remove('is-revealed');
+      revealedEl = row ?? null;
+      if (row) {
+        row.classList.add('is-revealed');
+        revealTimer = setTimeout(() => {
+          row.classList.remove('is-revealed');
+          if (revealedEl === row) revealedEl = null;
+          revealTimer = null;
+        }, 1600);
+      }
     },
     setExpandedDirs(dirs) {
       expandedDirs.clear();
