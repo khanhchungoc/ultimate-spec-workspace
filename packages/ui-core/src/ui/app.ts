@@ -277,6 +277,23 @@ export interface ToolbarSaveUiState {
   dirtyStatusText: string;
 }
 
+/**
+ * Returns true when Ctrl+B should stay inside an editable block, table, or frontmatter input
+ * instead of toggling the left Workspace Files drawer.
+ */
+export function isEditableCtrlBTarget(target: EventTarget | null): boolean {
+  const el =
+    target && typeof (target as Node).nodeType === 'number'
+      ? ((target as Node).nodeType === 1
+          ? (target as Element)
+          : (target as Node).parentElement)
+      : null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return Boolean(
+    el.closest('input, textarea, select, [contenteditable="true"], .sb-editing, .sb-table-editor, .sb-frontmatter-table')
+  );
+}
+
 /** Pure state derivation for the top bar's edit cluster (Undo/Redo, Discard, Save). */
 export function computeSaveUiState(input: {
   activePath: string;
@@ -2760,15 +2777,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function applyHistoryStep(direction: 'undo' | 'redo') {
     if (!activePath || !isMarkdownFile(activePath)) return;
     if (activeEditor) {
-      if (activeEditorDirty) {
-        activeEditor.handle.commit();
+      const editorToClose = activeEditor;
+      activeEditor = null;
+      editingBlockId = null;
+      activeEditorDirty = false;
+      setEditingToolbar(false);
+      if (editorToClose.handle.detach) {
+        editorToClose.handle.detach();
       } else {
-        const editorToCancel = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
-        setEditingToolbar(false);
-        editorToCancel.handle.cancel();
+        editorToClose.handle.cancel();
       }
     }
     const targetText = direction === 'undo' ? docHistory.undo() : docHistory.redo();
@@ -4688,14 +4705,97 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
+    let liveStartLine = block.startLine;
+    let liveEndLine = block.endLine;
+    const syncLiveRange = (md: string) => {
+      const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, md);
+      liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
+      if (nextText !== currentText) {
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+      }
+    };
+
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
       initialCaret,
       initialPoint,
+      onContentChange: syncLiveRange,
+      onSplitParagraph: (beforeMd, afterMd) => {
+        if (!activePath) return false;
+        const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+        const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
+        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : beforeMd;
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToClose?.handle.detach?.();
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        if (!afterMd) {
+          const firstIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+          const firstBlock = firstIdx >= 0 ? refreshedBlocks[firstIdx] : null;
+          const firstEl = firstBlock
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(firstBlock.id)}"]`) as HTMLElement | null)
+            : null;
+          if (firstBlock && firstEl) {
+            openInsertDraft(firstBlock.endLine, firstEl);
+          }
+          return true;
+        }
+
+        const secondStartLine = liveStartLine + beforeLines.length + 1;
+        const secondIdx = refreshedBlocks.findIndex((b) => b.startLine === secondStartLine);
+        const secondBlock = secondIdx >= 0 ? refreshedBlocks[secondIdx] : null;
+        const secondEl = secondBlock
+          ? (docEl.querySelector(`[data-block-id="${CSS.escape(secondBlock.id)}"]`) as HTMLElement | null)
+          : null;
+        if (secondBlock && secondEl) {
+          openBlockEditor(secondEl, refreshedBlocks, secondIdx, undefined, undefined, 'start');
+        }
+        return true;
+      },
+      onLiveBlockConvert: (convertedMd, trigger) => {
+        if (!activePath) return false;
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, convertedMd);
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToClose?.handle.detach?.();
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        const targetIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+        const targetBlock = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
+        const targetEl = targetBlock
+          ? (docEl.querySelector(`[data-block-id="${CSS.escape(targetBlock.id)}"]`) as HTMLElement | null)
+          : null;
+        if (targetBlock && targetEl) {
+          if (trigger.kind === 'thematicBreak') {
+            openInsertDraft(targetBlock.endLine, targetEl);
+          } else {
+            openBlockEditor(targetEl, refreshedBlocks, targetIdx, undefined, undefined, 'end');
+          }
+        }
+        return true;
+      },
       onEnterAtEnd: () => {
         if (block.type !== 'heading' || blockIdx !== blocks.length - 1) return false;
         activeEditor?.handle.commit();
-        openInsertDraft(block.endLine, blockEl);
+        openInsertDraft(liveEndLine, blockEl);
         return true;
       },
       onNavigate: (dir) => {
@@ -4730,7 +4830,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onSave: (md) => {
         activeEditorDirty = false;
         setEditingToolbar(false);
-        saveBlockReplacement(block, md);
+        saveBlockReplacement({ ...block, startLine: liveStartLine, endLine: liveEndLine }, md);
       },
       onCancel: () => {
         editingBlockId = null;
@@ -7192,13 +7292,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               initialCell = { row: rowIdx, col: cellEl.cellIndex };
             }
           }
+          const preRoot = getEditableContentRoot(blockEl, block.type) ?? blockEl;
+          const startOff =
+            block.type !== 'table' && preRoot.contains(range.startContainer)
+              ? getTextOffsetInElement(preRoot, range.startContainer, range.startOffset)
+              : -1;
+          const endOff =
+            block.type !== 'table' && preRoot.contains(range.endContainer)
+              ? getTextOffsetInElement(preRoot, range.endContainer, range.endOffset)
+              : -1;
           const rangeLines = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
           openBlockEditor(blockEl, blocks, idx, rangeLines, initialCell);
           editableEl =
             (blockEl.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
             (blockEl.querySelector('[contenteditable="true"]') as HTMLElement | null);
           if (editableEl) {
-            selectTextInElement(editableEl, selectedStr);
+            if (startOff >= 0 && endOff >= startOff) {
+              const sPt = resolveTextOffsetPoint(editableEl, startOff);
+              const ePt = resolveTextOffsetPoint(editableEl, endOff);
+              const r = document.createRange();
+              r.setStart(sPt.node, sPt.offset);
+              r.setEnd(ePt.node, ePt.offset);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            } else {
+              selectTextInElement(editableEl, selectedStr);
+            }
           }
         }
       }
@@ -7860,7 +7979,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
         const activeTarget = document.activeElement as HTMLElement | null;
-        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn')) {
+        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-link-popover')) {
           hideSelectionBar();
         }
       }
@@ -8116,7 +8235,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       actionBar.isOpen() &&
       !actionBar.contains(target) &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-insert-draft')
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-insert-draft, .sb-link-popover')
     ) {
       actionBar.close();
     }
@@ -8185,6 +8304,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('#sb-cancel-btn') &&
       !target.closest('#sb-undo-btn') &&
       !target.closest('#sb-redo-btn') &&
+      !target.closest('.sb-link-popover') &&
       !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
@@ -8436,9 +8556,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (changes && e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
       e.preventDefault();
       changes.nextFile(e.code === 'BracketRight' ? 1 : -1);
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !hostFileList) {
-      e.preventDefault();
-      void toggleDrawer();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b' && !hostFileList) {
+      if (!isEditableCtrlBTarget(e.target)) {
+        const info = getActiveDocSelection();
+        if (info && !e.shiftKey && applyCrossBlockFormat('bold')) {
+          e.preventDefault();
+          e.stopPropagation();
+        } else {
+          e.preventDefault();
+          void toggleDrawer();
+        }
+      }
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
       e.preventDefault();
       // With a selection: quick quote (or a note in review mode). Without one: start review mode.
@@ -8456,9 +8584,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target?.closest('input, textarea, [contenteditable="true"]')
       );
       const canFallbackHistory = Boolean(
-        activeEditor &&
-          !activeEditorDirty &&
-          (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
+        activeEditor && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
       );
       if (!isEditingText || canFallbackHistory) {
         e.preventDefault();
@@ -8474,7 +8600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isEditingText = Boolean(
         target?.closest('input, textarea, [contenteditable="true"]')
       );
-      const canFallbackRedo = Boolean(activeEditor && !activeEditorDirty && docHistory.canRedo());
+      const canFallbackRedo = Boolean(activeEditor && docHistory.canRedo());
       if (!isEditingText || canFallbackRedo) {
         e.preventDefault();
         e.stopPropagation();

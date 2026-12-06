@@ -1325,8 +1325,11 @@ export function mountTableEditor(
         if (!cur || total === 0) return;
         e.preventDefault();
         const next = (cur.row * cols + cur.col + (e.shiftKey ? -1 : 1) + total) % total;
+        const nextPos = { row: Math.floor(next / cols), col: next % cols };
         stopEdit();
-        selectCell({ row: Math.floor(next / cols), col: next % cols });
+        selectCell(nextPos);
+        const nextCell = cellAt(nextPos);
+        if (nextCell) startEdit(nextCell);
         return;
       }
 
