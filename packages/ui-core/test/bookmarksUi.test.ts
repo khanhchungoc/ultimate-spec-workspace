@@ -11,8 +11,10 @@ import {
   buildSuggestSections,
   createAddressBar,
   looksLikePath,
+  renderRecentSearchesHtml,
   renderSearchFooterHtml,
   renderSuggestionsHtml,
+  renderWithinBannerHtml,
 } from '../src/ui/addressBar.ts';
 import type { Bookmark, BookmarkFolder, BookmarkTreeNode } from '../src/bookmarks.ts';
 import type { SuggestGroup, SuggestItem } from '../src/search.ts';
@@ -508,5 +510,278 @@ test('createAddressBar expands a group with the keyboard and resets on a new que
   input.value = 'f';
   input.fire('input');
   assert.match(dropdown.innerHTML, /Show 4 more files/);
+  bar.destroy();
+});
+
+test('renderSuggestionsHtml distinguishes empty query prompt from non-empty no-match text', () => {
+  assert.match(
+    renderSuggestionsHtml([], -1, 'o', ''),
+    /Type to search files, headings, or bookmarks, or enter a path…/
+  );
+  assert.match(
+    renderSuggestionsHtml([], -1, 'o', '   '),
+    /Type to search files, headings, or bookmarks, or enter a path…/
+  );
+  assert.match(
+    renderSuggestionsHtml([], -1, 'o', 'missing-query'),
+    /No matching files, headings, or bookmarks\./
+  );
+});
+
+test('renderRecentSearchesHtml renders recent chips with escaped query values', () => {
+  assert.equal(renderRecentSearchesHtml([]), '');
+  const html = renderRecentSearchesHtml(['auth', 'a<b>"c']);
+  assert.match(html, /class="sb-addr-recents" role="group" aria-label="Recent searches"/);
+  assert.match(html, /class="sb-addr-recents-label">Recent<\/span>/);
+  assert.match(html, /data-recent-query="auth">auth<\/button>/);
+  assert.match(html, /data-recent-query="a&lt;b&gt;&quot;c">a&lt;b&gt;&quot;c<\/button>/);
+});
+
+test('createAddressBar preserves selection on first mouseup after focus', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  let selectCalls = 0;
+  (input as unknown as { select: () => void }).select = () => {
+    selectCalls++;
+  };
+  bar.setPath('docs/spec.md');
+
+  input.fire('focus');
+  assert.equal(selectCalls, 2);
+
+  let prevented = false;
+  input.fire('mouseup', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(selectCalls, 3);
+
+  // Subsequent mouseup without a fresh focus should not re-select
+  let prevented2 = false;
+  input.fire('mouseup', { preventDefault() { prevented2 = true; } });
+  assert.equal(prevented2, false);
+  assert.equal(selectCalls, 3);
+  bar.destroy();
+});
+
+test('createAddressBar clear button shows when open with text and clears/refreshes on click', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const queries: string[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: (q) => {
+      queries.push(q);
+      return [];
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const clearBtn = el.querySelector('.sb-addr-clear');
+
+  bar.setPath('docs/spec.md');
+
+  input.fire('focus');
+  assert.equal(clearBtn.hidden, false);
+
+  let focusCalls = 0;
+  (input as unknown as { focus: () => void }).focus = () => {
+    focusCalls++;
+  };
+  clearBtn.fire('click');
+  assert.equal(input.value, '');
+  assert.equal(clearBtn.hidden, true);
+  assert.equal(focusCalls, 1);
+  assert.equal(queries.at(-1), '');
+  bar.destroy();
+});
+
+test('createAddressBar records recent queries and clicking a recent chip restores and searches', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const queries: string[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: (q) => {
+      queries.push(q);
+      return [
+        {
+          kind: 'files',
+          title: 'Files',
+          items: [{ id: 'f1', kind: 'file', group: 'files', label: 'auth.md', path: 'docs/auth.md', score: 1 }],
+        },
+      ];
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'auth';
+  input.fire('input');
+  input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'Enter', preventDefault() {} });
+
+  // Reopen with empty query to see recent searches
+  input.value = '';
+  input.fire('focus');
+  assert.match(dropdown.innerHTML, /sb-addr-recents/);
+  assert.match(dropdown.innerHTML, /data-recent-query="auth"/);
+
+  const chip = {
+    dataset: { recentQuery: 'auth' },
+    closest(sel: string) {
+      return sel === '.sb-addr-recent-chip' ? this : null;
+    },
+  };
+  dropdown.fire('click', { target: chip });
+  assert.equal(input.value, 'auth');
+  assert.equal(queries.at(-1), 'auth');
+  bar.destroy();
+});
+
+test('renderWithinBannerHtml returns empty when inactive and renders back banner for active folder', () => {
+  assert.equal(renderWithinBannerHtml(''), '');
+  const html = renderWithinBannerHtml('docs/<auth>');
+  assert.match(html, /^<div class="sb-addr-within-bar" role="status">/);
+  assert.match(html, /class="sb-addr-within-back"/);
+  assert.match(html, /← Back/);
+  assert.match(html, /In <b>docs\/&lt;auth&gt;<\/b>/);
+});
+
+test('createAddressBar folder search clears query, shows back banner, and Back restores query and scope', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  let within = '';
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [
+      {
+        kind: 'folders',
+        title: 'Folders',
+        items: [{ id: 'dir1', kind: 'dir', group: 'folders', label: 'docs', path: 'docs', score: 1 }],
+      },
+    ],
+    getSearchWithin: () => within,
+    onSearchWithinChange: (next) => {
+      within = next;
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'doc';
+  input.fire('input');
+
+  const folderBtn = {
+    dataset: { folderPath: 'docs' },
+    closest(sel: string) {
+      return sel === '.sb-addr-folder-search' ? this : null;
+    },
+  };
+  dropdown.fire('click', { target: folderBtn, stopPropagation() {} });
+  assert.equal(within, 'docs');
+  assert.equal(input.value, '');
+  assert.match(dropdown.innerHTML, /sb-addr-within-bar/);
+  assert.match(dropdown.innerHTML, /← Back/);
+
+  const backBtn = {
+    closest(sel: string) {
+      return sel === '.sb-addr-within-back' ? this : null;
+    },
+  };
+  dropdown.fire('click', { target: backBtn });
+  assert.equal(within, '');
+  assert.equal(input.value, 'doc');
+  assert.doesNotMatch(dropdown.innerHTML, /sb-addr-within-bar/);
+  bar.destroy();
+});
+
+test('createAddressBar Backspace on empty input and Escape step out of folder search before closing', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  let within = '';
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    getSearchWithin: () => within,
+    onSearchWithinChange: (next) => {
+      within = next;
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'spec';
+  input.fire('input');
+
+  const enterFolder = (folderPath: string) => {
+    dropdown.fire('click', {
+      target: {
+        dataset: { folderPath },
+        closest(sel: string) {
+          return sel === '.sb-addr-folder-search' ? this : null;
+        },
+      },
+      stopPropagation() {},
+    });
+  };
+
+  enterFolder('docs');
+  assert.equal(within, 'docs');
+  assert.equal(input.value, '');
+
+  // Backspace on empty input exits folder search and restores previous query
+  input.fire('keydown', { key: 'Backspace', preventDefault() {} });
+  assert.equal(within, '');
+  assert.equal(input.value, 'spec');
+  assert.equal(el.classList.contains('is-open'), true);
+
+  // Re-enter folder search, then press Escape twice: first exits folder search, second closes
+  enterFolder('docs');
+  assert.equal(within, 'docs');
+  input.fire('keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(within, '');
+  assert.equal(input.value, 'spec');
+  assert.equal(el.classList.contains('is-open'), true);
+
+  input.fire('keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(el.classList.contains('is-open'), false);
   bar.destroy();
 });

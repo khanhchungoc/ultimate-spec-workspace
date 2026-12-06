@@ -113,6 +113,8 @@ const switchFileListeners = new Set<(relPath: string, headingSlug?: string | nul
 const reviewStateListeners = new Set<(state: ReviewSyncState) => void>();
 const addFileNoteListeners = new Set<(relPath: string) => void>();
 const expandedDirListeners = new Set<(dirs: string[]) => void>();
+const revealFolderListeners = new Set<(relPath: string) => void>();
+const searchInFolderListeners = new Set<(relPath: string) => void>();
 const treeChangedListeners = new Set<() => void>();
 const reviewedCopyListeners = new Set<(relPath: string) => void>();
 
@@ -271,10 +273,12 @@ const adapter: StorageAdapter = {
     const changed = [...files].filter(([p, e]) => reviewed.has(p) && reviewed.get(p) !== e.content).map(([p]) => p);
     return { changed, deleted: [], untracked: 0 };
   },
-  async searchText(query: string, opts?: { limit?: number }) {
+  async searchText(query: string, opts?: { limit?: number; withinPath?: string }) {
     const q = query.toLowerCase();
+    const within = opts?.withinPath?.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const hits: { path: string; line: number; snippet: string }[] = [];
     for (const [p, entry] of files) {
+      if (within && p !== within && !p.startsWith(`${within}/`)) continue;
       entry.content.split('\n').forEach((text, i) => {
         if (text.toLowerCase().includes(q)) hits.push({ path: p, line: i + 1, snippet: text.trim() });
       });
@@ -308,6 +312,13 @@ const adapter: StorageAdapter = {
   onExpandedDirsChanged(callback) {
     expandedDirListeners.add(callback);
     return () => expandedDirListeners.delete(callback);
+  },
+  async revealFolder(relativePath: string) {
+    revealFolderListeners.forEach((cb) => cb(relativePath));
+  },
+  onSearchInFolder(callback) {
+    searchInFolderListeners.add(callback);
+    return () => searchInFolderListeners.delete(callback);
   },
   reviewStateChanged(state) {
     reviewState = { active: state.active, counts: { ...state.counts } };
@@ -466,6 +477,11 @@ mountFileBrowserView(sidebarHost, {
     activeFileListeners.forEach((cb) => cb(resolution.relPath, true));
   },
   getTheme: () => Promise.resolve('light'),
+  onRevealFolder: (cb) => {
+    revealFolderListeners.add(cb);
+    return () => revealFolderListeners.delete(cb);
+  },
+  searchInFolder: (relPath) => searchInFolderListeners.forEach((cb) => cb(relPath)),
   onFileActivity: (cb) => {
     fileActivityListeners.add(cb);
     return () => fileActivityListeners.delete(cb);
