@@ -484,6 +484,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     }
 
     if (e.key === 'Escape') {
+      if (isOpen) e.stopPropagation?.();
       e.preventDefault();
       if (isOpen && host.getSearchWithin?.()) {
         exitFolderSearch();
@@ -655,7 +656,18 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     }
   }
 
+  function onDocKeydown(e: KeyboardEvent) {
+    if (!isOpen || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation?.();
+    const prev = activeInput;
+    close();
+    if (prev === inputEl) inputEl.value = currentPath;
+    prev.blur();
+  }
+
   doc.addEventListener('pointerdown', onDocPointerDown);
+  doc.addEventListener('keydown', onDocKeydown);
 
   return {
     el,
@@ -685,6 +697,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     destroy() {
       clearPendingSearch();
       doc.removeEventListener('pointerdown', onDocPointerDown);
+      doc.removeEventListener('keydown', onDocKeydown);
     },
   };
 }

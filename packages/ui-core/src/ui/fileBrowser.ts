@@ -976,7 +976,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         fileOp: (op) => host.fileOp!(op),
         selection,
         activePath: () => activePath,
-        render: () => render(),
+        render: () => {
+          if (treeEl.querySelector('.sb-fb-name-input')) {
+            selection.clear();
+            if (activePath) selection.add(activePath);
+          }
+          render();
+        },
         reload,
         isExpanded: (dir) => expandedDirs.has(dir),
         expandDir(dir) {
