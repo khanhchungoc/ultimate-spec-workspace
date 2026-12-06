@@ -656,3 +656,153 @@ test('fsAccessStore.readBytes enforces 50 MB cap before calling file.arrayBuffer
   assert.deepEqual([...bytes], [9, 8]);
   assert.equal(arrayBufferCalls, 1);
 });
+
+test('memoryStore.createDir tracks empty folders and uses Date.now() for initial modifiedAt', async () => {
+  const before = Date.now();
+  const store = createMemoryStore({ 'a.md': '# A' });
+  const after = Date.now();
+  const info = await store.info('a.md');
+  assert.ok(info && info.modifiedAt >= before && info.modifiedAt <= after);
+
+  await store.createDir('empty/nested');
+  assert.deepEqual(await store.list(''), [
+    { name: 'a.md', kind: 'file' },
+    { name: 'empty', kind: 'dir' },
+  ]);
+  assert.deepEqual(await store.list('empty'), [{ name: 'nested', kind: 'dir' }]);
+  assert.deepEqual(await store.list('empty/nested'), []);
+
+  await store.remove('empty');
+  assert.deepEqual(await store.list(''), [{ name: 'a.md', kind: 'file' }]);
+});
+
+test('fileOp: newFile and newFolder create items, emit treeChanged and activity, and reject duplicates', async () => {
+  const { adapter, store } = setup({ 'docs/existing.md': '# Existing' });
+  let reloads = 0;
+  const activity: [string, string][] = [];
+  adapter.onTreeChanged!(() => reloads++);
+  adapter.onFileActivity!((p, k) => activity.push([p, k ?? 'changed']));
+
+  const createdFile = await adapter.fileOp!({ op: 'newFile', dir: 'docs', name: 'notes' });
+  assert.deepEqual(createdFile, { paths: ['docs/notes.md'] });
+  assert.equal(await adapter.readFile('docs/notes.md'), '# notes\n');
+
+  const createdFolder = await adapter.fileOp!({ op: 'newFolder', dir: 'docs', name: 'empty-sub' });
+  assert.deepEqual(createdFolder, { paths: ['docs/empty-sub'] });
+  const tree = await adapter.listTree();
+  assert.equal(tree[0].children?.some((c) => c.name === 'empty-sub' && c.kind === 'dir'), true);
+
+  assert.equal(reloads, 2);
+  assert.deepEqual(activity, [['docs/notes.md', 'created']]);
+
+  await assert.rejects(adapter.fileOp!({ op: 'newFile', dir: 'docs', name: 'existing.md' }), /already exists/);
+  await assert.rejects(adapter.fileOp!({ op: 'newFolder', dir: 'docs', name: 'empty-sub' }), /already exists/);
+  await assert.rejects(adapter.fileOp!({ op: 'newFile', dir: '', name: 'bad/name' }), /not a valid/);
+  assert.ok(await store.info('docs/notes.md'));
+});
+
+test('fileOp: rename and move rewrite relative Markdown links and track open file', async () => {
+  const confirms: string[] = [];
+  const { adapter, store, calls } = setup(
+    {
+      'docs/a.md': '# A\nSee [b](./b.md)\n',
+      'docs/b.md': '# B\nBack to [a](./a.md)\n',
+      'index.md': '# Home\nLink: [B](docs/b.md#top)\n',
+    },
+    {
+      confirm: async (req) => {
+        confirms.push(req.title);
+        return req.buttons[0].id;
+      },
+    }
+  );
+  await adapter.openFile('docs/b.md');
+  const switched: string[] = [];
+  adapter.onSwitchFile!((p) => switched.push(p));
+
+  const renamed = await adapter.fileOp!({ op: 'rename', path: 'docs/b.md', newName: 'beta.md' });
+  assert.deepEqual(renamed, { paths: ['docs/beta.md'] });
+  assert.equal(confirms.includes('Update links?'), true);
+  assert.equal(await store.info('docs/b.md'), null);
+  assert.match(await adapter.readFile('docs/a.md'), /\[b\]\(\.\/beta\.md\)/);
+  assert.match(await adapter.readFile('index.md'), /\[B\]\(docs\/beta\.md#top\)/);
+  assert.equal(await adapter.getActivePath(), 'docs/beta.md');
+  assert.deepEqual(switched, ['docs/beta.md']);
+  assert.equal(calls.shown.at(-1), 'docs/beta.md');
+
+  await adapter.fileOp!({ op: 'newFolder', dir: '', name: 'archive' });
+  const moved = await adapter.fileOp!({ op: 'move', paths: ['docs/beta.md'], targetDir: 'archive' });
+  assert.deepEqual(moved, { paths: ['archive/beta.md'] });
+  assert.match(await adapter.readFile('docs/a.md'), /\.\.\/archive\/beta\.md/);
+  assert.match(await adapter.readFile('archive/beta.md'), /\.\.\/docs\/a\.md/);
+});
+
+test('fileOp: copy, duplicate, clipboard/paste, and delete with confirmation', async () => {
+  let deleteChoice: string | null = null;
+  const { adapter, store, calls } = setup(
+    {
+      'docs/a.md': '# A\nSee [b](./b.md)\n',
+      'docs/b.md': '# B\n',
+    },
+    {
+      confirm: async (req) => {
+        if (req.title.startsWith('Delete')) return deleteChoice;
+        return req.buttons[0].id;
+      },
+    }
+  );
+
+  // Duplicate creates "a copy.md" and keeps relative link to ./b.md
+  const dup = await adapter.fileOp!({ op: 'duplicate', paths: ['docs/a.md'] });
+  assert.deepEqual(dup, { paths: ['docs/a copy.md'] });
+  assert.match(await adapter.readFile('docs/a copy.md'), /\.\/b\.md/);
+
+  // Copy to root rewrites ./b.md -> ./docs/b.md
+  const copied = await adapter.fileOp!({ op: 'copy', paths: ['docs/a.md'], targetDir: '' });
+  assert.deepEqual(copied, { paths: ['a.md'] });
+  assert.match(await adapter.readFile('a.md'), /\.\/docs\/b\.md/);
+
+  // Clipboard copy + paste
+  await adapter.fileOp!({ op: 'clipboard', paths: ['docs/b.md'], cut: false });
+  const pasted = await adapter.fileOp!({ op: 'paste', targetDir: '' });
+  assert.deepEqual(pasted, { paths: ['b.md'] });
+
+  // Delete cancelled
+  deleteChoice = null;
+  await adapter.fileOp!({ op: 'delete', paths: ['b.md'] });
+  assert.ok(await store.info('b.md'));
+
+  // Delete confirmed
+  deleteChoice = 'delete';
+  await adapter.fileOp!({ op: 'delete', paths: ['b.md'] });
+  assert.equal(await store.info('b.md'), null);
+
+  // copyPath, copyText, reveal (no-op)
+  await adapter.fileOp!({ op: 'copyPath', paths: ['docs/a.md'] });
+  await adapter.fileOp!({ op: 'copyText', text: 'hello' });
+  assert.deepEqual(calls.copied, ['docs/a.md', 'hello']);
+  assert.deepEqual(await adapter.fileOp!({ op: 'reveal', path: 'docs/a.md' }), { paths: [] });
+});
+
+test('fileOp: import, pickImport, and read-only enforcement', async () => {
+  const { adapter } = setup(
+    {},
+    {
+      pickImportFiles: async () => [{ name: 'picked.txt', bytes: enc.encode('hi') }],
+    }
+  );
+  const imported = await adapter.fileOp!({
+    op: 'import',
+    targetDir: 'in',
+    files: [{ name: 'note.md', base64: btoa('# Note') }],
+  });
+  assert.deepEqual(imported, { paths: ['in/note.md'] });
+  assert.equal(await adapter.readFile('in/note.md'), '# Note');
+
+  const picked = await adapter.fileOp!({ op: 'pickImport', targetDir: 'in' });
+  assert.deepEqual(picked, { paths: ['in/picked.txt'] });
+  assert.equal(await adapter.readFile('in/picked.txt'), 'hi');
+
+  const ro = setup({}, { readOnly: true }).adapter;
+  await assert.rejects(ro.fileOp!({ op: 'newFile', dir: '', name: 'x.md' }), /read-only/i);
+});

@@ -72,6 +72,9 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
       const alt = el.getAttribute('alt') ?? '';
       return `![${alt}](${src})`;
     }
+    case 'div':
+    case 'p':
+      return inner && el.previousSibling ? `\n${inner}` : inner;
     default:
       return inner;
   }
@@ -238,10 +241,24 @@ export function htmlToMarkdown(containerEl: HTMLElement, blockType: SpecBlockTyp
       .map((c) => serializeInline(c, false))
       .join('')
       .trim();
-    return raw
-      .split(/\r?\n/)
-      .map((line) => `> ${line}`)
-      .join('\n');
+    const lines = raw.split(/\r?\n/);
+    const out: string[] = [];
+    let brokeOut = false;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!brokeOut && (/^(?:---+|\*\*\*+|___+)$/.test(trimmed) || /^```/.test(trimmed))) {
+        brokeOut = true;
+        if (out.length > 0 && out[out.length - 1] !== '') {
+          out.push('');
+        }
+        out.push(line);
+      } else if (brokeOut) {
+        out.push(line);
+      } else {
+        out.push(`> ${line}`);
+      }
+    }
+    return out.join('\n');
   }
 
   const parts: string[] = [];

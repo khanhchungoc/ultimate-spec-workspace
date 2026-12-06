@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
+import { matchRanges } from '../search.ts';
 
 /**
  * Pure helpers for deep file trees: the row label, how far the tree scrolls
@@ -9,8 +10,19 @@ import { escapeHtml } from '../markdown/renderer.ts';
  * Label content: the name is cut at the end with an ellipsis (CSS) when it does not fit.
  * On hover this box scrolls left to show the rest of a long name.
  */
-export function treeLabelHtml(name: string): string {
-  return `<span class="sb-label-head">${escapeHtml(name)}</span>`;
+export function treeLabelHtml(name: string, query?: string): string {
+  const ranges = query ? matchRanges(name, query) : [];
+  if (ranges.length === 0) {
+    return `<span class="sb-label-head">${escapeHtml(name)}</span>`;
+  }
+  let cursor = 0;
+  let html = '';
+  for (const { start, end } of ranges) {
+    html += `${escapeHtml(name.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(name.slice(start, end))}</mark>`;
+    cursor = end;
+  }
+  html += escapeHtml(name.slice(cursor));
+  return `<span class="sb-label-head">${html}</span>`;
 }
 
 /** What `hoverSlidePx` needs to know about the hovered row, measured as if the tree were not scrolled. */

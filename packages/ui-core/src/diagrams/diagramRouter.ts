@@ -66,7 +66,8 @@ interface MermaidRuntime {
   }) => void;
   render: (
     id: string,
-    code: string
+    code: string,
+    container?: Element
   ) => Promise<{ svg: string; bindFunctions?: (el: Element) => void }> | { svg: string };
 }
 
@@ -925,15 +926,29 @@ function mountMermaidDiagram(
         return;
       }
 
+      const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
+      const sandbox = doc.createElement('div');
+      sandbox.setAttribute('aria-hidden', 'true');
+      sandbox.style.cssText =
+        'position:fixed;left:-99999px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;opacity:0;';
+      doc.body?.appendChild(sandbox);
+      const cleanupSandbox = () => {
+        sandbox.remove();
+        const stray = doc.getElementById?.(renderId);
+        if (stray && !stage.contains(stray)) stray.remove();
+        const strayD = doc.getElementById?.(`d${renderId}`);
+        if (strayD && !stage.contains(strayD)) strayD.remove();
+      };
+
       try {
         mermaidApi.initialize?.({
           startOnLoad: false,
           securityLevel: 'strict',
           theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
         });
-        const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
-        Promise.resolve(mermaidApi.render(renderId, sourceCode))
+        Promise.resolve(mermaidApi.render(renderId, sourceCode, sandbox))
           .then((res) => {
+            cleanupSandbox();
             if (destroyed || seq !== renderSeq) return;
             renderedSvg = res?.svg ?? '';
             if (!renderedSvg) {
@@ -948,10 +963,12 @@ function mountMermaidDiagram(
             renderActions(true);
           })
           .catch(() => {
+            cleanupSandbox();
             if (destroyed || seq !== renderSeq) return;
             renderOfflineFallback('Mermaid render failed — showing source');
           });
       } catch {
+        cleanupSandbox();
         renderOfflineFallback('Mermaid render failed — showing source');
       }
     };

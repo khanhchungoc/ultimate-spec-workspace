@@ -147,7 +147,48 @@ export function createLinkActionController(
   let modalTrail: ParsedLocalLink[] = [];
   let modalPos = -1;
   let modalScrollLocked = false;
+  let savedModalScroll: {
+    winX: number;
+    winY: number;
+    elements: Array<{ el: Element; top: number; left: number }>;
+  } | null = null;
   const accordionCleanups = new Map<HTMLElement, () => void>();
+
+  function captureModalScroll(): void {
+    const win = doc.defaultView;
+    const elements: Array<{ el: Element; top: number; left: number }> = [];
+    const seen = new Set<Element>();
+    const record = (el: Element | null | undefined) => {
+      if (!el || seen.has(el)) return;
+      seen.add(el);
+      elements.push({ el, top: el.scrollTop ?? 0, left: el.scrollLeft ?? 0 });
+    };
+    record(doc.scrollingElement);
+    record(doc.documentElement);
+    record(doc.body);
+    for (let el: Element | null = docEl; el; el = el.parentElement) {
+      record(el);
+    }
+    savedModalScroll = {
+      winX: win?.scrollX ?? 0,
+      winY: win?.scrollY ?? 0,
+      elements,
+    };
+  }
+
+  function restoreModalScroll(): void {
+    const saved = savedModalScroll;
+    if (!saved) return;
+    savedModalScroll = null;
+    for (const { el, top, left } of saved.elements) {
+      if (el.scrollTop !== top) el.scrollTop = top;
+      if (el.scrollLeft !== left) el.scrollLeft = left;
+    }
+    const win = doc.defaultView;
+    if (win && (win.scrollY !== saved.winY || win.scrollX !== saved.winX)) {
+      win.scrollTo?.(saved.winX, saved.winY);
+    }
+  }
 
   function setModalScrollLock(locked: boolean): void {
     if (modalScrollLocked === locked) return;
@@ -166,7 +207,7 @@ export function createLinkActionController(
 
   function restoreFocusTarget(target: HTMLElement | null): void {
     if (!target || target.isConnected === false) return;
-    target.focus?.();
+    target.focus?.({ preventScroll: true });
   }
 
   function closePopover(restoreFocus = false): void {
@@ -198,6 +239,9 @@ export function createLinkActionController(
     setModalScrollLock(false);
     if (restoreFocus) {
       restoreFocusTarget(prevFocus);
+      restoreModalScroll();
+    } else if (!keepTrail) {
+      savedModalScroll = null;
     }
   }
 
@@ -215,6 +259,7 @@ export function createLinkActionController(
   ): Promise<void> {
     if (!activeModalBackdrop) {
       modalPrevFocus = explicitPrevFocus ?? (doc.activeElement as HTMLElement | null);
+      captureModalScroll();
       modalTrail = [];
       modalPos = -1;
     }
@@ -251,7 +296,7 @@ export function createLinkActionController(
     setModalScrollLock(true);
 
     const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
-    closeBtn?.focus?.();
+    closeBtn?.focus?.({ preventScroll: true });
 
     let bodyCleanup: (() => void) | void;
     const onKeyDown = (e: KeyboardEvent) => {
