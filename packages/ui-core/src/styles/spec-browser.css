@@ -2009,7 +2009,7 @@ body::-webkit-scrollbar-button,
   min-width: 0;
   box-sizing: border-box;
   margin: 0 auto;
-  padding-right: var(--space-20);
+  padding-right: var(--space-12);
 }
 
 .sb-main-layout > .sb-doc {
@@ -2017,7 +2017,7 @@ body::-webkit-scrollbar-button,
   min-width: 0;
   max-width: 1100px;
   margin: 0;
-  padding: var(--space-20) var(--space-24) 64px 60px;
+  padding: var(--space-20) var(--space-16) 64px 36px;
 }
 
 .sb-right-panel {
@@ -2557,9 +2557,13 @@ body::-webkit-scrollbar-button,
 .sb-doc {
   max-width: 1100px;
   margin: 0 auto;
-  padding: var(--space-20) var(--space-24) 64px 60px;
+  padding: var(--space-20) var(--space-16) 64px 36px;
   /* Like Word: the text cursor shows anywhere over the page, not only over letters. */
   cursor: text;
+}
+
+.sb-doc.sb-doc-markdown {
+  min-height: calc(100vh - 120px);
 }
 
 /* Controls, pictures and the file panels inside the page keep their normal cursor. */
@@ -3863,8 +3867,8 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-block[data-block-type="table"] > .sb-block-gutter {
-  left: -56px;
-  padding-right: 34px;
+  left: -52px;
+  padding-right: 30px;
 }
 
 /* Table hover shows only the row/column handles; block-level controls appear from the header row. */
@@ -5353,11 +5357,11 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-block-gutter {
   position: absolute;
-  left: -46px;
+  left: -28px;
   top: 3px;
   padding: 0 6px 0 0;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   gap: 2px;
   opacity: 0;
@@ -5947,8 +5951,21 @@ tr.sb-diff-row-modified > :first-child {
 
 /* New blank line from "Add content here": typed text becomes a paragraph. */
 .sb-insert-draft {
+  position: relative;
   padding: var(--space-4) var(--space-8);
   margin-bottom: var(--space-8);
+}
+
+.sb-insert-draft:hover > .sb-block-gutter,
+.sb-insert-draft:focus-within > .sb-block-gutter,
+.sb-empty-add-wrap:hover > .sb-block-gutter {
+  opacity: 0.75;
+  pointer-events: auto;
+}
+
+.sb-insert-draft > .sb-block-gutter:hover,
+.sb-empty-add-wrap > .sb-block-gutter:hover {
+  opacity: 1;
 }
 
 .sb-insert-draft-input {
@@ -6171,9 +6188,16 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 .sb-empty-add-wrap {
-  display: flex;
-  justify-content: center;
-  padding: var(--space-32) var(--space-16);
+  position: relative;
+  padding: var(--space-4) var(--space-8);
+  cursor: text;
+}
+
+.sb-empty-doc-placeholder {
+  margin: 0;
+  min-block-size: 1.6em;
+  color: var(--sb-muted);
+  user-select: none;
 }
 
 .sb-missing-file {
