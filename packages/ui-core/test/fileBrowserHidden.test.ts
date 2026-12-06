@@ -330,3 +330,34 @@ test('filter search finds hidden items and setActivePath reveals hidden ancestor
   browser.setActivePath('.github/ci.yml', 'name: ci');
   assert.ok(treeEl.querySelector('[data-open-path=".github/ci.yml"]'));
 });
+
+test('filter matches file names rather than folder path and highlights matched text', async () => {
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const searchEl = browser.searchEl as unknown as DomStub;
+
+  // Filtering by folder name "docs" must not match "docs/guide.md" by its parent path
+  searchEl.value = 'docs';
+  searchEl.fire('input');
+  assert.equal(treeEl.querySelector('[data-open-path="docs/guide.md"]'), null);
+  assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]'), null);
+
+  // Filtering by file name "guide" shows parent folder "docs" and highlights "guide" in the file label
+  searchEl.value = 'guide';
+  searchEl.fire('input');
+  assert.ok(treeEl.querySelector('[data-toggle-dir="docs"]'));
+  const fileRow = treeEl.querySelector('[data-open-path="docs/guide.md"]')!;
+  assert.ok(fileRow);
+  const highlight = fileRow.querySelector('.sb-search-highlight');
+  assert.ok(highlight);
+  assert.equal(highlight.textContent, 'guide');
+  assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]')!.querySelector('.sb-search-highlight'), null);
+});
