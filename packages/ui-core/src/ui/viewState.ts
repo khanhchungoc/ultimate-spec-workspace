@@ -13,7 +13,7 @@ export interface ViewState {
   /** Heading the page was asked to scroll to and had not reached yet. */
   heading?: string;
   /** Unsaved edits of the open file, with the disk text they were made on. */
-  dirty?: { text: string; baseText: string };
+  dirty?: { text: string; baseText: string; reviewInSync?: boolean; reviewedText?: string };
   review?: { active: boolean; notes: ReviewNote[]; snipSeq: number };
   /** Layout details. They only apply while the text they were taken on is still what is shown. */
   layout?: {
@@ -31,6 +31,8 @@ export interface ViewStateInput {
   isDirty: boolean;
   currentText: string;
   savedText: string;
+  reviewInSync?: boolean;
+  reviewedText?: string;
   review: { active: boolean; notes: readonly ReviewNote[]; snipSeq: number };
   scroll: { blockId: string; offset: number; y: number } | null;
   collapsed: Iterable<string>;
@@ -50,7 +52,14 @@ export function buildViewState(input: ViewStateInput): ViewState {
   if (!input.path) return state; // home page: only "home was open"
   if (input.heading) state.heading = input.heading;
   if (input.isDirty && input.currentText !== input.savedText) {
-    state.dirty = { text: input.currentText, baseText: input.savedText };
+    state.dirty = {
+      text: input.currentText,
+      baseText: input.savedText,
+      ...(typeof input.reviewInSync === 'boolean' ? { reviewInSync: input.reviewInSync } : {}),
+      ...(input.reviewInSync === false && typeof input.reviewedText === 'string'
+        ? { reviewedText: input.reviewedText }
+        : {}),
+    };
   }
   if (input.review.active) {
     state.review = {
@@ -110,7 +119,14 @@ export function parseViewState(raw: unknown): ViewState | null {
   if (isString(s.heading) && s.heading) state.heading = s.heading;
 
   const d = s.dirty as Record<string, unknown> | undefined;
-  if (d && isString(d.text) && isString(d.baseText)) state.dirty = { text: d.text, baseText: d.baseText };
+  if (d && isString(d.text) && isString(d.baseText)) {
+    state.dirty = {
+      text: d.text,
+      baseText: d.baseText,
+      ...(typeof d.reviewInSync === 'boolean' ? { reviewInSync: d.reviewInSync } : {}),
+      ...(isString(d.reviewedText) ? { reviewedText: d.reviewedText } : {}),
+    };
+  }
 
   const r = s.review as Record<string, unknown> | undefined;
   if (r && r.active === true && Array.isArray(r.notes)) {
@@ -142,9 +158,9 @@ export function parseViewState(raw: unknown): ViewState | null {
 export type DirtyRestore =
   | { kind: 'none' }
   /** Disk still has the text the edits were made on: the edits come back as the unsaved buffer. */
-  | { kind: 'reapply'; text: string }
+  | { kind: 'reapply'; text: string; reviewInSync?: boolean; reviewedText?: string }
   /** Disk changed while the tab was hidden: treat it as an outside change that just arrived. */
-  | { kind: 'conflict'; text: string; baseText: string; diskText: string };
+  | { kind: 'conflict'; text: string; baseText: string; diskText: string; reviewInSync?: boolean; reviewedText?: string };
 
 /**
  * Decides what to do with saved unsaved edits once the file has been read again from disk.
@@ -161,9 +177,13 @@ export function decideDirtyRestore(
   const d = state?.dirty;
   if (!state || !d || state.path !== path) return { kind: 'none' };
   if (d.text === d.baseText || d.text === diskText) return { kind: 'none' }; // nothing left to protect
-  if (diskText === d.baseText) return { kind: 'reapply', text: d.text };
+  const reviewMeta = {
+    ...(typeof d.reviewInSync === 'boolean' ? { reviewInSync: d.reviewInSync } : {}),
+    ...(typeof d.reviewedText === 'string' ? { reviewedText: d.reviewedText } : {}),
+  };
+  if (diskText === d.baseText) return { kind: 'reapply', text: d.text, ...reviewMeta };
   if (movedFile) return { kind: 'none' };
-  return { kind: 'conflict', text: d.text, baseText: d.baseText, diskText };
+  return { kind: 'conflict', text: d.text, baseText: d.baseText, diskText, ...reviewMeta };
 }
 
 /** Scroll, folds and raw mode only come back when the text is the one they were taken on. */
