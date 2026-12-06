@@ -1134,9 +1134,9 @@ async function openSpecFileInNewTab(
       'baSpecBrowser.panel',
       path.basename(target.resolved),
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-      { enableScripts: true }
+      { enableScripts: true, retainContextWhenHidden: true }
     );
-    bindSpecBrowserWebview(context, panel, target.rootDir, targetRel, false);
+    bindSpecBrowserWebview(context, panel, target.rootDir, targetRel, true);
   } else {
     await vscode.commands.executeCommand('vscode.open', targetUri, {
       preview: false,
@@ -1913,6 +1913,10 @@ function bindSpecBrowserWebview(
     }
     if (e.webviewPanel.active || e.webviewPanel.visible) {
       lastActiveSpecPanel = webviewPanel;
+      specTabRegistry.touch(webviewPanel);
+      for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(3)) {
+        safePostMessage(stalePanel, { type: 'trimMemory' });
+      }
     }
     if (e.webviewPanel.active) promoteReviewOwner(webviewPanel);
     if (!currentRelPath) return;
@@ -2398,7 +2402,7 @@ export function activate(context: vscode.ExtensionContext) {
       }
 
       if (!redirectTarget) openCustomEditorPanels.set(fsKey, webviewPanel);
-      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, false, () => {
+      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, true, () => {
         if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
           openCustomEditorPanels.delete(fsKey);
         }
@@ -2421,6 +2425,7 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
       vscode.window.registerCustomEditorProvider(viewType, specEditorProvider, {
         supportsMultipleEditorsPerDocument: false,
+        webviewOptions: { retainContextWhenHidden: true },
       })
     );
   }
@@ -2626,6 +2631,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const settingsChangedListeners = new Set();
     const accessHistoryChangedListeners = new Set();
     const searchInFolderListeners = new Set();
+    const trimMemoryListeners = new Set();
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
@@ -2665,6 +2671,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         reviewNoticeListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {
         treeChangedListeners.forEach((cb) => cb());
+      } else if (msg.type === 'trimMemory') {
+        trimMemoryListeners.forEach((cb) => cb());
       } else if (msg.type === 'confirmDialog') {
         const host = document.querySelector('.sb-root') || document.body;
         showConfirmDialog(host, msg.request).then((choice) =>
@@ -2761,6 +2769,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         searchInFolderListeners.add(cb);
         callHost('takePendingSearchFolder').then((folder) => { if (folder) cb(folder); }, () => {});
         return () => searchInFolderListeners.delete(cb);
+      },
+      onTrimMemory: (cb) => {
+        trimMemoryListeners.add(cb);
+        return () => trimMemoryListeners.delete(cb);
       },
       getTheme: () => callHost('getTheme'),
       onExternalChange: (cb) => {

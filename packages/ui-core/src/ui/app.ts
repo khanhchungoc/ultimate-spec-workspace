@@ -9132,6 +9132,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     flushUndoHistorySave();
     flushViewState();
   });
+  function hibernateCleanDiagrams() {
+    for (const h of lazyDiagramHandles) {
+      if (!h.isDirty()) h.hibernate();
+    }
+  }
+  adapter.onTrimMemory?.(hibernateCleanDiagrams);
   let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -9142,10 +9148,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (idleHibernateTimer !== null) clearTimeout(idleHibernateTimer);
       idleHibernateTimer = setTimeout(() => {
         idleHibernateTimer = null;
-        for (const h of lazyDiagramHandles) {
-          if (!h.isDirty()) h.hibernate();
-        }
-      }, 300_000);
+        hibernateCleanDiagrams();
+      }, 60_000);
     } else {
       if (idleHibernateTimer !== null) {
         clearTimeout(idleHibernateTimer);
