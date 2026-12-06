@@ -666,6 +666,35 @@ function getReusableSpecPanel(): vscode.WebviewPanel | undefined {
   return undefined;
 }
 
+function evictStalePanel(panel: vscode.WebviewPanel): void {
+  aliveSpecPanels.delete(panel);
+  specTabRegistry.unregister(panel);
+  if (standalonePanel === panel) standalonePanel = undefined;
+  if (lastActiveSpecPanel === panel) lastActiveSpecPanel = undefined;
+  for (const [k, v] of openCustomEditorPanels) {
+    if (v === panel) openCustomEditorPanels.delete(k);
+  }
+  if (reviewOwner === panel) {
+    reviewSessions.delete(panel);
+    syncReviewOwner();
+  }
+}
+
+/** Reveals a panel and returns false (evicting stale references) if it was already disposed. */
+function tryRevealPanel(
+  panel: vscode.WebviewPanel,
+  viewColumn?: vscode.ViewColumn,
+  preserveFocus?: boolean
+): boolean {
+  try {
+    panel.reveal(viewColumn, preserveFocus);
+    return true;
+  } catch {
+    evictStalePanel(panel);
+    return false;
+  }
+}
+
 function isReuseSingleTabEnabled(): boolean {
   return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('reuseSingleTab', true);
 }
@@ -974,8 +1003,7 @@ function openOrRevealPanel(
   if (targetUri && !reviewOwner) {
     const targetFsKey = normalizeFsKey(targetUri.fsPath);
     const alreadyOpen = specTabRegistry.findByFile(targetFsKey);
-    if (alreadyOpen && aliveSpecPanels.has(alreadyOpen)) {
-      alreadyOpen.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
+    if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, vscode.ViewColumn.One, Boolean(opts?.preserveFocus))) {
       if (opts?.headingSlug) {
         postToSpec(alreadyOpen, {
           type: 'switchFile',
@@ -987,8 +1015,7 @@ function openOrRevealPanel(
     }
   }
 
-  if (standalonePanel) {
-    standalonePanel.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
+  if (standalonePanel && tryRevealPanel(standalonePanel, vscode.ViewColumn.One, Boolean(opts?.preserveFocus))) {
     if (initialRel) {
       standalonePanel.title = path.basename(initialRel);
       postToSpec(standalonePanel, {
@@ -1037,9 +1064,8 @@ async function openSpecFileInNewTab(
 
   // A review session is open: previewable files load inside it, others open as usual plus a notice there.
   const owner = reviewOwner;
-  if (owner) {
+  if (owner && tryRevealPanel(owner, undefined, false)) {
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
-      owner.reveal(undefined, false);
       postToSpec(owner, { type: 'switchFile', path: targetRel, headingSlug });
     } else {
       if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
@@ -1053,8 +1079,7 @@ async function openSpecFileInNewTab(
   }
 
   const alreadyOpen = specTabRegistry.findByFile(fsKey);
-  if (alreadyOpen && aliveSpecPanels.has(alreadyOpen)) {
-    alreadyOpen.reveal(undefined, false);
+  if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, false)) {
     if (headingSlug) {
       postToSpec(alreadyOpen, { type: 'switchFile', path: targetRel, headingSlug });
     }
@@ -1063,9 +1088,12 @@ async function openSpecFileInNewTab(
 
   if (!forceNewTab && isReuseSingleTabEnabled() && (ext === '.md' || isPreviewableSpecFile(target.resolved))) {
     const existing = getReusableSpecPanel();
-    if (existing) {
-      existing.reveal(undefined, false);
-      existing.title = path.basename(target.resolved);
+    if (existing && tryRevealPanel(existing, undefined, false)) {
+      try {
+        existing.title = path.basename(target.resolved);
+      } catch {
+        // Ignore title update errors if panel is closing
+      }
       postToSpec(existing, { type: 'switchFile', path: targetRel, headingSlug });
       return;
     }
