@@ -281,6 +281,8 @@ export interface StorageAdapter {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Files were moved, created or deleted by a file list: reload the tree. */
   onTreeChanged?(callback: () => void): () => void;
+  /** Host requests releasing heavy off-screen/cached resources (e.g. for older background tabs). */
+  onTrimMemory?(callback: () => void): () => void;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(): Promise<void>;
   /** Version history (VS Code only). */

@@ -8,6 +8,8 @@ export interface SpecTabRegistry<TPanel> {
   setFile(panel: TPanel, fsKey: string, relPath: string): void;
   clearFile(panel: TPanel): void;
   unregister(panel: TPanel): void;
+  touch(panel: TPanel): void;
+  getPanelsBeyondTopN(n: number): TPanel[];
   findByFile(fsKey: string): TPanel | undefined;
   getFile(panel: TPanel): SpecTabEntry | undefined;
   getAllPanels(): TPanel[];
@@ -60,6 +62,20 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
 
     unregister(panel: TPanel): void {
       deleteFileMapping(panel);
+    },
+
+    touch(panel: TPanel): void {
+      const existing = panelToFile.get(panel);
+      if (!existing) return;
+      panelToFile.delete(panel);
+      panelToFile.set(panel, existing);
+    },
+
+    getPanelsBeyondTopN(n: number): TPanel[] {
+      const all = Array.from(panelToFile.keys());
+      if (n <= 0) return all;
+      const cutoff = all.length - n;
+      return cutoff > 0 ? all.slice(0, cutoff) : [];
     },
 
     findByFile(fsKey: string): TPanel | undefined {

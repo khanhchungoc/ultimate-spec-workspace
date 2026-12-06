@@ -54,4 +54,16 @@ describe('createSpecTabRegistry', () => {
     assert.equal(registry.getFile('panelA'), undefined);
     assert.deepEqual(registry.getAllPanels(), []);
   });
+
+  it('tracks MRU order via touch and returns panels beyond top N', () => {
+    const registry = createSpecTabRegistry<string>();
+    registry.register('p1', 'c:/1.md', '1.md');
+    registry.register('p2', 'c:/2.md', '2.md');
+    registry.register('p3', 'c:/3.md', '3.md');
+    registry.register('p4', 'c:/4.md', '4.md');
+    assert.deepEqual(registry.getPanelsBeyondTopN(3), ['p1']);
+
+    registry.touch('p1');
+    assert.deepEqual(registry.getPanelsBeyondTopN(3), ['p2']);
+  });
 });
