@@ -17,7 +17,9 @@ import { foldSticky, hoverSlidePx, stickyChain, treeLabelHtml } from './treeName
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
   getDirectParentDir,
+  findDirNode,
   isTreeDirCollapsed,
+  maxTreeDepth,
   restoreExpandedDirs,
 } from './treeScroll.ts';
 import {
@@ -61,6 +63,8 @@ export interface FileBrowserBookmarksHost extends BookmarksPaneHost {
 
 export interface FileBrowserHost {
   listTree(): Promise<FileTreeNode[]>;
+  /** One level of a `lazy` folder (dependency / build folder), read when it is opened. */
+  listDir?(path: string): Promise<FileTreeNode[]>;
   /** File text, used to list the open Markdown file's headings in the Outline pane. */
   readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
@@ -235,6 +239,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const fileHeadingsCache = new Map<string, Heading[]>();
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Lazy folders being read right now. */
+  const lazyLoading = new Set<string>();
   let renderedDeletedKey = '';
   const selection = new Set<string>();
 
@@ -477,9 +483,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       .map((n) => {
         if (n.kind === 'dir') {
           renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-          const childrenHtml = renderTree(n.children ?? [], filter, depth + 1);
-          if (!childrenHtml && q) return '';
           const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
+          // Rows under closed folders are never shown: skip building them (big trees redraw fast).
+          if (!isCollapsed && n.lazy && !q) loadLazyDir(n.path);
+          const childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], filter, depth + 1);
+          if (!childrenHtml && q) return '';
           const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
           // Every folder on the open file's path keeps its guide line visible (others show on hover).
           const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
@@ -656,7 +664,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           .map((k) => focused.dataset[k] ?? '')
           .join('\u0000')
       : null;
-    renderedMaxDepth = 0;
+    // Same indent step whether folders are open or closed (rows under closed folders are not built).
+    renderedMaxDepth = searchEl.value.trim() ? 0 : maxTreeDepth(cachedTree);
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
     const body = statusText
       ? `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
@@ -683,6 +692,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     lastStickyKey = '';
     updateSticky();
+  }
+
+  /** Reads an opened lazy folder (dependency / build folder) one level, then redraws. */
+  function loadLazyDir(dirPath: string) {
+    if (!host.listDir || lazyLoading.has(dirPath)) return;
+    lazyLoading.add(dirPath);
+    void host
+      .listDir(dirPath)
+      .then((children) => {
+        const node = findDirNode(cachedTree, dirPath);
+        if (!node) return;
+        node.children = children;
+        node.lazy = false;
+        render();
+      })
+      .catch(() => undefined)
+      .finally(() => lazyLoading.delete(dirPath));
   }
 
   async function reload() {

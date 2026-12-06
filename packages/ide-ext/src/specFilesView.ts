@@ -52,6 +52,8 @@ type FileActivityKind = 'created' | 'changed' | 'deleted';
 
 export interface SpecFilesViewDeps {
   listTree(): unknown;
+  /** One level of a lazy (dependency / build) folder. */
+  listDir(relPath: string): unknown;
   readFile(relPath: string): string | null;
   /** Workspace-relative path for a file URI, or '' when it is outside / skipped. */
   toRelPath(uri: vscode.Uri): string;
@@ -148,6 +150,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
           switch (msg.type) {
             case 'listTree':
               return reply(true, deps.listTree());
+            case 'listDir':
+              return reply(true, deps.listDir(String(msg.relativePath ?? '')));
             case 'readFile': {
               const text = deps.readFile(String(msg.relativePath ?? ''));
               return text === null ? reply(false, undefined, 'File not found') : reply(true, text);
@@ -348,6 +352,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
 
     browser = mountFileBrowserView(document.getElementById('app'), {
       listTree: () => callHost('listTree'),
+      listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
       open: (relativePath, headingSlug) => void callHost('open', { relativePath, headingSlug }),
       getSettings: () => callHost('getSettings'),

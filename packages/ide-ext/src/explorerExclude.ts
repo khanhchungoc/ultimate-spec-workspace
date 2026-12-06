@@ -58,3 +58,85 @@ export function makeExcludeMatcher(
     return false;
   };
 }
+
+/**
+ * Fallback list of dependency, build and cache folders, used only when the folder is not in Git
+ * (or Git is unavailable). In a Git folder, folders Git ignores are used instead (see
+ * `makeLazyDirMatcher`).
+ */
+export const LAZY_DIR_NAMES: ReadonlySet<string> = new Set([
+  'node_modules',
+  'bin',
+  'obj',
+  'dist',
+  'out',
+  'build',
+  'target',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.next',
+  '.nuxt',
+  '.gradle',
+  '.vscode-test',
+]);
+
+/** True when a folder of this name is on the fallback list. */
+export function isLazyDirName(name: string): boolean {
+  return LAZY_DIR_NAMES.has(name);
+}
+
+/** Git arguments listing what Git ignores; `--directory` stops at whole ignored folders (fast). */
+export const GIT_IGNORED_DIRS_ARGS: readonly string[] = ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'];
+
+/**
+ * Folders Git ignores, from `git GIT_IGNORED_DIRS_ARGS` run in the root folder: entries ending
+ * in '/' are whole ignored folders (ignored single files are left out).
+ */
+export function parseIgnoredDirs(stdout: string): Set<string> {
+  const dirs = new Set<string>();
+  for (const entry of stdout.split('\0')) {
+    if (!entry.endsWith('/')) continue;
+    const dir = entry.slice(0, -1).replace(/\\/g, '/');
+    if (dir && dir !== '.') dirs.add(dir); // './': the root folder itself, which is never lazy
+  }
+  return dirs;
+}
+
+export interface LazyDirMatcher {
+  /** True for a folder (root-relative path) the file lists show but read only when opened. */
+  isLazyDir(relDir: string): boolean;
+  /** True for a path inside such a folder: its changes never reach the file lists. */
+  isInsideLazyDir(relPath: string): boolean;
+}
+
+/**
+ * Which folders the file lists read only when opened, like VS Code's own search skips them:
+ * folders Git ignores (`ignoredDirs`; null when not a Git folder: the fallback name list is used
+ * instead) plus folders matched by `search.exclude`. Specs are kept in Git, so a folder Git
+ * ignores holds generated or downloaded files, whatever its name.
+ */
+export function makeLazyDirMatcher(opts: {
+  ignoredDirs: ReadonlySet<string> | null;
+  isSearchExcluded: (relPath: string) => boolean;
+}): LazyDirMatcher {
+  const { ignoredDirs, isSearchExcluded } = opts;
+  const isLazyDir = (relDir: string): boolean => {
+    const rel = relDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!rel) return false;
+    if (isSearchExcluded(rel)) return true;
+    if (ignoredDirs) return ignoredDirs.has(rel);
+    return isLazyDirName(rel.slice(rel.lastIndexOf('/') + 1));
+  };
+  return {
+    isLazyDir,
+    isInsideLazyDir(relPath) {
+      const segments = relPath.replace(/\\/g, '/').split('/').filter(Boolean);
+      for (let n = 1; n < segments.length; n++) {
+        if (isLazyDir(segments.slice(0, n).join('/'))) return true;
+      }
+      return false;
+    },
+  };
+}

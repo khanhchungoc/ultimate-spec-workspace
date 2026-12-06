@@ -898,6 +898,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateTreePaths(nodes);
       return nodes;
     },
+    listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
     readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
     open: (path, headingSlug) => {
       if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
