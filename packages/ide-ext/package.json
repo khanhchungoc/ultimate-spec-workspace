@@ -33,7 +33,8 @@
     "onCommand:baSpecBrowser.openInNewTab",
     "onCommand:baSpecBrowser.home",
     "onCommand:baSpecBrowser.focusMode",
-    "onCommand:baSpecBrowser.installDiagramSkill"
+    "onCommand:baSpecBrowser.installDiagramSkill",
+    "onCommand:baSpecBrowser.clearLocalData"
   ],
   "main": "./out/extension.js",
   "files": [
@@ -88,6 +89,10 @@
       {
         "command": "baSpecBrowser.installDiagramSkill",
         "title": "Ultimate Spec Explorer: Install Ultimate Diagram Skill"
+      },
+      {
+        "command": "baSpecBrowser.clearLocalData",
+        "title": "Ultimate Spec Explorer: Clear All Local Data"
       },
       {
         "command": "baSpecBrowser.ctx.openInNewTab",
@@ -331,7 +336,7 @@
         },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "Prompt on startup to install or update the bundled Ultimate Diagram skill for your AI coding assistants."
         }
       }

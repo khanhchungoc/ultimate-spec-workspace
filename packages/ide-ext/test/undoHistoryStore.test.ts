@@ -139,11 +139,12 @@ test('evicts oldest json files by mtime when exceeding maxFiles', async () => {
     await store.save('k1', { entries: ['one'], index: 0 });
     await store.save('k2', { entries: ['two'], index: 0 });
 
-    // Set deterministic mtimes: k1 oldest, k2 newer
+    // Set deterministic mtimes (within 30-day TTL): k1 oldest, k2 newer
     const f1 = path.join(dir, expectedFileName('k1'));
     const f2 = path.join(dir, expectedFileName('k2'));
-    fs.utimesSync(f1, new Date(1_000_000), new Date(1_000_000));
-    fs.utimesSync(f2, new Date(2_000_000), new Date(2_000_000));
+    const base = Date.now();
+    fs.utimesSync(f1, new Date(base - 20_000), new Date(base - 20_000));
+    fs.utimesSync(f2, new Date(base - 10_000), new Date(base - 10_000));
 
     // Writing k3 triggers eviction of oldest file (k1)
     await store.save('k3', { entries: ['three'], index: 0 });
@@ -157,5 +158,40 @@ test('evicts oldest json files by mtime when exceeding maxFiles', async () => {
     assert.equal(await store.load('k1'), null);
     assert.deepEqual(await store.load('k2'), { entries: ['two'], index: 0 });
     assert.deepEqual(await store.load('k3'), { entries: ['three'], index: 0 });
+  });
+});
+
+test('prunes expired undo history files older than 30-day TTL on load and save', async () => {
+  await withTempDir(async (dir) => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const store = createUndoHistoryStore(dir, { debounceMs: 0, now: () => now });
+
+    await store.save('expired.md', { entries: ['old'], index: 0 });
+    await store.save('fresh.md', { entries: ['new'], index: 0 });
+
+    const expiredPath = path.join(dir, expectedFileName('expired.md'));
+    const expiredDate = new Date(now - 31 * DAY);
+    fs.utimesSync(expiredPath, expiredDate, expiredDate);
+
+    assert.equal(await store.load('expired.md'), null);
+    assert.equal(fs.existsSync(expiredPath), false);
+    assert.deepEqual(await store.load('fresh.md'), { entries: ['new'], index: 0 });
+  });
+});
+
+test('clearAll cancels pending writes and removes all persisted undo history files', async () => {
+  await withTempDir(async (dir) => {
+    const store = createUndoHistoryStore(dir, { debounceMs: 50 });
+    await store.save('saved.md', { entries: ['a'], index: 0 });
+    await store.flush();
+    await store.save('pending.md', { entries: ['b'], index: 0 });
+
+    await store.clearAll();
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(await store.load('saved.md'), null);
+    assert.equal(await store.load('pending.md'), null);
+    assert.deepEqual(fs.readdirSync(dir), []);
   });
 });

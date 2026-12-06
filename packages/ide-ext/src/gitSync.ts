@@ -12,6 +12,11 @@ import type { ReviewedCopyStore } from './reviewedCopies';
 const TIMEOUT_MS = 15_000;
 const MAX_BUFFER = 20 * 1024 * 1024;
 const isMarkdown = (p: string) => p.toLowerCase().endsWith('.md');
+const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/i;
+
+export function isValidCommitHash(hash: string): boolean {
+  return typeof hash === 'string' && COMMIT_HASH_RE.test(hash);
+}
 
 /** `commit`, `commit (amend)`, `commit (initial)`: the author's own work. A merge commit is not. */
 export function isLocalCommitReflog(subject: string): boolean {
@@ -73,10 +78,11 @@ async function onlyExternalMoves(gitPath: string, repoRoot: string, oldHead: str
  */
 export async function rebaselineAfterGitMove(move: GitMove): Promise<string[]> {
   const { gitPath, repoRoot, oldHead, newHead, store, keyOf } = move;
+  if (!isValidCommitHash(oldHead) || !isValidCommitHash(newHead)) return [];
   if (!(await onlyExternalMoves(gitPath, repoRoot, oldHead))) return [];
   const [moved, dirty] = await Promise.all([
-    git(gitPath, ['diff', '--name-only', '--no-renames', '-z', oldHead, newHead], repoRoot),
-    git(gitPath, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'], repoRoot),
+    git(gitPath, ['diff', '--name-only', '--no-renames', '-z', oldHead, newHead, '--'], repoRoot),
+    git(gitPath, ['diff', '--name-only', '--no-renames', '-z', 'HEAD', '--'], repoRoot),
   ]);
   if (moved === null || dirty === null) return [];
   const dirtySet = new Set(parseNameList(dirty));

@@ -1,4 +1,5 @@
 import type { SpecBlock } from '../markdown/parser.ts';
+import { escapeHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
@@ -302,8 +303,8 @@ export function openLinkPopover(
   popover.setAttribute('role', 'dialog');
   popover.setAttribute('aria-label', 'Insert or edit link');
   popover.innerHTML = `
-    <input type="text" class="sb-link-text" aria-label="Link text" placeholder="Link text" value="${(existingAnchor?.textContent ?? savedRange?.toString() ?? '').replace(/"/g, '&quot;')}" />
-    <input type="url" class="sb-link-url" aria-label="Link URL" placeholder="https://..." value="${(existingAnchor?.getAttribute('href') ?? '').replace(/"/g, '&quot;')}" />
+    <input type="text" class="sb-link-text" aria-label="Link text" placeholder="Link text" value="${escapeHtml(existingAnchor?.textContent ?? savedRange?.toString() ?? '')}" />
+    <input type="url" class="sb-link-url" aria-label="Link URL" placeholder="https://..." value="${escapeHtml(existingAnchor?.getAttribute('href') ?? '')}" />
     <button type="button" class="sb-btn primary sb-link-apply" aria-label="Apply link" title="Apply link">${iconSvg('check', 14)}</button>
     <button type="button" class="sb-btn sb-link-cancel" aria-label="Cancel link edit" title="Cancel link edit">${iconSvg('close', 14)}</button>
   `;
@@ -324,18 +325,19 @@ export function openLinkPopover(
   urlInput.focus();
 
   const apply = () => {
-    const url = urlInput.value.trim();
-    const text = textInput.value.trim() || url;
+    const rawUrl = urlInput.value.trim();
+    const text = textInput.value.trim() || rawUrl;
     popover.remove();
     editableEl.focus();
-    if (!url) return;
+    if (!rawUrl) return;
+    const url = sanitizeLinkHref(rawUrl);
 
     if (existingAnchor) {
       existingAnchor.setAttribute('href', url);
       existingAnchor.textContent = text;
     } else {
       const a = document.createElement('a');
-      a.href = url;
+      a.setAttribute('href', url);
       a.textContent = text;
 
       if (savedRange) {

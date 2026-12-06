@@ -1,13 +1,71 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 import {
   DEFAULT_ROW_LIMIT,
+  LEGACY_XLS_UNSUPPORTED_MESSAGE,
   mountSpreadsheetPreview,
   normalizeSheetMatrix,
   parseDelimitedText,
 } from '../src/previews/spreadsheetPreview.ts';
+import {
+  assertSafeZipArchive,
+  parseXlsxWorkbook,
+  ZipArchiveLimitError,
+} from '../src/previews/xlsxReader.ts';
 import type { PreviewContext } from '../src/previews/previewTypes.ts';
+
+async function buildXlsxBytes(opts: {
+  sheets: Array<{ name: string; xml: string }>;
+  sharedStrings?: string[];
+  stylesXml?: string;
+}): Promise<Uint8Array> {
+  const zip = new JSZip();
+  const sheetEntries = opts.sheets
+    .map(
+      (s, i) =>
+        `<sheet name="${s.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`
+    )
+    .join('');
+  zip.file(
+    'xl/workbook.xml',
+    `<?xml version="1.0" encoding="UTF-8"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>${sheetEntries}</sheets>
+</workbook>`
+  );
+  const relEntries = opts.sheets
+    .map(
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`
+    )
+    .join('');
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relEntries}</Relationships>`
+  );
+  if (opts.sharedStrings) {
+    const sis = opts.sharedStrings
+      .map(
+        (s) =>
+          `<si><t xml:space="preserve">${s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</t></si>`
+      )
+      .join('');
+    zip.file(
+      'xl/sharedStrings.xml',
+      `<?xml version="1.0" encoding="UTF-8"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${opts.sharedStrings.length}" uniqueCount="${opts.sharedStrings.length}">${sis}</sst>`
+    );
+  }
+  if (opts.stylesXml) {
+    zip.file('xl/styles.xml', opts.stylesXml);
+  }
+  opts.sheets.forEach((s, i) => {
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, s.xml);
+  });
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
 
 class MockElement {
   tagName: string;
@@ -187,21 +245,40 @@ test('normalizeSheetMatrix strips trailing empty rows, preserves strings, and no
 });
 
 test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes XSS, and fires callbacks', async () => {
-  const wb = XLSX.utils.book_new();
-  const ws1 = XLSX.utils.aoa_to_sheet([
-    ['ID', 'Payload', 'Notes'],
-    ['0042', '<script>alert(1)</script>', 'First\nSecond'],
-    ['0043', '<img src=x onerror=alert(1)>', 'Normal'],
-  ]);
-  const ws2 = XLSX.utils.aoa_to_sheet([
-    ['Metric', 'Value'],
-    ['Latency', '12ms'],
-  ]);
-  XLSX.utils.book_append_sheet(wb, ws1, 'Summary');
-  XLSX.utils.book_append_sheet(wb, ws2, 'Details');
-
-  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer | Uint8Array;
-  const bytes = out instanceof Uint8Array ? out : new Uint8Array(out);
+  const bytes = await buildXlsxBytes({
+    sharedStrings: [
+      'ID',
+      'Payload',
+      'Notes',
+      '0042',
+      '<script>alert(1)</script>',
+      'First\nSecond',
+      '0043',
+      '<img src=x onerror=alert(1)>',
+      'Normal',
+      'Metric',
+      'Value',
+      'Latency',
+      '12ms',
+    ],
+    sheets: [
+      {
+        name: 'Summary',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+          <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>
+          <row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2" t="s"><v>4</v></c><c r="C2" t="s"><v>5</v></c></row>
+          <row r="3"><c r="A3" t="s"><v>6</v></c><c r="B3" t="s"><v>7</v></c><c r="C3" t="s"><v>8</v></c></row>
+        </sheetData></worksheet>`,
+      },
+      {
+        name: 'Details',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+          <row r="1"><c r="A1" t="s"><v>9</v></c><c r="B1" t="s"><v>10</v></c></row>
+          <row r="2"><c r="A2" t="s"><v>11</v></c><c r="B2" t="s"><v>12</v></c></row>
+        </sheetData></worksheet>`,
+      },
+    ],
+  });
 
   const container = createContainer();
   let externalCalls = 0;
@@ -282,6 +359,118 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
 
   handle.destroy();
   assert.equal(container.innerHTML, '');
+});
+
+test('parseXlsxWorkbook supports sparse cells, inline strings, booleans, formulas, and Excel serial dates', async () => {
+  const bytes = await buildXlsxBytes({
+    sharedStrings: ['SharedVal'],
+    stylesXml: `<?xml version="1.0" encoding="UTF-8"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cellXfs count="2">
+    <xf numFmtId="0"/>
+    <xf numFmtId="14"/>
+  </cellXfs>
+</styleSheet>`,
+    sheets: [
+      {
+        name: 'Sparse',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+          <row r="1">
+            <c r="A1" t="inlineStr"><is><t>Inline</t></is></c>
+            <c r="C1" t="s"><v>0</v></c>
+          </row>
+          <row r="3">
+            <c r="A3" t="b"><v>1</v></c>
+            <c r="B3"><f>10+32</f><v>42</v></c>
+            <c r="D3" s="1"><v>46027</v></c>
+            <c r="AA3" t="inlineStr"><is><t>Col27</t></is></c>
+          </row>
+        </sheetData></worksheet>`,
+      },
+    ],
+  });
+
+  const sheets = await parseXlsxWorkbook(bytes);
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].name, 'Sparse');
+  assert.equal(sheets[0].matrix[0][0], 'Inline');
+  assert.equal(sheets[0].matrix[0][1], '');
+  assert.equal(sheets[0].matrix[0][2], 'SharedVal');
+  assert.deepEqual(sheets[0].matrix[1], []);
+  assert.equal(sheets[0].matrix[2][0], 'TRUE');
+  assert.equal(sheets[0].matrix[2][1], '42');
+  assert.equal(sheets[0].matrix[2][3], '2026-01-05');
+  assert.equal(sheets[0].matrix[2][26], 'Col27');
+});
+
+test('mountSpreadsheetPreview shows friendly message for legacy binary .xls files', async () => {
+  const container = createContainer();
+  const ole2Magic = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+
+  await mountSpreadsheetPreview(
+    container as unknown as HTMLElement,
+    createContext({
+      relativePath: 'legacy/report.xls',
+      readBinary: async () => ole2Magic,
+    })
+  );
+  assert.ok(container.innerHTML.includes(LEGACY_XLS_UNSUPPORTED_MESSAGE));
+
+  const renamedContainer = createContainer();
+  await mountSpreadsheetPreview(
+    renamedContainer as unknown as HTMLElement,
+    createContext({
+      relativePath: 'legacy/renamed.xlsx',
+      readBinary: async () => ole2Magic,
+    })
+  );
+  assert.ok(renamedContainer.innerHTML.includes(LEGACY_XLS_UNSUPPORTED_MESSAGE));
+});
+
+test('xlsxReader rejects zip-bomb entry count, decompressed byte size, and sheet dimension caps', async () => {
+  // 1. Entry count cap
+  const manyEntriesZip = new JSZip();
+  for (let i = 0; i < 6; i++) {
+    manyEntriesZip.file(`entry-${i}.txt`, 'x');
+  }
+  const manyBuf = await manyEntriesZip.generateAsync({ type: 'uint8array' });
+  const loadedMany = await JSZip.loadAsync(manyBuf);
+  assert.throws(() => assertSafeZipArchive(loadedMany, { maxEntries: 5 }), ZipArchiveLimitError);
+
+  // 2. Decompressed byte size cap (highly compressible payload)
+  const bigBytes = await buildXlsxBytes({
+    sheets: [
+      {
+        name: 'Huge',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${'A'.repeat(20_000)}</t></is></c></row></sheetData></worksheet>`,
+      },
+    ],
+  });
+  await assert.rejects(
+    () => parseXlsxWorkbook(bigBytes, { maxBytes: 4_096 }),
+    ZipArchiveLimitError
+  );
+
+  // 3. Row and column dimension caps
+  const highRowBytes = await buildXlsxBytes({
+    sheets: [
+      {
+        name: 'TooTall',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="50001"><c r="A50001"><v>1</v></c></row></sheetData></worksheet>`,
+      },
+    ],
+  });
+  await assert.rejects(() => parseXlsxWorkbook(highRowBytes), ZipArchiveLimitError);
+
+  const wideColBytes = await buildXlsxBytes({
+    sheets: [
+      {
+        name: 'TooWide',
+        xml: `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="ZZ1"><v>1</v></c></row></sheetData></worksheet>`,
+      },
+    ],
+  });
+  await assert.rejects(() => parseXlsxWorkbook(wideColBytes), ZipArchiveLimitError);
 });
 
 test('mountSpreadsheetPreview renders .csv and .tsv files with frozen column table and no sheet tabs', async () => {

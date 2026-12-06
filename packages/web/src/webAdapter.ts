@@ -71,13 +71,22 @@ export interface WebHostEnv {
   openTab(path: string, headingSlug: string | null): void;
   /** Hand a file to the browser to show or download (PDF, Word...). */
   openRaw(name: string, bytes: Uint8Array): void;
+  /** Open an external http(s)/mailto URL in a new browser tab. */
+  openExternalUrl?(url: string): void;
   /** Address the page can use to show a file (images). */
   assetUrl(name: string, bytes: Uint8Array): string;
+  /** True when the folder was opened in read-only mode (write permission denied or blocked by policy). */
+  readOnly?: boolean;
+  /** Clear browser-persisted settings and access history (localStorage). */
+  clearLocalStorage?(): void | Promise<void>;
+  /** Forget the remembered folder handle in IndexedDB. */
+  forgetFolder?(): Promise<void>;
   /** Browser storage for each file's "last reviewed" copy (absent: none kept). Keys are opaque. */
   reviewedCopies?: {
     get(key: string): Promise<string | null>;
     set(key: string, text: string): Promise<void>;
     delete?(key: string): Promise<void>;
+    clear?(): Promise<void>;
     /** Stored keys that start with `prefix`. */
     keys?(prefix: string): Promise<string[]>;
     /** Number of stored copies. */
@@ -174,9 +183,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   /** Closed Markdown files: "modified:size" last seen, and when the last sweep ran. */
   const seen = new Map<string, string>();
   let lastSweep = -Infinity;
+  const readOnly = Boolean(env.readOnly);
   const now = () => (env.now ? env.now() : Date.now());
   const isMarkdown = (path: string) => path.toLowerCase().endsWith('.md');
   const copyKey = (rel: string) => `${store.name}\u0000${inside(rel)}`;
+  const assertWritable = () => {
+    if (readOnly) throw new Error('Folder opened in read-only mode');
+  };
 
   const external = listeners<[ExternalChangeEvent]>();
   const activity = listeners<[string, 'created' | 'changed' | 'deleted']>();
@@ -428,7 +441,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   }
 
   return {
-    capabilities: { gitHistory: false, gitFetch: false, gitPush: false, dockedFilePanel: true },
+    capabilities: {
+      gitHistory: false,
+      gitFetch: false,
+      gitPush: false,
+      dockedFilePanel: true,
+      ...(readOnly ? { readOnly: true } : {}),
+    },
 
     getActivePath: async () => currentPath,
     async listTree() {
@@ -452,11 +471,19 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const path = await resolveReadable(rel, docRel);
       env.openRaw(baseName(path), await store.readBytes(path));
     },
+    async openExternalUrl(url) {
+      const trimmed = url.trim();
+      if (!/^(https?:|mailto:)/i.test(trimmed)) {
+        throw new Error(`Blocked external URL with unsupported scheme: ${url}`);
+      }
+      env.openExternalUrl?.(trimmed);
+    },
     async openSourceFile(rel, docRel) {
       const path = await resolveReadable(rel, docRel);
       env.openRaw(baseName(path), await store.readBytes(path));
     },
     async saveFile(rel, content) {
+      assertWritable();
       const path = inside(rel);
       await store.writeBytes(path, encoder.encode(content));
       await remember(path);
@@ -486,6 +513,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       return readDiagrams(doc, paths);
     },
     async saveHtmlDiagram(docRel, rel, html) {
+      assertWritable();
       const doc = normalizePath(docRel);
       const path = doc ? joinPath(parentDir(doc), rel) : null;
       if (!path) throw new Error(`Blocked save outside the opened folder: ${rel}`);
@@ -532,10 +560,18 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       env.storeAccessHistory?.(store.name, JSON.stringify(valid));
       accessHistoryChanged.emit(valid);
     },
+    async clearAllLocalData() {
+      await env.reviewedCopies?.clear?.();
+      await env.forgetFolder?.();
+      await env.clearLocalStorage?.();
+      settingsChanged.emit({ ...DEFAULT_SETTINGS, ideTheme: env.getTheme() });
+      accessHistoryChanged.emit([]);
+    },
     getWorkspaceRoot: async () => store.name,
     searchText,
     getTheme: async () => env.getTheme(),
     async saveReviewSnip(fileName, pngBase64) {
+      assertWritable();
       if (!/^[\w.-]+\.png$/.test(fileName)) throw new Error('Invalid snip name');
       if (!(await exists('.spec-review/.gitignore'))) {
         await store.writeBytes('.spec-review/.gitignore', encoder.encode('*\n'));
@@ -544,7 +580,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       await store.writeBytes(`${SNIP_DIR}/${fileName}`, bytes);
       return `${SNIP_DIR}/${fileName}`;
     },
-    clearReviewSnips: () => store.remove(SNIP_DIR),
+    async clearReviewSnips() {
+      assertWritable();
+      await store.remove(SNIP_DIR);
+    },
 
     onExternalChange: external.add,
     onFileActivity: activity.add,
