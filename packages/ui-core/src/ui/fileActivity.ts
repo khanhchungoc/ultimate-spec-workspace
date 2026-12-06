@@ -6,6 +6,7 @@
  * deleted files, dismissed).
  */
 export const UPDATING_WINDOW_MS = 5000;
+export const DEFAULT_MAX_TRACKED_PATHS = 1000;
 
 export type FileActivityKind = 'created' | 'changed' | 'deleted';
 
@@ -37,6 +38,13 @@ export interface FileActivityTracker {
   markSeen(path: string): void;
   /** Deleted files still shown (unseen), for ghost rows in the file list. */
   deletedPaths(): string[];
+  /**
+   * Remove stale or vanished entries against the current tree paths.
+   * Returns true if at least one tracked entry was removed.
+   */
+  prune(existingPaths: ReadonlySet<string>): boolean;
+  /** Number of currently tracked paths. */
+  size(): number;
 }
 
 /**
@@ -50,7 +58,10 @@ function mergeKind(prev: FileActivityKind | undefined, next: FileActivityKind): 
   return prev === 'created' ? null : 'deleted';
 }
 
-export function createFileActivityTracker(now: () => number = Date.now): FileActivityTracker {
+export function createFileActivityTracker(
+  now: () => number = Date.now,
+  maxPaths: number = DEFAULT_MAX_TRACKED_PATHS,
+): FileActivityTracker {
   const lastEvent = new Map<string, number>();
   const kinds = new Map<string, FileActivityKind>();
   const unseen = new Set<string>();
@@ -64,6 +75,24 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
     const updating = isUpdating(path);
     return updating || unseen.has(path) ? { kind, updating } : null;
   };
+  const evictIfNeeded = () => {
+    if (maxPaths <= 0) return;
+    while (kinds.size > maxPaths) {
+      let oldestPath: string | undefined;
+      let oldestTs = Infinity;
+      for (const path of kinds.keys()) {
+        const ts = lastEvent.get(path) ?? -Infinity;
+        if (oldestPath === undefined || ts < oldestTs) {
+          oldestPath = path;
+          oldestTs = ts;
+        }
+      }
+      if (oldestPath === undefined) break;
+      kinds.delete(oldestPath);
+      lastEvent.delete(oldestPath);
+      unseen.delete(oldestPath);
+    }
+  };
   return {
     record(path, activePath, kind = 'changed', at = now()) {
       const merged = mergeKind(kinds.get(path), kind);
@@ -76,6 +105,7 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
       kinds.set(path, merged);
       lastEvent.set(path, Math.max(at, lastEvent.get(path) ?? at));
       if (path !== activePath) unseen.add(path);
+      evictIfNeeded();
     },
     isUpdating,
     stateOf,
@@ -91,12 +121,56 @@ export function createFileActivityTracker(now: () => number = Date.now): FileAct
     },
     markSeen(path) {
       unseen.delete(path);
-      if (!isUpdating(path)) kinds.delete(path);
+      if (!isUpdating(path)) {
+        kinds.delete(path);
+        lastEvent.delete(path);
+      }
     },
     deletedPaths() {
       return [...kinds.keys()].filter((p) => kinds.get(p) === 'deleted' && stateOf(p) !== null);
     },
+    prune(existingPaths) {
+      let removed = false;
+      for (const [path, kind] of [...kinds.entries()]) {
+        const active = unseen.has(path) || isUpdating(path);
+        const shouldRemove =
+          kind === 'deleted'
+            ? existingPaths.has(path) || !active
+            : !existingPaths.has(path) || !active;
+        if (shouldRemove) {
+          kinds.delete(path);
+          lastEvent.delete(path);
+          unseen.delete(path);
+          removed = true;
+        }
+      }
+      for (const path of [...lastEvent.keys()]) {
+        if (!kinds.has(path)) {
+          lastEvent.delete(path);
+        }
+      }
+      return removed;
+    },
+    size() {
+      return kinds.size;
+    },
   };
+}
+
+/** Collects all file paths from a file tree for pruning tracked activity. */
+export function collectTreeFilePaths(nodes: readonly FileTreeNodeLike[]): Set<string> {
+  const paths = new Set<string>();
+  const walk = (list: readonly FileTreeNodeLike[]) => {
+    for (const node of list) {
+      if (node.kind === 'file') {
+        paths.add(node.path);
+      } else if (node.children) {
+        walk(node.children);
+      }
+    }
+  };
+  walk(nodes);
+  return paths;
 }
 
 /**

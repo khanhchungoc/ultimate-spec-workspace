@@ -79,14 +79,14 @@ With the skip list applied, this repo's tree drops from 15,186 entries to 347.
 | --- | --- | --- |
 | Phase 1.1–1.3: lazy Git-ignored folders, no rows for closed folders, cached `files.exclude` matcher | **Merged** to `main` (PR #123, v1.0.50) | |
 | Phase 3 Option A: unload hidden tabs, restore state, per-tab message queue | **Done on branch** `ccr-7c9e7a64-g8unx5`, not merged; waiting for a test in real VS Code, Cursor, Antigravity and Kiro (V4, V5) | Test build shared with the user |
-| F1: tab return re-runs the full changes scan (new cost from Option A) | **Planned, recommended before merging Option A** | Section 3a |
-| Phase 1.4: cap the file-activity tracker | Planned | |
-| Phase 2: one shared watcher and file list | Planned | |
-| F2: move file reading off the extension's main thread | Planned | Section 3a |
-| Phase 4: binary preview size cap, fewer copies, heading cache cap | Planned | |
-| F3: no automatic Home tab at startup | Planned (needs a decision) | Section 3a |
-| F4: trim the 0.5 MB style sheet | Planned (low priority) | Section 3a |
-| Phase 3 Option B: reuse one spec tab, browser-style "open in new tab" (also from VS Code's Explorer) | **Decided, after Option A ships** (it changes how files open) | |
+| F1: tab return re-runs the full changes scan (new cost from Option A) | **Done on branch** `perf/ram-usage-remaining-phases` (`reviewedScanCache.ts`, updated incrementally from shared watcher) | Section 3a |
+| Phase 1.4: cap the file-activity tracker | **Done on branch** `perf/ram-usage-remaining-phases` (`fileActivity.ts`: 1,000-path cap + `prune` on tree reload) | |
+| Phase 2: one shared watcher and file list | **Done on branch** `perf/ram-usage-remaining-phases` (`workspaceWatcher.ts`, `extension.ts`, `specFilesView.ts`, `fileBrowser.ts`) | |
+| F2: move file reading off the extension's main thread | **Done on branch** `perf/ram-usage-remaining-phases` (async `fs.promises.*` throughout `extension.ts`) | Section 3a |
+| Phase 4: binary preview size cap, fewer copies, heading cache cap | **Done on branch** `perf/ram-usage-remaining-phases` (50 MB cap + Open in default app, `getAssetUrl` + `fetch` with CSP `connect-src`, 50-entry `LruCache`) | |
+| F3: no automatic Home tab at startup | **Kept as-is** (user chose to keep auto-opening the Home tab at startup) | Section 3a |
+| F4: trim the 0.5 MB style sheet | **Done on branch** `perf/ram-usage-remaining-phases` (removed 11 unused selectors; ~313.5 KB of the ~513 KB built CSS is inlined `.woff2` variable fonts) | Section 3a |
+| Phase 3 Option B: reuse one spec tab, browser-style "open in new tab" (also from VS Code's Explorer) | **Done on branch** `perf/ram-usage-remaining-phases` (`baSpecBrowser.reuseSingleTab` setting default `true`, plus Open in New Tab in Explorer & Spec Files sidebar) | |
 
 **Recommended order:** F1 (into the Option A PR) → merge Option A → Phase 2 + F2 together (both change how the extension reads files) → Phase 1.4 + Phase 4 → Option B → F3, F4.
 
@@ -94,7 +94,7 @@ Phases are ordered by impact per effort. Each phase is a separate, shippable PR.
 
 ### Phase 1: Quick wins (low risk, about 1 day)
 
-**Status:** 1.1–1.3 done. The user chose to keep these folders visible (as VS Code's Explorer does) and read their contents only when opened, instead of hiding them. Which folders: those Git ignores plus `search.exclude` (as VS Code's search does), so spec folders kept in Git are never affected; a name list is the fallback outside Git. On this repo the startup list went from 15,186 entries to 353 (Git call: 4 ms). 1.4 is not done yet.
+**Status:** 1.1–1.4 done. The user chose to keep these folders visible (as VS Code's Explorer does) and read their contents only when opened, instead of hiding them. Which folders: those Git ignores plus `search.exclude` (as VS Code's search does), so spec folders kept in Git are never affected; a name list is the fallback outside Git. On this repo the startup list went from 15,186 entries to 353 (Git call: 4 ms). 1.4 prunes missing paths on tree reload and caps tracked paths at 1,000.
 
 | # | Change | Fixes | Notes |
 | --- | --- | --- | --- |

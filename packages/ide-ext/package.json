@@ -30,6 +30,7 @@
     "onCustomEditor:baSpecBrowser.editor",
     "onCustomEditor:baSpecBrowser.htmlEditor",
     "onCommand:baSpecBrowser.open",
+    "onCommand:baSpecBrowser.openInNewTab",
     "onCommand:baSpecBrowser.home",
     "onCommand:baSpecBrowser.focusMode",
     "onCommand:baSpecBrowser.installDiagramSkill"
@@ -73,6 +74,10 @@
         "title": "Ultimate Spec Explorer: Open"
       },
       {
+        "command": "baSpecBrowser.openInNewTab",
+        "title": "Ultimate Spec Explorer: Open in New Tab"
+      },
+      {
         "command": "baSpecBrowser.home",
         "title": "Ultimate Spec Explorer: Home"
       },
@@ -83,6 +88,10 @@
       {
         "command": "baSpecBrowser.installDiagramSkill",
         "title": "Ultimate Spec Explorer: Install Ultimate Diagram Skill"
+      },
+      {
+        "command": "baSpecBrowser.ctx.openInNewTab",
+        "title": "Open in New Tab"
       },
       {
         "command": "baSpecBrowser.ctx.newFile",
@@ -147,9 +156,19 @@
           "command": "baSpecBrowser.open",
           "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
           "group": "navigation"
+        },
+        {
+          "command": "baSpecBrowser.openInNewTab",
+          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
+          "group": "navigation"
         }
       ],
       "webview/context": [
+        {
+          "command": "baSpecBrowser.ctx.openInNewTab",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !isDir && !multiSelect",
+          "group": "0_open@1"
+        },
         {
           "command": "baSpecBrowser.ctx.newFile",
           "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
@@ -222,6 +241,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "baSpecBrowser.ctx.openInNewTab",
+          "when": "false"
+        },
         {
           "command": "baSpecBrowser.ctx.newFile",
           "when": "false"
@@ -301,6 +324,11 @@
     "configuration": {
       "title": "Ultimate Spec Explorer",
       "properties": {
+        "baSpecBrowser.reuseSingleTab": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reuse a single Spec Browser tab when opening files (like a browser tab). Use 'Open in New Tab' to open a file side-by-side."
+        },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",
           "default": true,

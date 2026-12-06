@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
 import { safePostMessage } from './webviewPost';
+import type { WatchBatch, WatchEventKind } from './workspaceWatcher';
 
 /**
  * "Spec Files" view in its own activity bar container (left bar, like the
@@ -14,6 +15,7 @@ const VIEW_ID = 'baSpecBrowser.files';
 const LOG_LIMIT = 1000;
 const MODAL_ITEM_CAP = 15;
 const MENU_ACTIONS = [
+  'openInNewTab',
   'newFile',
   'newFolder',
   'addFiles',
@@ -48,25 +50,18 @@ async function confirmInVsCodeModal(req: ConfirmDialogRequest): Promise<string |
   return picked?.id ?? null;
 }
 
-type FileActivityKind = 'created' | 'changed' | 'deleted';
+type FileActivityKind = WatchEventKind;
 
 export interface SpecFilesViewDeps {
-  listTree(): unknown;
+  listTree(): Promise<unknown>;
   /** One level of a lazy (dependency / build) folder. */
-  listDir(relPath: string): unknown;
-  readFile(relPath: string): string | null;
-  /** Workspace-relative path for a file URI, or '' when it is outside / skipped. */
-  toRelPath(uri: vscode.Uri): string;
-  /** True for files the browser itself just saved (not an outside change). */
-  wasRecentlySaved(fsPath: string): boolean;
-  /** True for files the file list itself moved, created or deleted. */
-  wasOwnChange(fsPath: string): boolean;
-  /** Event for a folder, not a file (the list reloads instead of marking it). */
-  isFolderEvent(fsPath: string, kind: FileActivityKind): boolean;
+  listDir(relPath: string): Promise<unknown>;
+  readFile(relPath: string): Promise<string | null>;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(): Promise<void>;
   openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
+  openInNewTab(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
   saveSettings(settings: Record<string, unknown>): Promise<void>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
@@ -81,7 +76,6 @@ export interface SpecFilesViewDeps {
   addFileNote(relPath: string): void;
   /** Open the spec browser's address-bar search limited to a folder. */
   searchInFolder(relPath: string): void;
-  watchGlob: string;
 }
 
 export interface SpecFilesView {
@@ -95,6 +89,8 @@ export interface SpecFilesView {
   expandedDirsChanged(dirs: unknown): void;
   /** Files were moved, created or deleted by a file list: reload the tree. */
   treeChanged(): void;
+  /** Forward a batched workspace file-activity update from the shared watcher. */
+  onWatchBatch(batch: WatchBatch): void;
   reviewStateChanged(state: unknown): void;
   /** Reveal and expand a folder in the sidebar file tree. */
   revealFolder(relPath: string): void;
@@ -143,33 +139,33 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
         visibilitySub.dispose();
         if (view === webviewView) view = undefined;
       });
-      webviewView.webview.onDidReceiveMessage((msg) => {
+      webviewView.webview.onDidReceiveMessage(async (msg) => {
         const reply = (ok: boolean, data?: unknown, error?: string) =>
           safePostMessage(webviewView, { type: 'response', id: msg.id, ok, data, error });
         try {
           switch (msg.type) {
             case 'listTree':
-              return reply(true, deps.listTree());
+              return reply(true, await deps.listTree());
             case 'listDir':
-              return reply(true, deps.listDir(String(msg.relativePath ?? '')));
+              return reply(true, await deps.listDir(String(msg.relativePath ?? '')));
             case 'readFile': {
-              const text = deps.readFile(String(msg.relativePath ?? ''));
+              const text = await deps.readFile(String(msg.relativePath ?? ''));
               return text === null ? reply(false, undefined, 'File not found') : reply(true, text);
             }
             case 'getSettings':
               return reply(true, deps.getSettings());
             case 'saveSettings':
-              return void deps
-                .saveSettings(
-                  msg.settings && typeof msg.settings === 'object'
-                    ? (msg.settings as Record<string, unknown>)
-                    : {}
-                )
-                .then(() => reply(true));
+              await deps.saveSettings(
+                msg.settings && typeof msg.settings === 'object'
+                  ? (msg.settings as Record<string, unknown>)
+                  : {}
+              );
+              return reply(true);
             case 'getWorkspaceRoot':
               return reply(true, deps.getWorkspaceRoot());
             case 'copyToClipboard':
-              return void deps.copyToClipboard(String(msg.text ?? '')).then(() => reply(true));
+              await deps.copyToClipboard(String(msg.text ?? ''));
+              return reply(true);
             case 'showNotice':
               deps.showNotice(String(msg.message ?? ''));
               return reply(true);
@@ -190,19 +186,24 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               deps.searchInFolder(String(msg.relativePath ?? ''));
               return reply(true);
             case 'saveExpandedDirs':
-              return void deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []).then(() => reply(true));
-            case 'fileOp':
-              return void deps
-                .fileOp(msg.op as FileOp, confirmInVsCodeModal)
-                .then((result) => reply(true, result));
+              await deps.saveExpandedDirs(Array.isArray(msg.dirs) ? msg.dirs.map(String) : []);
+              return reply(true);
+            case 'fileOp': {
+              const result = await deps.fileOp(msg.op as FileOp, confirmInVsCodeModal);
+              return reply(true, result);
+            }
             case 'addWorkspaceFolder':
-              return void deps.addWorkspaceFolder().then(() => reply(true));
+              await deps.addWorkspaceFolder();
+              return reply(true);
             case 'removeWorkspaceFolder':
-              return void deps.removeWorkspaceFolder().then(() => reply(true));
+              await deps.removeWorkspaceFolder();
+              return reply(true);
             case 'open':
-              return void deps
-                .openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null)
-                .then(() => reply(true));
+              await deps.openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
+              return reply(true);
+            case 'openInNewTab':
+              await deps.openInNewTab(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
+              return reply(true);
             default:
               return reply(false, undefined, `Unknown message type: ${msg.type}`);
           }
@@ -213,25 +214,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     },
   };
 
-  const onFileEvent = (uri: vscode.Uri, kind: FileActivityKind) => {
-    if (deps.wasOwnChange(uri.fsPath)) return;
-    if (kind !== 'deleted' && deps.wasRecentlySaved(uri.fsPath)) return;
-    const rel = deps.toRelPath(uri);
-    if (!rel) return;
-    if (deps.isFolderEvent(uri.fsPath, kind)) {
-      if (kind !== 'changed') post({ type: 'reload' });
-      return;
-    }
-    addToLog(rel, kind);
-    post({ type: 'fileActivity', path: rel, kind });
-  };
-
-  const watcher = vscode.workspace.createFileSystemWatcher(deps.watchGlob);
   context.subscriptions.push(
-    watcher,
-    watcher.onDidChange((uri) => onFileEvent(uri, 'changed')),
-    watcher.onDidCreate((uri) => onFileEvent(uri, 'created')),
-    watcher.onDidDelete((uri) => onFileEvent(uri, 'deleted')),
     vscode.window.onDidChangeActiveColorTheme(() => post({ type: 'themeChanged', theme: deps.getTheme() })),
     vscode.workspace.onDidChangeWorkspaceFolders(() => post({ type: 'reload' })),
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
@@ -272,6 +255,11 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     treeChanged() {
       post({ type: 'reload' });
     },
+    onWatchBatch(batch) {
+      if (!batch.events.length) return;
+      for (const ev of batch.events) addToLog(ev.path, ev.kind);
+      post({ type: 'fileActivityBatch', events: batch.events, changedDirs: batch.changedDirs });
+    },
     reviewStateChanged(state) {
       post({ type: 'reviewState', state });
     },
@@ -303,6 +291,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
     const pending = new Map();
     const listeners = {
       fileActivity: new Set(),
+      fileActivityBatch: new Set(),
       activeFile: new Set(),
       themeChanged: new Set(),
       settingsChanged: new Set(),
@@ -331,6 +320,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         msg.ok ? resolve(msg.data) : reject(new Error(msg.error || 'Request failed'));
       } else if (msg.type === 'fileActivity') {
         listeners.fileActivity.forEach((cb) => cb(msg.path, msg.kind));
+      } else if (msg.type === 'fileActivityBatch') {
+        listeners.fileActivityBatch.forEach((cb) => cb(msg.events, msg.changedDirs));
       } else if (msg.type === 'activeFile') {
         listeners.activeFile.forEach((cb) => cb(msg.path, msg.shown));
       } else if (msg.type === 'themeChanged') {
@@ -355,6 +346,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
       open: (relativePath, headingSlug) => void callHost('open', { relativePath, headingSlug }),
+      openInNewTab: (relativePath, headingSlug) => callHost('openInNewTab', { relativePath, headingSlug }),
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
@@ -366,6 +358,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onThemeChanged: on('themeChanged'),
       onSettingsChanged: on('settingsChanged'),
       onFileActivity: on('fileActivity'),
+      onFileActivityBatch: on('fileActivityBatch'),
       onActiveFile: on('activeFile'),
       getActivityLog: () => callHost('getActivityLog'),
       saveExpandedDirs: (dirs) => void callHost('saveExpandedDirs', { dirs }),

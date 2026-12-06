@@ -4,6 +4,21 @@ import { escapeHtml } from '../markdown/renderer.ts';
 export type PreviewFileKind = 'markdown' | 'image' | 'spreadsheet' | 'delimited' | 'email' | 'pdf' | 'docx' | 'pptx';
 
 export const REPO_BLOAT_BYTES = 10 * 1024 * 1024;
+export const MAX_BINARY_PREVIEW_BYTES = 50 * 1024 * 1024;
+
+export class PreviewFileTooLargeError extends Error {
+  readonly sizeBytes: number;
+  readonly maxBytes: number;
+
+  constructor(sizeBytes: number, maxBytes: number = MAX_BINARY_PREVIEW_BYTES) {
+    super(
+      `File size (${formatByteSize(sizeBytes)}) exceeds the ${formatByteSize(maxBytes)} in-tab preview limit.`
+    );
+    this.name = 'PreviewFileTooLargeError';
+    this.sizeBytes = sizeBytes;
+    this.maxBytes = maxBytes;
+  }
+}
 
 export const IMAGE_EXTENSIONS = [
   '.png',
@@ -33,6 +48,7 @@ export interface PreviewContext {
   onOpenExternal: () => void;
   onQuoteFile?: (suffix?: string) => void;
   onTableRendered?: () => void;
+  maxPreviewBytes?: number;
 }
 
 export interface PreviewMountHandle {
@@ -174,4 +190,51 @@ export function createPreviewHeader(doc: Document, opts: PreviewHeaderOptions): 
   bar.appendChild(left);
   bar.appendChild(actions);
   return bar;
+}
+
+/**
+ * Loads raw bytes for a binary preview, preferring direct `getAssetUrl()` + `fetch()`
+ * (avoiding base64 `postMessage` overhead) with fallback to `readBinary()`.
+ * Enforces `ctx.maxPreviewBytes ?? MAX_BINARY_PREVIEW_BYTES`.
+ */
+export async function loadBinaryPreviewBytes(ctx: PreviewContext): Promise<Uint8Array> {
+  const maxBytes = ctx.maxPreviewBytes ?? MAX_BINARY_PREVIEW_BYTES;
+
+  if (typeof ctx.getAssetUrl === 'function' && typeof globalThis.fetch === 'function') {
+    try {
+      const url = await ctx.getAssetUrl();
+      if (url) {
+        const res = await globalThis.fetch(url);
+        if (res.ok) {
+          const lenHeader = res.headers?.get?.('content-length');
+          if (lenHeader !== null && lenHeader !== undefined && lenHeader !== '') {
+            const len = Number(lenHeader);
+            if (Number.isFinite(len) && len > maxBytes) {
+              throw new PreviewFileTooLargeError(len, maxBytes);
+            }
+          }
+          const buf = new Uint8Array(await res.arrayBuffer());
+          if (buf.byteLength > maxBytes) {
+            throw new PreviewFileTooLargeError(buf.byteLength, maxBytes);
+          }
+          return buf;
+        }
+      }
+    } catch (err) {
+      if (err instanceof PreviewFileTooLargeError) {
+        throw err;
+      }
+      // Fall through to readBinary fallback when asset URL fetch is unavailable or fails.
+    }
+  }
+
+  if (typeof ctx.readBinary === 'function') {
+    const bytes = await ctx.readBinary();
+    if (bytes.byteLength > maxBytes) {
+      throw new PreviewFileTooLargeError(bytes.byteLength, maxBytes);
+    }
+    return bytes;
+  }
+
+  throw new Error('Binary file reading is not supported in this host.');
 }

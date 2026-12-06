@@ -1,7 +1,10 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
+  MAX_BINARY_PREVIEW_BYTES,
+  PreviewFileTooLargeError,
   classifyPreviewFile,
   createPreviewHeader,
+  formatByteSize,
   getFileBasename,
   getFileExtension,
   type PreviewContext,
@@ -9,6 +12,50 @@ import {
 } from './previewTypes.ts';
 
 export type { LightboxOptions } from './imagePreview.ts';
+
+function renderTooLargePanel(
+  doc: Document,
+  container: HTMLElement,
+  ctx: PreviewContext,
+  sizeBytes: number,
+  maxBytes: number
+): void {
+  const ext = getFileExtension(ctx.relativePath).replace(/^\./, '').toUpperCase() || 'FILE';
+  container.innerHTML = '';
+  const wrap = doc.createElement('div');
+  wrap.className = 'sb-preview-error-panel sb-preview-too-large';
+  wrap.appendChild(
+    createPreviewHeader(doc, {
+      badge: ext,
+      title: getFileBasename(ctx.relativePath),
+      metaText: formatByteSize(sizeBytes),
+      onOpenExternal: ctx.onOpenExternal,
+      onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
+    })
+  );
+  const errBox = doc.createElement('div');
+  errBox.className = 'sb-preview-error';
+
+  const heading = doc.createElement('strong');
+  heading.textContent = 'Too large to preview';
+  errBox.appendChild(heading);
+
+  const msg = doc.createElement('p');
+  msg.textContent = `This file is ${formatByteSize(sizeBytes)}, which exceeds the ${formatByteSize(maxBytes)} in-tab preview limit.`;
+  errBox.appendChild(msg);
+
+  if (ctx.onOpenExternal) {
+    const openBtn = doc.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sb-btn primary sb-preview-open-external';
+    openBtn.textContent = 'Open in default app';
+    openBtn.addEventListener('click', () => ctx.onOpenExternal());
+    errBox.appendChild(openBtn);
+  }
+
+  wrap.appendChild(errBox);
+  container.appendChild(wrap);
+}
 
 /**
  * Lazily loads and opens the image pan/zoom lightbox modal.
@@ -37,6 +84,15 @@ export async function mountBinaryPreview(
   container.innerHTML = `<div class="sb-preview-loading">Loading preview for ${escapeHtml(getFileBasename(ctx.relativePath))}...</div>`;
 
   try {
+    const maxBytes = ctx.maxPreviewBytes ?? MAX_BINARY_PREVIEW_BYTES;
+    if (kind !== 'markdown' && typeof ctx.getFileInfo === 'function') {
+      const info = await ctx.getFileInfo().catch(() => undefined);
+      if (cancelled) return { destroy: () => {} };
+      if (info && typeof info.size === 'number' && info.size > maxBytes) {
+        throw new PreviewFileTooLargeError(info.size, maxBytes);
+      }
+    }
+
     if (kind === 'image') {
       const { mountImagePreview } = await import('./imagePreview.ts');
       if (cancelled) return { destroy: () => {} };
@@ -66,24 +122,28 @@ export async function mountBinaryPreview(
     }
   } catch (err) {
     if (cancelled) return { destroy: () => {} };
-    const message = err instanceof Error ? err.message : String(err);
-    const ext = getFileExtension(ctx.relativePath).replace(/^\./, '').toUpperCase() || 'FILE';
-    container.innerHTML = '';
-    const wrap = doc.createElement('div');
-    wrap.className = 'sb-preview-error-panel';
-    wrap.appendChild(
-      createPreviewHeader(doc, {
-        badge: ext,
-        title: getFileBasename(ctx.relativePath),
-        onOpenExternal: ctx.onOpenExternal,
-        onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
-      })
-    );
-    const errBox = doc.createElement('div');
-    errBox.className = 'sb-preview-error';
-    errBox.textContent = `Unable to preview file: ${message}`;
-    wrap.appendChild(errBox);
-    container.appendChild(wrap);
+    if (err instanceof PreviewFileTooLargeError) {
+      renderTooLargePanel(doc, container, ctx, err.sizeBytes, err.maxBytes);
+    } else {
+      const message = err instanceof Error ? err.message : String(err);
+      const ext = getFileExtension(ctx.relativePath).replace(/^\./, '').toUpperCase() || 'FILE';
+      container.innerHTML = '';
+      const wrap = doc.createElement('div');
+      wrap.className = 'sb-preview-error-panel';
+      wrap.appendChild(
+        createPreviewHeader(doc, {
+          badge: ext,
+          title: getFileBasename(ctx.relativePath),
+          onOpenExternal: ctx.onOpenExternal,
+          onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
+        })
+      );
+      const errBox = doc.createElement('div');
+      errBox.className = 'sb-preview-error';
+      errBox.textContent = `Unable to preview file: ${message}`;
+      wrap.appendChild(errBox);
+      container.appendChild(wrap);
+    }
   }
 
   return {
