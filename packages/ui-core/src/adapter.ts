@@ -155,6 +155,11 @@ export interface FileOpResult {
   paths: string[];
 }
 
+export interface FileActivityEvent {
+  path: string;
+  kind: 'created' | 'changed' | 'deleted';
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
@@ -188,6 +193,8 @@ export interface StorageAdapter {
   onFileActivity?(
     callback: (relativePath: string, kind?: 'created' | 'changed' | 'deleted') => void
   ): () => void;
+  /** Batched file activity events with parent directories affected by creations/deletions. */
+  onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;

@@ -27,6 +27,7 @@ export type {
 export { EXCLUDED_CODE_EXTENSIONS, isExcludedCodeFile } from './search.js';
 export type {
   ExternalChangeEvent,
+  FileActivityEvent,
   FileMetadata,
   FileOp,
   FileOpResult,

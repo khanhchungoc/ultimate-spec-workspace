@@ -31,6 +31,7 @@ import {
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar } from './addressBar.ts';
+import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
 import {
   classifyDiagramEmbed,
@@ -294,7 +295,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let knownFolders: string[] = [];
   let knownPaths = new Set<string>(['']);
   let searchWithinPath = '';
-  const headingCache = new Map<string, SearchHeading[]>();
+  const headingCache = new LruCache<string, SearchHeading[]>(50);
   let selectedBlockAnchor: BookmarkAnchor | null = null;
   let selectedBlockLabel = '';
   let activeHomePage: { update(data: HomePageData): void; destroy(): void } | null = null;
@@ -8074,7 +8075,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   // Live "being updated" signal: any write the host reports, for any file.
-  adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+  if (adapter.onFileActivityBatch) {
+    adapter.onFileActivityBatch((events, changedDirs) => fileBrowser.recordActivityBatch(events, changedDirs));
+  } else {
+    adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+  }
   adapter.onTreeChanged?.(() => {
     void fileBrowser.reload();
     if (hostFileList) {
