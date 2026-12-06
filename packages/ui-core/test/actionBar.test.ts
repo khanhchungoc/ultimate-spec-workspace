@@ -506,3 +506,26 @@ test('isBlockMarkerPrefix holds a new line while it could still become a block m
     assert.equal(isBlockMarkerPrefix(text), false, text);
   }
 });
+
+test('getActionBarGroups includes show-history when canShowHistory is true on eligible targets', () => {
+  const proseSel = getActionBarGroups({ mode: 'selection', target: 'prose', canShowHistory: true });
+  const proseReview = proseSel.find((g) => g.id === 'review');
+  assert.ok(proseReview?.items.some((i) => i.id === 'show-history' && i.label === 'See history' && i.icon === 'history'));
+
+  const multiSel = getActionBarGroups({ mode: 'selection', target: 'multiBlock', canShowHistory: true });
+  const multiReview = multiSel.find((g) => g.id === 'review');
+  assert.ok(multiReview?.items.some((i) => i.id === 'show-history'));
+
+  const tableBlock = getActionBarGroups({ mode: 'block', target: 'table', canShowHistory: true });
+  const tableReview = tableBlock.find((g) => g.id === 'review');
+  assert.ok(tableReview?.items.some((i) => i.id === 'show-history'));
+
+  const diagramBlock = getActionBarGroups({ mode: 'block', target: 'diagram', canShowHistory: true });
+  assert.ok(!diagramBlock.flatMap((g) => g.items).some((i) => i.id === 'show-history'));
+
+  const insertMode = getActionBarGroups({ mode: 'insert', target: 'prose', canShowHistory: true });
+  assert.ok(!insertMode.flatMap((g) => g.items).some((i) => i.id === 'show-history'));
+
+  const withoutFlag = getActionBarGroups({ mode: 'block', target: 'prose' });
+  assert.ok(!withoutFlag.flatMap((g) => g.items).some((i) => i.id === 'show-history'));
+});
