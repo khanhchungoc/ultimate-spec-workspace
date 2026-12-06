@@ -1776,6 +1776,14 @@ body::-webkit-scrollbar-button,
   background: var(--sb-guide-highlight);
 }
 
+.sb-tree-hidden-toggle {
+  color: var(--sb-muted);
+}
+
+.sb-tree-hidden-toggle:hover {
+  color: var(--sb-fg);
+}
+
 /* Outline pane under the file tree: headings of the open file. */
 .sb-fb-outline {
   position: relative;
