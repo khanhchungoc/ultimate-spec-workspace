@@ -139,3 +139,19 @@ jobs:
             exit 1
           fi
           vsce publish --oidc --packagePath "${packages[0]}"
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(release-artifact/*.vsix)
+          if [ "${#packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one VSIX package; found ${#packages[@]}." >&2
+            exit 1
+          fi
+          if [ -n "${OVSX_PAT:-}" ]; then
+            npx -y ovsx publish "${packages[0]}" -p "$OVSX_PAT"
+          else
+            npx -y ovsx publish "${packages[0]}"
+          fi
