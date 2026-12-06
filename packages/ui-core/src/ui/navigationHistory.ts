@@ -12,6 +12,9 @@ export interface NavigationHistory {
   peekBack: () => NavigationEntry | null;
   peekForward: () => NavigationEntry | null;
   current: () => NavigationEntry | null;
+  getBackList: () => { index: number; entry: NavigationEntry }[];
+  getForwardList: () => { index: number; entry: NavigationEntry }[];
+  goTo: (index: number) => NavigationEntry | null;
   clear: () => void;
 }
 
@@ -65,6 +68,28 @@ export function createNavigationHistory(maxEntries = 100): NavigationHistory {
     },
     current() {
       return index >= 0 ? entries[index] : null;
+    },
+    getBackList() {
+      const list: { index: number; entry: NavigationEntry }[] = [];
+      for (let i = index - 1; i >= 0; i--) {
+        list.push({ index: i, entry: entries[i] });
+      }
+      return list;
+    },
+    getForwardList() {
+      const list: { index: number; entry: NavigationEntry }[] = [];
+      if (index < 0) return list;
+      for (let i = index + 1; i < entries.length; i++) {
+        list.push({ index: i, entry: entries[i] });
+      }
+      return list;
+    },
+    goTo(targetIndex: number) {
+      if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= entries.length) {
+        return null;
+      }
+      index = targetIndex;
+      return entries[index] ?? null;
     },
     clear() {
       entries.length = 0;

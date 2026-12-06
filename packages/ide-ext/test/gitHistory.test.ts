@@ -4,7 +4,13 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createGitHistory, isValidHash, parseGitLog } from '../src/gitHistory.ts';
+import {
+  createGitHistory,
+  detectAuthorUncertainty,
+  isValidHash,
+  parseGitLog,
+  parseSelectionLog,
+} from '../src/gitHistory.ts';
 
 const R = '\x1e';
 const F = '\x1f';
@@ -12,10 +18,46 @@ const H1 = 'a'.repeat(40);
 const H2 = 'b'.repeat(40);
 const H3 = 'c'.repeat(40);
 
-test('parseGitLog reads fields and the path at each commit across a rename', () => {
+function makeRecord(opts: {
+  hash: string;
+  shortHash: string;
+  authorName: string;
+  authorEmail?: string;
+  authorDate: string;
+  committerName?: string;
+  committerEmail?: string;
+  parents?: string;
+  coAuthors?: string;
+  subject: string;
+  body?: string;
+  rest?: string;
+}): string {
+  return (
+    `${R}${opts.hash}${F}${opts.shortHash}${F}${opts.authorName}${F}${opts.authorEmail ?? 'a@example.com'}${F}` +
+    `${opts.authorDate}${F}${opts.committerName ?? opts.authorName}${F}${opts.committerEmail ?? opts.authorEmail ?? 'a@example.com'}${F}` +
+    `${opts.parents ?? '0'.repeat(40)}${F}${opts.coAuthors ?? ''}${F}${opts.subject}${F}${opts.body ?? ''}${F}${opts.rest ?? ''}`
+  );
+}
+
+test('parseGitLog reads fields, multi-line body, and the path at each commit across a rename', () => {
   const out =
-    `${R}${H1}${F}aaaaaaa${F}Ana${F}2026-11-30T10:00:00+07:00${F}docs: rename spec\n\ndocs/new.md\n` +
-    `${R}${H2}${F}bbbbbbb${F}Bảo${F}2026-11-01T10:00:00+07:00${F}feat: rules ${F} with odd ✓ chars\n\ndocs/old.md\n`;
+    makeRecord({
+      hash: H1,
+      shortHash: 'aaaaaaa',
+      authorName: 'Ana',
+      authorDate: '2026-11-30T10:00:00+07:00',
+      subject: 'docs: rename spec',
+      body: 'Line 1 of body\n\nLine 2 of body',
+      rest: '\ndocs/new.md\n',
+    }) +
+    makeRecord({
+      hash: H2,
+      shortHash: 'bbbbbbb',
+      authorName: 'Bảo',
+      authorDate: '2026-11-01T10:00:00+07:00',
+      subject: 'feat: rules with odd ✓ chars',
+      rest: '\ndocs/old.md\n',
+    });
   const entries = parseGitLog(out, 'docs/new.md');
   assert.equal(entries.length, 2);
   assert.deepEqual(entries[0], {
@@ -27,17 +69,39 @@ test('parseGitLog reads fields and the path at each commit across a rename', () 
     pathAtCommit: 'docs/new.md',
   });
   assert.equal(entries[1].authorName, 'Bảo');
-  assert.equal(entries[1].subject, `feat: rules ${F} with odd ✓ chars`);
+  assert.equal(entries[1].subject, 'feat: rules with odd ✓ chars');
   assert.equal(entries[1].pathAtCommit, 'docs/old.md');
 });
 
 test('parseGitLog gives merge commits (no file name) the newer path', () => {
   const out =
-    `${R}${H1}${F}a${F}A${F}2026-01-02T00:00:00Z${F}Merge branch x\n` +
-    `${R}${H2}${F}b${F}A${F}2026-01-01T00:00:00Z${F}edit\n\nspec.md\n` +
-    `${R}${H3}${F}c${F}A${F}2025-12-01T00:00:00Z${F}merge 2\n`;
+    makeRecord({
+      hash: H1,
+      shortHash: 'a',
+      authorName: 'A',
+      authorDate: '2026-01-02T00:00:00Z',
+      parents: `${H2} ${H3}`,
+      subject: 'Merge branch x',
+    }) +
+    makeRecord({
+      hash: H2,
+      shortHash: 'b',
+      authorName: 'A',
+      authorDate: '2026-01-01T00:00:00Z',
+      subject: 'edit',
+      rest: '\nspec.md\n',
+    }) +
+    makeRecord({
+      hash: H3,
+      shortHash: 'c',
+      authorName: 'A',
+      authorDate: '2025-12-01T00:00:00Z',
+      parents: `${H1} ${H2}`,
+      subject: 'merge 2',
+    });
   const entries = parseGitLog(out, 'now.md');
   assert.deepEqual(entries.map((e) => e.pathAtCommit), ['now.md', 'spec.md', 'spec.md']);
+  assert.equal(entries[0].authorUncertainty?.reason, 'merge-commit');
 });
 
 test('parseGitLog ignores empty and malformed output', () => {
@@ -126,6 +190,236 @@ test('real repo: never-committed file has empty history', { skip: !hasGit() }, a
     const result = await createGitHistory(async () => 'git').getLog(path.join(dir, 'draft.md'));
     assert.equal(result.status, 'ok');
     assert.equal(result.status === 'ok' && result.commits.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('detectAuthorUncertainty detects all 4 signals in priority order and ignores normal commits', () => {
+  assert.equal(
+    detectAuthorUncertainty({
+      authorName: 'Ana',
+      authorEmail: 'ana@example.com',
+      committerName: 'Ana',
+      committerEmail: 'ana@example.com',
+      parents: [H1],
+      coAuthors: ['Ana <ana@example.com>'],
+      body: 'Normal commit body',
+    }),
+    undefined
+  );
+
+  // Web UI committer is not flagged as different-committer
+  assert.equal(
+    detectAuthorUncertainty({
+      authorName: 'Ana',
+      authorEmail: 'ana@example.com',
+      committerName: 'GitHub',
+      committerEmail: 'noreply@github.com',
+      parents: [H1],
+      coAuthors: [],
+      body: '',
+    }),
+    undefined
+  );
+
+  // 1. squashed-multi-author (co-authors)
+  const coAuthored = detectAuthorUncertainty({
+    authorName: 'Ana',
+    authorEmail: 'ana@example.com',
+    committerName: 'Bob',
+    committerEmail: 'bob@example.com',
+    parents: [H1, H2],
+    coAuthors: ['Bob <bob@example.com>', 'Ana <ana@example.com>'],
+    body: '',
+  });
+  assert.equal(coAuthored?.reason, 'squashed-multi-author');
+  assert.match(coAuthored?.details ?? '', /Bob/);
+
+  // 1b. squashed-multi-author (Squashed commit of the following:)
+  const squashed = detectAuthorUncertainty({
+    authorName: 'Ana',
+    authorEmail: 'ana@example.com',
+    committerName: 'Ana',
+    committerEmail: 'ana@example.com',
+    parents: [H1],
+    coAuthors: [],
+    body: 'feat: big PR\n\nSquashed commit of the following:\ncommit 123',
+  });
+  assert.equal(squashed?.reason, 'squashed-multi-author');
+
+  // 2. merge-commit
+  const merge = detectAuthorUncertainty({
+    authorName: 'unknown',
+    authorEmail: '',
+    committerName: 'Bob',
+    committerEmail: 'bob@example.com',
+    parents: [H1, H2],
+    coAuthors: [],
+    body: '',
+  });
+  assert.equal(merge?.reason, 'merge-commit');
+
+  // 3. unknown-or-bot
+  assert.equal(
+    detectAuthorUncertainty({
+      authorName: 'dependabot[bot]',
+      authorEmail: 'bot@example.com',
+      committerName: 'Bob',
+      committerEmail: 'bob@example.com',
+      parents: [H1],
+      coAuthors: [],
+      body: '',
+    })?.reason,
+    'unknown-or-bot'
+  );
+  assert.equal(
+    detectAuthorUncertainty({
+      authorName: 'Unknown',
+      authorEmail: '',
+      committerName: 'Unknown',
+      committerEmail: '',
+      parents: [H1],
+      coAuthors: [],
+      body: '',
+    })?.reason,
+    'unknown-or-bot'
+  );
+
+  // 4. different-committer
+  const diffCommitter = detectAuthorUncertainty({
+    authorName: 'Ana',
+    authorEmail: 'ana@example.com',
+    committerName: 'Bob',
+    committerEmail: 'bob@example.com',
+    parents: [H1],
+    coAuthors: [],
+    body: '',
+  });
+  assert.equal(diffCommitter?.reason, 'different-committer');
+  assert.match(diffCommitter?.details ?? '', /Authored by Ana, committed\/merged by Bob/);
+});
+
+test('parseSelectionLog reconstructs sliceText from unified diff hunks', () => {
+  const out = makeRecord({
+    hash: H1,
+    shortHash: 'aaaaaaa',
+    authorName: 'Ana',
+    authorDate: '2026-11-30T10:00:00+07:00',
+    subject: 'edit row',
+    rest: [
+      '',
+      'diff --git a/spec.md b/spec.md',
+      '--- a/spec.md',
+      '+++ b/spec.md',
+      '@@ -10,3 +10,3 @@',
+      ' | A | B |',
+      '-| 1 | old |',
+      '+| 1 | new |',
+      ' | 2 | keep |',
+      '',
+    ].join('\n'),
+  });
+  const entries = parseSelectionLog(out);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].sliceText, '| A | B |\n| 1 | new |\n| 2 | keep |');
+});
+
+test('real repo: getSelectionLog tracks line shifts, table row, heading section, rename, and uncommitted block', { skip: !hasGit() }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-sel-git-'));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Tester', '-c', 'user.email=t@example.com', ...args], { cwd: dir });
+    git('init', '-q');
+    const fileOld = path.join(dir, 'spec.md');
+    fs.writeFileSync(
+      fileOld,
+      [
+        '# Intro',
+        'Intro line',
+        '',
+        '## Requirements',
+        '| ID | Rule |',
+        '|---|---|',
+        '| R1 | MUST pass |',
+        '',
+      ].join('\n')
+    );
+    git('add', '.');
+    git('commit', '-qm', 'initial spec');
+
+    // Edit table row R1
+    fs.writeFileSync(
+      fileOld,
+      [
+        '# Intro',
+        'Intro line',
+        '',
+        '## Requirements',
+        '| ID | Rule |',
+        '|---|---|',
+        '| R1 | MUST pass fast |',
+        '',
+      ].join('\n')
+    );
+    git('commit', '-qam', 'update R1');
+
+    // Shift lines above selection by inserting lines in Intro
+    fs.writeFileSync(
+      fileOld,
+      [
+        '# Intro',
+        'Intro line',
+        'Extra line 1',
+        'Extra line 2',
+        '',
+        '## Requirements',
+        '| ID | Rule |',
+        '|---|---|',
+        '| R1 | MUST pass fast |',
+        '',
+      ].join('\n')
+    );
+    git('commit', '-qam', 'expand intro');
+
+    // Rename file
+    const fileNew = path.join(dir, 'spec-v2.md');
+    git('mv', 'spec.md', 'spec-v2.md');
+    git('commit', '-qm', 'rename spec');
+
+    const history = createGitHistory(async () => 'git');
+
+    // Table row R1 is now at line 9
+    const rowRes = await history.getSelectionLog(fileNew, 9, 9);
+    assert.equal(rowRes.status, 'ok');
+    if (rowRes.status !== 'ok') return;
+    assert.equal(rowRes.changedSinceHead, false);
+    assert.deepEqual(
+      rowRes.commits.map((c) => c.subject),
+      ['update R1', 'initial spec']
+    );
+    assert.equal(rowRes.commits[0].sliceText, '| R1 | MUST pass fast |');
+    assert.equal(rowRes.commits[1].sliceText, '| R1 | MUST pass |');
+
+    // Heading section lines 6..9
+    const secRes = await history.getSelectionLog(fileNew, 6, 9);
+    assert.equal(secRes.status, 'ok');
+    if (secRes.status !== 'ok') return;
+    assert.equal(secRes.commits[0].sliceText, '## Requirements\n| ID | Rule |\n|---|---|\n| R1 | MUST pass fast |');
+
+    // Uncommitted new block at end of file
+    fs.appendFileSync(fileNew, '\n## New Uncommitted\nDraft text\n');
+    const uncommRes = await history.getSelectionLog(fileNew, 11, 12);
+    assert.equal(uncommRes.status, 'ok');
+    if (uncommRes.status !== 'ok') return;
+    assert.deepEqual(uncommRes.commits, []);
+    assert.equal(uncommRes.changedSinceHead, true);
+    assert.equal(uncommRes.hasMore, false);
+
+    // Invalid line range throws
+    await assert.rejects(history.getSelectionLog(fileNew, 0, 2), /Invalid line range/);
+    await assert.rejects(history.getSelectionLog(fileNew, 5, 3), /Invalid line range/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

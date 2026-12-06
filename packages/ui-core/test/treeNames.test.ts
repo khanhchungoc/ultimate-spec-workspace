@@ -10,6 +10,19 @@ test('label markup holds the full name, escaped, cut at the end (no middle cut)'
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt;\.md/);
 });
 
+test('treeLabelHtml highlights matched filter text case-insensitively and escapes HTML', () => {
+  assert.equal(
+    treeLabelHtml('Auth-Spec.md', 'spec'),
+    '<span class="sb-label-head">Auth-<mark class="sb-search-highlight">Spec</mark>.md</span>',
+  );
+  assert.equal(
+    treeLabelHtml('<tag>.md', 'tag'),
+    '<span class="sb-label-head">&lt;<mark class="sb-search-highlight">tag</mark>&gt;.md</span>',
+  );
+  assert.equal(treeLabelHtml('README.md', '   '), '<span class="sb-label-head">README.md</span>');
+  assert.equal(treeLabelHtml('README.md', 'missing'), '<span class="sb-label-head">README.md</span>');
+});
+
 const row = (depth: number, textWidth: number, step = 13) => ({
   depth,
   textWidth,

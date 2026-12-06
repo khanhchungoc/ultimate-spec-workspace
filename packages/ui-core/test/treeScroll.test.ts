@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  findDirNode,
   getDirectParentDir,
   isTreeDirCollapsed,
+  maxTreeDepth,
   restoreExpandedDirs,
 } from '../src/ui/treeScroll.ts';
+import type { FileTreeNode } from '../src/adapter.ts';
 import { getFileTreeIconName, iconSvg } from '../src/ui/icons.ts';
 
 test('getFileTreeIconName maps folders and file types to crisp icons', () => {
@@ -45,3 +48,29 @@ test('isTreeDirCollapsed defaults all folders at all levels to collapsed and res
 });
 
 
+
+const lazyTree: FileTreeNode[] = [
+  {
+    name: 'docs',
+    path: 'docs',
+    kind: 'dir',
+    children: [
+      { name: 'deep', path: 'docs/deep', kind: 'dir', children: [{ name: 'a.md', path: 'docs/deep/a.md', kind: 'file' }] },
+    ],
+  },
+  { name: 'node_modules', path: 'node_modules', kind: 'dir', children: [], lazy: true },
+  { name: 'readme.md', path: 'readme.md', kind: 'file' },
+];
+
+test('maxTreeDepth counts rows below closed folders, not unread lazy folders', () => {
+  assert.equal(maxTreeDepth([]), 0);
+  assert.equal(maxTreeDepth([{ name: 'a.md', path: 'a.md', kind: 'file' }]), 0);
+  assert.equal(maxTreeDepth(lazyTree), 2);
+});
+
+test('findDirNode finds nested and lazy folders, not files or missing paths', () => {
+  assert.equal(findDirNode(lazyTree, 'docs/deep')?.path, 'docs/deep');
+  assert.equal(findDirNode(lazyTree, 'node_modules')?.lazy, true);
+  assert.equal(findDirNode(lazyTree, 'readme.md'), undefined);
+  assert.equal(findDirNode(lazyTree, 'docs/missing'), undefined);
+});

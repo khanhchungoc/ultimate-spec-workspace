@@ -1,9 +1,10 @@
-import { mountSpecBrowser } from '../../ui-core/src/index.ts';
+import { mountSpecBrowser, showConfirmDialog } from '../../ui-core/src/index.ts';
 import { createFsAccessStore } from './fsAccessStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
 import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
 
 const SETTINGS_KEY = 'ultimate-spec-browser.settings';
+const ACCESS_HISTORY_PREFIX = 'sb-access-history:';
 const MIME: Record<string, string> = {
   svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
   webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', pdf: 'application/pdf',
@@ -30,22 +31,23 @@ function addressFor(path: string, heading?: string | null): string {
   return `${location.pathname}${location.search}${hash ? `#${hash}` : ''}`;
 }
 
-function blobUrl(name: string, bytes: Uint8Array): string {
+function blobUrl(name: string, bytes: Uint8Array, rawTab = false): string {
   const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  const type = MIME[ext] ?? 'application/octet-stream';
+  const type = rawTab && ext === 'svg' ? 'text/plain' : (MIME[ext] ?? 'application/octet-stream');
   return URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type }));
 }
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const assetUrls = new Map<string, string>();
 
-function startBrowser(folder: FileSystemDirectoryHandle) {
+function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
   startEl.hidden = true;
   appEl.hidden = false;
   const { path, heading } = readAddress();
   const env: WebHostEnv = {
     initialPath: path,
     initialHeading: heading,
+    readOnly,
     loadSettings: () => {
       try {
         return localStorage.getItem(SETTINGS_KEY);
@@ -60,6 +62,34 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
         // Private window or blocked storage: settings last for this visit only.
       }
     },
+    loadAccessHistory: (workspaceKey) => {
+      try {
+        return localStorage.getItem(`${ACCESS_HISTORY_PREFIX}${workspaceKey}`);
+      } catch {
+        return null;
+      }
+    },
+    storeAccessHistory: (workspaceKey, value) => {
+      try {
+        localStorage.setItem(`${ACCESS_HISTORY_PREFIX}${workspaceKey}`, value);
+      } catch {
+        // Private window or blocked storage: history lasts for this visit only.
+      }
+    },
+    clearLocalStorage: () => {
+      try {
+        localStorage.removeItem(SETTINGS_KEY);
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(ACCESS_HISTORY_PREFIX)) toRemove.push(k);
+        }
+        for (const k of toRemove) localStorage.removeItem(k);
+      } catch {
+        // Private window or blocked storage.
+      }
+    },
+    forgetFolder,
     getTheme: () => (dark.matches ? 'dark' : 'light'),
     onThemeChange: (cb) => dark.addEventListener('change', () => cb(dark.matches ? 'dark' : 'light')),
     copyText: (text) => navigator.clipboard.writeText(text),
@@ -67,8 +97,17 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
       document.title = file ? `${file.split('/').pop()} · Ultimate Spec Browser` : 'Ultimate Spec Browser';
       if (readAddress().path !== file) history.pushState(null, '', addressFor(file));
     },
-    openTab: (file, slug) => void window.open(addressFor(file, slug), '_blank'),
-    openRaw: (name, bytes) => void window.open(blobUrl(name, bytes), '_blank'),
+    openTab: (file, slug) => void window.open(addressFor(file, slug), '_blank', 'noopener,noreferrer'),
+    openRaw: (name, bytes) => {
+      const url = blobUrl(name, bytes, true);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+    openExternalUrl: (url) => {
+      const trimmed = url.trim();
+      if (!/^(https?:|mailto:)/i.test(trimmed)) return;
+      window.open(trimmed, '_blank', 'noopener,noreferrer');
+    },
     assetUrl: (name, bytes) => {
       // One live address per file name; the old one is released.
       const old = assetUrls.get(name);
@@ -78,6 +117,49 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
       return url;
     },
     reviewedCopies,
+    confirm: (req) => showConfirmDialog(appEl, req),
+    pickImportFiles: async () => {
+      if ('showOpenFilePicker' in window) {
+        try {
+          const handles = await (
+            window as unknown as {
+              showOpenFilePicker(opts: { multiple: boolean }): Promise<FileSystemFileHandle[]>;
+            }
+          ).showOpenFilePicker({ multiple: true });
+          return Promise.all(
+            handles.map(async (h) => {
+              const f = await h.getFile();
+              return { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+            })
+          );
+        } catch (err) {
+          if ((err as DOMException)?.name === 'AbortError') return [];
+          throw err;
+        }
+      }
+      return new Promise((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.addEventListener('change', async () => {
+          const files = Array.from(input.files ?? []);
+          resolve(
+            await Promise.all(
+              files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))
+            )
+          );
+        });
+        input.addEventListener('cancel', () => resolve([]));
+        input.click();
+      });
+    },
+    showError: (message) => {
+      void showConfirmDialog(appEl, {
+        title: 'File operation failed',
+        message,
+        buttons: [{ id: 'ok', label: 'OK', primary: true }],
+      });
+    },
   };
   const adapter = createWebAdapter(createFsAccessStore(folder), env);
   mountSpecBrowser(appEl, adapter);
@@ -108,14 +190,32 @@ function startBrowser(folder: FileSystemDirectoryHandle) {
   setInterval(() => void check(true), 20000);
 }
 
-async function useFolder(folder: FileSystemDirectoryHandle) {
-  const permission = await folder.requestPermission({ mode: 'readwrite' });
-  if (permission !== 'granted') {
-    messageEl.textContent = 'The browser needs permission to read and save files in that folder.';
+function isPermissionOrSecurityError(err: unknown): boolean {
+  const name = (err as DOMException)?.name;
+  return name === 'SecurityError' || name === 'NotAllowedError';
+}
+
+async function useFolder(folder: FileSystemDirectoryHandle, readOnlyFallback = false) {
+  if (!readOnlyFallback) {
+    try {
+      const rw = await folder.requestPermission({ mode: 'readwrite' });
+      if (rw === 'granted') {
+        await saveFolder(folder);
+        startBrowser(folder, false);
+        return;
+      }
+    } catch (err) {
+      if (!isPermissionOrSecurityError(err)) throw err;
+    }
+  }
+
+  const ro = await folder.requestPermission({ mode: 'read' });
+  if (ro !== 'granted') {
+    messageEl.textContent = 'The browser needs permission to read files in that folder.';
     return;
   }
   await saveFolder(folder);
-  startBrowser(folder);
+  startBrowser(folder, true);
 }
 
 async function showStart() {
@@ -127,8 +227,20 @@ async function showStart() {
   }
   openBtn.addEventListener('click', async () => {
     try {
-      const folder = await window.showDirectoryPicker({ id: 'spec-folder', mode: 'readwrite' });
-      await useFolder(folder);
+      let folder: FileSystemDirectoryHandle;
+      let preferReadOnly = false;
+      try {
+        folder = await window.showDirectoryPicker({ id: 'spec-folder', mode: 'readwrite' });
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+        if (isPermissionOrSecurityError(err)) {
+          folder = await window.showDirectoryPicker({ id: 'spec-folder', mode: 'read' });
+          preferReadOnly = true;
+        } else {
+          throw err;
+        }
+      }
+      await useFolder(folder, preferReadOnly);
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') messageEl.textContent = String(err);
     }
@@ -137,9 +249,21 @@ async function showStart() {
   const saved = await loadFolder();
   if (!saved) return;
   // Another tab of this site may already have permission: open straight away.
-  if ((await saved.queryPermission({ mode: 'readwrite' })) === 'granted') {
-    startBrowser(saved);
-    return;
+  try {
+    if ((await saved.queryPermission({ mode: 'readwrite' })) === 'granted') {
+      startBrowser(saved, false);
+      return;
+    }
+  } catch {
+    // Corporate policy may block readwrite queries; try read-only below.
+  }
+  try {
+    if ((await saved.queryPermission({ mode: 'read' })) === 'granted') {
+      startBrowser(saved, true);
+      return;
+    }
+  } catch {
+    // Fall through to Reopen button.
   }
   reopenBtn.hidden = false;
   openBtn.classList.remove('primary');

@@ -4,12 +4,16 @@ import {
   formatByteSize,
   getFileBasename,
   getFileExtension,
+  loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
 } from './previewTypes.ts';
+import { isLegacyBinaryXls, parseXlsxWorkbook } from './xlsxReader.ts';
 
 export const DEFAULT_ROW_LIMIT = 500;
+export const LEGACY_XLS_UNSUPPORTED_MESSAGE =
+  'Legacy .xls binary format is not supported for security reasons; save as .xlsx or .csv';
 
 export interface SheetTableData {
   name: string;
@@ -175,7 +179,6 @@ function buildSheetTableHtml(sheet: SheetTableData, rowLimit: number): string {
 
 /**
  * Mounts a read-only Excel (.xlsx) or delimited (.csv/.tsv) table preview.
- * Dynamically imports SheetJS only when rendering .xlsx files.
  */
 export async function mountSpreadsheetPreview(
   container: HTMLElement,
@@ -183,24 +186,57 @@ export async function mountSpreadsheetPreview(
 ): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument ?? globalThis.document;
   const ext = getFileExtension(ctx.relativePath);
+  const isLegacyXls = ext === '.xls';
   const isXlsx = ext === '.xlsx';
-  const badge: 'XLSX' | 'CSV' | 'TSV' = isXlsx ? 'XLSX' : ext === '.tsv' ? 'TSV' : 'CSV';
+  const badge: 'XLSX' | 'XLS' | 'CSV' | 'TSV' = isLegacyXls
+    ? 'XLS'
+    : isXlsx
+      ? 'XLSX'
+      : ext === '.tsv'
+        ? 'TSV'
+        : 'CSV';
 
   const fileInfoPromise = ctx.getFileInfo().catch(() => undefined);
 
+  const renderUnsupportedLegacyXls = async (): Promise<PreviewMountHandle> => {
+    const fileInfo = await fileInfoPromise;
+    container.innerHTML = '';
+    const root = doc.createElement('div');
+    root.className = 'sb-spreadsheet-preview';
+    root.appendChild(
+      createPreviewHeader(doc, {
+        badge,
+        title: getFileBasename(ctx.relativePath),
+        metaText: fileInfo ? formatByteSize(fileInfo.size) : undefined,
+        onOpenExternal: ctx.onOpenExternal,
+      })
+    );
+    const bodyEl = doc.createElement('div');
+    bodyEl.className = 'sb-sheet-body';
+    bodyEl.innerHTML = `<div class="sb-preview-empty">${escapeHtml(LEGACY_XLS_UNSUPPORTED_MESSAGE)}</div>`;
+    root.appendChild(bodyEl);
+    container.appendChild(root);
+    return {
+      destroy: () => {
+        container.innerHTML = '';
+      },
+    };
+  };
+
+  if (isLegacyXls) {
+    return renderUnsupportedLegacyXls();
+  }
+
   let sheets: SheetTableData[];
   if (isXlsx) {
-    const bytes = await ctx.readBinary();
-    const mod = await import('xlsx');
-    const XLSX = (mod.default ?? mod) as typeof import('xlsx');
-    const wb = XLSX.read(bytes, { type: 'array' });
-    sheets = wb.SheetNames.map((sheetName) => {
-      const ws = wb.Sheets[sheetName];
-      const matrix = ws
-        ? (XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false }) as unknown[][])
-        : [];
-      const { headers, rows } = normalizeSheetMatrix(matrix);
-      return { name: sheetName, headers, rows };
+    const bytes = await loadBinaryPreviewBytes(ctx);
+    if (isLegacyBinaryXls(bytes)) {
+      return renderUnsupportedLegacyXls();
+    }
+    const parsedSheets = await parseXlsxWorkbook(bytes);
+    sheets = parsedSheets.map((sheet) => {
+      const { headers, rows } = normalizeSheetMatrix(sheet.matrix);
+      return { name: sheet.name, headers, rows };
     });
   } else {
     const delimiter: ',' | '\t' = ext === '.tsv' ? '\t' : ',';

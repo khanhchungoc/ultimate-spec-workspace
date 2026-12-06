@@ -76,3 +76,45 @@ test('renderHistoryHtml adds a "Changes since last commit" row pointing at the n
   assert.ok(rows[0].includes(commits[0].hash));
   assert.ok(html.indexOf('Changes since last commit') < html.indexOf('latest'));
 });
+
+test('renderHistoryHtml renders scope bar, scoped empty message, and authorUncertainty badge', () => {
+  const scope = { label: 'Part: Overview', onShowWholeFile: () => {} };
+  const emptyScoped = renderHistoryHtml(
+    { kind: 'ready', commits: [], changedSinceHead: false, hasMore: false, loadingMore: false },
+    null,
+    1_000_000,
+    scope
+  );
+  assert.ok(emptyScoped.includes('sb-history-scope-bar'));
+  assert.ok(emptyScoped.includes('Part: Overview'));
+  assert.ok(emptyScoped.includes('data-history-act="whole-file"'));
+  assert.ok(emptyScoped.includes("This part hasn&#39;t been committed yet, so there&#39;s no history for it.") || emptyScoped.includes("This part hasn't been committed yet, so there's no history for it."));
+
+  const uncertainHtml = renderHistoryHtml(
+    {
+      kind: 'ready',
+      commits: [
+        {
+          hash: 'abc123456789',
+          shortHash: 'abc1234',
+          subject: 'Squashed PR',
+          authorName: 'Ana',
+          authorDate: '2026-01-01T00:00:00Z',
+          authorUncertainty: {
+            reason: 'squashed-multi-author',
+            details: 'Squashed commit with multiple authors',
+          },
+        },
+      ],
+      changedSinceHead: false,
+      hasMore: false,
+      loadingMore: false,
+    },
+    null,
+    Date.parse('2026-01-02T00:00:00Z')
+  );
+  assert.ok(uncertainHtml.includes('Ana<span class="sb-author-uncertain"'));
+  assert.ok(uncertainHtml.includes('title="Squashed commit with multiple authors"'));
+  assert.ok(uncertainHtml.includes('aria-label="Squashed commit with multiple authors"'));
+  assert.ok(uncertainHtml.includes('tabindex="0"'));
+});

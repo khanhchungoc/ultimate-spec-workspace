@@ -274,3 +274,33 @@ export function setColumnEdgeHot(table: HTMLElement, colIdx: number, hot: boolea
     (tr.children[colIdx] as HTMLElement | undefined)?.classList.toggle('sb-col-edge-hot', hot);
   });
 }
+
+export interface TableMenuPosition {
+  top: number;
+  left: number;
+  flipped: boolean;
+}
+
+/**
+ * Computes coordinates for a table row/column context menu relative to its
+ * container, flipping upward when opening downward would overflow the viewport.
+ */
+export function computeTableMenuPosition(
+  anchorRect: { top: number; bottom: number; left: number },
+  containerRect: { top: number; left: number; width: number },
+  menuSize: { width: number; height: number },
+  viewportHeight: number,
+  margin = 8
+): TableMenuPosition {
+  const gap = 4;
+  const belowViewportTop = anchorRect.bottom + gap;
+  const fitsBelow = belowViewportTop + menuSize.height <= viewportHeight - margin;
+  const aboveViewportTop = anchorRect.top - menuSize.height - gap;
+  const fitsAbove = aboveViewportTop >= margin;
+  const flipped = !fitsBelow && (fitsAbove || anchorRect.top > viewportHeight - anchorRect.bottom);
+  const viewportTop = flipped ? Math.max(margin, aboveViewportTop) : belowViewportTop;
+  const top = Math.round(viewportTop - containerRect.top);
+  const rawLeft = anchorRect.left - containerRect.left;
+  const left = Math.round(Math.max(0, Math.min(Math.max(0, containerRect.width - menuSize.width), rawLeft)));
+  return { top, left, flipped };
+}

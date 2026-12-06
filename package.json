@@ -1,6 +1,6 @@
 {
   "name": "ultimate-spec-explorer",
-  "version": "1.0.47",
+  "version": "1.0.61",
   "private": true,
   "repository": {
     "type": "git",
@@ -13,12 +13,15 @@
   ],
   "scripts": {
     "test": "npm test --workspace=packages/ui-core && npm test --workspace=packages/ide-ext && npm test --workspace=packages/web",
+    "test:changed": "node scripts/run-scoped-tests.mjs",
+    "test:e2e": "playwright test --config=e2e/playwright.config.ts",
     "build": "npm run build --workspace=packages/ui-core && npm run build --workspace=packages/ide-ext && npm run build --workspace=packages/web",
     "sync:ultimate-diagram": "python3 packages/ui-core/scripts/sync-ultimate-diagram.py",
     "demo:record": "node scripts/demo-video/record-demo.mjs",
     "demo:encode": "node scripts/demo-video/encode-media.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "ultimate-diagram": "^1.7.0"
   }
 }

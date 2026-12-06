@@ -257,7 +257,7 @@ class StubElement {
   }
 }
 
-function createTreeHarness(nativeContextMenu: boolean) {
+function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false, canReveal?: boolean) {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
   }
@@ -301,6 +301,7 @@ function createTreeHarness(nativeContextMenu: boolean) {
   let rendered = 0;
   let reloaded = 0;
   const opened: string[] = [];
+  const openedInNewTab: string[] = [];
   const searched: string[] = [];
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
@@ -319,11 +320,13 @@ function createTreeHarness(nativeContextMenu: boolean) {
       isExpanded: (d) => expanded.has(d),
       expandDir: (d) => { expanded.add(d); },
       open: (p) => { opened.push(p); },
+      openInNewTab: withOpenInNewTab ? (p) => { openedInNewTab.push(p); } : undefined,
       onSearchFolder: (p) => { searched.push(p); },
       nativeContextMenu,
+      canReveal,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
-    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, searched };
+    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
   });
 }
 
@@ -444,4 +447,28 @@ test('searchFolder menu action searches folders only', async () => {
   h.ctrl.runMenuAction('searchFolder', 'docs/a.md');
   h.ctrl.runMenuAction('searchFolder', null);
   assert.deepEqual(h.searched, ['docs']);
+});
+
+test('openInNewTab menu action opens files only and falls back to open when omitted', async () => {
+  const h = await createTreeHarness(true);
+  h.ctrl.runMenuAction('openInNewTab', 'docs/a.md');
+  h.ctrl.runMenuAction('openInNewTab', 'docs');
+  h.ctrl.runMenuAction('openInNewTab', null);
+  assert.deepEqual(h.opened, ['docs/a.md']);
+});
+
+test('openInNewTab menu action invokes openInNewTab callback when provided', async () => {
+  const h = await createTreeHarness(true, true);
+  h.ctrl.runMenuAction('openInNewTab', 'docs/a.md');
+  h.ctrl.runMenuAction('openInNewTab', 'docs');
+  assert.deepEqual(h.openedInNewTab, ['docs/a.md']);
+  assert.deepEqual(h.opened, []);
+});
+
+test('canReveal: false omits OS Reveal menu item in browser host', async () => {
+  const h = await createTreeHarness(false, false, false);
+  h.fileA.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(h.menuEl.hidden, false);
+  const labels = h.menuEl.children.map((c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? '');
+  assert.equal(labels.some((l) => l.startsWith('Reveal in ')), false);
 });

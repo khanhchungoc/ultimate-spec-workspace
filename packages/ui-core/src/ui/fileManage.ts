@@ -95,6 +95,7 @@ export function placeMenu(a: { x: number; y: number; w: number; h: number; boxW:
 }
 
 export type FileMenuAction =
+  | 'openInNewTab'
   | 'newFile'
   | 'newFolder'
   | 'addFiles'
@@ -124,12 +125,16 @@ export interface FileManageContext {
   isExpanded(dirPath: string): boolean;
   expandDir(dirPath: string): void;
   open(path: string): void;
+  /** Open a file in a new tab (falls back to `open` when omitted). */
+  openInNewTab?(path: string): void;
   /** Bookmark a file or folder from the tree context menu. */
   onBookmark?: (path: string, kind: 'file' | 'dir') => void;
   /** Limit the address-bar search to a folder. */
   onSearchFolder?: (dirPath: string) => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
+  /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
+  canReveal?: boolean;
 }
 
 export interface FileManageController {
@@ -389,6 +394,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   // ---- actions (shared by the menu and the keyboard) --------------------------
 
   const actions = {
+    openInNewTab: (row: Row) => {
+      if (row.isDir) return;
+      if (ctx.openInNewTab) ctx.openInNewTab(row.path);
+      else ctx.open(row.path);
+    },
     newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
     newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
     addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
@@ -445,9 +455,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         'sep'
       );
       if (!many) {
+        const groupStart = items.length;
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
-        items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) }, 'sep');
+        if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
+        if (items.length > groupStart) items.push('sep');
       }
       if (!many) items.push({ label: 'Rename…', icon: 'edit', keys: 'F2', run: () => actions.rename(row) });
       items.push({
@@ -541,6 +553,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'paste':
         actions[action](row);
         return;
+      case 'openInNewTab':
       case 'cut':
       case 'copy':
       case 'duplicate':

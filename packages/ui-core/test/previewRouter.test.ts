@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 import {
   classifyPreviewFile,
   formatByteSize,
   isBinaryOrReferencePreview,
+  loadBinaryPreviewBytes,
+  MAX_BINARY_PREVIEW_BYTES,
+  PreviewFileTooLargeError,
   REPO_BLOAT_BYTES,
   renderBloatGuardrailHtml,
 } from '../src/previews/previewTypes.ts';
@@ -173,13 +176,20 @@ test('mountBinaryPreview lazy-routes images, xlsx, and emails and falls back wit
   imgHandle.destroy();
 
   // 2. XLSX route
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([
-    ['ID', 'Status'],
-    ['001', 'Approved'],
-  ]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Summary');
-  const xlsxBytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+  const zip = new JSZip();
+  zip.file(
+    'xl/workbook.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/></sheets></workbook>'
+  );
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+  );
+  zip.file(
+    'xl/worksheets/sheet1.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c><c r="B1" t="inlineStr"><is><t>Status</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>001</t></is></c><c r="B2" t="inlineStr"><is><t>Approved</t></is></c></row></sheetData></worksheet>'
+  );
+  const xlsxBytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
   const xlsxHandle = await mountBinaryPreview(container, {
     relativePath: 'data/plan.xlsx',
     readBinary: async () => xlsxBytes,
@@ -225,4 +235,178 @@ test('mountBinaryPreview lazy-routes images, xlsx, and emails and falls back wit
   extBtn.listeners.get('click')?.[0]({});
   assert.equal(opened, 1);
   errHandle.destroy();
+});
+
+test('mountBinaryPreview blocks files exceeding maxPreviewBytes without calling readBinary or getAssetUrl', async () => {
+  const doc = createSimpleDoc();
+  const container = doc.createElement('div');
+  let readBinaryCalls = 0;
+  let getAssetUrlCalls = 0;
+  let openExternalCalls = 0;
+
+  assert.equal(MAX_BINARY_PREVIEW_BYTES, 50 * 1024 * 1024);
+
+  const handle = await mountBinaryPreview(container, {
+    relativePath: 'docs/huge-spec.pdf',
+    maxPreviewBytes: 1024,
+    readBinary: async () => {
+      readBinaryCalls++;
+      return new Uint8Array(2048);
+    },
+    readText: async () => '',
+    getAssetUrl: async () => {
+      getAssetUrlCalls++;
+      return 'https://webview/huge-spec.pdf';
+    },
+    getFileInfo: async () => ({
+      name: 'huge-spec.pdf',
+      size: 2048,
+      modifiedAt: '2026-01-01T00:00:00Z',
+    }),
+    onOpenExternal: () => {
+      openExternalCalls++;
+    },
+  });
+
+  assert.equal(readBinaryCalls, 0);
+  assert.equal(getAssetUrlCalls, 0);
+  assert.match(container.textContent, /Too large to preview/);
+  assert.match(container.textContent, /2\.0 KB/);
+  assert.match(container.textContent, /1\.0 KB/);
+
+  const openBtn = container.querySelector('.sb-preview-open-external');
+  assert.ok(openBtn);
+  assert.equal(openBtn.textContent, 'Open in default app');
+  openBtn.listeners.get('click')?.[0]({});
+  assert.equal(openExternalCalls, 1);
+
+  handle.destroy();
+  assert.equal(container.innerHTML, '');
+});
+
+test('mountBinaryPreview catches PreviewFileTooLargeError when getFileInfo is unavailable', async () => {
+  const doc = createSimpleDoc();
+  const container = doc.createElement('div');
+  let openExternalCalls = 0;
+
+  const handle = await mountBinaryPreview(container, {
+    relativePath: 'data/oversized.xlsx',
+    maxPreviewBytes: 512,
+    readBinary: async () => new Uint8Array(1024),
+    readText: async () => '',
+    getAssetUrl: async () => '',
+    getFileInfo: async () => {
+      throw new Error('stat unavailable');
+    },
+    onOpenExternal: () => {
+      openExternalCalls++;
+    },
+  });
+
+  assert.match(container.textContent, /Too large to preview/);
+  assert.match(container.textContent, /1\.0 KB/);
+  assert.match(container.textContent, /512 B/);
+
+  const openBtn = container.querySelector('.sb-preview-open-external');
+  assert.ok(openBtn);
+  openBtn.listeners.get('click')?.[0]({});
+  assert.equal(openExternalCalls, 1);
+  handle.destroy();
+});
+
+test('loadBinaryPreviewBytes prefers getAssetUrl + fetch, falls back to readBinary, and enforces maxPreviewBytes', async () => {
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // 1. Prefers getAssetUrl + fetch when available
+    let readBinaryCalls = 0;
+    const expected = new Uint8Array([1, 2, 3, 4]);
+    globalThis.fetch = (async () => ({
+      ok: true,
+      headers: new Headers({ 'content-length': String(expected.byteLength) }),
+      arrayBuffer: async () => expected.buffer,
+    })) as unknown as typeof fetch;
+
+    const fetched = await loadBinaryPreviewBytes({
+      relativePath: 'docs/a.pdf',
+      getAssetUrl: async () => 'https://webview/a.pdf',
+      readBinary: async () => {
+        readBinaryCalls++;
+        return new Uint8Array([9]);
+      },
+      readText: async () => '',
+      getFileInfo: async () => ({ name: 'a.pdf', size: 4, modifiedAt: '' }),
+      onOpenExternal: () => {},
+    });
+    assert.deepEqual(Array.from(fetched), [1, 2, 3, 4]);
+    assert.equal(readBinaryCalls, 0);
+
+    // 2. Throws PreviewFileTooLargeError on Content-Length exceeding maxPreviewBytes (no fallback)
+    let arrayBufferCalled = false;
+    globalThis.fetch = (async () => ({
+      ok: true,
+      headers: new Headers({ 'content-length': '2048' }),
+      arrayBuffer: async () => {
+        arrayBufferCalled = true;
+        return new Uint8Array(2048).buffer;
+      },
+    })) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        loadBinaryPreviewBytes({
+          relativePath: 'docs/big.pdf',
+          maxPreviewBytes: 1024,
+          getAssetUrl: async () => 'https://webview/big.pdf',
+          readBinary: async () => {
+            readBinaryCalls++;
+            return new Uint8Array([1]);
+          },
+          readText: async () => '',
+          getFileInfo: async () => ({ name: 'big.pdf', size: 2048, modifiedAt: '' }),
+          onOpenExternal: () => {},
+        }),
+      (err: unknown) =>
+        err instanceof PreviewFileTooLargeError && err.sizeBytes === 2048 && err.maxBytes === 1024
+    );
+    assert.equal(arrayBufferCalled, false);
+    assert.equal(readBinaryCalls, 0);
+
+    // 3. Falls back to readBinary when fetch throws
+    globalThis.fetch = (async () => {
+      throw new Error('network blocked');
+    }) as unknown as typeof fetch;
+
+    const fallbackBytes = await loadBinaryPreviewBytes({
+      relativePath: 'docs/fallback.pdf',
+      getAssetUrl: async () => 'https://webview/fallback.pdf',
+      readBinary: async () => {
+        readBinaryCalls++;
+        return new Uint8Array([7, 8]);
+      },
+      readText: async () => '',
+      getFileInfo: async () => ({ name: 'fallback.pdf', size: 2, modifiedAt: '' }),
+      onOpenExternal: () => {},
+    });
+    assert.deepEqual(Array.from(fallbackBytes), [7, 8]);
+    assert.equal(readBinaryCalls, 1);
+
+    // 4. Throws PreviewFileTooLargeError when readBinary bytes exceed maxPreviewBytes
+    await assert.rejects(
+      () =>
+        loadBinaryPreviewBytes({
+          relativePath: 'docs/too-big-fallback.pdf',
+          maxPreviewBytes: 4,
+          getAssetUrl: async () => '',
+          readBinary: async () => new Uint8Array(8),
+          readText: async () => '',
+          getFileInfo: async () => ({ name: 'too-big-fallback.pdf', size: 8, modifiedAt: '' }),
+          onOpenExternal: () => {},
+        }),
+      (err: unknown) =>
+        err instanceof PreviewFileTooLargeError && err.sizeBytes === 8 && err.maxBytes === 4
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

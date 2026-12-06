@@ -333,3 +333,184 @@ test('createLinkActionController passes targetPath and headingSlug when clicking
   controller.closeAll();
 });
 
+test('createLinkActionController routes external http(s)/mailto links without inline iframe and blocks dangerous schemes', async () => {
+  const doc = new MockDoc();
+  const openedViaWindow: Array<{ url: string; target: string; features: string }> = [];
+  doc.defaultView = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    open: (url?: string, target?: string, features?: string) => {
+      openedViaWindow.push({ url: url ?? '', target: target ?? '', features: features ?? '' });
+    },
+  } as any;
+
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const tableWrap = new MockEl('div', doc);
+  tableWrap.className = 'spec-table-wrap';
+  const httpsAnchor = new MockEl('a', doc);
+  httpsAnchor.setAttribute('href', 'https://example.com/spec');
+  const mailtoAnchor = new MockEl('a', doc);
+  mailtoAnchor.setAttribute('href', 'mailto:team@example.com');
+  const jsAnchor = new MockEl('a', doc);
+  jsAnchor.setAttribute('href', 'javascript:alert(1)');
+  tableWrap.append(httpsAnchor, mailtoAnchor, jsAnchor);
+  docEl.appendChild(tableWrap);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  // 1. With onOpenExternalUrl callback
+  const openedViaHost: string[] = [];
+  const hostController = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'spec.md',
+    {
+      readFile: async () => '',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+      onOpenExternalUrl: (url) => {
+        openedViaHost.push(url);
+      },
+    }
+  );
+
+  assert.equal(
+    await hostController.handleLinkClick(
+      httpsAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+  assert.equal(
+    await hostController.handleLinkClick(
+      mailtoAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+  assert.equal(
+    await hostController.handleLinkClick(
+      jsAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+
+  assert.deepEqual(openedViaHost, ['https://example.com/spec', 'mailto:team@example.com']);
+  assert.equal(openedViaWindow.length, 0);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+  assert.equal(root.querySelector('.sb-link-action-popover'), null);
+  hostController.closeAll();
+
+  // 2. Fallback to window.open with noopener,noreferrer when onOpenExternalUrl is omitted
+  const fallbackController = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'spec.md',
+    {
+      readFile: async () => '',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+    }
+  );
+  await fallbackController.handleLinkClick(
+    httpsAnchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  await fallbackController.handleLinkClick(
+    jsAnchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+
+  assert.deepEqual(openedViaWindow, [
+    { url: 'https://example.com/spec', target: '_blank', features: 'noopener,noreferrer' },
+  ]);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+  fallbackController.closeAll();
+});
+
+test('createLinkActionController preserves and restores underlying document scroll on Escape and Close', async () => {
+  const doc = new MockDoc();
+  let winScrollX = 12;
+  let winScrollY = 640;
+  doc.defaultView = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    get scrollX() {
+      return winScrollX;
+    },
+    get scrollY() {
+      return winScrollY;
+    },
+    scrollTo: (x: number, y: number) => {
+      winScrollX = x;
+      winScrollY = y;
+    },
+  } as any;
+
+  const root = new MockEl('div', doc) as MockEl & { scrollTop?: number; scrollLeft?: number };
+  root.className = 'sb-root';
+  root.scrollTop = 180;
+  root.scrollLeft = 0;
+  const docEl = new MockEl('div', doc) as MockEl & { scrollTop?: number; scrollLeft?: number };
+  docEl.scrollTop = 95;
+  docEl.scrollLeft = 0;
+  const anchor = new MockEl('a', doc);
+  anchor.setAttribute('href', './linked.md#section');
+  docEl.appendChild(anchor);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+  const docHtml = new MockEl('html', doc) as MockEl & { scrollTop: number; scrollLeft: number };
+  docHtml.scrollTop = 640;
+  docHtml.scrollLeft = 12;
+  (doc as unknown as { documentElement: typeof docHtml }).documentElement = docHtml;
+
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'main.md',
+    {
+      readFile: async () => '# Linked\n\n## Section\n\nBody',
+      renderMarkdown: (md) => `<p>${md}</p>`,
+      onOpenInTab: () => {},
+    }
+  );
+
+  // 1. Open and close with Close button after scroll is disturbed while modal is open
+  await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  winScrollY = 0;
+  root.scrollTop = 0;
+  docEl.scrollTop = 0;
+  ((doc as unknown as { documentElement: { scrollTop: number } }).documentElement).scrollTop = 0;
+
+  const modalCloseBtn = root.querySelector('[data-link-act="close"]')!;
+  modalCloseBtn.click();
+
+  assert.equal(winScrollX, 12);
+  assert.equal(winScrollY, 640);
+  assert.equal(root.scrollTop, 180);
+  assert.equal(docEl.scrollTop, 95);
+  assert.equal(((doc as unknown as { documentElement: { scrollTop: number } }).documentElement).scrollTop, 640);
+
+  // 2. Open and close with Escape after scroll is disturbed while modal is open
+  await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  winScrollY = 0;
+  root.scrollTop = 0;
+  docEl.scrollTop = 0;
+
+  for (const fn of doc.listeners.get('keydown') ?? []) {
+    fn({ key: 'Escape' });
+  }
+
+  assert.equal(winScrollY, 640);
+  assert.equal(root.scrollTop, 180);
+  assert.equal(docEl.scrollTop, 95);
+  controller.closeAll();
+});
+
+

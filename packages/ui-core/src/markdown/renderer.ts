@@ -1,7 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { normalizeListIndentationForParsing, parseSpecBlocks, type SpecBlock } from './parser.ts';
+import { isLayoutWrapperRaw, normalizeListIndentationForParsing, parseSpecBlocks, type LinkDefinitions, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
@@ -18,6 +18,50 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const ALLOWED_LINK_SCHEMES = new Set(['https', 'http', 'mailto', 'tel']);
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)(?:;[^,]*)?,/i;
+
+/**
+ * Sanitizes a link href: allows only `https:`, `http:`, `mailto:`, `tel:`,
+ * or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
+ * Rejects dangerous schemes (`javascript:`, `vbscript:`, `data:`, etc.) with `#`.
+ */
+export function sanitizeLinkHref(url: string): string {
+  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return '#';
+  const beforeSep = cleaned.split(/[/?#]/, 1)[0];
+  const colonIdx = beforeSep.indexOf(':');
+  if (colonIdx !== -1) {
+    const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
+    if (!ALLOWED_LINK_SCHEMES.has(scheme)) {
+      return '#';
+    }
+  }
+  return cleaned;
+}
+
+/**
+ * Sanitizes an image src: allows `https:`, `http:`, safe raster `data:image/*`
+ * (excluding `image/svg+xml`), or relative paths. Rejects unsafe schemes with `''`.
+ */
+export function sanitizeImageSrc(url: string): string {
+  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return '';
+  const beforeSep = cleaned.split(/[/?#]/, 1)[0];
+  const colonIdx = beforeSep.indexOf(':');
+  if (colonIdx !== -1) {
+    const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
+    if (scheme === 'https' || scheme === 'http') {
+      return cleaned;
+    }
+    if (scheme === 'data' && SAFE_DATA_IMAGE_RE.test(cleaned)) {
+      return cleaned;
+    }
+    return '';
+  }
+  return cleaned;
+}
+
 /** Single source for every fenced/code-file block: `<pre class="spec-code">` with syntax colors when the language is known. */
 export function renderCodeBlockHtml(code: string, lang: string | null | undefined): string {
   if (isGherkinBlock(code, lang)) {
@@ -29,7 +73,11 @@ export function renderCodeBlockHtml(code: string, lang: string | null | undefine
   return `<pre class="spec-code" data-lang="${langAttr}"><code${cls}>${highlighted ?? escapeHtml(code)}</code></pre>`;
 }
 
-export function renderInlineMarkdown(text: string, allowLineBreakTag = false): string {
+export function renderInlineMarkdown(
+  text: string,
+  allowLineBreakTag = false,
+  linkDefinitions?: LinkDefinitions
+): string {
   const codeSpans: string[] = [];
   let out = escapeHtml(text);
   // CommonMark code spans: a backtick run closes only on a run of the same length (`` `a` `` keeps inner backticks).
@@ -42,11 +90,51 @@ export function renderInlineMarkdown(text: string, allowLineBreakTag = false): s
     out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
   }
   out = out.replace(/&lt;u&gt;/gi, '<u>').replace(/&lt;\/u&gt;/gi, '</u>');
+  // Autolinks: <https://...>, <http://...>, <mailto:...> (stored as placeholders so *, ~, [] don't mutate URLs)
+  out = out.replace(/&lt;((?:https?:\/\/|mailto:)(?:(?!&lt;|&gt;)\S)+)&gt;/gi, (_m, rawHref: string) => {
+    const safeHref = escapeHtml(sanitizeLinkHref(rawHref.replace(/&amp;/g, '&')));
+    const idx = codeSpans.push(`<a href="${safeHref}" data-spec-link="true">${rawHref}</a>`) - 1;
+    return `\u0000CODE${idx}\u0000`;
+  });
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" class="spec-inline-img" />');
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" data-spec-link="true">$1</a>');
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, rawSrc: string) => {
+    const safeSrc = sanitizeImageSrc(rawSrc);
+    return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
+  });
+  if (linkDefinitions) {
+    out = out.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (full, alt: string, rawRef: string) => {
+      const key = (rawRef || alt).trim().toLowerCase();
+      const def = linkDefinitions[key];
+      if (!def) return full;
+      const safeSrc = escapeHtml(sanitizeImageSrc(def.url));
+      return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
+    });
+  }
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, rawHref: string) => {
+    const safeHref = sanitizeLinkHref(rawHref);
+    return `<a href="${safeHref}" data-spec-link="true">${label}</a>`;
+  });
+  if (linkDefinitions) {
+    const lookupRef = (rawKey: string) =>
+      linkDefinitions[rawKey.replace(/\u0000CODE\d+\u0000/g, '').trim().toLowerCase()] ??
+      linkDefinitions[rawKey.trim().toLowerCase()];
+    out = out.replace(/\[([^\]]+)\]\[([^\]]*)\]/g, (full, label: string, rawRef: string) => {
+      const def = lookupRef(rawRef || label);
+      if (!def) return full;
+      const safeHref = escapeHtml(sanitizeLinkHref(def.url));
+      const titleAttr = def.title ? ` title="${escapeHtml(def.title)}"` : '';
+      return `<a href="${safeHref}"${titleAttr} data-spec-link="true">${label}</a>`;
+    });
+    out = out.replace(/\[([^\]]+)\](?![(\[])/g, (full, rawRef: string) => {
+      const def = lookupRef(rawRef);
+      if (!def) return full;
+      const safeHref = escapeHtml(sanitizeLinkHref(def.url));
+      const titleAttr = def.title ? ` title="${escapeHtml(def.title)}"` : '';
+      return `<a href="${safeHref}"${titleAttr} data-spec-link="true">${rawRef}</a>`;
+    });
+  }
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx: string) => codeSpans[Number(idx)] ?? '');
   return out;
 }
@@ -57,7 +145,7 @@ function renderHeading(block: SpecBlock): string {
   const slug = slugifyHeading(text);
   const collapseBtn = `<button class="sb-collapse-btn" type="button" aria-expanded="true" aria-label="Collapse or expand section" title="Collapse/Expand section">${iconSvg('chevron-down', 14)}</button>`;
   const copyBtn = `<button class="sb-heading-copy-btn" type="button" data-heading-slug="${escapeHtml(slug)}" aria-label="Copy link to section" title="Copy link to section">${iconSvg('link', 13)}</button>`;
-  return `<div class="sb-heading-row">${collapseBtn}<h${depth} class="spec-h${depth}">${renderInlineMarkdown(text)}</h${depth}>${copyBtn}</div>`;
+  return `<div class="sb-heading-row">${collapseBtn}<h${depth} class="spec-h${depth}">${renderInlineMarkdown(text, false, block.linkDefinitions)}</h${depth}>${copyBtn}</div>`;
 }
 
 function renderBlockquote(block: SpecBlock): string {
@@ -84,19 +172,19 @@ function renderBlockquote(block: SpecBlock): string {
   }
 
   if (kind) {
-    const body = bodyLines.map((l) => renderInlineMarkdown(l, true)).join('<br>');
+    const body = bodyLines.map((l) => renderInlineMarkdown(l, true, block.linkDefinitions)).join('<br>');
     const icon = CALLOUT_ICON[kind as keyof typeof CALLOUT_ICON] ?? 'info';
     // The title holds the icon; its label stays for screen readers and the serializer fallback.
     return `<div class="spec-alert spec-alert-${kind.toLowerCase()}" data-alert-kind="${kind}" data-alert-style="${alertStyle}"><div class="spec-alert-title" contenteditable="false"><span class="spec-alert-icon" aria-hidden="true">${iconSvg(icon, 18)}</span><span class="spec-alert-label">${kind.charAt(0)}${kind.slice(1).toLowerCase()}</span></div><div class="spec-alert-body">${body}</div></div>`;
   }
 
-  return `<blockquote>${lines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`;
+  return `<blockquote>${lines.map((l) => renderInlineMarkdown(l, false, block.linkDefinitions)).join('<br>')}</blockquote>`;
 }
 
-function renderListParagraphInline(rawSlice: string): string {
+function renderListParagraphInline(rawSlice: string, linkDefinitions?: LinkDefinitions): string {
   const hardLines = rawSlice.split(/(?: {2,}|\\)\n[ \t]*/);
   return hardLines
-    .map((part) => renderInlineMarkdown(part.replace(/\n[ \t]*/g, ' ')))
+    .map((part) => renderInlineMarkdown(part.replace(/\n[ \t]*/g, ' '), false, linkDefinitions))
     .join('<br>');
 }
 
@@ -109,7 +197,12 @@ function getAstSlice(source: string, node: any): string {
   return '';
 }
 
-function renderListNode(listNode: any, parseSource: string, rawLines: string[]): string {
+function renderListNode(
+  listNode: any,
+  parseSource: string,
+  rawLines: string[],
+  linkDefinitions?: LinkDefinitions
+): string {
   const isOrdered = Boolean(listNode.ordered);
   const tag = isOrdered ? 'ol' : 'ul';
   const startAttr =
@@ -151,7 +244,7 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
           let paragraphSlice = getAstSlice(parseSource, child);
           // The checkbox is drawn separately; drop the `[x]` marker when the slice still carries it.
           if (isTask && !renderedPrimaryInline) paragraphSlice = paragraphSlice.replace(/^\[[ xX]\][ \t]*/, '');
-          const inlineHtml = renderListParagraphInline(paragraphSlice);
+          const inlineHtml = renderListParagraphInline(paragraphSlice, linkDefinitions);
           if (!renderedPrimaryInline) {
             renderedPrimaryInline = true;
             if (isTask) {
@@ -165,19 +258,19 @@ function renderListNode(listNode: any, parseSource: string, rawLines: string[]):
             parts.push(`<p>${inlineHtml}</p>`);
           }
         } else if (child.type === 'list') {
-          parts.push(renderListNode(child, parseSource, rawLines));
+          parts.push(renderListNode(child, parseSource, rawLines, linkDefinitions));
         } else if (child.type === 'code') {
           parts.push(renderCodeBlockHtml(child.value ?? '', child.lang));
         } else if (child.type === 'blockquote') {
           const quoteLines = getAstSlice(parseSource, child)
             .split(/\r?\n/)
             .map((l) => l.replace(/^\s*>\s?/, ''));
-          parts.push(`<blockquote>${quoteLines.map((l) => renderInlineMarkdown(l)).join('<br>')}</blockquote>`);
+          parts.push(`<blockquote>${quoteLines.map((l) => renderInlineMarkdown(l, false, linkDefinitions)).join('<br>')}</blockquote>`);
         } else if (child.type === 'thematicBreak') {
           parts.push('<hr />');
         } else {
           const rawChild = getAstSlice(parseSource, child);
-          if (rawChild) parts.push(renderInlineMarkdown(rawChild));
+          if (rawChild) parts.push(renderInlineMarkdown(rawChild, false, linkDefinitions));
         }
       }
 
@@ -202,9 +295,9 @@ function renderList(block: SpecBlock): string {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
   const listNodes = (tree.children ?? []).filter((n: any) => n.type === 'list');
   if (listNodes.length > 0) {
-    return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines)).join('');
+    return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines, block.linkDefinitions)).join('');
   }
-  return `<ul><li>${renderInlineMarkdown(block.raw)}</li></ul>`;
+  return `<ul><li>${renderInlineMarkdown(block.raw, false, block.linkDefinitions)}</li></ul>`;
 }
 
 function renderTable(block: SpecBlock): string {
@@ -224,7 +317,7 @@ function renderTable(block: SpecBlock): string {
       const cls = i < t.freezeCols ? ` class="freeze-col" data-freeze-idx="${i}"` : '';
       const w = t.colWidths?.[i];
       const style = w && w > 0 ? ` style="width:${w}px;min-width:${w}px;"` : '';
-      return `<th${cls}${style}>${renderTableCellHtml(h, renderInlineMarkdown)}</th>`;
+      return `<th${cls}${style}>${renderTableCellHtml(h, (cell) => renderInlineMarkdown(cell, false, block.linkDefinitions))}</th>`;
     })
     .join('');
 
@@ -234,7 +327,7 @@ function renderTable(block: SpecBlock): string {
       const tds = t.headers
         .map((_, i) => {
           const cls = i < t.freezeCols ? ` class="freeze-col" data-freeze-idx="${i}"` : '';
-          return `<td${cls}>${renderTableCellHtml(row[i] ?? '', renderInlineMarkdown)}</td>`;
+          return `<td${cls}>${renderTableCellHtml(row[i] ?? '', (cell) => renderInlineMarkdown(cell, false, block.linkDefinitions))}</td>`;
         })
         .join('');
       return `<tr data-line="${lineNum}">${tds}</tr>`;
@@ -255,16 +348,21 @@ function renderTable(block: SpecBlock): string {
 }
 
 function renderParagraph(block: SpecBlock): string {
+  if (block.isLinkDefinition) return '';
   const trimmed = block.raw.trim();
   const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\r\n]+)\)$/);
   if (imgMatch) {
     const alt = imgMatch[1].trim();
-    const src = escapeHtml(imgMatch[2].trim());
+    const safeSrc = sanitizeImageSrc(imgMatch[2].trim());
     const escapedAlt = escapeHtml(alt);
+    if (!safeSrc) {
+      return `<p>${escapedAlt}</p>`;
+    }
+    const src = escapeHtml(safeSrc);
     const caption = alt ? `<figcaption class="spec-image-caption">${escapedAlt}</figcaption>` : '';
     return `<figure class="spec-image-figure"><img src="${src}" alt="${escapedAlt}" class="spec-inline-img" loading="lazy" />${caption}</figure>`;
   }
-  return `<p>${renderInlineMarkdown(block.raw)}</p>`;
+  return `<p>${renderInlineMarkdown(block.raw, false, block.linkDefinitions)}</p>`;
 }
 
 function formatCommentPillLabel(raw: string): string {
@@ -285,7 +383,7 @@ function formatCommentPillLabel(raw: string): string {
     const body = parsedComment.text.replace(/\s+/g, ' ').trim();
     return body ? `${status}: ${body}` : status;
   }
-  return 'Comment';
+  return /^\s*<!--/.test(raw) ? 'Comment' : 'HTML';
 }
 
 function isTableConfigComment(raw: string): boolean {
@@ -444,7 +542,7 @@ export function renderFrontmatterValueHtml(entry: FrontmatterEntry, linkFor?: Fr
   const linked = (text: string): string => {
     const link = linkFor?.(entry.key, text);
     if (!link) return escapeHtml(text);
-    const anchor = `<a href="${escapeHtml(link.href)}" data-spec-link="true">${escapeHtml(text)}</a>`;
+    const anchor = `<a href="${escapeHtml(sanitizeLinkHref(link.href))}" data-spec-link="true">${escapeHtml(text)}</a>`;
     if (!link.warning) return anchor;
     const warning = escapeHtml(link.warning);
     return `${anchor}<span class="spec-frontmatter-link-warn" role="img" title="${warning}" aria-label="${warning}">${iconSvg('alert-warning', 12)}</span>`;
@@ -499,7 +597,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'heading':
       return renderHeading(block);
     case 'paragraph':
-      return renderParagraph(block);
+      return block.isLinkDefinition ? '' : renderParagraph(block);
     case 'blockquote':
       return renderBlockquote(block);
     case 'list':
@@ -509,7 +607,7 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':
-      if (isTableConfigComment(block.raw)) return '';
+      if (isTableConfigComment(block.raw) || isLayoutWrapperRaw(block.raw)) return '';
       if (block.details === 'open') {
         return `<button type="button" class="spec-details-toggle" aria-expanded="false" title="Double-click to rename">${escapeHtml(block.summary ?? '')}</button>`;
       }
@@ -537,6 +635,7 @@ export function renderMarkdownDocument(markdown: string): string {
         return '</details>';
       }
       if (block.details === 'summary') return '';
+      if (isLayoutWrapperRaw(block.raw) || block.isLinkDefinition) return '';
       return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
     })
     .join('');

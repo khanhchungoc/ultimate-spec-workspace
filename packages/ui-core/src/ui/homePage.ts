@@ -12,6 +12,7 @@ import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
+  onOpenHistory?(): void;
   onSearchFolder?(path: string): void;
   onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
@@ -23,8 +24,8 @@ export interface HomePageHost {
 export interface HomePageData {
   bookmarks: readonly Bookmark[];
   folders: readonly BookmarkFolder[];
-  recentBookmarkIds: readonly string[];
   recentFiles: readonly string[];
+  editedPaths?: ReadonlySet<string>;
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
   hintText?: string;
@@ -35,6 +36,7 @@ export interface HomePageRenderOptions {
   showBookmarkActions?: boolean;
   showFolderSearch?: boolean;
   showCreateFolder?: boolean;
+  showOpenHistory?: boolean;
 }
 
 const HOME_DRAG_MIME = 'application/x-sb-bookmark';
@@ -139,19 +141,6 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
   const byId = new Map<string, Bookmark>();
   for (const b of data.bookmarks) byId.set(b.id, b);
 
-  const recentBookmarksAvailable: Bookmark[] = [];
-  const recentBookmarksMissing: Bookmark[] = [];
-  for (const id of data.recentBookmarkIds) {
-    const bm = byId.get(id);
-    if (!bm) continue;
-    if (resolveBookmark(bm, data.workspaceRoot, data.knownPaths).status === 'missing') {
-      recentBookmarksMissing.push(bm);
-    } else {
-      recentBookmarksAvailable.push(bm);
-    }
-  }
-  const recentBookmarks = [...recentBookmarksAvailable, ...recentBookmarksMissing];
-
   const recentFiles = data.knownPaths.size > 0
     ? data.recentFiles.filter((p) => data.knownPaths.has(p))
     : [...data.recentFiles];
@@ -168,27 +157,6 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     `</div>` +
     `</header>`;
 
-  const recentBmHtml = recentBookmarks.length === 0
-    ? ''
-    : `<section class="sb-home-section" aria-label="Recent Bookmarks">` +
-      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Bookmarks</h2></div>` +
-      `<div class="sb-home-cards">` +
-      recentBookmarks
-        .map((bm) => {
-          const res = resolveBookmark(bm, data.workspaceRoot, data.knownPaths);
-          const missing = res.status === 'missing';
-          const detail = bookmarkDetailText(bm, res);
-          const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
-          return (
-            `<button type="button" class="sb-home-card${missing ? ' is-missing' : ''}" data-home-action="open-bookmark" data-bookmark-id="${escapeHtml(bm.id)}"${titleAttr}>` +
-            `<span class="sb-home-card-top">${bookmarkIconHtml(bm, 16)}<span class="sb-home-card-label">${escapeHtml(bm.label)}</span></span>` +
-            `<span class="sb-home-card-detail">${escapeHtml(detail)}</span>` +
-            `</button>`
-          );
-        })
-        .join('') +
-      `</div></section>`;
-
   const bookmarksBody = tree.length === 0
     ? '<p class="sb-home-empty">No bookmarks yet. Click the bookmark icon in the address bar to bookmark any file or heading.</p>'
     : `<ul class="sb-home-tree-list" role="tree" aria-label="Bookmarks">${renderHomeTreeNodes(tree, data, opts, 0)}</ul>`;
@@ -204,16 +172,25 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
   const recentFilesHtml = recentFiles.length === 0
     ? ''
     : `<section class="sb-home-section" aria-label="Recent Files">` +
-      `<div class="sb-home-section-head"><h2 class="sb-home-section-title">Recent Files</h2></div>` +
+      `<div class="sb-home-section-head">` +
+      `<h2 class="sb-home-section-title">Recent Files</h2>` +
+      (opts.showOpenHistory
+        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history">View all history (Alt+H)</button>`
+        : '') +
+      `</div>` +
       `<ul class="sb-home-list">` +
       recentFiles
         .map((relPath) => {
           const base = relPath.split('/').pop() ?? relPath;
           const dir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
+          const editedBadge = data.editedPaths?.has(relPath)
+            ? `<span class="sb-home-edited-badge">Edited</span>`
+            : '';
           return (
             `<li><button type="button" class="sb-home-file-row" data-home-action="open-file" data-rel-path="${escapeHtml(relPath)}" title="${escapeHtml(relPath)}">` +
             `<span class="sb-home-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(relPath)}" aria-hidden="true">${iconSvg(getFileTreeIconName(relPath), 15)}</span>` +
             `<span class="sb-home-row-label">${escapeHtml(base)}</span>` +
+            editedBadge +
             (dir ? `<span class="sb-home-row-detail">${escapeHtml(dir)}</span>` : '') +
             `</button></li>`
           );
@@ -221,7 +198,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
         .join('') +
       `</ul></section>`;
 
-  return `<div class="sb-home">${headerHtml}${recentBmHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
+  return `<div class="sb-home">${headerHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
 }
 
 export function mountHomePage(
@@ -238,6 +215,7 @@ export function mountHomePage(
       showBookmarkActions: Boolean(host.onRemoveBookmark),
       showFolderSearch: Boolean(host.onSearchFolder),
       showCreateFolder: Boolean(host.onCreateFolder),
+      showOpenHistory: Boolean(host.onOpenHistory),
     });
   }
 
@@ -279,6 +257,11 @@ export function mountHomePage(
     if (action === 'open-file') {
       const relPath = actionEl.dataset.relPath;
       if (relPath) host.onOpenFile(relPath);
+      return;
+    }
+
+    if (action === 'open-history') {
+      host.onOpenHistory?.();
     }
   }
 

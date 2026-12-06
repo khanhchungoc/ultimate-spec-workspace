@@ -39,6 +39,7 @@ export interface ActionBarContext {
   maxCols?: number;
   maxRows?: number;
   hasTextBlocks?: boolean;
+  canShowHistory?: boolean;
   anchorEl?: HTMLElement;
 }
 
@@ -87,6 +88,7 @@ export interface ActionBarCallbacks {
   onAddComment: (commentText: string) => void;
   onQuoteToChat: () => void;
   onBookmark?: () => void;
+  onShowHistory?: () => void;
   onEditBlock: () => void;
   onDeleteBlock: () => void;
   onDeleteSelection?: () => void;
@@ -443,6 +445,23 @@ function getBlockTypeGroup(ctx: ActionBarContext): ActionBarGroup {
  * Computes the context-filtered toolbar groups for the ActionBar.
  * Pure function so it can be unit-tested without a browser DOM.
  */
+const HISTORY_ELIGIBLE_TARGETS = new Set<ActionBarTarget>([
+  'prose',
+  'heading',
+  'list',
+  'blockquote',
+  'tableCell',
+  'table',
+  'code',
+  'multiBlock',
+]);
+
+function maybeHistoryItem(ctx: ActionBarContext): ActionBarItem[] {
+  return ctx.canShowHistory && HISTORY_ELIGIBLE_TARGETS.has(ctx.target)
+    ? [{ id: 'show-history', label: 'See history', ariaLabel: 'See history', icon: 'history', iconOnly: true }]
+    : [];
+}
+
 export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   const groups: ActionBarGroup[] = [];
 
@@ -503,6 +522,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           },
           { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
           { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
+          ...maybeHistoryItem(ctx),
         ],
       });
       groups.push({
@@ -561,6 +581,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         },
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
         { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
+        ...maybeHistoryItem(ctx),
       ],
     });
 
@@ -617,6 +638,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       },
       { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this block', icon: 'bookmark', iconOnly: true },
+      ...maybeHistoryItem(ctx),
     ],
   });
 
@@ -690,6 +712,21 @@ export function reorderMenuForUpwardOpen(menuEl: HTMLElement): void {
     next.push(...labels, ...items);
   });
   menuEl.replaceChildren(...next);
+}
+
+export function computeClampedFloatingLeft(
+  desiredLeft: number,
+  boxWidth: number,
+  viewportWidth: number,
+  paneBounds?: { left: number; right: number } | null
+): number {
+  const hasPane = Boolean(paneBounds && paneBounds.right > paneBounds.left);
+  const minLeft = hasPane ? Math.max(8, Math.round(paneBounds!.left) + 8) : 8;
+  const maxRight = hasPane
+    ? Math.min(viewportWidth - 8, Math.round(paneBounds!.right) - 8)
+    : viewportWidth - 8;
+  const maxLeft = Math.max(minLeft, maxRight - boxWidth);
+  return Math.round(Math.max(minLeft, Math.min(maxLeft, desiredLeft)));
 }
 
 export function createActionBar(
@@ -881,22 +918,30 @@ export function createActionBar(
     currentCtx = null;
   };
 
+  const getPaneBounds = (): { left: number; right: number } | null => {
+    const pane =
+      (floatingAnchorEl?.closest('.sb-doc, .sb-table-spotlight-body') as HTMLElement | null) ??
+      (container.querySelector('#sb-doc, .sb-doc') as HTMLElement | null);
+    if (!pane) return null;
+    const r = pane.getBoundingClientRect();
+    return r.width > 0 ? { left: r.left, right: r.right } : null;
+  };
+
   const positionFloatingBox = (box: HTMLElement, anchorRect: DOMRect) => {
     const boxW = box.offsetWidth || 260;
     const boxH = box.offsetHeight || 38;
-    const left = Math.max(
-      8,
-      Math.min(window.innerWidth - boxW - 8, anchorRect.left + anchorRect.width / 2 - boxW / 2)
-    );
+    const desiredLeft = anchorRect.left + anchorRect.width / 2 - boxW / 2;
+    const left = computeClampedFloatingLeft(desiredLeft, boxW, window.innerWidth, getPaneBounds());
     const fitsAbove = anchorRect.top >= boxH + 56;
     const top = fitsAbove ? anchorRect.top - boxH - 8 : anchorRect.bottom + 8;
     barPlacement = fitsAbove ? 'above' : 'below';
-    box.style.left = `${Math.round(left)}px`;
+    box.style.left = `${left}px`;
     box.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - boxH - 8, top)))}px`;
   };
 
   const positionSubPopover = (triggerBtn: HTMLElement): boolean => {
     const tRect = triggerBtn.getBoundingClientRect();
+    const paneBounds = getPaneBounds();
     if (subPop.classList.contains('sb-insert-popover')) {
       // Add block dropdown: open below the new line; fit the room it has and scroll the rest.
       const gap = 6;
@@ -907,14 +952,13 @@ export function createActionBar(
       const w = subPop.offsetWidth || 300;
       const h = subPop.offsetHeight || 200;
       subPop.classList.toggle('is-open-up', up);
-      subPop.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, tRect.left)))}px`;
+      subPop.style.left = `${computeClampedFloatingLeft(tRect.left, w, window.innerWidth, paneBounds)}px`;
       subPop.style.top = `${Math.round(up ? Math.max(8, tRect.top - gap - h) : tRect.bottom + gap)}px`;
       return up;
     }
     const pW = subPop.offsetWidth || 220;
     const pH = subPop.offsetHeight || 120;
-    const rawLeft = tRect.left;
-    const left = Math.max(8, Math.min(window.innerWidth - pW - 8, rawLeft));
+    const left = computeClampedFloatingLeft(tRect.left, pW, window.innerWidth, paneBounds);
     // Open away from the text: upward when the bar is above it, downward when below.
     // Flip only when the preferred side has no room.
     const fitsBelow = tRect.bottom + 6 + pH <= window.innerHeight - 8;
@@ -1327,14 +1371,16 @@ export function createActionBar(
 
   bar.addEventListener('mousedown', (e) => {
     // Keep text selection alive when clicking toolbar buttons in selection mode
-    if ((e.target as HTMLElement).closest('button')) {
+    const targetEl = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (targetEl && !targetEl.closest('input, textarea, select')) {
       e.preventDefault();
     }
   });
 
   subPop.addEventListener('mousedown', (e) => {
     // Keep text selection alive when clicking submenu items in selection mode (allow inputs to focus).
-    if ((e.target as HTMLElement).closest('button:not([type="submit"])')) {
+    const targetEl = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (targetEl && !targetEl.closest('input, textarea, select, button[type="submit"]')) {
       e.preventDefault();
     }
   });
@@ -1423,6 +1469,12 @@ export function createActionBar(
     if (actId === 'action:bookmark') {
       close();
       callbacks.onBookmark?.();
+      return;
+    }
+
+    if (actId === 'show-history') {
+      close();
+      callbacks.onShowHistory?.();
       return;
     }
 

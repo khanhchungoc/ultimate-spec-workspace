@@ -18,11 +18,17 @@ interface IndexEntry {
 export interface ReviewedCopyOptions {
   maxEntries?: number;
   maxBytes?: number;
+  maxAgeMs?: number;
   now?: () => number;
+  /** Debounce delay in ms for persisting `index.json` on single mutations (0 = immediate). */
+  indexFlushMs?: number;
 }
 
 export const DEFAULT_MAX_ENTRIES = 5000;
 export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+export const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_AGE_MS = DEFAULT_MAX_AGE_MS;
+export const DEFAULT_INDEX_FLUSH_MS = 250;
 
 export interface ReviewedCopyStore {
   get(key: string): Promise<string | null>;
@@ -33,6 +39,12 @@ export interface ReviewedCopyStore {
   setMany(entries: Array<{ key: string; text: string }>): Promise<void>;
   /** Forget one copy (no-op when absent). */
   delete(key: string): Promise<void>;
+  /** Forget many copies, saving the index once (no-op for absent keys). */
+  deleteMany(keys: string[]): Promise<void>;
+  /** Remove all stored copies and the index file. */
+  clearAll(): Promise<void>;
+  /** Write any pending index updates to disk immediately. */
+  flush(): Promise<void>;
   /** All keys that have a copy. */
   keys(): Promise<string[]>;
   /** Number of stored copies. */
@@ -44,10 +56,15 @@ export interface ReviewedCopyStore {
 export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions = {}): ReviewedCopyStore {
   const maxEntries = opts.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+  const maxAgeMs = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   const now = opts.now ?? (() => Date.now());
+  const indexFlushMs = Math.max(0, opts.indexFlushMs ?? DEFAULT_INDEX_FLUSH_MS);
   const indexPath = path.join(dir, 'index.json');
   let index: Record<string, IndexEntry> | null = null;
-  // Every change runs after the previous one, so the index file is never written twice at once.
+  let indexPromise: Promise<Record<string, IndexEntry>> | null = null;
+  let dirty = false;
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  // Every mutation runs after the previous one, so the index file is never written twice at once.
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(task: () => Promise<T>): Promise<T> => {
     const next = queue.then(task, task);
@@ -55,15 +72,39 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     return next;
   };
 
-  async function loadIndex(): Promise<Record<string, IndexEntry>> {
-    if (index) return index;
-    try {
-      const parsed = JSON.parse(await fsp.readFile(indexPath, 'utf8'));
-      index = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-      index = {}; // Missing or damaged: start empty (files simply get a fresh baseline).
+  const isExpired = (entry: IndexEntry, ts: number): boolean =>
+    maxAgeMs > 0 && (typeof entry.used !== 'number' || ts - entry.used > maxAgeMs);
+
+  async function pruneExpired(idx: Record<string, IndexEntry>): Promise<boolean> {
+    if (maxAgeMs <= 0) return false;
+    const ts = now();
+    let pruned = false;
+    for (const key of Object.keys(idx)) {
+      if (isExpired(idx[key], ts)) {
+        await removeEntry(idx, key);
+        pruned = true;
+      }
     }
-    return index!;
+    return pruned;
+  }
+
+  function loadIndex(): Promise<Record<string, IndexEntry>> {
+    if (index) return Promise.resolve(index);
+    if (!indexPromise) {
+      indexPromise = (async () => {
+        try {
+          const parsed = JSON.parse(await fsp.readFile(indexPath, 'utf8'));
+          index = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch {
+          index = {}; // Missing or damaged: start empty (files simply get a fresh baseline).
+        }
+        if (await pruneExpired(index!)) {
+          await markDirty(false);
+        }
+        return index!;
+      })();
+    }
+    return indexPromise;
   }
 
   async function saveIndex(idx: Record<string, IndexEntry>): Promise<void> {
@@ -73,70 +114,140 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     await fsp.rename(tmp, indexPath);
   }
 
+  function clearFlushTimer(): void {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+  }
+
+  async function flushIfDirty(): Promise<void> {
+    clearFlushTimer();
+    if (!dirty || !index) return;
+    await saveIndex(index);
+    dirty = false;
+  }
+
+  async function markDirty(immediate: boolean): Promise<void> {
+    dirty = true;
+    if (immediate || indexFlushMs === 0) {
+      await flushIfDirty();
+      return;
+    }
+    clearFlushTimer();
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      void serial(flushIfDirty);
+    }, indexFlushMs);
+    flushTimer.unref?.();
+  }
+
   // Random names: a moved entry keeps its file, so names must never depend on the path.
   const newFileName = () => `${randomUUID()}.txt`;
 
-  async function removeEntry(idx: Record<string, IndexEntry>, key: string): Promise<void> {
+  async function removeEntry(idx: Record<string, IndexEntry>, key: string): Promise<boolean> {
     const entry = idx[key];
-    if (!entry) return;
+    if (!entry) return false;
     delete idx[key];
     await fsp.rm(path.join(dir, entry.file), { force: true });
+    return true;
   }
+
+  const applySetMany = (entries: Array<{ key: string; text: string }>, immediate: boolean) =>
+    serial(async () => {
+      if (!entries.length) return;
+      const idx = await loadIndex();
+      await pruneExpired(idx);
+      await fsp.mkdir(dir, { recursive: true });
+      for (const { key, text } of entries) {
+        if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+          await removeEntry(idx, key);
+          continue;
+        }
+        const file = idx[key]?.file ?? newFileName();
+        await fsp.writeFile(path.join(dir, file), text, 'utf8');
+        idx[key] = { file, used: now() };
+      }
+      const keys = Object.keys(idx);
+      if (keys.length > maxEntries) {
+        keys.sort((a, b) => idx[a].used - idx[b].used);
+        for (const old of keys.slice(0, keys.length - maxEntries)) await removeEntry(idx, old);
+      }
+      await markDirty(immediate);
+    });
+
+  const applyDeleteMany = (keys: string[], immediate: boolean) =>
+    serial(async () => {
+      if (!keys.length) return;
+      const idx = await loadIndex();
+      let changed = false;
+      for (const key of keys) {
+        if (await removeEntry(idx, key)) changed = true;
+      }
+      if (changed) await markDirty(immediate);
+    });
 
   const store: ReviewedCopyStore = {
     maxEntries,
     maxBytes,
 
-    delete: (key) =>
+    delete: (key) => applyDeleteMany([key], false),
+
+    deleteMany: (keys) => applyDeleteMany(keys, true),
+
+    clearAll: () =>
       serial(async () => {
+        clearFlushTimer();
         const idx = await loadIndex();
-        if (!idx[key]) return;
-        await removeEntry(idx, key);
-        await saveIndex(idx);
-      }),
-
-    keys: () => serial(async () => Object.keys(await loadIndex())),
-
-    size: () => serial(async () => Object.keys(await loadIndex()).length),
-
-    get: (key) =>
-      serial(async () => {
-        const idx = await loadIndex();
-        const entry = idx[key];
-        if (!entry) return null;
-        try {
-          const text = await fsp.readFile(path.join(dir, entry.file), 'utf8');
-          entry.used = now();
-          return text;
-        } catch {
-          delete idx[key];
-          return null;
+        for (const key of Object.keys(idx)) {
+          await removeEntry(idx, key);
         }
+        dirty = false;
+        await fsp.rm(indexPath, { force: true });
       }),
 
-    set: (key, text) => store.setMany([{ key, text }]),
+    flush: () => serial(flushIfDirty),
 
-    setMany: (entries) =>
+    keys: () =>
       serial(async () => {
-        if (!entries.length) return;
         const idx = await loadIndex();
-        await fsp.mkdir(dir, { recursive: true });
-        for (const { key, text } of entries) {
-          if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+        if (await pruneExpired(idx)) await markDirty(false);
+        return Object.keys(idx);
+      }),
+
+    size: () =>
+      serial(async () => {
+        const idx = await loadIndex();
+        if (await pruneExpired(idx)) await markDirty(false);
+        return Object.keys(idx).length;
+      }),
+
+    get: async (key) => {
+      const idx = await loadIndex();
+      const entry = idx[key];
+      if (!entry) return null;
+      if (isExpired(entry, now())) {
+        await serial(async () => {
+          if (idx[key] === entry) {
             await removeEntry(idx, key);
-            continue;
+            await markDirty(false);
           }
-          const file = idx[key]?.file ?? newFileName();
-          await fsp.writeFile(path.join(dir, file), text, 'utf8');
-          idx[key] = { file, used: now() };
-        }
-        const keys = Object.keys(idx);
-        if (keys.length > maxEntries) {
-          keys.sort((a, b) => idx[a].used - idx[b].used);
-          for (const old of keys.slice(0, keys.length - maxEntries)) await removeEntry(idx, old);
-        }
-        await saveIndex(idx);
-      }),
+        });
+        return null;
+      }
+      try {
+        const text = await fsp.readFile(path.join(dir, entry.file), 'utf8');
+        entry.used = now();
+        return text;
+      } catch {
+        if (idx[key] === entry) delete idx[key];
+        return null;
+      }
+    },
+
+    set: (key, text) => applySetMany([{ key, text }], false),
+
+    setMany: (entries) => applySetMany(entries, true),
 
     move: (fromKey, toKey) =>
       serial(async () => {
@@ -153,7 +264,7 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
           delete idx[key];
           changed = true;
         }
-        if (changed) await saveIndex(idx);
+        if (changed) await markDirty(false);
       }),
   };
   return store;

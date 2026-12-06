@@ -1,4 +1,5 @@
 import type { SpecBlock } from '../markdown/parser.ts';
+import { escapeHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
@@ -7,12 +8,16 @@ import { highlightCode } from '../markdown/codeHighlight.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
 import {
   blockNavDirection,
+  convertTypedListMarker,
+  convertTypedTaskMarkerInListItem,
+  detectLiveMarkdownTrigger,
+  findClosestListItem,
   handleEditorFormattingShortcut,
   handleListIndentKeyDown,
-  convertTypedListMarker,
   isCaretOnEdgeLine,
   placeCaretAtEdge,
   type BlockNavDirection,
+  type LiveMarkdownTrigger,
 } from './richEditHelpers.ts';
 
 export { htmlToMarkdown };
@@ -28,6 +33,8 @@ export interface BlockEditorCallbacks {
   onSave: (md: string) => void;
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Live content updates while editing (used to record undo/redo snapshots immediately). */
+  onContentChange?: (md: string) => void;
   toolbarHost?: HTMLElement;
   /** Rich-text blocks only: caret left the block with ArrowUp/ArrowDown on its edge line. */
   onNavigate?: (dir: BlockNavDirection) => boolean;
@@ -37,12 +44,17 @@ export interface BlockEditorCallbacks {
   initialCaret?: 'start' | 'end';
   /** Rich-text blocks only: insert a new block after this block when Enter is pressed at its end. */
   onEnterAtEnd?: () => boolean;
+  /** Paragraph blocks only: split into two paragraph blocks when Enter is pressed. */
+  onSplitParagraph?: (beforeMd: string, afterMd: string) => boolean;
+  /** Paragraph blocks only: live Markdown trigger (`# `, `- `, `1. `, `- [ ] `, `> `, `---`, ```` ``` ````). */
+  onLiveBlockConvert?: (markdown: string, trigger: LiveMarkdownTrigger) => boolean;
   /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
   initialPoint?: { x: number; y: number };
   /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
   onSlashCommand?: {
     onOpen: (query: string, anchorRect: DOMRect | null, close: () => void) => void;
     onFilter: (query: string) => void;
+    onKeyDown?: (e: KeyboardEvent) => boolean;
     onClose: () => void;
   };
 }
@@ -302,8 +314,8 @@ export function openLinkPopover(
   popover.setAttribute('role', 'dialog');
   popover.setAttribute('aria-label', 'Insert or edit link');
   popover.innerHTML = `
-    <input type="text" class="sb-link-text" aria-label="Link text" placeholder="Link text" value="${(existingAnchor?.textContent ?? savedRange?.toString() ?? '').replace(/"/g, '&quot;')}" />
-    <input type="url" class="sb-link-url" aria-label="Link URL" placeholder="https://..." value="${(existingAnchor?.getAttribute('href') ?? '').replace(/"/g, '&quot;')}" />
+    <input type="text" class="sb-link-text" aria-label="Link text" placeholder="Link text" value="${escapeHtml(existingAnchor?.textContent ?? savedRange?.toString() ?? '')}" />
+    <input type="url" class="sb-link-url" aria-label="Link URL" placeholder="https://..." value="${escapeHtml(existingAnchor?.getAttribute('href') ?? '')}" />
     <button type="button" class="sb-btn primary sb-link-apply" aria-label="Apply link" title="Apply link">${iconSvg('check', 14)}</button>
     <button type="button" class="sb-btn sb-link-cancel" aria-label="Cancel link edit" title="Cancel link edit">${iconSvg('close', 14)}</button>
   `;
@@ -324,18 +336,19 @@ export function openLinkPopover(
   urlInput.focus();
 
   const apply = () => {
-    const url = urlInput.value.trim();
-    const text = textInput.value.trim() || url;
+    const rawUrl = urlInput.value.trim();
+    const text = textInput.value.trim() || rawUrl;
     popover.remove();
     editableEl.focus();
-    if (!url) return;
+    if (!rawUrl) return;
+    const url = sanitizeLinkHref(rawUrl);
 
     if (existingAnchor) {
       existingAnchor.setAttribute('href', url);
       existingAnchor.textContent = text;
     } else {
       const a = document.createElement('a');
-      a.href = url;
+      a.setAttribute('href', url);
       a.textContent = text;
 
       if (savedRange) {
@@ -355,6 +368,10 @@ export function openLinkPopover(
     onApply?.();
   };
 
+  popover.addEventListener('mousedown', (e) => {
+    const target = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (target && !target.closest('input, textarea, select')) e.preventDefault();
+  });
   popover.querySelector('.sb-link-apply')?.addEventListener('click', apply);
   popover.querySelector('.sb-link-cancel')?.addEventListener('click', () => {
     popover.remove();
@@ -379,20 +396,90 @@ export function computeFloatingToolbarPosition(
   rect: { top: number; bottom: number; left: number; width: number },
   barSize: { width: number; height: number },
   viewport: { width: number; height: number },
-  minTop = 48
+  minTop = 48,
+  bounds?: { minLeft?: number; maxRight?: number }
 ): { top: number; left: number; flipped: boolean } {
   const above = rect.top - barSize.height - 8;
   const flipped = above < minTop;
   const rawTop = flipped ? rect.bottom + 8 : above;
   const top = Math.max(8, Math.min(viewport.height - barSize.height - 8, rawTop));
+  const minLeft = Math.max(8, bounds?.minLeft ?? 8);
+  const maxRight = Math.min(viewport.width - 8, bounds?.maxRight ?? viewport.width - 8);
+  const maxLeft = Math.max(minLeft, maxRight - barSize.width);
   const rawLeft = rect.left + rect.width / 2 - barSize.width / 2;
-  const left = Math.max(8, Math.min(viewport.width - barSize.width - 8, rawLeft));
+  const left = Math.max(minLeft, Math.min(maxLeft, rawLeft));
   return { top, left, flipped };
 }
 
 export function detectSlashQuery(textBeforeCaret: string): string | null {
   const match = textBeforeCaret.match(/(?:^|\s)\/([^\s]*)$/);
   return match ? match[1] : null;
+}
+
+/** Removes the `/query` token immediately before the collapsed caret inside `root`. */
+export function stripSlashQueryAtCaret(root: HTMLElement): boolean {
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.startContainer) || range.startContainer.nodeType !== 3) return false;
+  const textNode = range.startContainer as Text;
+  const before = textNode.data.slice(0, range.startOffset);
+  const match = before.match(/(^|\s)(\/[^\s]*)$/);
+  if (!match) return false;
+  const slashStart = before.length - match[2].length;
+  textNode.deleteData(slashStart, match[2].length);
+  range.setStart(textNode, slashStart);
+  range.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return true;
+}
+
+/**
+ * Returns true when the collapsed caret sits on an empty trailing line at the
+ * end of a callout (`.spec-alert`), so a second Enter can exit the callout.
+ */
+export function isCalloutTrailingLineEmpty(alertEl: HTMLElement): boolean {
+  const body = (alertEl.querySelector('.spec-alert-body') as HTMLElement | null) ?? alertEl;
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+  const range = sel.getRangeAt(0);
+  if (!body.contains(range.startContainer)) return false;
+
+  // Case 1: Caret is inside an empty block child (<div><br></div> or <p><br></p>) at the end of body.
+  let el: HTMLElement | null =
+    range.startContainer.nodeType === 1
+      ? (range.startContainer as HTMLElement)
+      : range.startContainer.parentElement;
+  while (el && el !== body) {
+    if (el.parentElement === body && (el.tagName === 'DIV' || el.tagName === 'P')) {
+      const isLast =
+        !el.nextElementSibling &&
+        (!el.nextSibling || (el.nextSibling.nodeType === 3 && !el.nextSibling.textContent?.trim()));
+      if (isLast && (el.textContent ?? '').replace(/\u00a0/g, '').trim() === '') {
+        return true;
+      }
+    }
+    el = el.parentElement;
+  }
+
+  // Case 2: Caret is directly in body after a <br> with no trailing non-whitespace text.
+  if (range.startContainer === body) {
+    const idx = range.startOffset;
+    const prev = idx > 0 ? body.childNodes[idx - 1] : null;
+    if (prev && prev.nodeType === 1 && (prev as HTMLElement).tagName === 'BR') {
+      for (let i = idx; i < body.childNodes.length; i++) {
+        const n = body.childNodes[i];
+        if (n.nodeType === 3 && (n.textContent ?? '').replace(/\u00a0/g, '').trim() !== '') return false;
+        if (n.nodeType === 1 && (n as HTMLElement).tagName !== 'BR' && (n.textContent ?? '').trim() !== '') {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function getTextBeforeCaret(root: HTMLElement): { text: string; rect: DOMRect | null } | null {
@@ -424,10 +511,18 @@ export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElemen
       }
     }
   }
+  const docPane = fallbackEl.closest('.sb-doc, .sb-table-spotlight-body') as HTMLElement | null;
+  const paneRect = docPane?.getBoundingClientRect();
+  const bounds =
+    paneRect && paneRect.width > 0
+      ? { minLeft: Math.round(paneRect.left) + 8, maxRight: Math.round(paneRect.right) - 8 }
+      : undefined;
   const pos = computeFloatingToolbarPosition(
     rect,
     { width: bar.offsetWidth || 320, height: bar.offsetHeight || 34 },
-    { width: window.innerWidth, height: window.innerHeight }
+    { width: window.innerWidth, height: window.innerHeight },
+    48,
+    bounds
   );
   bar.style.top = `${pos.top}px`;
   bar.style.left = `${pos.left}px`;
@@ -446,8 +541,8 @@ export function createFloatingToolbar(
   bar.innerHTML = buttonsHtml;
   bar.hidden = !buttonsHtml.trim();
   bar.addEventListener('mousedown', (e) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('button')) e.preventDefault();
+    const target = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+    if (target && !target.closest('input, textarea, select')) e.preventDefault();
   });
   mountTarget.appendChild(bar);
   return bar;
@@ -499,8 +594,8 @@ export function createEditorToolbar(
     bar.innerHTML = buttonsHtml;
     bar.hidden = !buttonsHtml.trim();
     bar.addEventListener('mousedown', (e) => {
-      const target = e.target as HTMLElement;
-      if (target.closest('button')) e.preventDefault();
+      const target = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement ?? null;
+      if (target && !target.closest('input, textarea, select')) e.preventDefault();
     });
     toolbarHost.appendChild(bar);
     return bar;
@@ -522,6 +617,70 @@ function cleanupToolbar(toolbar: HTMLElement, toolbarHost?: HTMLElement): void {
 
 function escapeAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function serializeFragmentAsParagraph(frag: DocumentFragment): string {
+  const tmp = document.createElement('div');
+  const p = document.createElement('p');
+  p.appendChild(frag);
+  tmp.appendChild(p);
+  return htmlToMarkdown(tmp, 'paragraph');
+}
+
+function splitParagraphAtSelection(targetEl: HTMLElement): { beforeMd: string; afterMd: string } | null {
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!targetEl.contains(range.startContainer)) return null;
+  if (findClosestListItem(range.startContainer, targetEl)) return null;
+
+  const workingRange = range.cloneRange();
+  if (!workingRange.collapsed) {
+    workingRange.deleteContents();
+  }
+
+  const beforeRange = document.createRange();
+  beforeRange.selectNodeContents(targetEl);
+  beforeRange.setEnd(workingRange.startContainer, workingRange.startOffset);
+
+  const afterRange = document.createRange();
+  afterRange.selectNodeContents(targetEl);
+  afterRange.setStart(workingRange.startContainer, workingRange.startOffset);
+
+  return {
+    beforeMd: serializeFragmentAsParagraph(beforeRange.cloneContents()),
+    afterMd: serializeFragmentAsParagraph(afterRange.cloneContents()),
+  };
+}
+
+function getAfterCaretMarkdown(targetEl: HTMLElement): string {
+  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (!sel || sel.rangeCount === 0) return '';
+  const range = sel.getRangeAt(0);
+  if (!targetEl.contains(range.startContainer)) return '';
+  const afterRange = document.createRange();
+  afterRange.selectNodeContents(targetEl);
+  afterRange.setStart(range.startContainer, range.startOffset);
+  return serializeFragmentAsParagraph(afterRange.cloneContents());
+}
+
+function buildLiveTriggerMarkdown(trigger: LiveMarkdownTrigger, afterMd: string): string {
+  switch (trigger.kind) {
+    case 'heading':
+      return `${'#'.repeat(trigger.depth)} ${afterMd}`;
+    case 'bulletList':
+      return `- ${afterMd}`;
+    case 'orderedList':
+      return `${trigger.prefix}${afterMd}`;
+    case 'taskList':
+      return `- [${trigger.checked ? 'x' : ' '}] ${afterMd}`;
+    case 'blockquote':
+      return `> ${afterMd}`;
+    case 'thematicBreak':
+      return afterMd ? `---\n\n${afterMd}` : '---';
+    case 'code':
+      return `\`\`\`\n${afterMd}\n\`\`\``;
+  }
 }
 
 export function mountVisualBlockEditor(
@@ -596,8 +755,13 @@ export function mountVisualBlockEditor(
     codeTextarea.addEventListener('input', () => {
       syncCodeRows();
       notifyDirty(codeTextarea.value !== initialVal);
+      callbacks.onContentChange?.(wrapValue(codeTextarea.value));
     });
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         commit();
@@ -678,7 +842,9 @@ export function mountVisualBlockEditor(
 
     const onImageInput = () => {
       if (previewImg) previewImg.alt = altInput.value;
-      notifyDirty(buildImageMd() !== block.raw);
+      const nextMd = buildImageMd();
+      notifyDirty(nextMd !== block.raw);
+      callbacks.onContentChange?.(nextMd);
     };
 
     altInput.addEventListener('input', onImageInput);
@@ -687,6 +853,10 @@ export function mountVisualBlockEditor(
     imageEditor.querySelector('.sb-img-cancel')?.addEventListener('click', cancel);
 
     const onInputKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) {
         e.preventDefault();
         commit();
@@ -754,10 +924,28 @@ export function mountVisualBlockEditor(
   };
 
   const checkVisualDirty = () => {
-    notifyDirty(htmlToMarkdown(blockEl, block.type) !== block.raw);
+    const md = htmlToMarkdown(blockEl, block.type);
+    notifyDirty(md !== block.raw);
+    callbacks.onContentChange?.(md);
   };
 
   const onVisualInput = () => {
+    if (block.type === 'list' && convertTypedTaskMarkerInListItem(targetEl)) {
+      checkVisualDirty();
+      return;
+    }
+    if (block.type === 'paragraph' && callbacks.onLiveBlockConvert) {
+      const caretInfoForTrigger = getTextBeforeCaret(targetEl);
+      const beforeText = caretInfoForTrigger?.text ?? (targetEl.textContent ?? '');
+      const trigger = detectLiveMarkdownTrigger(beforeText);
+      if (trigger) {
+        const afterMd = caretInfoForTrigger ? getAfterCaretMarkdown(targetEl) : '';
+        const convertedMd = buildLiveTriggerMarkdown(trigger, afterMd);
+        if (callbacks.onLiveBlockConvert(convertedMd, trigger)) {
+          return;
+        }
+      }
+    }
     if (convertTypedListMarker(targetEl)) {
       checkVisualDirty();
       return;
@@ -841,6 +1029,40 @@ export function mountVisualBlockEditor(
           return;
         }
       }
+      if (slashMenuOpen && callbacks.onSlashCommand?.onKeyDown?.(e)) {
+        e.preventDefault();
+        return;
+      }
+      if (
+        e.key === 'Enter' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        applyInlineFormat(targetEl, 'br');
+        checkVisualDirty();
+        return;
+      }
+      if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        !slashMenuOpen &&
+        block.type === 'paragraph' &&
+        callbacks.onSplitParagraph
+      ) {
+        const split = splitParagraphAtSelection(targetEl);
+        if (split && callbacks.onSplitParagraph(split.beforeMd, split.afterMd)) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (
         e.key === 'Enter' &&
         !e.shiftKey &&
@@ -883,7 +1105,7 @@ export function mountVisualBlockEditor(
   toolbar.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button');
     if (!btn) return;
-    const fmt = btn.dataset.fmt as 'bold' | 'italic' | 'underline' | 'code' | 'link' | 'br' | undefined;
+    const fmt = btn.dataset.fmt as 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'link' | 'br' | undefined;
     if (!fmt) return;
     if (fmt === 'link') {
       openLinkPopover(btn, targetEl, toolbar, checkVisualDirty);
