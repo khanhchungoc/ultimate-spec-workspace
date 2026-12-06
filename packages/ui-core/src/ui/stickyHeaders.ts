@@ -69,6 +69,22 @@ export function headingJumpOffset(showBreadcrumbBar: boolean): number {
 export function headingActiveThreshold(showBreadcrumbBar: boolean): number {
   return headingJumpOffset(showBreadcrumbBar) + 4;
 }
+/**
+ * Resolves the jump scroll-margin and active-heading threshold from measured
+ * sticky bar heights, keeping the active threshold strictly below the jump
+ * landing line so a jumped-to heading is always marked current.
+ */
+export function computeHeadingJumpOffsets(
+  toolbarHeight: number,
+  breadcrumbHeight: number,
+  showBreadcrumbBar: boolean
+): { jumpOffset: number; activeThreshold: number } {
+  const baseJump = headingJumpOffset(showBreadcrumbBar);
+  const measuredJump = Math.ceil(toolbarHeight + (showBreadcrumbBar ? breadcrumbHeight : 0) + 4);
+  const jumpOffset = Math.max(baseJump, measuredJump);
+  const activeThreshold = Math.max(headingActiveThreshold(showBreadcrumbBar), jumpOffset + 4);
+  return { jumpOffset, activeThreshold };
+}
 export const HEADING_JUMP_OFFSET = headingJumpOffset(true);
 export const HEADING_ACTIVE_THRESHOLD = headingActiveThreshold(true);
 
