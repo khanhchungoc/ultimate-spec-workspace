@@ -882,3 +882,52 @@ test('mermaid card: hello without source, save path replies and accepts any stri
     restore(s);
   }
 });
+
+test('mountDiagramCard renders Mermaid inside a scoped offscreen container and removes it on parse error', async () => {
+  const doc = new MockDocument();
+  const host = doc.createElement('div') as unknown as HTMLElement;
+  const prevMermaid = (globalThis as Record<string, unknown>).mermaid;
+  let capturedContainer: MockElement | undefined;
+
+  (globalThis as Record<string, unknown>).mermaid = {
+    initialize() {},
+    async render(id: string, _code: string, container?: Element) {
+      capturedContainer = container as unknown as MockElement;
+      if (container) {
+        const errSvg = doc.createElement('svg');
+        (errSvg as unknown as { id: string }).id = `d${id}`;
+        errSvg.innerHTML = '<text>Syntax error in text</text>';
+        (container as unknown as MockElement).appendChild(errSvg);
+      }
+      throw new Error('Syntax error in text');
+    },
+  };
+
+  try {
+    const handle = mountDiagramCard(
+      host,
+      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n  broken ->' },
+      'stateDiagram-v2\n  broken ->',
+      { theme: 'light' }
+    );
+
+    await new Promise((r) => setTimeout(r, 15));
+
+    assert.ok(capturedContainer, 'expected mermaid.render to receive a scoped offscreen container');
+    assert.equal(capturedContainer.parentNode, null, 'offscreen container must be removed from document.body on error');
+    assert.equal(doc.body.children.length, 0, 'no leaked error SVG may remain in document.body');
+
+    const hostMock = host as unknown as MockElement;
+    const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
+    assert.ok(stage.innerHTML.includes('sb-diagram-mermaid-offline'));
+    assert.ok(stage.innerHTML.includes('Mermaid render failed'));
+
+    handle.destroy();
+  } finally {
+    if (prevMermaid !== undefined) {
+      (globalThis as Record<string, unknown>).mermaid = prevMermaid;
+    } else {
+      delete (globalThis as Record<string, unknown>).mermaid;
+    }
+  }
+});

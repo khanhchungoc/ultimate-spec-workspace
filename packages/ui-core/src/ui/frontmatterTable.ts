@@ -11,7 +11,13 @@ import type { DateValue } from '../markdown/frontmatter.ts';
 import { renderFrontmatterValueHtml, splitInlineList, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { resolveInsertTarget } from './tableEditor.ts';
-import { computeInsertLayout, computeRowHandlePosition, createInsertHoverStrips, makeInsertLineClickable } from './tableSelection.ts';
+import {
+  computeInsertLayout,
+  computeRowHandlePosition,
+  computeTableMenuPosition,
+  createInsertHoverStrips,
+  makeInsertLineClickable,
+} from './tableSelection.ts';
 
 export interface FrontmatterTableOptions {
   entries: FrontmatterEntry[];
@@ -205,6 +211,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     };
 
     keyEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         valueEl.focus();
@@ -214,6 +224,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       }
     });
     valueEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.stopPropagation();
+        return;
+      }
       if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
         commit(true);
@@ -354,6 +368,10 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         done = false;
       });
       value.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+          e.stopPropagation();
+          return;
+        }
         if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
           e.preventDefault();
           commit();
@@ -446,13 +464,17 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     ctxMenu.style.display = 'block';
     const hostRect = host.getBoundingClientRect();
     const btnRect = rowHandleBtn.getBoundingClientRect();
-    const menuWidth = ctxMenu.offsetWidth || 180;
-    const left = Math.max(0, Math.min(Math.max(0, host.clientWidth - menuWidth), btnRect.left - hostRect.left));
-    const top = Math.round(btnRect.bottom - hostRect.top + 4);
-    ctxMenu.style.top = `${top}px`;
-    ctxMenu.style.left = `${Math.round(left)}px`;
+    const pos = computeTableMenuPosition(
+      btnRect,
+      { top: hostRect.top, left: hostRect.left, width: host.clientWidth },
+      { width: ctxMenu.offsetWidth || 180, height: ctxMenu.offsetHeight || 120 },
+      window.innerHeight || 720
+    );
+    ctxMenu.classList.toggle('is-open-up', pos.flipped);
+    ctxMenu.style.top = `${pos.top}px`;
+    ctxMenu.style.left = `${pos.left}px`;
     // The Details panel clips anything past its edge (it animates open / closed), so grow it to hold the menu.
-    host.style.minHeight = `${top + ctxMenu.offsetHeight + 4}px`;
+    host.style.minHeight = pos.flipped ? '' : `${pos.top + ctxMenu.offsetHeight + 4}px`;
     document.addEventListener('mousedown', onOutsideMouseDown, true);
     document.addEventListener('keydown', onMenuKeyDown, true);
   };

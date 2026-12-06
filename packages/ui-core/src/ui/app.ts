@@ -7,7 +7,13 @@ import {
   recordVisit,
   removeHistoryEntry,
 } from '../accessHistory.ts';
-import { mountAccessHistoryPage, type AccessHistoryPageHandle } from './accessHistoryPage.ts';
+import {
+  closeHistoryView as closeHistoryViewState,
+  mountAccessHistoryPage,
+  toggleHistoryView as toggleHistoryViewState,
+  type AccessHistoryPageHandle,
+  type HistoryViewToggleHost,
+} from './accessHistoryPage.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import type {
   AuthorUncertainty,
@@ -52,6 +58,7 @@ import {
 import { createAddressBar } from './addressBar.ts';
 import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
+import { renderMissingFilePrompt } from './missingFilePrompt.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
@@ -146,7 +153,14 @@ import {
   isPlainTextFile,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
-import { applyInlineFormat, mountVisualBlockEditor, openLinkPopover, type EditorHandle } from './blockEditor.ts';
+import {
+  applyInlineFormat,
+  isCalloutTrailingLineEmpty,
+  mountVisualBlockEditor,
+  openLinkPopover,
+  stripSlashQueryAtCaret,
+  type EditorHandle,
+} from './blockEditor.ts';
 import {
   buildFileMetadataEntries,
   createFileMetadataSection,
@@ -180,11 +194,13 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
-  headingActiveThreshold,
+  computeHeadingJumpOffsets,
   computeNearestScrollTop,
   headingJumpOffset,
+  STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
   computeStickyTableHeaderOffset,
+  computeSettingsPopoverPosition,
   shouldShowStickyTableScrollbar,
   type HeadingLayoutItem,
 } from './stickyHeaders.ts';
@@ -224,6 +240,7 @@ import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
+  computeTableMenuPosition,
   createInsertHoverStrips,
   makeInsertLineClickable,
   computeRowHandlePosition,
@@ -277,6 +294,23 @@ export interface ToolbarSaveUiState {
   canRedo: boolean;
   showSaveDot: boolean;
   dirtyStatusText: string;
+}
+
+/**
+ * Returns true when Ctrl+B should stay inside an editable block, table, or frontmatter input
+ * instead of toggling the left Workspace Files drawer.
+ */
+export function isEditableCtrlBTarget(target: EventTarget | null): boolean {
+  const el =
+    target && typeof (target as Node).nodeType === 'number'
+      ? ((target as Node).nodeType === 1
+          ? (target as Element)
+          : (target as Node).parentElement)
+      : null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return Boolean(
+    el.closest('input, textarea, select, [contenteditable="true"], .sb-editing, .sb-table-editor, .sb-frontmatter-table')
+  );
 }
 
 /** Pure state derivation for the top bar's edit cluster (Undo/Redo, Discard, Save). */
@@ -663,45 +697,50 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
+  function renderAccessHistoryView() {
+    docEl.style.minHeight = '';
+    lastRenderedPath = '';
+    conflictHostEl.innerHTML = '';
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+    if (activeHomePage) {
+      activeHomePage.destroy();
+      activeHomePage = null;
+    }
+    if (activeHistoryPage) {
+      activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    } else {
+      activeHistoryPage = mountAccessHistoryPage(
+        docEl,
+        { entries: accessHistory, knownPaths },
+        {
+          onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
+          onRemoveEntry: (id) => {
+            accessHistory = removeHistoryEntry(accessHistory, id);
+            void adapter.saveAccessHistory?.(accessHistory);
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+          },
+          onClearHistory: (range: ClearHistoryRange) => {
+            accessHistory = clearHistoryByRange(accessHistory, range);
+            void adapter.saveAccessHistory?.(accessHistory);
+            activeHistoryPage?.update({ entries: accessHistory, knownPaths });
+          },
+          onClose: () => closeHistoryView(),
+        }
+      );
+      activeHistoryPage.focusSearch();
+    }
+    scheduleStickyUpdate();
+  }
+
   function updateAddressBarBookmark() {
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -772,6 +811,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     void loadFile(HISTORY_VIEW_PATH, null, options);
+  }
+
+  const historyToggleHost: HistoryViewToggleHost = {
+    getActivePath: () => activePath,
+    canGoBack: () => navHistory.canGoBack(),
+    goBack: () => navigateBack(),
+    openHome: () => void loadFile('', null),
+    openHistory: () => openHistoryView(),
+  };
+
+  function closeHistoryView() {
+    closeHistoryViewState(historyToggleHost);
+  }
+
+  function toggleHistoryView() {
+    toggleHistoryViewState(historyToggleHost);
   }
 
   function recordRecentFile(relPath: string) {
@@ -1194,6 +1249,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onAddFileNote: (path, anchor) =>
         openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
       fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
+      canReveal: !dockedPanel,
       addWorkspaceFolder: adapter.addWorkspaceFolder,
       removeWorkspaceFolder: adapter.removeWorkspaceFolder,
     });
@@ -1721,15 +1777,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  let pendingHeadingJump: { target: HTMLElement; offset: number; expiresAt: number } | null = null;
+  const clearPendingHeadingJump = () => {
+    pendingHeadingJump = null;
+  };
+  window.addEventListener('wheel', clearPendingHeadingJump, { passive: true });
+  window.addEventListener('touchstart', clearPendingHeadingJump, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'PageUp' ||
+      e.key === 'PageDown' ||
+      e.key === 'Home' ||
+      e.key === 'End' ||
+      e.key === ' '
+    ) {
+      clearPendingHeadingJump();
+    }
+  }, { passive: true });
+
   function scrollHeadingIntoView(target: HTMLElement) {
     const toolbarH = toolbarEl.getBoundingClientRect().height;
-    const breadcrumbH = hideHeadingBar ? 0 : breadcrumbsEl.getBoundingClientRect().height || 32;
-    const offset = Math.max(
-      headingJumpOffset(!hideHeadingBar),
-      Math.ceil(toolbarH + breadcrumbH + 8)
-    );
-    target.style.scrollMarginTop = `${offset}px`;
+    const breadcrumbH = hideHeadingBar
+      ? 0
+      : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
+    const { jumpOffset } = computeHeadingJumpOffsets(toolbarH, breadcrumbH, !hideHeadingBar);
+    pendingHeadingJump = {
+      target,
+      offset: jumpOffset,
+      expiresAt: Date.now() + 1500,
+    };
+    target.style.scrollMarginTop = `${jumpOffset}px`;
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scheduleStickyUpdate();
   }
 
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
@@ -1849,10 +1930,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
 
 
+  function positionSettingsPopover() {
+    const btnRect = settingsBtnEl.getBoundingClientRect();
+    if (btnRect.width === 0 && btnRect.height === 0) return;
+    const pos = computeSettingsPopoverPosition(
+      btnRect,
+      { width: settingsPopEl.offsetWidth || 240, height: settingsPopEl.offsetHeight || 280 },
+      { width: window.innerWidth || 1280, height: window.innerHeight || 720 }
+    );
+    settingsPopEl.style.top = `${pos.top}px`;
+    settingsPopEl.style.left = `${pos.left}px`;
+    settingsPopEl.style.right = 'auto';
+  }
+
   function setSettingsOpen(open: boolean) {
     settingsPopEl.classList.toggle('open', open);
     settingsBtnEl.classList.toggle('active', open);
     settingsBtnEl.setAttribute('aria-expanded', String(open));
+    if (open) {
+      positionSettingsPopover();
+    }
     if (open && !dockedPanel && !drawerPinned && drawerEl.classList.contains('open')) {
       void toggleDrawer(false);
     }
@@ -2262,7 +2359,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isMermaidFile(relPath)) {
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
-      currentText = await adapter.readFile(relPath);
+      try {
+        currentText = await adapter.readFile(relPath);
+      } catch {
+        if (loadSeq !== activeLoadSeq) return;
+        showMissingFile(relPath);
+        return;
+      }
       if (loadSeq !== activeLoadSeq) return;
       savedText = currentText;
       lastReviewedText = currentText;
@@ -2312,14 +2415,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       resetActiveFileMetadata();
     }
-    const [diskText, reviewedCopy] = await Promise.all([
-      options?.preloaded?.text !== undefined ? Promise.resolve(options.preloaded.text) : adapter.readFile(relPath),
-      options?.preloaded?.reviewedCopy !== undefined
-        ? Promise.resolve(options.preloaded.reviewedCopy)
-        : isMarkdownFile(relPath)
-          ? loadReviewedCopy(relPath)
-          : Promise.resolve(null),
-    ]);
+    let diskText: string;
+    let reviewedCopy: string | null;
+    try {
+      [diskText, reviewedCopy] = await Promise.all([
+        options?.preloaded?.text !== undefined ? Promise.resolve(options.preloaded.text) : adapter.readFile(relPath),
+        options?.preloaded?.reviewedCopy !== undefined
+          ? Promise.resolve(options.preloaded.reviewedCopy)
+          : isMarkdownFile(relPath)
+            ? loadReviewedCopy(relPath)
+            : Promise.resolve(null),
+      ]);
+    } catch {
+      if (loadSeq !== activeLoadSeq) return;
+      showMissingFile(relPath);
+      return;
+    }
     if (loadSeq !== activeLoadSeq) return;
     currentText = diskText;
     savedText = currentText;
@@ -2468,6 +2579,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       window.scrollTo(0, 0);
     }
+  }
+
+  function showMissingFile(relPath: string) {
+    setReadOnlyBinaryToolbar(true);
+    currentText = '';
+    savedText = '';
+    lastReviewedText = '';
+    diffEntries = [];
+    syncFocusModeClasses();
+    htmlDiagrams = {};
+    diagramEntries = [];
+    diagramHandles.forEach((h) => h.destroy());
+    diagramHandles = [];
+    renderedDiagrams = [];
+    lastRenderedPath = '';
+    jumpPill.update(diffEntries);
+    updateSaveUi();
+    conflictHostEl.innerHTML = '';
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+    setFilepath(relPath);
+    renderMissingFilePrompt(docEl, {
+      path: relPath,
+      canCreate: !adapter.capabilities.readOnly,
+      onCreate: async () => {
+        const slash = relPath.lastIndexOf('/');
+        const dir = slash > 0 ? relPath.slice(0, slash) : '';
+        const name = slash >= 0 ? relPath.slice(slash + 1) : relPath;
+        let targetPath = relPath;
+        if (adapter.fileOp) {
+          const res = await adapter.fileOp({ op: 'newFile', dir, name });
+          if (res.paths[0]) targetPath = res.paths[0];
+        } else {
+          const ext = getFileExtension(name).toLowerCase();
+          const title = ext ? name.slice(0, -ext.length) : name;
+          await adapter.saveFile(relPath, ext === '.md' || !ext ? `# ${title}\n` : '');
+        }
+        await fileBrowser.reload();
+        await loadFile(targetPath, null);
+      },
+      onGoHome: () => {
+        void loadFile('');
+      },
+    });
+    scheduleStickyUpdate();
   }
 
   function applyStickyOffsetsIn(container: HTMLElement) {
@@ -2685,7 +2846,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         });
       });
 
-      const trail = computeActiveHeadingTrail(headingItems, headingActiveThreshold(!hideHeadingBar));
+      const breadcrumbH = hideHeadingBar
+        ? 0
+        : (breadcrumbsEl.hidden ? STICKY_BREADCRUMB_HEIGHT : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT);
+      const { activeThreshold } = computeHeadingJumpOffsets(
+        toolbarEl.getBoundingClientRect().height || toolbarBottom,
+        breadcrumbH,
+        !hideHeadingBar
+      );
+      const trail = computeActiveHeadingTrail(headingItems, activeThreshold);
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
       // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
       const outlineItem = [...trail].reverse().find((item) => item.depth <= 3);
@@ -2794,15 +2963,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function applyHistoryStep(direction: 'undo' | 'redo') {
     if (!activePath || !isMarkdownFile(activePath)) return;
     if (activeEditor) {
-      if (activeEditorDirty) {
-        activeEditor.handle.commit();
+      const editorToClose = activeEditor;
+      activeEditor = null;
+      editingBlockId = null;
+      activeEditorDirty = false;
+      setEditingToolbar(false);
+      if (editorToClose.handle.detach) {
+        editorToClose.handle.detach();
       } else {
-        const editorToCancel = activeEditor;
-        activeEditor = null;
-        editingBlockId = null;
-        activeEditorDirty = false;
-        setEditingToolbar(false);
-        editorToCancel.handle.cancel();
+        editorToClose.handle.cancel();
       }
     }
     const targetText = direction === 'undo' ? docHistory.undo() : docHistory.redo();
@@ -3491,10 +3660,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyStickyOffsets();
   }
 
-  // Document width the tables were last sized for (the side panels can change it after a render).
+  // Document width/height changes after initial render (panels, lazy-rendered diagrams, images).
   let tablesSizedForWidth = 0;
+  let lastObservedDocHeight = 0;
   let refitTimer: ReturnType<typeof setTimeout> | null = null;
   new ResizeObserver(() => {
+    const curHeight = docEl.scrollHeight;
+    if (curHeight !== lastObservedDocHeight) {
+      lastObservedDocHeight = curHeight;
+      if (pendingHeadingJump) {
+        if (Date.now() < pendingHeadingJump.expiresAt && pendingHeadingJump.target.isConnected) {
+          const delta = pendingHeadingJump.target.getBoundingClientRect().top - pendingHeadingJump.offset;
+          if (Math.abs(delta) > 1) {
+            window.scrollTo(0, Math.max(0, window.scrollY + delta));
+          }
+        } else {
+          pendingHeadingJump = null;
+        }
+      }
+      scheduleStickyUpdate();
+    }
     if (!tablesSizedForWidth || docEl.clientWidth === tablesSizedForWidth) return;
     if (refitTimer) clearTimeout(refitTimer);
     refitTimer = setTimeout(refitAutoTables, 80);
@@ -4068,11 +4253,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ctxMenu.style.display = 'block';
       const wrapperRect = wrapper.getBoundingClientRect();
       const btnRect = anchorBtn.getBoundingClientRect();
-      const menuWidth = ctxMenu.offsetWidth || 180;
-      const rawLeft = btnRect.left - wrapperRect.left;
-      const clampedLeft = Math.max(0, Math.min(Math.max(0, wrapper.clientWidth - menuWidth), rawLeft));
-      ctxMenu.style.top = `${Math.round(btnRect.bottom - wrapperRect.top + 4)}px`;
-      ctxMenu.style.left = `${Math.round(clampedLeft)}px`;
+      const pos = computeTableMenuPosition(
+        btnRect,
+        { top: wrapperRect.top, left: wrapperRect.left, width: wrapper.clientWidth },
+        { width: ctxMenu.offsetWidth || 180, height: ctxMenu.offsetHeight || 200 },
+        window.innerHeight || 720
+      );
+      ctxMenu.classList.toggle('is-open-up', pos.flipped);
+      ctxMenu.style.top = `${pos.top}px`;
+      ctxMenu.style.left = `${pos.left}px`;
     };
 
     rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
@@ -4722,14 +4911,145 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
+    const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
+    let liveStartLine = block.startLine;
+    let liveEndLine = block.endLine;
+    const syncLiveRange = (md: string) => {
+      const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, md);
+      liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
+      if (nextText !== currentText) {
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+      }
+    };
+
     const handle: EditorHandle = mountVisualBlockEditor(blockEl, block, {
       toolbarHost: editHostEl,
       initialCaret,
       initialPoint,
+      onSlashCommand: isCalloutBlock
+        ? {
+            onOpen: (query) => {
+              actionBarAnchor = {
+                blockId: block.id,
+                afterLine: block.endLine,
+                target: { kind: 'block', line: block.startLine },
+              };
+              activeCalloutSlashCleanup = () => {
+                stripSlashQueryAtCaret(blockEl);
+                const startLine = block.startLine;
+                activeEditor?.handle.commit();
+                const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+                if (refreshed) actionBarAnchor.afterLine = refreshed.endLine;
+              };
+              actionBar.openInsertMenu(blockEl);
+              actionBar.setMenuFilter(query);
+            },
+            onFilter: (query) => {
+              actionBar.setMenuFilter(query);
+            },
+            onKeyDown: (e) => {
+              if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+                return actionBar.focusMenu();
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                return actionBar.pickFirstMenuItem();
+              }
+              return false;
+            },
+            onClose: () => {
+              activeCalloutSlashCleanup = null;
+              if (actionBar.getMode() === 'insert') actionBar.close();
+            },
+          }
+        : undefined,
+      onContentChange: syncLiveRange,
+      onSplitParagraph: (beforeMd, afterMd) => {
+        if (!activePath) return false;
+        const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+        const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
+        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : beforeMd;
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToClose?.handle.detach?.();
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        if (!afterMd) {
+          const firstIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+          const firstBlock = firstIdx >= 0 ? refreshedBlocks[firstIdx] : null;
+          const firstEl = firstBlock
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(firstBlock.id)}"]`) as HTMLElement | null)
+            : null;
+          if (firstBlock && firstEl) {
+            openInsertDraft(firstBlock.endLine, firstEl);
+          }
+          return true;
+        }
+
+        const secondStartLine = liveStartLine + beforeLines.length + 1;
+        const secondIdx = refreshedBlocks.findIndex((b) => b.startLine === secondStartLine);
+        const secondBlock = secondIdx >= 0 ? refreshedBlocks[secondIdx] : null;
+        const secondEl = secondBlock
+          ? (docEl.querySelector(`[data-block-id="${CSS.escape(secondBlock.id)}"]`) as HTMLElement | null)
+          : null;
+        if (secondBlock && secondEl) {
+          openBlockEditor(secondEl, refreshedBlocks, secondIdx, undefined, undefined, 'start');
+        }
+        return true;
+      },
+      onLiveBlockConvert: (convertedMd, trigger) => {
+        if (!activePath) return false;
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, convertedMd);
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToClose?.handle.detach?.();
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+
+        const refreshedBlocks = parseSpecBlocks(currentText);
+        const targetIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+        const targetBlock = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
+        const targetEl = targetBlock
+          ? (docEl.querySelector(`[data-block-id="${CSS.escape(targetBlock.id)}"]`) as HTMLElement | null)
+          : null;
+        if (targetBlock && targetEl) {
+          if (trigger.kind === 'thematicBreak') {
+            openInsertDraft(targetBlock.endLine, targetEl);
+          } else {
+            openBlockEditor(targetEl, refreshedBlocks, targetIdx, undefined, undefined, 'end');
+          }
+        }
+        return true;
+      },
       onEnterAtEnd: () => {
+        if (isCalloutBlock) {
+          if (!isCalloutTrailingLineEmpty(blockEl)) return false;
+          const startLine = block.startLine;
+          activeEditor?.handle.commit();
+          const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+          const refreshedEl = refreshed
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
+            : null;
+          openInsertDraft(refreshed?.endLine ?? block.endLine, refreshedEl);
+          return true;
+        }
         if (block.type !== 'heading' || blockIdx !== blocks.length - 1) return false;
         activeEditor?.handle.commit();
-        openInsertDraft(block.endLine, blockEl);
+        openInsertDraft(liveEndLine, blockEl);
         return true;
       },
       onNavigate: (dir) => {
@@ -4764,7 +5084,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onSave: (md) => {
         activeEditorDirty = false;
         setEditingToolbar(false);
-        saveBlockReplacement(block, md);
+        saveBlockReplacement({ ...block, startLine: liveStartLine, endLine: liveEndLine }, md);
       },
       onCancel: () => {
         editingBlockId = null;
@@ -5136,43 +5456,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setFilepath(activePath || 'No file selected');
 
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -5965,43 +6249,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     hostEl.innerHTML = '';
     if (activePath === HISTORY_VIEW_PATH) {
-      docEl.style.minHeight = '';
-      lastRenderedPath = '';
-      conflictHostEl.innerHTML = '';
-      hasRightPanelContent = false;
-      activeOutlineHostEl = null;
-      activeCommentsHostEl = null;
-      openCommentsCount = 0;
-      commentsController.clearHighlights();
-      rightPanelEl.innerHTML = '';
-      applyRightPanelLayout();
-      if (activeHomePage) {
-        activeHomePage.destroy();
-        activeHomePage = null;
-      }
-      if (activeHistoryPage) {
-        activeHistoryPage.update({ entries: accessHistory, knownPaths });
-      } else {
-        activeHistoryPage = mountAccessHistoryPage(
-          docEl,
-          { entries: accessHistory, knownPaths },
-          {
-            onOpenEntry: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug ?? null),
-            onRemoveEntry: (id) => {
-              accessHistory = removeHistoryEntry(accessHistory, id);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-            onClearHistory: (range: ClearHistoryRange) => {
-              accessHistory = clearHistoryByRange(accessHistory, range);
-              void adapter.saveAccessHistory?.(accessHistory);
-              activeHistoryPage?.update({ entries: accessHistory, knownPaths });
-            },
-          }
-        );
-        activeHistoryPage.focusSearch();
-      }
-      scheduleStickyUpdate();
+      renderAccessHistoryView();
       return;
     }
 
@@ -6879,7 +7127,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
-  accessHistoryBtnEl.addEventListener('click', () => openHistoryView());
+  accessHistoryBtnEl.addEventListener('click', () => toggleHistoryView());
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
@@ -7311,13 +7559,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               initialCell = { row: rowIdx, col: cellEl.cellIndex };
             }
           }
+          const preRoot = getEditableContentRoot(blockEl, block.type) ?? blockEl;
+          const startOff =
+            block.type !== 'table' && preRoot.contains(range.startContainer)
+              ? getTextOffsetInElement(preRoot, range.startContainer, range.startOffset)
+              : -1;
+          const endOff =
+            block.type !== 'table' && preRoot.contains(range.endContainer)
+              ? getTextOffsetInElement(preRoot, range.endContainer, range.endOffset)
+              : -1;
           const rangeLines = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
           openBlockEditor(blockEl, blocks, idx, rangeLines, initialCell);
           editableEl =
             (blockEl.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
             (blockEl.querySelector('[contenteditable="true"]') as HTMLElement | null);
           if (editableEl) {
-            selectTextInElement(editableEl, selectedStr);
+            if (startOff >= 0 && endOff >= startOff) {
+              const sPt = resolveTextOffsetPoint(editableEl, startOff);
+              const ePt = resolveTextOffsetPoint(editableEl, endOff);
+              const r = document.createRange();
+              r.setStart(sPt.node, sPt.offset);
+              r.setEnd(ePt.node, ePt.offset);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            } else {
+              selectTextInElement(editableEl, selectedStr);
+            }
           }
         }
       }
@@ -7618,6 +7885,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     deleteRange(range.startLine, range.endLine);
   }
 
+  let activeCalloutSlashCleanup: (() => void) | null = null;
   const actionBar = createActionBar(rootEl, {
     onInlineFormat: (cmd, triggerBtn) => {
       applySelectionInlineFormat(cmd, triggerBtn);
@@ -7626,6 +7894,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applySelectionClearFormatting();
     },
     onInsertSyntax: (kind) => {
+      activeCalloutSlashCleanup?.();
+      activeCalloutSlashCleanup = null;
       discardInsertDraft();
       insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
     },
@@ -7979,7 +8249,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
         const activeTarget = document.activeElement as HTMLElement | null;
-        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn')) {
+        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-link-popover')) {
           hideSelectionBar();
         }
       }
@@ -8235,7 +8505,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       actionBar.isOpen() &&
       !actionBar.contains(target) &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-insert-draft')
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-insert-draft, .sb-link-popover')
     ) {
       actionBar.close();
     }
@@ -8304,6 +8574,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('#sb-cancel-btn') &&
       !target.closest('#sb-undo-btn') &&
       !target.closest('#sb-redo-btn') &&
+      !target.closest('.sb-link-popover') &&
       !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
@@ -8555,9 +8826,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if (changes && e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
       e.preventDefault();
       changes.nextFile(e.code === 'BracketRight' ? 1 : -1);
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !hostFileList) {
-      e.preventDefault();
-      void toggleDrawer();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b' && !hostFileList) {
+      if (!isEditableCtrlBTarget(e.target)) {
+        const info = getActiveDocSelection();
+        if (info && !e.shiftKey && applyCrossBlockFormat('bold')) {
+          e.preventDefault();
+          e.stopPropagation();
+        } else {
+          e.preventDefault();
+          void toggleDrawer();
+        }
+      }
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
       e.preventDefault();
       // With a selection: quick quote (or a note in review mode). Without one: start review mode.
@@ -8575,9 +8854,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target?.closest('input, textarea, [contenteditable="true"]')
       );
       const canFallbackHistory = Boolean(
-        activeEditor &&
-          !activeEditorDirty &&
-          (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
+        activeEditor && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
       );
       if (!isEditingText || canFallbackHistory) {
         e.preventDefault();
@@ -8593,7 +8870,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isEditingText = Boolean(
         target?.closest('input, textarea, [contenteditable="true"]')
       );
-      const canFallbackRedo = Boolean(activeEditor && !activeEditorDirty && docHistory.canRedo());
+      const canFallbackRedo = Boolean(activeEditor && docHistory.canRedo());
       if (!isEditingText || canFallbackRedo) {
         e.preventDefault();
         e.stopPropagation();
@@ -8929,7 +9206,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     pendingHeadingSlug = null;
     scheduleViewStateSave();
   }, { passive: true });
-  window.addEventListener('resize', scheduleStickyUpdate, { passive: true });
+  window.addEventListener(
+    'resize',
+    () => {
+      scheduleStickyUpdate();
+      if (settingsPopEl.classList.contains('open')) positionSettingsPopover();
+    },
+    { passive: true }
+  );
 
   // ── Tab state (see viewState.ts) ──────────────────────────────────────────
 

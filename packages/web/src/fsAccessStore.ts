@@ -63,6 +63,9 @@ export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStor
         return null;
       }
     },
+    async createDir(path) {
+      await dirHandle(path, true);
+    },
     async remove(path) {
       const p = parts(path);
       const name = p.pop();

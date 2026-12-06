@@ -69,6 +69,22 @@ export function headingJumpOffset(showBreadcrumbBar: boolean): number {
 export function headingActiveThreshold(showBreadcrumbBar: boolean): number {
   return headingJumpOffset(showBreadcrumbBar) + 4;
 }
+/**
+ * Resolves the jump scroll-margin and active-heading threshold from measured
+ * sticky bar heights, keeping the active threshold strictly below the jump
+ * landing line so a jumped-to heading is always marked current.
+ */
+export function computeHeadingJumpOffsets(
+  toolbarHeight: number,
+  breadcrumbHeight: number,
+  showBreadcrumbBar: boolean
+): { jumpOffset: number; activeThreshold: number } {
+  const baseJump = headingJumpOffset(showBreadcrumbBar);
+  const measuredJump = Math.ceil(toolbarHeight + (showBreadcrumbBar ? breadcrumbHeight : 0) + 4);
+  const jumpOffset = Math.max(baseJump, measuredJump);
+  const activeThreshold = Math.max(headingActiveThreshold(showBreadcrumbBar), jumpOffset + 4);
+  return { jumpOffset, activeThreshold };
+}
 export const HEADING_JUMP_OFFSET = headingJumpOffset(true);
 export const HEADING_ACTIVE_THRESHOLD = headingActiveThreshold(true);
 
@@ -112,4 +128,31 @@ export function shouldShowStickyTableScrollbar(
 export function splitFilePath(path: string): { dir: string; name: string } {
   const idx = path.lastIndexOf('/');
   return idx < 0 ? { dir: '', name: path } : { dir: path.slice(0, idx + 1), name: path.slice(idx + 1) };
+}
+
+export interface SettingsPopoverPosition {
+  top: number;
+  left: number;
+}
+
+/**
+ * Computes fixed viewport coordinates for the Settings popover anchored under
+ * the settings button, clamped inside the viewport.
+ */
+export function computeSettingsPopoverPosition(
+  buttonRect: { top: number; bottom: number; left: number; right: number },
+  popoverSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  margin = 8
+): SettingsPopoverPosition {
+  const gap = 6;
+  const maxTop = Math.max(margin, viewport.height - popoverSize.height - margin);
+  const fitsBelow = buttonRect.bottom + gap + popoverSize.height <= viewport.height - margin;
+  const fitsAbove = buttonRect.top - gap - popoverSize.height >= margin;
+  const rawTop =
+    !fitsBelow && fitsAbove ? buttonRect.top - gap - popoverSize.height : buttonRect.bottom + gap;
+  const top = Math.round(Math.max(margin, Math.min(maxTop, rawTop)));
+  const maxLeft = Math.max(margin, viewport.width - popoverSize.width - margin);
+  const left = Math.round(Math.max(margin, Math.min(maxLeft, buttonRect.right - popoverSize.width)));
+  return { top, left };
 }

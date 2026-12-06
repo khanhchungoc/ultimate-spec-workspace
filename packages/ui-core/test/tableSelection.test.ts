@@ -8,6 +8,7 @@ import {
   computeColHandlePosition,
   computeInsertLayout,
   computeRowHandlePosition,
+  computeTableMenuPosition,
   normalizeRect,
   rangeIndices,
   rectCellCount,
@@ -177,4 +178,22 @@ test('computeInsertLayout centres the + exactly on its guide line', () => {
   assert.equal(row.line.top + row.line.height / 2, row.marker.top);
   assert.equal(row.line.left, row.marker.left); // runs from the + across to the table's right edge
   assert.equal(row.line.left + row.line.width, 400 - base.wrapLeft);
+});
+
+test('computeTableMenuPosition opens downward with space and flips upward near viewport bottom', () => {
+  const down = computeTableMenuPosition(
+    { top: 100, bottom: 124, left: 200 },
+    { top: 80, left: 180, width: 500 },
+    { width: 180, height: 200 },
+    800
+  );
+  assert.deepEqual(down, { top: 48, left: 20, flipped: false });
+
+  const up = computeTableMenuPosition(
+    { top: 680, bottom: 704, left: 200 },
+    { top: 400, left: 180, width: 500 },
+    { width: 180, height: 200 },
+    750
+  );
+  assert.deepEqual(up, { top: 76, left: 20, flipped: true });
 });
