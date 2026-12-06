@@ -67,7 +67,7 @@ import {
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
 import { mountLazyDiagramCard, type LazyDiagramMountHandle } from '../diagrams/lazyDiagram.ts';
-import { computeBlockRenderKey } from './blockReuse.ts';
+import { computeBlockRenderKey, reconcileContainerChildren } from './blockReuse.ts';
 import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
 import {
   locateTextLines,
@@ -3428,13 +3428,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function attachSectionLeftTab(wrapper: HTMLElement, blocks: SpecBlock[], blockIdx: number) {
-    const block = blocks[blockIdx];
-    const sectionRange = getSectionLineRange(blocks, blockIdx);
-    const targets = getSectionMoveTargets(blocks, blockIdx);
+    const initialBlock = blocks[blockIdx];
+    const blockId = initialBlock.id;
+    const resolveLiveState = () => {
+      const liveBlocks = renderedBlocks.length > 0 ? renderedBlocks : blocks;
+      const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
+      let liveIdx =
+        idxAttr >= 0 && idxAttr < liveBlocks.length && liveBlocks[idxAttr].id === blockId
+          ? idxAttr
+          : liveBlocks.findIndex((b) => b.id === blockId);
+      if (liveIdx < 0) {
+        liveIdx = Math.min(blockIdx, Math.max(0, liveBlocks.length - 1));
+      }
+      const liveBlock = liveBlocks[liveIdx] ?? initialBlock;
+      const liveSectionRange = getSectionLineRange(liveBlocks, liveIdx);
+      const liveTargets = getSectionMoveTargets(liveBlocks, liveIdx);
+      return { liveBlocks, liveIdx, liveBlock, liveSectionRange, liveTargets };
+    };
     const gutterEl = document.createElement('div');
     gutterEl.className = 'sb-block-gutter';
 
-    const label = block.type === 'heading' ? 'Move section' : block.type === 'table' ? 'Move table' : 'Move block';
+    const label =
+      initialBlock.type === 'heading' ? 'Move section' : initialBlock.type === 'table' ? 'Move table' : 'Move block';
     const tabBtn = createLeftTabButton(label, 'sb-section-tab');
 
     const addBtn = document.createElement('button');
@@ -3448,12 +3463,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (activeEditor) {
         activeEditor.handle.commit();
       }
+      const { liveBlock, liveSectionRange } = resolveLiveState();
       const afterLine =
-        block.type === 'heading' && collapsedHeadings.has(block.id)
-          ? sectionRange.endLine
-          : block.endLine;
+        liveBlock.type === 'heading' && collapsedHeadings.has(liveBlock.id)
+          ? liveSectionRange.endLine
+          : liveBlock.endLine;
       const refreshedWrapper =
-        (docEl.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`) as HTMLElement | null) ?? wrapper;
+        (docEl.querySelector(`[data-block-id="${CSS.escape(liveBlock.id)}"]`) as HTMLElement | null) ?? wrapper;
       openInsertDraft(afterLine, refreshedWrapper, { openMenu: true });
     });
 
@@ -3462,30 +3478,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (activeEditor) {
         activeEditor.handle.commit();
       }
+      const { liveBlock, liveSectionRange } = resolveLiveState();
       const afterLine =
-        block.type === 'heading' && collapsedHeadings.has(block.id)
-          ? sectionRange.endLine
-          : block.endLine;
+        liveBlock.type === 'heading' && collapsedHeadings.has(liveBlock.id)
+          ? liveSectionRange.endLine
+          : liveBlock.endLine;
       const target: CommentTarget =
-        block.type === 'heading'
+        liveBlock.type === 'heading'
           ? {
               kind: 'section',
-              quote: block.raw.replace(/^#{1,6}\s+/, '').trim(),
-              line: block.startLine,
+              quote: liveBlock.raw.replace(/^#{1,6}\s+/, '').trim(),
+              line: liveBlock.startLine,
             }
-          : block.type === 'table'
+          : liveBlock.type === 'table'
             ? {
                 kind: 'table',
-                quote: block.table?.headers.filter(Boolean).join(' | '),
-                line: block.startLine,
+                quote: liveBlock.table?.headers.filter(Boolean).join(' | '),
+                line: liveBlock.startLine,
               }
-            : { kind: 'block', line: block.startLine };
-      actionBarAnchor = { blockId: block.id, afterLine, target };
+            : { kind: 'block', line: liveBlock.startLine };
+      actionBarAnchor = { blockId: liveBlock.id, afterLine, target };
       const refreshedBtn =
         (docEl.querySelector(
-          `[data-block-id="${CSS.escape(block.id)}"] .sb-section-tab`
+          `[data-block-id="${CSS.escape(liveBlock.id)}"] .sb-section-tab`
         ) as HTMLElement | null) ?? anchorEl;
-      actionBar.openAtElement(refreshedBtn, buildBlockActionContext(block, 'block'));
+      actionBar.openAtElement(refreshedBtn, buildBlockActionContext(liveBlock, 'block'));
     };
 
     // Thin "add here" line under the block: hover shows it, click opens the insert menu.
@@ -3509,56 +3526,59 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         docEl.querySelectorAll('.sb-block:not(.sb-diff-block):not(.sb-section-hidden)')
       ) as HTMLElement[];
 
-    const slotTargetAfterLine = (candidates: HTMLElement[], slotIdx: number): number => {
+    const slotTargetAfterLine = (liveBlocks: SpecBlock[], candidates: HTMLElement[], slotIdx: number): number => {
       if (slotIdx <= 0) return 0;
       const prevEl = candidates[slotIdx - 1];
       const prevIdx = Number(prevEl?.dataset.blockIdx ?? '-1');
-      const prevBlock = blocks[prevIdx];
+      const prevBlock = liveBlocks[prevIdx];
       if (!prevBlock) return 0;
       if (prevBlock.type === 'heading' && collapsedHeadings.has(prevBlock.id)) {
-        return getSectionLineRange(blocks, prevIdx).endLine;
+        return getSectionLineRange(liveBlocks, prevIdx).endLine;
       }
       if (slotIdx < candidates.length) {
         const nextIdx = Number(candidates[slotIdx]?.dataset.blockIdx ?? '-1');
-        if (nextIdx >= 0) {
-          return getSectionLineRange(blocks, nextIdx).startLine - 1;
+        if (nextIdx >= 0 && nextIdx < liveBlocks.length) {
+          return getSectionLineRange(liveBlocks, nextIdx).startLine - 1;
         }
       }
-      return getSectionLineRange(blocks, prevIdx).endLine;
+      return getSectionLineRange(liveBlocks, prevIdx).endLine;
     };
 
     attachLeftTabInteraction({
       tabEl: tabBtn,
       rootEl,
       onClickMenu: (el) => openBlockActions(el),
-      canMoveUp: () => targets.upAfterLine !== null,
-      canMoveDown: () => targets.downAfterLine !== null,
+      canMoveUp: () => resolveLiveState().liveTargets.upAfterLine !== null,
+      canMoveDown: () => resolveLiveState().liveTargets.downAfterLine !== null,
       onMoveUp: () => {
-        if (targets.upAfterLine !== null) {
-          moveRangeAfter(sectionRange.startLine, sectionRange.endLine, targets.upAfterLine);
+        const { liveSectionRange, liveTargets } = resolveLiveState();
+        if (liveTargets.upAfterLine !== null) {
+          moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, liveTargets.upAfterLine);
         }
       },
       onMoveDown: () => {
-        if (targets.downAfterLine !== null) {
-          moveRangeAfter(sectionRange.startLine, sectionRange.endLine, targets.downAfterLine);
+        const { liveSectionRange, liveTargets } = resolveLiveState();
+        if (liveTargets.downAfterLine !== null) {
+          moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, liveTargets.downAfterLine);
         }
       },
       getDragPlan: () => {
+        const { liveBlocks, liveSectionRange } = resolveLiveState();
         const candidates = resolveCandidates();
         const sourceElements = candidates.filter((el) => {
           const idx = Number(el.dataset.blockIdx ?? '-1');
-          return idx >= sectionRange.firstBlockIdx && idx <= sectionRange.lastBlockIdx;
+          return idx >= liveSectionRange.firstBlockIdx && idx <= liveSectionRange.lastBlockIdx;
         });
         return {
           candidates,
           sourceElements,
           isValidSlot: (slotIdx) => {
-            const afterLine = slotTargetAfterLine(candidates, slotIdx);
-            return afterLine < sectionRange.startLine - 1 || afterLine > sectionRange.endLine;
+            const afterLine = slotTargetAfterLine(liveBlocks, candidates, slotIdx);
+            return afterLine < liveSectionRange.startLine - 1 || afterLine > liveSectionRange.endLine;
           },
           onDropSlot: (slotIdx) => {
-            const afterLine = slotTargetAfterLine(candidates, slotIdx);
-            moveRangeAfter(sectionRange.startLine, sectionRange.endLine, afterLine);
+            const afterLine = slotTargetAfterLine(liveBlocks, candidates, slotIdx);
+            moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, afterLine);
           },
         };
       },
@@ -6005,7 +6025,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             toggle?.addEventListener('dblclick', (e) => {
               e.stopPropagation();
               // Its two clicks toggled twice, so the accordion is back as it was.
-              editDetailsSummary(toggle, block);
+              const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
+              const liveBlock =
+                (idxAttr >= 0 && renderedBlocks[idxAttr]?.id === block.id ? renderedBlocks[idxAttr] : null) ??
+                renderedBlocks.find((b) => b.id === block.id) ??
+                block;
+              editDetailsSummary(toggle, liveBlock);
             });
           }
           if (block.type === 'heading') {
@@ -6050,17 +6075,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     pushRemoved(removedAtEnd);
 
-    for (const child of nextChildren) {
-      docEl.appendChild(child);
-    }
-    for (const move of pendingDiagramMoves) {
-      moveElementPreservingState(move.wrapper, move.card, move.beforeNode);
-    }
-    for (const oldChild of oldChildren) {
-      if (oldChild.parentNode === docEl) {
-        docEl.removeChild(oldChild);
+    reconcileContainerChildren(docEl, oldChildren, nextChildren, () => {
+      for (const move of pendingDiagramMoves) {
+        moveElementPreservingState(move.wrapper, move.card, move.beforeNode);
       }
-    }
+    });
     for (const leftoverList of reusablePool.values()) {
       for (const leftover of leftoverList) {
         leftover.handle.destroy();

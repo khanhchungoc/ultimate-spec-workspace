@@ -33,3 +33,38 @@ export function computeBlockRenderKey(input: BlockRenderKeyInput): string {
     input.isEditing,
   ]);
 }
+
+export interface ReconcilableNode {
+  readonly parentNode: unknown;
+}
+
+export interface ReconcilableContainer<TNode extends ReconcilableNode> {
+  appendChild(node: TNode): TNode;
+  removeChild(node: TNode): TNode;
+}
+
+/**
+ * Reconciles a container's children to match `nextChildren` in order while
+ * keeping reused nodes connected and removing only obsolete `oldChildren`.
+ * `beforeRemoveObsolete` runs after `nextChildren` are mounted and before
+ * obsolete nodes are removed so stateful descendants (e.g. diagram iframes)
+ * can be moved while both old and new parents remain connected.
+ */
+export function reconcileContainerChildren<TNode extends ReconcilableNode>(
+  container: ReconcilableContainer<TNode>,
+  oldChildren: readonly TNode[],
+  nextChildren: readonly TNode[],
+  beforeRemoveObsolete?: () => void,
+): void {
+  for (const child of nextChildren) {
+    container.appendChild(child);
+  }
+  beforeRemoveObsolete?.();
+  const nextChildrenSet = new Set(nextChildren);
+  for (const oldChild of oldChildren) {
+    if (!nextChildrenSet.has(oldChild) && oldChild.parentNode === container) {
+      container.removeChild(oldChild);
+    }
+  }
+}
+
