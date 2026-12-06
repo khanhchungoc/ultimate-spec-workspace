@@ -15,7 +15,10 @@ import {
   handleEditorFormattingShortcut,
   handleListIndentKeyDown,
   isCaretOnEdgeLine,
+  isListItemEmpty,
+  outdentListItem,
   placeCaretAtEdge,
+  splitTaskListItem,
   type BlockNavDirection,
   type LiveMarkdownTrigger,
 } from './richEditHelpers.ts';
@@ -440,7 +443,10 @@ export function stripSlashQueryAtCaret(root: HTMLElement): boolean {
  * end of a callout (`.spec-alert`), so a second Enter can exit the callout.
  */
 export function isCalloutTrailingLineEmpty(alertEl: HTMLElement): boolean {
-  const body = (alertEl.querySelector('.spec-alert-body') as HTMLElement | null) ?? alertEl;
+  const body =
+    (alertEl.querySelector('.spec-alert-body') as HTMLElement | null) ??
+    (alertEl.querySelector('blockquote') as HTMLElement | null) ??
+    alertEl;
   const sel = typeof window !== 'undefined' ? window.getSelection() : null;
   if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
   const range = sel.getRangeAt(0);
@@ -1054,13 +1060,92 @@ export function mountVisualBlockEditor(
         !e.altKey &&
         !e.isComposing &&
         !slashMenuOpen &&
-        block.type === 'paragraph' &&
+        (block.type === 'paragraph' || block.type === 'heading') &&
         callbacks.onSplitParagraph
       ) {
         const split = splitParagraphAtSelection(targetEl);
-        if (split && callbacks.onSplitParagraph(split.beforeMd, split.afterMd)) {
-          e.preventDefault();
-          return;
+        if (split) {
+          let beforeMd = split.beforeMd;
+          if (block.type === 'heading') {
+            const match = targetEl.tagName.toLowerCase().match(/^h([1-6])$/);
+            const depth = match ? Number(match[1]) : (block.depth ?? 1);
+            beforeMd = `${'#'.repeat(depth)} ${split.beforeMd}`;
+          }
+          if (callbacks.onSplitParagraph(beforeMd, split.afterMd)) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+      if (
+        e.key === 'Enter' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        !slashMenuOpen &&
+        block.type === 'list'
+      ) {
+        const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        const li = range && range.collapsed ? findClosestListItem(range.startContainer, targetEl) : null;
+        if (li && range) {
+          if (isListItemEmpty(li)) {
+            e.preventDefault();
+            e.stopPropagation();
+            const parentList = li.parentElement;
+            const grandTag = parentList?.parentElement?.tagName.toLowerCase();
+            if (
+              parentList &&
+              parentList !== targetEl &&
+              (grandTag === 'li' || grandTag === 'ul' || grandTag === 'ol')
+            ) {
+              if (outdentListItem(li, targetEl, sel, false)) {
+                checkVisualDirty();
+              }
+              return;
+            }
+            if (parentList) {
+              const items = Array.from(parentList.children).filter(
+                (c): c is HTMLElement => c.tagName.toLowerCase() === 'li'
+              );
+              const liIdx = items.indexOf(li);
+              const beforeCount = liIdx > 0 ? liIdx : 0;
+              const afterItems = liIdx >= 0 ? items.slice(liIdx + 1) : [];
+              if (beforeCount > 0 && afterItems.length === 0 && callbacks.onSplitParagraph) {
+                li.remove();
+                const beforeMd = htmlToMarkdown(blockEl, 'list');
+                if (callbacks.onSplitParagraph(beforeMd, '')) return;
+              }
+              if (beforeCount > 0 && afterItems.length > 0 && callbacks.onSplitParagraph) {
+                li.remove();
+                const afterList = parentList.cloneNode(false) as HTMLElement;
+                if (afterList.tagName.toLowerCase() === 'ol') {
+                  const startAttr = Number(parentList.getAttribute('start'));
+                  const baseStart = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
+                  afterList.setAttribute('start', String(baseStart + beforeCount));
+                }
+                for (const afterLi of afterItems) {
+                  afterList.appendChild(afterLi);
+                }
+                const tempHost = parentList.ownerDocument.createElement('div');
+                tempHost.appendChild(afterList);
+                const beforeMd = htmlToMarkdown(blockEl, 'list');
+                const afterMd = htmlToMarkdown(tempHost, 'list');
+                if (callbacks.onSplitParagraph(beforeMd, afterMd)) return;
+              }
+            }
+            if (callbacks.onEnterAtEnd?.()) return;
+            return;
+          }
+          if (li.classList.contains('spec-task-item') || li.querySelector(':scope > .spec-task-row')) {
+            if (splitTaskListItem(li, range, sel)) {
+              e.preventDefault();
+              checkVisualDirty();
+              return;
+            }
+          }
         }
       }
       if (
