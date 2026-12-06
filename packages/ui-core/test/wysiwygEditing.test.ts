@@ -5,6 +5,7 @@ import { isBlockMarkerPrefix } from '../src/markdown/syntaxTransform.ts';
 import {
   detectLiveMarkdownTrigger,
   handleEditorFormattingShortcut,
+  isCaretAtBlockEdge,
 } from '../src/ui/richEditHelpers.ts';
 import { isCalloutTrailingLineEmpty, mountVisualBlockEditor } from '../src/ui/blockEditor.ts';
 import { createActionBar } from '../src/ui/actionBar.ts';
@@ -581,7 +582,9 @@ class MockDocument {
   }
 
   createDocumentFragment(): MockNode {
-    return new MockNode(11, this);
+    const frag = new MockElement('#document-fragment', this);
+    frag.nodeType = 11;
+    return frag;
   }
 
   createRange(): MockRange {
@@ -1116,3 +1119,99 @@ test('isCalloutTrailingLineEmpty detects empty trailing line in standard blockqu
     assert.equal(isCalloutTrailingLineEmpty(blockEl as any), true);
   });
 });
+
+test('isCaretAtBlockEdge detects exact start, end, middle, and empty blocks', () => {
+  withMockDom((doc, sel) => {
+    const p = doc.createElement('p');
+    const txt = doc.createTextNode('Hello');
+    p.appendChild(txt);
+    doc.body.appendChild(p);
+
+    const range = doc.createRange();
+    range.setStart(txt, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    assert.equal(isCaretAtBlockEdge(p as any, 'start'), true);
+    assert.equal(isCaretAtBlockEdge(p as any, 'end'), false);
+
+    range.setStart(txt, 2);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    assert.equal(isCaretAtBlockEdge(p as any, 'start'), false);
+    assert.equal(isCaretAtBlockEdge(p as any, 'end'), false);
+
+    range.setStart(txt, 5);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    assert.equal(isCaretAtBlockEdge(p as any, 'start'), false);
+    assert.equal(isCaretAtBlockEdge(p as any, 'end'), true);
+
+    const empty = doc.createElement('p');
+    empty.appendChild(doc.createElement('br'));
+    doc.body.appendChild(empty);
+    const emptyRange = doc.createRange();
+    emptyRange.setStart(empty, 0);
+    emptyRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(emptyRange);
+    assert.equal(isCaretAtBlockEdge(empty as any, 'start'), true);
+    assert.equal(isCaretAtBlockEdge(empty as any, 'end'), true);
+  });
+});
+
+test('mountVisualBlockEditor triggers onEdgeDelete only at exact block start/end on Backspace/Delete', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const p = doc.createElement('p');
+    const txt = doc.createTextNode('Hello');
+    p.appendChild(txt);
+    blockEl.appendChild(p);
+    doc.body.appendChild(blockEl);
+
+    const calls: Array<'Backspace' | 'Delete'> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'p1', type: 'paragraph', startLine: 1, endLine: 1, raw: 'Hello' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onEdgeDelete: (key) => {
+          calls.push(key);
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(txt, 2);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const midBs = makeKeyEvent('Backspace', { target: p });
+    p.dispatchEvent(midBs);
+    assert.equal(midBs.defaultPrevented, false);
+
+    range.setStart(txt, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const startBs = makeKeyEvent('Backspace', { target: p });
+    p.dispatchEvent(startBs);
+    assert.equal(startBs.defaultPrevented, true);
+
+    range.setStart(txt, 5);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const endDel = makeKeyEvent('Delete', { target: p });
+    p.dispatchEvent(endDel);
+    assert.equal(endDel.defaultPrevented, true);
+
+    assert.deepEqual(calls, ['Backspace', 'Delete']);
+    handle.detach?.();
+  });
+});
+

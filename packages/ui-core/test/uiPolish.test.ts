@@ -356,3 +356,34 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
   assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
   assert.match(appTs, /on \? 'Exit Citation' : 'Cite for Chat'/);
 });
+
+test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+
+  assert.match(appTs, /<div class="sb-history-group" id="sb-history-group"[^>]*hidden>/);
+  assert.match(appTs, /historyGroupEl\.hidden\s*=\s*true/);
+  assert.match(appTs, /id="sb-settings-btn"[^>]*>\$\{iconSvg\('more',\s*16\)\}/);
+  assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*id="sb-settings-submenu"/);
+  assert.match(css, /\.sb-more-menu-item/);
+  assert.match(css, /\.sb-settings-submenu/);
+});
+
+test('outline scrollbar hides at rest, shows on hover/focus-within, and trims right padding', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sb-root \.sb-fb-outline-body\s*\{[\s\S]*scrollbar-width:\s*none;/);
+  assert.match(css, /\.sb-root \.sb-fb-outline:hover \.sb-fb-outline-body[\s\S]*scrollbar-width:\s*thin;/);
+  assert.match(css, /\.sb-fb-outline-item\s*\{[\s\S]*padding-right:\s*var\(--space-4\)/);
+});
+
+test('cross-block Delete arms non-text table/code targets and dirty restore preserves reviewInSync', () => {
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+
+  assert.match(css, /\.sb-block\.sb-block-delete-armed/);
+  assert.match(css, /\.sb-delete-arm-pill/);
+  assert.match(appTs, /Press Delete again to delete table/);
+  assert.match(appTs, /Press Delete again to delete code block/);
+  assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?lastReviewedText = dirtyRestore\.text;/);
+});
+

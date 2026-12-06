@@ -14,6 +14,7 @@ import {
   findClosestListItem,
   handleEditorFormattingShortcut,
   handleListIndentKeyDown,
+  isCaretAtBlockEdge,
   isCaretOnEdgeLine,
   isListItemEmpty,
   outdentListItem,
@@ -43,6 +44,8 @@ export interface BlockEditorCallbacks {
   onNavigate?: (dir: BlockNavDirection) => boolean;
   /** Rich-text blocks only: Shift+ArrowUp/ArrowDown at edge line extends selection across blocks. */
   onExtendSelection?: (dir: BlockNavDirection) => boolean;
+  /** Rich-text blocks only: Backspace at block start or Delete at block end. */
+  onEdgeDelete?: (key: 'Backspace' | 'Delete') => boolean;
   /** Rich-text blocks only: where to put the caret on open (default: browser default, start). */
   initialCaret?: 'start' | 'end';
   /** Rich-text blocks only: insert a new block after this block when Enter is pressed at its end. */
@@ -1168,6 +1171,22 @@ export function mountVisualBlockEditor(
       }
       if (handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
         return;
+      }
+      if (
+        (e.key === 'Backspace' || e.key === 'Delete') &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        callbacks.onEdgeDelete
+      ) {
+        const edge: 'start' | 'end' = e.key === 'Backspace' ? 'start' : 'end';
+        if (isCaretAtBlockEdge(targetEl, edge) && callbacks.onEdgeDelete(e.key)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
       }
       handleEditorFormattingShortcut(e, {
         onFormat: (cmd) => {

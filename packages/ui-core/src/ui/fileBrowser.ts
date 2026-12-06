@@ -814,7 +814,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function showOutline() {
     outline.setFile(
       activePath.split('/').pop() ?? '',
-      isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : []
+      isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : [],
+      activePath
     );
   }
 

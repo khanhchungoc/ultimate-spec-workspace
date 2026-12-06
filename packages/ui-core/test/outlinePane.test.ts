@@ -103,3 +103,53 @@ test('file tree has no heading rows any more', () => {
     assert.ok(!src.includes(gone), gone);
   }
 });
+
+test('outline auto-collapses on files with 0 or 1 heading without overwriting saved open state', () => {
+  const saved: Array<{ open: boolean; height?: number }> = [];
+  const doc = { createElement: () => new Stub() } as unknown as Document;
+  const pane = createOutlinePane(doc, { open: () => {}, save: (s) => saved.push(s) });
+  const el = pane.el as unknown as Stub;
+  const head = el.querySelector('.sb-fb-outline-head');
+  const body = el.querySelector('.sb-fb-outline-body');
+
+  pane.setState({ open: true, height: 220 });
+  pane.layout(600);
+  const saveCountBefore = saved.length;
+
+  pane.setFile('empty.md', [], '');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  assert.equal(body.hidden, true);
+  assert.equal(el.style.height, '');
+  assert.equal(saved.length, saveCountBefore);
+
+  pane.setFile('one.md', [{ depth: 1, text: 'Only Heading', slug: 'only-heading' }], '');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  assert.equal(body.hidden, true);
+  assert.equal(saved.length, saveCountBefore);
+
+  // User can still expand a single-heading file temporarily for that file
+  head.fire('click');
+  assert.equal(head.attrs.get('aria-expanded'), 'true');
+  assert.equal(body.hidden, false);
+
+  // Moving to a 2+ heading file restores preferred open state and height
+  pane.setFile('two.md', [
+    { depth: 1, text: 'First', slug: 'first' },
+    { depth: 2, text: 'Second', slug: 'second' },
+  ], '');
+  assert.equal(head.attrs.get('aria-expanded'), 'true');
+  assert.equal(body.hidden, false);
+  assert.equal(el.style.height, '220px');
+
+  // If user prefers collapsed, 2+ heading file stays collapsed too
+  head.fire('click');
+  assert.equal(saved.at(-1)?.open, false);
+  pane.setFile('one.md', [{ depth: 1, text: 'Only Heading', slug: 'only-heading' }], '');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  pane.setFile('two.md', [
+    { depth: 1, text: 'First', slug: 'first' },
+    { depth: 2, text: 'Second', slug: 'second' },
+  ], '');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+});
+
