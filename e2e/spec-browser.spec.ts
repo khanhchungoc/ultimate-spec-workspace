@@ -1,0 +1,262 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const HOST_SELECTOR = '#spec-editor-host';
+const SIDEBAR_SELECTOR = '#spec-sidebar-host';
+
+async function openSidebarFile(page: Page, relPath: string): Promise<void> {
+  const item = page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="${relPath}"]`);
+  await expect(item).toBeVisible();
+  await item.click();
+}
+
+async function assertWithinHostBounds(page: Page, locator: Locator, label: string): Promise<void> {
+  await expect(locator).toBeVisible();
+  const hostBox = await page.locator(HOST_SELECTOR).boundingBox();
+  const panelBox = await locator.boundingBox();
+  expect(hostBox, `${label}: host bounding box missing`).not.toBeNull();
+  expect(panelBox, `${label}: panel bounding box missing`).not.toBeNull();
+  if (!hostBox || !panelBox) return;
+
+  expect(panelBox.x, `${label} overflows left of #spec-editor-host`).toBeGreaterThanOrEqual(hostBox.x - 1);
+  expect(
+    panelBox.x + panelBox.width,
+    `${label} overflows right of #spec-editor-host`
+  ).toBeLessThanOrEqual(hostBox.x + hostBox.width + 1);
+}
+
+test.describe('Ultimate Spec Browser E2E', () => {
+  let consoleErrors: string[] = [];
+  let pageErrors: string[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    consoleErrors = [];
+    pageErrors = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        if (text.includes('Blocked autofocusing on a <button> element in a cross-origin subframe')) return;
+        consoleErrors.push(text);
+      }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-root`)).toBeVisible();
+    await expect(page.locator(`${HOST_SELECTOR} .sb-doc`)).toBeVisible();
+  });
+
+  test.afterEach(() => {
+    expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join('; ')}`).toEqual([]);
+    expect(pageErrors, `Unexpected page errors: ${pageErrors.join('; ')}`).toEqual([]);
+  });
+
+  test('a. @viewer @layout initial load renders sign-up-and-login.md with headings, tables, diagrams, and no horizontal overflow', async ({
+    page,
+  }) => {
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('sign-up-and-login.md');
+    await expect(page.locator(`${HOST_SELECTOR} h1`)).toContainText('Sign-up and Login');
+    await expect(page.locator(`${HOST_SELECTOR} table`).first()).toBeVisible();
+    await expect(page.locator(`${HOST_SELECTOR} .sb-diagram-card`).first()).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  });
+
+  test('b. @sidebar @search sidebar Home, sidebar filter, and address bar search with Escape', async ({ page }) => {
+    await page.locator(`${HOST_SELECTOR} .sb-addr-home`).click();
+    await expect(page.locator(`${HOST_SELECTOR} .sb-home-title`)).toHaveText('Ultimate Spec Explorer');
+
+    const filterInput = page.locator(`${SIDEBAR_SELECTOR} .sb-drawer-search`);
+    await filterInput.fill('password');
+    await expect(
+      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/password-rules.md"]`)
+    ).toBeVisible();
+    await expect(
+      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/profile-settings.md"]`)
+    ).toBeHidden();
+
+    await page.locator(`${SIDEBAR_SELECTOR} .sb-fb-filter-clear`).click();
+    await expect(
+      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/profile-settings.md"]`)
+    ).toBeVisible();
+
+    const addrInput = page.locator(`${HOST_SELECTOR} .sb-addr-input`);
+    await addrInput.click();
+    await addrInput.fill('password');
+    const dropdown = page.locator(`${HOST_SELECTOR} .sb-addr-dropdown`);
+    await expect(dropdown).toBeVisible();
+    await expect(dropdown.locator('.sb-addr-group').first()).toBeVisible();
+
+    await addrInput.fill('');
+    await addrInput.press('Escape');
+    await expect(dropdown).toBeHidden();
+  });
+
+  test('c. @sidebar @bookmarks bookmarks: creating a folder via Enter creates 1 folder and heading-anchored bookmark stays below toolbar', async ({
+    page,
+  }) => {
+    await page.locator(`${SIDEBAR_SELECTOR} [data-bm-action="new-folder"]`).click();
+    const folderInput = page.locator(`${SIDEBAR_SELECTOR} .sb-bm-inline-input`);
+    await expect(folderInput).toBeVisible();
+    await folderInput.fill('QA Folder');
+    await folderInput.press('Enter');
+
+    const matchingFolders = page
+      .locator(`${SIDEBAR_SELECTOR} .sb-bm-folder`)
+      .filter({ hasText: 'QA Folder' });
+    await expect(matchingFolders).toHaveCount(1);
+
+    const headingBookmark = page.locator(`${SIDEBAR_SELECTOR} [data-bookmark-id="bm-2"]`).first();
+    await expect(headingBookmark).toBeVisible();
+    await headingBookmark.click();
+
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
+    const toolbar = page.locator(`${HOST_SELECTOR} .sb-toolbar`);
+    const heading = page.locator(`${HOST_SELECTOR} h2`, { hasText: 'Password requirements' });
+    await expect(heading).toBeVisible();
+
+    const toolbarBox = await toolbar.boundingBox();
+    const headingBox = await heading.boundingBox();
+    expect(toolbarBox).not.toBeNull();
+    expect(headingBox).not.toBeNull();
+    if (toolbarBox && headingBox) {
+      expect(headingBox.y).toBeGreaterThanOrEqual(toolbarBox.y + toolbarBox.height - 1);
+    }
+  });
+
+  test('d. @sidebar @viewer file switching resets scroll position to top', async ({ page }) => {
+    await openSidebarFile(page, 'specs/password-rules.md');
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
+
+    await page.evaluate((sel) => {
+      const host = document.querySelector(sel);
+      if (host) host.scrollTop = 320;
+    }, HOST_SELECTOR);
+
+    const scrolledTop = await page.evaluate((sel) => {
+      return document.querySelector(sel)?.scrollTop ?? 0;
+    }, HOST_SELECTOR);
+    expect(scrolledTop).toBeGreaterThan(0);
+
+    await openSidebarFile(page, 'specs/profile-settings.md');
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('profile-settings.md');
+
+    const resetTop = await page.evaluate((sel) => {
+      return document.querySelector(sel)?.scrollTop ?? -1;
+    }, HOST_SELECTOR);
+    expect(resetTop).toBe(0);
+  });
+
+  test('e. @sidebar @viewer @bookmarks outline jump scrolls heading below sticky toolbar and preserves bookmarked state', async ({
+    page,
+  }) => {
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('sign-up-and-login.md');
+    const bookmarkBtn = page.locator(`${HOST_SELECTOR} .sb-addr-bookmark`);
+    await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const outlineItem = page
+      .getByRole('region', { name: 'Outline' })
+      .getByRole('button', { name: '6. Login Sequence' });
+    await expect(outlineItem).toBeVisible();
+    await outlineItem.click();
+
+    const toolbar = page.locator(`${HOST_SELECTOR} .sb-toolbar`);
+    const heading = page.locator(`${HOST_SELECTOR} h2`, { hasText: '6. Login Sequence' });
+    await expect(heading).toBeVisible();
+
+    const toolbarBox = await toolbar.boundingBox();
+    const headingBox = await heading.boundingBox();
+    expect(toolbarBox).not.toBeNull();
+    expect(headingBox).not.toBeNull();
+    if (toolbarBox && headingBox) {
+      expect(headingBox.y).toBeGreaterThanOrEqual(toolbarBox.y + toolbarBox.height - 1);
+    }
+
+    await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('f. @viewer @tables table spotlight opens dialog without leaving inline edit mode and closes cleanly', async ({
+    page,
+  }) => {
+    const firstTable = page.locator(`${HOST_SELECTOR} .spec-table-wrap`).first();
+    await firstTable.scrollIntoViewIfNeeded();
+    await firstTable.hover();
+
+    const spotlightBtn = page.locator(`${HOST_SELECTOR} .sb-table-spotlight-btn`).first();
+    await expect(spotlightBtn).toBeVisible();
+    await spotlightBtn.click();
+
+    const dialog = page.locator('.sb-table-spotlight-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('open', '');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-editing`)).toHaveCount(0);
+
+    await dialog.locator('.sb-table-spotlight-close').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(`${HOST_SELECTOR} .sb-editing`)).toHaveCount(0);
+  });
+
+  test('g. @viewer @layout @search history diff, find & replace, and settings stay within #spec-editor-host bounds', async ({
+    page,
+  }) => {
+    const historyRow = page.locator(`${HOST_SELECTOR} .sb-history-row[data-history-hash]`).first();
+    await expect(historyRow).toBeVisible();
+    await historyRow.click();
+    await expect(historyRow).toHaveAttribute('aria-pressed', 'true');
+
+    const diffHost = page.locator(`${HOST_SELECTOR} .sb-doc`);
+    await assertWithinHostBounds(page, diffHost, 'History diff view');
+
+    await page.keyboard.press('Control+f');
+    const findBar = page.locator(`${HOST_SELECTOR} .sb-find-bar`);
+    await assertWithinHostBounds(page, findBar, 'Find & Replace bar');
+    await page.keyboard.press('Escape');
+    await expect(findBar).toBeHidden();
+
+    await page.locator('#sb-settings-btn').click();
+    const settingsPop = page.locator('#sb-settings-pop');
+    await assertWithinHostBounds(page, settingsPop, 'Settings popover');
+  });
+
+  test('h. @viewer @tables @comments cite for chat on a table row and resolving a comment in password-rules.md', async ({
+    page,
+  }) => {
+    await openSidebarFile(page, 'specs/password-rules.md');
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
+
+    const reviewBtn = page.locator('#sb-review-btn');
+    await reviewBtn.click();
+    await expect(reviewBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const reviewTray = page.locator(`${HOST_SELECTOR} .sb-review-tray`);
+    await expect(reviewTray).toBeVisible();
+
+    const tableRow = page.locator(`${HOST_SELECTOR} tbody tr`).filter({ hasText: 'PW-01' });
+    await tableRow.scrollIntoViewIfNeeded();
+    await tableRow.click();
+
+    const composer = page.locator(`${HOST_SELECTOR} .sb-review-composer`);
+    await expect(composer).toBeVisible();
+    const textarea = composer.locator('.sb-review-textarea');
+    await textarea.fill('Clarify minimum password length with Security.');
+    await textarea.press('Control+Enter');
+
+    await expect(reviewTray.locator('.sb-review-item')).toHaveCount(1);
+
+    await reviewBtn.click();
+    await expect(reviewBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await page.locator('#sb-rp-tab-comments').click();
+    const resolveBtn = page.locator(`${HOST_SELECTOR} [aria-label="Resolve comment"]`).first();
+    await expect(resolveBtn).toBeVisible();
+    await resolveBtn.click();
+
+    await expect(page.locator(`${HOST_SELECTOR} .sb-comments-all-resolved`)).toBeVisible();
+  });
+});

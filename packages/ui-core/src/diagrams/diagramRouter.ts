@@ -7,6 +7,7 @@ import {
   hideUntilReady,
   injectDiagramHostScript,
 } from './diagramInteraction.ts';
+import { injectSandboxCsp } from './htmlPreview.ts';
 import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
@@ -65,7 +66,8 @@ interface MermaidRuntime {
   }) => void;
   render: (
     id: string,
-    code: string
+    code: string,
+    container?: Element
   ) => Promise<{ svg: string; bindFunctions?: (el: Element) => void }> | { svg: string };
 }
 
@@ -370,6 +372,8 @@ interface HostBridgeOptions {
   validate: (text: unknown) => string | null;
   /** Undefined when saving is unavailable. */
   getSave: () => ((text: string) => Promise<void> | void) | undefined;
+  /** Optional gate requiring active user interaction for unsolicited iframe-initiated saves. */
+  canSave?: () => boolean;
   onSaved: (text: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }
@@ -439,7 +443,13 @@ function createHostBridge(opts: HostBridgeOptions) {
           break;
         }
         case 'save-html-diagram':
-          if (opts.mode === 'html') void handleSave(msg.html);
+          if (opts.mode === 'html') {
+            if (saveWaiters.size === 0 && opts.canSave && !opts.canSave()) {
+              post({ type: 'save-failed', message: 'Save requires active user interaction with the diagram' });
+              break;
+            }
+            void handleSave(msg.html);
+          }
           break;
         case 'save-mermaid-diagram':
           if (opts.mode === 'mermaid') void handleSave(msg.mermaid);
@@ -522,7 +532,7 @@ function mountHtmlDiagram(
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.srcdoc = injectDiagramHostScript(initialContent ?? '', null, !callbacks.standalone);
+  iframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(initialContent ?? ''), null, !callbacks.standalone);
   hideUntilReady(iframe);
 
   const fsCtrl = mountFullscreenControl(doc, card, callbacks.standalone);
@@ -551,6 +561,14 @@ function mountHtmlDiagram(
     },
   });
 
+  const USER_INTERACTION_WINDOW_MS = 10_000;
+  let lastIframeInteractionAt = 0;
+  const markIframeInteraction = () => {
+    lastIframeInteractionAt = Date.now();
+  };
+  iframe.addEventListener('focus', markIframeInteraction);
+  iframe.addEventListener('pointerdown', markIframeInteraction);
+
   const bridge = createHostBridge({
     mode: 'html',
     getIframe: () => iframe,
@@ -566,6 +584,9 @@ function mountHtmlDiagram(
       const save = currentCallbacks.onSaveHtmlDiagram;
       return path && save ? (html) => save(path, html) : undefined;
     },
+    canSave: () =>
+      doc.activeElement === iframe ||
+      (lastIframeInteractionAt > 0 && Date.now() - lastIframeInteractionAt <= USER_INTERACTION_WINDOW_MS),
     onSaved: (html) => {
       source = html;
     },
@@ -585,7 +606,7 @@ function mountHtmlDiagram(
     updateContent(nextContent: string) {
       source = nextContent;
       hideUntilReady(iframe);
-      iframe.srcdoc = injectDiagramHostScript(nextContent, null, !callbacks.standalone);
+      iframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(nextContent), null, !callbacks.standalone);
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
@@ -601,6 +622,8 @@ function mountHtmlDiagram(
       fsCtrl.destroy();
       win?.removeEventListener('message', onMessage);
       iframe.removeEventListener('load', bridge.onLoad);
+      iframe.removeEventListener('focus', markIframeInteraction);
+      iframe.removeEventListener('pointerdown', markIframeInteraction);
       card.remove();
     },
   };
@@ -903,15 +926,29 @@ function mountMermaidDiagram(
         return;
       }
 
+      const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
+      const sandbox = doc.createElement('div');
+      sandbox.setAttribute('aria-hidden', 'true');
+      sandbox.style.cssText =
+        'position:fixed;left:-99999px;top:0;width:1px;height:1px;overflow:hidden;pointer-events:none;opacity:0;';
+      doc.body?.appendChild(sandbox);
+      const cleanupSandbox = () => {
+        sandbox.remove();
+        const stray = doc.getElementById?.(renderId);
+        if (stray && !stage.contains(stray)) stray.remove();
+        const strayD = doc.getElementById?.(`d${renderId}`);
+        if (strayD && !stage.contains(strayD)) strayD.remove();
+      };
+
       try {
         mermaidApi.initialize?.({
           startOnLoad: false,
           securityLevel: 'strict',
           theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
         });
-        const renderId = `sb-mermaid-${++mermaidRenderSeq}`;
-        Promise.resolve(mermaidApi.render(renderId, sourceCode))
+        Promise.resolve(mermaidApi.render(renderId, sourceCode, sandbox))
           .then((res) => {
+            cleanupSandbox();
             if (destroyed || seq !== renderSeq) return;
             renderedSvg = res?.svg ?? '';
             if (!renderedSvg) {
@@ -926,10 +963,12 @@ function mountMermaidDiagram(
             renderActions(true);
           })
           .catch(() => {
+            cleanupSandbox();
             if (destroyed || seq !== renderSeq) return;
             renderOfflineFallback('Mermaid render failed — showing source');
           });
       } catch {
+        cleanupSandbox();
         renderOfflineFallback('Mermaid render failed — showing source');
       }
     };
@@ -961,7 +1000,7 @@ function mountMermaidDiagram(
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hideUntilReady(ultimateIframe);
     const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
-    ultimateIframe.srcdoc = injectDiagramHostScript(html, hostBg, !callbacks.standalone);
+    ultimateIframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(html), hostBg, !callbacks.standalone);
     interaction.sync();
     renderUltimateActions();
   };

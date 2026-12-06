@@ -1,6 +1,6 @@
 {
   "name": "@ba-spec-browser/ui-core",
-  "version": "1.0.47",
+  "version": "1.0.61",
   "private": true,
   "type": "module",
   "scripts": {
@@ -25,12 +25,11 @@
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
     "mdast-util-to-string": "^4.0.0",
-    "mermaid": "^11.17.2",
+    "mermaid": "^12.4.1",
     "pdfjs-dist": "^4.10.38",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "unified": "^11.0.5",
-    "xlsx": "^0.18.5"
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

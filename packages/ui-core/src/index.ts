@@ -7,6 +7,13 @@ import './styles/changes-list.css';
 import './styles/diff-overview.css';
 import './styles/html-preview.css';
 import './styles/bookmarks-nav.css';
+import './styles/access-history.css';
+export type {
+  AccessHistoryEntry,
+  ClearHistoryRange,
+  HistoryDateGroup,
+} from './accessHistory.js';
+export { HISTORY_VIEW_PATH } from './accessHistory.js';
 export type {
   Bookmark,
   BookmarkAnchor,
@@ -27,6 +34,7 @@ export type {
 export { EXCLUDED_CODE_EXTENSIONS, isExcludedCodeFile } from './search.js';
 export type {
   ExternalChangeEvent,
+  FileActivityEvent,
   FileMetadata,
   FileOp,
   FileOpResult,
@@ -37,6 +45,7 @@ export type {
   ReviewSyncState,
   StorageAdapter,
   StorageCapabilities,
+  UndoHistorySnapshot,
   UserSettings,
 } from './adapter.js';
 export {

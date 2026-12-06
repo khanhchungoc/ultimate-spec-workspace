@@ -1,0 +1,176 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const E2E_ALL = '__ALL__';
+
+const UI_CORE_TAG_RULES = [
+  { pattern: /^packages\/ui-core\/src\/ui\/bookmarksPane\.ts$|^packages\/ui-core\/src\/bookmarks\.ts$/, tags: ['@bookmarks'] },
+  { pattern: /^packages\/ui-core\/src\/ui\/(addressBar|findReplace)\.ts$|^packages\/ui-core\/src\/search\.ts$/, tags: ['@search'] },
+  {
+    pattern: /^packages\/ui-core\/src\/ui\/(fileBrowser|fileBrowserView|homePage|outlinePane|fileManage|treeNames|treeScroll)\.ts$/,
+    tags: ['@sidebar'],
+  },
+  { pattern: /^packages\/ui-core\/src\/ui\/(tableEditor|tableSpotlight|tableSelection)\.ts$|^packages\/ui-core\/src\/markdown\/table/, tags: ['@tables'] },
+  { pattern: /^packages\/ui-core\/src\/ui\/(commentsPanel|reviewTray|snipCapture)\.ts$|^packages\/ui-core\/src\/markdown\/(comments|reviewNotes)\.ts$/, tags: ['@comments'] },
+  { pattern: /^packages\/ui-core\/src\/styles\//, tags: ['@layout'] },
+  {
+    pattern: /^packages\/ui-core\/src\/(ui\/app|index|fileBrowserEntry|adapter)\.ts$|^packages\/ui-core\/src\/(diagrams|markdown|previews|diff)\//,
+    tags: ['@viewer'],
+  },
+];
+
+export function planScopedTests(changedFiles, { all = false } = {}) {
+  if (all) {
+    return {
+      unitWorkspaces: ['packages/ui-core', 'packages/ide-ext', 'packages/web'],
+      e2eGrep: E2E_ALL,
+      reason: 'Full suite requested (--all).',
+    };
+  }
+
+  const normalized = changedFiles
+    .map((file) => file.replace(/\\/g, '/').trim())
+    .filter(Boolean);
+
+  if (normalized.length === 0) {
+    return { unitWorkspaces: [], e2eGrep: null, reason: 'No changed files detected.' };
+  }
+
+  const unitWorkspaces = new Set();
+  const e2eTags = new Set();
+  let runAllE2e = false;
+
+  for (const file of normalized) {
+    if (file === 'package.json' || file === 'package-lock.json') {
+      unitWorkspaces.add('packages/ui-core');
+      unitWorkspaces.add('packages/ide-ext');
+      unitWorkspaces.add('packages/web');
+      runAllE2e = true;
+      continue;
+    }
+
+    if (file.startsWith('e2e/') || file.startsWith('scripts/demo-video/')) {
+      runAllE2e = true;
+      continue;
+    }
+
+    if (file.startsWith('packages/ide-ext/')) {
+      unitWorkspaces.add('packages/ide-ext');
+      continue;
+    }
+
+    if (file.startsWith('packages/web/')) {
+      unitWorkspaces.add('packages/web');
+      continue;
+    }
+
+    if (file.startsWith('packages/ui-core/')) {
+      unitWorkspaces.add('packages/ui-core');
+      if (file.startsWith('packages/ui-core/test/')) {
+        continue;
+      }
+      let matched = false;
+      for (const rule of UI_CORE_TAG_RULES) {
+        if (rule.pattern.test(file)) {
+          rule.tags.forEach((t) => e2eTags.add(t));
+          matched = true;
+        }
+      }
+      if (!matched && file.startsWith('packages/ui-core/src/')) {
+        runAllE2e = true;
+      }
+    }
+  }
+
+  let e2eGrep = null;
+  if (runAllE2e) {
+    e2eGrep = E2E_ALL;
+  } else if (e2eTags.size > 0) {
+    e2eGrep = [...e2eTags].sort().join('|');
+  }
+
+  return {
+    unitWorkspaces: [...unitWorkspaces],
+    e2eGrep,
+    reason: `Matched ${normalized.length} changed file(s).`,
+  };
+}
+
+function getChangedFiles(baseRef) {
+  const files = new Set();
+  try {
+    const diff = execFileSync('git', ['diff', '--name-only', `${baseRef}...HEAD`], {
+      encoding: 'utf8',
+    });
+    diff.split('\n').forEach((line) => line.trim() && files.add(line.trim()));
+  } catch {
+    // Fallback if baseRef is not reachable (e.g., shallow clone without merge-base)
+  }
+
+  const workingTree = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' });
+  for (const line of workingTree.split('\n')) {
+    if (!line.trim()) continue;
+    const entry = line.slice(3).trim();
+    const renamed = entry.includes(' -> ') ? entry.split(' -> ').pop() : entry;
+    if (renamed) files.add(renamed);
+  }
+
+  return [...files];
+}
+
+function runCommand(cmd, args) {
+  const result = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' });
+  if (result.status !== 0) {
+    process.exit(result.status ?? 1);
+  }
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  let baseRef = 'origin/main';
+  let dryRun = false;
+  let all = false;
+
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--base' && args[i + 1]) {
+      baseRef = args[++i];
+    } else if (args[i] === '--dry-run') {
+      dryRun = true;
+    } else if (args[i] === '--all') {
+      all = true;
+    }
+  }
+
+  const changedFiles = all ? [] : getChangedFiles(baseRef);
+  const plan = planScopedTests(changedFiles, { all });
+
+  console.log(`[scoped-tests] ${plan.reason}`);
+  console.log(
+    `[scoped-tests] Unit workspaces: ${plan.unitWorkspaces.length ? plan.unitWorkspaces.join(', ') : 'none'}`
+  );
+  console.log(
+    `[scoped-tests] E2E scope: ${plan.e2eGrep === E2E_ALL ? 'full suite' : plan.e2eGrep ?? 'none'}`
+  );
+
+  if (dryRun) return;
+
+  for (const ws of plan.unitWorkspaces) {
+    if (fs.existsSync(path.resolve(ws, 'package.json'))) {
+      runCommand('npm', ['test', `--workspace=${ws}`]);
+    }
+  }
+
+  if (plan.e2eGrep === E2E_ALL) {
+    runCommand('npm', ['run', 'test:e2e']);
+  } else if (plan.e2eGrep) {
+    runCommand('npm', ['run', 'test:e2e', '--', '--grep', plan.e2eGrep]);
+  }
+}
+
+const isEntrypoint =
+  process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isEntrypoint) {
+  main();
+}

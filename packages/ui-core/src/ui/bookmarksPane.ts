@@ -301,30 +301,44 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
     confirmEl.innerHTML = '';
   }
 
+  let isClosingInline = false;
+
   function commitInlineInput(input: HTMLInputElement) {
-    const val = input.value.trim();
-    if (input.hasAttribute('data-bm-new-folder-parent')) {
-      const parentId = input.dataset.bmNewFolderParent || undefined;
-      newFolderParentId = null;
-      if (val) host.createFolder(val, parentId);
+    if (isClosingInline || (!editing && newFolderParentId === null)) return;
+    isClosingInline = true;
+    try {
+      const val = input.value.trim();
+      if (input.hasAttribute('data-bm-new-folder-parent')) {
+        const parentId = input.dataset.bmNewFolderParent || undefined;
+        newFolderParentId = null;
+        if (val) host.createFolder(val, parentId);
+        renderTree();
+        return;
+      }
+      const kind = input.dataset.bmEditKind as 'bookmark' | 'folder' | undefined;
+      const id = input.dataset.bmEditId;
+      const prev = editing;
+      editing = null;
+      if (val && kind && id && (!prev || val !== prev.value)) {
+        if (kind === 'bookmark') host.renameBookmark(id, val);
+        else host.renameFolder(id, val);
+      }
       renderTree();
-      return;
+    } finally {
+      isClosingInline = false;
     }
-    const kind = input.dataset.bmEditKind as 'bookmark' | 'folder' | undefined;
-    const id = input.dataset.bmEditId;
-    const prev = editing;
-    editing = null;
-    if (val && kind && id && (!prev || val !== prev.value)) {
-      if (kind === 'bookmark') host.renameBookmark(id, val);
-      else host.renameFolder(id, val);
-    }
-    renderTree();
   }
 
   function cancelInlineInput() {
-    editing = null;
-    newFolderParentId = null;
-    renderTree();
+    if (isClosingInline || (!editing && newFolderParentId === null)) return;
+    isClosingInline = true;
+    try {
+      editing = null;
+      newFolderParentId = null;
+      renderTree();
+    } finally {
+      isClosingInline = false;
+    }
   }
 
   toggleEl.addEventListener('click', () => {

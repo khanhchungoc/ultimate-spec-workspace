@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   deleteBlockLines,
   detectMergeConflict,
@@ -8,10 +11,26 @@ import {
   getSectionMoveTargets,
   moveBlockLines,
   moveTableRowLines,
+  extractMarkdownHeadings,
   parseSpecBlocks,
   serializeTableMarkdown,
   spliceBlockLines,
 } from '../src/markdown/parser.ts';
+import {
+  renderBlockHtml,
+  renderInlineMarkdown,
+  renderMarkdownDocument,
+  sanitizeImageSrc,
+  sanitizeLinkHref,
+} from '../src/markdown/renderer.ts';
+
+test('extractMarkdownHeadings reuses Markdown parsing and skips frontmatter and deep headings', () => {
+  const headings = extractMarkdownHeadings('---\ntitle: Hidden\n---\n\n# One *title*\n\n## Two\n\n#### Four', 3);
+  assert.deepEqual(headings, [
+    { depth: 1, text: 'One *title*' },
+    { depth: 2, text: 'Two' },
+  ]);
+});
 
 test('spliceBlockLines keeps untouched lines byte-for-byte identical (LF & CRLF)', () => {
   const lf = '# Title\n\nLine A MUST work.\n\nLine B stays.\n';
@@ -292,4 +311,112 @@ test('parseSpecBlocks keeps numbered list with 2-space and 3-space bullet childr
   const para = blocks.find((b) => b.type === 'paragraph');
   assert.equal(para?.startLine, 10);
 });
+
+test('sanitizeLinkHref allows safe schemes and relative paths and blocks dangerous schemes', () => {
+  assert.equal(sanitizeLinkHref('https://example.com/path?a=1#top'), 'https://example.com/path?a=1#top');
+  assert.equal(sanitizeLinkHref('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(sanitizeLinkHref('mailto:user@example.com'), 'mailto:user@example.com');
+  assert.equal(sanitizeLinkHref('tel:+15551234567'), 'tel:+15551234567');
+  assert.equal(sanitizeLinkHref('./docs/spec.md#sec-1'), './docs/spec.md#sec-1');
+  assert.equal(sanitizeLinkHref('../parent/file:v2.md'), '../parent/file:v2.md');
+  assert.equal(sanitizeLinkHref('#heading-anchor'), '#heading-anchor');
+
+  assert.equal(sanitizeLinkHref('javascript:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('  JaVaScRiPt:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('java\tscript:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('vbscript:msgbox(1)'), '#');
+  assert.equal(sanitizeLinkHref('data:text/html,<script>alert(1)</script>'), '#');
+  assert.equal(sanitizeLinkHref('file:///etc/passwd'), '#');
+  assert.equal(sanitizeLinkHref(''), '#');
+});
+
+test('sanitizeImageSrc allows http(s), relative paths, and safe raster data URIs while blocking scripts and SVG data URIs', () => {
+  assert.equal(sanitizeImageSrc('https://example.com/pic.png'), 'https://example.com/pic.png');
+  assert.equal(sanitizeImageSrc('./images/flow.png'), './images/flow.png');
+  assert.equal(sanitizeImageSrc('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(sanitizeImageSrc('data:image/webp;base64,AAAA'), 'data:image/webp;base64,AAAA');
+
+  assert.equal(sanitizeImageSrc('javascript:alert(1)'), '');
+  assert.equal(sanitizeImageSrc('vbscript:msgbox(1)'), '');
+  assert.equal(sanitizeImageSrc('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(sanitizeImageSrc('data:image/svg+xml,<svg onload=alert(1)>'), '');
+});
+
+test('renderInlineMarkdown and renderBlockHtml neutralize dangerous link and image schemes', () => {
+  const inlineLink = renderInlineMarkdown('[Click](javascript:alert(1)) and [Safe](https://example.com)');
+  assert.ok(inlineLink.includes('<a href="#" data-spec-link="true">Click</a>'));
+  assert.ok(inlineLink.includes('<a href="https://example.com" data-spec-link="true">Safe</a>'));
+  assert.ok(!inlineLink.includes('javascript:'));
+
+  const inlineImg = renderInlineMarkdown('![Evil](data:text/html,<script>alert(1)</script>)');
+  assert.ok(!inlineImg.includes('<img'));
+  assert.ok(!inlineImg.includes('data:text/html'));
+
+  const paraBlocks = parseSpecBlocks('![Bad](javascript:void)');
+  const paraHtml = renderBlockHtml(paraBlocks[0]);
+  assert.ok(!paraHtml.includes('<img'));
+  assert.ok(!paraHtml.includes('javascript:'));
+  assert.equal(paraHtml, '<p>Bad</p>');
+
+  const paraParens = parseSpecBlocks('![Bad](javascript:alert(1))');
+  const paraParensHtml = renderBlockHtml(paraParens[0]);
+  assert.ok(!paraParensHtml.includes('<img'));
+  assert.ok(!paraParensHtml.includes('javascript:'));
+});
+
+test('renderInlineMarkdown and renderMarkdownDocument support autolinks and reference-style links', () => {
+  const autolinks = renderInlineMarkdown(
+    'Visit <https://example.com/spec>, <mailto:qa@example.com>, and literal `<https://ignored.test>`.'
+  );
+  assert.ok(autolinks.includes('<a href="https://example.com/spec" data-spec-link="true">https://example.com/spec</a>'));
+  assert.ok(autolinks.includes('<a href="mailto:qa@example.com" data-spec-link="true">mailto:qa@example.com</a>'));
+  assert.ok(autolinks.includes('<code>&lt;https://ignored.test&gt;</code>'));
+
+  const md = [
+    'See [Validation Rules (`#rules`)][ref-validation], [Collapsed][], and [shortcut-ref].',
+    '',
+    '1. [PKCE Flow][ref-pkce]',
+    '',
+    '[ref-validation]: ./domains/validation.md#rules "Validation"',
+    '[collapsed]: https://example.com/collapsed',
+    '[shortcut-ref]: ./domains/shortcut.md',
+  ].join('\n');
+
+  const html = renderMarkdownDocument(md);
+  assert.ok(html.includes('<a href="./domains/validation.md#rules" title="Validation" data-spec-link="true">Validation Rules (<code>#rules</code>)</a>'));
+  assert.ok(html.includes('<a href="https://example.com/collapsed" data-spec-link="true">Collapsed</a>'));
+  assert.ok(html.includes('<a href="./domains/shortcut.md" data-spec-link="true">shortcut-ref</a>'));
+  assert.ok(html.includes('<a href="https://example.com/collapsed" data-spec-link="true">Collapsed</a>'));
+  assert.ok(!html.includes('[ref-validation]:'));
+
+  const blocks = parseSpecBlocks(md);
+  const listBlock = blocks.find((b) => b.type === 'list');
+  assert.ok(listBlock);
+  const listHtml = renderBlockHtml(listBlock);
+  assert.ok(listHtml.includes('<a href="./domains/pkce.md"') === false);
+
+  const mdWithPkce = `${md}\n[ref-pkce]: ./domains/pkce.md`;
+  const pkceHtml = renderMarkdownDocument(mdWithPkce);
+  assert.ok(pkceHtml.includes('<a href="./domains/pkce.md" data-spec-link="true">PKCE Flow</a>'));
+});
+
+test('test-artifacts Sample badge image path resolves to an existing asset and renders cleanly', () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const specPath = resolve(testDir, '../../../test-artifacts/01-master-specification.md');
+  const specMd = readFileSync(specPath, 'utf8');
+  const match = specMd.match(/!\[Sample badge\]\(([^)]+)\)/);
+  assert.ok(match, 'Sample badge image syntax should exist in 01-master-specification.md');
+  const imgRelPath = match[1];
+  assert.equal(imgRelPath, './assets/sample-badge.png');
+  assert.equal(existsSync(resolve(dirname(specPath), imgRelPath)), true);
+
+  const html = renderMarkdownDocument(specMd);
+  assert.ok(
+    html.includes('<a href="./assets/sample-badge.png" data-spec-link="true"><img src="./assets/sample-badge.png" alt="Sample badge" class="spec-inline-img" /></a>')
+  );
+  assert.ok(html.includes('<a href="https://example.com/spec" data-spec-link="true">https://example.com/spec</a>'));
+  assert.ok(html.includes('<a href="mailto:qa@example.com" data-spec-link="true">mailto:qa@example.com</a>'));
+  assert.ok(html.includes('<a href="./domains/payments/checkout/rules/validation-rules.md#validation-rules" data-spec-link="true">Validation Rules</a>'));
+});
+
 

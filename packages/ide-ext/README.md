@@ -1,7 +1,5 @@
 <!-- Generated from the repository's README.md by scripts/sync-readme.mjs. Edit that file instead. -->
 
-<div align="center">
-
 # Ultimate Spec Explorer
 
 **Created by a BA, for BAs (and everyone else).**
@@ -11,8 +9,6 @@ Read, review and edit your specifications like a real document, with your AI ass
 [**Install for VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Try in your browser, no install**](https://khanhchungoc.github.io/ultimate-spec-workspace/)
 
 Works in VS Code, Cursor, Kiro and Antigravity.
-
-</div>
 
 ![A quick tour of Ultimate Spec Explorer](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
 
@@ -136,8 +132,6 @@ To use the browser version, open the [web app](https://khanhchungoc.github.io/ul
 ## Requirements
 
 VS Code 1.85 or later, or a recent Cursor, Kiro or Antigravity.
-
-
 
 ## License
 

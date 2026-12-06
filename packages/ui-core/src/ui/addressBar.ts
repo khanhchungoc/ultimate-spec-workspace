@@ -112,6 +112,15 @@ export function buildSuggestSections(
     });
 }
 
+/** Pure HTML renderer for recent search chips. */
+export function renderRecentSearchesHtml(queries: readonly string[]): string {
+  if (queries.length === 0) return '';
+  const chips = queries
+    .map((q) => `<button type="button" class="sb-addr-recent-chip" data-recent-query="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
+    .join('');
+  return `<div class="sb-addr-recents" role="group" aria-label="Recent searches"><span class="sb-addr-recents-label">Recent</span>${chips}</div>`;
+}
+
 /** Pure HTML renderer for address bar suggestion groups. */
 export function renderSuggestionsHtml(
   groups: readonly SuggestGroup[],
@@ -123,7 +132,9 @@ export function renderSuggestionsHtml(
   const status = opts.status ?? 'idle';
   const sections = buildSuggestSections(groups, opts.expanded);
   if (sections.length === 0 && status !== 'searching') {
-    return '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
+    return !query.trim()
+      ? '<div class="sb-addr-empty" role="status">Type to search files, headings, or bookmarks, or enter a path…</div>'
+      : '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
   }
 
   let flatIdx = 0;
@@ -173,6 +184,12 @@ export function renderSuggestionsHtml(
     .join('') + statusHtml;
 }
 
+/** Banner at the top of the dropdown when searching inside a folder. */
+export function renderWithinBannerHtml(within: string): string {
+  if (!within) return '';
+  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path">In <b>${escapeHtml(within)}</b></span></div>`;
+}
+
 /** Scope switch and "searching in <folder>" chip shown under the results. */
 export function renderSearchFooterHtml(scope: SearchScope, within: string): string {
   const btn = (value: SearchScope, label: string) =>
@@ -215,6 +232,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, headings, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
+    `<kbd class="sb-addr-shortcut" aria-hidden="true">Ctrl+L</kbd>` +
+    `<button type="button" class="sb-addr-clear" aria-label="Clear search" title="Clear" hidden>×</button>` +
     `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
     `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
     `</div>`;
@@ -222,6 +241,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
   const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
+  const clearBtn = el.querySelector('.sb-addr-clear') as HTMLButtonElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
 
@@ -238,6 +258,23 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
   let status: SearchStatus = 'idle';
+  let selectOnMouseUp = false;
+  const recentQueries: string[] = [];
+  const withinBackStack: Array<{ within: string; query: string }> = [];
+
+  function syncClearBtn() {
+    clearBtn.hidden = !(isOpen && activeInput === inputEl && inputEl.value.length > 0);
+  }
+
+  function recordRecentQuery(raw: string) {
+    const q = raw.trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
+    const existing = recentQueries.findIndex((item) => item.toLowerCase() === lower);
+    if (existing !== -1) recentQueries.splice(existing, 1);
+    recentQueries.unshift(q);
+    if (recentQueries.length > 5) recentQueries.length = 5;
+  }
 
   function clearPendingSearch() {
     if (searchTimer !== null) {
@@ -252,14 +289,22 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     flatRows = buildSuggestSections(merged, expandedGroups).flatMap((section) => section.rows);
     if (activeIndex >= flatRows.length) activeIndex = flatRows.length - 1;
 
+    const activeQuery = queryOf(activeInput);
+    const within = host.getSearchWithin?.() ?? '';
+    const recentsHtml = !activeQuery.trim() && recentQueries.length > 0
+      ? renderRecentSearchesHtml(recentQueries)
+      : '';
+
     dropdownEl.innerHTML =
-      renderSuggestionsHtml(merged, activeIndex, optionPrefix, inputEl.value, {
+      renderWithinBannerHtml(within) +
+      recentsHtml +
+      renderSuggestionsHtml(merged, activeIndex, optionPrefix, activeQuery, {
         status,
         folderSearch: Boolean(host.onSearchWithinChange),
         expanded: expandedGroups,
       }) +
       (host.getSearchScope && host.onSearchScopeChange
-        ? renderSearchFooterHtml(host.getSearchScope(), host.getSearchWithin?.() ?? '')
+        ? renderSearchFooterHtml(host.getSearchScope(), within)
         : '');
     updateActiveDescendant();
   }
@@ -351,11 +396,23 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     el.classList.add('is-open');
     activeInput.setAttribute('aria-expanded', 'true');
     dropdownEl.hidden = false;
+    syncClearBtn();
     refreshSuggestions(query);
+  }
+
+  function exitFolderSearch() {
+    const prev = withinBackStack.pop();
+    host.onSearchWithinChange?.(prev?.within ?? '');
+    if (prev) activeInput.value = prev.query;
+    selectOnMouseUp = false;
+    activeInput.focus();
+    syncClearBtn();
+    refreshSuggestions(queryOf(activeInput));
   }
 
   function close() {
     clearPendingSearch();
+    withinBackStack.length = 0;
     // A folder limit only lasts for one search session.
     if (host.getSearchWithin?.()) host.onSearchWithinChange?.('');
     isOpen = false;
@@ -365,10 +422,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     activeInput.removeAttribute('aria-activedescendant');
     dropdownEl.hidden = true;
     activate(inputEl, fieldEl);
+    syncClearBtn();
   }
 
   function selectItem(item: SuggestItem) {
     const input = activeInput;
+    recordRecentQuery(queryOf(input));
     close();
     host.onSelect(item);
     input.blur();
@@ -391,6 +450,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function onInput(input: HTMLInputElement, anchor: HTMLElement) {
     activate(input, anchor);
+    syncClearBtn();
     if (!isOpen) openDropdown(input.value);
     else refreshSuggestions(input.value);
   }
@@ -417,8 +477,19 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       return;
     }
 
-    if (e.key === 'Escape') {
+    if (e.key === 'Backspace' && isOpen && !activeInput.value && host.getSearchWithin?.()) {
       e.preventDefault();
+      exitFolderSearch();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (isOpen) e.stopPropagation?.();
+      e.preventDefault();
+      if (isOpen && host.getSearchWithin?.()) {
+        exitFolderSearch();
+        return;
+      }
       close();
       if (input === inputEl) input.value = currentPath;
       input.blur();
@@ -451,22 +522,54 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       if (looksLikePath(q)) {
         host.onOpenPath(q);
       } else if (host.onFullSearch) {
+        recordRecentQuery(q);
         host.onFullSearch(q);
       } else if (resultItems.length > 0) {
+        recordRecentQuery(q);
         host.onSelect(resultItems[0]);
       } else {
+        recordRecentQuery(q);
         host.onOpenPath(q);
       }
       input.blur();
     }
   }
 
-  inputEl.addEventListener('focus', () => onFocus(inputEl, fieldEl));
+  inputEl.addEventListener('focus', () => {
+    if (inputEl.value.length > 0) {
+      selectOnMouseUp = true;
+      inputEl.select?.();
+    }
+    onFocus(inputEl, fieldEl);
+  });
+  inputEl.addEventListener('mouseup', (e) => {
+    if (!selectOnMouseUp) return;
+    e.preventDefault();
+    inputEl.select?.();
+    selectOnMouseUp = false;
+  });
+  inputEl.addEventListener('blur', () => {
+    selectOnMouseUp = false;
+  });
   inputEl.addEventListener('click', () => {
     if (!isOpen) onFocus(inputEl, fieldEl);
   });
   inputEl.addEventListener('input', () => onInput(inputEl, fieldEl));
-  inputEl.addEventListener('keydown', (e) => onKeydown(e, inputEl, fieldEl));
+  inputEl.addEventListener('keydown', (e) => {
+    selectOnMouseUp = false;
+    onKeydown(e, inputEl, fieldEl);
+  });
+
+  clearBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+  });
+  clearBtn.addEventListener('click', () => {
+    inputEl.value = '';
+    selectOnMouseUp = false;
+    inputEl.focus();
+    syncClearBtn();
+    refreshSuggestions('');
+  });
 
   /**
    * Give inputs inside `root` (matching `selector`) the same suggestions, shown right under the
@@ -501,8 +604,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     const folderButton = target.closest('.sb-addr-folder-search') as HTMLButtonElement | null;
     if (folderButton) {
       e.stopPropagation();
+      withinBackStack.push({ within: host.getSearchWithin?.() ?? '', query: queryOf(activeInput) });
       host.onSearchWithinChange?.(folderButton.dataset.folderPath ?? '');
-      rerun();
+      activeInput.value = '';
+      selectOnMouseUp = false;
+      activeInput.focus();
+      syncClearBtn();
+      refreshSuggestions('');
       return;
     }
     const scopeButton = target.closest('.sb-addr-scope-btn') as HTMLButtonElement | null;
@@ -511,9 +619,18 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       rerun();
       return;
     }
-    if (target.closest('.sb-addr-within-clear')) {
-      host.onSearchWithinChange?.('');
-      rerun();
+    if (target.closest('.sb-addr-within-back') || target.closest('.sb-addr-within-clear')) {
+      exitFolderSearch();
+      return;
+    }
+    const recentChip = target.closest('.sb-addr-recent-chip') as HTMLButtonElement | null;
+    if (recentChip) {
+      const q = recentChip.dataset.recentQuery ?? '';
+      activeInput.value = q;
+      selectOnMouseUp = false;
+      activeInput.focus();
+      syncClearBtn();
+      refreshSuggestions(q);
       return;
     }
     const opt = (e.target as HTMLElement).closest('.sb-addr-item') as HTMLElement | null;
@@ -539,7 +656,18 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     }
   }
 
+  function onDocKeydown(e: KeyboardEvent) {
+    if (!isOpen || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation?.();
+    const prev = activeInput;
+    close();
+    if (prev === inputEl) inputEl.value = currentPath;
+    prev.blur();
+  }
+
   doc.addEventListener('pointerdown', onDocPointerDown);
+  doc.addEventListener('keydown', onDocKeydown);
 
   return {
     el,
@@ -548,6 +676,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       if (!isOpen) {
         inputEl.value = path;
       }
+      syncClearBtn();
     },
     setBookmarked(bookmarked, visible) {
       bookmarkBtn.hidden = !visible;
@@ -568,6 +697,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     destroy() {
       clearPendingSearch();
       doc.removeEventListener('pointerdown', onDocPointerDown);
+      doc.removeEventListener('keydown', onDocKeydown);
     },
   };
 }

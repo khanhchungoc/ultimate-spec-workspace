@@ -1,17 +1,28 @@
 import type {
   ExternalChangeEvent,
   FileMetadata,
+  FileOp,
+  FileOpResult,
   FileTreeNode,
   ReviewedScanResult,
   StorageAdapter,
   UserSettings,
 } from '../../ui-core/src/adapter.ts';
+import type { ConfirmDialogRequest } from '../../ui-core/src/ui/confirmDialog.ts';
 import {
   getFileExtension,
   isSpecBrowserFile,
   SPEC_TEXT_EXTENSIONS,
 } from '../../ui-core/src/previews/previewTypes.ts';
 import { slugifyHeading } from '../../ui-core/src/markdown/linkSlicer.ts';
+import { makeMover, rewriteLinks, type Move } from '../../ui-core/src/markdown/linkRewrite.ts';
+import {
+  createLinkScanner,
+  isBinaryExtension as isLinkBinaryExtension,
+  looksBinary,
+  MAX_SCAN_BYTES,
+  type ScanFile,
+} from '../../ui-core/src/markdown/linkScan.ts';
 import {
   isSpecSearchFile,
   MAX_SEARCH_FILE_BYTES,
@@ -36,12 +47,22 @@ const SWEEP_EVERY_MS = 5000;
 const SCAN_BATCH = 20;
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
 const MAX_SNIPPET_CHARS = 160;
+const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
+const LINKING_EXTENSIONS = new Set(['.md', '.html']);
 const BINARY_PROBE_BYTES = 4096;
 const BINARY_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.xlsx', '.zip',
   '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mov', '.exe', '.dll',
   '.vsix', '.ico', '.bmp', '.avif', '.eml', '.msg',
 ]);
+
+export interface AccessHistoryEntry {
+  id: string;
+  path: string;
+  headingSlug?: string | null;
+  visitedAt: number;
+  edited?: boolean;
+}
 
 /** Everything the web host needs from the page around it (the browser, or fakes in tests). */
 export interface WebHostEnv {
@@ -51,6 +72,9 @@ export interface WebHostEnv {
   /** Saved settings text (JSON) or null. */
   loadSettings(): string | null;
   storeSettings(json: string): void;
+  /** Saved access history text (JSON) for a workspace, or null. */
+  loadAccessHistory?(workspaceKey: string): string | null;
+  storeAccessHistory?(workspaceKey: string, value: string): void;
   getTheme(): 'light' | 'dark';
   onThemeChange(cb: (theme: 'light' | 'dark') => void): void;
   copyText(text: string): Promise<void>;
@@ -60,13 +84,22 @@ export interface WebHostEnv {
   openTab(path: string, headingSlug: string | null): void;
   /** Hand a file to the browser to show or download (PDF, Word...). */
   openRaw(name: string, bytes: Uint8Array): void;
+  /** Open an external http(s)/mailto URL in a new browser tab. */
+  openExternalUrl?(url: string): void;
   /** Address the page can use to show a file (images). */
   assetUrl(name: string, bytes: Uint8Array): string;
+  /** True when the folder was opened in read-only mode (write permission denied or blocked by policy). */
+  readOnly?: boolean;
+  /** Clear browser-persisted settings and access history (localStorage). */
+  clearLocalStorage?(): void | Promise<void>;
+  /** Forget the remembered folder handle in IndexedDB. */
+  forgetFolder?(): Promise<void>;
   /** Browser storage for each file's "last reviewed" copy (absent: none kept). Keys are opaque. */
   reviewedCopies?: {
     get(key: string): Promise<string | null>;
     set(key: string, text: string): Promise<void>;
     delete?(key: string): Promise<void>;
+    clear?(): Promise<void>;
     /** Stored keys that start with `prefix`. */
     keys?(prefix: string): Promise<string[]>;
     /** Number of stored copies. */
@@ -74,6 +107,12 @@ export interface WebHostEnv {
   };
   /** Clock in ms (tests inject one). Default: Date.now. */
   now?(): number;
+  /** Show a confirmation dialog (returns chosen button id, or null on cancel). */
+  confirm?(req: ConfirmDialogRequest): Promise<string | null>;
+  /** Pick files from the user's computer to import into the workspace. */
+  pickImportFiles?(): Promise<{ name: string; bytes: Uint8Array }[]>;
+  /** Surface a file-operation error message to the user. */
+  showError?(message: string): void;
 }
 
 export interface WebAdapter extends StorageAdapter {
@@ -84,6 +123,9 @@ export interface WebAdapter extends StorageAdapter {
   checkForChanges(withTree?: boolean): Promise<void>;
   /** The page address changed (back/forward): show that file. */
   navigate(path: string, headingSlug: string | null): void;
+  getAccessHistory(): Promise<AccessHistoryEntry[]>;
+  saveAccessHistory(entries: AccessHistoryEntry[]): Promise<void>;
+  onAccessHistoryChanged(callback: (entries: AccessHistoryEntry[]) => void): () => void;
 }
 
 type Listener<A extends unknown[]> = (...args: A) => void;
@@ -136,6 +178,18 @@ function formatSnippet(line: string): string {
   return `${trimmed.slice(0, MAX_SNIPPET_CHARS - 1)}…`;
 }
 
+function isAccessHistoryEntry(value: unknown): value is AccessHistoryEntry {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || typeof entry.path !== 'string') return false;
+  if (typeof entry.visitedAt !== 'number' || !Number.isFinite(entry.visitedAt)) return false;
+  if (entry.headingSlug !== undefined && entry.headingSlug !== null && typeof entry.headingSlug !== 'string') {
+    return false;
+  }
+  if (entry.edited !== undefined && typeof entry.edited !== 'boolean') return false;
+  return true;
+}
+
 export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapter {
   let currentPath = normalizePath(env.initialPath) ?? '';
   let pendingHeading: { path: string; slug: string } | null =
@@ -148,9 +202,14 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   /** Closed Markdown files: "modified:size" last seen, and when the last sweep ran. */
   const seen = new Map<string, string>();
   let lastSweep = -Infinity;
+  const readOnly = Boolean(env.readOnly);
   const now = () => (env.now ? env.now() : Date.now());
   const isMarkdown = (path: string) => path.toLowerCase().endsWith('.md');
   const copyKey = (rel: string) => `${store.name}\u0000${inside(rel)}`;
+  const assertWritable = () => {
+    if (readOnly) throw new Error('Folder opened in read-only mode');
+  };
+  let clipboard: { paths: string[]; cut: boolean } = { paths: [], cut: false };
 
   const external = listeners<[ExternalChangeEvent]>();
   const activity = listeners<[string, 'created' | 'changed' | 'deleted']>();
@@ -159,6 +218,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const themeChanged = listeners<['light' | 'dark']>();
   const treeChanged = listeners<[]>();
   const settingsChanged = listeners<[UserSettings]>();
+  const accessHistoryChanged = listeners<[AccessHistoryEntry[]]>();
   env.onThemeChange((t) => themeChanged.emit(t));
 
   const exists = async (path: string | null) => path !== null && (await store.info(path)) !== null;
@@ -167,6 +227,89 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const path = normalizePath(rel);
     if (path === null || !path) throw new Error(`Path outside the opened folder: ${rel}`);
     return path;
+  }
+
+  function insideDir(rel: string): string {
+    if (rel === '') return '';
+    const path = normalizePath(rel);
+    if (path === null) throw new Error(`Path outside the opened folder: ${rel}`);
+    return path;
+  }
+
+  function checkName(name: string): string {
+    const n = name.trim();
+    if (!n || n === '.' || n === '..' || /[\\/:*?"<>|]/.test(n)) {
+      throw new Error(`"${name}" is not a valid file name`);
+    }
+    return n;
+  }
+
+  async function isDirPath(path: string): Promise<boolean> {
+    if (!path) return true;
+    if ((await store.info(path)) !== null) return false;
+    try {
+      await store.list(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function pathExists(path: string): Promise<boolean> {
+    return (await store.info(path)) !== null || (await isDirPath(path));
+  }
+
+  const isInsidePath = (child: string, parent: string) =>
+    child === parent || child.startsWith(`${parent}/`);
+
+  async function collectEntries(path: string): Promise<{ files: string[]; dirs: string[] }> {
+    if ((await store.info(path)) !== null) return { files: [path], dirs: [] };
+    const files: string[] = [];
+    const dirs: string[] = [path];
+    let entries;
+    try {
+      entries = await store.list(path);
+    } catch {
+      return { files, dirs: [] };
+    }
+    for (const e of entries) {
+      const child = `${path}/${e.name}`;
+      if (e.kind === 'dir') {
+        const sub = await collectEntries(child);
+        files.push(...sub.files);
+        dirs.push(...sub.dirs);
+      } else {
+        files.push(child);
+      }
+    }
+    return { files, dirs };
+  }
+
+  async function freeName(dir: string, name: string, suffix = ' copy'): Promise<string> {
+    const first = joinPath(dir, name);
+    if (!first) throw new Error(`Invalid path: ${name}`);
+    if (!(await pathExists(first))) return first;
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    for (let i = 1; ; i++) {
+      const candidate = joinPath(dir, `${stem}${suffix}${i > 1 ? ` ${i}` : ''}${ext}`);
+      if (candidate && !(await pathExists(candidate))) return candidate;
+    }
+  }
+
+  function decodeBase64(b64: string, name: string): Uint8Array {
+    const estimated = Math.ceil((b64.length * 3) / 4);
+    if (estimated > MAX_IMPORT_BYTES) {
+      throw new Error(`File "${name}" exceeds the 50 MB import size limit`);
+    }
+    const bin = atob(b64);
+    if (bin.length > MAX_IMPORT_BYTES) {
+      throw new Error(`File "${name}" exceeds the 50 MB import size limit`);
+    }
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
   }
 
   async function remember(path: string) {
@@ -401,7 +544,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   }
 
   return {
-    capabilities: { gitHistory: false, gitFetch: false, gitPush: false, dockedFilePanel: true },
+    capabilities: {
+      gitHistory: false,
+      gitFetch: false,
+      gitPush: false,
+      dockedFilePanel: true,
+      ...(readOnly ? { readOnly: true } : {}),
+    },
 
     getActivePath: async () => currentPath,
     async listTree() {
@@ -425,11 +574,19 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const path = await resolveReadable(rel, docRel);
       env.openRaw(baseName(path), await store.readBytes(path));
     },
+    async openExternalUrl(url) {
+      const trimmed = url.trim();
+      if (!/^(https?:|mailto:)/i.test(trimmed)) {
+        throw new Error(`Blocked external URL with unsupported scheme: ${url}`);
+      }
+      env.openExternalUrl?.(trimmed);
+    },
     async openSourceFile(rel, docRel) {
       const path = await resolveReadable(rel, docRel);
       env.openRaw(baseName(path), await store.readBytes(path));
     },
     async saveFile(rel, content) {
+      assertWritable();
       const path = inside(rel);
       await store.writeBytes(path, encoder.encode(content));
       await remember(path);
@@ -459,6 +616,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       return readDiagrams(doc, paths);
     },
     async saveHtmlDiagram(docRel, rel, html) {
+      assertWritable();
       const doc = normalizePath(docRel);
       const path = doc ? joinPath(parentDir(doc), rel) : null;
       if (!path) throw new Error(`Blocked save outside the opened folder: ${rel}`);
@@ -492,10 +650,31 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       env.storeSettings(JSON.stringify(settings));
       settingsChanged.emit({ ...DEFAULT_SETTINGS, ...settings, ideTheme: env.getTheme() });
     },
+    async getAccessHistory() {
+      try {
+        const parsed = JSON.parse(env.loadAccessHistory?.(store.name) ?? '[]');
+        return Array.isArray(parsed) ? parsed.filter(isAccessHistoryEntry) : [];
+      } catch {
+        return [];
+      }
+    },
+    async saveAccessHistory(entries) {
+      const valid = Array.isArray(entries) ? entries.filter(isAccessHistoryEntry) : [];
+      env.storeAccessHistory?.(store.name, JSON.stringify(valid));
+      accessHistoryChanged.emit(valid);
+    },
+    async clearAllLocalData() {
+      await env.reviewedCopies?.clear?.();
+      await env.forgetFolder?.();
+      await env.clearLocalStorage?.();
+      settingsChanged.emit({ ...DEFAULT_SETTINGS, ideTheme: env.getTheme() });
+      accessHistoryChanged.emit([]);
+    },
     getWorkspaceRoot: async () => store.name,
     searchText,
     getTheme: async () => env.getTheme(),
     async saveReviewSnip(fileName, pngBase64) {
+      assertWritable();
       if (!/^[\w.-]+\.png$/.test(fileName)) throw new Error('Invalid snip name');
       if (!(await exists('.spec-review/.gitignore'))) {
         await store.writeBytes('.spec-review/.gitignore', encoder.encode('*\n'));
@@ -504,7 +683,430 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       await store.writeBytes(`${SNIP_DIR}/${fileName}`, bytes);
       return `${SNIP_DIR}/${fileName}`;
     },
-    clearReviewSnips: () => store.remove(SNIP_DIR),
+    async clearReviewSnips() {
+      assertWritable();
+      await store.remove(SNIP_DIR);
+    },
+
+    async fileOp(op: FileOp): Promise<FileOpResult> {
+      const toAbs = (rel: string) => `/${rel}`;
+      const fromAbs = (abs: string) => abs.replace(/^\/+/, '');
+      const isLinking = (abs: string) => LINKING_EXTENSIONS.has(getFileExtension(abs).toLowerCase());
+
+      type LinkPlan = { oldRel: string; newRel: string; text: string; fix(text: string): string | null }[];
+
+      async function planLinkUpdates(moves: { from: string; to: string; isDir: boolean }[]): Promise<{
+        plan: LinkPlan;
+        mentioned: string[];
+      }> {
+        const allFiles = [...flattenFiles(await walk(''))];
+        const fileSet = new Set(allFiles);
+        const absMoves = moves.map((m) => ({ from: toAbs(m.from), to: toAbs(m.to), isDir: m.isDir }));
+        const mover = makeMover(absMoves, false);
+        const existsAbs = (abs: string) => fileSet.has(fromAbs(abs));
+        const scanner = createLinkScanner(absMoves, {
+          caseInsensitive: false,
+          mover,
+          isLinking,
+          rewrite: (f: ScanFile) => {
+            const newS = mover(f.file) ?? f.file;
+            return rewriteLinks(f.text, f.file, newS, mover, { root: '/', exists: existsAbs });
+          },
+        });
+        for (const rel of allFiles) {
+          if (isLinkBinaryExtension(rel)) continue;
+          try {
+            const info = await store.info(rel);
+            if (!info || info.size > MAX_SCAN_BYTES) continue;
+            const bytes = await store.readBytes(rel);
+            if (bytes.byteLength > MAX_SCAN_BYTES || looksBinary(bytes)) continue;
+            scanner.scanFile({ file: toAbs(rel), text: decoder.decode(bytes) });
+          } catch {
+            // Skip unreadable file.
+          }
+        }
+        const found = scanner.finish();
+        return {
+          plan: found.affected.map((a) => {
+            const newS = mover(a.file) ?? a.file;
+            return {
+              oldRel: fromAbs(a.file),
+              newRel: fromAbs(newS),
+              text: a.text,
+              fix: (text: string) =>
+                rewriteLinks(text, a.file, newS, mover, { root: '/', exists: existsAbs }),
+            };
+          }),
+          mentioned: found.mentioned.map(fromAbs),
+        };
+      }
+
+      async function confirmLinkUpdates(
+        moves: { from: string; to: string; isDir: boolean }[],
+        verb: 'Moving' | 'Renaming'
+      ): Promise<LinkPlan | null> {
+        const { plan, mentioned } = await planLinkUpdates(moves);
+        if (plan.length === 0 && mentioned.length === 0) return plan;
+        if (!env.confirm) return plan;
+        const names = plan.map((p) => p.newRel);
+        const what = moves.length === 1 ? `"${baseName(moves[0].from)}"` : `${moves.length} items`;
+        const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+        const also = mentioned.length ? [{ heading: 'Also mentioned in (not changed)', items: mentioned }] : [];
+        if (plan.length === 0) {
+          const pick = await env.confirm({
+            title: 'Update links?',
+            message: `${verb} ${what}: no links need updating, but ${count(mentioned.length)} mention it.`,
+            sections: also,
+            buttons: [{ id: 'ok', label: verb === 'Renaming' ? 'Rename' : 'Move', primary: true }],
+          });
+          return pick === 'ok' ? plan : null;
+        }
+        const pick = await env.confirm({
+          title: 'Update links?',
+          message: `${verb} ${what} affects links in ${count(names.length)}.`,
+          sections: [{ heading: 'Files with affected links', items: names }, ...also],
+          buttons: [
+            { id: 'update', label: 'Update links', primary: true },
+            { id: 'skip', label: verb === 'Renaming' ? 'Rename without updating' : 'Move without updating' },
+          ],
+        });
+        if (pick === 'update') return plan;
+        if (pick === 'skip') return [];
+        return null;
+      }
+
+      async function applyMoves(moves: Move[], verb: 'Moving' | 'Renaming' = 'Moving'): Promise<string[]> {
+        if (moves.length === 0) return [];
+        const detailed = await Promise.all(
+          moves.map(async (m) => ({ ...m, isDir: await isDirPath(m.from) }))
+        );
+        const plan = await confirmLinkUpdates(detailed, verb);
+        if (!plan) return [];
+
+        const movedFiles: { from: string; to: string }[] = [];
+        for (const m of detailed) {
+          const collected = await collectEntries(m.from);
+          if (m.isDir) {
+            await store.createDir(m.to);
+            for (const d of collected.dirs) {
+              const suffix = d.slice(m.from.length);
+              await store.createDir(`${m.to}${suffix}`);
+            }
+            for (const f of collected.files) {
+              const suffix = f.slice(m.from.length);
+              const destFile = `${m.to}${suffix}`;
+              const bytes = await store.readBytes(f);
+              await store.writeBytes(destFile, bytes);
+              movedFiles.push({ from: f, to: destFile });
+            }
+          } else {
+            const bytes = await store.readBytes(m.from);
+            await store.writeBytes(m.to, bytes);
+            movedFiles.push({ from: m.from, to: m.to });
+          }
+          await store.remove(m.from);
+        }
+
+        // Keep reviewed copies, known/seen caches, and tree in sync.
+        const fixByOldRel = new Map(plan.map((p) => [p.oldRel, p.fix]));
+        for (const mf of movedFiles) {
+          known.delete(mf.from);
+          seen.delete(mf.from);
+          lastTree?.delete(mf.from);
+          lastTree?.add(mf.to);
+          await remember(mf.to);
+          if (env.reviewedCopies) {
+            const oldCopy = await env.reviewedCopies.get(copyKey(mf.from));
+            if (oldCopy !== null) {
+              const fix = fixByOldRel.get(mf.from);
+              await env.reviewedCopies.set(copyKey(mf.to), (fix ? fix(oldCopy) : null) ?? oldCopy);
+              await env.reviewedCopies.delete?.(copyKey(mf.from));
+            }
+          }
+        }
+
+        for (const p of plan) {
+          await store.writeBytes(p.newRel, encoder.encode(p.text));
+          await remember(p.newRel);
+          if (env.reviewedCopies && !movedFiles.some((mf) => mf.to === p.newRel)) {
+            const oldCopy = await env.reviewedCopies.get(copyKey(p.newRel));
+            if (oldCopy !== null) {
+              const fixed = p.fix(oldCopy);
+              if (fixed !== null) await env.reviewedCopies.set(copyKey(p.newRel), fixed);
+            }
+          }
+        }
+
+        treeChanged.emit();
+        for (const mf of movedFiles) {
+          activity.emit(mf.from, 'deleted');
+          activity.emit(mf.to, 'created');
+        }
+        for (const p of plan) {
+          if (!movedFiles.some((mf) => mf.to === p.newRel)) {
+            activity.emit(p.newRel, 'changed');
+          }
+        }
+
+        if (currentPath) {
+          const mover = makeMover(
+            detailed.map((m) => ({ from: toAbs(m.from), to: toAbs(m.to) })),
+            false
+          );
+          const nextAbs = mover(toAbs(currentPath));
+          if (nextAbs) {
+            const nextRel = fromAbs(nextAbs);
+            currentPath = nextRel;
+            env.showingFile(nextRel);
+            switchFile.emit(nextRel, null);
+          }
+        }
+
+        return moves.map((m) => m.to);
+      }
+
+      async function moveAll(sources: string[], targetDir: string): Promise<string[]> {
+        const moves: Move[] = [];
+        for (const src of sources) {
+          const dest = joinPath(targetDir, baseName(src));
+          if (!dest) throw new Error(`Invalid destination for "${src}"`);
+          if (src === dest) continue;
+          if (targetDir && isInsidePath(targetDir, src)) {
+            throw new Error(`Cannot move "${baseName(src)}" into itself`);
+          }
+          if (await pathExists(dest)) {
+            throw new Error(`"${baseName(src)}" already exists in that folder`);
+          }
+          moves.push({ from: src, to: dest });
+        }
+        return applyMoves(moves, 'Moving');
+      }
+
+      async function copyAll(sources: string[], targetDir: string, fixLinks = true): Promise<string[]> {
+        const copies: Move[] = [];
+        const copiedFiles: { from: string; to: string }[] = [];
+        const allFiles = fixLinks ? new Set(flattenFiles(await walk(''))) : null;
+
+        for (const src of sources) {
+          const srcIsDir = await isDirPath(src);
+          if (srcIsDir && targetDir && isInsidePath(targetDir, src) && targetDir !== parentDir(src)) {
+            throw new Error(`Cannot copy "${baseName(src)}" into itself`);
+          }
+          const dest = await freeName(targetDir, baseName(src));
+          const collected = await collectEntries(src);
+          if (srcIsDir) {
+            await store.createDir(dest);
+            for (const d of collected.dirs) {
+              const suffix = d.slice(src.length);
+              await store.createDir(`${dest}${suffix}`);
+            }
+            for (const f of collected.files) {
+              const suffix = f.slice(src.length);
+              const destFile = `${dest}${suffix}`;
+              await store.writeBytes(destFile, await store.readBytes(f));
+              copiedFiles.push({ from: f, to: destFile });
+            }
+          } else {
+            await store.writeBytes(dest, await store.readBytes(src));
+            copiedFiles.push({ from: src, to: dest });
+          }
+          copies.push({ from: src, to: dest });
+        }
+
+        if (fixLinks && allFiles) {
+          const mover = makeMover(
+            copies.map((c) => ({ from: toAbs(c.from), to: toAbs(c.to) })),
+            false
+          );
+          const existsAbs = (abs: string) => allFiles.has(fromAbs(abs));
+          for (const cf of copiedFiles) {
+            if (!isLinking(cf.to)) continue;
+            try {
+              const text = decoder.decode(await store.readBytes(cf.to));
+              const next = rewriteLinks(text, toAbs(cf.from), toAbs(cf.to), mover, {
+                root: '/',
+                exists: existsAbs,
+              });
+              if (next !== null) await store.writeBytes(cf.to, encoder.encode(next));
+            } catch {
+              // Skip unreadable file.
+            }
+          }
+        }
+
+        for (const cf of copiedFiles) {
+          lastTree?.add(cf.to);
+          await remember(cf.to);
+        }
+        treeChanged.emit();
+        for (const cf of copiedFiles) activity.emit(cf.to, 'created');
+        return copies.map((c) => c.to);
+      }
+
+      async function writeNew(dir: string, files: { name: string; data: Uint8Array }[]): Promise<string[]> {
+        const out: string[] = [];
+        for (const f of files) {
+          const dest = await freeName(dir, checkName(f.name), '');
+          await store.writeBytes(dest, f.data);
+          await remember(dest);
+          lastTree?.add(dest);
+          out.push(dest);
+        }
+        treeChanged.emit();
+        for (const p of out) activity.emit(p, 'created');
+        return out;
+      }
+
+      async function runOp(): Promise<FileOpResult> {
+        switch (op.op) {
+          case 'newFile': {
+            assertWritable();
+            let name = checkName(op.name);
+            if (!getFileExtension(name)) name += '.md';
+            const dir = insideDir(op.dir);
+            const dest = joinPath(dir, name);
+            if (!dest) throw new Error(`Invalid file path: ${name}`);
+            if (await pathExists(dest)) throw new Error(`"${name}" already exists`);
+            const ext = getFileExtension(name).toLowerCase();
+            const title = ext ? name.slice(0, -ext.length) : name;
+            const body = ext === '.md' ? `# ${title}\n` : '';
+            return { paths: await writeNew(dir, [{ name, data: encoder.encode(body) }]) };
+          }
+          case 'newFolder': {
+            assertWritable();
+            const dir = insideDir(op.dir);
+            const name = checkName(op.name);
+            const dest = joinPath(dir, name);
+            if (!dest) throw new Error(`Invalid folder path: ${name}`);
+            if (await pathExists(dest)) throw new Error(`"${name}" already exists`);
+            await store.createDir(dest);
+            treeChanged.emit();
+            return { paths: [dest] };
+          }
+          case 'rename': {
+            assertWritable();
+            const src = inside(op.path);
+            const name = checkName(op.newName);
+            const dest = joinPath(parentDir(src), name);
+            if (!dest) throw new Error(`Invalid file name: ${op.newName}`);
+            if (src === dest) return { paths: [src] };
+            if (await pathExists(dest)) throw new Error(`"${op.newName}" already exists`);
+            return { paths: await applyMoves([{ from: src, to: dest }], 'Renaming') };
+          }
+          case 'move': {
+            assertWritable();
+            return { paths: await moveAll(op.paths.map(inside), insideDir(op.targetDir)) };
+          }
+          case 'copy': {
+            assertWritable();
+            return { paths: await copyAll(op.paths.map(inside), insideDir(op.targetDir)) };
+          }
+          case 'duplicate': {
+            assertWritable();
+            const out: string[] = [];
+            for (const rel of op.paths) {
+              const src = inside(rel);
+              out.push(...(await copyAll([src], parentDir(src))));
+            }
+            return { paths: out };
+          }
+          case 'clipboard':
+            clipboard = { paths: op.paths.map(inside), cut: op.cut };
+            return { paths: [] };
+          case 'paste': {
+            assertWritable();
+            const target = insideDir(op.targetDir);
+            const sources: string[] = [];
+            for (const p of clipboard.paths) {
+              if (await pathExists(p)) sources.push(p);
+            }
+            if (sources.length === 0) return { paths: [] };
+            if (!clipboard.cut) return { paths: await copyAll(sources, target) };
+            const moved = await moveAll(sources, target);
+            clipboard = { paths: [], cut: false };
+            return { paths: moved };
+          }
+          case 'delete': {
+            assertWritable();
+            const sources = op.paths.map(inside);
+            if (sources.length === 0) return { paths: [] };
+            const what = sources.length === 1 ? `"${baseName(sources[0])}"` : `${sources.length} items`;
+            if (env.confirm) {
+              const pick = await env.confirm({
+                title: `Delete ${what}?`,
+                message: 'This will permanently delete the selected items from your folder.',
+                buttons: [{ id: 'delete', label: 'Delete', primary: true, danger: true }],
+              });
+              if (pick !== 'delete') return { paths: [] };
+            }
+            const deletedFiles: string[] = [];
+            for (const src of sources) {
+              const collected = await collectEntries(src);
+              deletedFiles.push(...collected.files);
+              await store.remove(src);
+            }
+            for (const f of deletedFiles) {
+              known.delete(f);
+              seen.delete(f);
+              lastTree?.delete(f);
+              await env.reviewedCopies?.delete?.(copyKey(f));
+            }
+            treeChanged.emit();
+            for (const f of deletedFiles) activity.emit(f, 'deleted');
+            return { paths: [] };
+          }
+          case 'import': {
+            assertWritable();
+            const target = insideDir(op.targetDir);
+            let totalBytes = 0;
+            const decoded: { name: string; data: Uint8Array }[] = [];
+            for (const f of op.files) {
+              const b64 = typeof f.base64 === 'string' ? f.base64 : '';
+              const data = decodeBase64(b64, f.name);
+              totalBytes += data.byteLength;
+              if (totalBytes > MAX_IMPORT_BYTES) {
+                throw new Error('Total import size exceeds the 50 MB limit');
+              }
+              decoded.push({ name: f.name, data });
+            }
+            return { paths: await writeNew(target, decoded) };
+          }
+          case 'pickImport': {
+            assertWritable();
+            const target = insideDir(op.targetDir);
+            if (!env.pickImportFiles) return { paths: [] };
+            const picked = await env.pickImportFiles();
+            if (!picked.length) return { paths: [] };
+            return {
+              paths: await writeNew(
+                target,
+                picked.map((f) => ({ name: f.name, data: f.bytes }))
+              ),
+            };
+          }
+          case 'copyPath':
+            await env.copyText(op.paths.map(inside).join('\n'));
+            return { paths: [] };
+          case 'copyText':
+            await env.copyText(op.text);
+            return { paths: [] };
+          case 'reveal':
+            return { paths: [] };
+          default:
+            throw new Error('Unknown file operation');
+        }
+      }
+
+      try {
+        return await runOp();
+      } catch (err) {
+        if (env.showError) {
+          env.showError(err instanceof Error ? err.message : String(err));
+          return { paths: [] };
+        }
+        throw err;
+      }
+    },
 
     onExternalChange: external.add,
     onFileActivity: activity.add,
@@ -513,6 +1115,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     onThemeChanged: themeChanged.add,
     onTreeChanged: treeChanged.add,
     onSettingsChanged: settingsChanged.add,
+    onAccessHistoryChanged: accessHistoryChanged.add,
 
     navigate(rel, headingSlug) {
       const path = normalizePath(rel);

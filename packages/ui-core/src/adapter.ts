@@ -1,3 +1,4 @@
+import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
 
@@ -6,6 +7,8 @@ export interface FileTreeNode {
   path: string;
   kind: 'file' | 'dir';
   children?: FileTreeNode[];
+  /** Folder not read yet (dependency / build folder): its children come from `listDir` when opened. */
+  lazy?: boolean;
 }
 
 export interface FileMetadata {
@@ -49,6 +52,18 @@ export interface UserSettings {
   collapsedBookmarkFolders?: string[];
 }
 
+export type AuthorUncertaintyReason =
+  | 'squashed-multi-author'
+  | 'different-committer'
+  | 'merge-commit'
+  | 'unknown-or-bot';
+
+export interface AuthorUncertainty {
+  reason: AuthorUncertaintyReason;
+  /** Plain-English explanation shown in the tooltip. */
+  details: string;
+}
+
 export interface GitCommitInfo {
   hash: string;
   shortHash: string;
@@ -57,7 +72,23 @@ export interface GitCommitInfo {
   authorName: string;
   /** ISO 8601. */
   authorDate: string;
+  authorUncertainty?: AuthorUncertainty;
 }
+
+export interface GitSelectionCommitInfo extends GitCommitInfo {
+  /** Historical Markdown text of the tracked lines at this commit. */
+  sliceText: string;
+}
+
+export type GitSelectionLogResult =
+  | {
+      status: 'ok';
+      commits: GitSelectionCommitInfo[];
+      changedSinceHead: boolean;
+      hasMore: boolean;
+    }
+  | { status: 'not-repo' }
+  | { status: 'no-git' };
 
 /** History of one file. `not-repo`: not in a Git repository; `no-git`: Git is not available. */
 export type GitLogResult =
@@ -76,10 +107,20 @@ export type GitLogResult =
 export interface GitHistoryAccess {
   getLog(relativePath: string, opts?: { skip?: number; limit?: number }): Promise<GitLogResult>;
   getFileAtCommit(relativePath: string, hash: string): Promise<string>;
+  getSelectionLog?(
+    relativePath: string,
+    opts: { startLine: number; endLine: number; skip?: number; limit?: number }
+  ): Promise<GitSelectionLogResult>;
 }
 
 export type CommentOrigin =
-  | { status: 'committed'; authorName: string; authorDate: string; verified: boolean }
+  | {
+      status: 'committed';
+      authorName: string;
+      authorDate: string;
+      verified: boolean;
+      authorUncertainty?: AuthorUncertainty;
+    }
   | { status: 'draft'; authorName?: string }
   | { status: 'unavailable' };
 
@@ -112,6 +153,8 @@ export interface StorageCapabilities {
    * "View source" instead, since a web page cannot start programs on the computer.
    */
   openInTextEditor?: boolean;
+  /** True when the host opened the workspace in read-only mode (e.g., corporate browser policy blocked writes). */
+  readOnly?: boolean;
 }
 
 export interface ExternalChangeEvent {
@@ -153,10 +196,38 @@ export interface FileOpResult {
   paths: string[];
 }
 
+export interface FileActivityEvent {
+  path: string;
+  kind: 'created' | 'changed' | 'deleted';
+}
+
+export interface BootstrapData {
+  settings: UserSettings;
+  workspaceRoot: string;
+  accessHistory: AccessHistoryEntry[];
+  theme: 'light' | 'dark';
+  activePath: string;
+  initialHeading: string | null;
+  initialFileText?: string;
+  initialReviewedCopy?: string | null;
+  canSendToChat?: boolean;
+}
+
+export type SendToChatOutcome = 'prefilled' | 'clipboard';
+
+export interface SendToChatPayload {
+  text: string;
+  filePaths?: string[];
+  preserveFocus?: boolean;
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
+  getBootstrap?(): Promise<BootstrapData>;
   getActivePath(): Promise<string>;
   listTree(rootPath?: string): Promise<FileTreeNode[]>;
+  /** One level of a `lazy` folder from `listTree` (its sub-folders are lazy too). */
+  listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;
   readBinary?(relativePath: string, docRelativePath?: string): Promise<Uint8Array>;
@@ -175,6 +246,8 @@ export interface StorageAdapter {
   readHtmlDiagrams(docRelativePath: string, paths: string[]): Promise<Record<string, string>>;
   saveHtmlDiagram(docRelativePath: string, relativePath: string, html: string): Promise<void>;
   copyToClipboard(text: string, label?: string): Promise<void>;
+  /** Copy citations and pre-fill the host IDE's AI chat box when supported. */
+  sendToChat?(payload: SendToChatPayload): Promise<SendToChatOutcome>;
   openMergeEditor(relativePath: string): Promise<void>;
   getSettings(): Promise<UserSettings>;
   saveSettings(settings: UserSettings): Promise<void>;
@@ -184,6 +257,8 @@ export interface StorageAdapter {
   onFileActivity?(
     callback: (relativePath: string, kind?: 'created' | 'changed' | 'deleted') => void
   ): () => void;
+  /** Batched file activity events with parent directories affected by creations/deletions. */
+  onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
@@ -240,6 +315,32 @@ export interface StorageAdapter {
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
   revealFolder?(relativePath: string): Promise<void>;
+  /** Workspace-scoped file access history (newest first). */
+  getAccessHistory?(): Promise<AccessHistoryEntry[]>;
+  saveAccessHistory?(entries: AccessHistoryEntry[]): Promise<void>;
+  onAccessHistoryChanged?(callback: (entries: AccessHistoryEntry[]) => void): () => void;
+  /**
+   * State this tab saved earlier (see `ui/viewState.ts`), read once at startup. A host that unloads
+   * hidden tabs and reloads them later (VS Code) keeps it across the reload; untrusted, so the page validates it.
+   */
+  getViewState?(): unknown;
+  /** Keep the tab's state for the next load of this tab. Called often (debounced), so it must be cheap. */
+  saveViewState?(state: unknown): void;
+  /** The first load is done: the host may now send messages it held back while the page was unloaded. */
+  viewReady?(): void;
+  /** Load persisted undo/redo history snapshot for a file (returns null when none is stored). */
+  loadUndoHistory?(relativePath: string): Promise<UndoHistorySnapshot | null>;
+  /** Persist undo/redo history snapshot for a file. */
+  saveUndoHistory?(relativePath: string, snapshot: UndoHistorySnapshot): Promise<void>;
+  /** Open an external http(s)/mailto URL via the host's native handler (e.g., VS Code Trusted Domains). */
+  openExternalUrl?(url: string): Promise<void>;
+  /** Clear all locally persisted app data (reviewed copies, undo history, access history, settings, saved folder). */
+  clearAllLocalData?(): Promise<void>;
+}
+
+export interface UndoHistorySnapshot {
+  entries: string[];
+  index: number;
 }
 
 export interface ReviewedScanResult {

@@ -455,6 +455,29 @@ else if(d.type==='sb-page-scroll-get'){post({type:'sb-page-scroll',x:scrollX,y:s
 else if(d.type==='sb-page-scroll-set'){scrollTo(+d.x||0,+d.y||0);}});
 })();</script>`;
 
+export const SANDBOX_CSP_META =
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:;">`;
+
+/** Injects a strict sandbox CSP `<meta>` into `<head>` (or document start if no `<head>` exists). */
+export function injectSandboxCsp(html: string): string {
+  const headMatch = /<head\b[^>]*>/i.exec(html);
+  if (headMatch) {
+    const pos = headMatch.index + headMatch[0].length;
+    return html.slice(0, pos) + SANDBOX_CSP_META + html.slice(pos);
+  }
+  const htmlMatch = /<html\b[^>]*>/i.exec(html);
+  if (htmlMatch) {
+    const pos = htmlMatch.index + htmlMatch[0].length;
+    return html.slice(0, pos) + `<head>${SANDBOX_CSP_META}</head>` + html.slice(pos);
+  }
+  const doctypeMatch = /^\s*<!doctype\b[^>]*>/i.exec(html);
+  if (doctypeMatch) {
+    const pos = doctypeMatch.index + doctypeMatch[0].length;
+    return html.slice(0, pos) + SANDBOX_CSP_META + html.slice(pos);
+  }
+  return SANDBOX_CSP_META + html;
+}
+
 function injectPageScript(html: string): string {
   const idx = html.toLowerCase().lastIndexOf('</body>');
   return idx < 0 ? html + PAGE_SCRIPT : html.slice(0, idx) + PAGE_SCRIPT + html.slice(idx);
@@ -572,7 +595,7 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
       if (token !== renderToken) return;
     }
     loaded = false;
-    iframe.srcdoc = injectDiagramHostScript(injectPageScript(processed));
+    iframe.srcdoc = injectDiagramHostScript(injectPageScript(injectSandboxCsp(processed)));
   }
 
   function requestScroll(): Promise<{ x: number; y: number } | null> {

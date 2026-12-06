@@ -48,14 +48,29 @@ function loadRules(file: string, seen = new Set<string>()): TokenRule[] {
   return [...parent, ...(Array.isArray(data.tokenColors) ? (data.tokenColors as TokenRule[]) : [])];
 }
 
+let cachedKey: string | null = null;
+let cachedCss = '';
+
+/** Clears the cached syntax CSS so the next `currentSyntaxCss()` call reloads the theme from disk. */
+export function invalidateSyntaxCssCache(): void {
+  cachedKey = null;
+  cachedCss = '';
+}
+
 /** CSS for the active theme's code colours, or '' when it cannot be read (the viewer's own fallbacks then apply). */
 export function currentSyntaxCss(): string {
   try {
     const name = activeThemeName();
+    const kind = vscode.window.activeColorTheme.kind;
+    const cust = vscode.workspace.getConfiguration('editor').get('tokenColorCustomizations');
+    const key = `${name ?? ''}\0${kind}\0${JSON.stringify(cust ?? null)}`;
+    if (key === cachedKey) return cachedCss;
     const file = name ? findThemePath(name) : undefined;
     const rules = file ? loadRules(file) : [];
-    const cust = vscode.workspace.getConfiguration('editor').get('tokenColorCustomizations');
-    return syntaxCss(mapSyntaxColors([...rules, ...customizationRules(cust, name ?? '')]));
+    const css = syntaxCss(mapSyntaxColors([...rules, ...customizationRules(cust, name ?? '')]));
+    cachedKey = key;
+    cachedCss = css;
+    return css;
   } catch {
     return '';
   }

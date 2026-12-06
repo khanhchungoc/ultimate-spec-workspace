@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { StorageAdapter } from '../../ui-core/src/adapter.ts';
 import { joinPath, normalizePath } from '../src/folderStore.ts';
+import { createFsAccessStore, MAX_WEB_READ_BYTES } from '../src/fsAccessStore.ts';
 import { createMemoryStore } from '../src/memoryStore.ts';
 import type { FolderStore } from '../src/folderStore.ts';
+import {
+  clearAllReviewedCopies,
+  forgetFolder,
+  isReviewedCopyExpired,
+  loadFolder,
+  MAX_REVIEWED_AGE_MS,
+  reviewedCopies,
+  saveFolder,
+} from '../src/savedFolder.ts';
 import { createWebAdapter, type WebHostEnv } from '../src/webAdapter.ts';
 
 function setup(files: Record<string, string>, envOverrides: Partial<WebHostEnv> = {}) {
@@ -452,4 +462,347 @@ test('searchText spec scope includes csv; files over the size limit are skipped'
   });
   const paths = (await adapter.searchText!('needle')).map((h) => h.path).sort();
   assert.deepEqual(paths, ['data/rows.csv', 'small.md']);
+});
+
+test('openExternalUrl validates allowed schemes (http, https, mailto) and blocks unsafe schemes', async () => {
+  const opened: string[] = [];
+  const { adapter } = setup({}, { openExternalUrl: (u) => void opened.push(u) });
+
+  await adapter.openExternalUrl!('https://example.com/docs');
+  await adapter.openExternalUrl!('  http://example.com  ');
+  await adapter.openExternalUrl!('MAILTO:team@example.com');
+  assert.deepEqual(opened, ['https://example.com/docs', 'http://example.com', 'MAILTO:team@example.com']);
+
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd', 'vbscript:msgbox(1)', '']) {
+    await assert.rejects(adapter.openExternalUrl!(bad), /Blocked external URL/);
+  }
+  assert.equal(opened.length, 3);
+});
+
+test('read-only mode exposes capabilities.readOnly and blocks all mutating operations', async () => {
+  const { adapter, store } = setup({ 'docs/a.md': '# A', 'docs/d.html': '<svg/>' }, { readOnly: true });
+  assert.equal(adapter.capabilities.readOnly, true);
+
+  // Reading still works
+  assert.equal(await adapter.readFile('docs/a.md'), '# A');
+  assert.deepEqual(await adapter.readHtmlDiagrams('docs/a.md', ['d.html']), { 'd.html': '<svg/>' });
+
+  // Mutating operations are rejected with a plain-English error
+  await assert.rejects(adapter.saveFile('docs/a.md', '# B'), /Folder opened in read-only mode/);
+  await assert.rejects(adapter.saveHtmlDiagram('docs/a.md', 'd.html', '<svg id="2"/>'), /Folder opened in read-only mode/);
+  await assert.rejects(adapter.saveReviewSnip!('snip.png', btoa('png')), /Folder opened in read-only mode/);
+  await assert.rejects(adapter.clearReviewSnips!(), /Folder opened in read-only mode/);
+
+  // Underlying content untouched
+  assert.equal(new TextDecoder().decode(await store.readBytes('docs/a.md')), '# A');
+});
+
+test('clearAllLocalData clears reviewed copies, saved folder, settings, and access history', async () => {
+  const { kept, reviewedCopies: rc } = copiesEnv({ 'memory\u0000a.md': 'old' });
+  let folderForgotten = false;
+  let storageCleared = false;
+  const settingsEvents: string[] = [];
+  const historyEvents: number[] = [];
+  const { adapter } = setup(
+    { 'a.md': 'a' },
+    {
+      reviewedCopies: { ...rc, clear: async () => void kept.clear() },
+      forgetFolder: async () => void (folderForgotten = true),
+      clearLocalStorage: () => void (storageCleared = true),
+    }
+  );
+  adapter.onSettingsChanged!((s) => settingsEvents.push(s.fontSize));
+  adapter.onAccessHistoryChanged!((h) => historyEvents.push(h.length));
+
+  await adapter.clearAllLocalData!();
+  assert.equal(kept.size, 0);
+  assert.equal(folderForgotten, true);
+  assert.equal(storageCleared, true);
+  assert.deepEqual(settingsEvents, ['medium']);
+  assert.deepEqual(historyEvents, [0]);
+});
+
+/** Minimal in-memory IndexedDB mock sufficient to exercise savedFolder.ts directly in Node. */
+function installFakeIndexedDB() {
+  const stores = new Map<string, Map<string, unknown>>();
+  const req = <T>(result: T): IDBRequest<T> => {
+    const r = { result, error: null, onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
+    queueMicrotask(() => r.onsuccess?.());
+    return r as unknown as IDBRequest<T>;
+  };
+  const makeStore = (name: string) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const map = stores.get(name)!;
+    return {
+      get: (k: string) => req(map.get(k)),
+      put: (v: unknown, k: string) => {
+        map.set(k, v);
+        return req(k);
+      },
+      delete: (k: string) => {
+        map.delete(k);
+        return req(undefined);
+      },
+      clear: () => {
+        map.clear();
+        return req(undefined);
+      },
+      count: () => req(map.size),
+      getAllKeys: () => req([...map.keys()]),
+      createIndex: () => ({}),
+      index: (_idx: string) => ({
+        getAllKeys: (range?: { upper: number; upperOpen?: boolean } | null, count?: number) => {
+          const sorted = [...map.entries()]
+            .map(([k, v]) => ({ k, used: (v as { used: number }).used }))
+            .sort((a, b) => a.used - b.used);
+          const filtered = range
+            ? sorted.filter((e) => (range.upperOpen ? e.used < range.upper : e.used <= range.upper))
+            : sorted;
+          const keys = (count !== undefined ? filtered.slice(0, count) : filtered).map((e) => e.k);
+          return req(keys);
+        },
+      }),
+    };
+  };
+  const prevIDB = (globalThis as Record<string, unknown>).indexedDB;
+  const prevRange = (globalThis as Record<string, unknown>).IDBKeyRange;
+  (globalThis as Record<string, unknown>).IDBKeyRange = {
+    upperBound: (upper: number, upperOpen = false) => ({ upper, upperOpen }),
+  };
+  (globalThis as Record<string, unknown>).indexedDB = {
+    open: () => {
+      const db = {
+        objectStoreNames: { contains: (n: string) => stores.has(n) },
+        createObjectStore: (n: string) => makeStore(n),
+        transaction: (n: string) => ({ objectStore: () => makeStore(n) }),
+        close: () => {},
+      };
+      const r = {
+        result: db,
+        error: null,
+        onupgradeneeded: null as (() => void) | null,
+        onsuccess: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+      };
+      queueMicrotask(() => {
+        r.onupgradeneeded?.();
+        r.onsuccess?.();
+      });
+      return r;
+    },
+  };
+  return () => {
+    (globalThis as Record<string, unknown>).indexedDB = prevIDB;
+    (globalThis as Record<string, unknown>).IDBKeyRange = prevRange;
+  };
+}
+
+test('reviewed copies auto-expire after 30 days and clearAllReviewedCopies/forgetFolder wipe IndexedDB', async () => {
+  assert.equal(isReviewedCopyExpired(1000, 1000 + MAX_REVIEWED_AGE_MS), false);
+  assert.equal(isReviewedCopyExpired(1000, 1000 + MAX_REVIEWED_AGE_MS + 1), true);
+
+  const restore = installFakeIndexedDB();
+  try {
+    const t0 = 1_700_000_000_000;
+    await reviewedCopies.set('proj\u0000old.md', 'old text', t0);
+    await reviewedCopies.set('proj\u0000fresh.md', 'fresh text', t0 + 10 * 24 * 60 * 60 * 1000);
+
+    const tAfter31Days = t0 + MAX_REVIEWED_AGE_MS + 1000;
+    // Reading an expired copy returns null and deletes it
+    assert.equal(await reviewedCopies.get('proj\u0000old.md', tAfter31Days), null);
+    // Fresh copy (21 days old) is still returned
+    assert.equal(await reviewedCopies.get('proj\u0000fresh.md', tAfter31Days), 'fresh text');
+
+    // Add another old copy and verify keys()/size() prune it
+    await reviewedCopies.set('proj\u0000stale.md', 'stale', t0);
+    assert.deepEqual(await reviewedCopies.keys('proj\u0000', tAfter31Days), ['proj\u0000fresh.md']);
+    assert.equal(await reviewedCopies.size(tAfter31Days), 1);
+
+    // clearAllReviewedCopies & forgetFolder
+    await saveFolder({ name: 'demo' } as unknown as FileSystemDirectoryHandle);
+    assert.ok(await loadFolder());
+    await clearAllReviewedCopies();
+    await forgetFolder();
+    assert.equal(await reviewedCopies.size(tAfter31Days), 0);
+    assert.equal(await loadFolder(), null);
+  } finally {
+    restore();
+  }
+});
+
+test('fsAccessStore.readBytes enforces 50 MB cap before calling file.arrayBuffer()', async () => {
+  let arrayBufferCalls = 0;
+  const makeRoot = (size: number, content = new Uint8Array([1, 2, 3])) =>
+    ({
+      name: 'mock-root',
+      getFileHandle: async () => ({
+        getFile: async () => ({
+          size,
+          lastModified: 1,
+          arrayBuffer: async () => {
+            arrayBufferCalls++;
+            return content.buffer;
+          },
+        }),
+      }),
+    }) as unknown as FileSystemDirectoryHandle;
+
+  const overLimit = createFsAccessStore(makeRoot(MAX_WEB_READ_BYTES + 1));
+  await assert.rejects(overLimit.readBytes('huge.bin'), /too large/i);
+  assert.equal(arrayBufferCalls, 0, 'arrayBuffer must not be called when file exceeds size cap');
+
+  const atLimit = createFsAccessStore(makeRoot(MAX_WEB_READ_BYTES, new Uint8Array([9, 8])));
+  const bytes = await atLimit.readBytes('ok.bin');
+  assert.deepEqual([...bytes], [9, 8]);
+  assert.equal(arrayBufferCalls, 1);
+});
+
+test('memoryStore.createDir tracks empty folders and uses Date.now() for initial modifiedAt', async () => {
+  const before = Date.now();
+  const store = createMemoryStore({ 'a.md': '# A' });
+  const after = Date.now();
+  const info = await store.info('a.md');
+  assert.ok(info && info.modifiedAt >= before && info.modifiedAt <= after);
+
+  await store.createDir('empty/nested');
+  assert.deepEqual(await store.list(''), [
+    { name: 'a.md', kind: 'file' },
+    { name: 'empty', kind: 'dir' },
+  ]);
+  assert.deepEqual(await store.list('empty'), [{ name: 'nested', kind: 'dir' }]);
+  assert.deepEqual(await store.list('empty/nested'), []);
+
+  await store.remove('empty');
+  assert.deepEqual(await store.list(''), [{ name: 'a.md', kind: 'file' }]);
+});
+
+test('fileOp: newFile and newFolder create items, emit treeChanged and activity, and reject duplicates', async () => {
+  const { adapter, store } = setup({ 'docs/existing.md': '# Existing' });
+  let reloads = 0;
+  const activity: [string, string][] = [];
+  adapter.onTreeChanged!(() => reloads++);
+  adapter.onFileActivity!((p, k) => activity.push([p, k ?? 'changed']));
+
+  const createdFile = await adapter.fileOp!({ op: 'newFile', dir: 'docs', name: 'notes' });
+  assert.deepEqual(createdFile, { paths: ['docs/notes.md'] });
+  assert.equal(await adapter.readFile('docs/notes.md'), '# notes\n');
+
+  const createdFolder = await adapter.fileOp!({ op: 'newFolder', dir: 'docs', name: 'empty-sub' });
+  assert.deepEqual(createdFolder, { paths: ['docs/empty-sub'] });
+  const tree = await adapter.listTree();
+  assert.equal(tree[0].children?.some((c) => c.name === 'empty-sub' && c.kind === 'dir'), true);
+
+  assert.equal(reloads, 2);
+  assert.deepEqual(activity, [['docs/notes.md', 'created']]);
+
+  await assert.rejects(adapter.fileOp!({ op: 'newFile', dir: 'docs', name: 'existing.md' }), /already exists/);
+  await assert.rejects(adapter.fileOp!({ op: 'newFolder', dir: 'docs', name: 'empty-sub' }), /already exists/);
+  await assert.rejects(adapter.fileOp!({ op: 'newFile', dir: '', name: 'bad/name' }), /not a valid/);
+  assert.ok(await store.info('docs/notes.md'));
+});
+
+test('fileOp: rename and move rewrite relative Markdown links and track open file', async () => {
+  const confirms: string[] = [];
+  const { adapter, store, calls } = setup(
+    {
+      'docs/a.md': '# A\nSee [b](./b.md)\n',
+      'docs/b.md': '# B\nBack to [a](./a.md)\n',
+      'index.md': '# Home\nLink: [B](docs/b.md#top)\n',
+    },
+    {
+      confirm: async (req) => {
+        confirms.push(req.title);
+        return req.buttons[0].id;
+      },
+    }
+  );
+  await adapter.openFile('docs/b.md');
+  const switched: string[] = [];
+  adapter.onSwitchFile!((p) => switched.push(p));
+
+  const renamed = await adapter.fileOp!({ op: 'rename', path: 'docs/b.md', newName: 'beta.md' });
+  assert.deepEqual(renamed, { paths: ['docs/beta.md'] });
+  assert.equal(confirms.includes('Update links?'), true);
+  assert.equal(await store.info('docs/b.md'), null);
+  assert.match(await adapter.readFile('docs/a.md'), /\[b\]\(\.\/beta\.md\)/);
+  assert.match(await adapter.readFile('index.md'), /\[B\]\(docs\/beta\.md#top\)/);
+  assert.equal(await adapter.getActivePath(), 'docs/beta.md');
+  assert.deepEqual(switched, ['docs/beta.md']);
+  assert.equal(calls.shown.at(-1), 'docs/beta.md');
+
+  await adapter.fileOp!({ op: 'newFolder', dir: '', name: 'archive' });
+  const moved = await adapter.fileOp!({ op: 'move', paths: ['docs/beta.md'], targetDir: 'archive' });
+  assert.deepEqual(moved, { paths: ['archive/beta.md'] });
+  assert.match(await adapter.readFile('docs/a.md'), /\.\.\/archive\/beta\.md/);
+  assert.match(await adapter.readFile('archive/beta.md'), /\.\.\/docs\/a\.md/);
+});
+
+test('fileOp: copy, duplicate, clipboard/paste, and delete with confirmation', async () => {
+  let deleteChoice: string | null = null;
+  const { adapter, store, calls } = setup(
+    {
+      'docs/a.md': '# A\nSee [b](./b.md)\n',
+      'docs/b.md': '# B\n',
+    },
+    {
+      confirm: async (req) => {
+        if (req.title.startsWith('Delete')) return deleteChoice;
+        return req.buttons[0].id;
+      },
+    }
+  );
+
+  // Duplicate creates "a copy.md" and keeps relative link to ./b.md
+  const dup = await adapter.fileOp!({ op: 'duplicate', paths: ['docs/a.md'] });
+  assert.deepEqual(dup, { paths: ['docs/a copy.md'] });
+  assert.match(await adapter.readFile('docs/a copy.md'), /\.\/b\.md/);
+
+  // Copy to root rewrites ./b.md -> ./docs/b.md
+  const copied = await adapter.fileOp!({ op: 'copy', paths: ['docs/a.md'], targetDir: '' });
+  assert.deepEqual(copied, { paths: ['a.md'] });
+  assert.match(await adapter.readFile('a.md'), /\.\/docs\/b\.md/);
+
+  // Clipboard copy + paste
+  await adapter.fileOp!({ op: 'clipboard', paths: ['docs/b.md'], cut: false });
+  const pasted = await adapter.fileOp!({ op: 'paste', targetDir: '' });
+  assert.deepEqual(pasted, { paths: ['b.md'] });
+
+  // Delete cancelled
+  deleteChoice = null;
+  await adapter.fileOp!({ op: 'delete', paths: ['b.md'] });
+  assert.ok(await store.info('b.md'));
+
+  // Delete confirmed
+  deleteChoice = 'delete';
+  await adapter.fileOp!({ op: 'delete', paths: ['b.md'] });
+  assert.equal(await store.info('b.md'), null);
+
+  // copyPath, copyText, reveal (no-op)
+  await adapter.fileOp!({ op: 'copyPath', paths: ['docs/a.md'] });
+  await adapter.fileOp!({ op: 'copyText', text: 'hello' });
+  assert.deepEqual(calls.copied, ['docs/a.md', 'hello']);
+  assert.deepEqual(await adapter.fileOp!({ op: 'reveal', path: 'docs/a.md' }), { paths: [] });
+});
+
+test('fileOp: import, pickImport, and read-only enforcement', async () => {
+  const { adapter } = setup(
+    {},
+    {
+      pickImportFiles: async () => [{ name: 'picked.txt', bytes: enc.encode('hi') }],
+    }
+  );
+  const imported = await adapter.fileOp!({
+    op: 'import',
+    targetDir: 'in',
+    files: [{ name: 'note.md', base64: btoa('# Note') }],
+  });
+  assert.deepEqual(imported, { paths: ['in/note.md'] });
+  assert.equal(await adapter.readFile('in/note.md'), '# Note');
+
+  const picked = await adapter.fileOp!({ op: 'pickImport', targetDir: 'in' });
+  assert.deepEqual(picked, { paths: ['in/picked.txt'] });
+  assert.equal(await adapter.readFile('in/picked.txt'), 'hi');
+
+  const ro = setup({}, { readOnly: true }).adapter;
+  await assert.rejects(ro.fileOp!({ op: 'newFile', dir: '', name: 'x.md' }), /read-only/i);
 });

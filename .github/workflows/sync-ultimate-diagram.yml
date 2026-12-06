@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: write
-  actions: write
+  pull-requests: write
 
 concurrency:
   group: sync-ultimate-diagram
@@ -19,11 +19,11 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -40,6 +40,10 @@ jobs:
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             VER=$(node -p "require('./node_modules/ultimate-diagram/package.json').version")
+            if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::Invalid ultimate-diagram version: '$VER'"
+              exit 1
+            fi
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "version=$VER" >> "$GITHUB_OUTPUT"
           else
@@ -52,19 +56,33 @@ jobs:
           npm test
           npm run build
 
-      - name: Commit synced viewer and skill to main
-        if: steps.diff.outputs.changed == 'true'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: sync ultimate-diagram v${{ steps.diff.outputs.version }}"
-            git push origin main
-          fi
-
-      - name: Trigger VSIX packaging and Pages deploy
+      - name: Create or update sync PR
         if: steps.diff.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run package-vsix.yml --ref main
+          SYNC_VERSION: ${{ steps.diff.outputs.version }}
+        run: |
+          if ! [[ "$SYNC_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Invalid SYNC_VERSION: '$SYNC_VERSION'"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B chore/sync-ultimate-diagram
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: sync ultimate-diagram v${SYNC_VERSION}"
+            git push --force origin chore/sync-ultimate-diagram
+            EXISTING_PR=$(gh pr list --base main --head chore/sync-ultimate-diagram --state open --json number --jq '.[0].number // empty')
+            if [ -n "$EXISTING_PR" ]; then
+              gh pr edit "$EXISTING_PR" \
+                --title "chore: sync ultimate-diagram v${SYNC_VERSION}" \
+                --body "Automated sync of \`ultimate-diagram\` to \`v${SYNC_VERSION}\`."
+            else
+              gh pr create \
+                --base main \
+                --head chore/sync-ultimate-diagram \
+                --title "chore: sync ultimate-diagram v${SYNC_VERSION}" \
+                --body "Automated sync of \`ultimate-diagram\` to \`v${SYNC_VERSION}\`."
+            fi
+          fi

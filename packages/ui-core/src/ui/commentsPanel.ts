@@ -1,3 +1,4 @@
+import type { AuthorUncertainty } from '../adapter.ts';
 import {
   type CommentStatus,
   type SpecCommentItem,
@@ -441,7 +442,7 @@ export interface CommentsController {
   update: (comments: SpecCommentItem[], paneHost: HTMLElement | null) => void;
   refreshBodyHighlights: () => void;
   /** Who last committed each comment, keyed by the comment's raw text. */
-  setAuthors: (authors: Map<string, string>) => void;
+  setAuthors: (authors: Map<string, string | { label: string; uncertainty?: AuthorUncertainty }>) => void;
   setHoveredComment: (commentId: string | null) => void;
   focusComment: (commentId: string) => void;
   syncScrollWithPage: (scrollContainer: HTMLElement, stickyTopY: number) => void;
@@ -470,7 +471,7 @@ export function createCommentsController(
   let replyingCommentId: string | null = null;
   let editingReplyKey: string | null = null; // `${commentId}::${replyIdx}`
   let resolvedSectionOpen = false;
-  let authors = new Map<string, string>();
+  let authors = new Map<string, string | { label: string; uncertainty?: AuthorUncertainty }>();
 
   const clearHoverHighlights = () => {
     docEl
@@ -670,11 +671,22 @@ export function createCommentsController(
     });
     card.appendChild(targetBtn);
 
-    const author = authors.get(comment.id ?? comment.blockId);
-    if (author) {
+    const authorEntry = authors.get(comment.id ?? comment.blockId);
+    if (authorEntry) {
+      const label = typeof authorEntry === 'string' ? authorEntry : authorEntry.label;
+      const uncertainty = typeof authorEntry === 'string' ? undefined : authorEntry.uncertainty;
       const authorEl = document.createElement('div');
       authorEl.className = 'sb-comment-author';
-      authorEl.textContent = author;
+      authorEl.textContent = label;
+      if (uncertainty) {
+        const badge = document.createElement('span');
+        badge.className = 'sb-author-uncertain';
+        badge.title = uncertainty.details;
+        badge.setAttribute('aria-label', uncertainty.details);
+        badge.tabIndex = 0;
+        badge.innerHTML = iconSvg('info', 12);
+        authorEl.appendChild(badge);
+      }
       card.appendChild(authorEl);
     }
 

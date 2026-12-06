@@ -1,19 +1,24 @@
+import JSZip from 'jszip';
 import {
   createPreviewHeader,
   formatByteSize,
   getFileBasename,
+  loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
 } from './previewTypes.ts';
+import { assertSafeZipArchive } from './xlsxReader.ts';
 import DOMPurify from 'dompurify';
 
 export async function mountDocxPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument ?? globalThis.document;
   const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await ctx.readBinary();
-  const mammoth = await import('mammoth');
+  const bytes = await loadBinaryPreviewBytes(ctx);
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  assertSafeZipArchive(zip);
+  const mammoth = await import('mammoth');
   const result = await mammoth.convertToHtml({ arrayBuffer });
 
   container.innerHTML = '';

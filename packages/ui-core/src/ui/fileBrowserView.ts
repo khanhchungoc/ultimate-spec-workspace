@@ -1,4 +1,11 @@
-import type { FileOp, FileOpResult, FileTreeNode, ReviewSyncState, UserSettings } from '../adapter.ts';
+import type {
+  FileActivityEvent,
+  FileOp,
+  FileOpResult,
+  FileTreeNode,
+  ReviewSyncState,
+  UserSettings,
+} from '../adapter.ts';
 import {
   addBookmark,
   addFolder,
@@ -23,9 +30,13 @@ import { applyRootTheme } from './rootTheme.ts';
 /** What a host (the VS Code sidebar view) provides to the standalone file browser. */
 export interface FileBrowserViewHost {
   listTree(): Promise<FileTreeNode[]>;
+  /** One level of a lazy (dependency / build) folder. */
+  listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null): void;
+  /** Open the file in a new spec browser tab (optionally at a heading). */
+  openInNewTab?(relativePath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Promise<UserSettings>;
   /** Persist updated settings (bookmarks, folders, pane state). */
   saveSettings?(settings: UserSettings): Promise<void>;
@@ -45,6 +56,7 @@ export interface FileBrowserViewHost {
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   onFileActivity(callback: (relativePath: string, kind?: FileActivityKind) => void): () => void;
+  onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   /**
    * Activity from before this view existed, oldest first: outside changes, and
    * files opened in the spec browser (`seen`). `ageMs` is how long ago.
@@ -122,8 +134,10 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
 
   const browser = createFileBrowser(document, {
     listTree: () => host.listTree(),
+    listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     readText: (path) => host.readFile(path),
     open: (path, headingSlug) => host.open(path, headingSlug),
+    openInNewTab: host.openInNewTab ? (path, headingSlug) => void host.openInNewTab!(path, headingSlug) : undefined,
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
     saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
     onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
@@ -220,7 +234,11 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   // Keep the VS Code sidebar in the IDE's native UI font so it matches the default Explorer crispness.
   const applyTheme = () => applyRootTheme(rootEl, { ...settings, fontFamily: 'vscode' }, ideTheme);
 
-  host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
+  if (host.onFileActivityBatch) {
+    host.onFileActivityBatch((events, changedDirs) => browser.recordActivityBatch(events, changedDirs));
+  } else {
+    host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
+  }
   host.onActiveFile((path) => browser.setActivePath(path));
   host.onReviewState?.(applyReviewState);
   host.onRevealFolder?.((relPath) => browser.revealFolder(relPath));

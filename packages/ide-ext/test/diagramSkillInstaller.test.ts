@@ -153,3 +153,59 @@ test('decideSkillPrompt handles fresh install, updates, dismissals, and symlinke
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('decideSkillPrompt fast-path skips runtime directory probing when promptedVersion matches bundledVersion', async () => {
+  const { syncBuiltinESMExports } = await import('node:module');
+  const fsMod = (await import('node:fs')).default;
+  const originalLstatSync = fsMod.lstatSync;
+  let lstatCalls = 0;
+
+  fsMod.lstatSync = ((...args: Parameters<typeof fs.lstatSync>) => {
+    lstatCalls++;
+    return originalLstatSync(...args);
+  }) as typeof fs.lstatSync;
+  syncBuiltinESMExports();
+
+  try {
+    const decision = decideSkillPrompt('1.7.0', { promptedVersion: '1.7.0' }, '/nonexistent-home');
+    assert.deepEqual(decision, { kind: 'none' });
+    assert.equal(lstatCalls, 0);
+
+    // Sanity check: when promptedVersion differs, runtime directories ARE probed
+    decideSkillPrompt('1.7.0', { promptedVersion: '1.6.0' }, '/nonexistent-home');
+    assert.equal(lstatCalls, ALL_SKILL_RUNTIMES.length);
+  } finally {
+    fsMod.lstatSync = originalLstatSync;
+    syncBuiltinESMExports();
+  }
+});
+
+test('installBundledSkill respects explicit targets filter and leaves unselected runtimes untouched', () => {
+  const tmp = makeTempDir('ud-skill-targets-');
+  try {
+    const bundleDir = path.join(tmp, 'bundle');
+    const homeDir = path.join(tmp, 'home');
+    createFakeBundle(bundleDir, '1.8.0');
+
+    const emptyRes = installBundledSkill(bundleDir, { homeDir, targets: [] });
+    assert.equal(emptyRes.installedCount, 0);
+    assert.equal(emptyRes.outcomes.length, 0);
+
+    const res = installBundledSkill(bundleDir, { homeDir, targets: ['claude', 'copilot'] });
+    assert.equal(res.installedCount, 2);
+    assert.deepEqual(
+      res.outcomes.map((o) => o.runtime),
+      ['claude', 'copilot']
+    );
+
+    const dests = getUserSkillDestinations(homeDir);
+    assert.equal(fs.existsSync(dests.claude), true);
+    assert.equal(fs.existsSync(dests.copilot), true);
+    assert.equal(fs.existsSync(dests.antigravity), false);
+    assert.equal(fs.existsSync(dests.codex), false);
+    assert.equal(fs.existsSync(dests.gemini), false);
+    assert.equal(fs.existsSync(dests.kiro), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

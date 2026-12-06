@@ -62,3 +62,49 @@ test('navigationHistory treats the Home page (empty path) as an entry', () => {
   assert.deepEqual(nav.back(), { path: '', headingSlug: null });
   assert.deepEqual(nav.forward(), { path: 'specs/a.md', headingSlug: null });
 });
+
+test('navigationHistory getBackList, getForwardList, and goTo support jumping across entries', () => {
+  const nav = createNavigationHistory();
+  assert.deepEqual(nav.getBackList(), []);
+  assert.deepEqual(nav.getForwardList(), []);
+  assert.equal(nav.goTo(0), null);
+
+  nav.push('a.md');
+  nav.push('b.md', 's1');
+  nav.push('c.md');
+  nav.push('d.md', 's2');
+
+  assert.deepEqual(nav.getBackList(), [
+    { index: 2, entry: { path: 'c.md', headingSlug: null } },
+    { index: 1, entry: { path: 'b.md', headingSlug: 's1' } },
+    { index: 0, entry: { path: 'a.md', headingSlug: null } },
+  ]);
+  assert.deepEqual(nav.getForwardList(), []);
+
+  assert.deepEqual(nav.goTo(1), { path: 'b.md', headingSlug: 's1' });
+  assert.deepEqual(nav.current(), { path: 'b.md', headingSlug: 's1' });
+  assert.equal(nav.canGoBack(), true);
+  assert.equal(nav.canGoForward(), true);
+  assert.deepEqual(nav.getBackList(), [{ index: 0, entry: { path: 'a.md', headingSlug: null } }]);
+  assert.deepEqual(nav.getForwardList(), [
+    { index: 2, entry: { path: 'c.md', headingSlug: null } },
+    { index: 3, entry: { path: 'd.md', headingSlug: 's2' } },
+  ]);
+
+  // Out-of-bounds or invalid indices return null without changing current position
+  assert.equal(nav.goTo(-1), null);
+  assert.equal(nav.goTo(4), null);
+  assert.equal(nav.goTo(1.5), null);
+  assert.deepEqual(nav.current(), { path: 'b.md', headingSlug: 's1' });
+
+  // Jump forward to tail
+  assert.deepEqual(nav.goTo(3), { path: 'd.md', headingSlug: 's2' });
+  assert.equal(nav.canGoForward(), false);
+  assert.deepEqual(nav.getForwardList(), []);
+
+  // Jump to index 0 and push truncates forward stack
+  assert.deepEqual(nav.goTo(0), { path: 'a.md', headingSlug: null });
+  nav.push('e.md');
+  assert.deepEqual(nav.getBackList(), [{ index: 0, entry: { path: 'a.md', headingSlug: null } }]);
+  assert.deepEqual(nav.getForwardList(), []);
+});

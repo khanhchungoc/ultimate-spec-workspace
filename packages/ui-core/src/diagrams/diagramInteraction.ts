@@ -317,7 +317,9 @@ export function attachDiagramInteraction(
       const { contentH, chrome } = e.data as { contentH?: unknown; chrome?: unknown };
       if (typeof contentH !== 'number' || typeof chrome !== 'number') return;
       if (!(contentH > 0) || !(chrome >= 0) || !isFinite(contentH + chrome)) return;
-      target.style.height = `${iframeFitHeight(contentH, chrome)}px`;
+      if (!card.classList.contains('sb-diagram-fullscreen')) {
+        target.style.height = `${iframeFitHeight(contentH, chrome)}px`;
+      }
       try {
         target.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
       } catch {
@@ -329,6 +331,37 @@ export function attachDiagramInteraction(
   const onPointerEnter = () => apply('pointer-enter');
   const onPointerLeave = () => apply('pointer-leave');
 
+  let wasFullscreen = card.classList.contains('sb-diagram-fullscreen');
+  const refitAfterFullscreenChange = () => {
+    const isFs = card.classList.contains('sb-diagram-fullscreen') || doc.fullscreenElement === card;
+    if (isFs === wasFullscreen) return;
+    wasFullscreen = isFs;
+    const run = () => {
+      sync();
+      const target = getTarget() as HTMLIFrameElement | null;
+      try {
+        target?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
+      } catch {
+        // Frame gone; nothing to refit.
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(run));
+    } else {
+      run();
+    }
+  };
+
+  let classObserver: MutationObserver | null = null;
+  try {
+    if (typeof MutationObserver === 'function') {
+      classObserver = new MutationObserver(refitAfterFullscreenChange);
+      classObserver.observe(card, { attributes: true, attributeFilter: ['class'] });
+    }
+  } catch {
+    classObserver = null;
+  }
+
   shield.addEventListener('click', onShieldClick);
   shield.addEventListener('keydown', onShieldKey);
   card.addEventListener('click', onCardClick);
@@ -337,6 +370,7 @@ export function attachDiagramInteraction(
   doc.addEventListener('pointerdown', onDocPointerDown, true);
   doc.addEventListener('keydown', onDocKeyDown);
   doc.addEventListener('focusin', onFocusIn);
+  doc.addEventListener('fullscreenchange', refitAfterFullscreenChange);
   win?.addEventListener('message', onMessage);
   win?.addEventListener('resize', sync);
   if (options?.alwaysInteractive) apply('activate', false);
@@ -350,12 +384,14 @@ export function attachDiagramInteraction(
     sync,
     destroy() {
       ro?.disconnect();
+      classObserver?.disconnect();
       card.removeEventListener('click', onCardClick);
       card.removeEventListener('pointerenter', onPointerEnter);
       card.removeEventListener('pointerleave', onPointerLeave);
       doc.removeEventListener('pointerdown', onDocPointerDown, true);
       doc.removeEventListener('keydown', onDocKeyDown);
       doc.removeEventListener('focusin', onFocusIn);
+      doc.removeEventListener('fullscreenchange', refitAfterFullscreenChange);
       win?.removeEventListener('message', onMessage);
       win?.removeEventListener('resize', sync);
     },

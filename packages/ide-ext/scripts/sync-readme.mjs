@@ -14,6 +14,7 @@ const REPO = 'https://github.com/khanhchungoc/ultimate-spec-workspace/blob/main/
 
 export function buildExtensionReadme(source) {
   const body = source
+    .replace(/\r\n/g, '\n')
     // Developer-only sections stay out of the Marketplace page.
     .replace(/\n?<!-- ext-readme:skip-start -->[\s\S]*?<!-- ext-readme:skip-end -->\n?/g, '\n')
     // The Marketplace cannot resolve repository-relative paths: point images at raw files, links at GitHub.

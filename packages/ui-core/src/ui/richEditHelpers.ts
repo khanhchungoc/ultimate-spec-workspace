@@ -432,6 +432,91 @@ export function typedListMarkerKind(text: string): 'ul' | 'ol' | null {
   return null;
 }
 
+export type LiveMarkdownTrigger =
+  | { kind: 'heading'; depth: number; prefix: string }
+  | { kind: 'bulletList'; prefix: string }
+  | { kind: 'orderedList'; prefix: string }
+  | { kind: 'taskList'; prefix: string; checked: boolean }
+  | { kind: 'blockquote'; prefix: string }
+  | { kind: 'thematicBreak'; prefix: string }
+  | { kind: 'code'; prefix: string };
+
+/**
+ * Detects live Markdown block triggers typed at the start of a paragraph
+ * (`# `, `## `, `- `, `1. `, `- [ ] `, `> `, `---`, ```` ``` ````).
+ */
+export function detectLiveMarkdownTrigger(rawTextBeforeCaret: string): LiveMarkdownTrigger | null {
+  const text = rawTextBeforeCaret.replace(/\u00a0/g, ' ');
+  const headingMatch = text.match(/^(#{1,6}) $/);
+  if (headingMatch) {
+    return { kind: 'heading', depth: headingMatch[1].length, prefix: text };
+  }
+  const taskMatch = text.match(/^- \[([ xX])\] $/);
+  if (taskMatch) {
+    return { kind: 'taskList', prefix: text, checked: taskMatch[1].toLowerCase() === 'x' };
+  }
+  if (/^(?:- |\* )$/.test(text)) {
+    return { kind: 'bulletList', prefix: text };
+  }
+  if (/^\d+\. $/.test(text)) {
+    return { kind: 'orderedList', prefix: text };
+  }
+  if (text === '> ') {
+    return { kind: 'blockquote', prefix: text };
+  }
+  if (text === '---') {
+    return { kind: 'thematicBreak', prefix: text };
+  }
+  if (text === '```') {
+    return { kind: 'code', prefix: text };
+  }
+  return null;
+}
+
+/** Converts `[ ] ` or `[x] ` typed at the start of a bullet `<li>` into a task checkbox. */
+export function convertTypedTaskMarkerInListItem(editableEl: HTMLElement): boolean {
+  if (typeof window === 'undefined') return false;
+  const sel = window.getSelection?.();
+  if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+  const range = sel.getRangeAt(0);
+  if (!editableEl.contains(range.startContainer)) return false;
+
+  const li = findClosestListItem(range.startContainer, editableEl);
+  if (!li || li.querySelector('input[type="checkbox"]')) return false;
+  const parentList = li.parentElement;
+  if (!parentList || parentList.tagName.toLowerCase() !== 'ul') return false;
+
+  const before = range.cloneRange();
+  before.selectNodeContents(li);
+  before.setEnd(range.startContainer, range.startOffset);
+  const beforeText = before.toString().replace(/\u00a0/g, ' ');
+  const match = beforeText.match(/^\[([ xX])\] $/);
+  if (!match) return false;
+
+  const afterRange = range.cloneRange();
+  afterRange.selectNodeContents(li);
+  afterRange.setStart(range.startContainer, range.startOffset);
+  const afterFrag = afterRange.extractContents();
+
+  const doc = li.ownerDocument;
+  li.innerHTML = '';
+  li.classList.add('spec-task-row');
+  const cb = doc.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = match[1].toLowerCase() === 'x';
+  const space = doc.createTextNode(' ');
+  li.appendChild(cb);
+  li.appendChild(space);
+  li.appendChild(afterFrag);
+
+  const next = doc.createRange();
+  next.setStartAfter(space);
+  next.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(next);
+  return true;
+}
+
 /** Converts a freshly typed Markdown list marker on an otherwise empty editable line. */
 export function convertTypedListMarker(editableEl: HTMLElement): boolean {
   if (typeof window === 'undefined') return false;
@@ -446,7 +531,8 @@ export function convertTypedListMarker(editableEl: HTMLElement): boolean {
   if (!line || !editableEl.contains(line)) {
     line = editableEl.classList.contains('sb-cell-editable') ? editableEl : null;
   }
-  if (!line || (line === editableEl && line.childElementCount > 0)) return false;
+  if (!line || (line === editableEl && !editableEl.classList.contains('sb-cell-editable'))) return false;
+  if (line === editableEl && line.childElementCount > 0) return false;
   const text = line.textContent ?? '';
   const kind = typedListMarkerKind(text);
   if (!kind) return false;

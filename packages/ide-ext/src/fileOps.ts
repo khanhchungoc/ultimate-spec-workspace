@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { makeMover, rewriteLinks, type Move } from './linkRewrite';
-import { isBinaryExtension, looksBinary, MAX_SCAN_BYTES, scanForLinks, type ScanFile } from './linkScan';
+import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES, type ScanFile } from './linkScan';
 
 /**
  * File management for both file lists (the spec browser's Files drawer and
@@ -49,7 +49,7 @@ export interface FileOpsDeps {
   /** Root folder that holds an absolute path. */
   rootOf(absPath: string): string;
   /** Every file in the workspace (absolute paths), skipping node_modules, .git and dot folders. */
-  listWorkspaceFiles(): string[];
+  listWorkspaceFiles(): string[] | Promise<string[]>;
   /** Files and folders the browser changes itself: no "changed outside" markers. */
   markOwnChange(absPath: string): void;
   /**
@@ -63,12 +63,16 @@ export interface FileOpsDeps {
    * or null when the copy needs none.
    */
   updateReviewedCopies?(files: { oldAbs: string; fix(text: string): string | null }[]): Promise<void>;
+  /** Called after files or folders are deleted so host stores (e.g. undo history) can clean up. */
+  onDelete?(absPaths: string[]): void;
 }
 
 const isWin = process.platform === 'win32';
 const slash = (p: string) => p.replace(/\\/g, '/');
 /** Files whose links are kept up to date on moves. */
 export const LINKING_EXTENSIONS = new Set(['.md', '.html']);
+/** Maximum decoded size allowed for webview fileOp import payloads (50 MB). */
+export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 
 let clipboard: { abs: string[]; cut: boolean } = { abs: [], cut: false };
 
@@ -78,6 +82,18 @@ export function createFileOps(deps: FileOpsDeps) {
     if (!abs) throw new Error(rel ? `Outside the workspace: ${rel}` : 'Choose a folder first');
     return abs;
   };
+  const samePath = (a: string, b: string) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const assertNotWorkspaceRoot = (abs: string): string => {
+    const root = deps.rootOf(abs);
+    if (root && samePath(path.resolve(abs), path.resolve(root))) {
+      throw new Error('Cannot perform this operation on the workspace root');
+    }
+    return abs;
+  };
+  const mustResolveNonRoot = (rel: string): string => {
+    if (!rel || !rel.trim()) throw new Error('Cannot perform this operation on the workspace root');
+    return assertNotWorkspaceRoot(mustResolve(rel));
+  };
   const exists = (abs: string) => fs.existsSync(abs);
   const isDir = (abs: string) => {
     try {
@@ -86,7 +102,6 @@ export function createFileOps(deps: FileOpsDeps) {
       return false;
     }
   };
-  const samePath = (a: string, b: string) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
   const isInside = (child: string, parent: string) => {
     const rel = path.relative(parent, child);
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -134,19 +149,17 @@ export function createFileOps(deps: FileOpsDeps) {
     }
   }
 
-  /** Reads all files with bounded concurrency. */
-  async function readAll(files: string[], limit = 32): Promise<ScanFile[]> {
-    const out: ScanFile[] = [];
+  /** Reads files with bounded concurrency and feeds each to `onFile` without holding all text in RAM. */
+  async function streamFiles(files: string[], onFile: (file: ScanFile) => void, limit = 32): Promise<void> {
     let next = 0;
     const worker = async () => {
       while (next < files.length) {
         const file = files[next++];
         const text = await readText(file);
-        if (text !== null) out.push({ file, text });
+        if (text !== null) onFile({ file: slash(file), text });
       }
     };
     await Promise.all(Array.from({ length: Math.min(limit, files.length) }, worker));
-    return out;
   }
 
   /**
@@ -162,8 +175,7 @@ export function createFileOps(deps: FileOpsDeps) {
       if (v === undefined) seen.set(p, (v = fs.existsSync(p)));
       return v;
     };
-    const files = (await readAll(deps.listWorkspaceFiles())).map((f) => ({ file: slash(f.file), text: f.text }));
-    const found = scanForLinks(files, slashed, {
+    const scanner = createLinkScanner(slashed, {
       caseInsensitive: isWin,
       mover,
       isLinking: (f) => LINKING_EXTENSIONS.has(path.extname(f).toLowerCase()),
@@ -172,6 +184,8 @@ export function createFileOps(deps: FileOpsDeps) {
         return rewriteLinks(f.text, f.file, newS, mover, { root: slash(deps.rootOf(f.file)), exists: cachedExists });
       },
     });
+    await streamFiles(await deps.listWorkspaceFiles(), (f) => scanner.scanFile(f));
+    const found = scanner.finish();
     const rel = (abs: string) => deps.toRel(abs) || path.basename(abs);
     return {
       plan: found.affected.map((a) => {
@@ -301,6 +315,7 @@ export function createFileOps(deps: FileOpsDeps) {
   }
 
   async function remove(sources: string[], confirm: ConfirmFn) {
+    for (const src of sources) assertNotWorkspaceRoot(src);
     const where = isWin ? 'Recycle Bin' : 'Trash';
     const what = sources.length === 1 ? `"${path.basename(sources[0])}"` : `${sources.length} items`;
     const pick = await confirm({
@@ -313,6 +328,7 @@ export function createFileOps(deps: FileOpsDeps) {
       deps.markOwnChange(src);
       await vscode.workspace.fs.delete(vscode.Uri.file(src), { recursive: true, useTrash: true });
     }
+    deps.onDelete?.(sources);
     deps.afterChange([]);
   }
 
@@ -331,26 +347,26 @@ export function createFileOps(deps: FileOpsDeps) {
   async function run(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult> {
     switch (op.op) {
       case 'rename': {
-        const src = mustResolve(op.path);
+        const src = mustResolveNonRoot(op.path);
         const dest = path.join(path.dirname(src), checkName(op.newName));
         if (samePath(src, dest) && path.basename(src) === path.basename(dest)) return { paths: [op.path] };
         if (exists(dest) && !samePath(src, dest)) throw new Error(`"${op.newName}" already exists`);
         return { paths: await applyMoves([{ from: src, to: dest }], confirm, 'Renaming') };
       }
       case 'move':
-        return { paths: await moveAll(op.paths.map(mustResolve), mustResolve(op.targetDir), confirm) };
+        return { paths: await moveAll(op.paths.map(mustResolveNonRoot), mustResolve(op.targetDir), confirm) };
       case 'copy':
-        return { paths: await copyAll(op.paths.map(mustResolve), mustResolve(op.targetDir)) };
+        return { paths: await copyAll(op.paths.map(mustResolveNonRoot), mustResolve(op.targetDir)) };
       case 'duplicate': {
         const out: string[] = [];
         for (const rel of op.paths) {
-          const src = mustResolve(rel);
+          const src = mustResolveNonRoot(rel);
           out.push(...(await copyAll([src], path.dirname(src))));
         }
         return { paths: out };
       }
       case 'clipboard':
-        clipboard = { abs: op.paths.map(mustResolve), cut: op.cut };
+        clipboard = { abs: op.paths.map(mustResolveNonRoot), cut: op.cut };
         return { paths: [] };
       case 'paste': {
         const target = mustResolve(op.targetDir);
@@ -362,7 +378,7 @@ export function createFileOps(deps: FileOpsDeps) {
         return { paths: moved };
       }
       case 'delete':
-        await remove(op.paths.map(mustResolve), confirm);
+        await remove(op.paths.map(mustResolveNonRoot), confirm);
         return { paths: [] };
       case 'newFile': {
         let name = checkName(op.name);
@@ -382,13 +398,29 @@ export function createFileOps(deps: FileOpsDeps) {
         deps.afterChange([]);
         return { paths: [deps.toRel(dest)] };
       }
-      case 'import':
+      case 'import': {
+        let totalBytes = 0;
+        const decoded: { name: string; data: Uint8Array }[] = [];
+        for (const f of op.files) {
+          const b64 = typeof f.base64 === 'string' ? f.base64 : '';
+          const estimated = Math.ceil((b64.length * 3) / 4);
+          if (estimated > MAX_IMPORT_BYTES) {
+            throw new Error(`File "${f.name}" exceeds the 50 MB import size limit`);
+          }
+          const data = Buffer.from(b64, 'base64');
+          if (data.byteLength > MAX_IMPORT_BYTES) {
+            throw new Error(`File "${f.name}" exceeds the 50 MB import size limit`);
+          }
+          totalBytes += data.byteLength;
+          if (totalBytes > MAX_IMPORT_BYTES) {
+            throw new Error('Total import size exceeds the 50 MB limit');
+          }
+          decoded.push({ name: f.name, data });
+        }
         return {
-          paths: await writeNew(
-            mustResolve(op.targetDir),
-            op.files.map((f) => ({ name: f.name, data: Buffer.from(f.base64, 'base64') }))
-          ),
+          paths: await writeNew(mustResolve(op.targetDir), decoded),
         };
+      }
       case 'pickImport': {
         const target = mustResolve(op.targetDir);
         const picked = await vscode.window.showOpenDialog({

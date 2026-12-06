@@ -5,6 +5,13 @@ import { toString } from 'mdast-util-to-string';
 import { parseTableConfigComment } from './tableCells.ts';
 import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/diagramRouter.ts';
 
+const markdownParser = unified().use(remarkParse).use(remarkGfm);
+
+export interface MarkdownHeading {
+  depth: number;
+  text: string;
+}
+
 export type SpecBlockType =
   | 'frontmatter'
   | 'heading'
@@ -27,6 +34,8 @@ export interface TableData {
   colWidths?: number[];
 }
 
+export type LinkDefinitions = Record<string, { url: string; title?: string }>;
+
 export interface SpecBlock {
   id: string;
   type: SpecBlockType;
@@ -40,6 +49,8 @@ export interface SpecBlock {
   diagramPath?: string;
   diagram?: DiagramDescriptor;
   table?: TableData;
+  linkDefinitions?: LinkDefinitions;
+  isLinkDefinition?: boolean;
   /**
    * Raw-HTML accordion parts (`<details>` / `<summary>` / `</details>` on their own lines):
    * `open` starts one (with `summary`, `detailsEndLine` = line of its `</details>`, `startsOpen`),
@@ -511,6 +522,28 @@ export function normalizeListIndentationForParsing(text: string): string {
   return out.join('\n');
 }
 
+export function extractMarkdownHeadings(text: string, maxDepth = 6): MarkdownHeading[] {
+  const normalized = text.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const frontmatter = extractYamlFrontmatter(lines);
+  const source = frontmatter
+    ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
+    : normalized;
+  const tree = markdownParser.parse(normalizeListIndentationForParsing(source)) as any;
+  return (tree.children ?? [])
+    .filter((node: any) => node.type === 'heading' && node.depth <= maxDepth)
+    .map((node: any) => {
+      const startLine = node.position?.start?.line ?? 1;
+      const endLine = node.position?.end?.line ?? startLine;
+      const raw = lines.slice(startLine - 1, endLine).join('\n');
+      return {
+        depth: node.depth,
+        // Keep existing outline semantics: use source text, not rendered inline text.
+        text: raw.replace(/^#{1,6}\s+/, '').trim(),
+      };
+    });
+}
+
 export function parseSpecBlocks(text: string): SpecBlock[] {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -519,7 +552,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     ? [...lines.slice(0, frontmatter.endIdx + 1).map(() => ''), ...lines.slice(frontmatter.endIdx + 1)].join('\n')
     : normalized;
   const parseSource = normalizeListIndentationForParsing(baseSource);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
+  const tree = markdownParser.parse(parseSource) as any;
 
   const blocks: SpecBlock[] = [];
   if (frontmatter) {
@@ -533,6 +566,18 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       value: frontmatter.value,
     });
   }
+  const linkDefinitions: LinkDefinitions = {};
+  for (const node of tree.children ?? []) {
+    if (node.type === 'definition') {
+      const key = String(node.identifier ?? '').trim().toLowerCase();
+      const url = typeof node.url === 'string' ? node.url : '';
+      if (key && url && !linkDefinitions[key]) {
+        linkDefinitions[key] = node.title ? { url, title: String(node.title) } : { url };
+      }
+    }
+  }
+  const hasLinkDefinitions = Object.keys(linkDefinitions).length > 0;
+
   let pendingFreezeCols: number | null = null;
   let pendingFreezeRows: number | null = null;
   let pendingColWidths: number[] | null = null;
@@ -654,13 +699,26 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       blocks.push({ id, type: 'list', startLine, endLine, raw });
     } else if (node.type === 'thematicBreak') {
       blocks.push({ id, type: 'thematicBreak', startLine, endLine, raw });
+    } else if (node.type === 'definition') {
+      blocks.push({ id, type: 'paragraph', startLine, endLine, raw, isLinkDefinition: true });
     } else {
       blocks.push({ id, type: 'paragraph', startLine, endLine, raw });
     }
   }
 
+  if (hasLinkDefinitions) {
+    for (const block of blocks) {
+      block.linkDefinitions = linkDefinitions;
+    }
+  }
+
   markDetailsBlocks(blocks);
   return blocks;
+}
+
+/** A lone open or close layout tag (`<div align="center">`, `</div>`): wraps blocks, shows nothing itself. */
+export function isLayoutWrapperRaw(raw: string): boolean {
+  return /^\s*<\/?(div|center|section|article|header|footer|main|span)(\s[^>]*)?>\s*$/i.test(raw);
 }
 
 const DETAILS_OPEN_RE = /^<details(\s[^>]*)?>/i;

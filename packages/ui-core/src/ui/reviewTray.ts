@@ -14,6 +14,8 @@ export interface ReviewTrayState {
 export interface ReviewTrayCallbacks {
   onCopyImage?(id: string): void;
   onCopyAll(): void;
+  /** Present only when the host IDE supports pre-filling its AI chat box. */
+  onSendToChat?(): void;
   /** Deletes one note; review mode stays on. */
   onRemove(id: string): void;
   onExit(): void;
@@ -132,12 +134,22 @@ export function createReviewTray(
   const copyBtn = el(doc, 'button', 'sb-review-copied', 'Copied');
   copyBtn.type = 'button';
   copyBtn.title = 'All notes are on your clipboard. Click to copy again.';
+  const sendBtn = callbacks.onSendToChat
+    ? el(doc, 'button', 'sb-btn sb-btn-compact primary', 'Send to Chat')
+    : null;
+  if (sendBtn) {
+    sendBtn.type = 'button';
+    sendBtn.title = 'Send notes to AI chat';
+    sendBtn.addEventListener('click', () => callbacks.onSendToChat?.());
+  }
   const exitBtn = el(doc, 'button', 'sb-btn sb-btn-compact', 'Exit');
   exitBtn.type = 'button';
   exitBtn.title = 'Clear notes and leave Cite for Chat';
   copyBtn.addEventListener('click', () => callbacks.onCopyAll());
   exitBtn.addEventListener('click', () => callbacks.onExit());
-  header.append(title, badge, spacer, copyBtn, exitBtn);
+  header.append(title, badge, spacer, copyBtn);
+  if (sendBtn) header.append(sendBtn);
+  header.append(exitBtn);
 
   const hint = el(
     doc,
@@ -168,6 +180,7 @@ export function createReviewTray(
     badge.textContent = String(state.count);
     badge.setAttribute('aria-label', `${state.count} ${state.count === 1 ? 'note' : 'notes'}`);
     copyBtn.hidden = state.count === 0;
+    if (sendBtn) sendBtn.hidden = state.count === 0;
     details.hidden = state.count === 0;
     root.classList.toggle('is-empty', state.count === 0);
     raw.textContent = '';

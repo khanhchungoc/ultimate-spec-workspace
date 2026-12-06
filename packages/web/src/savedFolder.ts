@@ -10,6 +10,12 @@ const KEY = 'last';
 const REVIEWED = 'reviewed';
 export const MAX_REVIEWED = 5000;
 export const MAX_REVIEWED_CHARS = 2 * 1024 * 1024;
+/** Reviewed copies older than 30 days are automatically expired and pruned (GDPR data minimization). */
+export const MAX_REVIEWED_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function isReviewedCopyExpired(used: number, now = Date.now()): boolean {
+  return !Number.isFinite(used) || now - used > MAX_REVIEWED_AGE_MS;
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -68,16 +74,42 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+async function pruneExpiredInStore(store: IDBObjectStore, now: number): Promise<void> {
+  if (typeof IDBKeyRange === 'undefined') return;
+  const cutoff = now - MAX_REVIEWED_AGE_MS;
+  const expiredKeys = (await request(
+    store.index('used').getAllKeys(IDBKeyRange.upperBound(cutoff, true))
+  )) as IDBValidKey[];
+  for (const old of expiredKeys) await request(store.delete(old));
+}
+
+export async function clearAllReviewedCopies(): Promise<void> {
+  try {
+    const db = await open();
+    try {
+      await request(db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED).clear());
+    } finally {
+      db.close();
+    }
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 /** "Last reviewed" copies in browser storage. Failures read as "no copy" and are otherwise ignored. */
 export const reviewedCopies = {
-  async get(key: string): Promise<string | null> {
+  async get(key: string, now = Date.now()): Promise<string | null> {
     try {
       const db = await open();
       try {
         const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
         const row = (await request(store.get(key))) as { text: string; used: number } | undefined;
         if (!row) return null;
-        await request(store.put({ text: row.text, used: Date.now() }, key));
+        if (isReviewedCopyExpired(row.used, now)) {
+          await request(store.delete(key));
+          return null;
+        }
+        await request(store.put({ text: row.text, used: now }, key));
         return row.text;
       } finally {
         db.close();
@@ -87,16 +119,17 @@ export const reviewedCopies = {
     }
   },
 
-  async set(key: string, text: string): Promise<void> {
+  async set(key: string, text: string, now = Date.now()): Promise<void> {
     try {
       const db = await open();
       try {
         const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
+        await pruneExpiredInStore(store, now);
         if (text.length > MAX_REVIEWED_CHARS) {
           await request(store.delete(key));
           return;
         }
-        await request(store.put({ text, used: Date.now() }, key));
+        await request(store.put({ text, used: now }, key));
         const extra = (await request(store.count())) - MAX_REVIEWED;
         if (extra > 0) {
           // Oldest first: walk the `used` index by key only and drop the surplus.
@@ -124,12 +157,15 @@ export const reviewedCopies = {
     }
   },
 
+  clear: clearAllReviewedCopies,
+
   /** Stored keys that start with `prefix` (keys only: no text is read). */
-  async keys(prefix: string): Promise<string[]> {
+  async keys(prefix: string, now = Date.now()): Promise<string[]> {
     try {
       const db = await open();
       try {
-        const store = db.transaction(REVIEWED, 'readonly').objectStore(REVIEWED);
+        const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
+        await pruneExpiredInStore(store, now);
         const all = (await request(store.getAllKeys())) as IDBValidKey[];
         return all.filter((k): k is string => typeof k === 'string' && k.startsWith(prefix));
       } finally {
@@ -141,11 +177,13 @@ export const reviewedCopies = {
   },
 
   /** How many copies are stored. Unreadable storage reads as full, so no baselines are attempted. */
-  async size(): Promise<number> {
+  async size(now = Date.now()): Promise<number> {
     try {
       const db = await open();
       try {
-        return await request(db.transaction(REVIEWED, 'readonly').objectStore(REVIEWED).count());
+        const store = db.transaction(REVIEWED, 'readwrite').objectStore(REVIEWED);
+        await pruneExpiredInStore(store, now);
+        return await request(store.count());
       } finally {
         db.close();
       }
