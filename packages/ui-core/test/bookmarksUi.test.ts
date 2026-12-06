@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BOOKMARKS_MIN_HEIGHT,
   clampBookmarksHeight,
+  createBookmarksPane,
   defaultBookmarksHeight,
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
@@ -508,5 +509,164 @@ test('createAddressBar expands a group with the keyboard and resets on a new que
   input.value = 'f';
   input.fire('input');
   assert.match(dropdown.innerHTML, /Show 4 more files/);
+  bar.destroy();
+});
+
+test('createBookmarksPane Enter + focusout does not create duplicate folder or commit on Escape', () => {
+  class BmInputStub extends StubEl {
+    dataset: Record<string, string> = {};
+    override attrs = new Map<string, string>();
+    hasAttribute(k: string) {
+      return this.attrs.has(k);
+    }
+    closest(sel: string) {
+      return sel === '.sb-bm-inline-input' ? this : null;
+    }
+  }
+
+  class BmBodyStub extends StubEl {
+    activeInput: BmInputStub | null = null;
+    constructor() {
+      super();
+      let htmlVal = '';
+      Object.defineProperty(this, 'innerHTML', {
+        get: () => htmlVal,
+        set: (html: string) => {
+          htmlVal = html;
+          if (html.includes('sb-bm-inline-input')) {
+            const inp = new BmInputStub();
+            if (html.includes('data-bm-new-folder-parent')) {
+              inp.attrs.set('data-bm-new-folder-parent', '');
+              inp.dataset.bmNewFolderParent = '';
+            }
+            const kindMatch = html.match(/data-bm-edit-kind="([^"]+)"/);
+            const idMatch = html.match(/data-bm-edit-id="([^"]+)"/);
+            if (kindMatch && idMatch) {
+              inp.dataset.bmEditKind = kindMatch[1];
+              inp.dataset.bmEditId = idMatch[1];
+            }
+            this.activeInput = inp;
+          } else {
+            this.activeInput = null;
+          }
+        },
+      });
+    }
+    override querySelector(sel: string) {
+      if (sel === '.sb-bm-inline-input') return this.activeInput as unknown as StubEl;
+      return super.querySelector(sel);
+    }
+  }
+
+  const bodyEl = new BmBodyStub();
+  const rootEl = Object.assign(new StubEl(), { style: { height: '' } });
+  const origQuery = rootEl.querySelector.bind(rootEl);
+  rootEl.querySelector = (sel: string) => (sel === '.sb-fb-bookmarks-body' ? bodyEl : origQuery(sel));
+
+  const doc = {
+    createElement: () => rootEl,
+    defaultView: { innerHeight: 800 },
+  } as unknown as Document;
+
+  const created: Array<{ name: string; parentId?: string }> = [];
+  const renamed: Array<{ id: string; name: string }> = [];
+
+  const pane = createBookmarksPane(doc, {
+    openBookmark: () => {},
+    createFolder: (name, parentId) => {
+      created.push({ name, parentId });
+      // Simulate synchronous focusout fired when DOM detaches the input during render/data update
+      if (bodyEl.activeInput) bodyEl.fire('focusout', { target: bodyEl.activeInput });
+    },
+    renameBookmark: () => {},
+    removeBookmark: () => {},
+    renameFolder: (id, name) => renamed.push({ id, name }),
+    deleteFolder: () => {},
+    moveBookmark: () => {},
+    moveFolder: () => {},
+  });
+
+  pane.setData({
+    bookmarks: [],
+    folders: [makeFolder({ id: 'f1', name: 'Existing' })],
+    workspaceRoot: ROOT,
+    knownPaths: new Set(),
+  });
+
+  const addBtn = rootEl.querySelector('.sb-fb-bookmarks-add');
+  addBtn.fire('click');
+  const input1 = bodyEl.activeInput!;
+  assert.ok(input1, 'inline new-folder input should be rendered');
+  input1.value = 'Specs';
+  bodyEl.fire('keydown', { key: 'Enter', target: input1, preventDefault() {} });
+  // Also simulate a post-render focusout on the detached input
+  bodyEl.fire('focusout', { target: input1 });
+  assert.equal(created.length, 1, 'Enter + focusout must create only one folder');
+  assert.equal(created[0].name, 'Specs');
+
+  // Escape followed by focusout must not create a folder
+  addBtn.fire('click');
+  const input2 = bodyEl.activeInput!;
+  input2.value = 'Canceled';
+  bodyEl.fire('keydown', { key: 'Escape', target: input2, preventDefault() {} });
+  bodyEl.fire('focusout', { target: input2 });
+  assert.equal(created.length, 1, 'Escape + focusout must not create a folder');
+
+  // Inline rename Enter + focusout must rename only once
+  const renameTarget = Object.assign(new StubEl(), {
+    dataset: { bmAction: 'rename-folder', folderId: 'f1' },
+    closest: (sel: string) => (sel === '[data-bm-action]' ? renameTarget : null),
+  });
+  bodyEl.fire('click', { target: renameTarget });
+  const input3 = bodyEl.activeInput!;
+  assert.ok(input3, 'inline rename input should be rendered');
+  input3.value = 'Renamed';
+  bodyEl.fire('keydown', { key: 'Enter', target: input3, preventDefault() {} });
+  bodyEl.fire('focusout', { target: input3 });
+  assert.equal(renamed.length, 1, 'Enter + focusout must rename only once');
+});
+
+test('createAddressBar Escape closes empty suggestions dropdown after input is cleared', () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  bar.setPath('a.md');
+  bar.focus();
+  assert.equal(dropdown.hidden, false);
+
+  // Clear input -> suggestions are empty, dropdown stays open
+  input.value = '';
+  input.fire('input');
+  assert.equal(dropdown.hidden, false);
+  assert.match(dropdown.innerHTML, /No matching files/);
+
+  // Escape must close the empty suggestions dropdown
+  input.fire('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(dropdown.hidden, true);
+  assert.equal(input.attrs.get('aria-expanded'), 'false');
+
+  // Also test document-level Escape when focus is not on input
+  bar.focus();
+  input.value = '';
+  input.fire('input');
+  assert.equal(dropdown.hidden, false);
+  docStub.fire('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(dropdown.hidden, true);
+
   bar.destroy();
 });
