@@ -431,6 +431,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-addr-slot" id="sb-addr-slot"></div>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
+        ${
+          adapter.capabilities.readOnly
+            ? `<span class="sb-readonly-badge" id="sb-readonly-badge" role="status" title="Workspace is opened in read-only mode" style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;border:1px solid var(--sb-border);color:var(--sb-muted);background:var(--sb-surface);white-space:nowrap;">Read-only</span>`
+            : ''
+        }
         <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
@@ -487,6 +492,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div style="display:flex;gap:6px;">
           <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
           <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
+        </div>`
+            : ''
+        }
+        ${
+          adapter.clearAllLocalData
+            ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--sb-border);">
+          <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Local data</div>
+          <button class="sb-btn" id="sb-clear-local-data-btn" type="button" style="width:100%;color:var(--sb-danger,#dc2626);" title="Remove locally saved settings, history, and cached copies">Clear All Local Data</button>
         </div>`
             : ''
         }
@@ -1728,6 +1741,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderMarkdown: (md) => renderMarkdownDocument(md),
     afterRender: sizePreviewTables,
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
+    onOpenExternalUrl: adapter.openExternalUrl
+      ? (url) => adapter.openExternalUrl!(url)
+      : undefined,
     onEditLink: (anchor) => editLinkInPlace(anchor),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
@@ -1882,6 +1898,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Writes a standalone diagram file (HTML diagram or Mermaid) the diagram handed back. */
   async function saveStandaloneDiagram(relPath: string, text: string): Promise<void> {
+    if (adapter.capabilities.readOnly) {
+      flashStatus('Read-only mode');
+      throw new Error('Workspace is opened in read-only mode');
+    }
     if (relPath !== activePath) throw new Error('This file is no longer open');
     await adapter.saveFile(relPath, text);
     currentText = text;
@@ -2050,7 +2070,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (parsed.targetPath) openLinkedPath(parsed.targetPath, parsed.headingSlug);
       },
       onOpenExternalLink: (url) => {
-        window.open(url, '_blank', 'noopener,noreferrer');
+        const trimmed = url.trim();
+        if (!/^(?:https?:\/\/|mailto:)/i.test(trimmed)) return;
+        if (adapter.openExternalUrl) {
+          void adapter.openExternalUrl(trimmed);
+        } else {
+          window.open(trimmed, '_blank', 'noopener,noreferrer');
+        }
       },
       onReviewPick: (pick) => addReviewNoteFromHtmlPick(pick),
     });
@@ -2781,6 +2807,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * write happened. "Keep mine" for that exact outside version lets the write through.
    */
   async function guardedSave(path: string, text: string): Promise<boolean> {
+    if (adapter.capabilities.readOnly) {
+      flashStatus('Read-only mode');
+      return false;
+    }
     if (!isMarkdownFile(path) && !isPlainTextFile(path)) {
       await adapter.saveFile(path, text);
       return true;
@@ -7817,6 +7847,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       else clearFlashTimer();
       setSettingsOpen(false);
     });
+  });
+  settingsPopEl.querySelector('#sb-clear-local-data-btn')?.addEventListener('click', () => {
+    setSettingsOpen(false);
+    void (async () => {
+      const choice = await showConfirmDialog(rootEl, {
+        title: 'Clear all local data?',
+        message:
+          'This removes locally saved settings, browsing history, undo history, reviewed copies, and saved folder access. Your workspace files on disk are not affected.',
+        buttons: [
+          { id: 'cancel', label: 'Cancel' },
+          { id: 'clear', label: 'Clear All Local Data', primary: true, danger: true },
+        ],
+      });
+      if (choice !== 'clear') return;
+      await adapter.clearAllLocalData?.();
+      applySettings({ fontSize: 'medium', theme: 'auto', diffMode: 'sticky', ideTheme });
+      flashStatus('Local data cleared');
+      renderDocument();
+    })();
   });
 
   // Task checkboxes are clickable in both reading and editing. Reading: flip that one

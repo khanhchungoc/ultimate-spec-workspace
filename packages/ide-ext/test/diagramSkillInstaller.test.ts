@@ -179,3 +179,33 @@ test('decideSkillPrompt fast-path skips runtime directory probing when promptedV
     syncBuiltinESMExports();
   }
 });
+
+test('installBundledSkill respects explicit targets filter and leaves unselected runtimes untouched', () => {
+  const tmp = makeTempDir('ud-skill-targets-');
+  try {
+    const bundleDir = path.join(tmp, 'bundle');
+    const homeDir = path.join(tmp, 'home');
+    createFakeBundle(bundleDir, '1.8.0');
+
+    const emptyRes = installBundledSkill(bundleDir, { homeDir, targets: [] });
+    assert.equal(emptyRes.installedCount, 0);
+    assert.equal(emptyRes.outcomes.length, 0);
+
+    const res = installBundledSkill(bundleDir, { homeDir, targets: ['claude', 'copilot'] });
+    assert.equal(res.installedCount, 2);
+    assert.deepEqual(
+      res.outcomes.map((o) => o.runtime),
+      ['claude', 'copilot']
+    );
+
+    const dests = getUserSkillDestinations(homeDir);
+    assert.equal(fs.existsSync(dests.claude), true);
+    assert.equal(fs.existsSync(dests.copilot), true);
+    assert.equal(fs.existsSync(dests.antigravity), false);
+    assert.equal(fs.existsSync(dests.codex), false);
+    assert.equal(fs.existsSync(dests.gemini), false);
+    assert.equal(fs.existsSync(dests.kiro), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

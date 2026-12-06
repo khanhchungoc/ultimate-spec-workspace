@@ -231,6 +231,6 @@ export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContex
   if (pdfjs.GlobalWorkerOptions) {
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   }
-  const pdf = (await pdfjs.getDocument({ data: bytes }).promise) as PdfDocument;
+  const pdf = (await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise) as PdfDocument;
   return mountPdfDocument(container, ctx, pdf, fileInfo);
 }

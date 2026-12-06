@@ -11,6 +11,7 @@ export interface UndoHistoryStore {
   load(key: string): Promise<UndoHistorySnapshot | null>;
   save(key: string, snapshot: UndoHistorySnapshot): Promise<void>;
   delete(key: string): Promise<void>;
+  clearAll(): Promise<void>;
   flush(): Promise<void>;
 }
 
@@ -18,12 +19,16 @@ export interface UndoHistoryStoreOptions {
   maxEntries?: number;
   maxBytes?: number;
   maxFiles?: number;
+  maxAgeMs?: number;
+  now?: () => number;
   debounceMs?: number;
 }
 
 const DEFAULT_MAX_ENTRIES = 50;
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_FILES = 100;
+export const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_AGE_MS = DEFAULT_MAX_AGE_MS;
 const DEFAULT_DEBOUNCE_MS = 300;
 
 function keyToFileName(key: string): string {
@@ -82,6 +87,8 @@ export function createUndoHistoryStore(
   const maxEntries = opts?.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const maxBytes = opts?.maxBytes ?? DEFAULT_MAX_BYTES;
   const maxFiles = opts?.maxFiles ?? DEFAULT_MAX_FILES;
+  const maxAgeMs = opts?.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+  const now = opts?.now ?? (() => Date.now());
   const debounceMs = opts?.debounceMs ?? DEFAULT_DEBOUNCE_MS;
 
   const pending = new Map<string, UndoHistorySnapshot>();
@@ -99,7 +106,7 @@ export function createUndoHistoryStore(
   }
 
   async function evictIfNeeded(keepFileName: string): Promise<void> {
-    if (maxFiles <= 0) return;
+    if (maxFiles <= 0 && maxAgeMs <= 0) return;
     let names: string[];
     try {
       names = await fs.promises.readdir(dir);
@@ -107,7 +114,7 @@ export function createUndoHistoryStore(
       return;
     }
     const jsonNames = names.filter((n) => n.endsWith('.json'));
-    if (jsonNames.length <= maxFiles) return;
+    if (jsonNames.length === 0) return;
 
     const stats = await Promise.all(
       jsonNames.map(async (name) => {
@@ -121,10 +128,18 @@ export function createUndoHistoryStore(
       })
     );
 
-    const existing = stats.filter(
-      (item): item is { name: string; fullPath: string; mtimeMs: number } => item !== null
-    );
-    if (existing.length <= maxFiles) return;
+    const ts = now();
+    const existing: { name: string; fullPath: string; mtimeMs: number }[] = [];
+    for (const item of stats) {
+      if (!item) continue;
+      if (maxAgeMs > 0 && item.name !== keepFileName && ts - item.mtimeMs > maxAgeMs) {
+        await fs.promises.rm(item.fullPath, { force: true }).catch(() => {});
+        continue;
+      }
+      existing.push(item);
+    }
+
+    if (maxFiles <= 0 || existing.length <= maxFiles) return;
 
     existing.sort((a, b) => {
       if (a.name === keepFileName && b.name !== keepFileName) return 1;
@@ -196,6 +211,18 @@ export function createUndoHistoryStore(
       }
 
       const targetPath = path.join(dir, keyToFileName(key));
+      if (maxAgeMs > 0) {
+        try {
+          const st = await fs.promises.stat(targetPath);
+          if (now() - st.mtimeMs > maxAgeMs) {
+            await fs.promises.rm(targetPath, { force: true }).catch(() => {});
+            return null;
+          }
+        } catch {
+          return null;
+        }
+      }
+
       let raw: string;
       try {
         raw = await fs.promises.readFile(targetPath, 'utf8');
@@ -254,6 +281,27 @@ export function createUndoHistoryStore(
 
       const targetPath = path.join(dir, keyToFileName(key));
       await fs.promises.rm(targetPath, { force: true });
+    },
+
+    async clearAll(): Promise<void> {
+      for (const key of [...timers.keys()]) clearTimer(key);
+      for (const key of [...pending.keys()]) {
+        generations.set(key, (generations.get(key) ?? 0) + 1);
+      }
+      pending.clear();
+      await Promise.all([...inFlightByKey.values()].map((p) => p.catch(() => {})));
+
+      let names: string[];
+      try {
+        names = await fs.promises.readdir(dir);
+      } catch {
+        return;
+      }
+      await Promise.all(
+        names
+          .filter((n) => n.endsWith('.json') || n.endsWith('.tmp'))
+          .map((n) => fs.promises.rm(path.join(dir, n), { force: true }).catch(() => {}))
+      );
     },
 
     async flush(): Promise<void> {

@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
 import { safePostMessage } from './webviewPost';
@@ -32,8 +33,8 @@ const MENU_ACTIONS = [
   'delete',
 ] as const;
 
-/** Native VS Code modal confirmation for the sidebar (not clipped to sidebar bounds). */
-async function confirmInVsCodeModal(req: ConfirmDialogRequest): Promise<string | null> {
+/** Native VS Code modal confirmation (not clipped to sidebar bounds and trusted by VS Code). */
+export async function confirmInVsCodeModal(req: ConfirmDialogRequest): Promise<string | null> {
   const hasSections = Boolean(req.sections?.length);
   const headline = hasSections ? req.message : req.title;
   const detailParts: string[] = [];
@@ -278,18 +279,19 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
 function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'file-browser.js'));
   const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'));
+  const nonce = crypto.randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data:; font-src ${webview.cspSource} data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; img-src ${webview.cspSource} data:; font-src ${webview.cspSource} data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="${cssUri}" />
   <style>html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }</style>
 </head>
 <body>
   <div id="app"></div>
-  <script type="module">
+  <script type="module" nonce="${nonce}">
     import { mountFileBrowserView } from '${jsUri}';
 
     const vscode = acquireVsCodeApi();

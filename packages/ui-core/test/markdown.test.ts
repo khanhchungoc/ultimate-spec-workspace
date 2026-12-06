@@ -13,6 +13,12 @@ import {
   serializeTableMarkdown,
   spliceBlockLines,
 } from '../src/markdown/parser.ts';
+import {
+  renderBlockHtml,
+  renderInlineMarkdown,
+  sanitizeImageSrc,
+  sanitizeLinkHref,
+} from '../src/markdown/renderer.ts';
 
 test('extractMarkdownHeadings reuses Markdown parsing and skips frontmatter and deep headings', () => {
   const headings = extractMarkdownHeadings('---\ntitle: Hidden\n---\n\n# One *title*\n\n## Two\n\n#### Four', 3);
@@ -301,4 +307,57 @@ test('parseSpecBlocks keeps numbered list with 2-space and 3-space bullet childr
   const para = blocks.find((b) => b.type === 'paragraph');
   assert.equal(para?.startLine, 10);
 });
+
+test('sanitizeLinkHref allows safe schemes and relative paths and blocks dangerous schemes', () => {
+  assert.equal(sanitizeLinkHref('https://example.com/path?a=1#top'), 'https://example.com/path?a=1#top');
+  assert.equal(sanitizeLinkHref('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(sanitizeLinkHref('mailto:user@example.com'), 'mailto:user@example.com');
+  assert.equal(sanitizeLinkHref('tel:+15551234567'), 'tel:+15551234567');
+  assert.equal(sanitizeLinkHref('./docs/spec.md#sec-1'), './docs/spec.md#sec-1');
+  assert.equal(sanitizeLinkHref('../parent/file:v2.md'), '../parent/file:v2.md');
+  assert.equal(sanitizeLinkHref('#heading-anchor'), '#heading-anchor');
+
+  assert.equal(sanitizeLinkHref('javascript:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('  JaVaScRiPt:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('java\tscript:alert(1)'), '#');
+  assert.equal(sanitizeLinkHref('vbscript:msgbox(1)'), '#');
+  assert.equal(sanitizeLinkHref('data:text/html,<script>alert(1)</script>'), '#');
+  assert.equal(sanitizeLinkHref('file:///etc/passwd'), '#');
+  assert.equal(sanitizeLinkHref(''), '#');
+});
+
+test('sanitizeImageSrc allows http(s), relative paths, and safe raster data URIs while blocking scripts and SVG data URIs', () => {
+  assert.equal(sanitizeImageSrc('https://example.com/pic.png'), 'https://example.com/pic.png');
+  assert.equal(sanitizeImageSrc('./images/flow.png'), './images/flow.png');
+  assert.equal(sanitizeImageSrc('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(sanitizeImageSrc('data:image/webp;base64,AAAA'), 'data:image/webp;base64,AAAA');
+
+  assert.equal(sanitizeImageSrc('javascript:alert(1)'), '');
+  assert.equal(sanitizeImageSrc('vbscript:msgbox(1)'), '');
+  assert.equal(sanitizeImageSrc('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(sanitizeImageSrc('data:image/svg+xml,<svg onload=alert(1)>'), '');
+});
+
+test('renderInlineMarkdown and renderBlockHtml neutralize dangerous link and image schemes', () => {
+  const inlineLink = renderInlineMarkdown('[Click](javascript:alert(1)) and [Safe](https://example.com)');
+  assert.ok(inlineLink.includes('<a href="#" data-spec-link="true">Click</a>'));
+  assert.ok(inlineLink.includes('<a href="https://example.com" data-spec-link="true">Safe</a>'));
+  assert.ok(!inlineLink.includes('javascript:'));
+
+  const inlineImg = renderInlineMarkdown('![Evil](data:text/html,<script>alert(1)</script>)');
+  assert.ok(!inlineImg.includes('<img'));
+  assert.ok(!inlineImg.includes('data:text/html'));
+
+  const paraBlocks = parseSpecBlocks('![Bad](javascript:void)');
+  const paraHtml = renderBlockHtml(paraBlocks[0]);
+  assert.ok(!paraHtml.includes('<img'));
+  assert.ok(!paraHtml.includes('javascript:'));
+  assert.equal(paraHtml, '<p>Bad</p>');
+
+  const paraParens = parseSpecBlocks('![Bad](javascript:alert(1))');
+  const paraParensHtml = renderBlockHtml(paraParens[0]);
+  assert.ok(!paraParensHtml.includes('<img'));
+  assert.ok(!paraParensHtml.includes('javascript:'));
+});
+
 

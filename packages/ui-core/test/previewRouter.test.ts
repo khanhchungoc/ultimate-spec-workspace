@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 import {
   classifyPreviewFile,
   formatByteSize,
@@ -176,13 +176,20 @@ test('mountBinaryPreview lazy-routes images, xlsx, and emails and falls back wit
   imgHandle.destroy();
 
   // 2. XLSX route
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([
-    ['ID', 'Status'],
-    ['001', 'Approved'],
-  ]);
-  XLSX.utils.book_append_sheet(wb, ws, 'Summary');
-  const xlsxBytes = new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+  const zip = new JSZip();
+  zip.file(
+    'xl/workbook.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/></sheets></workbook>'
+  );
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
+  );
+  zip.file(
+    'xl/worksheets/sheet1.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c><c r="B1" t="inlineStr"><is><t>Status</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>001</t></is></c><c r="B2" t="inlineStr"><is><t>Approved</t></is></c></row></sheetData></worksheet>'
+  );
+  const xlsxBytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
   const xlsxHandle = await mountBinaryPreview(container, {
     relativePath: 'data/plan.xlsx',
     readBinary: async () => xlsxBytes,

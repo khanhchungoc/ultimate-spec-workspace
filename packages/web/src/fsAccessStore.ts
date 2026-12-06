@@ -1,5 +1,8 @@
 import type { FolderEntry, FolderFileInfo, FolderStore } from './folderStore.ts';
 
+/** Maximum file size read into memory by the browser host (50 MB). */
+export const MAX_WEB_READ_BYTES = 50 * 1024 * 1024;
+
 /** A folder the user picked with the browser's folder access (Chrome, Edge). */
 export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStore {
   const parts = (path: string) => path.split('/').filter(Boolean);
@@ -41,6 +44,10 @@ export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStor
     },
     async readBytes(path) {
       const file = await (await fileHandle(path)).getFile();
+      if (file.size > MAX_WEB_READ_BYTES) {
+        const limitMb = Math.round(MAX_WEB_READ_BYTES / (1024 * 1024));
+        throw new Error(`File "${path}" is too large to open (${file.size} bytes; maximum is ${limitMb} MB).`);
+      }
       return new Uint8Array(await file.arrayBuffer());
     },
     async writeBytes(path, data) {

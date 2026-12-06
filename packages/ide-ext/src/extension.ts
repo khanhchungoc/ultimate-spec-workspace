@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
+import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 import { execFile } from 'child_process';
-import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
-import { createFileOps, type FileOp } from './fileOps';
+import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
+import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
@@ -27,11 +28,14 @@ import { searchWorkspaceText } from './searchText';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
 import {
+  ALL_SKILL_RUNTIMES,
   decideSkillPrompt,
+  getUserSkillDestinations,
   installBundledSkill,
   readSkillVersion,
   SKILL_RUNTIME_LABELS,
   type SkillInstallState,
+  type SkillRuntime,
 } from './diagramSkillInstaller';
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
@@ -94,6 +98,30 @@ const WATCH_GLOB = '**/*';
  * (Word, PowerPoint...), unless VS Code has a viewer for them (see opensInVsCodeViewer).
  */
 const OFFICE_EXTERNAL_EXTENSIONS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsm', '.pdf', '.vsd', '.vsdx']);
+/**
+ * Explicit allowlist of safe document/media extensions that the webview may ask the OS to open.
+ * Blocks executables, scripts, shortcuts, and installers (.exe, .bat, .cmd, .ps1, .sh, .vbs, .js, .msi, .lnk, .url, etc.).
+ */
+const SAFE_EXTERNAL_EXTENSIONS = new Set([
+  ...OFFICE_EXTERNAL_EXTENSIONS,
+  '.xlsx',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.bmp',
+  '.ico',
+  '.avif',
+  '.csv',
+  '.tsv',
+  '.eml',
+  '.msg',
+  '.txt',
+  '.md',
+]);
+const PROTECTED_CONFIG_DIRS = new Set(['.git', '.vscode']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
 const recentlySaved = new Map<string, number>();
@@ -178,15 +206,60 @@ function isPreviewableSpecFile(fileName: string): boolean {
   return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
 }
 
+function resolveRealPath(targetPath: string): string | null {
+  const abs = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    try {
+      if (fs.lstatSync(abs).isSymbolicLink()) return null;
+    } catch {
+      // Target does not exist yet: resolve the nearest existing ancestor below.
+    }
+    const tail: string[] = [];
+    let cur = abs;
+    while (true) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return null;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      try {
+        const realAncestor = fs.realpathSync(cur);
+        return path.join(realAncestor, ...tail);
+      } catch {
+        try {
+          if (fs.lstatSync(cur).isSymbolicLink()) return null;
+        } catch {
+          // Keep walking up until an existing ancestor is found.
+        }
+      }
+    }
+  }
+}
+
 function isInsideRoot(targetPath: string, rootDir: string): boolean {
-  let normalizedRoot = path.resolve(rootDir);
-  let normalizedTarget = path.resolve(targetPath);
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync(path.resolve(rootDir));
+  } catch {
+    return false;
+  }
+  const realTarget = resolveRealPath(targetPath);
+  if (!realTarget) return false;
+  let normalizedRoot = path.resolve(realRoot);
+  let normalizedTarget = path.resolve(realTarget);
   if (process.platform === 'win32') {
     normalizedRoot = normalizedRoot.toLowerCase();
     normalizedTarget = normalizedTarget.toLowerCase();
   }
   const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
   return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
+}
+
+function isProtectedConfigPath(targetPath: string, rootDir: string): boolean {
+  const rel = normalizeSlashes(path.relative(path.resolve(rootDir), path.resolve(targetPath)));
+  const segments = rel.split('/').filter(Boolean);
+  return segments.some((seg) => PROTECTED_CONFIG_DIRS.has(seg.toLowerCase()));
 }
 
 /** Return filesystem metadata without a separate existence probe. */
@@ -1262,19 +1335,39 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !(await statAsync(target.resolved))) {
+          const stat = target ? await statAsync(target.resolved) : undefined;
+          if (!target || !stat?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
+            break;
+          }
+          const ext = path.extname(target.resolved).toLowerCase();
+          if (!SAFE_EXTERNAL_EXTENSIONS.has(ext)) {
+            reply(
+              false,
+              undefined,
+              `Blocked opening "${path.basename(target.resolved)}" externally: unsupported or unsafe file type (${ext || 'no extension'})`
+            );
             break;
           }
           await vscode.env.openExternal(vscode.Uri.file(target.resolved));
           reply(true);
           break;
         }
+        case 'openExternalUrl': {
+          const rawUrl = msg.url;
+          if (typeof rawUrl !== 'string' || !/^(https?:|mailto:)/i.test(rawUrl.trim())) {
+            reply(false, undefined, 'Blocked external URL with disallowed scheme');
+            break;
+          }
+          await vscode.env.openExternal(vscode.Uri.parse(rawUrl.trim()));
+          reply(true);
+          break;
+        }
         case 'saveFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (!target) {
-            reply(false, undefined, `Blocked save outside workspace: ${rel}`);
+          if (!target || isProtectedConfigPath(target.resolved, target.rootDir)) {
+            reply(false, undefined, `Blocked save to protected or outside-workspace path: ${rel}`);
             break;
           }
           markRecentlySaved(target.resolved);
@@ -1371,9 +1464,9 @@ function bindSpecBrowserWebview(
           }
           const docDir = path.dirname(docTarget.resolved);
           const resolved = path.resolve(docDir, rel);
-          if (!isInsideRoot(resolved, docTarget.rootDir)) {
-            vscode.window.showErrorMessage(`Blocked save outside workspace: ${rel}`);
-            reply(false, undefined, 'Blocked save outside workspace');
+          if (!isInsideRoot(resolved, docTarget.rootDir) || isProtectedConfigPath(resolved, docTarget.rootDir)) {
+            vscode.window.showErrorMessage(`Blocked save to protected or outside-workspace path: ${rel}`);
+            reply(false, undefined, 'Blocked save to protected or outside-workspace path');
             break;
           }
           markRecentlySaved(resolved);
@@ -1541,6 +1634,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? '');
           if (reviewedCopies && rel && resolveWorkspacePath(rel, fallbackRootDir)) {
             await reviewedCopies.delete(rel);
+            void undoHistoryStore?.delete(rel).catch(() => undefined);
             void updateReviewedScanPath(rel, false);
             broadcastReviewedCopyChanged(rel, webviewPanel.webview);
           }
@@ -1605,11 +1699,22 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
-        case 'fileOp':
-          reply(true, await runFileOp(msg.op as FileOp, (req) => confirmInWebview(webviewPanel.webview, req)));
+        case 'clearAllLocalData': {
+          await clearAllLocalData(context);
+          reply(true);
           break;
+        }
+        case 'fileOp': {
+          const op = msg.op as FileOp;
+          const confirm: ConfirmFn =
+            op?.op === 'delete'
+              ? confirmInVsCodeModal
+              : (req) => confirmInWebview(webviewPanel.webview, req);
+          reply(true, await runFileOp(op, confirm));
+          break;
+        }
         case 'confirmDialogResult':
-          settleConfirm(msg.dialogId, msg.choice);
+          settleConfirm(msg.dialogId, msg.choice, webviewPanel.webview);
           break;
         default:
           reply(false, undefined, `Unknown message type: ${msg.type}`);
@@ -1708,7 +1813,30 @@ const runFileOp = createFileOps({
     }
     if (entries.length) await reviewedCopies.setMany(entries);
   },
+  onDelete(absPaths) {
+    if (!undoHistoryStore) return;
+    const root = primaryRoot();
+    for (const abs of absPaths) {
+      const rel = toWorkspaceRelPath(vscode.Uri.file(abs), root);
+      if (rel) void undoHistoryStore.delete(rel).catch(() => undefined);
+    }
+  },
 });
+
+async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void> {
+  await Promise.all([
+    reviewedCopies?.clearAll().catch(() => undefined),
+    undoHistoryStore?.clearAll().catch(() => undefined),
+  ]);
+  reviewedScanCache.invalidate();
+  await saveAccessHistory(context, []);
+  await context.globalState.update('baSpecBrowser.settings', undefined);
+  broadcastExpandedDirs([]);
+  broadcastSettingsChanged(readSettings(context));
+  syncBreadcrumbs?.();
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+  specFilesView?.treeChanged();
+}
 
 const SKILL_STATE_KEY = 'baSpecBrowser.ultimateDiagramSkill';
 
@@ -1721,7 +1849,10 @@ function bundledSkillPath(context: vscode.ExtensionContext): string {
   return path.join(context.extensionPath, 'resources', 'ultimate-diagram');
 }
 
-async function runDiagramSkillInstall(context: vscode.ExtensionContext, opts: { force?: boolean } = {}): Promise<void> {
+async function runDiagramSkillInstall(
+  context: vscode.ExtensionContext,
+  opts: { force?: boolean; targets?: SkillRuntime[] } = {}
+): Promise<void> {
   const skillDir = bundledSkillPath(context);
   const bundledVersion = readSkillVersion(skillDir);
   if (!bundledVersion) {
@@ -1731,7 +1862,27 @@ async function runDiagramSkillInstall(context: vscode.ExtensionContext, opts: { 
     return;
   }
 
-  const result = installBundledSkill(skillDir, { force: opts.force });
+  let targets = opts.targets;
+  if (!targets) {
+    const dests = getUserSkillDestinations();
+    const picked = await vscode.window.showQuickPick(
+      ALL_SKILL_RUNTIMES.map((runtime) => ({
+        label: SKILL_RUNTIME_LABELS[runtime],
+        description: dests[runtime],
+        runtime,
+        picked: false,
+      })),
+      {
+        canPickMany: true,
+        title: `Install Ultimate Diagram Skill v${bundledVersion}`,
+        placeHolder: 'Select AI assistant(s) to install the skill into',
+      }
+    );
+    if (!picked || picked.length === 0) return;
+    targets = picked.map((p) => p.runtime);
+  }
+
+  const result = installBundledSkill(skillDir, { force: opts.force, targets });
   const prevState = readSkillState(context);
   await context.globalState.update(SKILL_STATE_KEY, {
     ...prevState,
@@ -1772,7 +1923,7 @@ async function runDiagramSkillInstall(context: vscode.ExtensionContext, opts: { 
 
 async function maybePromptDiagramSkillInstall(context: vscode.ExtensionContext): Promise<void> {
   const config = vscode.workspace.getConfiguration('baSpecBrowser');
-  if (config.get<boolean>('promptDiagramSkillInstall', true) === false) return;
+  if (config.get<boolean>('promptDiagramSkillInstall', false) === false) return;
 
   const skillDir = bundledSkillPath(context);
   const bundledVersion = readSkillVersion(skillDir);
@@ -2099,7 +2250,13 @@ export function activate(context: vscode.ExtensionContext) {
     },
     enabled: () => crumbs().get<boolean>('enabled', true),
     globalValue: () => crumbs().inspect<boolean>('enabled')?.globalValue,
-    write: (value) => crumbs().update('enabled', value, vscode.ConfigurationTarget.Global),
+    write: async (value) => {
+      try {
+        await crumbs().update('enabled', value, vscode.ConfigurationTarget.Global);
+      } catch {
+        // Ignore failures when user settings.json is read-only or managed by policy.
+      }
+    },
     saved: () => context.globalState.get<SavedBreadcrumb>(crumbState),
     save: (state) => context.globalState.update(crumbState, state),
   });
@@ -2226,6 +2383,19 @@ export function activate(context: vscode.ExtensionContext) {
       await runDiagramSkillInstall(context, { force: true });
     })
   );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('baSpecBrowser.clearLocalData', async () => {
+      const picked = await vscode.window.showWarningMessage(
+        'Clear all Ultimate Spec Explorer local data (reviewed copies, undo history, access history, settings, and bookmarks)?',
+        { modal: true },
+        'Clear All Data'
+      );
+      if (picked !== 'Clear All Data') return;
+      await clearAllLocalData(context);
+      void vscode.window.showInformationMessage('Ultimate Spec Explorer local data cleared.');
+    })
+  );
 }
 
 export function deactivate(): Promise<void> {
@@ -2235,12 +2405,13 @@ export function deactivate(): Promise<void> {
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'));
   const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'));
+  const nonce = crypto.randomBytes(16).toString('base64');
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
   <link rel="stylesheet" href="${cssUri}" />
@@ -2248,7 +2419,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 </head>
 <body>
   <div id="app"></div>
-  <script type="module">
+  <script type="module" nonce="${nonce}">
     import { mountSpecBrowser, showConfirmDialog } from '${jsUri}';
 
     const vscode = acquireVsCodeApi();
@@ -2429,6 +2600,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       saveViewState: (view) => vscode.setState({ ...(vscode.getState() || {}), view }),
       loadUndoHistory: (relativePath) => callHost('loadUndoHistory', { relativePath }),
       saveUndoHistory: (relativePath, snapshot) => callHost('saveUndoHistory', { relativePath, snapshot }),
+      openExternalUrl: (url) => callHost('openExternalUrl', { url }),
+      clearAllLocalData: () => callHost('clearAllLocalData'),
       viewReady: () => vscode.postMessage({ type: 'viewReady' }),
       saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
       clearReviewSnips: () => callHost('clearReviewSnips'),
