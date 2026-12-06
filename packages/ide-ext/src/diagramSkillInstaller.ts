@@ -258,6 +258,7 @@ export interface InstallSkillOptions {
   homeDir?: string;
   force?: boolean;
   runtimes?: readonly SkillRuntime[];
+  targets?: readonly SkillRuntime[];
 }
 
 export function installBundledSkill(
@@ -271,7 +272,7 @@ export function installBundledSkill(
 
   const homeDir = options.homeDir ?? os.homedir();
   const force = options.force ?? false;
-  const runtimes = options.runtimes ?? ALL_SKILL_RUNTIMES;
+  const runtimes = options.targets ?? options.runtimes ?? ALL_SKILL_RUNTIMES;
   const dests = getUserSkillDestinations(homeDir);
   const outcomes: RuntimeInstallOutcome[] = [];
 

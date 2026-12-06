@@ -15,22 +15,23 @@ export function confirmInWebview(webview: vscode.Webview, request: ConfirmDialog
     pending.set(dialogId, { webview, resolve });
     webview.postMessage({ type: 'confirmDialog', dialogId, request }).then(
       (delivered) => {
-        if (!delivered) settleConfirm(dialogId, null);
+        if (!delivered) settleConfirm(dialogId, null, webview);
       },
-      () => settleConfirm(dialogId, null)
+      () => settleConfirm(dialogId, null, webview)
     );
   });
 }
 
-/** The webview answered (null = cancelled). */
-export function settleConfirm(dialogId: unknown, choice: unknown): void {
-  const entry = pending.get(Number(dialogId));
-  if (!entry) return;
-  pending.delete(Number(dialogId));
+/** The webview answered (null = cancelled). Verifies the reply came from the originating webview. */
+export function settleConfirm(dialogId: unknown, choice: unknown, senderWebview: vscode.Webview): void {
+  const id = Number(dialogId);
+  const entry = pending.get(id);
+  if (!entry || entry.webview !== senderWebview) return;
+  pending.delete(id);
   entry.resolve(typeof choice === 'string' ? choice : null);
 }
 
 /** The webview closed: cancel its open dialogs. */
 export function cancelConfirms(webview: vscode.Webview): void {
-  for (const [id, entry] of pending) if (entry.webview === webview) settleConfirm(id, null);
+  for (const [id, entry] of pending) if (entry.webview === webview) settleConfirm(id, null, webview);
 }

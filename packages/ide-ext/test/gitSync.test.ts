@@ -180,3 +180,37 @@ test('switching branches refreshes the files that differ', async () => {
     fs.rmSync(s.dir, { recursive: true, force: true });
   }
 });
+
+test('rejects invalid or option-like oldHead/newHead commit hashes', async () => {
+  const s = setup();
+  try {
+    const validHead = git(s.local, 'rev-parse', 'HEAD');
+    for (const bad of ['--exec=calc', '-n', 'HEAD~1', 'abc123', 'zzzzzzzz']) {
+      assert.deepEqual(
+        await rebaselineAfterGitMove({
+          gitPath: 'git',
+          repoRoot: s.local,
+          oldHead: bad,
+          newHead: validHead,
+          store: s.store,
+          keyOf: s.keyOf,
+        }),
+        []
+      );
+      assert.deepEqual(
+        await rebaselineAfterGitMove({
+          gitPath: 'git',
+          repoRoot: s.local,
+          oldHead: validHead,
+          newHead: bad,
+          store: s.store,
+          keyOf: s.keyOf,
+        }),
+        []
+      );
+    }
+  } finally {
+    await s.store.flush();
+    fs.rmSync(s.dir, { recursive: true, force: true });
+  }
+});

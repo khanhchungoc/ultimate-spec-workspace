@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   addSourceLineMarkers,
   hasLocalAssetRefs,
+  injectSandboxCsp,
   locateTextLines,
   mountHtmlPage,
   rewriteLocalAssetUrls,
+  SANDBOX_CSP_META,
 } from '../src/diagrams/htmlPreview.ts';
 
 const strip = (s: string) => s.replace(/ data-sb-line="\d+"/g, '');
@@ -286,4 +288,21 @@ test('mountHtmlPage: updateContent re-renders and rewrites assets', async () => 
   await handle.updateContent('<body><img src="a.png"></body>');
   assert.match(iframe.srcdoc, /src="x:\/\/a\.png"/);
   assert.match(iframe.srcdoc, /data-sb-line="1"/);
+  assert.ok(iframe.srcdoc.includes(SANDBOX_CSP_META));
+});
+
+test('injectSandboxCsp: injects strict CSP meta into head, html, doctype, and fragments', () => {
+  assert.equal(
+    injectSandboxCsp('<html><head><title>T</title></head><body>Hi</body></html>'),
+    `<html><head>${SANDBOX_CSP_META}<title>T</title></head><body>Hi</body></html>`
+  );
+  assert.equal(
+    injectSandboxCsp('<html><body>Hi</body></html>'),
+    `<html><head>${SANDBOX_CSP_META}</head><body>Hi</body></html>`
+  );
+  assert.equal(
+    injectSandboxCsp('<!DOCTYPE html>\n<body>Hi</body>'),
+    `<!DOCTYPE html>${SANDBOX_CSP_META}\n<body>Hi</body>`
+  );
+  assert.equal(injectSandboxCsp('<p>Hi</p>'), `${SANDBOX_CSP_META}<p>Hi</p>`);
 });

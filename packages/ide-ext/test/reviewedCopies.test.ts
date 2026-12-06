@@ -232,3 +232,47 @@ test('concurrent get() reads run in parallel once the index is loaded', async ()
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('entries older than TTL are automatically pruned on load and get', async () => {
+  const dir = tempDir();
+  const DAY = 24 * 60 * 60 * 1000;
+  let clock = 1_700_000_000_000;
+  try {
+    const store = createReviewedCopyStore(dir, { now: () => clock, indexFlushMs: 0 });
+    await store.set('old.md', 'old content');
+    clock += 20 * DAY;
+    await store.set('fresh.md', 'fresh content');
+
+    // Advance 15 more days: old.md is 35 days old (> 30d TTL), fresh.md is 15 days old
+    clock += 15 * DAY;
+    assert.equal(await store.get('old.md'), null);
+    assert.equal(await store.get('fresh.md'), 'fresh content');
+    assert.deepEqual(await store.keys(), ['fresh.md']);
+
+    // Reloading from disk also prunes expired entries
+    clock += 31 * DAY;
+    const reloaded = createReviewedCopyStore(dir, { now: () => clock, indexFlushMs: 0 });
+    assert.equal(await reloaded.size(), 0);
+    assert.equal(await reloaded.get('fresh.md'), null);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('clearAll removes all stored copies and index.json', async () => {
+  const dir = tempDir();
+  const store = createReviewedCopyStore(dir, { indexFlushMs: 0 });
+  try {
+    await store.set('a.md', 'A');
+    await store.set('b.md', 'B');
+    assert.equal(await store.size(), 2);
+    await store.clearAll();
+    assert.equal(await store.size(), 0);
+    assert.equal(await store.get('a.md'), null);
+    assert.equal(fs.existsSync(path.join(dir, 'index.json')), false);
+    assert.equal(fs.readdirSync(dir).filter((f) => f.endsWith('.txt')).length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

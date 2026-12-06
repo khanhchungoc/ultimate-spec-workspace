@@ -333,3 +333,100 @@ test('createLinkActionController passes targetPath and headingSlug when clicking
   controller.closeAll();
 });
 
+test('createLinkActionController routes external http(s)/mailto links without inline iframe and blocks dangerous schemes', async () => {
+  const doc = new MockDoc();
+  const openedViaWindow: Array<{ url: string; target: string; features: string }> = [];
+  doc.defaultView = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    open: (url?: string, target?: string, features?: string) => {
+      openedViaWindow.push({ url: url ?? '', target: target ?? '', features: features ?? '' });
+    },
+  } as any;
+
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const tableWrap = new MockEl('div', doc);
+  tableWrap.className = 'spec-table-wrap';
+  const httpsAnchor = new MockEl('a', doc);
+  httpsAnchor.setAttribute('href', 'https://example.com/spec');
+  const mailtoAnchor = new MockEl('a', doc);
+  mailtoAnchor.setAttribute('href', 'mailto:team@example.com');
+  const jsAnchor = new MockEl('a', doc);
+  jsAnchor.setAttribute('href', 'javascript:alert(1)');
+  tableWrap.append(httpsAnchor, mailtoAnchor, jsAnchor);
+  docEl.appendChild(tableWrap);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  // 1. With onOpenExternalUrl callback
+  const openedViaHost: string[] = [];
+  const hostController = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'spec.md',
+    {
+      readFile: async () => '',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+      onOpenExternalUrl: (url) => {
+        openedViaHost.push(url);
+      },
+    }
+  );
+
+  assert.equal(
+    await hostController.handleLinkClick(
+      httpsAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+  assert.equal(
+    await hostController.handleLinkClick(
+      mailtoAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+  assert.equal(
+    await hostController.handleLinkClick(
+      jsAnchor as unknown as HTMLAnchorElement,
+      { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+    ),
+    true
+  );
+
+  assert.deepEqual(openedViaHost, ['https://example.com/spec', 'mailto:team@example.com']);
+  assert.equal(openedViaWindow.length, 0);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+  assert.equal(root.querySelector('.sb-link-action-popover'), null);
+  hostController.closeAll();
+
+  // 2. Fallback to window.open with noopener,noreferrer when onOpenExternalUrl is omitted
+  const fallbackController = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'spec.md',
+    {
+      readFile: async () => '',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+    }
+  );
+  await fallbackController.handleLinkClick(
+    httpsAnchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  await fallbackController.handleLinkClick(
+    jsAnchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+
+  assert.deepEqual(openedViaWindow, [
+    { url: 'https://example.com/spec', target: '_blank', features: 'noopener,noreferrer' },
+  ]);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+  fallbackController.closeAll();
+});
+
+

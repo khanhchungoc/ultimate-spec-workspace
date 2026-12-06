@@ -115,6 +115,8 @@ export interface StorageCapabilities {
    * "View source" instead, since a web page cannot start programs on the computer.
    */
   openInTextEditor?: boolean;
+  /** True when the host opened the workspace in read-only mode (e.g., corporate browser policy blocked writes). */
+  readOnly?: boolean;
 }
 
 export interface ExternalChangeEvent {
@@ -269,6 +271,10 @@ export interface StorageAdapter {
   loadUndoHistory?(relativePath: string): Promise<UndoHistorySnapshot | null>;
   /** Persist undo/redo history snapshot for a file. */
   saveUndoHistory?(relativePath: string, snapshot: UndoHistorySnapshot): Promise<void>;
+  /** Open an external http(s)/mailto URL via the host's native handler (e.g., VS Code Trusted Domains). */
+  openExternalUrl?(url: string): Promise<void>;
+  /** Clear all locally persisted app data (reviewed copies, undo history, access history, settings, saved folder). */
+  clearAllLocalData?(): Promise<void>;
 }
 
 export interface UndoHistorySnapshot {
