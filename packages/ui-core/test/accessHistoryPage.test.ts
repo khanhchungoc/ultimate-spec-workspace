@@ -6,8 +6,10 @@ import {
   type ClearHistoryRange,
 } from '../src/accessHistory.ts';
 import {
+  closeHistoryView,
   mountAccessHistoryPage,
   renderAccessHistoryPageHtml,
+  toggleHistoryView,
   type AccessHistoryPageData,
 } from '../src/ui/accessHistoryPage.ts';
 import { attachNavHistoryMenu } from '../src/ui/navHistoryMenu.ts';
@@ -712,4 +714,71 @@ test('mountAccessHistoryPage ignores 1-char search and debounces 2+ char search'
   assert.match(body.innerHTML, /data-entry-id="e2"/);
 
   handle.destroy();
+});
+
+test('mountAccessHistoryPage renders Back button and invokes onClose when clicked', () => {
+  const doc = new StubDocument();
+  const container = doc.createElement('div');
+  doc.body.appendChild(container);
+
+  let closed = 0;
+  const handle = mountAccessHistoryPage(
+    container as unknown as HTMLElement,
+    { entries: [], knownPaths: new Set() },
+    {
+      onOpenEntry: () => {},
+      onRemoveEntry: () => {},
+      onClearHistory: () => {},
+      onClose: () => {
+        closed += 1;
+      },
+    },
+  );
+
+  const backBtn = container.querySelector('[data-history-close]');
+  assert.ok(backBtn);
+  backBtn.dispatch('click');
+  assert.equal(closed, 1);
+
+  handle.destroy();
+});
+
+test('toggleHistoryView and closeHistoryView toggle between History and previous page or Home', () => {
+  let activePath = 'docs/spec.md';
+  let backAvailable = true;
+  const calls: string[] = [];
+
+  const host = {
+    getActivePath: () => activePath,
+    canGoBack: () => backAvailable,
+    goBack: () => {
+      calls.push('goBack');
+      activePath = 'docs/spec.md';
+    },
+    openHome: () => {
+      calls.push('openHome');
+      activePath = '';
+    },
+    openHistory: () => {
+      calls.push('openHistory');
+      activePath = HISTORY_VIEW_PATH;
+    },
+  };
+
+  // Clicking toolbar button while on a spec opens History
+  toggleHistoryView(host);
+  assert.deepEqual(calls, ['openHistory']);
+  assert.equal(activePath, HISTORY_VIEW_PATH);
+
+  // Clicking toolbar button again while on History goes back to previous page
+  toggleHistoryView(host);
+  assert.deepEqual(calls, ['openHistory', 'goBack']);
+  assert.equal(activePath, 'docs/spec.md');
+
+  // Closing when on History without back history falls back to Home
+  activePath = HISTORY_VIEW_PATH;
+  backAvailable = false;
+  closeHistoryView(host);
+  assert.deepEqual(calls, ['openHistory', 'goBack', 'openHome']);
+  assert.equal(activePath, '');
 });

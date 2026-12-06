@@ -1,4 +1,5 @@
 import {
+  HISTORY_VIEW_PATH,
   filterHistoryEntries,
   formatVisitTime,
   groupHistoryByDate,
@@ -17,6 +18,34 @@ export interface AccessHistoryPageHost {
   onOpenEntry(path: string, headingSlug?: string | null): void;
   onRemoveEntry(id: string): void;
   onClearHistory(range: ClearHistoryRange): void;
+  onClose?(): void;
+}
+
+export interface HistoryViewToggleHost {
+  getActivePath(): string;
+  canGoBack(): boolean;
+  goBack(): void;
+  openHome(): void;
+  openHistory(): void;
+}
+
+/** Closes the Browsing History page, returning to the previous page or Home. */
+export function closeHistoryView(host: HistoryViewToggleHost): void {
+  if (host.getActivePath() !== HISTORY_VIEW_PATH) return;
+  if (host.canGoBack()) {
+    host.goBack();
+  } else {
+    host.openHome();
+  }
+}
+
+/** Toggles Browsing History: opens it when inactive, or closes back to the previous page when active. */
+export function toggleHistoryView(host: HistoryViewToggleHost): void {
+  if (host.getActivePath() === HISTORY_VIEW_PATH) {
+    closeHistoryView(host);
+  } else {
+    host.openHistory();
+  }
 }
 
 export const ACCESS_HISTORY_PAGE_SIZE = 100;
@@ -149,7 +178,13 @@ export function renderAccessHistoryPageHtml(
 
   const headerHtml =
     `<header class="sb-history-header">` +
+    `<div class="sb-history-title-row">` +
+    `<button type="button" class="sb-btn sb-history-back-btn" data-history-close title="Back to previous page" aria-label="Back to previous page">` +
+    `${iconSvg('arrow-left', 15)}` +
+    `<span>Back</span>` +
+    `</button>` +
     `<h1 class="sb-history-title">Browsing History</h1>` +
+    `</div>` +
     `<div class="sb-history-controls">` +
     `<div class="sb-history-search">` +
     `<span class="sb-history-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
@@ -332,6 +367,11 @@ export function mountAccessHistoryPage(
   function onClick(e: Event): void {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+
+    if (target.closest('[data-history-close]')) {
+      host.onClose?.();
+      return;
+    }
 
     if (target.closest('[data-history-filter-edited]')) {
       editedOnly = !editedOnly;

@@ -1397,7 +1397,6 @@ body::-webkit-scrollbar-button,
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   background: var(--sb-row-tint);
   color: var(--sb-fg);
-  font-weight: 600;
 }
 
 .sb-tree-item.active .sb-tree-item-label {
@@ -1407,10 +1406,9 @@ body::-webkit-scrollbar-button,
   text-underline-offset: 3px;
 }
 
-/* The open file's folder: bold with an accent icon, no tinted bar (only the open file gets one). */
+/* The open file's folder: accent icon, no tinted bar (only the open file gets one). */
 .sb-tree-dir.is-active-parent {
   color: var(--sb-fg);
-  font-weight: 600;
 }
 
 .sb-tree-dir.is-active-parent .sb-tree-folder-icon,
