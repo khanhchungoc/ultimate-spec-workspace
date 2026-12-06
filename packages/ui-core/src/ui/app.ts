@@ -689,7 +689,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     const absPath = toAbsPath(workspaceRoot, activePath);
-    const existing = findBookmark(settings.bookmarks ?? [], absPath, selectedBlockAnchor ?? undefined);
+    const existing =
+      findBookmark(settings.bookmarks ?? [], absPath, selectedBlockAnchor ?? undefined) ??
+      findBookmark(settings.bookmarks ?? [], absPath, undefined);
     addressBar.setBookmarked(Boolean(existing), true);
   }
 
@@ -893,7 +895,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!activePath) return;
     const absPath = toAbsPath(workspaceRoot, activePath);
     const anchor = selectedBlockAnchor ?? undefined;
-    const existing = findBookmark(settings.bookmarks ?? [], absPath, anchor);
+    const existing =
+      findBookmark(settings.bookmarks ?? [], absPath, anchor) ??
+      findBookmark(settings.bookmarks ?? [], absPath, undefined);
     if (existing) {
       updateBookmarkSettings((cur) => ({
         ...cur,
@@ -1687,6 +1691,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  function scrollHeadingIntoView(target: HTMLElement) {
+    const toolbarH = toolbarEl.getBoundingClientRect().height;
+    const breadcrumbH = hideHeadingBar ? 0 : breadcrumbsEl.getBoundingClientRect().height || 32;
+    const offset = Math.max(
+      headingJumpOffset(!hideHeadingBar),
+      Math.ceil(toolbarH + breadcrumbH + 8)
+    );
+    target.style.scrollMarginTop = `${offset}px`;
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function scrollToHeadingSlug(headingSlug: string | null | undefined) {
     if (!headingSlug) return;
     requestAnimationFrame(() => {
@@ -1698,7 +1713,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       if (!match) return;
       revealIfSectionHidden(match.closest('.sb-block') as HTMLElement | null);
-      match.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollHeadingIntoView(match);
     });
   }
 
@@ -2374,6 +2389,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const targetAnchor = pendingBlockAnchor;
       pendingBlockAnchor = null;
       scrollToBlockAnchor(targetAnchor);
+    } else {
+      docEl.scrollTop = 0;
+      for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
+        if (el.scrollTop > 0) el.scrollTop = 0;
+      }
+      window.scrollTo(0, 0);
     }
   }
 
@@ -2652,7 +2673,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const blockId = btn?.dataset.breadcrumbBlockId;
     if (!blockId) return;
     const target = docEl.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as HTMLElement | null;
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (target) scrollHeadingIntoView(target);
   });
 
   function updateSaveUi() {
@@ -3571,12 +3592,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       spotlightBtn.className = 'sb-btn sb-btn-icon sb-table-spotlight-btn';
       spotlightBtn.setAttribute('aria-label', 'Open table in Spotlight');
       spotlightBtn.title = 'Open table in Spotlight';
+      spotlightBtn.style.zIndex = '25';
       spotlightBtn.innerHTML = iconSvg('maximize', 13);
+      spotlightBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
       spotlightBtn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
       });
       spotlightBtn.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
         openTableSpotlight(blocks, blockIdx);
       });
@@ -3788,17 +3815,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
     let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
 
-    /** Expand sits right beside the table's top-right corner (above it when the table fills the width). */
+    /** Expand sits right beside the table's top-right corner (or inside its top-right corner when full-width). */
     const placeSpotlightButton = (btn: HTMLElement) => {
       const wrapperRect = wrapper.getBoundingClientRect();
       const t = tableEl.getBoundingClientRect();
       const w = btn.offsetWidth || 24;
       const beside = t.right - wrapperRect.left + 8;
       const fits = beside + w <= wrapperRect.width;
-      btn.style.left = `${Math.round(fits ? beside : t.right - wrapperRect.left - w)}px`;
-      btn.style.top = `${Math.round(fits ? t.top - wrapperRect.top : t.top - wrapperRect.top - w - 6)}px`;
+      btn.style.left = `${Math.round(fits ? beside : Math.max(0, t.right - wrapperRect.left - w - 6))}px`;
+      btn.style.top = `${Math.max(4, Math.round(t.top - wrapperRect.top + (fits ? 0 : 6)))}px`;
       btn.style.right = 'auto';
     };
+    const initialSpotlightBtn = wrapper.querySelector('.sb-table-spotlight-btn') as HTMLElement | null;
+    if (initialSpotlightBtn) {
+      requestAnimationFrame(() => placeSpotlightButton(initialSpotlightBtn));
+    }
 
     const hideInsertMarker = () => {
       activeInsertMarker = null;
@@ -5574,6 +5605,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (prevDocScrollTop > 0 && docEl.scrollTop !== prevDocScrollTop) {
         docEl.scrollTop = prevDocScrollTop;
       }
+    } else if (!pendingHeadingSlug && !pendingBlockAnchor) {
+      docEl.scrollTop = 0;
+      for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
+        if (el.scrollTop > 0) el.scrollTop = 0;
+      }
+      window.scrollTo(0, 0);
     }
     lastRenderedPath = activePath;
 
@@ -5602,7 +5639,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
         if (!target) return;
         revealIfSectionHidden(target);
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollHeadingIntoView(target);
       });
       listEl.appendChild(btn);
     }
@@ -5626,9 +5663,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function createDetailsAccordion(jiraFrontmatter: {
     block: SpecBlock | null;
     blockIdx: number;
-  }): HTMLDetailsElement {
+  }): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'sb-doc-details-wrap sb-jira-panel-header';
+    wrap.style.position = 'relative';
+
     const card = document.createElement('details');
     card.className = 'sb-jira-panel sb-file-meta-panel sb-doc-details-panel';
+    card.style.border = 'none';
+    card.style.borderRadius = '0';
+    card.style.background = 'transparent';
     card.open = !detailsCollapsed;
     card.setAttribute('aria-label', 'Document details');
     let detailsLastOpen = card.open;
@@ -5639,11 +5683,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
 
     const header = document.createElement('summary');
-    header.className = 'sb-file-meta-summary sb-jira-panel-header';
-    header.innerHTML = `
-      <span class="sb-file-meta-title">Details</span>
-      <button type="button" class="sb-btn sb-btn-compact sb-jira-raw-btn" title="Edit raw YAML">Raw YAML</button>
-    `;
+    header.className = 'sb-file-meta-summary';
+    if (jiraFrontmatter.block) header.style.paddingRight = '76px';
+    header.innerHTML = `<span class="sb-file-meta-title">Details</span>`;
+
+    const rawBtn = document.createElement('button');
+    rawBtn.type = 'button';
+    rawBtn.className = 'sb-btn sb-btn-compact sb-jira-raw-btn';
+    rawBtn.title = 'Edit raw YAML';
+    rawBtn.textContent = 'Raw YAML';
+    rawBtn.style.position = 'absolute';
+    rawBtn.style.top = '2px';
+    rawBtn.style.right = '4px';
+    rawBtn.style.zIndex = '1';
+    rawBtn.hidden = !jiraFrontmatter.block;
 
     const body = document.createElement('div');
     body.className = 'sb-jira-panel-body';
@@ -5688,9 +5741,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
 
     card.append(header, body);
+    wrap.append(card, rawBtn);
 
-    const rawBtn = header.querySelector('.sb-jira-raw-btn') as HTMLButtonElement;
-    rawBtn.hidden = !jiraFrontmatter.block;
     rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       card.open = true;
@@ -5743,7 +5795,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
     });
 
-    return card;
+    return wrap;
   }
 
   function renderDocumentTopAccordions(
