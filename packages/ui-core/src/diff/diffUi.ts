@@ -1,3 +1,4 @@
+import type { AuthorUncertainty } from '../adapter.ts';
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { iconSvg, type IconName } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
@@ -19,6 +20,8 @@ export interface JumpPillCallbacks {
 export interface CompareBarInfo {
   shortHash: string;
   label: string;
+  scopeLabel?: string;
+  authorUncertainty?: AuthorUncertainty;
 }
 
 /** `review`: outside (AI) changes. `compare`: differences from an older version (Version History). */
@@ -419,7 +422,17 @@ export function createJumpPillController(
     if (compareMetaEl && compareLabelEl) {
       setHidden(compareMetaEl, !inCompare);
       if (inCompare && compareInfo) {
-        compareLabelEl.textContent = `vs ${compareInfo.shortHash}`;
+        const prefix = compareInfo.scopeLabel ? `${compareInfo.scopeLabel} · ` : '';
+        compareLabelEl.textContent = `${prefix}vs ${compareInfo.shortHash}`;
+        if (compareInfo.authorUncertainty && compareLabelEl.ownerDocument) {
+          const badge = compareLabelEl.ownerDocument.createElement('span');
+          badge.className = 'sb-author-uncertain';
+          badge.title = compareInfo.authorUncertainty.details;
+          badge.setAttribute('aria-label', compareInfo.authorUncertainty.details);
+          badge.tabIndex = 0;
+          badge.innerHTML = iconSvg('info', 12);
+          compareLabelEl.appendChild(badge);
+        }
         compareMetaEl.title = `Comparing with ${compareInfo.label} (${compareInfo.shortHash})`;
       }
     }
@@ -433,6 +446,10 @@ export function createJumpPillController(
     setHidden(exitSepEl, !inCompare);
     setHidden(exitBtn, !inCompare);
     if (mode === 'compare') {
+      if (rejectAllBtn) {
+        const rejectAllLabel = compareInfo?.scopeLabel ? 'Restore part' : ACTION_LABELS.compare.rejectAll;
+        rejectAllBtn.innerHTML = `${iconSvg('undo', 13)}<span>${rejectAllLabel}</span>`;
+      }
       countEl.textContent = hasDiffs
         ? `${n} ${n === 1 ? 'difference' : 'differences'}`
         : 'Same as this version';

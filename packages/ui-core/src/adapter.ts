@@ -52,6 +52,18 @@ export interface UserSettings {
   collapsedBookmarkFolders?: string[];
 }
 
+export type AuthorUncertaintyReason =
+  | 'squashed-multi-author'
+  | 'different-committer'
+  | 'merge-commit'
+  | 'unknown-or-bot';
+
+export interface AuthorUncertainty {
+  reason: AuthorUncertaintyReason;
+  /** Plain-English explanation shown in the tooltip. */
+  details: string;
+}
+
 export interface GitCommitInfo {
   hash: string;
   shortHash: string;
@@ -60,7 +72,23 @@ export interface GitCommitInfo {
   authorName: string;
   /** ISO 8601. */
   authorDate: string;
+  authorUncertainty?: AuthorUncertainty;
 }
+
+export interface GitSelectionCommitInfo extends GitCommitInfo {
+  /** Historical Markdown text of the tracked lines at this commit. */
+  sliceText: string;
+}
+
+export type GitSelectionLogResult =
+  | {
+      status: 'ok';
+      commits: GitSelectionCommitInfo[];
+      changedSinceHead: boolean;
+      hasMore: boolean;
+    }
+  | { status: 'not-repo' }
+  | { status: 'no-git' };
 
 /** History of one file. `not-repo`: not in a Git repository; `no-git`: Git is not available. */
 export type GitLogResult =
@@ -79,10 +107,20 @@ export type GitLogResult =
 export interface GitHistoryAccess {
   getLog(relativePath: string, opts?: { skip?: number; limit?: number }): Promise<GitLogResult>;
   getFileAtCommit(relativePath: string, hash: string): Promise<string>;
+  getSelectionLog?(
+    relativePath: string,
+    opts: { startLine: number; endLine: number; skip?: number; limit?: number }
+  ): Promise<GitSelectionLogResult>;
 }
 
 export type CommentOrigin =
-  | { status: 'committed'; authorName: string; authorDate: string; verified: boolean }
+  | {
+      status: 'committed';
+      authorName: string;
+      authorDate: string;
+      verified: boolean;
+      authorUncertainty?: AuthorUncertainty;
+    }
   | { status: 'draft'; authorName?: string }
   | { status: 'unavailable' };
 

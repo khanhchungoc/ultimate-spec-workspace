@@ -107,14 +107,13 @@ Business Analysts and developers share the same Spec Browser. To make version hi
 ## 5. Architecture, Modules & Security Guardrails
 
 ### 5.1 Planned Modules
-- **`packages/ui-core/src/adapter.ts`:** Extend `GitHistoryAccess` / `StorageAdapter` with optional local setup, status/publish, and line-range history methods.
+- **`packages/ui-core/src/adapter.ts`:** Extend `GitHistoryAccess` / `StorageAdapter` with optional local setup and status/publish methods.
 - **`packages/ide-ext/src/gitSetup.ts` (new):** Git detection, guided install trigger, identity config, child-repo scan, `.gitignore` protection, `git init` + initial commit.
 - **`packages/ide-ext/src/gitPublish.ts` (new):** Scoped repo status, safe subset commit, optional remote push.
-- **`packages/ide-ext/src/gitHistory.ts`:** Add `getSelectionLog(fileAbs, startLine, endLine)` and historical slice extraction.
 - **`packages/ide-ext/src/extension.ts`:** Wire new webview messages and `onDidChangeWorkspaceFolders` cleanup/refresh.
-- **`packages/ui-core/src/ui/historyPanel.ts`:** Setup empty-state actions + Selection History scope banner.
+- **packages/ui-core/src/ui/historyPanel.ts:** Setup empty-state actions.
 - **`packages/ui-core/src/ui/publishModal.ts` (new):** Publish checklist modal + inline identity prompt.
-- **`packages/ui-core/src/ui/actionBar.ts` & `app.ts`:** **See history** action, **Publish** toolbar button, and partial-range restore splice.
+- **packages/ui-core/src/ui/app.ts:** **Publish** toolbar button and post-publish refresh.
 
 ### 5.2 Security & Reliability Guardrails
 - Run all Git commands via `execFile` with no shell interpolation.
@@ -134,7 +133,6 @@ Business Analysts and developers share the same Spec Browser. To make version hi
 | **Add / Remove workspace folder** | Added folder works immediately; removed folder clears cached status/badges without deleting `.git` on disk. |
 | **Save (`Ctrl+S`) + Publish** | `Ctrl+S` saves to disk only; **Publish** commits checked files, updates History, and locks in Comment author. |
 | **Remote repo Publish + Push** | Commits locally; optional push succeeds or reports pull-required cleanly if remote is ahead. |
-| **Selection History** | Highlighting text/row/heading → **See history** shows scoped commits, diffs only that part, and **Restore this part** splices only that range. |
 
 ---
 

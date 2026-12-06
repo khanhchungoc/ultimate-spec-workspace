@@ -7099,3 +7099,41 @@ tr.sb-comment-hover > th {
 .sb-code-file .sb-code-file-cm .cm-deletedLineGutter { background: var(--sb-syn-deleted); }
 
 .sb-code-file .sb-code-file-cm .cm-selectionMatch { background: color-mix(in srgb, var(--sb-accent) 18%, transparent); }
+
+/* Selection History scope bar & unclear-author disclaimer */
+.sb-history-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: var(--sb-surface-2, rgba(128, 128, 128, 0.08));
+  font-size: 12px;
+}
+
+.sb-history-scope-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-history-whole-file-btn {
+  flex-shrink: 0;
+}
+
+.sb-author-uncertain {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 4px;
+  color: var(--sb-muted, #888);
+  cursor: help;
+}
+
+.sb-author-uncertain:hover,
+.sb-author-uncertain:focus-visible {
+  color: var(--sb-fg, inherit);
+}
