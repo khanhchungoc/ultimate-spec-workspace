@@ -23,6 +23,8 @@ export interface FolderStore {
   writeBytes(path: string, data: Uint8Array): Promise<void>;
   /** Null when there is no file at `path`. */
   info(path: string): Promise<FolderFileInfo | null>;
+  /** Creates a folder (and any missing parent folders). */
+  createDir(path: string): Promise<void>;
   /** Deletes a file or folder; missing paths are ignored. */
   remove(path: string): Promise<void>;
 }

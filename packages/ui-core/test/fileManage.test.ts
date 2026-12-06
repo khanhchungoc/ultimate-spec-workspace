@@ -257,7 +257,7 @@ class StubElement {
   }
 }
 
-function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false) {
+function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false, canReveal?: boolean) {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
   }
@@ -323,6 +323,7 @@ function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false)
       openInNewTab: withOpenInNewTab ? (p) => { openedInNewTab.push(p); } : undefined,
       onSearchFolder: (p) => { searched.push(p); },
       nativeContextMenu,
+      canReveal,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
     return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
@@ -462,4 +463,12 @@ test('openInNewTab menu action invokes openInNewTab callback when provided', asy
   h.ctrl.runMenuAction('openInNewTab', 'docs');
   assert.deepEqual(h.openedInNewTab, ['docs/a.md']);
   assert.deepEqual(h.opened, []);
+});
+
+test('canReveal: false omits OS Reveal menu item in browser host', async () => {
+  const h = await createTreeHarness(false, false, false);
+  h.fileA.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(h.menuEl.hidden, false);
+  const labels = h.menuEl.children.map((c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? '');
+  assert.equal(labels.some((l) => l.startsWith('Reveal in ')), false);
 });

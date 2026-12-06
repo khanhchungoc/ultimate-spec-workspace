@@ -1,4 +1,4 @@
-import { mountSpecBrowser } from '../../ui-core/src/index.ts';
+import { mountSpecBrowser, showConfirmDialog } from '../../ui-core/src/index.ts';
 import { createFsAccessStore } from './fsAccessStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
 import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
@@ -117,6 +117,49 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
       return url;
     },
     reviewedCopies,
+    confirm: (req) => showConfirmDialog(appEl, req),
+    pickImportFiles: async () => {
+      if ('showOpenFilePicker' in window) {
+        try {
+          const handles = await (
+            window as unknown as {
+              showOpenFilePicker(opts: { multiple: boolean }): Promise<FileSystemFileHandle[]>;
+            }
+          ).showOpenFilePicker({ multiple: true });
+          return Promise.all(
+            handles.map(async (h) => {
+              const f = await h.getFile();
+              return { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) };
+            })
+          );
+        } catch (err) {
+          if ((err as DOMException)?.name === 'AbortError') return [];
+          throw err;
+        }
+      }
+      return new Promise((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.addEventListener('change', async () => {
+          const files = Array.from(input.files ?? []);
+          resolve(
+            await Promise.all(
+              files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))
+            )
+          );
+        });
+        input.addEventListener('cancel', () => resolve([]));
+        input.click();
+      });
+    },
+    showError: (message) => {
+      void showConfirmDialog(appEl, {
+        title: 'File operation failed',
+        message,
+        buttons: [{ id: 'ok', label: 'OK', primary: true }],
+      });
+    },
   };
   const adapter = createWebAdapter(createFsAccessStore(folder), env);
   mountSpecBrowser(appEl, adapter);
