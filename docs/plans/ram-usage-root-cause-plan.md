@@ -73,11 +73,28 @@ With the skip list applied, this repo's tree drops from 15,186 entries to 347.
 
 ## 3. Remediation plan
 
+### Status overview (2026-12-06)
+
+| Item | Status | Where |
+| --- | --- | --- |
+| Phase 1.1–1.3: lazy Git-ignored folders, no rows for closed folders, cached `files.exclude` matcher | **Merged** to `main` (PR #123, v1.0.50) | |
+| Phase 3 Option A: unload hidden tabs, restore state, per-tab message queue | **Done on branch** `ccr-7c9e7a64-g8unx5`, not merged; waiting for a test in real VS Code, Cursor, Antigravity and Kiro (V4, V5) | Test build shared with the user |
+| F1: tab return re-runs the full changes scan (new cost from Option A) | **Done on branch** `perf/ram-usage-remaining-phases` (`reviewedScanCache.ts`, updated incrementally from shared watcher) | Section 3a |
+| Phase 1.4: cap the file-activity tracker | **Done on branch** `perf/ram-usage-remaining-phases` (`fileActivity.ts`: 1,000-path cap + `prune` on tree reload) | |
+| Phase 2: one shared watcher and file list | **Done on branch** `perf/ram-usage-remaining-phases` (`workspaceWatcher.ts`, `extension.ts`, `specFilesView.ts`, `fileBrowser.ts`) | |
+| F2: move file reading off the extension's main thread | **Done on branch** `perf/ram-usage-remaining-phases` (async `fs.promises.*` throughout `extension.ts`) | Section 3a |
+| Phase 4: binary preview size cap, fewer copies, heading cache cap | **Done on branch** `perf/ram-usage-remaining-phases` (50 MB cap + Open in default app, `getAssetUrl` + `fetch` with CSP `connect-src`, 50-entry `LruCache`) | |
+| F3: no automatic Home tab at startup | **Kept as-is** (user chose to keep auto-opening the Home tab at startup) | Section 3a |
+| F4: trim the 0.5 MB style sheet | **Done on branch** `perf/ram-usage-remaining-phases` (removed 11 unused selectors; ~313.5 KB of the ~513 KB built CSS is inlined `.woff2` variable fonts) | Section 3a |
+| Phase 3 Option B: reuse one spec tab, browser-style "open in new tab" (also from VS Code's Explorer) | **Done on branch** `perf/ram-usage-remaining-phases` (`baSpecBrowser.reuseSingleTab` setting default `true`, plus Open in New Tab in Explorer & Spec Files sidebar) | |
+
+**Recommended order:** F1 (into the Option A PR) → merge Option A → Phase 2 + F2 together (both change how the extension reads files) → Phase 1.4 + Phase 4 → Option B → F3, F4.
+
 Phases are ordered by impact per effort. Each phase is a separate, shippable PR.
 
 ### Phase 1: Quick wins (low risk, about 1 day)
 
-**Status:** 1.1–1.3 done. The user chose to keep these folders visible (as VS Code's Explorer does) and read their contents only when opened, instead of hiding them. Which folders: those Git ignores plus `search.exclude` (as VS Code's search does), so spec folders kept in Git are never affected; a name list is the fallback outside Git. On this repo the startup list went from 15,186 entries to 353 (Git call: 4 ms). 1.4 is not done yet.
+**Status:** 1.1–1.4 done. The user chose to keep these folders visible (as VS Code's Explorer does) and read their contents only when opened, instead of hiding them. Which folders: those Git ignores plus `search.exclude` (as VS Code's search does), so spec folders kept in Git are never affected; a name list is the fallback outside Git. On this repo the startup list went from 15,186 entries to 353 (Git call: 4 ms). 1.4 prunes missing paths on tree reload and caps tracked paths at 1,000.
 
 | # | Change | Fixes | Notes |
 | --- | --- | --- | --- |
@@ -113,6 +130,8 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 
 **Option C: Both A and B behind a setting.** This is the most flexible option, and the most to test.
 
+**Status:** Option A done. Markdown editor tabs and preview tabs no longer keep their page loaded while hidden; the Focus Mode tab and the sidebar still do. Each tab saves its state (open file, unsaved edits, review notes, scroll position, collapsed sections, raw-file toggle) through VS Code's per-tab state, and restores it when the page reloads. Side panel and drawer choices already live in the shared settings. Messages the extension sends to a hidden tab (switch file, add note, review notice, folder search, syntax colours, reviewed-copy updates) wait in a per-tab queue until the reloaded page reports it is ready. Undo and redo history is not restored. A block still being typed in is saved to the buffer when the tab is hidden. Edits inside a diagram editor that is not yet saved are not restored. Still to check inside real VS Code: step V4.
+
 **Recommendation:** Option A for editor and preview tabs. It fixes the cause without changing how people open files. Ship it after Phases 1–2, so the gains can be measured separately.
 
 ### Phase 4: Guard rails (low risk, about 0.5 day)
@@ -123,6 +142,17 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 | 4.2 | Load binary previews from a file address (`asWebviewUri` + `fetch`) instead of text-encoded data through messages, to avoid two extra copies. | RC6 |
 | 4.3 | Cap the heading caches (keep the 50 most recent files). | RC5 |
 
+## 3a. Further optimizations found after Phase 1 and Option A
+
+These come from reading the code, not from profiling. CPU and disk use have not been measured on the user's machine yet (see section 5).
+
+| # | Finding | Fix | Helps | Effort |
+| --- | --- | --- | --- | --- |
+| F1 | **With Option A, returning to a tab re-runs the "what changed since last review" scan.** Every reloaded page calls `scanReviewedCopies` (`app.ts`, `changes?.start()`), which reads every Markdown file and its reviewed copy. Results are shared for only 10 s (`SCAN_REUSE_MS` in `extension.ts`), so most tab switches pay for a full scan. Large spec workspaces get disk and CPU spikes and slower tab returns. | The extension keeps one up-to-date changed-files result, refreshed only for files the shared watcher reports as changed; a returning tab gets it at once. | Disk, CPU | about 0.5 day |
+| F2 | **Blocking file access on the extension's main thread.** 13 spots in `extension.ts` use `readFileSync` / `statSync` / `readdirSync`, including the folder walk. While they run, every extension in the window waits. | Use the asynchronous versions; do it with Phase 2, which rewrites the same code paths. | CPU, responsiveness | about 1 day |
+| F3 | **A Home tab opens automatically at startup** when the Spec Files sidebar is visible and no spec tab is open (`onViewVisible`). That is a full spec page loading at every VS Code start. | Open it only on the first click, or add a setting. Behaviour change: needs the user's choice. | Startup CPU, RAM | about 2 hours |
+| F4 | **The page's style sheet is about 0.5 MB** (`ui-core.css`) and every tab reload parses it again, which happens more often with Option A. | Remove unused styles. | CPU (tab load) | about 0.5 day |
+
 ## 4. Verification plan
 
 | Step | What | When |
@@ -131,6 +161,7 @@ This is the biggest remaining saving, but it changes behaviour. When a hidden ta
 | V2 | Unit test: `renderTree` does not visit children of closed folders. The file-activity tracker stays within its cap. | Phase 1 |
 | V3 | Manual baseline, before and after each phase: open a real code repository with `node_modules`, open 10 spec tabs, run `npm install`, and record memory in **Help → Open Process Explorer**. | Each phase |
 | V4 | Phase 3 only: switch away from and back to tabs with unsaved edits, review notes, scroll position and open panels. Nothing may be lost. | Phase 3 |
+| V5 | Repeat V3 and V4 in Cursor, Antigravity and Kiro (VS Code-based editors that install the same `.vsix`): open two specs, make an unsaved edit and a review note in one, switch tabs and back, confirm nothing is lost and memory drops in each editor's Process Explorer. | Phase 3 |
 
 ## 5. Confirm on your machine (5 minutes, no code)
 

@@ -155,6 +155,11 @@ export interface FileOpResult {
   paths: string[];
 }
 
+export interface FileActivityEvent {
+  path: string;
+  kind: 'created' | 'changed' | 'deleted';
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getActivePath(): Promise<string>;
@@ -188,6 +193,8 @@ export interface StorageAdapter {
   onFileActivity?(
     callback: (relativePath: string, kind?: 'created' | 'changed' | 'deleted') => void
   ): () => void;
+  /** Batched file activity events with parent directories affected by creations/deletions. */
+  onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
@@ -244,6 +251,15 @@ export interface StorageAdapter {
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
   revealFolder?(relativePath: string): Promise<void>;
+  /**
+   * State this tab saved earlier (see `ui/viewState.ts`), read once at startup. A host that unloads
+   * hidden tabs and reloads them later (VS Code) keeps it across the reload; untrusted, so the page validates it.
+   */
+  getViewState?(): unknown;
+  /** Keep the tab's state for the next load of this tab. Called often (debounced), so it must be cheap. */
+  saveViewState?(state: unknown): void;
+  /** The first load is done: the host may now send messages it held back while the page was unloaded. */
+  viewReady?(): void;
 }
 
 export interface ReviewedScanResult {

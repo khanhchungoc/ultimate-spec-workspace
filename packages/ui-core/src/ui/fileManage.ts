@@ -95,6 +95,7 @@ export function placeMenu(a: { x: number; y: number; w: number; h: number; boxW:
 }
 
 export type FileMenuAction =
+  | 'openInNewTab'
   | 'newFile'
   | 'newFolder'
   | 'addFiles'
@@ -124,6 +125,8 @@ export interface FileManageContext {
   isExpanded(dirPath: string): boolean;
   expandDir(dirPath: string): void;
   open(path: string): void;
+  /** Open a file in a new tab (falls back to `open` when omitted). */
+  openInNewTab?(path: string): void;
   /** Bookmark a file or folder from the tree context menu. */
   onBookmark?: (path: string, kind: 'file' | 'dir') => void;
   /** Limit the address-bar search to a folder. */
@@ -389,6 +392,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   // ---- actions (shared by the menu and the keyboard) --------------------------
 
   const actions = {
+    openInNewTab: (row: Row) => {
+      if (row.isDir) return;
+      if (ctx.openInNewTab) ctx.openInNewTab(row.path);
+      else ctx.open(row.path);
+    },
     newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
     newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
     addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
@@ -541,6 +549,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'paste':
         actions[action](row);
         return;
+      case 'openInNewTab':
       case 'cut':
       case 'copy':
       case 'duplicate':

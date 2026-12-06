@@ -24,10 +24,12 @@ import {
 } from './treeScroll.ts';
 import {
   UPDATING_WINDOW_MS,
+  collectTreeFilePaths,
   createFileActivityTracker,
   mergeDeletedFiles,
   type FileActivityKind,
 } from './fileActivity.ts';
+import { LruCache } from './lruCache.ts';
 import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
   createBookmarksPane,
@@ -69,6 +71,8 @@ export interface FileBrowserHost {
   readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
   open(path: string, headingSlug: string | null): void;
+  /** Open a file in a new tab, optionally at a heading. */
+  openInNewTab?(path: string, headingSlug: string | null): void | Promise<void>;
   /** Persist the expanded folders. */
   saveExpandedDirs(dirs: string[]): void;
   /** Persist the Outline pane's open/closed state and height. */
@@ -123,6 +127,11 @@ export interface FileBrowserController {
   setExpandedDirs(dirs: readonly string[] | undefined): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
+  /** Record a batch of activity events with a single UI update and conditional tree refresh. */
+  recordActivityBatch(
+    events: readonly { path: string; kind: FileActivityKind }[],
+    changedDirs: readonly string[]
+  ): void;
   isUpdating(path: string): boolean;
   setReviewState(state: FileBrowserReviewState): void;
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
@@ -140,6 +149,15 @@ export function extractHeadingsUpToH3(md: string): Heading[] {
     text,
     slug: slugifyHeading(text),
   }));
+}
+
+export function doesChangeAffectVisibleTree(
+  changedDirs: readonly string[],
+  expandedDirs: ReadonlySet<string>,
+  filterText: string
+): boolean {
+  if (filterText.trim()) return true;
+  return changedDirs.some((d) => d === '' || expandedDirs.has(d));
 }
 
 
@@ -236,7 +254,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let statusText: string | null = 'Loading files…';
   let activePath = '';
   const expandedDirs = new Set<string>();
-  const fileHeadingsCache = new Map<string, Heading[]>();
+  const fileHeadingsCache = new LruCache<string, Heading[]>(50);
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Lazy folders being read right now. */
@@ -296,10 +314,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }, 300);
   }
 
+  const affectsVisibleTree = (changedDirs: readonly string[]) =>
+    doesChangeAffectVisibleTree(changedDirs, expandedDirs, searchEl.value);
+
   function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
     fileActivity.record(path, activePath, kind, Date.now() - ageMs);
-    if (kind !== 'changed') scheduleTreeRefresh();
-    else if (path === activePath && ageMs === 0) void loadHeadings(path);
+    if (kind !== 'changed') {
+      const parentDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      if (affectsVisibleTree([parentDir])) scheduleTreeRefresh();
+    } else if (path === activePath && ageMs === 0) {
+      void loadHeadings(path);
+    }
     updateActivityUi();
     if (ageMs >= UPDATING_WINDOW_MS) return;
     clearTimeout(fileActivityTimers.get(path));
@@ -310,6 +335,31 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         updateActivityUi();
       }, UPDATING_WINDOW_MS + 50 - ageMs)
     );
+  }
+
+  function recordActivityBatch(
+    events: readonly { path: string; kind: FileActivityKind }[],
+    changedDirs: readonly string[]
+  ) {
+    const now = Date.now();
+    let reloadActiveHeadings = false;
+    for (const ev of events) {
+      fileActivity.record(ev.path, activePath, ev.kind, now);
+      if (ev.kind === 'changed' && ev.path === activePath) reloadActiveHeadings = true;
+      clearTimeout(fileActivityTimers.get(ev.path));
+      fileActivityTimers.set(
+        ev.path,
+        setTimeout(() => {
+          fileActivityTimers.delete(ev.path);
+          updateActivityUi();
+        }, UPDATING_WINDOW_MS + 50)
+      );
+    }
+    if (reloadActiveHeadings) void loadHeadings(activePath);
+    if (events.length > 0) updateActivityUi();
+    if (changedDirs.length > 0 && affectsVisibleTree(changedDirs)) {
+      scheduleTreeRefresh();
+    }
   }
 
   // ---- rendering --------------------------------------------------------------
@@ -715,6 +765,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     try {
       cachedTree = await host.listTree();
       statusText = cachedTree.length ? null : 'This folder has no files.';
+      fileActivity.prune(collectTreeFilePaths(cachedTree));
     } catch (err) {
       cachedTree = [];
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
@@ -934,6 +985,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           render(dir);
         },
         open: (path) => activateFile(path, null),
+        openInNewTab: (path) => {
+          fileActivity.markSeen(path);
+          updateActivityUi();
+          if (host.openInNewTab) void host.openInNewTab(path, null);
+          else host.open(path, null);
+        },
         onBookmark: host.bookmarks
           ? (relPath, kind) => host.bookmarks!.addBookmarkFromTree(relPath, kind)
           : undefined,
@@ -1021,6 +1078,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       updateCollapseAllButton();
     },
     recordActivity,
+    recordActivityBatch,
     isUpdating: (path) => fileActivity.isUpdating(path),
     setReviewState(state) {
       review = state;

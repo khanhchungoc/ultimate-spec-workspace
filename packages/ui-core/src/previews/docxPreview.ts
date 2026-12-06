@@ -2,6 +2,7 @@ import {
   createPreviewHeader,
   formatByteSize,
   getFileBasename,
+  loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
@@ -11,7 +12,7 @@ import DOMPurify from 'dompurify';
 export async function mountDocxPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument ?? globalThis.document;
   const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await ctx.readBinary();
+  const bytes = await loadBinaryPreviewBytes(ctx);
   const mammoth = await import('mammoth');
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const result = await mammoth.convertToHtml({ arrayBuffer });

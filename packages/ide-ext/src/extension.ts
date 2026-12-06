@@ -10,10 +10,18 @@ import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgn
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
+import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import { rebaselineAfterGitMove } from './gitSync';
-import { scanReviewedCopies, type ReviewedScanResult, type ScanFile } from './reviewedScan';
+import type { ReviewedScanResult, ScanFile } from './reviewedScan';
+import { createReviewedScanCache } from './reviewedScanCache';
+import {
+  createTreeCache,
+  createWorkspaceWatcherBatcher,
+  type WatchBatch,
+  type WatchEventKind,
+} from './workspaceWatcher';
 import { searchWorkspaceText } from './searchText';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
@@ -181,17 +189,19 @@ function isInsideRoot(targetPath: string, rootDir: string): boolean {
 }
 
 /** Return filesystem metadata without a separate existence probe. */
-function statIfPresent(fsPath: string): fs.Stats | undefined {
+async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
   try {
-    return fs.statSync(fsPath);
+    return await fs.promises.stat(fsPath);
   } catch {
     return undefined;
   }
 }
 
+const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
+
 function pushSyntaxColors() {
   const css = currentSyntaxCss();
-  for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'syntaxColors', css });
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'syntaxColors', css });
 }
 
 function getIdeThemeKind(): 'light' | 'dark' {
@@ -205,7 +215,10 @@ function getIdeThemeKind(): 'light' | 'dark' {
 /** One matcher per root folder, rebuilt when `files.exclude` changes (watcher events ask for it often). */
 const excludeMatchers = new Map<string, (relPath: string) => boolean>();
 vscode.workspace.onDidChangeConfiguration((e) => {
-  if (e.affectsConfiguration('files.exclude')) excludeMatchers.clear();
+  if (e.affectsConfiguration('files.exclude')) {
+    excludeMatchers.clear();
+    workspaceTreeCache.invalidate();
+  }
 });
 
 /** Per root folder: which folders are read only when opened, and when that was worked out. */
@@ -213,7 +226,10 @@ const lazyDirMatchers = new Map<string, { at: number; matcher: LazyDirMatcher }>
 /** Tabs and the sidebar reload together: one Git call serves them all. */
 const LAZY_DIRS_REUSE_MS = 2000;
 vscode.workspace.onDidChangeConfiguration((e) => {
-  if (e.affectsConfiguration('search.exclude')) lazyDirMatchers.clear();
+  if (e.affectsConfiguration('search.exclude')) {
+    lazyDirMatchers.clear();
+    workspaceTreeCache.invalidate();
+  }
 });
 
 /**
@@ -264,17 +280,17 @@ function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolea
  * listed but not read (`lazy`); with `depth` 1 only this folder's own entries are read and every
  * sub-folder is lazy (used to open a lazy folder one level at a time).
  */
-function walkSpecTree(
+async function walkSpecTree(
   dirPath: string,
   rootPath: string,
   prefix = '',
   isExcluded = explorerExcludeFor(vscode.Uri.file(rootPath)),
   depth = Infinity,
   lazy: LazyDirMatcher | null = depth > 1 ? lazyDirsFor(rootPath, true) : null
-): FileTreeNode[] {
+): Promise<FileTreeNode[]> {
   let entries: fs.Dirent[];
   try {
-    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
   } catch {
     return [];
   }
@@ -293,7 +309,7 @@ function walkSpecTree(
         dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true });
         continue;
       }
-      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy);
+      const children = await walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy);
       dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
     } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
@@ -306,12 +322,12 @@ function walkSpecTree(
 }
 
 /** Every file in the workspace (absolute paths), searched for links on moves. */
-function listWorkspaceFiles(fallbackRootDir: string): string[] {
+async function listWorkspaceFiles(fallbackRootDir: string): Promise<string[]> {
   const out: string[] = [];
-  const walk = (dir: string) => {
+  const walk = async (dir: string) => {
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -319,15 +335,18 @@ function listWorkspaceFiles(fallbackRootDir: string): string[] {
       if (entry.name.startsWith('.') && entry.name !== '.github') continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) walk(full);
+        if (!SKIP_DIRS.has(entry.name)) await walk(full);
       } else if (entry.isFile()) {
         out.push(full);
       }
     }
   };
   const folders = vscode.workspace.workspaceFolders;
-  if (folders?.length) folders.forEach((f) => walk(f.uri.fsPath));
-  else walk(fallbackRootDir);
+  if (folders?.length) {
+    for (const f of folders) await walk(f.uri.fsPath);
+  } else {
+    await walk(fallbackRootDir);
+  }
   return out;
 }
 
@@ -342,27 +361,29 @@ function resolveWorkspaceDirOrPath(relPath: string, fallbackRootDir: string): st
   return resolveWorkspacePath(relPath, fallbackRootDir)?.resolved ?? null;
 }
 
-function listWorkspaceTree(fallbackRootDir: string): FileTreeNode[] {
-  const folders = vscode.workspace.workspaceFolders;
-  if (!folders || folders.length === 0) {
-    return walkSpecTree(fallbackRootDir, fallbackRootDir);
-  }
-  if (folders.length === 1) {
-    return walkSpecTree(folders[0].uri.fsPath, folders[0].uri.fsPath);
-  }
+function listWorkspaceTree(fallbackRootDir: string): Promise<FileTreeNode[]> {
+  return workspaceTreeCache.get(async () => {
+    const folders = vscode.workspace.workspaceFolders;
+    if (!folders || folders.length === 0) {
+      return walkSpecTree(fallbackRootDir, fallbackRootDir);
+    }
+    if (folders.length === 1) {
+      return walkSpecTree(folders[0].uri.fsPath, folders[0].uri.fsPath);
+    }
 
-  const roots: FileTreeNode[] = [];
-  for (const folder of folders) {
-    const children = walkSpecTree(folder.uri.fsPath, folder.uri.fsPath, folder.name);
-    roots.push({ name: folder.name, path: folder.name, kind: 'dir', children });
-  }
-  return roots;
+    const roots: FileTreeNode[] = [];
+    for (const folder of folders) {
+      const children = await walkSpecTree(folder.uri.fsPath, folder.uri.fsPath, folder.name);
+      roots.push({ name: folder.name, path: folder.name, kind: 'dir', children });
+    }
+    return roots;
+  });
 }
 
 /** One level of a folder the lists show as lazy (its sub-folders are lazy too). */
-function listWorkspaceDir(relPath: string, fallbackRootDir: string): FileTreeNode[] {
+async function listWorkspaceDir(relPath: string, fallbackRootDir: string): Promise<FileTreeNode[]> {
   const target = resolveWorkspacePath(relPath, fallbackRootDir);
-  if (!target || !statIfPresent(target.resolved)?.isDirectory()) return [];
+  if (!target || !(await statAsync(target.resolved))?.isDirectory()) return [];
   const folders = vscode.workspace.workspaceFolders ?? [];
   const prefix = folders.length > 1 ? (normalizeSlashes(relPath).split('/')[0] ?? '') : '';
   return walkSpecTree(target.resolved, target.rootDir, prefix, explorerExcludeFor(vscode.Uri.file(target.rootDir)), 1);
@@ -414,35 +435,35 @@ function resolveWorkspacePath(relPath: string, fallbackRootDir: string): Resolve
   return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
 }
 
-function resolveReadablePath(
+async function resolveReadablePath(
   relPath: string,
   docRelativePath: string | undefined,
   fallbackRootDir: string,
   currentRelPath: string
-): ResolvedWorkspacePath | null {
+): Promise<ResolvedWorkspacePath | null> {
   if (!relPath || path.isAbsolute(relPath)) return null;
 
   if (docRelativePath) {
     const docTarget = resolveWorkspacePath(docRelativePath, fallbackRootDir);
     if (docTarget) {
       const docRelResolved = path.resolve(path.dirname(docTarget.resolved), relPath);
-      if (isInsideRoot(docRelResolved, docTarget.rootDir) && statIfPresent(docRelResolved)) {
+      if (isInsideRoot(docRelResolved, docTarget.rootDir) && (await statAsync(docRelResolved))) {
         return { rootDir: docTarget.rootDir, resolved: docRelResolved };
       }
       const rootRelResolved = path.resolve(docTarget.rootDir, relPath);
-      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && statIfPresent(rootRelResolved)) {
+      if (isInsideRoot(rootRelResolved, docTarget.rootDir) && (await statAsync(rootRelResolved))) {
         return { rootDir: docTarget.rootDir, resolved: rootRelResolved };
       }
     }
     const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-    if (direct && statIfPresent(direct.resolved)) {
+    if (direct && (await statAsync(direct.resolved))) {
       return direct;
     }
     return null;
   }
 
   const direct = resolveWorkspacePath(relPath, fallbackRootDir);
-  if (direct && statIfPresent(direct.resolved)) {
+  if (direct && (await statAsync(direct.resolved))) {
     return direct;
   }
 
@@ -459,19 +480,19 @@ function resolveReadablePath(
   return direct;
 }
 
-function readHtmlDiagramsFromDisk(
+async function readHtmlDiagramsFromDisk(
   docAbsPath: string,
   rootDir: string,
   paths: string[]
-): Record<string, string> {
+): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const docDir = path.dirname(docAbsPath);
   for (const rel of paths) {
     const resolved = path.resolve(docDir, rel);
     if (!isInsideRoot(resolved, rootDir)) continue;
-    const stat = statIfPresent(resolved);
+    const stat = await statAsync(resolved);
     if (stat?.isFile()) {
-      out[rel] = fs.readFileSync(resolved, 'utf8');
+      out[rel] = await fs.promises.readFile(resolved, 'utf8');
     }
   }
   return out;
@@ -498,13 +519,10 @@ function hasSkippedDirSegment(relPath: string): boolean {
  * Watcher events for folders (not files): the lists just reload. A deleted
  * path cannot be checked, so one without an extension counts as a folder.
  */
-function isFolderEvent(fsPath: string, kind: 'created' | 'changed' | 'deleted'): boolean {
+async function isFolderEventAsync(fsPath: string, kind: WatchEventKind): Promise<boolean> {
   if (kind === 'deleted') return !path.extname(fsPath);
-  try {
-    return fs.statSync(fsPath).isDirectory();
-  } catch {
-    return false;
-  }
+  const stat = await statAsync(fsPath);
+  return stat?.isDirectory() ?? false;
 }
 
 function normalizeFsKey(fsPath: string): string {
@@ -516,6 +534,42 @@ const openCustomEditorPanels = new Map<string, vscode.WebviewPanel>();
 const pendingHeadingByPath = new Map<string, string>();
 /** Every open spec browser webview, to keep their file lists in step. */
 const specBrowserWebviews = new Set<vscode.Webview>();
+/** Every live spec browser panel, used to pick a reusable tab safely. */
+const aliveSpecPanels = new Set<vscode.WebviewPanel>();
+/** Most recently active/visible spec browser panel (for single-tab reuse). */
+let lastActiveSpecPanel: vscode.WebviewPanel | undefined;
+/** Normalized fs paths explicitly requested via "Open in New Tab" (bypass single-tab redirect). */
+const forceNewTabPaths = new Set<string>();
+/** Fan-out subscribers for the single shared workspace FileSystemWatcher. */
+const watchBatchListeners = new Set<(batch: WatchBatch) => void>();
+/** Per spec browser page: holds state-carrying messages while the page is hidden or still loading. */
+const specOutboxes = new WeakMap<object, WebviewOutbox>();
+
+function getReusableSpecPanel(): vscode.WebviewPanel | undefined {
+  if (standalonePanel && aliveSpecPanels.has(standalonePanel)) return standalonePanel;
+  if (lastActiveSpecPanel && aliveSpecPanels.has(lastActiveSpecPanel)) return lastActiveSpecPanel;
+  for (const panel of openCustomEditorPanels.values()) {
+    if (aliveSpecPanels.has(panel)) return panel;
+  }
+  return undefined;
+}
+
+function isReuseSingleTabEnabled(): boolean {
+  return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('reuseSingleTab', true);
+}
+
+/** Posts to a spec browser tab, holding or dropping the message while its page is not running. */
+function postToSpec(target: vscode.Webview | vscode.WebviewPanel, message: unknown): void {
+  let key: object | undefined;
+  try {
+    key = 'webview' in target ? target.webview : target;
+  } catch {
+    key = undefined; // closed panel: "Webview is disposed"
+  }
+  const outbox = key ? specOutboxes.get(key) : undefined;
+  if (outbox) outbox.post(message);
+  else safePostMessage(target, message);
+}
 /** Each open panel's "show this file at its new place" hook, for moves and renames. */
 const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>();
 
@@ -527,6 +581,8 @@ let reviewedCopies: ReviewedCopyStore | undefined;
  * re-read the reviewed copies of files whose links were updated (the store runs this after the moves).
  */
 function afterFileOp(moves: { from: string; to: string }[], linksUpdated: string[] = []) {
+  workspaceTreeCache.invalidate();
+  if (moves.length || linksUpdated.length) reviewedScanCache.invalidate();
   const root = primaryRoot();
   for (const m of moves) {
     const fromRel = toWorkspaceRelPath(vscode.Uri.file(m.from), root);
@@ -536,9 +592,9 @@ function afterFileOp(moves: { from: string; to: string }[], linksUpdated: string
   for (const abs of linksUpdated) {
     const rel = toWorkspaceRelPath(vscode.Uri.file(abs), root);
     if (!rel) continue;
-    for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reviewedCopyChanged', path: rel });
+    for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reviewedCopyChanged', path: rel });
   }
-  for (const webview of specBrowserWebviews) safePostMessage(webview, { type: 'reload' });
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
   // File-browser operations refresh their own cached tree after the operation completes.
   // Avoid a second sidebar reload here; it made new files appear after a visible pause.
   if (moves.length) moveFollowers.forEach((follow) => follow(moves));
@@ -612,14 +668,14 @@ function setReviewSync(panel: vscode.WebviewPanel, state: unknown) {
 function requestFileNote(relPath: string) {
   if (!reviewOwner || !relPath) return;
   reviewOwner.reveal(undefined, false);
-  safePostMessage(reviewOwner, { type: 'addFileNote', path: relPath });
+  postToSpec(reviewOwner, { type: 'addFileNote', path: relPath });
 }
 
 /** Folders opened or closed in one file list: show the same in every other one. */
 /** A reviewed copy was saved or forgotten in one tab: the other tabs refresh that file's changes. */
 function broadcastReviewedCopyChanged(relPath: string, except: vscode.Webview | undefined) {
   for (const webview of specBrowserWebviews) {
-    if (webview !== except) safePostMessage(webview, { type: 'reviewedCopyChanged', path: relPath });
+    if (webview !== except) postToSpec(webview, { type: 'reviewedCopyChanged', path: relPath });
   }
 }
 
@@ -631,42 +687,58 @@ function flattenMarkdownFiles(nodes: FileTreeNode[], out: string[] = []): string
   return out;
 }
 
-/** One folder scan serves every tab that opens within a few seconds of each other. */
-let recentScan: { at: number; result: Promise<ReviewedScanResult> } | null = null;
-const SCAN_REUSE_MS = 10_000;
+/** Incremental cache for workspace reviewed-copy scans, updated per-file from the shared watcher. */
+const reviewedScanCache = createReviewedScanCache();
 
 function scanWorkspaceReviewedCopies(store: ReviewedCopyStore, fallbackRootDir: string): Promise<ReviewedScanResult> {
-  if (recentScan && Date.now() - recentScan.at < SCAN_REUSE_MS) return recentScan.result;
-  const files: ScanFile[] = [];
-  for (const rel of flattenMarkdownFiles(listWorkspaceTree(fallbackRootDir))) {
-    const target = resolveWorkspacePath(rel, fallbackRootDir);
-    if (!target) continue;
-    let size: number;
-    try {
-      size = fs.statSync(target.resolved).size;
-    } catch {
-      continue;
+  return reviewedScanCache.getOrScan(store, async () => {
+    const tree = await listWorkspaceTree(fallbackRootDir);
+    const files: ScanFile[] = [];
+    for (const rel of flattenMarkdownFiles(tree)) {
+      const target = resolveWorkspacePath(rel, fallbackRootDir);
+      if (!target) continue;
+      const stat = await statAsync(target.resolved);
+      if (!stat?.isFile()) continue;
+      files.push({ key: rel, size: stat.size, read: () => fs.promises.readFile(target.resolved, 'utf8') });
     }
-    files.push({ key: rel, size, read: () => fs.promises.readFile(target.resolved, 'utf8') });
-  }
-  const result = scanReviewedCopies(store, files);
-  recentScan = { at: Date.now(), result };
-  result.catch(() => {
-    recentScan = null;
+    return files;
   });
-  return result;
+}
+
+async function updateReviewedScanPath(relPath: string, deleted: boolean): Promise<void> {
+  if (!reviewedCopies || !relPath.toLowerCase().endsWith('.md')) return;
+  const store = reviewedCopies;
+  if (deleted) {
+    await reviewedScanCache.updatePath(store, relPath, null);
+    return;
+  }
+  const target = resolveWorkspacePath(relPath, primaryRoot());
+  if (!target) {
+    await reviewedScanCache.updatePath(store, relPath, null);
+    return;
+  }
+  const stat = await statAsync(target.resolved);
+  if (!stat?.isFile()) {
+    await reviewedScanCache.updatePath(store, relPath, null);
+    return;
+  }
+  await reviewedScanCache.updatePath(store, relPath, {
+    key: relPath,
+    size: stat.size,
+    read: () => fs.promises.readFile(target.resolved, 'utf8'),
+  });
 }
 
 function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
   for (const webview of specBrowserWebviews) {
-    if (webview !== except) safePostMessage(webview, { type: 'expandedDirs', dirs });
+    if (webview !== except) postToSpec(webview, { type: 'expandedDirs', dirs });
   }
   specFilesView?.expandedDirsChanged(dirs);
 }
 
 function broadcastSettingsChanged(settings: Record<string, unknown>, excludeWebview?: vscode.Webview) {
   for (const webview of specBrowserWebviews) {
-    if (webview !== excludeWebview) safePostMessage(webview, { type: 'settingsChanged', settings });
+    if (webview !== excludeWebview) postToSpec(webview, { type: 'settingsChanged', settings });
   }
   specFilesView?.settingsChanged();
 }
@@ -699,12 +771,58 @@ function opensInVsCodeViewer(fsPath: string): boolean {
   return hasVsCodeViewer(fsPath, associations, editors, ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']);
 }
 
-/** Opens a file in its own tab: Markdown in the spec browser editor, other previewable files in a new panel. */
+function openOrRevealPanel(
+  context: vscode.ExtensionContext,
+  targetUri?: vscode.Uri,
+  opts?: { preserveFocus?: boolean; headingSlug?: string | null }
+) {
+  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const fallbackRoot = workspaceFolder
+    ? workspaceFolder.uri.fsPath
+    : targetUri
+      ? path.dirname(targetUri.fsPath)
+      : process.cwd();
+  const initialRel =
+    targetUri && isPreviewableSpecFile(targetUri.fsPath)
+      ? toWorkspaceRelPath(targetUri, fallbackRoot)
+      : '';
+
+  if (standalonePanel) {
+    standalonePanel.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
+    if (initialRel) {
+      standalonePanel.title = path.basename(initialRel);
+      postToSpec(standalonePanel, {
+        type: 'switchFile',
+        path: initialRel,
+        headingSlug: opts?.headingSlug ?? null,
+      });
+    }
+    return;
+  }
+
+  if (targetUri && opts?.headingSlug) {
+    pendingHeadingByPath.set(normalizeFsKey(targetUri.fsPath), opts.headingSlug);
+  }
+
+  standalonePanel = vscode.window.createWebviewPanel(
+    'baSpecBrowser.panel',
+    initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
+    { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
+    { enableScripts: true, retainContextWhenHidden: true }
+  );
+
+  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, true, () => {
+    standalonePanel = undefined;
+  });
+}
+
+/** Opens a file in the reusable spec tab (when enabled) or in its own tab when `forceNewTab` is set. */
 async function openSpecFileInNewTab(
   context: vscode.ExtensionContext,
   target: ResolvedWorkspacePath,
   fallbackRel: string,
-  headingSlug: string | null
+  headingSlug: string | null,
+  opts?: { forceNewTab?: boolean }
 ): Promise<void> {
   const ext = path.extname(target.resolved).toLowerCase();
   const targetUri = vscode.Uri.file(target.resolved);
@@ -713,25 +831,42 @@ async function openSpecFileInNewTab(
     normalizeSlashes(path.relative(target.rootDir, target.resolved)) ||
     normalizeSlashes(fallbackRel);
   const fsKey = normalizeFsKey(target.resolved);
+  const forceNewTab = Boolean(opts?.forceNewTab);
 
   // A review session is open: previewable files load inside it, others open as usual plus a notice there.
   const owner = reviewOwner;
   if (owner) {
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
       owner.reveal(undefined, false);
-      safePostMessage(owner, { type: 'switchFile', path: targetRel, headingSlug });
+      postToSpec(owner, { type: 'switchFile', path: targetRel, headingSlug });
     } else {
       if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
         await vscode.env.openExternal(targetUri);
       } else {
         await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
       }
-      safePostMessage(owner, { type: 'reviewNotice', path: targetRel });
+      postToSpec(owner, { type: 'reviewNotice', path: targetRel });
     }
     return;
   }
 
+  if (!forceNewTab && isReuseSingleTabEnabled() && (ext === '.md' || isPreviewableSpecFile(target.resolved))) {
+    const existing = getReusableSpecPanel();
+    if (existing) {
+      existing.reveal(undefined, false);
+      existing.title = path.basename(target.resolved);
+      postToSpec(existing, { type: 'switchFile', path: targetRel, headingSlug });
+      return;
+    }
+    openOrRevealPanel(context, targetUri, { headingSlug });
+    return;
+  }
+
   if (ext === '.md') {
+    if (forceNewTab) {
+      forceNewTabPaths.add(fsKey);
+      setTimeout(() => forceNewTabPaths.delete(fsKey), 10_000);
+    }
     if (headingSlug) {
       pendingHeadingByPath.set(fsKey, headingSlug);
     }
@@ -744,7 +879,7 @@ async function openSpecFileInNewTab(
     );
     if (existingPanel && headingSlug) {
       pendingHeadingByPath.delete(fsKey);
-      safePostMessage(existingPanel, {
+      postToSpec(existingPanel, {
         type: 'switchFile',
         path: targetRel,
         headingSlug,
@@ -753,13 +888,16 @@ async function openSpecFileInNewTab(
   } else if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
     await vscode.env.openExternal(targetUri);
   } else if (isPreviewableSpecFile(target.resolved)) {
+    if (headingSlug) {
+      pendingHeadingByPath.set(fsKey, headingSlug);
+    }
     const panel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
       path.basename(target.resolved),
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-      { enableScripts: true, retainContextWhenHidden: true }
+      { enableScripts: true }
     );
-    bindSpecBrowserWebview(context, panel, target.rootDir, targetRel);
+    bindSpecBrowserWebview(context, panel, target.rootDir, targetRel, false);
   } else {
     await vscode.commands.executeCommand('vscode.open', targetUri, {
       preview: false,
@@ -772,18 +910,21 @@ function bindSpecBrowserWebview(
   webviewPanel: vscode.WebviewPanel,
   fallbackRootDir: string,
   initialRelPath: string,
+  retainsContext: boolean,
   onDispose?: () => void
 ): void {
   let currentRelPath = initialRelPath;
+  // The page starts "not ready" and says so itself (`viewReady`). A tab that is not kept loaded while
+  // hidden is not ready again whenever it is hidden, because VS Code reloads its page on return.
+  const outbox = createWebviewOutbox((message) => safePostMessage(webviewPanel, message));
+  specOutboxes.set(webviewPanel.webview, outbox);
+  let disposed = false;
+  let readyFallback: ReturnType<typeof setTimeout> | undefined;
   // Each panel saves review snips in its own folder so sessions never clear each other's images.
   const snipDirRel = `${reviewSnipDirRel()}/s${++snipSessionCounter}`;
   const removeSnipFolder = () => {
-    try {
-      const dir = resolveWorkspacePath(snipDirRel, fallbackRootDir);
-      if (dir) fs.rmSync(dir.resolved, { recursive: true, force: true });
-    } catch {
-      /* best effort */
-    }
+    const dir = resolveWorkspacePath(snipDirRel, fallbackRootDir);
+    if (dir) void fs.promises.rm(dir.resolved, { recursive: true, force: true }).catch(() => undefined);
   };
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
@@ -803,113 +944,119 @@ function bindSpecBrowserWebview(
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
   specBrowserWebviews.add(webviewPanel.webview);
+  aliveSpecPanels.add(webviewPanel);
+  if (webviewPanel.active || webviewPanel.visible) {
+    lastActiveSpecPanel = webviewPanel;
+  }
   const followMoves = (moves: { from: string; to: string }[]) => {
     const target = currentRelPath ? resolveWorkspacePath(currentRelPath, fallbackRootDir) : null;
     const dest = target ? movedTo(target.resolved, moves) : null;
     if (!dest) return;
     const rel = toWorkspaceRelPath(vscode.Uri.file(dest), fallbackRootDir);
-    if (rel) safePostMessage(webviewPanel, { type: 'switchFile', path: rel });
+    if (!rel) return;
+    // A hidden tab loads the moved file when it comes back, even if the message below is held up.
+    currentRelPath = rel;
+    postToSpec(webviewPanel, { type: 'switchFile', path: rel });
   };
   moveFollowers.add(followMoves);
 
-  const watcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
-  // New and deleted files: report them so the file list can mark them and refresh.
-  const postFileEvent = (uri: vscode.Uri, kind: 'created' | 'deleted') => {
-    if (wasOwnChange(uri.fsPath)) return;
-    if (kind === 'created' && wasRecentlySaved(uri.fsPath)) return;
-    const rel = toWorkspaceRelPath(uri, fallbackRootDir);
-    if (!rel || hasSkippedDirSegment(rel)) return;
-    if (isFolderEvent(uri.fsPath, kind)) {
-      safePostMessage(webviewPanel, { type: 'reload' });
-      return;
+  const onWatchBatch = (batch: WatchBatch) => {
+    if (disposed) return;
+    if (batch.events.length > 0) {
+      postToSpec(webviewPanel, {
+        type: 'fileActivityBatch',
+        events: batch.events,
+        changedDirs: batch.changedDirs,
+      });
     }
-    safePostMessage(webviewPanel, { type: 'fileActivity', path: rel, kind });
-  };
-  const createSub = watcher.onDidCreate((uri) => postFileEvent(uri, 'created'));
-  const deleteSub = watcher.onDidDelete((uri) => postFileEvent(uri, 'deleted'));
-
-  const watcherSub = watcher.onDidChange((uri) => {
-    if (wasRecentlySaved(uri.fsPath) || wasOwnChange(uri.fsPath) || isFolderEvent(uri.fsPath, 'changed')) return;
-    const changedRel = toWorkspaceRelPath(uri, fallbackRootDir);
-    if (!changedRel || hasSkippedDirSegment(changedRel)) return;
-    safePostMessage(webviewPanel, { type: 'fileActivity', path: changedRel, kind: 'changed' });
-
-    const ext = path.extname(uri.fsPath).toLowerCase();
-    try {
-      if (currentRelPath && changedRel === currentRelPath) {
-        if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
-          safePostMessage(webviewPanel, {
-            type: 'externalChange',
-            path: currentRelPath,
-            content: '',
-          });
-          return;
-        }
-        const content = fs.readFileSync(uri.fsPath, 'utf8');
-        let htmlDiagrams: Record<string, string> | undefined;
-        if (ext === '.md' && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
-          const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
-          if (docTarget) {
-            htmlDiagrams = readHtmlDiagramsFromDisk(
-              docTarget.resolved,
-              docTarget.rootDir,
-              lastHtmlDiagramPaths
-            );
-          }
-        }
-        safePostMessage(webviewPanel, {
-          type: 'externalChange',
-          path: currentRelPath,
-          content,
-          ...(htmlDiagrams ? { htmlDiagrams } : {}),
-        });
-        return;
-      }
-
-      if (ext === '.html' && currentRelPath && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
-        const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
-        if (docTarget && statIfPresent(docTarget.resolved)) {
-          const docDir = path.dirname(docTarget.resolved);
-          const changedAbs = path.resolve(uri.fsPath);
-          const matchesActiveDiagram = lastHtmlDiagramPaths.some((diagRel) => {
-            const candidate = path.resolve(docDir, diagRel);
-            return process.platform === 'win32'
-              ? candidate.toLowerCase() === changedAbs.toLowerCase()
-              : candidate === changedAbs;
-          });
-          if (matchesActiveDiagram) {
-            const content = fs.readFileSync(docTarget.resolved, 'utf8');
-            const htmlDiagrams = readHtmlDiagramsFromDisk(
-              docTarget.resolved,
-              docTarget.rootDir,
-              lastHtmlDiagramPaths
-            );
-            safePostMessage(webviewPanel, {
+    void (async () => {
+      for (const ev of batch.events) {
+        if (ev.kind !== 'changed') continue;
+        const changedRel = ev.path;
+        const target = resolveWorkspacePath(changedRel, fallbackRootDir);
+        if (!target) continue;
+        const ext = path.extname(target.resolved).toLowerCase();
+        try {
+          if (currentRelPath && changedRel === currentRelPath) {
+            if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
+              postToSpec(webviewPanel, {
+                type: 'externalChange',
+                path: currentRelPath,
+                content: '',
+              });
+              continue;
+            }
+            const content = await fs.promises.readFile(target.resolved, 'utf8');
+            let htmlDiagrams: Record<string, string> | undefined;
+            if (ext === '.md' && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+              const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
+              if (docTarget) {
+                htmlDiagrams = await readHtmlDiagramsFromDisk(
+                  docTarget.resolved,
+                  docTarget.rootDir,
+                  lastHtmlDiagramPaths
+                );
+              }
+            }
+            if (disposed) return;
+            postToSpec(webviewPanel, {
               type: 'externalChange',
               path: currentRelPath,
               content,
-              htmlDiagrams,
+              ...(htmlDiagrams ? { htmlDiagrams } : {}),
             });
-            return;
+            continue;
           }
+
+          if (ext === '.html' && currentRelPath && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+            const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
+            if (docTarget && (await statAsync(docTarget.resolved))) {
+              const docDir = path.dirname(docTarget.resolved);
+              const changedAbs = path.resolve(target.resolved);
+              const matchesActiveDiagram = lastHtmlDiagramPaths.some((diagRel) => {
+                const candidate = path.resolve(docDir, diagRel);
+                return process.platform === 'win32'
+                  ? candidate.toLowerCase() === changedAbs.toLowerCase()
+                  : candidate === changedAbs;
+              });
+              if (matchesActiveDiagram) {
+                const content = await fs.promises.readFile(docTarget.resolved, 'utf8');
+                const htmlDiagrams = await readHtmlDiagramsFromDisk(
+                  docTarget.resolved,
+                  docTarget.rootDir,
+                  lastHtmlDiagramPaths
+                );
+                if (disposed) return;
+                postToSpec(webviewPanel, {
+                  type: 'externalChange',
+                  path: currentRelPath,
+                  content,
+                  htmlDiagrams,
+                });
+                continue;
+              }
+            }
+          }
+
+          if (ext === '.mmd' || ext === '.mermaid' || ext === '.html') {
+            const content = await fs.promises.readFile(target.resolved, 'utf8');
+            if (disposed) return;
+            postToSpec(webviewPanel, {
+              type: 'externalChange',
+              path: changedRel,
+              content,
+            });
+          }
+        } catch {
+          // Ignore transient read errors during external writes
         }
       }
-
-      if (ext === '.mmd' || ext === '.mermaid' || ext === '.html') {
-        const content = fs.readFileSync(uri.fsPath, 'utf8');
-        safePostMessage(webviewPanel, {
-          type: 'externalChange',
-          path: changedRel,
-          content,
-        });
-      }
-    } catch {
-      // Ignore transient read errors during external writes
-    }
-  });
+    })();
+  };
+  watchBatchListeners.add(onWatchBatch);
 
   const themeSub = vscode.window.onDidChangeActiveColorTheme(() => {
-    safePostMessage(webviewPanel, {
+    postToSpec(webviewPanel, {
       type: 'themeChanged',
       theme: getIdeThemeKind(),
     });
@@ -942,48 +1089,48 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'listTree':
-          reply(true, listWorkspaceTree(fallbackRootDir));
+          reply(true, await listWorkspaceTree(fallbackRootDir));
           break;
         case 'listDir':
-          reply(true, listWorkspaceDir(String(msg.relativePath ?? ''), fallbackRootDir));
+          reply(true, await listWorkspaceDir(String(msg.relativePath ?? ''), fallbackRootDir));
           break;
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (!target || !statIfPresent(target.resolved)?.isFile()) {
+          if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, fs.readFileSync(target.resolved, 'utf8'));
+          reply(true, await fs.promises.readFile(target.resolved, 'utf8'));
           break;
         }
         case 'readTextFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)?.isFile()) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, fs.readFileSync(target.resolved, 'utf8'));
+          reply(true, await fs.promises.readFile(target.resolved, 'utf8'));
           break;
         }
         case 'readBinary': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)?.isFile()) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, fs.readFileSync(target.resolved).toString('base64'));
+          reply(true, (await fs.promises.readFile(target.resolved)).toString('base64'));
           break;
         }
         case 'getAssetUrl': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)?.isFile()) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -993,8 +1140,8 @@ function bindSpecBrowserWebview(
         case 'getFileInfo': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          const stat = target ? statIfPresent(target.resolved) : undefined;
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const stat = target ? await statAsync(target.resolved) : undefined;
           if (!stat?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1009,8 +1156,8 @@ function bindSpecBrowserWebview(
         case 'openExternal': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -1026,7 +1173,7 @@ function bindSpecBrowserWebview(
             break;
           }
           markRecentlySaved(target.resolved);
-          fs.writeFileSync(target.resolved, String(msg.content ?? ''), 'utf8');
+          await fs.promises.writeFile(target.resolved, String(msg.content ?? ''), 'utf8');
           reply(true);
           break;
         }
@@ -1057,19 +1204,19 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          await openSpecFileInNewTab(context, target, rel, headingSlug);
+          await openSpecFileInNewTab(context, target, rel, headingSlug, { forceNewTab: true });
           reply(true);
           break;
         }
         case 'consumeInitialHeading': {
           const rel = String(msg.relativePath ?? currentRelPath ?? '');
           const target = rel
-            ? resolveReadablePath(rel, undefined, fallbackRootDir, currentRelPath)
+            ? await resolveReadablePath(rel, undefined, fallbackRootDir, currentRelPath)
             : null;
           const fsKey = target ? normalizeFsKey(target.resolved) : '';
           const slug = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
@@ -1080,8 +1227,8 @@ function bindSpecBrowserWebview(
         case 'openSourceFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
-          if (!target || !statIfPresent(target.resolved)) {
+          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -1105,7 +1252,7 @@ function bindSpecBrowserWebview(
           const paths: string[] = Array.isArray(msg.paths) ? msg.paths.map(String) : [];
           lastHtmlDiagramDoc = normalizeSlashes(docRel);
           lastHtmlDiagramPaths = paths;
-          reply(true, readHtmlDiagramsFromDisk(docTarget.resolved, docTarget.rootDir, paths));
+          reply(true, await readHtmlDiagramsFromDisk(docTarget.resolved, docTarget.rootDir, paths));
           break;
         }
         case 'saveHtmlDiagram': {
@@ -1125,7 +1272,7 @@ function bindSpecBrowserWebview(
             break;
           }
           markRecentlySaved(resolved);
-          fs.writeFileSync(resolved, String(msg.html ?? ''), 'utf8');
+          await fs.promises.writeFile(resolved, String(msg.html ?? ''), 'utf8');
           vscode.window.showInformationMessage(`Saved HTML diagram: ${rel}`);
           safePostMessage(webviewPanel, { type: 'diagramSaved', relativePath: rel });
           reply(true);
@@ -1146,13 +1293,13 @@ function bindSpecBrowserWebview(
             reply(false, undefined, 'Invalid snip name');
             break;
           }
-          fs.mkdirSync(dirTarget.resolved, { recursive: true });
+          await fs.promises.mkdir(dirTarget.resolved, { recursive: true });
           // .gitignore sits in .spec-review/ (two levels above this session's folder).
           const ignoreFile = path.join(path.dirname(path.dirname(dirTarget.resolved)), '.gitignore');
-          if (!statIfPresent(ignoreFile)) fs.writeFileSync(ignoreFile, '*\n', 'utf8');
+          if (!(await statAsync(ignoreFile))) await fs.promises.writeFile(ignoreFile, '*\n', 'utf8');
           const filePath = path.join(dirTarget.resolved, name);
           markRecentlySaved(filePath);
-          fs.writeFileSync(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
+          await fs.promises.writeFile(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
           reply(true, `${snipDirRel}/${name}`);
           break;
         }
@@ -1161,6 +1308,10 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'viewReady':
+          clearTimeout(readyFallback);
+          outbox.setReady();
+          break;
         case 'reviewStateChanged': {
           setReviewSync(webviewPanel, msg.state);
           reply(true);
@@ -1169,7 +1320,7 @@ function bindSpecBrowserWebview(
         case 'openMergeEditor': {
           const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (target && statIfPresent(target.resolved)) {
+          if (target && (await statAsync(target.resolved))) {
             await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target.resolved), 'default');
           }
           reply(true);
@@ -1194,7 +1345,7 @@ function bindSpecBrowserWebview(
         case 'searchText': {
           const query = String(msg.query ?? '');
           const limit = Number(msg.limit) || 50;
-          reply(true, searchWorkspaceText(fallbackRootDir, listWorkspaceFiles(fallbackRootDir), query, {
+          reply(true, searchWorkspaceText(fallbackRootDir, await listWorkspaceFiles(fallbackRootDir), query, {
             limit,
             scope: msg.scope,
             withinPath: msg.withinPath,
@@ -1251,6 +1402,7 @@ function bindSpecBrowserWebview(
               break;
             }
             await reviewedCopies.set(rel, msg.text);
+            void updateReviewedScanPath(rel, false);
             broadcastReviewedCopyChanged(rel, webviewPanel.webview);
             reply(true, null);
           }
@@ -1260,6 +1412,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? '');
           if (reviewedCopies && rel && resolveWorkspacePath(rel, fallbackRootDir)) {
             await reviewedCopies.delete(rel);
+            void updateReviewedScanPath(rel, false);
             broadcastReviewedCopyChanged(rel, webviewPanel.webview);
           }
           reply(true, null);
@@ -1278,7 +1431,7 @@ function bindSpecBrowserWebview(
         case 'gitGetCommentOrigin': {
           const rel = String(msg.relativePath ?? '');
           const target = resolveWorkspacePath(rel, fallbackRootDir);
-          if (!target || !statIfPresent(target.resolved)?.isFile()) {
+          if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
@@ -1311,10 +1464,22 @@ function bindSpecBrowserWebview(
 
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
-  let disposed = false;
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
     // A closed panel's `active` / `visible` throw "Webview is disposed".
     if (disposed) return;
+    if (!retainsContext) {
+      if (!e.webviewPanel.visible) {
+        clearTimeout(readyFallback);
+        outbox.setNotReady();
+      } else if (!outbox.isReady()) {
+        // Safety net: if the page was not reloaded after all, it never says `viewReady`; do not hold messages forever.
+        clearTimeout(readyFallback);
+        readyFallback = setTimeout(() => outbox.setReady(), 5000);
+      }
+    }
+    if (e.webviewPanel.active || e.webviewPanel.visible) {
+      lastActiveSpecPanel = webviewPanel;
+    }
     if (e.webviewPanel.active) promoteReviewOwner(webviewPanel);
     if (!currentRelPath) return;
     if (e.webviewPanel.active) specFilesView?.setActiveFile(currentRelPath);
@@ -1323,17 +1488,18 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     disposed = true;
+    clearTimeout(readyFallback);
+    specOutboxes.delete(webviewPanel.webview);
     specBrowserWebviews.delete(webviewPanel.webview);
+    aliveSpecPanels.delete(webviewPanel);
+    if (lastActiveSpecPanel === webviewPanel) lastActiveSpecPanel = undefined;
+    watchBatchListeners.delete(onWatchBatch);
     cancelConfirms(webviewPanel.webview);
     if (currentRelPath) specFilesView?.clearActiveFile(currentRelPath);
     moveFollowers.delete(followMoves);
     setReviewSync(webviewPanel, REVIEW_INACTIVE);
     removeSnipFolder();
     viewStateSub.dispose();
-    watcherSub.dispose();
-    createSub.dispose();
-    deleteSub.dispose();
-    watcher.dispose();
     themeSub.dispose();
     msgSub.dispose();
     onDispose?.();
@@ -1546,7 +1712,7 @@ function watchGitMoves(context: vscode.ExtensionContext) {
               keyOf: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()) || null,
             });
             if (keys.length === 0) return;
-            recentScan = null;
+            reviewedScanCache.invalidate();
             for (const key of keys) broadcastReviewedCopyChanged(key, undefined);
           })
           .catch(() => undefined);
@@ -1583,6 +1749,49 @@ export function activate(context: vscode.ExtensionContext) {
   };
   moveFollowers.add(followBookmarks);
   context.subscriptions.push({ dispose: () => moveFollowers.delete(followBookmarks) });
+
+  // Single shared workspace file watcher + debounced batcher fanned out to all tabs and the sidebar.
+  const watcherBatcher = createWorkspaceWatcherBatcher({
+    debounceMs: 250,
+    shouldIgnore: (rel) => !rel || hasSkippedDirSegment(rel),
+    onBatch: (batch) => {
+      if (batch.treeChanged) workspaceTreeCache.invalidate();
+      for (const ev of batch.events) {
+        if (ev.path.toLowerCase().endsWith('.md')) {
+          void updateReviewedScanPath(ev.path, ev.kind === 'deleted');
+        }
+      }
+      specFilesView?.onWatchBatch(batch);
+      for (const listener of watchBatchListeners) listener(batch);
+    },
+  });
+
+  const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
+    if (wasOwnChange(uri.fsPath)) return;
+    if (kind !== 'deleted' && wasRecentlySaved(uri.fsPath)) return;
+    const rel = toWorkspaceRelPath(uri, primaryRoot());
+    if (!rel || hasSkippedDirSegment(rel)) return;
+    if (await isFolderEventAsync(uri.fsPath, kind)) {
+      if (kind !== 'changed') {
+        workspaceTreeCache.invalidate();
+        reviewedScanCache.invalidate();
+        for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+        specFilesView?.treeChanged();
+      }
+      return;
+    }
+    watcherBatcher.push(rel, kind);
+  };
+
+  const sharedWatcher = vscode.workspace.createFileSystemWatcher(WATCH_GLOB);
+  context.subscriptions.push(
+    sharedWatcher,
+    sharedWatcher.onDidCreate((uri) => void handleWorkspaceWatchEvent(uri, 'created')),
+    sharedWatcher.onDidChange((uri) => void handleWorkspaceWatchEvent(uri, 'changed')),
+    sharedWatcher.onDidDelete((uri) => void handleWorkspaceWatchEvent(uri, 'deleted')),
+    { dispose: () => watcherBatcher.dispose() }
+  );
+
   // The file lists follow VS Code's Explorer: re-list when its hidden-files setting changes.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -1590,6 +1799,10 @@ export function activate(context: vscode.ExtensionContext) {
       if (e.affectsConfiguration('workbench.colorTheme') || e.affectsConfiguration('editor.tokenColorCustomizations')) {
         pushSyntaxColors();
       }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      workspaceTreeCache.invalidate();
+      reviewedScanCache.invalidate();
     }),
     // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
     vscode.window.onDidChangeActiveColorTheme(() => pushSyntaxColors()),
@@ -1599,33 +1812,48 @@ export function activate(context: vscode.ExtensionContext) {
   syncActiveDefaultViewer();
 
   const specEditorProvider: vscode.CustomTextEditorProvider = {
-        resolveCustomTextEditor(document, webviewPanel) {
-          const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-          const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
-          const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
-          const fsKey = normalizeFsKey(document.uri.fsPath);
-          // A review session is open elsewhere: load the file there and drop this new tab.
-          const owner = reviewOwner;
-          const redirect = owner && owner !== webviewPanel;
-          if (!redirect) openCustomEditorPanels.set(fsKey, webviewPanel);
-          bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, () => {
-            if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
-              openCustomEditorPanels.delete(fsKey);
-            }
-          });
-          if (redirect) {
-            owner.reveal(undefined, false);
-            safePostMessage(owner, { type: 'switchFile', path: relPath, headingSlug: null });
-            setTimeout(() => webviewPanel.dispose(), 0);
-          }
-        },
+    resolveCustomTextEditor(document, webviewPanel) {
+      const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+      const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
+      const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
+      const fsKey = normalizeFsKey(document.uri.fsPath);
+      const forcedNew = forceNewTabPaths.delete(fsKey);
+
+      // Redirect into active review session, or into the reusable spec tab when single-tab mode is enabled.
+      const owner = reviewOwner;
+      let redirectTarget: vscode.WebviewPanel | undefined;
+      if (owner && owner !== webviewPanel) {
+        redirectTarget = owner;
+      } else if (!owner && !forcedNew && isReuseSingleTabEnabled()) {
+        const existing = getReusableSpecPanel();
+        if (existing && existing !== webviewPanel) {
+          redirectTarget = existing;
+        }
+      }
+
+      if (!redirectTarget) openCustomEditorPanels.set(fsKey, webviewPanel);
+      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, false, () => {
+        if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
+          openCustomEditorPanels.delete(fsKey);
+        }
+      });
+      if (redirectTarget) {
+        const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
+        pendingHeadingByPath.delete(fsKey);
+        redirectTarget.reveal(undefined, false);
+        if (redirectTarget !== owner) {
+          redirectTarget.title = path.basename(document.uri.fsPath);
+        }
+        postToSpec(redirectTarget, { type: 'switchFile', path: relPath, headingSlug });
+        setTimeout(() => webviewPanel.dispose(), 0);
+      }
+    },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
   const specViewTypes = ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor'];
   for (const viewType of specViewTypes) {
     context.subscriptions.push(
       vscode.window.registerCustomEditorProvider(viewType, specEditorProvider, {
-        webviewOptions: { retainContextWhenHidden: true },
         supportsMultipleEditorsPerDocument: false,
       })
     );
@@ -1654,54 +1882,15 @@ export function activate(context: vscode.ExtensionContext) {
   syncBreadcrumbs = () => void breadcrumbToggle.sync(); // viewer settings panel toggles the feature
   void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
-  const openOrRevealPanel = (targetUri?: vscode.Uri, opts?: { preserveFocus?: boolean }) => {
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    const fallbackRoot = workspaceFolder
-      ? workspaceFolder.uri.fsPath
-      : targetUri
-        ? path.dirname(targetUri.fsPath)
-        : process.cwd();
-    const initialRel =
-      targetUri && isPreviewableSpecFile(targetUri.fsPath)
-        ? toWorkspaceRelPath(targetUri, fallbackRoot)
-        : '';
-
-    if (standalonePanel) {
-      standalonePanel.reveal(vscode.ViewColumn.One, Boolean(opts?.preserveFocus));
-      if (initialRel) {
-        standalonePanel.title = path.basename(initialRel);
-        safePostMessage(standalonePanel, { type: 'switchFile', path: initialRel });
-      }
-      return;
-    }
-
-    standalonePanel = vscode.window.createWebviewPanel(
-      'baSpecBrowser.panel',
-      initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
-      { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
-      { enableScripts: true, retainContextWhenHidden: true }
-    );
-
-    bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, () => {
-      standalonePanel = undefined;
-    });
-  };
-
   const sidebarRoot = primaryRoot;
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
-    readFile: (relPath) => {
+    readFile: async (relPath) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
-      return target && statIfPresent(target.resolved) ? fs.readFileSync(target.resolved, 'utf8') : null;
+      if (!target || !(await statAsync(target.resolved))?.isFile()) return null;
+      return fs.promises.readFile(target.resolved, 'utf8');
     },
-    toRelPath: (uri) => {
-      const rel = toWorkspaceRelPath(uri, sidebarRoot());
-      return rel && !hasSkippedDirSegment(rel) ? rel : '';
-    },
-    wasRecentlySaved,
-    wasOwnChange,
-    isFolderEvent,
     fileOp: runFileOp,
     addWorkspaceFolder: async () => {
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });
@@ -1720,6 +1909,10 @@ export function activate(context: vscode.ExtensionContext) {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug);
     },
+    openInNewTab: async (relPath, headingSlug) => {
+      const target = resolveWorkspacePath(relPath, sidebarRoot());
+      if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug, { forceNewTab: true });
+    },
     getSettings: () => readSettings(context),
     saveSettings: (settings) => saveUserSettings(context, settings),
     saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
@@ -1732,7 +1925,7 @@ export function activate(context: vscode.ExtensionContext) {
     },
     onViewVisible: () => {
       if (!hasOpenSpecTab()) {
-        openOrRevealPanel(undefined, { preserveFocus: true });
+        openOrRevealPanel(context, undefined, { preserveFocus: true });
       }
     },
     getTheme: getIdeThemeKind,
@@ -1741,18 +1934,37 @@ export function activate(context: vscode.ExtensionContext) {
     searchInFolder: (relPath) => {
       const panelWasOpen = Boolean(standalonePanel);
       pendingSearchFolder = relPath;
-      openOrRevealPanel();
+      openOrRevealPanel(context);
       if (panelWasOpen && standalonePanel) {
         pendingSearchFolder = null;
-        safePostMessage(standalonePanel, { type: 'searchInFolder', path: relPath });
+        postToSpec(standalonePanel, { type: 'searchInFolder', path: relPath });
       }
     },
-    watchGlob: WATCH_GLOB,
   });
 
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.open', (uri?: vscode.Uri) => {
-      openOrRevealPanel(uri);
+      openOrRevealPanel(context, uri);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('baSpecBrowser.openInNewTab', async (uri?: vscode.Uri) => {
+      const targetUri = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (!targetUri) {
+        openOrRevealPanel(context);
+        return;
+      }
+      const workspaceFolder = vscode.workspace.getWorkspaceFolder(targetUri);
+      const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(targetUri.fsPath);
+      const rel = toWorkspaceRelPath(targetUri, fallbackRoot);
+      const target: ResolvedWorkspacePath = {
+        rootDir: fallbackRoot,
+        resolved: targetUri.fsPath,
+      };
+      await openSpecFileInNewTab(context, target, rel || path.basename(targetUri.fsPath), null, {
+        forceNewTab: true,
+      });
     })
   );
 
@@ -1761,9 +1973,9 @@ export function activate(context: vscode.ExtensionContext) {
       if (standalonePanel) {
         standalonePanel.reveal(vscode.ViewColumn.One);
         standalonePanel.title = 'Ultimate Spec Explorer';
-        safePostMessage(standalonePanel, { type: 'switchFile', path: '' });
+        postToSpec(standalonePanel, { type: 'switchFile', path: '' });
       } else {
-        openOrRevealPanel();
+        openOrRevealPanel(context);
       }
     })
   );
@@ -1771,7 +1983,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.focusMode', async (uri?: vscode.Uri) => {
       await vscode.commands.executeCommand('workbench.action.closeSidebar');
-      openOrRevealPanel(uri);
+      openOrRevealPanel(context, uri);
     })
   );
 
@@ -1794,7 +2006,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
   <link rel="stylesheet" href="${cssUri}" />
@@ -1813,6 +2025,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const diagramSavedListeners = new Set();
     const themeChangedListeners = new Set();
     const fileActivityListeners = new Set();
+    const fileActivityBatchListeners = new Set();
     const expandedDirsListeners = new Set();
     const addFileNoteListeners = new Set();
     const reviewNoticeListeners = new Set();
@@ -1833,6 +2046,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         externalListeners.forEach((cb) => cb(msg));
       } else if (msg.type === 'fileActivity') {
         fileActivityListeners.forEach((cb) => cb(msg.path, msg.kind));
+      } else if (msg.type === 'fileActivityBatch') {
+        fileActivityBatchListeners.forEach((cb) => cb(msg.events, msg.changedDirs));
       } else if (msg.type === 'reviewedCopyChanged') {
         reviewedCopyListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'switchFile') {
@@ -1945,6 +2160,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         fileActivityListeners.add(cb);
         return () => fileActivityListeners.delete(cb);
       },
+      onFileActivityBatch: (cb) => {
+        fileActivityBatchListeners.add(cb);
+        return () => fileActivityBatchListeners.delete(cb);
+      },
       onSwitchFile: (cb) => {
         switchFileListeners.add(cb);
         return () => switchFileListeners.delete(cb);
@@ -1962,6 +2181,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         return () => expandedDirsListeners.delete(cb);
       },
       reviewStateChanged: (state) => void callHost('reviewStateChanged', { state }),
+      // VS Code unloads hidden tabs: the tab's state is kept here and the host is told when the page is ready again.
+      getViewState: () => (vscode.getState() || {}).view,
+      saveViewState: (view) => vscode.setState({ ...(vscode.getState() || {}), view }),
+      viewReady: () => vscode.postMessage({ type: 'viewReady' }),
       saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
       clearReviewSnips: () => callHost('clearReviewSnips'),
       onAddFileNoteRequest: (cb) => {

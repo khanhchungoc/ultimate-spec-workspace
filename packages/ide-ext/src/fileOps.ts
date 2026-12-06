@@ -49,7 +49,7 @@ export interface FileOpsDeps {
   /** Root folder that holds an absolute path. */
   rootOf(absPath: string): string;
   /** Every file in the workspace (absolute paths), skipping node_modules, .git and dot folders. */
-  listWorkspaceFiles(): string[];
+  listWorkspaceFiles(): string[] | Promise<string[]>;
   /** Files and folders the browser changes itself: no "changed outside" markers. */
   markOwnChange(absPath: string): void;
   /**
@@ -162,7 +162,7 @@ export function createFileOps(deps: FileOpsDeps) {
       if (v === undefined) seen.set(p, (v = fs.existsSync(p)));
       return v;
     };
-    const files = (await readAll(deps.listWorkspaceFiles())).map((f) => ({ file: slash(f.file), text: f.text }));
+    const files = (await readAll(await deps.listWorkspaceFiles())).map((f) => ({ file: slash(f.file), text: f.text }));
     const found = scanForLinks(files, slashed, {
       caseInsensitive: isWin,
       mover,

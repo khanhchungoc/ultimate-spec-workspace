@@ -228,13 +228,27 @@ export function createChangesController(
     }
   }
 
-  adapter.onFileActivity?.((path, kind = 'changed') => {
-    if (!isMarkdown(path)) return;
-    if (kind === 'created') created.add(path);
-    tracker.noteWrite(path);
-    render();
-    scheduleRefresh(path);
-  });
+  if (adapter.onFileActivityBatch) {
+    adapter.onFileActivityBatch((events) => {
+      let touched = false;
+      for (const { path, kind } of events) {
+        if (!isMarkdown(path)) continue;
+        if (kind === 'created') created.add(path);
+        tracker.noteWrite(path);
+        scheduleRefresh(path);
+        touched = true;
+      }
+      if (touched) render();
+    });
+  } else {
+    adapter.onFileActivity?.((path, kind = 'changed') => {
+      if (!isMarkdown(path)) return;
+      if (kind === 'created') created.add(path);
+      tracker.noteWrite(path);
+      render();
+      scheduleRefresh(path);
+    });
+  }
   adapter.onReviewedCopyChanged?.((path) => scheduleRefresh(path));
 
   return {

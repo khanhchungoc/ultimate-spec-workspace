@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_MAX_TRACKED_PATHS,
   UPDATING_WINDOW_MS,
+  collectTreeFilePaths,
   createFileActivityTracker,
   mergeDeletedFiles,
 } from '../src/ui/fileActivity.ts';
@@ -97,4 +99,102 @@ test('file activity: replayed events keep their original time', () => {
   assert.equal(tracker.isUpdating('recent.md'), false);
   tracker.record('recent.md', '', 'changed', t - 5 * UPDATING_WINDOW_MS); // an older event never rewinds the clock
   assert.equal(tracker.isUpdating('recent.md'), false);
+});
+
+test('file activity: enforces maxPaths cap by evicting oldest entries', () => {
+  assert.equal(DEFAULT_MAX_TRACKED_PATHS, 1000);
+  let t = 1000;
+  const tracker = createFileActivityTracker(() => t, 3);
+
+  tracker.record('a.md', '', 'changed', 100);
+  tracker.record('b.md', '', 'changed', 200);
+  tracker.record('c.md', '', 'changed', 200);
+  assert.equal(tracker.size(), 3);
+
+  // Adding a 4th evicts 'a.md' (smallest timestamp: 100)
+  tracker.record('d.md', '', 'changed', 300);
+  assert.equal(tracker.size(), 3);
+  assert.equal(tracker.stateOf('a.md'), null);
+  assert.notEqual(tracker.stateOf('b.md'), null);
+  assert.notEqual(tracker.stateOf('c.md'), null);
+  assert.notEqual(tracker.stateOf('d.md'), null);
+
+  // Adding a 5th breaks tie (b.md vs c.md, both at 200) by insertion order: evicts 'b.md'
+  tracker.record('e.md', '', 'changed', 400);
+  assert.equal(tracker.size(), 3);
+  assert.equal(tracker.stateOf('b.md'), null);
+  assert.notEqual(tracker.stateOf('c.md'), null);
+  assert.notEqual(tracker.stateOf('d.md'), null);
+  assert.notEqual(tracker.stateOf('e.md'), null);
+});
+
+test('file activity: prune removes vanished, stale-seen, and reappeared deleted entries', () => {
+  let t = 1000;
+  const tracker = createFileActivityTracker(() => t);
+
+  tracker.record('keep.md', 'active.md', 'changed'); // unseen, exists
+  tracker.record('vanished.md', 'active.md', 'changed'); // unseen, missing from tree
+  tracker.record('active.md', 'active.md', 'changed'); // seen, will stop updating
+  tracker.record('ghost.md', 'active.md', 'deleted'); // unseen deleted ghost
+  tracker.record('reappeared.md', 'active.md', 'deleted'); // deleted, then reappears in tree
+  tracker.record('dismissed-ghost.md', 'active.md', 'deleted'); // deleted, seen while updating
+
+  tracker.markSeen('dismissed-ghost.md');
+  t += UPDATING_WINDOW_MS; // window expires for all entries
+
+  const existing = new Set(['keep.md', 'active.md', 'reappeared.md']);
+  assert.equal(tracker.prune(existing), true);
+
+  // Preserved: existing unseen file + unseen deleted ghost not in tree
+  assert.deepEqual(tracker.stateOf('keep.md'), { kind: 'changed', updating: false });
+  assert.deepEqual(tracker.stateOf('ghost.md'), { kind: 'deleted', updating: false });
+  assert.deepEqual(tracker.deletedPaths(), ['ghost.md']);
+
+  // Removed: vanished non-deleted, active seen+expired, reappeared deleted, dismissed+expired deleted
+  assert.equal(tracker.stateOf('vanished.md'), null);
+  assert.equal(tracker.stateOf('active.md'), null);
+  assert.equal(tracker.stateOf('reappeared.md'), null);
+  assert.equal(tracker.stateOf('dismissed-ghost.md'), null);
+  assert.equal(tracker.size(), 2);
+
+  // Pruning again with nothing to remove returns false
+  assert.equal(tracker.prune(existing), false);
+});
+
+test('collectTreeFilePaths collects all file paths recursively', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir',
+      children: [
+        { name: 'a.md', path: 'docs/a.md', kind: 'file' },
+        {
+          name: 'sub',
+          path: 'docs/sub',
+          kind: 'dir',
+          children: [{ name: 'b.md', path: 'docs/sub/b.md', kind: 'file' }],
+        },
+      ],
+    },
+    { name: 'empty', path: 'empty', kind: 'dir' },
+    { name: 'root.md', path: 'root.md', kind: 'file' },
+  ];
+
+  const paths = collectTreeFilePaths(tree);
+  assert.deepEqual([...paths].sort(), ['docs/a.md', 'docs/sub/b.md', 'root.md']);
+  assert.equal(collectTreeFilePaths([]).size, 0);
+});
+
+test('doesChangeAffectVisibleTree checks root, expanded folders, and active filter', async () => {
+  const { doesChangeAffectVisibleTree } = await import('../src/ui/fileBrowser.ts');
+  const expanded = new Set(['docs', 'docs/specs']);
+
+  assert.equal(doesChangeAffectVisibleTree([''], expanded, ''), true);
+  assert.equal(doesChangeAffectVisibleTree(['docs'], expanded, ''), true);
+  assert.equal(doesChangeAffectVisibleTree(['collapsed/sub'], expanded, ''), false);
+  assert.equal(doesChangeAffectVisibleTree(['collapsed/sub', 'docs/specs'], expanded, ''), true);
+  assert.equal(doesChangeAffectVisibleTree(['collapsed/sub'], expanded, 'spec'), true);
+  assert.equal(doesChangeAffectVisibleTree(['collapsed/sub'], expanded, '   '), false);
+  assert.equal(doesChangeAffectVisibleTree([], expanded, ''), false);
 });
