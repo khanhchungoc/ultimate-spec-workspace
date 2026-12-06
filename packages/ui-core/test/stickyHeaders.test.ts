@@ -5,6 +5,7 @@ import {
   computeStickyTableHeaderOffset,
   shouldShowStickyTableScrollbar,
   computeNearestScrollTop,
+  computeSettingsPopoverPosition,
   splitFilePath,
   HEADING_ACTIVE_THRESHOLD,
   HEADING_JUMP_OFFSET,
@@ -121,4 +122,21 @@ test('heading jump offset and threshold drop the breadcrumb bar height when the 
   assert.equal(headingJumpOffset(false), HEADING_JUMP_OFFSET - STICKY_BREADCRUMB_HEIGHT);
   assert.equal(headingActiveThreshold(true), HEADING_ACTIVE_THRESHOLD);
   assert.equal(headingActiveThreshold(false), HEADING_ACTIVE_THRESHOLD - STICKY_BREADCRUMB_HEIGHT);
+});
+
+test('computeSettingsPopoverPosition anchors to button viewport rect and flips/clamps within viewport', () => {
+  const below = computeSettingsPopoverPosition(
+    { top: 8, bottom: 38, left: 1180, right: 1210 },
+    { width: 240, height: 280 },
+    { width: 1280, height: 800 }
+  );
+  assert.deepEqual(below, { top: 44, left: 970 });
+
+  // Near bottom of viewport: flips above button
+  const flipped = computeSettingsPopoverPosition(
+    { top: 740, bottom: 770, left: 1180, right: 1210 },
+    { width: 240, height: 280 },
+    { width: 1280, height: 800 }
+  );
+  assert.deepEqual(flipped, { top: 454, left: 970 });
 });
