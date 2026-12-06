@@ -133,6 +133,8 @@ export interface FileManageContext {
   onSearchFolder?: (dirPath: string) => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
+  /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
+  canReveal?: boolean;
 }
 
 export interface FileManageController {
@@ -453,9 +455,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         'sep'
       );
       if (!many) {
+        const groupStart = items.length;
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
-        items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) }, 'sep');
+        if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
+        if (items.length > groupStart) items.push('sep');
       }
       if (!many) items.push({ label: 'Rename…', icon: 'edit', keys: 'F2', run: () => actions.rename(row) });
       items.push({

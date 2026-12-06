@@ -52,6 +52,7 @@ import {
 import { createAddressBar } from './addressBar.ts';
 import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
+import { renderMissingFilePrompt } from './missingFilePrompt.ts';
 import {
   classifyDiagramEmbed,
   isMermaidFile,
@@ -1186,6 +1187,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onAddFileNote: (path, anchor) =>
         openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
       fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
+      canReveal: !dockedPanel,
       addWorkspaceFolder: adapter.addWorkspaceFolder,
       removeWorkspaceFolder: adapter.removeWorkspaceFolder,
     });
@@ -2247,7 +2249,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (isMermaidFile(relPath)) {
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(true);
-      currentText = await adapter.readFile(relPath);
+      try {
+        currentText = await adapter.readFile(relPath);
+      } catch {
+        if (loadSeq !== activeLoadSeq) return;
+        showMissingFile(relPath);
+        return;
+      }
       if (loadSeq !== activeLoadSeq) return;
       savedText = currentText;
       lastReviewedText = currentText;
@@ -2297,10 +2305,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       resetActiveFileMetadata();
     }
-    const [diskText, reviewedCopy] = await Promise.all([
-      adapter.readFile(relPath),
-      isMarkdownFile(relPath) ? loadReviewedCopy(relPath) : Promise.resolve(null),
-    ]);
+    let diskText: string;
+    let reviewedCopy: string | null;
+    try {
+      [diskText, reviewedCopy] = await Promise.all([
+        adapter.readFile(relPath),
+        isMarkdownFile(relPath) ? loadReviewedCopy(relPath) : Promise.resolve(null),
+      ]);
+    } catch {
+      if (loadSeq !== activeLoadSeq) return;
+      showMissingFile(relPath);
+      return;
+    }
     if (loadSeq !== activeLoadSeq) return;
     currentText = diskText;
     savedText = currentText;
@@ -2434,6 +2450,56 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       window.scrollTo(0, 0);
     }
+  }
+
+  function showMissingFile(relPath: string) {
+    setReadOnlyBinaryToolbar(true);
+    currentText = '';
+    savedText = '';
+    lastReviewedText = '';
+    diffEntries = [];
+    syncFocusModeClasses();
+    htmlDiagrams = {};
+    diagramEntries = [];
+    diagramHandles.forEach((h) => h.destroy());
+    diagramHandles = [];
+    renderedDiagrams = [];
+    lastRenderedPath = '';
+    jumpPill.update(diffEntries);
+    updateSaveUi();
+    conflictHostEl.innerHTML = '';
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+    setFilepath(relPath);
+    renderMissingFilePrompt(docEl, {
+      path: relPath,
+      canCreate: !adapter.capabilities.readOnly,
+      onCreate: async () => {
+        const slash = relPath.lastIndexOf('/');
+        const dir = slash > 0 ? relPath.slice(0, slash) : '';
+        const name = slash >= 0 ? relPath.slice(slash + 1) : relPath;
+        let targetPath = relPath;
+        if (adapter.fileOp) {
+          const res = await adapter.fileOp({ op: 'newFile', dir, name });
+          if (res.paths[0]) targetPath = res.paths[0];
+        } else {
+          const ext = getFileExtension(name).toLowerCase();
+          const title = ext ? name.slice(0, -ext.length) : name;
+          await adapter.saveFile(relPath, ext === '.md' || !ext ? `# ${title}\n` : '');
+        }
+        await fileBrowser.reload();
+        await loadFile(targetPath, null);
+      },
+      onGoHome: () => {
+        void loadFile('');
+      },
+    });
+    scheduleStickyUpdate();
   }
 
   function applyStickyOffsetsIn(container: HTMLElement) {

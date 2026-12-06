@@ -89,6 +89,8 @@ export interface FileBrowserHost {
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Delegate right-click menu to VS Code's native `webview/context` menu (sidebar only). */
   nativeContextMenu?: boolean;
+  /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
+  canReveal?: boolean;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(): Promise<void>;
 }
@@ -1061,6 +1063,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           : undefined,
         onSearchFolder: host.searchFolder ? (dirPath) => host.searchFolder!(dirPath) : undefined,
         nativeContextMenu: host.nativeContextMenu,
+        canReveal: host.canReveal,
       })
     : null;
 
