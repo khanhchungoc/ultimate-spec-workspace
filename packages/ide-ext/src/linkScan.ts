@@ -128,6 +128,46 @@ export interface ScanResult {
   mentioned: string[];
 }
 
+export type LinkScanResult = ScanResult;
+
+export interface LinkScanner {
+  scanFile(file: ScanFile): void;
+  finish(): LinkScanResult;
+}
+
+/**
+ * Streaming scanner: feed files one by one via `scanFile` so callers never have to
+ * hold the entire workspace's text in memory at once, then call `finish()`.
+ */
+export function createLinkScanner(moves: ScanMove[], opts: ScanOptions): LinkScanner {
+  const prepared = moves.flatMap((m) => {
+    const name = moveName(m.from);
+    if (!name) return [];
+    const isDir = m.isDir !== undefined ? m.isDir : /[\\/]$/.test(m.from);
+    return [{ isDir, forms: formsFor(name, opts.caseInsensitive) }];
+  });
+  const affected: LinkScanResult['affected'] = [];
+  const mentioned: string[] = [];
+
+  return {
+    scanFile(f: ScanFile): void {
+      const moved = opts.mover(f.file) !== null;
+      const haystack = opts.caseInsensitive ? f.text.toLowerCase() : f.text;
+      const mentions = prepared.some((p) => p.forms.some((form) => mentionsForm(haystack, form, p.isDir)));
+      if (!moved && !mentions) return;
+      if (opts.isLinking(f.file)) {
+        const next = opts.rewrite(f);
+        if (next !== null) affected.push({ file: f.file, text: next });
+      } else if (mentions && !moved) {
+        mentioned.push(f.file);
+      }
+    },
+    finish(): LinkScanResult {
+      return { affected, mentioned };
+    },
+  };
+}
+
 /**
  * Candidates are files that contain a moved item's name (with path/token
  * boundaries), or are themselves moved (their own relative links may need
@@ -135,34 +175,19 @@ export interface ScanResult {
  */
 export function scanForLinks(files: Iterable<ScanFile>, moves: ScanMove[], opts: ScanOptions): ScanResult {
   const fileList = Array.isArray(files) ? files : [...files];
-  const prepared = moves.flatMap((m) => {
-    const name = moveName(m.from);
-    if (!name) return [];
+  const resolvedMoves = moves.map((m) => {
+    if (m.isDir !== undefined) return m;
     const normFrom = m.from.replace(/\\/g, '/').replace(/\/+$/, '');
     const fromKey = opts.caseInsensitive ? normFrom.toLowerCase() : normFrom;
     const isDir =
-      m.isDir !== undefined
-        ? m.isDir
-        : /[\\/]$/.test(m.from) ||
-          fileList.some((f) => {
-            const fk = opts.caseInsensitive ? f.file.toLowerCase() : f.file;
-            return fk.startsWith(`${fromKey}/`);
-          });
-    return [{ isDir, forms: formsFor(name, opts.caseInsensitive) }];
+      /[\\/]$/.test(m.from) ||
+      fileList.some((f) => {
+        const fk = opts.caseInsensitive ? f.file.toLowerCase() : f.file;
+        return fk.startsWith(`${fromKey}/`);
+      });
+    return { ...m, isDir };
   });
-  const affected: ScanResult['affected'] = [];
-  const mentioned: string[] = [];
-  for (const f of fileList) {
-    const moved = opts.mover(f.file) !== null;
-    const haystack = opts.caseInsensitive ? f.text.toLowerCase() : f.text;
-    const mentions = prepared.some((p) => p.forms.some((form) => mentionsForm(haystack, form, p.isDir)));
-    if (!moved && !mentions) continue;
-    if (opts.isLinking(f.file)) {
-      const next = opts.rewrite(f);
-      if (next !== null) affected.push({ file: f.file, text: next });
-    } else if (mentions && !moved) {
-      mentioned.push(f.file);
-    }
-  }
-  return { affected, mentioned };
+  const scanner = createLinkScanner(resolvedMoves, opts);
+  for (const f of fileList) scanner.scanFile(f);
+  return scanner.finish();
 }

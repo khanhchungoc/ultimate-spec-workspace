@@ -260,6 +260,15 @@ export interface StorageAdapter {
   saveViewState?(state: unknown): void;
   /** The first load is done: the host may now send messages it held back while the page was unloaded. */
   viewReady?(): void;
+  /** Load persisted undo/redo history snapshot for a file (returns null when none is stored). */
+  loadUndoHistory?(relativePath: string): Promise<UndoHistorySnapshot | null>;
+  /** Persist undo/redo history snapshot for a file. */
+  saveUndoHistory?(relativePath: string, snapshot: UndoHistorySnapshot): Promise<void>;
+}
+
+export interface UndoHistorySnapshot {
+  entries: string[];
+  index: number;
 }
 
 export interface ReviewedScanResult {

@@ -49,7 +49,7 @@ import {
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
-import { mountCodeFileView, type CodeFileView } from './codeFileView.ts';
+import type { CodeFileView } from './codeFileView.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { pulseElement } from './motion.ts';
 import {
@@ -224,7 +224,8 @@ import {
   parseViewState,
   type ViewState,
 } from './viewState.ts';
-import { createFileBrowser, isMarkdownFile } from './fileBrowser.ts';
+import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
+import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
 import { clearSelectionFormatting, detectSelectionFormats, findAdjacentTextBlock } from './richEditHelpers.ts';
@@ -366,7 +367,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
   let reviewedCopyPath = '';
   /** Last reviewed copy written to (or read from) the host, per file. */
-  const persistedReviewed = new Map<string, string>();
+  const persistedReviewed = new LruCache<string, string>(10);
   let pendingReviewedSave: { path: string; text: string } | null = null;
   let reviewedSaveTimer: ReturnType<typeof setTimeout> | null = null;
   /** Floating list of files changed since they were last reviewed (null when the host keeps no copies). */
@@ -390,6 +391,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const toggledDetails = new Set<string>();
   const navHistory = createNavigationHistory();
   const docHistory = createDocumentHistory();
+  let pendingUndoSavePath: string | null = null;
+  let undoSaveTimer: ReturnType<typeof setTimeout> | null = null;
   // Tab state kept by the host so a reloaded page (VS Code unloads hidden tabs) comes back as it was left.
   // Nothing is saved until the first load is done, so a half-built page never overwrites good state.
   let viewStateReady = false;
@@ -904,103 +907,163 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return null;
   }
 
+  const refreshWorkspaceTree = async () => {
+    const nodes = await adapter.listTree();
+    updateTreePaths(nodes);
+    return nodes;
+  };
+
+  type AppFileBrowser = Omit<FileBrowserController, 'el' | 'headerActionsEl' | 'searchEl' | 'runMenuAction'>;
+
   // The file browser is the shared component (also the VS Code sidebar view).
-  // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
-  const fileBrowser = createFileBrowser(document, {
-    searchFolder: searchInFolder,
-    listTree: async () => {
-      const nodes = await adapter.listTree();
-      updateTreePaths(nodes);
-      return nodes;
-    },
-    listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
-    readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
-    open: (path, headingSlug) => {
-      if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
-      // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
-      if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
-      else void loadFile(path, headingSlug);
-    },
-    saveExpandedDirs: (dirs) => {
-      settings = { ...settings, expandedDirs: dirs };
-      void adapter.saveSettings(settings);
-    },
-    saveOutline: (state) => {
-      settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
-      void adapter.saveSettings(settings);
-    },
-    bookmarks: {
-      openBookmark,
-      addBookmarkFromTree,
-      createFolder: (name, parentId) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarkFolders: addFolder(cur.bookmarkFolders ?? [], name, parentId).folders,
-        }));
+  // When the host renders its own sidebar file list, skip mounting the hidden DOM tree,
+  // outline/bookmarks panes, ResizeObserver, and heading cache; keep only lightweight
+  // activity tracking for the toolbar pulse indicator and single-call tree refresh.
+  let drawerSearchEl: HTMLInputElement | null = null;
+  let fileBrowser: AppFileBrowser;
+  if (hostFileList) {
+    const activity = createFileActivityTracker();
+    const activityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const scheduleActivityClear = (path: string, delayMs: number) => {
+      clearTimeout(activityTimers.get(path));
+      activityTimers.set(
+        path,
+        setTimeout(() => {
+          activityTimers.delete(path);
+          updateFileActivityUi();
+        }, delayMs)
+      );
+    };
+    const noop = () => {};
+    fileBrowser = {
+      async reload() {
+        await refreshWorkspaceTree().catch(() => {});
       },
-      renameBookmark: (id, name) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarks: renameBookmark(cur.bookmarks ?? [], id, name),
-        }));
+      render: noop,
+      setActivePath(path) {
+        if (path) activity.markSeen(path);
+        updateFileActivityUi();
       },
-      removeBookmark: (id) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarks: removeBookmark(cur.bookmarks ?? [], id),
-        }));
+      updateHeadings: noop,
+      setActiveHeading: noop,
+      setOutlineState: noop,
+      setBookmarksData: noop,
+      setBookmarksState: noop,
+      revealFolder: noop,
+      setExpandedDirs: noop,
+      recordActivity(path, kind = 'changed', ageMs = 0) {
+        activity.record(path, activePath, kind, Date.now() - ageMs);
+        updateFileActivityUi();
+        if (ageMs < UPDATING_WINDOW_MS) {
+          scheduleActivityClear(path, UPDATING_WINDOW_MS + 50 - ageMs);
+        }
       },
-      renameFolder: (id, name) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarkFolders: renameFolder(cur.bookmarkFolders ?? [], id, name),
-        }));
+      recordActivityBatch(events) {
+        const now = Date.now();
+        for (const ev of events) {
+          activity.record(ev.path, activePath, ev.kind, now);
+          scheduleActivityClear(ev.path, UPDATING_WINDOW_MS + 50);
+        }
+        if (events.length > 0) updateFileActivityUi();
       },
-      deleteFolder: (id, mode) => {
-        updateBookmarkSettings((cur) => {
-          const res = deleteFolder(cur.bookmarkFolders ?? [], cur.bookmarks ?? [], id, mode);
-          return { ...cur, bookmarkFolders: res.folders, bookmarks: res.bookmarks };
-        });
+      isUpdating: (path) => activity.isUpdating(path),
+      setReviewState: noop,
+    };
+  } else {
+    // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
+    const mountedBrowser = createFileBrowser(document, {
+      searchFolder: searchInFolder,
+      listTree: refreshWorkspaceTree,
+      listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
+      readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
+      open: (path, headingSlug) => {
+        if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
+        // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
+        if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
+        else void loadFile(path, headingSlug);
       },
-      moveBookmark: (id, targetFolderId) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarks: moveBookmark(cur.bookmarks ?? [], id, targetFolderId, cur.bookmarkFolders ?? []),
-        }));
-      },
-      moveFolder: (id, targetFolderId) => {
-        updateBookmarkSettings((cur) => ({
-          ...cur,
-          bookmarkFolders: moveFolder(cur.bookmarkFolders ?? [], id, targetFolderId),
-        }));
-      },
-      saveState: (state) => {
-        settings = {
-          ...settings,
-          bookmarksOpen: state.open,
-          bookmarksHeight: state.height,
-          collapsedBookmarkFolders: state.collapsedFolderIds,
-        };
+      saveExpandedDirs: (dirs) => {
+        settings = { ...settings, expandedDirs: dirs };
         void adapter.saveSettings(settings);
       },
-      confirmDeleteFolder: confirmDeleteBookmarkFolder,
-    },
-    onActivityChange: () => updateFileActivityUi(),
-    onAddFileNote: (path, anchor) =>
-      openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
-    fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
-    addWorkspaceFolder: adapter.addWorkspaceFolder,
-    removeWorkspaceFolder: adapter.removeWorkspaceFolder,
-  });
-  drawerEl.appendChild(fileBrowser.el);
-  // Docked panel: no pin or close, the toolbar button is the only toggle.
-  if (!dockedPanel) fileBrowser.headerActionsEl.insertAdjacentHTML(
-    'beforeend',
-    `<button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
-     <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>`
-  );
+      saveOutline: (state) => {
+        settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
+        void adapter.saveSettings(settings);
+      },
+      bookmarks: {
+        openBookmark,
+        addBookmarkFromTree,
+        createFolder: (name, parentId) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarkFolders: addFolder(cur.bookmarkFolders ?? [], name, parentId).folders,
+          }));
+        },
+        renameBookmark: (id, name) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarks: renameBookmark(cur.bookmarks ?? [], id, name),
+          }));
+        },
+        removeBookmark: (id) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarks: removeBookmark(cur.bookmarks ?? [], id),
+          }));
+        },
+        renameFolder: (id, name) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarkFolders: renameFolder(cur.bookmarkFolders ?? [], id, name),
+          }));
+        },
+        deleteFolder: (id, mode) => {
+          updateBookmarkSettings((cur) => {
+            const res = deleteFolder(cur.bookmarkFolders ?? [], cur.bookmarks ?? [], id, mode);
+            return { ...cur, bookmarkFolders: res.folders, bookmarks: res.bookmarks };
+          });
+        },
+        moveBookmark: (id, targetFolderId) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarks: moveBookmark(cur.bookmarks ?? [], id, targetFolderId, cur.bookmarkFolders ?? []),
+          }));
+        },
+        moveFolder: (id, targetFolderId) => {
+          updateBookmarkSettings((cur) => ({
+            ...cur,
+            bookmarkFolders: moveFolder(cur.bookmarkFolders ?? [], id, targetFolderId),
+          }));
+        },
+        saveState: (state) => {
+          settings = {
+            ...settings,
+            bookmarksOpen: state.open,
+            bookmarksHeight: state.height,
+            collapsedBookmarkFolders: state.collapsedFolderIds,
+          };
+          void adapter.saveSettings(settings);
+        },
+        confirmDeleteFolder: confirmDeleteBookmarkFolder,
+      },
+      onActivityChange: () => updateFileActivityUi(),
+      onAddFileNote: (path, anchor) =>
+        openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
+      fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
+      addWorkspaceFolder: adapter.addWorkspaceFolder,
+      removeWorkspaceFolder: adapter.removeWorkspaceFolder,
+    });
+    drawerEl.appendChild(mountedBrowser.el);
+    // Docked panel: no pin or close, the toolbar button is the only toggle.
+    if (!dockedPanel) mountedBrowser.headerActionsEl.insertAdjacentHTML(
+      'beforeend',
+      `<button class="sb-btn sb-btn-compact" id="sb-drawer-pin" type="button" aria-pressed="false" aria-label="Pin files drawer" title="Pin / Unpin Drawer">${iconSvg('pin', 14)}</button>
+       <button class="sb-btn sb-btn-compact" id="sb-drawer-close" type="button" aria-label="Close files drawer" title="Close (Esc)">${iconSvg('close', 14)}</button>`
+    );
+    drawerSearchEl = mountedBrowser.searchEl;
+    fileBrowser = mountedBrowser;
+  }
   const drawerPinBtnEl = container.querySelector('#sb-drawer-pin') as HTMLButtonElement | null;
-  const drawerSearchEl = fileBrowser.searchEl;
   const settingsPopEl = container.querySelector('#sb-settings-pop') as HTMLElement;
   const conflictHostEl = container.querySelector('#sb-conflict-host') as HTMLElement;
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
@@ -1437,11 +1500,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jumpPill.setLeftOffset(offset);
   }
 
+  function flushUndoHistorySave() {
+    if (undoSaveTimer) {
+      clearTimeout(undoSaveTimer);
+      undoSaveTimer = null;
+    }
+    const path = pendingUndoSavePath;
+    pendingUndoSavePath = null;
+    if (!path || !adapter.saveUndoHistory || path !== activePath || !isMarkdownFile(path)) return;
+    const snap = docHistory.exportSnapshot();
+    if (snap.entries.length === 0) return;
+    void adapter.saveUndoHistory(path, snap).catch(() => {});
+  }
+
+  function scheduleSaveUndoHistory() {
+    if (!adapter.saveUndoHistory || !activePath || !isMarkdownFile(activePath)) return;
+    pendingUndoSavePath = activePath;
+    if (undoSaveTimer) clearTimeout(undoSaveTimer);
+    undoSaveTimer = setTimeout(() => {
+      flushUndoHistorySave();
+    }, 250);
+  }
+
   /** Put the whole open file back to its last reviewed copy and save it. */
   function rejectAllToReviewed() {
     clearFlashTimer();
     currentText = lastReviewedText;
-    docHistory.push(currentText);
+    if (docHistory.push(currentText)) scheduleSaveUndoHistory();
     recomputeDiffs();
     isDirty = true;
     void guardedSave(activePath, currentText).then((ok) => {
@@ -1795,11 +1880,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activePath === relPath) activeCodeView?.setBaseline(baseline);
   }
 
-  function mountCodeFile(relPath: string) {
+  async function mountCodeFile(relPath: string, loadSeq: number) {
     const host = document.createElement('div');
     host.className = 'sb-code-file';
     formatBtnEl.hidden = getFileExtension(relPath) !== '.json';
     docEl.appendChild(host);
+    const { mountCodeFileView } = await import('./codeFileView.ts');
+    if (loadSeq !== activeLoadSeq || activePath !== relPath || !host.isConnected) return;
     activeCodeView = mountCodeFileView(host, {
       text: currentText,
       ext: getFileExtension(relPath),
@@ -1857,6 +1944,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearFlashTimer();
     endCompareState();
     flushReviewedCopySave();
+    flushUndoHistorySave();
     reviewedCopyPath = '';
     linkController.closeAll();
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
@@ -2077,7 +2165,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setFilepath(relPath);
       docEl.innerHTML = '';
       rawDocBtnEl.hidden = true;
-      mountCodeFile(relPath);
+      await mountCodeFile(relPath, loadSeq);
+      if (loadSeq !== activeLoadSeq) return;
       updateSaveUi();
       scheduleStickyUpdate();
       return;
@@ -2135,6 +2224,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     htmlDiagrams = diagramPaths.length > 0 ? await adapter.readHtmlDiagrams(relPath, diagramPaths) : {};
     if (loadSeq !== activeLoadSeq) return;
     docHistory.reset(currentText);
+    if (adapter.loadUndoHistory) {
+      void adapter
+        .loadUndoHistory(relPath)
+        .then((snap) => {
+          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          if (docHistory.canUndo() || docHistory.canRedo()) return;
+          if (docHistory.restoreSnapshot(snap, currentText)) {
+            updateSaveUi();
+          }
+        })
+        .catch(() => {});
+    }
     recomputeDiffs();
     updateSaveUi();
     const savedLayout = layoutFor(options?.restore ?? null, relPath, currentText);
@@ -2473,7 +2574,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         lastReviewedText = nextText;
       }
       currentText = nextText;
-      docHistory.push(nextText);
+      if (docHistory.push(nextText)) scheduleSaveUndoHistory();
       isDirty = nextText !== savedText;
     }
   }
@@ -2497,6 +2598,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       return;
     }
+    scheduleSaveUndoHistory();
     const prevScrollTop = docEl.scrollTop;
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
@@ -6361,7 +6463,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scheduleDrawerHoverClose() {
-    if (drawerPinned || drawerEl.classList.contains('is-resizing') || document.activeElement === drawerSearchEl) {
+    if (
+      drawerPinned ||
+      drawerEl.classList.contains('is-resizing') ||
+      (drawerSearchEl !== null && document.activeElement === drawerSearchEl)
+    ) {
       return;
     }
     drawerHoverTimer = setTimeout(() => {
@@ -8082,12 +8188,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
   adapter.onTreeChanged?.(() => {
     void fileBrowser.reload();
-    if (hostFileList) {
-      void adapter
-        .listTree()
-        .then((nodes) => updateTreePaths(nodes))
-        .catch(() => {});
-    }
   });
   adapter.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
@@ -8140,24 +8240,63 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rejectAllInPage: () => rejectAllToReviewed(),
     leftOffset: () => bottomLeftOffset(),
   });
+  let changesStartRequested = false;
+  let changesStarted = false;
+  let changesStartHandle: number | ReturnType<typeof setTimeout> | null = null;
+  let changesStartUsesIdle = false;
+
+  function cancelPendingChangesStart() {
+    if (changesStartHandle === null) return;
+    if (changesStartUsesIdle) {
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (typeof cic === 'function') cic(changesStartHandle as number);
+    } else {
+      clearTimeout(changesStartHandle as ReturnType<typeof setTimeout>);
+    }
+    changesStartHandle = null;
+  }
+
+  function scheduleChangesStart() {
+    if (!changes || changesStarted || changesStartHandle !== null || document.hidden) return;
+    const run = () => {
+      changesStartHandle = null;
+      if (!changes || changesStarted || document.hidden) return;
+      changesStarted = true;
+      changes.start();
+    };
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === 'function') {
+      changesStartUsesIdle = true;
+      changesStartHandle = ric(run, { timeout: 1500 });
+    } else {
+      changesStartUsesIdle = false;
+      changesStartHandle = setTimeout(run, 150);
+    }
+  }
   window.addEventListener('resize', () => syncBottomLeftBars(), { passive: true });
 
   // Closing the tab or window: write any pending reviewed copy now.
   window.addEventListener('pagehide', () => {
     flushReviewedCopySave();
+    flushUndoHistorySave();
     flushViewState();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      cancelPendingChangesStart();
       flushReviewedCopySave();
+      flushUndoHistorySave();
       flushViewState();
-    }
-    // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
-    else if (hostFileList) {
-      void adapter
-        .listTree()
-        .then((nodes) => updateTreePaths(nodes))
-        .catch(() => {});
+    } else {
+      if (changesStartRequested && !changesStarted) scheduleChangesStart();
+      // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
+      if (hostFileList) {
+        void refreshWorkspaceTree().catch(() => {});
+      }
     }
   });
 
@@ -8305,10 +8444,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ideTheme = await adapter.getTheme();
     }
     applySettings({ ...loadedSettings, ideTheme: loadedSettings.ideTheme ?? ideTheme });
-    void adapter
-      .listTree()
-      .then((nodes) => updateTreePaths(nodes))
-      .catch(() => {});
+    void refreshWorkspaceTree().catch(() => {});
     const initial = await adapter.getActivePath();
     // State from before this page was unloaded. The host's current file wins; edits made on a
     // file that has since been moved still come back (the move keeps the same text).
@@ -8334,7 +8470,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (saved?.review && !reviewMode) setReviewMode(true, saved.review);
     changes?.layout();
-    changes?.start();
+    changesStartRequested = true;
+    scheduleChangesStart();
   })().then(
     () => {
       startupSettled = true;
