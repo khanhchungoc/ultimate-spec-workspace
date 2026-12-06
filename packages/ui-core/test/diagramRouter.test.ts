@@ -895,7 +895,7 @@ test('mountDiagramCard renders Mermaid inside a scoped offscreen container and r
       capturedContainer = container as unknown as MockElement;
       if (container) {
         const errSvg = doc.createElement('svg');
-        errSvg.id = `d${id}`;
+        (errSvg as unknown as { id: string }).id = `d${id}`;
         errSvg.innerHTML = '<text>Syntax error in text</text>';
         (container as unknown as MockElement).appendChild(errSvg);
       }

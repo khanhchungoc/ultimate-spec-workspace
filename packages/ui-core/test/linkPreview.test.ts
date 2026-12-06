@@ -483,7 +483,7 @@ test('createLinkActionController preserves and restores underlying document scro
   winScrollY = 0;
   root.scrollTop = 0;
   docEl.scrollTop = 0;
-  (doc.documentElement as unknown as { scrollTop: number }).scrollTop = 0;
+  ((doc as unknown as { documentElement: { scrollTop: number } }).documentElement).scrollTop = 0;
 
   const modalCloseBtn = root.querySelector('[data-link-act="close"]')!;
   modalCloseBtn.click();
@@ -492,7 +492,7 @@ test('createLinkActionController preserves and restores underlying document scro
   assert.equal(winScrollY, 640);
   assert.equal(root.scrollTop, 180);
   assert.equal(docEl.scrollTop, 95);
-  assert.equal((doc.documentElement as unknown as { scrollTop: number }).scrollTop, 640);
+  assert.equal(((doc as unknown as { documentElement: { scrollTop: number } }).documentElement).scrollTop, 640);
 
   // 2. Open and close with Escape after scroll is disturbed while modal is open
   await controller.handleLinkClick(
