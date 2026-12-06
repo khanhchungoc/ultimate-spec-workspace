@@ -1,3 +1,4 @@
+import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
 
@@ -251,6 +252,10 @@ export interface StorageAdapter {
   onSettingsChanged?(callback: (settings: UserSettings) => void): () => void;
   /** Reveal and expand a folder in the host's sidebar file browser (when sidebarFileBrowser is true). */
   revealFolder?(relativePath: string): Promise<void>;
+  /** Workspace-scoped file access history (newest first). */
+  getAccessHistory?(): Promise<AccessHistoryEntry[]>;
+  saveAccessHistory?(entries: AccessHistoryEntry[]): Promise<void>;
+  onAccessHistoryChanged?(callback: (entries: AccessHistoryEntry[]) => void): () => void;
   /**
    * State this tab saved earlier (see `ui/viewState.ts`), read once at startup. A host that unloads
    * hidden tabs and reloads them later (VS Code) keeps it across the reload; untrusted, so the page validates it.
