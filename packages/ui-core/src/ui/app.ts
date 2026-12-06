@@ -392,6 +392,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let pendingQuoteBlock: SpecBlock | null = null;
   // Review mode: temporary notes for the agent chat. In memory only; cleared on exit.
   let reviewMode = false;
+  let canSendToChat = false;
   let reviewHoverEl: HTMLElement | null = null;
   let reviewNotes: ReviewNote[] = [];
   let reviewTray: ReviewTrayController | null = null;
@@ -6676,6 +6677,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (text) void adapter.copyToClipboard(text, label);
   }
 
+  function collectReviewFilePaths(notes: readonly ReviewNote[]): string[] {
+    const seen = new Set<string>();
+    for (const n of notes) {
+      const target = n.snipPath || (n.kind === 'file' ? n.path : '');
+      if (target) seen.add(target);
+    }
+    return Array.from(seen);
+  }
+
+  function sendReviewNotesToChat(preserveFocus: boolean) {
+    if (!canSendToChat || !adapter.sendToChat) return;
+    const text = formatReviewNotesForChat(reviewNotes);
+    if (!text) return;
+    void adapter
+      .sendToChat({ text, filePaths: collectReviewFilePaths(reviewNotes), preserveFocus })
+      .catch(() => undefined);
+  }
+
   function renderReviewTray() {
     reviewTray?.render({
       count: reviewNotes.length,
@@ -6703,6 +6722,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderReviewTray();
     paintReviewMarks();
     copyReviewNotes();
+    sendReviewNotesToChat(true);
   }
 
   function setReviewMode(on: boolean, restored?: { notes: ReviewNote[]; snipSeq: number }) {
@@ -6732,6 +6752,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (restored) reviewNotes = restored.notes;
       reviewTray = createReviewTray(document, {
         onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
+        ...(canSendToChat ? { onSendToChat: () => sendReviewNotesToChat(false) } : {}),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -9308,6 +9329,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       initialHeading = boot.initialHeading;
       initialFileText = boot.initialFileText;
       initialReviewedCopy = boot.initialReviewedCopy;
+      canSendToChat = Boolean(adapter.sendToChat && boot.canSendToChat);
     } else {
       [loadedSettings, root, loadedHistory] = await Promise.all([
         adapter.getSettings(),
