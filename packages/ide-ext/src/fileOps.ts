@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { makeMover, rewriteLinks, type Move } from './linkRewrite';
-import { isBinaryExtension, looksBinary, MAX_SCAN_BYTES, scanForLinks, type ScanFile } from './linkScan';
+import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES, type ScanFile } from './linkScan';
 
 /**
  * File management for both file lists (the spec browser's Files drawer and
@@ -134,19 +134,17 @@ export function createFileOps(deps: FileOpsDeps) {
     }
   }
 
-  /** Reads all files with bounded concurrency. */
-  async function readAll(files: string[], limit = 32): Promise<ScanFile[]> {
-    const out: ScanFile[] = [];
+  /** Reads files with bounded concurrency and feeds each to `onFile` without holding all text in RAM. */
+  async function streamFiles(files: string[], onFile: (file: ScanFile) => void, limit = 32): Promise<void> {
     let next = 0;
     const worker = async () => {
       while (next < files.length) {
         const file = files[next++];
         const text = await readText(file);
-        if (text !== null) out.push({ file, text });
+        if (text !== null) onFile({ file: slash(file), text });
       }
     };
     await Promise.all(Array.from({ length: Math.min(limit, files.length) }, worker));
-    return out;
   }
 
   /**
@@ -162,8 +160,7 @@ export function createFileOps(deps: FileOpsDeps) {
       if (v === undefined) seen.set(p, (v = fs.existsSync(p)));
       return v;
     };
-    const files = (await readAll(await deps.listWorkspaceFiles())).map((f) => ({ file: slash(f.file), text: f.text }));
-    const found = scanForLinks(files, slashed, {
+    const scanner = createLinkScanner(slashed, {
       caseInsensitive: isWin,
       mover,
       isLinking: (f) => LINKING_EXTENSIONS.has(path.extname(f).toLowerCase()),
@@ -172,6 +169,8 @@ export function createFileOps(deps: FileOpsDeps) {
         return rewriteLinks(f.text, f.file, newS, mover, { root: slash(deps.rootOf(f.file)), exists: cachedExists });
       },
     });
+    await streamFiles(await deps.listWorkspaceFiles(), (f) => scanner.scanFile(f));
+    const found = scanner.finish();
     const rel = (abs: string) => deps.toRel(abs) || path.basename(abs);
     return {
       plan: found.affected.map((a) => {

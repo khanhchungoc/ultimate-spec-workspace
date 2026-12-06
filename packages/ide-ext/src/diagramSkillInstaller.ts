@@ -176,6 +176,8 @@ export function decideSkillPrompt(
 ): PromptDecision {
   if (!bundledVersion || !parseSemver(bundledVersion)) return { kind: 'none' };
   if (state.dismissed) return { kind: 'none' };
+  // Fast-path: already prompted for this bundled version, skip probing runtime directories.
+  if (state.promptedVersion === bundledVersion) return { kind: 'none' };
 
   const dests = getUserSkillDestinations(homeDir);
   let existingCount = 0;
@@ -224,10 +226,6 @@ export function decideSkillPrompt(
     if (!state.installedVersion && symlinkCount > 0 && needsUpgradeCount === 0) {
       return { kind: 'none' };
     }
-    // Only prompt once per bundled version unless the user triggers the command manually.
-    if (state.promptedVersion === bundledVersion) {
-      return { kind: 'none' };
-    }
     const currentVersion = lowestCopyVersion || state.installedVersion || 'older';
     if (needsUpgradeCount > 0) {
       return { kind: 'update', bundledVersion, currentVersion };
@@ -239,10 +237,6 @@ export function decideSkillPrompt(
     return { kind: 'none' };
   }
 
-  // Fresh user: prompt once per bundled version (unless dismissed).
-  if (state.promptedVersion === bundledVersion) {
-    return { kind: 'none' };
-  }
   return { kind: 'install', bundledVersion };
 }
 

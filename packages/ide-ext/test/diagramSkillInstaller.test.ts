@@ -153,3 +153,29 @@ test('decideSkillPrompt handles fresh install, updates, dismissals, and symlinke
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('decideSkillPrompt fast-path skips runtime directory probing when promptedVersion matches bundledVersion', async () => {
+  const { syncBuiltinESMExports } = await import('node:module');
+  const fsMod = (await import('node:fs')).default;
+  const originalLstatSync = fsMod.lstatSync;
+  let lstatCalls = 0;
+
+  fsMod.lstatSync = ((...args: Parameters<typeof fs.lstatSync>) => {
+    lstatCalls++;
+    return originalLstatSync(...args);
+  }) as typeof fs.lstatSync;
+  syncBuiltinESMExports();
+
+  try {
+    const decision = decideSkillPrompt('1.7.0', { promptedVersion: '1.7.0' }, '/nonexistent-home');
+    assert.deepEqual(decision, { kind: 'none' });
+    assert.equal(lstatCalls, 0);
+
+    // Sanity check: when promptedVersion differs, runtime directories ARE probed
+    decideSkillPrompt('1.7.0', { promptedVersion: '1.6.0' }, '/nonexistent-home');
+    assert.equal(lstatCalls, ALL_SKILL_RUNTIMES.length);
+  } finally {
+    fsMod.lstatSync = originalLstatSync;
+    syncBuiltinESMExports();
+  }
+});

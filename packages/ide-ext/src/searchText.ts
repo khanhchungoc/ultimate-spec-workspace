@@ -68,7 +68,10 @@ export interface SearchWorkspaceTextOptions {
   maxBytes?: number;
   scope?: 'spec' | 'full';
   withinPath?: string;
+  signal?: AbortSignal;
 }
+
+const SEARCH_CONCURRENCY = 16;
 
 function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, '/');
@@ -99,17 +102,112 @@ function makeSnippet(line: string, matchIndex: number, queryLen: number): string
   return `${prefix}${trimmed.slice(start, end)}${suffix}`;
 }
 
+interface CandidateFile {
+  absPath: string;
+  relPath: string;
+}
+
+interface SingleFileResult {
+  scanned: boolean;
+  hits: TextHit[];
+}
+
+async function searchSingleFile(
+  candidate: CandidateFile,
+  qLower: string,
+  queryLen: number,
+  maxBytes: number,
+  maxHits: number,
+  signal?: AbortSignal
+): Promise<SingleFileResult | null> {
+  if (signal?.aborted) return null;
+
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(candidate.absPath);
+  } catch {
+    return null;
+  }
+  if (signal?.aborted || !stat.isFile() || stat.size > maxBytes) return null;
+
+  let buf: Buffer;
+  try {
+    buf = signal
+      ? await fs.promises.readFile(candidate.absPath, { signal })
+      : await fs.promises.readFile(candidate.absPath);
+  } catch {
+    return null;
+  }
+  if (signal?.aborted || buf.length > maxBytes || hasNulByte(buf)) return null;
+
+  const text = buf.toString('utf8');
+  if (!text.toLowerCase().includes(qLower)) {
+    return { scanned: true, hits: [] };
+  }
+
+  const isMarkdown = /\.(md|markdown)$/i.test(candidate.relPath);
+  const lines = text.split(/\r?\n/);
+  const hits: TextHit[] = [];
+
+  let currentHeadingSlug: string | undefined;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (signal?.aborted) return null;
+    const line = lines[i];
+
+    if (isMarkdown) {
+      if (fenceChar) {
+        const closeMatch = line.match(/^\s*(`+|~+)\s*$/);
+        if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+      } else {
+        const openMatch = line.match(/^\s*(`{3,}|~{3,})/);
+        if (openMatch) {
+          fenceChar = openMatch[1][0] as '`' | '~';
+          fenceLen = openMatch[1].length;
+        } else {
+          const headingMatch = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+          if (headingMatch) {
+            const slug = slugifyHeading(headingMatch[2].trim());
+            if (slug) currentHeadingSlug = slug;
+          }
+        }
+      }
+    }
+
+    const matchIdx = line.toLowerCase().indexOf(qLower);
+    if (matchIdx === -1) continue;
+
+    hits.push({
+      path: candidate.relPath,
+      line: i + 1,
+      snippet: makeSnippet(line, matchIdx, queryLen),
+      ...(currentHeadingSlug ? { headingSlug: currentHeadingSlug } : {}),
+    });
+    if (hits.length >= maxHits) break;
+  }
+
+  return { scanned: true, hits };
+}
+
 /**
  * Host-side full-text search across non-code workspace files.
  * `files` may contain absolute paths or paths relative to `rootDir`.
  * Returned `TextHit.path` values are workspace-relative (forward slashes).
  */
-export function searchWorkspaceText(
+export async function searchWorkspaceText(
   rootDir: string,
   files: readonly string[],
   query: string,
   opts: SearchWorkspaceTextOptions = {}
-): TextHit[] {
+): Promise<TextHit[]> {
+  const signal = opts.signal;
+  if (signal?.aborted) return [];
+
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return [];
 
@@ -121,12 +219,10 @@ export function searchWorkspaceText(
   const qLower = trimmedQuery.toLowerCase();
   const scope = opts.scope ?? 'spec';
   const withinPath = opts.withinPath ? normalizeSlashes(opts.withinPath).replace(/^\.\//, '').replace(/\/$/, '') : '';
-  const hits: TextHit[] = [];
-  let scannedFiles = 0;
 
+  const candidates: CandidateFile[] = [];
   for (const fileEntry of files) {
-    if (hits.length >= limit || scannedFiles >= maxFiles) break;
-
+    if (signal?.aborted) return [];
     const absPath = path.isAbsolute(fileEntry) ? fileEntry : path.resolve(rootDir, fileEntry);
     const relPath = normalizeSlashes(
       path.isAbsolute(fileEntry) ? path.relative(rootDir, absPath) : fileEntry
@@ -136,65 +232,34 @@ export function searchWorkspaceText(
     if (isBinaryExtension(absPath)) continue;
     if (scope === 'spec' && !isSpecSearchFile(relPath)) continue;
 
-    let stat: fs.Stats;
-    try {
-      stat = fs.statSync(absPath);
-    } catch {
-      continue;
-    }
-    if (!stat.isFile() || stat.size > maxBytes) continue;
+    candidates.push({ absPath, relPath });
+  }
 
-    let buf: Buffer;
-    try {
-      buf = fs.readFileSync(absPath);
-    } catch {
-      continue;
-    }
-    if (buf.length > maxBytes || hasNulByte(buf)) continue;
+  const hits: TextHit[] = [];
+  let scannedFiles = 0;
 
-    scannedFiles++;
-    const text = buf.toString('utf8');
-    const isMarkdown = /\.(md|markdown)$/i.test(relPath);
-    const lines = text.split(/\r?\n/);
+  for (let start = 0; start < candidates.length; start += SEARCH_CONCURRENCY) {
+    if (signal?.aborted) return [];
+    if (hits.length >= limit || scannedFiles >= maxFiles) break;
 
-    let currentHeadingSlug: string | undefined;
-    let fenceChar: '`' | '~' | null = null;
-    let fenceLen = 0;
+    const remainingHits = limit - hits.length;
+    const batch = candidates.slice(start, start + SEARCH_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map((candidate) =>
+        searchSingleFile(candidate, qLower, trimmedQuery.length, maxBytes, remainingHits, signal)
+      )
+    );
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+    if (signal?.aborted) return [];
 
-      if (isMarkdown) {
-        if (fenceChar) {
-          const closeMatch = line.match(/^\s*(`+|~+)\s*$/);
-          if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
-            fenceChar = null;
-            fenceLen = 0;
-          }
-        } else {
-          const openMatch = line.match(/^\s*(`{3,}|~{3,})/);
-          if (openMatch) {
-            fenceChar = openMatch[1][0] as '`' | '~';
-            fenceLen = openMatch[1].length;
-          } else {
-            const headingMatch = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
-            if (headingMatch) {
-              const slug = slugifyHeading(headingMatch[2].trim());
-              if (slug) currentHeadingSlug = slug;
-            }
-          }
-        }
+    for (const res of results) {
+      if (!res || !res.scanned) continue;
+      if (scannedFiles >= maxFiles) break;
+      scannedFiles++;
+      for (const hit of res.hits) {
+        hits.push(hit);
+        if (hits.length >= limit) break;
       }
-
-      const matchIdx = line.toLowerCase().indexOf(qLower);
-      if (matchIdx === -1) continue;
-
-      hits.push({
-        path: relPath,
-        line: i + 1,
-        snippet: makeSnippet(line, matchIdx, trimmedQuery.length),
-        ...(currentHeadingSlug ? { headingSlug: currentHeadingSlug } : {}),
-      });
       if (hits.length >= limit) break;
     }
   }
