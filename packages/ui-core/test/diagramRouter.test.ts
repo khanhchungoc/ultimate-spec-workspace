@@ -8,6 +8,7 @@ import {
 } from '../src/diagrams/diagramRouter.ts';
 import { DIAGRAM_HOST_TIMEOUTS } from '../src/diagrams/diagramRouter.ts';
 import { injectDiagramHostScript } from '../src/diagrams/diagramInteraction.ts';
+import { injectSandboxCsp, SANDBOX_CSP_META } from '../src/diagrams/htmlPreview.ts';
 import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
@@ -168,6 +169,7 @@ class MockDocument {
   body: MockElement;
   defaultView: unknown = null;
   fullscreenElement: MockElement | null = null;
+  activeElement: MockElement | null = null;
   private listeners = new Map<string, Array<(ev: unknown) => void>>();
   constructor() {
     this.body = new MockElement('body', this);
@@ -263,10 +265,12 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   assert.ok(iframe);
   assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
   assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
-  assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Init</body></html>'));
+  assert.ok(iframe.srcdoc.includes(SANDBOX_CSP_META));
+  assert.equal(iframe.srcdoc, injectDiagramHostScript(injectSandboxCsp('<html><body>Init</body></html>')));
 
   handle.updateContent('<html><body>Updated</body></html>');
-  assert.equal(iframe.srcdoc, injectDiagramHostScript('<html><body>Updated</body></html>'));
+  assert.ok(iframe.srcdoc.includes(SANDBOX_CSP_META));
+  assert.equal(iframe.srcdoc, injectDiagramHostScript(injectSandboxCsp('<html><body>Updated</body></html>')));
 
   const hostMock = host as unknown as MockElement;
   const buttons = hostMock.findAll((el) => el.tagName === 'BUTTON');
@@ -475,7 +479,9 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
   assert.ok(iframe, 'expected Ultimate Diagram iframe to be mounted');
   assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
   assert.equal(iframe.getAttribute('data-ultimate-kind'), 'flowchart');
+  assert.ok(String(iframe.srcdoc).includes(SANDBOX_CSP_META));
   assert.ok(String(iframe.srcdoc).includes('name="sb-mermaid-host"'));
+  assert.doesNotMatch(String(iframe.srcdoc), /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|127\.0\.0\.1/);
 
   const hostMock = host as unknown as MockElement;
   const card = hostMock.findAll((el) => el.className.includes('sb-diagram-card'))[0];
@@ -718,6 +724,7 @@ test('html card: save ok / invalid / oversize / throw / no callback / foreign so
   });
   try {
     const m = mounted(s);
+    s.doc.activeElement = m.iframe;
     const html2 = VALID_HTML + '<!-- v2 -->';
     m.send({ type: 'save-html-diagram', html: html2 });
     await tick();
@@ -747,6 +754,43 @@ test('html card: save ok / invalid / oversize / throw / no callback / foreign so
     m.send({ type: 'save-html-diagram', html: VALID_HTML });
     await tick();
     assert.deepEqual(m.posted.at(-1), { type: 'save-failed', message: 'Saving is not available here' });
+  } finally {
+    restore(s);
+  }
+});
+
+test('html card: blocks unsolicited save-html-diagram without user interaction, allows after focus/pointerdown or requestSave', async () => {
+  const saved: Array<[string, string]> = [];
+  const s = setupHosted('html', {
+    onSaveHtmlDiagram: (p, h) => {
+      saved.push([p, h]);
+    },
+  });
+  try {
+    const m = mounted(s);
+    // Unsolicited save with no focus and no recent user interaction is rejected.
+    m.send({ type: 'save-html-diagram', html: VALID_HTML });
+    await tick();
+    assert.equal(saved.length, 0);
+    assert.deepEqual(m.posted.at(-1), {
+      type: 'save-failed',
+      message: 'Save requires active user interaction with the diagram',
+    });
+
+    // Host-initiated requestSave() succeeds even when iframe is not focused.
+    m.send({ type: 'diagram-host-ready', version: 1, mode: 'html' });
+    m.send({ type: 'diagram-dirty', dirty: true });
+    const req = s.handle.requestSave();
+    m.send({ type: 'save-html-diagram', html: VALID_HTML + '<!-- host -->' });
+    assert.equal(await req, true);
+    assert.equal(saved.length, 1);
+
+    // Recent pointerdown interaction inside the iframe authorizes save.
+    m.iframe.dispatchEvent('pointerdown');
+    m.send({ type: 'save-html-diagram', html: VALID_HTML + '<!-- pointer -->' });
+    await tick();
+    assert.equal(saved.length, 2);
+    assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
   } finally {
     restore(s);
   }

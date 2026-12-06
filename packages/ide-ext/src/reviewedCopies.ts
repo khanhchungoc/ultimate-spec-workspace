@@ -18,6 +18,7 @@ interface IndexEntry {
 export interface ReviewedCopyOptions {
   maxEntries?: number;
   maxBytes?: number;
+  maxAgeMs?: number;
   now?: () => number;
   /** Debounce delay in ms for persisting `index.json` on single mutations (0 = immediate). */
   indexFlushMs?: number;
@@ -25,6 +26,8 @@ export interface ReviewedCopyOptions {
 
 export const DEFAULT_MAX_ENTRIES = 5000;
 export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+export const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_AGE_MS = DEFAULT_MAX_AGE_MS;
 export const DEFAULT_INDEX_FLUSH_MS = 250;
 
 export interface ReviewedCopyStore {
@@ -38,6 +41,8 @@ export interface ReviewedCopyStore {
   delete(key: string): Promise<void>;
   /** Forget many copies, saving the index once (no-op for absent keys). */
   deleteMany(keys: string[]): Promise<void>;
+  /** Remove all stored copies and the index file. */
+  clearAll(): Promise<void>;
   /** Write any pending index updates to disk immediately. */
   flush(): Promise<void>;
   /** All keys that have a copy. */
@@ -51,6 +56,7 @@ export interface ReviewedCopyStore {
 export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions = {}): ReviewedCopyStore {
   const maxEntries = opts.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+  const maxAgeMs = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   const now = opts.now ?? (() => Date.now());
   const indexFlushMs = Math.max(0, opts.indexFlushMs ?? DEFAULT_INDEX_FLUSH_MS);
   const indexPath = path.join(dir, 'index.json');
@@ -66,6 +72,22 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     return next;
   };
 
+  const isExpired = (entry: IndexEntry, ts: number): boolean =>
+    maxAgeMs > 0 && (typeof entry.used !== 'number' || ts - entry.used > maxAgeMs);
+
+  async function pruneExpired(idx: Record<string, IndexEntry>): Promise<boolean> {
+    if (maxAgeMs <= 0) return false;
+    const ts = now();
+    let pruned = false;
+    for (const key of Object.keys(idx)) {
+      if (isExpired(idx[key], ts)) {
+        await removeEntry(idx, key);
+        pruned = true;
+      }
+    }
+    return pruned;
+  }
+
   function loadIndex(): Promise<Record<string, IndexEntry>> {
     if (index) return Promise.resolve(index);
     if (!indexPromise) {
@@ -75,6 +97,9 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
           index = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         } catch {
           index = {}; // Missing or damaged: start empty (files simply get a fresh baseline).
+        }
+        if (await pruneExpired(index!)) {
+          await markDirty(false);
         }
         return index!;
       })();
@@ -132,6 +157,7 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     serial(async () => {
       if (!entries.length) return;
       const idx = await loadIndex();
+      await pruneExpired(idx);
       await fsp.mkdir(dir, { recursive: true });
       for (const { key, text } of entries) {
         if (Buffer.byteLength(text, 'utf8') > maxBytes) {
@@ -169,16 +195,46 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
 
     deleteMany: (keys) => applyDeleteMany(keys, true),
 
+    clearAll: () =>
+      serial(async () => {
+        clearFlushTimer();
+        const idx = await loadIndex();
+        for (const key of Object.keys(idx)) {
+          await removeEntry(idx, key);
+        }
+        dirty = false;
+        await fsp.rm(indexPath, { force: true });
+      }),
+
     flush: () => serial(flushIfDirty),
 
-    keys: () => serial(async () => Object.keys(await loadIndex())),
+    keys: () =>
+      serial(async () => {
+        const idx = await loadIndex();
+        if (await pruneExpired(idx)) await markDirty(false);
+        return Object.keys(idx);
+      }),
 
-    size: () => serial(async () => Object.keys(await loadIndex()).length),
+    size: () =>
+      serial(async () => {
+        const idx = await loadIndex();
+        if (await pruneExpired(idx)) await markDirty(false);
+        return Object.keys(idx).length;
+      }),
 
     get: async (key) => {
       const idx = await loadIndex();
       const entry = idx[key];
       if (!entry) return null;
+      if (isExpired(entry, now())) {
+        await serial(async () => {
+          if (idx[key] === entry) {
+            await removeEntry(idx, key);
+            await markDirty(false);
+          }
+        });
+        return null;
+      }
       try {
         const text = await fsp.readFile(path.join(dir, entry.file), 'utf8');
         entry.used = now();

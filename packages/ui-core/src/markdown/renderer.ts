@@ -18,6 +18,50 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const ALLOWED_LINK_SCHEMES = new Set(['https', 'http', 'mailto', 'tel']);
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)(?:;[^,]*)?,/i;
+
+/**
+ * Sanitizes a link href: allows only `https:`, `http:`, `mailto:`, `tel:`,
+ * or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
+ * Rejects dangerous schemes (`javascript:`, `vbscript:`, `data:`, etc.) with `#`.
+ */
+export function sanitizeLinkHref(url: string): string {
+  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return '#';
+  const beforeSep = cleaned.split(/[/?#]/, 1)[0];
+  const colonIdx = beforeSep.indexOf(':');
+  if (colonIdx !== -1) {
+    const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
+    if (!ALLOWED_LINK_SCHEMES.has(scheme)) {
+      return '#';
+    }
+  }
+  return cleaned;
+}
+
+/**
+ * Sanitizes an image src: allows `https:`, `http:`, safe raster `data:image/*`
+ * (excluding `image/svg+xml`), or relative paths. Rejects unsafe schemes with `''`.
+ */
+export function sanitizeImageSrc(url: string): string {
+  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!cleaned) return '';
+  const beforeSep = cleaned.split(/[/?#]/, 1)[0];
+  const colonIdx = beforeSep.indexOf(':');
+  if (colonIdx !== -1) {
+    const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
+    if (scheme === 'https' || scheme === 'http') {
+      return cleaned;
+    }
+    if (scheme === 'data' && SAFE_DATA_IMAGE_RE.test(cleaned)) {
+      return cleaned;
+    }
+    return '';
+  }
+  return cleaned;
+}
+
 /** Single source for every fenced/code-file block: `<pre class="spec-code">` with syntax colors when the language is known. */
 export function renderCodeBlockHtml(code: string, lang: string | null | undefined): string {
   if (isGherkinBlock(code, lang)) {
@@ -45,8 +89,14 @@ export function renderInlineMarkdown(text: string, allowLineBreakTag = false): s
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" class="spec-inline-img" />');
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" data-spec-link="true">$1</a>');
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, rawSrc: string) => {
+    const safeSrc = sanitizeImageSrc(rawSrc);
+    return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, rawHref: string) => {
+    const safeHref = sanitizeLinkHref(rawHref);
+    return `<a href="${safeHref}" data-spec-link="true">${label}</a>`;
+  });
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx: string) => codeSpans[Number(idx)] ?? '');
   return out;
 }
@@ -259,8 +309,12 @@ function renderParagraph(block: SpecBlock): string {
   const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\r\n]+)\)$/);
   if (imgMatch) {
     const alt = imgMatch[1].trim();
-    const src = escapeHtml(imgMatch[2].trim());
+    const safeSrc = sanitizeImageSrc(imgMatch[2].trim());
     const escapedAlt = escapeHtml(alt);
+    if (!safeSrc) {
+      return `<p>${escapedAlt}</p>`;
+    }
+    const src = escapeHtml(safeSrc);
     const caption = alt ? `<figcaption class="spec-image-caption">${escapedAlt}</figcaption>` : '';
     return `<figure class="spec-image-figure"><img src="${src}" alt="${escapedAlt}" class="spec-inline-img" loading="lazy" />${caption}</figure>`;
   }
@@ -444,7 +498,7 @@ export function renderFrontmatterValueHtml(entry: FrontmatterEntry, linkFor?: Fr
   const linked = (text: string): string => {
     const link = linkFor?.(entry.key, text);
     if (!link) return escapeHtml(text);
-    const anchor = `<a href="${escapeHtml(link.href)}" data-spec-link="true">${escapeHtml(text)}</a>`;
+    const anchor = `<a href="${escapeHtml(sanitizeLinkHref(link.href))}" data-spec-link="true">${escapeHtml(text)}</a>`;
     if (!link.warning) return anchor;
     const warning = escapeHtml(link.warning);
     return `${anchor}<span class="spec-frontmatter-link-warn" role="img" title="${warning}" aria-label="${warning}">${iconSvg('alert-warning', 12)}</span>`;
