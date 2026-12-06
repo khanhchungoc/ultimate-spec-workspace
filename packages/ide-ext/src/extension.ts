@@ -762,6 +762,66 @@ async function saveUserSettings(
   syncBreadcrumbs?.();
 }
 
+const ACCESS_HISTORY_KEY = 'baSpecBrowser.accessHistory';
+
+export interface AccessHistoryEntry {
+  id: string;
+  path: string;
+  headingSlug?: string | null;
+  visitedAt: number;
+  edited?: boolean;
+}
+
+function isAccessHistoryEntry(value: unknown): value is AccessHistoryEntry {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.id !== 'string' || typeof entry.path !== 'string') return false;
+  if (typeof entry.visitedAt !== 'number' || !Number.isFinite(entry.visitedAt)) return false;
+  if (entry.headingSlug !== undefined && entry.headingSlug !== null && typeof entry.headingSlug !== 'string') {
+    return false;
+  }
+  if (entry.edited !== undefined && typeof entry.edited !== 'boolean') return false;
+  return true;
+}
+
+function readAccessHistory(context: vscode.ExtensionContext): AccessHistoryEntry[] {
+  const stored = context.workspaceState.get<unknown>(ACCESS_HISTORY_KEY);
+  if (!Array.isArray(stored)) return [];
+  return stored.filter(isAccessHistoryEntry);
+}
+
+function broadcastAccessHistoryChanged(entries: AccessHistoryEntry[], excludeWebview?: vscode.Webview) {
+  for (const webview of specBrowserWebviews) {
+    if (webview !== excludeWebview) postToSpec(webview, { type: 'accessHistoryChanged', entries });
+  }
+}
+
+async function saveAccessHistory(
+  context: vscode.ExtensionContext,
+  entries: AccessHistoryEntry[],
+  excludeWebview?: vscode.Webview
+) {
+  const valid = Array.isArray(entries) ? entries.filter(isAccessHistoryEntry) : [];
+  await context.workspaceState.update(ACCESS_HISTORY_KEY, valid);
+  broadcastAccessHistoryChanged(valid, excludeWebview);
+}
+
+function followMovesInAccessHistory(
+  entries: AccessHistoryEntry[],
+  mover: ReturnType<typeof makeMover>
+): AccessHistoryEntry[] | null {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  let changed = false;
+  const next = entries.map((entry) => {
+    const normalized = normalizeSlashes(entry.path);
+    const to = mover(normalized);
+    if (!to || to === entry.path) return entry;
+    changed = true;
+    return { ...entry, path: to };
+  });
+  return changed ? next : null;
+}
+
 /** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
 function opensInVsCodeViewer(fsPath: string): boolean {
   const editors = vscode.extensions.all.flatMap(
@@ -1338,6 +1398,15 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'getAccessHistory':
+          reply(true, readAccessHistory(context));
+          break;
+        case 'saveAccessHistory': {
+          const next = Array.isArray(msg.entries) ? msg.entries : [];
+          await saveAccessHistory(context, next, webviewPanel.webview);
+          reply(true);
+          break;
+        }
         case 'getWorkspaceRoot':
           // Same root as the sidebar, so bookmarks resolve alike in both.
           reply(true, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fallbackRootDir);
@@ -1750,6 +1819,25 @@ export function activate(context: vscode.ExtensionContext) {
   moveFollowers.add(followBookmarks);
   context.subscriptions.push({ dispose: () => moveFollowers.delete(followBookmarks) });
 
+  // Access history follows files and folders moved or renamed in a file list.
+  const followAccessHistory = (moves: { from: string; to: string }[]) => {
+    const root = primaryRoot();
+    const relMoves: { from: string; to: string }[] = [];
+    for (const m of moves) {
+      const fromRel = toWorkspaceRelPath(vscode.Uri.file(m.from), root);
+      const toRel = toWorkspaceRelPath(vscode.Uri.file(m.to), root);
+      if (fromRel && toRel) relMoves.push({ from: fromRel, to: toRel });
+    }
+    if (relMoves.length === 0) return;
+    const next = followMovesInAccessHistory(
+      readAccessHistory(context),
+      makeMover(relMoves, process.platform === 'win32')
+    );
+    if (next) void saveAccessHistory(context, next);
+  };
+  moveFollowers.add(followAccessHistory);
+  context.subscriptions.push({ dispose: () => moveFollowers.delete(followAccessHistory) });
+
   // Single shared workspace file watcher + debounced batcher fanned out to all tabs and the sidebar.
   const watcherBatcher = createWorkspaceWatcherBatcher({
     debounceMs: 250,
@@ -2032,6 +2120,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const treeChangedListeners = new Set();
     const reviewedCopyListeners = new Set();
     const settingsChangedListeners = new Set();
+    const accessHistoryChangedListeners = new Set();
     const searchInFolderListeners = new Set();
 
     window.addEventListener('message', (event) => {
@@ -2060,6 +2149,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         themeChangedListeners.forEach((cb) => cb(msg.theme));
       } else if (msg.type === 'settingsChanged') {
         settingsChangedListeners.forEach((cb) => cb(msg.settings));
+      } else if (msg.type === 'accessHistoryChanged') {
+        accessHistoryChangedListeners.forEach((cb) => cb(msg.entries));
       } else if (msg.type === 'searchInFolder') {
         searchInFolderListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'expandedDirs') {
@@ -2134,6 +2225,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),
+      getAccessHistory: () => callHost('getAccessHistory'),
+      saveAccessHistory: (entries) => callHost('saveAccessHistory', { entries }),
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
       searchText: (query, opts) => callHost('searchText', {
         query,
@@ -2145,6 +2238,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onSettingsChanged: (cb) => {
         settingsChangedListeners.add(cb);
         return () => settingsChangedListeners.delete(cb);
+      },
+      onAccessHistoryChanged: (cb) => {
+        accessHistoryChangedListeners.add(cb);
+        return () => accessHistoryChangedListeners.delete(cb);
       },
       onSearchInFolder: (cb) => {
         searchInFolderListeners.add(cb);
