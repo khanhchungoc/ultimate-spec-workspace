@@ -4,6 +4,7 @@ import {
   formatByteSize,
   getFileBasename,
   getFileExtension,
+  loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
@@ -190,7 +191,7 @@ export async function mountSpreadsheetPreview(
 
   let sheets: SheetTableData[];
   if (isXlsx) {
-    const bytes = await ctx.readBinary();
+    const bytes = await loadBinaryPreviewBytes(ctx);
     const mod = await import('xlsx');
     const XLSX = (mod.default ?? mod) as typeof import('xlsx');
     const wb = XLSX.read(bytes, { type: 'array' });

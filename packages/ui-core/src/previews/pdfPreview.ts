@@ -1,4 +1,4 @@
-import { createPreviewHeader, formatByteSize, getFileBasename, getFileExtension, renderBloatGuardrailHtml, type PreviewContext, type PreviewMountHandle } from './previewTypes.ts';
+import { createPreviewHeader, formatByteSize, getFileBasename, loadBinaryPreviewBytes, renderBloatGuardrailHtml, type PreviewContext, type PreviewMountHandle } from './previewTypes.ts';
 
 type PdfPage = { getViewport: (opts: { scale: number }) => { width: number; height: number }; render: (opts: { canvasContext: CanvasRenderingContext2D; viewport: unknown }) => { promise: Promise<void> } };
 type PdfDocument = { numPages: number; getPage: (page: number) => Promise<PdfPage> };
@@ -6,7 +6,7 @@ type PdfDocument = { numPages: number; getPage: (page: number) => Promise<PdfPag
 export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument ?? globalThis.document;
   const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await ctx.readBinary();
+  const bytes = await loadBinaryPreviewBytes(ctx);
   const mod = await import('pdfjs-dist');
   const pdfjs = (mod as any).default ?? mod;
   if (pdfjs.GlobalWorkerOptions) {

@@ -3,6 +3,7 @@ import {
   createPreviewHeader,
   formatByteSize,
   getFileBasename,
+  loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
@@ -20,7 +21,7 @@ function slideText(xml: string): string[] {
 export async function mountPptxPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument ?? globalThis.document;
   const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await ctx.readBinary();
+  const bytes = await loadBinaryPreviewBytes(ctx);
   const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const zip = await JSZip.loadAsync(arrayBuffer);
   const slideNames = Object.keys(zip.files)

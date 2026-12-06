@@ -254,12 +254,6 @@
   cursor: not-allowed;
 }
 
-.sb-changes-accept-file:not([disabled]):hover,
-.sb-changes-accept-file:not([disabled]):focus-visible {
-  background: color-mix(in srgb, var(--sb-add) 14%, transparent);
-  color: var(--sb-add);
-}
-
 .sb-changes-reject-file:not([disabled]):hover,
 .sb-changes-reject-file:not([disabled]):focus-visible {
   background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
