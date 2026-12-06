@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeFloatingToolbarPosition,
   detectSlashQuery,
+  isCalloutTrailingLineEmpty,
+  stripSlashQueryAtCaret,
 } from '../src/ui/blockEditor.ts';
 import {
+  computeClampedFloatingLeft,
   filterBlockMenuOptions,
   getBlockMenuItems,
   getVisibleBlockMenuSections,
@@ -139,4 +142,102 @@ test('filterBlockMenuOptions matches label, description, and keywords case-insen
     ['code']
   );
   assert.deepEqual(filterBlockMenuOptions(all, 'zzzznotfound'), []);
+});
+
+test('computeFloatingToolbarPosition and computeClampedFloatingLeft clamp to document pane bounds', () => {
+  const pos = computeFloatingToolbarPosition(
+    { top: 200, bottom: 224, left: 290, width: 20 },
+    { width: 260, height: 34 },
+    { width: 1280, height: 800 },
+    48,
+    { minLeft: 288, maxRight: 1272 }
+  );
+  assert.equal(pos.left, 288);
+
+  // Action bar clamping: desiredLeft near 0 is clamped to pane left + 8 (288)
+  assert.equal(computeClampedFloatingLeft(40, 260, 1280, { left: 280, right: 1280 }), 288);
+  // Right edge also clamps inside pane
+  assert.equal(computeClampedFloatingLeft(1100, 260, 1280, { left: 280, right: 1000 }), 732);
+});
+
+test('isCalloutTrailingLineEmpty detects empty trailing div or br line and ignores non-empty text', () => {
+  const prevWin = (globalThis as { window?: unknown }).window;
+  try {
+    const brNode = { nodeType: 1, tagName: 'BR', textContent: '' };
+    const textNode = { nodeType: 3, textContent: 'Hello', parentElement: null as unknown };
+    const emptyDiv = {
+      nodeType: 1,
+      tagName: 'DIV',
+      textContent: '',
+      nextElementSibling: null,
+      nextSibling: null,
+      parentElement: null as unknown,
+    };
+    const body = {
+      nodeType: 1,
+      childNodes: [textNode, brNode, emptyDiv] as unknown[],
+      contains: (n: unknown) => n === body || n === textNode || n === emptyDiv,
+    };
+    emptyDiv.parentElement = body;
+    textNode.parentElement = body;
+    const alertEl = {
+      querySelector: (sel: string) => (sel === '.spec-alert-body' ? body : null),
+    } as unknown as HTMLElement;
+
+    let range = { startContainer: emptyDiv as unknown, startOffset: 0 };
+    (globalThis as { window: unknown }).window = {
+      getSelection: () => ({ isCollapsed: true, rangeCount: 1, getRangeAt: () => range }),
+    };
+    assert.equal(isCalloutTrailingLineEmpty(alertEl), true);
+
+    // Caret directly in body after <br> with empty trailing div
+    range = { startContainer: body as unknown, startOffset: 2 };
+    assert.equal(isCalloutTrailingLineEmpty(alertEl), true);
+
+    // Caret inside non-empty text node
+    range = { startContainer: textNode as unknown, startOffset: 5 };
+    assert.equal(isCalloutTrailingLineEmpty(alertEl), false);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWin;
+  }
+});
+
+test('stripSlashQueryAtCaret removes slash query before caret and preserves prefix', () => {
+  const prevWin = (globalThis as { window?: unknown }).window;
+  try {
+    let data = 'Note /tab';
+    const textNode = {
+      nodeType: 3,
+      get data() {
+        return data;
+      },
+      deleteData(start: number, len: number) {
+        data = data.slice(0, start) + data.slice(start + len);
+      },
+    };
+    const root = { contains: (n: unknown) => n === textNode } as unknown as HTMLElement;
+    const range = {
+      startContainer: textNode,
+      startOffset: 9,
+      setStart(n: unknown, off: number) {
+        this.startContainer = n as typeof textNode;
+        this.startOffset = off;
+      },
+      collapse() {},
+    };
+    (globalThis as { window: unknown }).window = {
+      getSelection: () => ({
+        isCollapsed: true,
+        rangeCount: 1,
+        getRangeAt: () => range,
+        removeAllRanges() {},
+        addRange() {},
+      }),
+    };
+    assert.equal(stripSlashQueryAtCaret(root), true);
+    assert.equal(data, 'Note ');
+    assert.equal(range.startOffset, 5);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWin;
+  }
 });

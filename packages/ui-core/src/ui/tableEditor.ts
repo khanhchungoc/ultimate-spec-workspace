@@ -24,6 +24,7 @@ import {
   clearRect,
   computeColHandlePosition,
   computeInsertLayout,
+  computeTableMenuPosition,
   createInsertHoverStrips,
   makeInsertLineClickable,
   computeRowHandlePosition,
@@ -772,11 +773,15 @@ export function mountTableEditor(
     ctxMenu.style.display = 'block';
     const wrapRect = wrap.getBoundingClientRect();
     const btnRect = anchorBtn.getBoundingClientRect();
-    const menuWidth = ctxMenu.offsetWidth || 180;
-    const rawLeft = btnRect.left - wrapRect.left;
-    const clampedLeft = Math.max(0, Math.min(Math.max(0, wrap.clientWidth - menuWidth), rawLeft));
-    ctxMenu.style.top = `${Math.round(btnRect.bottom - wrapRect.top + 4)}px`;
-    ctxMenu.style.left = `${Math.round(clampedLeft)}px`;
+    const pos = computeTableMenuPosition(
+      btnRect,
+      { top: wrapRect.top, left: wrapRect.left, width: wrap.clientWidth },
+      { width: ctxMenu.offsetWidth || 180, height: ctxMenu.offsetHeight || 200 },
+      window.innerHeight || 720
+    );
+    ctxMenu.classList.toggle('is-open-up', pos.flipped);
+    ctxMenu.style.top = `${pos.top}px`;
+    ctxMenu.style.left = `${pos.left}px`;
   };
 
   rowHandleBtn.addEventListener('mousedown', (e) => {
