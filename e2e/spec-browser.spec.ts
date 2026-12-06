@@ -53,7 +53,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     expect(pageErrors, `Unexpected page errors: ${pageErrors.join('; ')}`).toEqual([]);
   });
 
-  test('a. initial load renders sign-up-and-login.md with headings, tables, diagrams, and no horizontal overflow', async ({
+  test('a. @viewer @layout initial load renders sign-up-and-login.md with headings, tables, diagrams, and no horizontal overflow', async ({
     page,
   }) => {
     await expect(page.locator('#ide-active-tab-name')).toHaveText('sign-up-and-login.md');
@@ -68,7 +68,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 
-  test('b. sidebar Home, sidebar filter, and address bar search with Escape', async ({ page }) => {
+  test('b. @sidebar @search sidebar Home, sidebar filter, and address bar search with Escape', async ({ page }) => {
     await page.locator(`${HOST_SELECTOR} .sb-addr-home`).click();
     await expect(page.locator(`${HOST_SELECTOR} .sb-home-title`)).toHaveText('Ultimate Spec Explorer');
 
@@ -98,7 +98,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(dropdown).toBeHidden();
   });
 
-  test('c. bookmarks: creating a folder via Enter creates 1 folder and heading-anchored bookmark stays below toolbar', async ({
+  test('c. @sidebar @bookmarks bookmarks: creating a folder via Enter creates 1 folder and heading-anchored bookmark stays below toolbar', async ({
     page,
   }) => {
     await page.locator(`${SIDEBAR_SELECTOR} [data-bm-action="new-folder"]`).click();
@@ -130,7 +130,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     }
   });
 
-  test('d. file switching resets scroll position to top', async ({ page }) => {
+  test('d. @sidebar @viewer file switching resets scroll position to top', async ({ page }) => {
     await openSidebarFile(page, 'specs/password-rules.md');
     await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
 
@@ -153,7 +153,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     expect(resetTop).toBe(0);
   });
 
-  test('e. outline jump scrolls heading below sticky toolbar and preserves bookmarked state', async ({
+  test('e. @sidebar @viewer @bookmarks outline jump scrolls heading below sticky toolbar and preserves bookmarked state', async ({
     page,
   }) => {
     await expect(page.locator('#ide-active-tab-name')).toHaveText('sign-up-and-login.md');
@@ -181,7 +181,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('f. table spotlight opens dialog without leaving inline edit mode and closes cleanly', async ({
+  test('f. @viewer @tables table spotlight opens dialog without leaving inline edit mode and closes cleanly', async ({
     page,
   }) => {
     const firstTable = page.locator(`${HOST_SELECTOR} .spec-table-wrap`).first();
@@ -202,7 +202,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-editing`)).toHaveCount(0);
   });
 
-  test('g. history diff, find & replace, and settings stay within #spec-editor-host bounds', async ({
+  test('g. @viewer @layout @search history diff, find & replace, and settings stay within #spec-editor-host bounds', async ({
     page,
   }) => {
     const historyRow = page.locator(`${HOST_SELECTOR} .sb-history-row[data-history-hash]`).first();
@@ -224,7 +224,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await assertWithinHostBounds(page, settingsPop, 'Settings popover');
   });
 
-  test('h. cite for chat on a table row and resolving a comment in password-rules.md', async ({
+  test('h. @viewer @tables @comments cite for chat on a table row and resolving a comment in password-rules.md', async ({
     page,
   }) => {
     await openSidebarFile(page, 'specs/password-rules.md');

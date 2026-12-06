@@ -30,7 +30,12 @@ jobs:
       - name: Sync Ultimate Diagram from package
         run: npm run sync:ultimate-diagram
       - run: npm test
+      - run: node --test scripts/run-scoped-tests.test.mjs
       - run: npm run build
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run full Playwright E2E suite
+        run: npm run test:e2e
 
       - name: Upload web version for GitHub Pages
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
