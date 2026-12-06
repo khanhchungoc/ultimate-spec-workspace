@@ -1,3 +1,5 @@
+import type { AuthorUncertainty } from '../adapter.ts';
+
 /**
  * Compare mode (Version History): the diff engine runs against an older commit's text
  * instead of the AI-review snapshot (`lastReviewedText`), which keeps its own meaning.
@@ -9,6 +11,8 @@ export interface CompareSession {
   label: string;
   /** The old version; "Hide" on a change moves this base towards the current text. */
   baseText: string;
+  scopeLabel?: string;
+  authorUncertainty?: AuthorUncertainty;
 }
 
 /** The text the diff engine compares the document with. */

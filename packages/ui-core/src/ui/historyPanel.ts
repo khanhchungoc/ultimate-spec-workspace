@@ -2,7 +2,7 @@
  * Version History tab (right panel): lists the commits that changed the open file.
  * Knows nothing about diffs: it reports the picked commit through `onSelect`.
  */
-import type { GitCommitInfo, GitLogResult } from '../adapter.ts';
+import type { GitCommitInfo, GitLogResult, GitSelectionLogResult } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 
@@ -56,30 +56,54 @@ function messageHtml(text: string): string {
   return `<p class="sb-history-message">${escapeHtml(text)}</p>`;
 }
 
+export interface HistoryScope {
+  label: string;
+  onShowWholeFile: () => void;
+}
+
 /** Commit label used by the compare banner too. */
 export function describeCommit(c: GitCommitInfo, now: number): string {
   const when = formatRelativeDate(c.authorDate, now);
   return [c.subject || '(no message)', c.authorName, when].filter(Boolean).join(' · ');
 }
 
-export function renderHistoryHtml(state: HistoryState, selectedHash: string | null, now: number): string {
+export function renderHistoryHtml(
+  state: HistoryState,
+  selectedHash: string | null,
+  now: number,
+  scope?: HistoryScope | null
+): string {
+  const scopeBar = scope
+    ? `<div class="sb-history-scope-bar">` +
+        `<span class="sb-history-scope-label">${escapeHtml(scope.label)}</span>` +
+        `<button type="button" class="sb-btn sb-btn-compact sb-history-whole-file" data-history-act="whole-file">Show whole file</button>` +
+      `</div>`
+    : '';
   switch (state.kind) {
     case 'loading':
-      return messageHtml('Loading history…');
+      return scopeBar + messageHtml('Loading history…');
     case 'error':
       return (
+        scopeBar +
         messageHtml(`History could not be loaded. ${state.message}`) +
         `<button type="button" class="sb-btn sb-btn-compact sb-history-retry" data-history-act="retry">Try again</button>`
       );
     case 'not-repo':
-      return messageHtml("This file isn't in a Git repository, so there's no history.");
+      return scopeBar + messageHtml("This file isn't in a Git repository, so there's no history.");
     case 'no-git':
-      return messageHtml("Git isn't available, so history can't be shown.");
+      return scopeBar + messageHtml("Git isn't available, so history can't be shown.");
     case 'ready':
       break;
   }
   if (state.commits.length === 0) {
-    return messageHtml('No saved versions yet. History appears after the first commit.');
+    return (
+      scopeBar +
+      messageHtml(
+        scope
+          ? "This part hasn't been committed yet, so there's no history for it."
+          : 'No saved versions yet. History appears after the first commit.'
+      )
+    );
   }
   const rows: string[] = [];
   const headHash = state.commits[0].hash;
@@ -107,6 +131,9 @@ export function renderHistoryHtml(state: HistoryState, selectedHash: string | nu
       : isLatest
         ? `<span class="sb-history-badge">Latest</span>`
         : '';
+    const uncertainHtml = c.authorUncertainty
+      ? `<span class="sb-author-uncertain" title="${escapeHtml(c.authorUncertainty.details)}" aria-label="${escapeHtml(c.authorUncertainty.details)}" tabindex="0">${iconSvg('info', 12)}</span>`
+      : '';
     rows.push(
       `<li class="sb-history-item${isSel ? ' is-selected' : ''}${isLatest ? ' is-latest' : ''}">` +
         `<button type="button" class="sb-history-row${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(c.hash)}" aria-pressed="${isSel}" title="${escapeHtml(subjectText)}">` +
@@ -115,7 +142,7 @@ export function renderHistoryHtml(state: HistoryState, selectedHash: string | nu
         badgeHtml +
         `</span>` +
         `<span class="sb-history-meta">` +
-        `<span class="sb-history-meta-author">${escapeHtml(c.authorName)} · ` +
+        `<span class="sb-history-meta-author">${escapeHtml(c.authorName)}${uncertainHtml} · ` +
         `<time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time></span>` +
         `<code class="sb-history-hash">${escapeHtml(c.shortHash)}</code>` +
         `</span>` +
@@ -129,7 +156,7 @@ export function renderHistoryHtml(state: HistoryState, selectedHash: string | nu
   if (state.hasMore) {
     footer += `<button type="button" class="sb-btn sb-btn-compact sb-history-more" data-history-act="more"${state.loadingMore ? ' disabled' : ''}>${state.loadingMore ? 'Loading…' : 'Show more'}</button>`;
   }
-  return `<ul class="sb-history-list" aria-label="Versions of this file">${rows.join('')}</ul>${footer}`;
+  return `${scopeBar}<ul class="sb-history-list" aria-label="Versions of this file">${rows.join('')}</ul>${footer}`;
 }
 
 export interface HistoryPanelOptions {
@@ -147,6 +174,8 @@ export interface HistoryPanel {
   ensureLoaded(): void;
   reload(): void;
   setSelected(hash: string | null): void;
+  setScope(scope: HistoryScope | null): void;
+  loadSelection(loader: (skip: number) => Promise<GitSelectionLogResult | GitLogResult>, scope: HistoryScope): void;
   destroy(): void;
 }
 
@@ -161,13 +190,15 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
   el.setAttribute('aria-live', 'polite');
   let state: HistoryState = { kind: 'loading' };
   let selected: string | null = null;
+  let activeScope: HistoryScope | null = null;
+  let activeLoader: (skip: number) => Promise<GitSelectionLogResult | GitLogResult> = opts.load;
   let started = false;
   let seq = 0;
   let destroyed = false;
 
   const render = () => {
     const focusedHash = (doc.activeElement as HTMLElement | null)?.dataset?.historyHash;
-    el.innerHTML = renderHistoryHtml(state, selected, now());
+    el.innerHTML = renderHistoryHtml(state, selected, now(), activeScope);
     if (focusedHash) {
       el.querySelector<HTMLElement>(`[data-history-hash="${CSS.escape(focusedHash)}"]`)?.focus();
     }
@@ -178,7 +209,7 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
     started = true;
     state = { kind: 'loading' };
     render();
-    opts.load(0).then(
+    activeLoader(0).then(
       (res) => {
         if (destroyed || mySeq !== seq) return;
         state =
@@ -202,7 +233,7 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
     const current = state;
     state = { ...current, loadingMore: true, moreError: undefined };
     render();
-    opts.load(current.commits.length).then(
+    activeLoader(current.commits.length).then(
       (res) => {
         if (destroyed || mySeq !== seq || state.kind !== 'ready') return;
         if (res.status !== 'ok') {
@@ -231,6 +262,7 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
     const act = target.closest<HTMLElement>('[data-history-act]')?.dataset.historyAct;
     if (act === 'retry') return loadFirst();
     if (act === 'more') return loadMore();
+    if (act === 'whole-file') return activeScope?.onShowWholeFile();
     const hash = target.closest<HTMLElement>('[data-history-hash]')?.dataset.historyHash;
     if (!hash || state.kind !== 'ready') return;
     const commit = state.commits.find((c) => c.hash === hash) ?? null;
@@ -258,6 +290,17 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
       if (selected === hash) return;
       selected = hash;
       if (started) render();
+    },
+    setScope(scope) {
+      activeScope = scope;
+      if (!scope) activeLoader = opts.load;
+      if (started) render();
+    },
+    loadSelection(loader, scope) {
+      activeScope = scope;
+      activeLoader = loader;
+      selected = null;
+      loadFirst();
     },
     destroy() {
       destroyed = true;

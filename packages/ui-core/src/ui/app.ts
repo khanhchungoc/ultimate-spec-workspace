@@ -9,7 +9,15 @@ import {
 } from '../accessHistory.ts';
 import { mountAccessHistoryPage, type AccessHistoryPageHandle } from './accessHistoryPage.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
-import type { FileMetadata, FileTreeNode, GitCommitInfo, StorageAdapter, UserSettings } from '../adapter.ts';
+import type {
+  AuthorUncertainty,
+  FileMetadata,
+  FileTreeNode,
+  GitCommitInfo,
+  GitSelectionCommitInfo,
+  StorageAdapter,
+  UserSettings,
+} from '../adapter.ts';
 import {
   addBookmark,
   addFolder,
@@ -372,6 +380,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
   let compareSession: CompareSession | null = null;
+  let activeSelectionHistory: { startLine: number; endLine: number; label: string } | null = null;
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
   let historyPanelPath = '';
@@ -1977,7 +1986,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   // Who created each comment, resolved from its stable marker ID in Git.
-  const commentAuthorCache = new Map<string, string>();
+  const commentAuthorCache = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
   let commentAuthorSeq = 0;
   async function refreshCommentAuthors(docComments: SpecCommentItem[]) {
     const git = adapter.capabilities.gitHistory ? adapter.gitComments : undefined;
@@ -1986,10 +1995,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const seq = ++commentAuthorSeq;
     const keyOf = (comment: SpecCommentItem) => `${path}\n${comment.id ?? comment.blockId}`;
     const publish = () => {
-      const out = new Map<string, string>();
+      const out = new Map<string, { label: string; uncertainty?: AuthorUncertainty }>();
       for (const c of docComments) {
-        const label = commentAuthorCache.get(keyOf(c));
-        if (label) out.set(c.id ?? c.blockId, label);
+        const entry = commentAuthorCache.get(keyOf(c));
+        if (entry) out.set(c.id ?? c.blockId, entry);
       }
       commentsController.setAuthors(out);
     };
@@ -2006,7 +2015,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           : '';
         const name = origin.authorName ?? 'Draft';
         const suffix = origin.status === 'draft' ? ' · Draft' : origin.verified ? ' · Verified' : '';
-        commentAuthorCache.set(keyOf(comment), `${name}${date}${suffix}`);
+        commentAuthorCache.set(keyOf(comment), {
+          label: `${name}${date}${suffix}`,
+          uncertainty: origin.status === 'committed' ? origin.authorUncertainty : undefined,
+        });
       }
     } catch {
       return;
@@ -5987,14 +5999,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const path = activePath;
     const seq = ++compareSeq;
     historyPanel?.setSelected(commit.hash);
+    const selCommit = commit as Partial<GitSelectionCommitInfo>;
+    const partScope = activeSelectionHistory;
     let baseText: string;
-    try {
-      baseText = await git.getFileAtCommit(path, commit.hash);
-    } catch (err) {
-      if (seq !== compareSeq || path !== activePath) return;
-      historyPanel?.setSelected(compareSession?.hash ?? null);
-      flashStatus(`Couldn't open that version${err instanceof Error ? `: ${err.message}` : ''}`);
-      return;
+    if (partScope && typeof selCommit.sliceText === 'string') {
+      const lines = currentText.replace(/\r\n/g, '\n').split('\n');
+      const before = lines.slice(0, Math.max(0, partScope.startLine - 1));
+      const after = lines.slice(Math.max(0, partScope.endLine));
+      const sliceLines = selCommit.sliceText === '' ? [] : selCommit.sliceText.split('\n');
+      baseText = [...before, ...sliceLines, ...after].join(currentText.includes('\r\n') ? '\r\n' : '\n');
+    } else {
+      try {
+        baseText = await git.getFileAtCommit(path, commit.hash);
+      } catch (err) {
+        if (seq !== compareSeq || path !== activePath) return;
+        historyPanel?.setSelected(compareSession?.hash ?? null);
+        flashStatus(`Couldn't open that version${err instanceof Error ? `: ${err.message}` : ''}`);
+        return;
+      }
     }
     if (seq !== compareSeq || path !== activePath) return;
     settleActiveEditor();
@@ -6004,9 +6026,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       shortHash: commit.shortHash,
       label: describeCommit(commit, Date.now()),
       baseText,
+      scopeLabel: partScope ? partScope.label : undefined,
+      authorUncertainty: commit.authorUncertainty,
     };
     jumpPill.setMode('compare');
-    jumpPill.setCompareInfo({ shortHash: compareSession.shortHash, label: compareSession.label });
+    jumpPill.setCompareInfo({
+      shortHash: compareSession.shortHash,
+      label: compareSession.label,
+      scopeLabel: compareSession.scopeLabel,
+      authorUncertainty: compareSession.authorUncertainty,
+    });
     jumpPill.setLeftOffset(bottomLeftOffset());
     changes?.setSuspended(true);
     recomputeDiffs();
@@ -6056,8 +6085,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!compareSession) return;
     const session = compareSession;
     const choice = await showConfirmDialog(rootEl, {
-      title: 'Restore the whole old version?',
-      message: `Every difference from "${session.label}" will be undone in this file. Nothing is saved until you press Save.`,
+      title: session.scopeLabel ? 'Restore this part?' : 'Restore the whole old version?',
+      message: session.scopeLabel
+        ? `Only this part will be restored to "${session.label}". Nothing is saved until you press Save.`
+        : `Every difference from "${session.label}" will be undone in this file. Nothing is saved until you press Save.`,
       buttons: [
         { id: 'cancel', label: 'Cancel' },
         { id: 'restore', label: 'Restore all', primary: true },
@@ -7032,12 +7063,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     mode: 'selection' | 'block',
     commonEl?: HTMLElement | null
   ): ActionBarContext {
+    const canShowHistory = Boolean(
+      adapter.capabilities.gitHistory &&
+        adapter.git?.getSelectionLog &&
+        activePath &&
+        activePath.toLowerCase().endsWith('.md') &&
+        notRepoPath !== activePath
+    );
     const activeFormats = mode === 'selection' ? detectSelectionFormats(commonEl) : undefined;
     const inTableCell = Boolean(commonEl?.closest('td, th, .sb-cell-editable'));
     if (inTableCell && block.type === 'table') {
       return {
         mode,
         target: 'tableCell',
+        canShowHistory,
         activeFormats,
         freezeCols: block.table?.freezeCols ?? 1,
         freezeRows: block.table?.freezeRows ?? 1,
@@ -7096,6 +7135,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return {
       mode,
       target,
+      canShowHistory,
       headingDepth,
       listKind,
       alertKind,
@@ -7530,6 +7570,49 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ? blocks.find((b) => b.id === actionBarAnchor.blockId) ?? null
         : pendingQuoteBlock;
       performQuote(targetBlock);
+    },
+    onShowHistory: () => {
+      const getSelectionLog = adapter.git?.getSelectionLog;
+      if (!activePath || !getSelectionLog) return;
+      const blocks = parseSpecBlocks(currentText);
+      const blockIdx = actionBarAnchor.blockId
+        ? blocks.findIndex((b) => b.id === actionBarAnchor.blockId)
+        : -1;
+      const targetBlock = blockIdx >= 0 ? blocks[blockIdx] : pendingQuoteBlock;
+      if (!targetBlock) return;
+      let startLine = targetBlock.startLine;
+      let endLine = targetBlock.endLine;
+      let label = `Part history · Lines ${startLine}–${endLine}`;
+      if (targetBlock.type === 'heading' && blockIdx >= 0) {
+        const range = getSectionLineRange(blocks, blockIdx);
+        startLine = range.startLine;
+        endLine = range.endLine;
+        const headingText = targetBlock.raw.replace(/^#{1,6}\s+/, '').trim();
+        label = headingText ? `Part history · ${headingText.slice(0, 32)}` : `Part history · Lines ${startLine}–${endLine}`;
+      } else if (actionBarAnchor.target?.kind === 'tableRow' && typeof actionBarAnchor.target.line === 'number') {
+        startLine = actionBarAnchor.target.line;
+        endLine = actionBarAnchor.target.line;
+        label = `Part history · Line ${startLine}`;
+      }
+      activeSelectionHistory = { startLine, endLine, label };
+      const path = activePath;
+      if (rightPanelCollapsed) setRightPanelCollapsed(false);
+      panelHistoryOpen = true;
+      setRightPanelTab('outline');
+      const panel = historyPanelForActiveFile();
+      panel.loadSelection(
+        (skip) => getSelectionLog(path, { startLine, endLine, skip, limit: HISTORY_PAGE_SIZE }),
+        {
+          label,
+          onShowWholeFile: () => {
+            activeSelectionHistory = null;
+            exitCompare();
+            panel.setScope(null);
+            panel.reload();
+          },
+        }
+      );
+      actionBar.close();
     },
     onBookmark: () => {
       if (!activePath) return;

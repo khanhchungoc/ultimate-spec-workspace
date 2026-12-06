@@ -39,6 +39,7 @@ export interface ActionBarContext {
   maxCols?: number;
   maxRows?: number;
   hasTextBlocks?: boolean;
+  canShowHistory?: boolean;
   anchorEl?: HTMLElement;
 }
 
@@ -87,6 +88,7 @@ export interface ActionBarCallbacks {
   onAddComment: (commentText: string) => void;
   onQuoteToChat: () => void;
   onBookmark?: () => void;
+  onShowHistory?: () => void;
   onEditBlock: () => void;
   onDeleteBlock: () => void;
   onDeleteSelection?: () => void;
@@ -443,6 +445,23 @@ function getBlockTypeGroup(ctx: ActionBarContext): ActionBarGroup {
  * Computes the context-filtered toolbar groups for the ActionBar.
  * Pure function so it can be unit-tested without a browser DOM.
  */
+const HISTORY_ELIGIBLE_TARGETS = new Set<ActionBarTarget>([
+  'prose',
+  'heading',
+  'list',
+  'blockquote',
+  'tableCell',
+  'table',
+  'code',
+  'multiBlock',
+]);
+
+function maybeHistoryItem(ctx: ActionBarContext): ActionBarItem[] {
+  return ctx.canShowHistory && HISTORY_ELIGIBLE_TARGETS.has(ctx.target)
+    ? [{ id: 'show-history', label: 'See history', ariaLabel: 'See history', icon: 'history', iconOnly: true }]
+    : [];
+}
+
 export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   const groups: ActionBarGroup[] = [];
 
@@ -503,6 +522,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           },
           { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
           { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
+          ...maybeHistoryItem(ctx),
         ],
       });
       groups.push({
@@ -561,6 +581,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
         },
         { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
         { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this selection', icon: 'bookmark', iconOnly: true },
+        ...maybeHistoryItem(ctx),
       ],
     });
 
@@ -617,6 +638,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       },
       { id: 'action:quote', label: 'Cite to Chat', ariaLabel: 'Cite to Chat', icon: 'cite', iconOnly: true, shortcut: '⌘⇧Q' },
       { id: 'action:bookmark', label: 'Bookmark', ariaLabel: 'Bookmark this block', icon: 'bookmark', iconOnly: true },
+      ...maybeHistoryItem(ctx),
     ],
   });
 
@@ -1423,6 +1445,12 @@ export function createActionBar(
     if (actId === 'action:bookmark') {
       close();
       callbacks.onBookmark?.();
+      return;
+    }
+
+    if (actId === 'show-history') {
+      close();
+      callbacks.onShowHistory?.();
       return;
     }
 

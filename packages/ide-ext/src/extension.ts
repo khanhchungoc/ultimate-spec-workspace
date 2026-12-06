@@ -1650,6 +1650,7 @@ function bindSpecBrowserWebview(
           );
           break;
         case 'gitGetLog':
+        case 'gitGetSelectionLog':
         case 'gitGetFileAtCommit':
         case 'gitGetCommentOrigin': {
           const rel = String(msg.relativePath ?? '');
@@ -1660,6 +1661,17 @@ function bindSpecBrowserWebview(
           }
           if (msg.type === 'gitGetLog') {
             reply(true, await gitHistory.getLog(target.resolved, Number(msg.skip) || 0, Number(msg.limit) || undefined));
+          } else if (msg.type === 'gitGetSelectionLog') {
+            reply(
+              true,
+              await gitHistory.getSelectionLog(
+                target.resolved,
+                Number(msg.startLine),
+                Number(msg.endLine),
+                Number(msg.skip) || 0,
+                Number(msg.limit) || undefined
+              )
+            );
           } else if (msg.type === 'gitGetFileAtCommit') {
             if (!isValidHash(msg.hash)) {
               reply(false, undefined, 'Not a valid commit id.');
@@ -2507,6 +2519,14 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       capabilities: { gitHistory: true, gitFetch: false, gitPush: false, sidebarFileBrowser: true, hostShowsFilePath: true, hideHeadingBreadcrumbs: true, openInTextEditor: true },
       git: {
         getLog: (relativePath, opts) => callHost('gitGetLog', { relativePath, skip: opts?.skip, limit: opts?.limit }),
+        getSelectionLog: (relativePath, opts) =>
+          callHost('gitGetSelectionLog', {
+            relativePath,
+            startLine: opts.startLine,
+            endLine: opts.endLine,
+            skip: opts.skip,
+            limit: opts.limit,
+          }),
         getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
       },
       gitComments: {
