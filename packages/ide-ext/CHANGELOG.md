@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Spec Files sidebar and file drawer start much faster and stay responsive in code repositories. Dependency and build folders such as `node_modules`, `bin`, `obj` and `dist` are still listed, but their contents are read only when you open them, and changes inside them (for example during `npm install` or a build) no longer make the list reload.
+- The Spec Files sidebar and file drawer start much faster and stay responsive in code repositories. Folders that Git ignores (as in `.gitignore`, for example `node_modules`, `bin`, `obj`, `dist`) are still listed, but their contents are read only when you open them, and changes inside them (for example during `npm install` or a build) no longer make the list reload. Spec folders kept in Git are always read in full, whatever their name. Outside Git, a built-in list of common dependency and build folder names is used.
 - Files that arrive through Git (pull, merge, checkout, rebase, reset) no longer show up in the Changes list or as highlights to review. This also covers pulls made while VS Code was closed. A local commit does not clear changes: those are still yours to review. A file you edited on top of a pull lists only your own edits.
 - Bookmarks now follow a file or folder you move or rename in the Spec Files list, so they keep working instead of greying out.
 - Updating links after a move no longer shows the link fix as a change in an open spec or in the Changes list.

@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
+import { spawnSync } from 'child_process';
 import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
-import { isInsideLazyDir, isLazyDirName, makeExcludeMatcher } from './explorerExclude';
+import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
@@ -45,6 +46,8 @@ async function resolveGitPath(): Promise<string> {
   return 'git';
 }
 const gitHistory = createGitHistory(resolveGitPath);
+/** Git program for quick synchronous calls (file lists); set once VS Code's Git path is known. */
+let syncGitPath = 'git';
 
 const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml']);
 const PREVIEWABLE_EXTENSIONS = new Set([
@@ -205,6 +208,46 @@ vscode.workspace.onDidChangeConfiguration((e) => {
   if (e.affectsConfiguration('files.exclude')) excludeMatchers.clear();
 });
 
+/** Per root folder: which folders are read only when opened, and when that was worked out. */
+const lazyDirMatchers = new Map<string, { at: number; matcher: LazyDirMatcher }>();
+/** Tabs and the sidebar reload together: one Git call serves them all. */
+const LAZY_DIRS_REUSE_MS = 2000;
+vscode.workspace.onDidChangeConfiguration((e) => {
+  if (e.affectsConfiguration('search.exclude')) lazyDirMatchers.clear();
+});
+
+/**
+ * Folders under `rootPath` that the file lists read only when opened: those Git ignores plus
+ * `search.exclude` (as VS Code's search skips them), or the fallback name list outside Git.
+ * `fresh`: re-ask Git when the last answer is older than LAZY_DIRS_REUSE_MS (tree reads);
+ * otherwise reuse any answer (watcher events, which can come by the thousand).
+ */
+function lazyDirsFor(rootPath: string, fresh = false): LazyDirMatcher {
+  const cached = lazyDirMatchers.get(rootPath);
+  if (cached && (!fresh || Date.now() - cached.at < LAZY_DIRS_REUSE_MS)) return cached.matcher;
+  let ignoredDirs: Set<string> | null = null;
+  try {
+    const res = spawnSync(syncGitPath, [...GIT_IGNORED_DIRS_ARGS], {
+      cwd: rootPath,
+      encoding: 'utf8',
+      timeout: 3000,
+      maxBuffer: 20 * 1024 * 1024,
+      windowsHide: true,
+    });
+    if (res.status === 0 && typeof res.stdout === 'string') ignoredDirs = parseIgnoredDirs(res.stdout);
+  } catch {
+    /* Not a Git folder or no Git: fallback name list */
+  }
+  const rootUri = vscode.Uri.file(rootPath);
+  const searchExclude = vscode.workspace.getConfiguration('search', rootUri).get<Record<string, unknown>>('exclude');
+  const matcher = makeLazyDirMatcher({
+    ignoredDirs,
+    isSearchExcluded: makeExcludeMatcher(searchExclude, process.platform === 'win32'),
+  });
+  lazyDirMatchers.set(rootPath, { at: Date.now(), matcher });
+  return matcher;
+}
+
 function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolean {
   const key = folderUri?.toString() ?? '';
   let matcher = excludeMatchers.get(key);
@@ -217,7 +260,7 @@ function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolea
 }
 
 /**
- * Lists a folder and everything below it. Dependency and build folders (`isLazyDirName`) are
+ * Lists a folder and everything below it. Folders Git ignores (`lazyDirsFor`) are
  * listed but not read (`lazy`); with `depth` 1 only this folder's own entries are read and every
  * sub-folder is lazy (used to open a lazy folder one level at a time).
  */
@@ -226,7 +269,8 @@ function walkSpecTree(
   rootPath: string,
   prefix = '',
   isExcluded = explorerExcludeFor(vscode.Uri.file(rootPath)),
-  depth = Infinity
+  depth = Infinity,
+  lazy: LazyDirMatcher | null = depth > 1 ? lazyDirsFor(rootPath, true) : null
 ): FileTreeNode[] {
   let entries: fs.Dirent[];
   try {
@@ -245,11 +289,11 @@ function walkSpecTree(
     const nodePath = prefix ? `${prefix}/${rel}` : rel;
 
     if (entry.isDirectory()) {
-      if (depth <= 1 || isLazyDirName(entry.name)) {
+      if (depth <= 1 || lazy?.isLazyDir(rel)) {
         dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true });
         continue;
       }
-      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1);
+      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy);
       dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
     } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
@@ -436,15 +480,18 @@ function readHtmlDiagramsFromDisk(
 /** A workspace-relative path the file lists hide (VS Code's `files.exclude`). */
 function hasSkippedDirSegment(relPath: string): boolean {
   const rel = normalizeSlashes(relPath);
-  // Changes inside dependency / build folders (npm install, builds) never reach the lists.
-  if (isInsideLazyDir(rel)) return true;
   const folders = vscode.workspace.workspaceFolders ?? [];
+  let folderUri: vscode.Uri | undefined = folders[0]?.uri;
+  let inner = rel;
   if (folders.length > 1) {
     const [name, ...rest] = rel.split('/');
-    const folder = folders.find((f) => f.name === name);
-    return rest.length > 0 && explorerExcludeFor(folder?.uri)(rest.join('/'));
+    folderUri = folders.find((f) => f.name === name)?.uri;
+    if (!rest.length) return false;
+    inner = rest.join('/');
   }
-  return explorerExcludeFor(folders[0]?.uri)(rel);
+  // Changes inside folders Git ignores (npm install, builds) never reach the lists.
+  if (folderUri && lazyDirsFor(folderUri.fsPath).isInsideLazyDir(inner)) return true;
+  return explorerExcludeFor(folderUri)(inner);
 }
 
 /**
@@ -1513,6 +1560,10 @@ function watchGitMoves(context: vscode.ExtensionContext) {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  void resolveGitPath().then((gitPath) => {
+    syncGitPath = gitPath;
+    lazyDirMatchers.clear();
+  });
   if (context.storageUri) {
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
   }
