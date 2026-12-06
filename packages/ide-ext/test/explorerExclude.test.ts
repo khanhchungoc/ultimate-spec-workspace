@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { globToRegExp, makeExcludeMatcher } from '../src/explorerExclude.ts';
+import { globToRegExp, isInsideLazyDir, isLazyDirName, makeExcludeMatcher } from '../src/explorerExclude.ts';
 
 test('VS Code default files.exclude hides .git and OS junk, nothing else', () => {
   const isExcluded = makeExcludeMatcher({
@@ -40,4 +40,18 @@ test('globToRegExp basics', () => {
   assert.ok(globToRegExp('a/**/b').test('a/x/y/b'));
   assert.ok(!globToRegExp('*.md').test('x/y.md'));
   assert.ok(globToRegExp('**/THUMBS.db', true).test('x/thumbs.db'));
+});
+
+test('dependency and build folders are read only when opened', () => {
+  for (const name of ['node_modules', 'bin', 'obj', 'dist', '.venv']) assert.equal(isLazyDirName(name), true, name);
+  for (const name of ['docs', 'src', '.github', 'specs']) assert.equal(isLazyDirName(name), false, name);
+});
+
+test('changes inside lazy folders are ignored; a file of the same name is not', () => {
+  assert.equal(isInsideLazyDir('node_modules/react/index.js'), true);
+  assert.equal(isInsideLazyDir('app/bin/Debug/a.dll'), true);
+  assert.equal(isInsideLazyDir('Repo/packages/x/dist/a.js'), true);
+  assert.equal(isInsideLazyDir('docs/spec.md'), false);
+  assert.equal(isInsideLazyDir('bin'), false);
+  assert.equal(isInsideLazyDir('docs/build'), false);
 });

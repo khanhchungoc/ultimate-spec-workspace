@@ -77,9 +77,11 @@ Phases are ordered by impact per effort. Each phase is a separate, shippable PR.
 
 ### Phase 1: Quick wins (low risk, about 1 day)
 
+**Status:** 1.1–1.3 done. The user chose to keep dependency and build folders visible (as VS Code's Explorer does) and read their contents only when opened, instead of hiding them. 1.4 is not done yet.
+
 | # | Change | Fixes | Notes |
 | --- | --- | --- | --- |
-| 1.1 | File tree and watcher skip dependency and build folders by default. Use one shared list (extend `SKIP_DIRS`: `node_modules`, `bin`, `obj`, `dist`, `out`, `build`, `target`, `.venv`, `venv`, `__pycache__`, `.next`, `coverage`). Keep honouring `files.exclude` on top. | RC2, RC3, RC4 | Single source of truth for `walkSpecTree`, `listWorkspaceFiles` and `hasSkippedDirSegment`. Matches the documented behaviour. Optional later: a setting to show these folders. |
+| 1.1 | *(Done, as lazy folders: listed, read on open; `LAZY_DIR_NAMES` in `explorerExclude.ts`.)* File tree and watcher skip dependency and build folders by default. Use one shared list (extend `SKIP_DIRS`: `node_modules`, `bin`, `obj`, `dist`, `out`, `build`, `target`, `.venv`, `venv`, `__pycache__`, `.next`, `coverage`). Keep honouring `files.exclude` on top. | RC2, RC3, RC4 | Single source of truth for `walkSpecTree`, `listWorkspaceFiles` and `hasSkippedDirSegment`. Matches the documented behaviour. Optional later: a setting to show these folders. |
 | 1.2 | Drop watcher events from skipped folders before they reach any tab. | RC3 | One check in the shared event filter. |
 | 1.3 | `renderTree`: build children only for open folders, or when filtering. Cap filter results (for example 500 rows plus a "refine your filter" note). | RC4 | Small change in `fileBrowser.ts`. |
 | 1.4 | Prune file-activity entries for paths no longer in the tree, and cap the tracker (for example 1,000 paths). | RC5 | `fileActivity.ts`. |

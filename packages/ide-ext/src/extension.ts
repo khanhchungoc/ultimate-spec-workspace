@@ -5,7 +5,7 @@ import { registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { createFileOps, type FileOp } from './fileOps';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
-import { makeExcludeMatcher } from './explorerExclude';
+import { isInsideLazyDir, isLazyDirName, makeExcludeMatcher } from './explorerExclude';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
@@ -149,6 +149,8 @@ interface FileTreeNode {
   path: string;
   kind: 'file' | 'dir';
   children?: FileTreeNode[];
+  /** Folder not read yet (dependency / build folder): the list asks for it with `listDir` when opened. */
+  lazy?: boolean;
 }
 
 interface ResolvedWorkspacePath {
@@ -197,16 +199,34 @@ function getIdeThemeKind(): 'light' | 'dark' {
 }
 
 /** VS Code's `files.exclude` for a folder: the file lists hide what its Explorer hides. */
+/** One matcher per root folder, rebuilt when `files.exclude` changes (watcher events ask for it often). */
+const excludeMatchers = new Map<string, (relPath: string) => boolean>();
+vscode.workspace.onDidChangeConfiguration((e) => {
+  if (e.affectsConfiguration('files.exclude')) excludeMatchers.clear();
+});
+
 function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolean {
-  const patterns = vscode.workspace.getConfiguration('files', folderUri).get<Record<string, unknown>>('exclude');
-  return makeExcludeMatcher(patterns, process.platform === 'win32');
+  const key = folderUri?.toString() ?? '';
+  let matcher = excludeMatchers.get(key);
+  if (!matcher) {
+    const patterns = vscode.workspace.getConfiguration('files', folderUri).get<Record<string, unknown>>('exclude');
+    matcher = makeExcludeMatcher(patterns, process.platform === 'win32');
+    excludeMatchers.set(key, matcher);
+  }
+  return matcher;
 }
 
+/**
+ * Lists a folder and everything below it. Dependency and build folders (`isLazyDirName`) are
+ * listed but not read (`lazy`); with `depth` 1 only this folder's own entries are read and every
+ * sub-folder is lazy (used to open a lazy folder one level at a time).
+ */
 function walkSpecTree(
   dirPath: string,
   rootPath: string,
   prefix = '',
-  isExcluded = explorerExcludeFor(vscode.Uri.file(rootPath))
+  isExcluded = explorerExcludeFor(vscode.Uri.file(rootPath)),
+  depth = Infinity
 ): FileTreeNode[] {
   let entries: fs.Dirent[];
   try {
@@ -225,7 +245,11 @@ function walkSpecTree(
     const nodePath = prefix ? `${prefix}/${rel}` : rel;
 
     if (entry.isDirectory()) {
-      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded);
+      if (depth <= 1 || isLazyDirName(entry.name)) {
+        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true });
+        continue;
+      }
+      const children = walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1);
       dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
     } else if (entry.isFile()) {
       files.push({ name: entry.name, path: nodePath, kind: 'file' });
@@ -289,6 +313,15 @@ function listWorkspaceTree(fallbackRootDir: string): FileTreeNode[] {
     roots.push({ name: folder.name, path: folder.name, kind: 'dir', children });
   }
   return roots;
+}
+
+/** One level of a folder the lists show as lazy (its sub-folders are lazy too). */
+function listWorkspaceDir(relPath: string, fallbackRootDir: string): FileTreeNode[] {
+  const target = resolveWorkspacePath(relPath, fallbackRootDir);
+  if (!target || !statIfPresent(target.resolved)?.isDirectory()) return [];
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const prefix = folders.length > 1 ? (normalizeSlashes(relPath).split('/')[0] ?? '') : '';
+  return walkSpecTree(target.resolved, target.rootDir, prefix, explorerExcludeFor(vscode.Uri.file(target.rootDir)), 1);
 }
 
 function toWorkspaceRelPath(uri: vscode.Uri, fallbackRootDir: string): string {
@@ -403,6 +436,8 @@ function readHtmlDiagramsFromDisk(
 /** A workspace-relative path the file lists hide (VS Code's `files.exclude`). */
 function hasSkippedDirSegment(relPath: string): boolean {
   const rel = normalizeSlashes(relPath);
+  // Changes inside dependency / build folders (npm install, builds) never reach the lists.
+  if (isInsideLazyDir(rel)) return true;
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (folders.length > 1) {
     const [name, ...rest] = rel.split('/');
@@ -861,6 +896,9 @@ function bindSpecBrowserWebview(
         }
         case 'listTree':
           reply(true, listWorkspaceTree(fallbackRootDir));
+          break;
+        case 'listDir':
+          reply(true, listWorkspaceDir(String(msg.relativePath ?? ''), fallbackRootDir));
           break;
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
@@ -1601,6 +1639,7 @@ export function activate(context: vscode.ExtensionContext) {
   const sidebarRoot = primaryRoot;
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
+    listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
     readFile: (relPath) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       return target && statIfPresent(target.resolved) ? fs.readFileSync(target.resolved, 'utf8') : null;
@@ -1809,6 +1848,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       },
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
+      listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
       readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
       readBinary: (relativePath, docRelativePath) =>
