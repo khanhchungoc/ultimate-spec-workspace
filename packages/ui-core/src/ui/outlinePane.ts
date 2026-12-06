@@ -55,7 +55,7 @@ export function outlineListHtml(headings: readonly OutlineHeading[], activeSlug 
 export interface OutlinePaneController {
   readonly el: HTMLElement;
   /** The open file's name (empty: none) and its headings. */
-  setFile(name: string, headings: readonly OutlineHeading[]): void;
+  setFile(name: string, headings: readonly OutlineHeading[], fileKey?: string): void;
   /** Highlight the heading in view ('' for none). */
   setActive(slug: string): void;
   setState(state: Partial<OutlineState> | undefined): void;
@@ -82,13 +82,20 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
   const bodyEl = el.querySelector('.sb-fb-outline-body') as HTMLElement;
 
   let open = true;
+  let preferredOpen = true;
+  let currentFileKey: string | null = null;
+  let manualOverrideForFile = false;
   let height: number | undefined;
   let available = 0;
   let headings: readonly OutlineHeading[] = [];
   let activeSlug = '';
 
   const viewportHeight = () => doc.defaultView?.innerHeight ?? available;
-  const save = () => host.save({ open, height });
+  const save = () =>
+    host.save({
+      open: currentFileKey !== null && headings.length <= 1 ? preferredOpen : open,
+      height,
+    });
 
   function applyHeight() {
     if (!open || available <= 0) {
@@ -115,6 +122,11 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
 
   headEl.addEventListener('click', () => {
     open = !open;
+    if (currentFileKey !== null && headings.length <= 1) {
+      manualOverrideForFile = true;
+    } else {
+      preferredOpen = open;
+    }
     applyOpen();
     save();
   });
@@ -163,10 +175,21 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
 
   return {
     el,
-    setFile(name, next) {
+    setFile(name, next, fileKey = name) {
+      if (fileKey !== currentFileKey) {
+        currentFileKey = fileKey;
+        manualOverrideForFile = false;
+      }
       headings = next;
       fileEl.textContent = name;
       fileEl.title = name;
+      if (!manualOverrideForFile) {
+        const nextOpen = next.length <= 1 ? false : preferredOpen;
+        if (nextOpen !== open) {
+          open = nextOpen;
+          applyOpen();
+        }
+      }
       renderList();
     },
     setActive(slug) {
@@ -180,7 +203,12 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
       });
     },
     setState(state) {
-      if (typeof state?.open === 'boolean') open = state.open;
+      if (typeof state?.open === 'boolean') {
+        preferredOpen = state.open;
+        if (currentFileKey === null || headings.length > 1) {
+          open = state.open;
+        }
+      }
       if (typeof state?.height === 'number' && Number.isFinite(state.height)) height = state.height;
       applyOpen();
     },

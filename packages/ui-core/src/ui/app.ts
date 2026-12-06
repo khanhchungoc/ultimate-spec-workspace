@@ -469,7 +469,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-access-history-btn" type="button" title="Browsing history (Alt+H)" aria-label="Browsing history" aria-pressed="false">${iconSvg('history', 16)}</button>
         </div>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
@@ -499,58 +498,74 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
-        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="Settings" title="Settings">${iconSvg('settings', 16)}</button>
+        <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
         <div class="sb-drawer-resizer" id="sb-drawer-resizer" aria-hidden="true"></div>
       </div>
-      <div class="sb-settings-pop" id="sb-settings-pop">
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
-        <div style="display:flex;gap:6px;margin-bottom:10px;">
-          <button class="sb-btn" data-fs="small" type="button">S</button>
-          <button class="sb-btn" data-fs="medium" type="button">M</button>
-          <button class="sb-btn" data-fs="large" type="button">L</button>
+      <div class="sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
+        <div class="sb-more-menu-list">
+          <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
+            ${iconSvg('history', 15)}
+            <span>History</span>
+            <span class="sb-more-menu-hint" aria-hidden="true">Alt+H</span>
+          </button>
+          <div class="sb-more-menu-item-wrap" id="sb-settings-submenu-wrap">
+            <button class="sb-more-menu-item" id="sb-settings-submenu-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-submenu">
+              ${iconSvg('settings', 15)}
+              <span>Settings</span>
+              <span class="sb-more-menu-hint" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
+            </button>
+            <div class="sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
+              <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="sb-btn" data-fs="small" type="button">S</button>
+                <button class="sb-btn" data-fs="medium" type="button">M</button>
+                <button class="sb-btn" data-fs="large" type="button">L</button>
+              </div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
+              <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes for long reading">Inter</button>
+                <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
+              </div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Theme</div>
+              <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
+                <button class="sb-btn" data-theme-opt="light" type="button">Light</button>
+                <button class="sb-btn" data-theme-opt="dark" type="button">Dark</button>
+              </div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Content width</div>
+              <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="sb-btn" data-width-opt="centered" type="button">Centered</button>
+                <button class="sb-btn" data-width-opt="full" type="button">Full</button>
+              </div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights</div>
+              <div style="display:flex;gap:6px;">
+                <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
+                <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
+              </div>
+              ${
+                adapter.capabilities.hostShowsFilePath
+                  ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
+              <div style="display:flex;gap:6px;">
+                <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
+                <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
+              </div>`
+                  : ''
+              }
+              ${
+                adapter.clearAllLocalData
+                  ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--sb-border);">
+                <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Local data</div>
+                <button class="sb-btn" id="sb-clear-local-data-btn" type="button" style="width:100%;color:var(--sb-danger,#dc2626);" title="Remove locally saved settings, history, and cached copies">Clear All Local Data</button>
+              </div>`
+                  : ''
+              }
+            </div>
+          </div>
         </div>
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
-        <div style="display:flex;gap:6px;margin-bottom:10px;">
-          <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes for long reading">Inter</button>
-          <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
-        </div>
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Theme</div>
-        <div style="display:flex;gap:6px;margin-bottom:10px;">
-          <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
-          <button class="sb-btn" data-theme-opt="light" type="button">Light</button>
-          <button class="sb-btn" data-theme-opt="dark" type="button">Dark</button>
-        </div>
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Content width</div>
-        <div style="display:flex;gap:6px;margin-bottom:10px;">
-          <button class="sb-btn" data-width-opt="centered" type="button">Centered</button>
-          <button class="sb-btn" data-width-opt="full" type="button">Full</button>
-        </div>
-        <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights</div>
-        <div style="display:flex;gap:6px;">
-          <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
-          <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
-        </div>
-        ${
-          adapter.capabilities.hostShowsFilePath
-            ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
-        <div style="display:flex;gap:6px;">
-          <button class="sb-btn" data-crumb-opt="auto" type="button" title="Hide VS Code's breadcrumb bar while this viewer is open (temporarily changes your VS Code setting)">Auto-hide</button>
-          <button class="sb-btn" data-crumb-opt="show" type="button" title="Always show VS Code's breadcrumb bar; never change the VS Code setting">Always show</button>
-        </div>`
-            : ''
-        }
-        ${
-          adapter.clearAllLocalData
-            ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--sb-border);">
-          <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Local data</div>
-          <button class="sb-btn" id="sb-clear-local-data-btn" type="button" style="width:100%;color:var(--sb-danger,#dc2626);" title="Remove locally saved settings, history, and cached copies">Clear All Local Data</button>
-        </div>`
-            : ''
-        }
       </div>
       <div id="sb-conflict-host"></div>
       <div id="sb-notice-host"></div>
@@ -569,6 +584,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const accessHistoryBtnEl = container.querySelector('#sb-access-history-btn') as HTMLButtonElement;
+  const settingsSubmenuWrapEl = container.querySelector('#sb-settings-submenu-wrap') as HTMLElement;
+  const settingsSubmenuBtnEl = container.querySelector('#sb-settings-submenu-btn') as HTMLButtonElement;
+  const settingsSubmenuEl = container.querySelector('#sb-settings-submenu') as HTMLElement;
   const addrSlotEl = container.querySelector('#sb-addr-slot') as HTMLElement;
   const filepathEl = container.querySelector('#sb-filepath') as HTMLElement;
   const fileActivityEl = container.querySelector('#sb-file-activity') as HTMLElement;
@@ -1362,7 +1380,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function setReadOnlyBinaryToolbar(isBinary: boolean) {
     saveBtnEl.hidden = isBinary;
     cancelBtnEl.hidden = isBinary;
-    historyGroupEl.hidden = isBinary || !activePath;
+    historyGroupEl.hidden = true;
     saveStatusEl.hidden = isBinary;
     dirtyStatusEl.hidden = isBinary;
     rawDocBtnEl.hidden = isBinary;
@@ -1931,17 +1949,57 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
 
 
+  function positionSettingsSubmenu() {
+    if (settingsSubmenuEl.hidden) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const popRect = settingsPopEl.getBoundingClientRect();
+    const triggerRect = settingsSubmenuBtnEl.getBoundingClientRect();
+    const minLeft =
+      !hostFileList && drawerEl.classList.contains('open')
+        ? Math.max(8, Math.round(drawerEl.getBoundingClientRect().right) + 8)
+        : 8;
+    const subWidth = Math.max(220, settingsSubmenuEl.offsetWidth || 240);
+    const fitsLeft = popRect.left - 4 - subWidth >= minLeft;
+    const fitsRight = popRect.right + 4 + subWidth <= vw - 8;
+    if (vw < 520 || (!fitsLeft && !fitsRight)) {
+      settingsSubmenuEl.classList.add('is-inline');
+      settingsSubmenuEl.style.top = '';
+      settingsSubmenuEl.style.left = '';
+      return;
+    }
+    settingsSubmenuEl.classList.remove('is-inline');
+    const subHeight = settingsSubmenuEl.offsetHeight || 320;
+    const left = fitsLeft
+      ? Math.max(minLeft, popRect.left - subWidth - 4)
+      : Math.min(vw - subWidth - 8, popRect.right + 4);
+    const top = Math.max(8, Math.min(vh - subHeight - 8, triggerRect.top - 4));
+    settingsSubmenuEl.style.top = `${Math.round(top)}px`;
+    settingsSubmenuEl.style.left = `${Math.round(left)}px`;
+  }
+
+  function setSettingsSubmenuOpen(open: boolean) {
+    settingsSubmenuEl.hidden = !open;
+    settingsSubmenuBtnEl.setAttribute('aria-expanded', String(open));
+    if (open) {
+      positionSettingsSubmenu();
+    } else {
+      settingsSubmenuEl.classList.remove('is-inline');
+    }
+  }
+
   function positionSettingsPopover() {
     const btnRect = settingsBtnEl.getBoundingClientRect();
     if (btnRect.width === 0 && btnRect.height === 0) return;
     const pos = computeSettingsPopoverPosition(
       btnRect,
-      { width: settingsPopEl.offsetWidth || 240, height: settingsPopEl.offsetHeight || 280 },
+      { width: settingsPopEl.offsetWidth || 192, height: settingsPopEl.offsetHeight || 80 },
       { width: window.innerWidth || 1280, height: window.innerHeight || 720 }
     );
     settingsPopEl.style.top = `${pos.top}px`;
     settingsPopEl.style.left = `${pos.left}px`;
     settingsPopEl.style.right = 'auto';
+    positionSettingsSubmenu();
   }
 
   function setSettingsOpen(open: boolean) {
@@ -1949,7 +2007,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsBtnEl.classList.toggle('active', open);
     settingsBtnEl.setAttribute('aria-expanded', String(open));
     if (open) {
+      setSettingsSubmenuOpen(false);
       positionSettingsPopover();
+    } else {
+      setSettingsSubmenuOpen(false);
     }
     if (open && !dockedPanel && !drawerPinned && drawerEl.classList.contains('open')) {
       void toggleDrawer(false);
@@ -2443,10 +2504,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (dirtyRestore.kind === 'reapply') {
       currentText = dirtyRestore.text;
       isDirty = true;
+      if (
+        dirtyRestore.reviewInSync === true ||
+        (dirtyRestore.reviewInSync === undefined && (reviewedCopy === null || reviewedCopy === diskText))
+      ) {
+        lastReviewedText = dirtyRestore.text;
+      } else if (dirtyRestore.reviewedText !== undefined) {
+        lastReviewedText = dirtyRestore.reviewedText;
+      }
     } else if (dirtyRestore.kind === 'conflict') {
       currentText = dirtyRestore.text;
       savedText = dirtyRestore.baseText;
       isDirty = true;
+      if (dirtyRestore.reviewInSync === true) {
+        lastReviewedText = dirtyRestore.text;
+      } else if (dirtyRestore.reviewedText !== undefined) {
+        lastReviewedText = dirtyRestore.reviewedText;
+      }
       pendingExternal = dirtyRestore.diskText;
       renderNotices();
     }
@@ -2934,7 +3008,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     saveBtnEl.classList.toggle('is-dirty', state.showSaveDot);
     cancelBtnEl.hidden = !state.canDiscard;
     cancelBtnEl.disabled = !state.canDiscard;
-    historyGroupEl.hidden = !state.showHistory;
+    historyGroupEl.hidden = true;
     undoBtnEl.disabled = !state.canUndo;
     redoBtnEl.disabled = !state.canRedo;
     dirtyStatusEl.textContent = state.dirtyStatusText;
@@ -4865,6 +4939,237 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     commentsController.focusComment(newCommentId);
   }
 
+  let armedDeleteBlock: {
+    blockId: string;
+    startLine: number;
+    endLine: number;
+    kind: 'table' | 'code';
+    ownerBlockStartLine: number;
+  } | null = null;
+
+  function clearArmedDelete() {
+    if (!armedDeleteBlock) return;
+    armedDeleteBlock = null;
+    docEl.querySelectorAll('.sb-block-delete-armed').forEach((el) => el.classList.remove('sb-block-delete-armed'));
+    docEl.querySelectorAll('.sb-delete-arm-pill').forEach((el) => el.remove());
+  }
+
+  function armDeleteBlock(
+    targetBlock: SpecBlock,
+    blocks: SpecBlock[],
+    targetIdx: number,
+    ownerBlockStartLine: number
+  ): boolean {
+    const targetEl = docEl.querySelector(`[data-block-id="${CSS.escape(targetBlock.id)}"]`) as HTMLElement | null;
+    if (!targetEl) return false;
+    const range =
+      targetBlock.type === 'table'
+        ? getTableLineRange(blocks, targetIdx)
+        : { startLine: targetBlock.startLine, endLine: targetBlock.endLine };
+    clearArmedDelete();
+    targetEl.classList.add('sb-block-delete-armed');
+    const pill = document.createElement('span');
+    pill.className = 'sb-delete-arm-pill';
+    pill.setAttribute('aria-hidden', 'true');
+    pill.textContent =
+      targetBlock.type === 'table'
+        ? 'Press Delete again to delete table'
+        : 'Press Delete again to delete code block';
+    targetEl.appendChild(pill);
+    armedDeleteBlock = {
+      blockId: targetBlock.id,
+      startLine: range.startLine,
+      endLine: range.endLine,
+      kind: targetBlock.type as 'table' | 'code',
+      ownerBlockStartLine,
+    };
+    dirtyStatusEl.textContent =
+      targetBlock.type === 'table'
+        ? 'Table highlighted. Press Delete again to delete.'
+        : 'Code block highlighted. Press Delete again to delete.';
+    targetEl.scrollIntoView?.({ block: 'nearest' });
+    return true;
+  }
+
+  function executeArmedDelete() {
+    const armed = armedDeleteBlock;
+    clearArmedDelete();
+    if (!armed) return;
+    if (activeEditor) {
+      const editorToClose = activeEditor;
+      activeEditor = null;
+      editingBlockId = null;
+      activeEditorDirty = false;
+      setEditingToolbar(false);
+      if (editorToClose.handle.detach) editorToClose.handle.detach();
+      else editorToClose.handle.cancel();
+    }
+    deleteRange(armed.startLine, armed.endLine);
+    const refreshedBlocks = parseSpecBlocks(currentText);
+    const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === armed.ownerBlockStartLine);
+    const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
+    const ownerEl = ownerBlock
+      ? (docEl.querySelector(`[data-block-id="${CSS.escape(ownerBlock.id)}"]`) as HTMLElement | null)
+      : null;
+    if (ownerBlock && ownerEl && isRichTextBlockType(ownerBlock.type)) {
+      openBlockEditor(ownerEl, refreshedBlocks, ownerIdx, undefined, undefined, 'end');
+    }
+  }
+
+  function isEditableBlockEmpty(blockEl: HTMLElement): boolean {
+    const editable = (blockEl.querySelector('.sb-seamless-editable') as HTMLElement | null) ?? blockEl;
+    const clone = editable.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('.sb-collapse-btn, [contenteditable="false"]').forEach((el) => el.remove());
+    return (clone.textContent ?? '').replace(/\u00a0/g, '').trim() === '' && !clone.querySelector('img');
+  }
+
+  function isMergeableTextBlockEl(blockEl: HTMLElement | null, block: SpecBlock | undefined): boolean {
+    if (!blockEl || !block || !isRichTextBlockType(block.type)) return false;
+    if (block.type === 'blockquote' && blockEl.querySelector('.spec-alert')) return false;
+    if (block.type === 'paragraph' && blockEl.querySelector('figure.spec-image-figure')) return false;
+    return true;
+  }
+
+  function handleEdgeDelete(
+    blockEl: HTMLElement,
+    liveStartLine: number,
+    liveEndLine: number,
+    key: 'Backspace' | 'Delete'
+  ): boolean {
+    const blocks = parseSpecBlocks(currentText);
+    const curIdx = blocks.findIndex((b) => b.startLine === liveStartLine);
+    const isEmpty = isEditableBlockEmpty(blockEl);
+
+    if (isEmpty) {
+      const nextBlockIdx =
+        curIdx >= 0 ? curIdx + 1 : blocks.findIndex((b) => b.startLine > liveEndLine);
+      const nextBlock = nextBlockIdx >= 0 ? blocks[nextBlockIdx] : undefined;
+      if (key === 'Delete' && nextBlock && (nextBlock.type === 'table' || nextBlock.type === 'code')) {
+        return armDeleteBlock(nextBlock, blocks, nextBlockIdx, liveStartLine);
+      }
+
+      let prevBlock: SpecBlock | undefined;
+      if (key === 'Backspace') {
+        if (curIdx > 0) prevBlock = blocks[curIdx - 1];
+        else {
+          for (let j = blocks.length - 1; j >= 0; j--) {
+            if (blocks[j].endLine < liveStartLine) {
+              prevBlock = blocks[j];
+              break;
+            }
+          }
+        }
+      }
+      const targetNeighbor = key === 'Delete' ? nextBlock : prevBlock;
+      if (!targetNeighbor) return false;
+
+      if (activeEditor) {
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        if (editorToClose.handle.detach) editorToClose.handle.detach();
+        else editorToClose.handle.cancel();
+      }
+      const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
+      applyDocumentMutation(nextText);
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+
+      const refreshedBlocks = parseSpecBlocks(currentText);
+      const targetIdx =
+        key === 'Backspace'
+          ? refreshedBlocks.findIndex((b) => b.startLine === targetNeighbor.startLine)
+          : refreshedBlocks.findIndex((b) => b.startLine >= liveStartLine);
+      const refreshedTarget = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
+      const refreshedEl = refreshedTarget
+        ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshedTarget.id)}"]`) as HTMLElement | null)
+        : null;
+      if (refreshedTarget && refreshedEl && isRichTextBlockType(refreshedTarget.type)) {
+        openBlockEditor(
+          refreshedEl,
+          refreshedBlocks,
+          targetIdx,
+          undefined,
+          undefined,
+          key === 'Delete' ? 'start' : 'end'
+        );
+      }
+      return true;
+    }
+
+    if (curIdx < 0) return false;
+    const neighborIdx = key === 'Delete' ? curIdx + 1 : curIdx - 1;
+    const neighbor = blocks[neighborIdx];
+    if (!neighbor) return false;
+
+    if (key === 'Delete' && (neighbor.type === 'table' || neighbor.type === 'code')) {
+      return armDeleteBlock(neighbor, blocks, neighborIdx, liveStartLine);
+    }
+
+    const firstIdx = key === 'Delete' ? curIdx : neighborIdx;
+    const secondIdx = key === 'Delete' ? neighborIdx : curIdx;
+    const firstBlock = blocks[firstIdx];
+    const secondBlock = blocks[secondIdx];
+    const preFirstEl = docEl.querySelector(`[data-block-id="${CSS.escape(firstBlock.id)}"]`) as HTMLElement | null;
+    const preSecondEl = docEl.querySelector(`[data-block-id="${CSS.escape(secondBlock.id)}"]`) as HTMLElement | null;
+    if (!isMergeableTextBlockEl(preFirstEl, firstBlock) || !isMergeableTextBlockEl(preSecondEl, secondBlock)) {
+      return false;
+    }
+
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+
+    const freshBlocks = parseSpecBlocks(currentText);
+    const freshFirstIdx = freshBlocks.findIndex((b) => b.startLine === firstBlock.startLine);
+    const freshSecondIdx = freshFirstIdx >= 0 ? freshFirstIdx + 1 : -1;
+    const freshFirst = freshFirstIdx >= 0 ? freshBlocks[freshFirstIdx] : undefined;
+    const freshSecond = freshSecondIdx >= 0 ? freshBlocks[freshSecondIdx] : undefined;
+    if (!freshFirst || !freshSecond) return false;
+
+    const firstEl = docEl.querySelector(`[data-block-id="${CSS.escape(freshFirst.id)}"]`) as HTMLElement | null;
+    const secondEl = docEl.querySelector(`[data-block-id="${CSS.escape(freshSecond.id)}"]`) as HTMLElement | null;
+    if (!isMergeableTextBlockEl(firstEl, freshFirst) || !isMergeableTextBlockEl(secondEl, freshSecond)) {
+      return false;
+    }
+    const firstRoot = getEditableContentRoot(firstEl!, freshFirst.type);
+    const secondRoot = getEditableContentRoot(secondEl!, freshSecond.type);
+    if (!firstRoot || !secondRoot) return false;
+
+    const boundaryRange = document.createRange();
+    boundaryRange.setStart(firstRoot, firstRoot.childNodes.length);
+    boundaryRange.setEnd(secondRoot, 0);
+
+    const startBoundary = extractBoundaryEdit(firstEl!, freshFirst, freshFirstIdx, boundaryRange, 'start');
+    const endBoundary = extractBoundaryEdit(secondEl!, freshSecond, freshSecondIdx, boundaryRange, 'end');
+    const result = replaceCrossBlockSelection(currentText, freshBlocks, startBoundary, endBoundary, '');
+
+    applyDocumentMutation(result.text);
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+
+    if (result.openCaret) {
+      const mergedBlocks = parseSpecBlocks(currentText);
+      const mergedIdx = mergedBlocks.findIndex((b) => b.startLine === result.openCaret!.blockStartLine);
+      const mergedBlock = mergedIdx >= 0 ? mergedBlocks[mergedIdx] : null;
+      const mergedEl = mergedBlock
+        ? (docEl.querySelector(`[data-block-id="${CSS.escape(mergedBlock.id)}"]`) as HTMLElement | null)
+        : null;
+      if (mergedBlock && mergedEl && isRichTextBlockType(mergedBlock.type)) {
+        openBlockEditor(mergedEl, mergedBlocks, mergedIdx);
+        const editable = mergedEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
+        if (editable) {
+          setSelectionByTextOffsets(editable, result.openCaret.charOffset, result.openCaret.charOffset);
+        }
+      }
+    }
+    return true;
+  }
+
   function openBlockEditor(
     blockEl: HTMLElement,
     blocks: SpecBlock[],
@@ -4878,6 +5183,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     const block = blocks[blockIdx];
     if (activeEditor?.el === blockEl) return;
+    clearArmedDelete();
     closeActiveTableViewMenu?.();
     if (activeEditor) {
       activeEditor.handle.commit();
@@ -5107,6 +5413,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         return true;
       },
+      onEdgeDelete: (key) => handleEdgeDelete(blockEl, liveStartLine, liveEndLine, key),
       onExtendSelection: (dir) => extendSelectionFromActiveEditor(dir),
       onDirtyChange: (dirty) => {
         activeEditorDirty = dirty;
@@ -5472,6 +5779,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     discardInsertDraft();
+    clearArmedDelete();
     const seq = ++renderDocSeq;
     const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
     const prevScrollY = window.scrollY;
@@ -7190,7 +7498,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
-  accessHistoryBtnEl.addEventListener('click', () => toggleHistoryView());
+  accessHistoryBtnEl.addEventListener('click', () => {
+    setSettingsOpen(false);
+    toggleHistoryView();
+  });
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
@@ -8368,8 +8679,75 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return false;
   }
 
+  let settingsSubmenuHoverTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearSubmenuHoverTimer = () => {
+    if (settingsSubmenuHoverTimer !== null) {
+      clearTimeout(settingsSubmenuHoverTimer);
+      settingsSubmenuHoverTimer = null;
+    }
+  };
   settingsBtnEl.addEventListener('click', () => {
     setSettingsOpen(!settingsPopEl.classList.contains('open'));
+  });
+  settingsBtnEl.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!settingsPopEl.classList.contains('open')) setSettingsOpen(true);
+      accessHistoryBtnEl.focus();
+    }
+  });
+  accessHistoryBtnEl.addEventListener('pointerenter', () => {
+    clearSubmenuHoverTimer();
+    setSettingsSubmenuOpen(false);
+  });
+  settingsSubmenuWrapEl.addEventListener('pointerenter', () => {
+    clearSubmenuHoverTimer();
+    setSettingsSubmenuOpen(true);
+  });
+  settingsSubmenuWrapEl.addEventListener('pointerleave', () => {
+    clearSubmenuHoverTimer();
+    settingsSubmenuHoverTimer = setTimeout(() => {
+      settingsSubmenuHoverTimer = null;
+      if (!settingsSubmenuEl.contains(document.activeElement)) {
+        setSettingsSubmenuOpen(false);
+      }
+    }, 180);
+  });
+  settingsSubmenuBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setSettingsSubmenuOpen(settingsSubmenuEl.hidden);
+  });
+  settingsPopEl.addEventListener('keydown', (e) => {
+    const active = document.activeElement as HTMLElement | null;
+    const inSubmenu = Boolean(active && settingsSubmenuEl.contains(active));
+    if (inSubmenu) {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSettingsSubmenuOpen(false);
+        settingsSubmenuBtnEl.focus();
+      }
+      return;
+    }
+    const items = [accessHistoryBtnEl, settingsSubmenuBtnEl];
+    const idx = active ? items.indexOf(active as HTMLButtonElement) : -1;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && active === settingsSubmenuBtnEl) {
+      e.preventDefault();
+      setSettingsSubmenuOpen(true);
+      (settingsSubmenuEl.querySelector('button:not(:disabled)') as HTMLElement | null)?.focus();
+    }
   });
   settingsPopEl.querySelectorAll('[data-fs]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -8576,6 +8954,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('mousedown', (e) => {
     const target = e.target as HTMLElement;
     crossDragState = null;
+    clearArmedDelete();
 
     if (
       !dockedPanel &&
@@ -8902,6 +9281,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   document.addEventListener('keydown', (e) => {
+    if (armedDeleteBlock) {
+      if (
+        e.key === 'Delete' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        executeArmedDelete();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        clearArmedDelete();
+        return;
+      }
+      clearArmedDelete();
+    }
     const isAddressBarKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l';
     const isFindKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
     const isReplaceKey =
@@ -9004,8 +9405,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       if (settingsPopEl.classList.contains('open')) {
-        setSettingsOpen(false);
-        settingsBtnEl.focus();
+        if (!settingsSubmenuEl.hidden) {
+          setSettingsSubmenuOpen(false);
+          settingsSubmenuBtnEl.focus();
+        } else {
+          setSettingsOpen(false);
+          settingsBtnEl.focus();
+        }
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -9324,12 +9730,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const anchor = activePath && !isRawDocMode
       ? captureScrollAnchor(collectVisibleBlockRects(docEl), window.innerHeight)
       : null;
+    const reviewInSync = lastReviewedText === currentText;
     return buildViewState({
       path: activePath,
       heading: pendingHeadingSlug,
       isDirty,
       currentText,
       savedText,
+      reviewInSync,
+      reviewedText: reviewInSync ? undefined : lastReviewedText,
       review: { active: reviewMode, notes: reviewNotes, snipSeq: reviewSnipSeq },
       scroll: anchor ? { blockId: anchor.id, offset: anchor.offsetTop, y: window.scrollY } : null,
       collapsed: collapsedHeadings,
