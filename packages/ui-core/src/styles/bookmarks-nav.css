@@ -125,7 +125,8 @@
   user-select: none;
 }
 
-.sb-addr-bar.is-open .sb-addr-shortcut {
+.sb-addr-bar.is-open .sb-addr-shortcut,
+.sb-addr-shortcut[hidden] {
   display: none;
 }
 

@@ -241,6 +241,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;
   const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
+  const shortcutEl = el.querySelector('.sb-addr-shortcut') as HTMLElement | null;
   const clearBtn = el.querySelector('.sb-addr-clear') as HTMLButtonElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
@@ -264,6 +265,19 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function syncClearBtn() {
     clearBtn.hidden = !(isOpen && activeInput === inputEl && inputEl.value.length > 0);
+  }
+
+  function syncShortcut() {
+    if (!shortcutEl) return;
+    if (isOpen) {
+      shortcutEl.hidden = true;
+      return;
+    }
+    shortcutEl.hidden = false;
+    // Hide the Ctrl+L badge if it would crowd/truncate the input text.
+    if (inputEl.clientWidth > 0 && inputEl.value.length > 0 && inputEl.scrollWidth > inputEl.clientWidth) {
+      shortcutEl.hidden = true;
+    }
   }
 
   function recordRecentQuery(raw: string) {
@@ -397,6 +411,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     activeInput.setAttribute('aria-expanded', 'true');
     dropdownEl.hidden = false;
     syncClearBtn();
+    syncShortcut();
     refreshSuggestions(query);
   }
 
@@ -423,6 +438,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     dropdownEl.hidden = true;
     activate(inputEl, fieldEl);
     syncClearBtn();
+    syncShortcut();
   }
 
   function selectItem(item: SuggestItem) {
@@ -669,6 +685,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   doc.addEventListener('pointerdown', onDocPointerDown);
   doc.addEventListener('keydown', onDocKeydown);
 
+  let fieldResizeObserver: ResizeObserver | null = null;
+  if (typeof ResizeObserver === 'function') {
+    fieldResizeObserver = new ResizeObserver(() => syncShortcut());
+    fieldResizeObserver.observe(fieldEl);
+  }
+  syncShortcut();
+
   return {
     el,
     setPath(path) {
@@ -677,6 +700,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         inputEl.value = path;
       }
       syncClearBtn();
+      syncShortcut();
     },
     setBookmarked(bookmarked, visible) {
       bookmarkBtn.hidden = !visible;
@@ -685,6 +709,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       const label = bookmarked ? 'Remove bookmark' : 'Bookmark this page';
       bookmarkBtn.title = label;
       bookmarkBtn.setAttribute('aria-label', label);
+      syncShortcut();
     },
     focus() {
       activate(inputEl, fieldEl);
@@ -696,6 +721,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     close,
     destroy() {
       clearPendingSearch();
+      fieldResizeObserver?.disconnect();
       doc.removeEventListener('pointerdown', onDocPointerDown);
       doc.removeEventListener('keydown', onDocKeydown);
     },
