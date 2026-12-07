@@ -4,6 +4,7 @@ import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
   computeStickyTableHeaderOffset,
+  computeStickyTableCellOffset,
   shouldShowStickyTableScrollbar,
   computeNearestScrollTop,
   computeSettingsPopoverPosition,
@@ -141,6 +142,19 @@ test('computeHeadingJumpOffsets keeps activeThreshold strictly below jumped-to h
   const hiddenBar = computeHeadingJumpOffsets(44, 34, false);
   assert.equal(hiddenBar.jumpOffset, STICKY_TOOLBAR_HEIGHT + 4);
   assert.ok(hiddenBar.activeThreshold > hiddenBar.jumpOffset);
+});
+
+test('computeStickyTableCellOffset floats shorter cells in tall rows and clamps before row bottom', () => {
+  // Tall cell itself (>= cellHeight - 8): does not float
+  assert.equal(computeStickyTableCellOffset(20, 320, 286, 6, 6, 100), 0);
+  // Short cell not yet scrolled past stickyTopY
+  assert.equal(computeStickyTableCellOffset(110, 410, 24, 6, 6, 100), 0);
+  // Short cell scrolled past stickyTopY: contentTop = 20 + 6 = 26 -> offset = 100 - 26 = 74
+  assert.equal(computeStickyTableCellOffset(20, 320, 24, 6, 6, 100), 74);
+  // Clamps at bottom of cell: maxOffset = 300 - 6 - 6 - 24 = 264
+  assert.equal(computeStickyTableCellOffset(-180, 120, 24, 6, 6, 100), 264);
+  // Scrolled completely past cell bottom
+  assert.equal(computeStickyTableCellOffset(-295, 5, 24, 6, 6, 100), 0);
 });
 
 test('computeSettingsPopoverPosition anchors to button viewport rect and flips/clamps within viewport', () => {

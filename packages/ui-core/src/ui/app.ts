@@ -201,6 +201,7 @@ import {
   STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
   computeStickyTableHeaderOffset,
+  computeStickyTableCellOffset,
   computeSettingsPopoverPosition,
   shouldShowStickyTableScrollbar,
   type HeadingLayoutItem,
@@ -2884,6 +2885,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           tr.style.transform = '';
           tr.classList.remove('is-stuck');
         });
+        tableEl.querySelectorAll<HTMLElement>('.sb-cell-sticky-inner').forEach((inner) => {
+          inner.style.transform = '';
+        });
         syncStickyTableScrollbar(wrap as HTMLElement, true, viewportBottom);
         return;
       }
@@ -2915,6 +2919,48 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           tr.classList.remove('is-stuck');
         });
       }
+
+      const rowStickyTopY = stickyTopY + theadHeight + extraHeight;
+      const isTableEditing = Boolean((wrap as HTMLElement).closest('.sb-editing'));
+      const frozenSet = new Set(extraBodyRows);
+      tableEl.querySelectorAll<HTMLTableRowElement>('tbody tr').forEach((tr) => {
+        if (frozenSet.has(tr)) return;
+        const trRect = tr.getBoundingClientRect();
+        const shouldFloat =
+          !isTableEditing &&
+          trRect.height >= 120 &&
+          trRect.top < rowStickyTopY &&
+          trRect.bottom > rowStickyTopY;
+        if (!shouldFloat) {
+          tr.querySelectorAll<HTMLElement>('.sb-cell-sticky-inner').forEach((inner) => {
+            if (inner.style.transform) inner.style.transform = '';
+          });
+          return;
+        }
+        tr.querySelectorAll<HTMLTableCellElement>(':scope > td').forEach((td) => {
+          let inner = td.querySelector<HTMLElement>(':scope > .sb-cell-sticky-inner');
+          if (!inner) {
+            inner = document.createElement('div');
+            inner.className = 'sb-cell-sticky-inner';
+            while (td.firstChild) inner.appendChild(td.firstChild);
+            td.appendChild(inner);
+          }
+          const cs = getComputedStyle(td);
+          const padTop = parseFloat(cs.paddingTop) || 0;
+          const padBottom = parseFloat(cs.paddingBottom) || 0;
+          const tdRect = td.getBoundingClientRect();
+          const contentHeight = inner.getBoundingClientRect().height;
+          const cellOffset = computeStickyTableCellOffset(
+            tdRect.top,
+            tdRect.bottom,
+            contentHeight,
+            padTop,
+            padBottom,
+            rowStickyTopY
+          );
+          inner.style.transform = cellOffset > 0 ? `translateY(${cellOffset}px)` : '';
+        });
+      });
     });
   }
 
@@ -5303,6 +5349,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         spotlightWidth,
         blockEl.parentElement ?? docEl
       );
+      blockEl.querySelectorAll<HTMLElement>('.sb-cell-sticky-inner').forEach((inner) => {
+        const parent = inner.parentElement;
+        if (!parent) return;
+        while (inner.firstChild) parent.insertBefore(inner.firstChild, inner);
+        inner.remove();
+      });
       const handle = mountTableEditor(
         blockEl,
         block,

@@ -138,7 +138,10 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     readText: (path) => host.readFile(path),
     open: (path, headingSlug) => host.open(path, headingSlug),
     openInNewTab: host.openInNewTab ? (path, headingSlug) => void host.openInNewTab!(path, headingSlug) : undefined,
-    saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
+    saveExpandedDirs: (dirs) => {
+      settings = { ...settings, expandedDirs: dirs };
+      host.saveExpandedDirs(dirs);
+    },
     saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
     onAddFileNote: host.addFileNote ? (path, anchor) => host.addFileNote?.(path, anchor) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
@@ -243,6 +246,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   host.onReviewState?.(applyReviewState);
   host.onRevealFolder?.((relPath) => browser.revealFolder(relPath));
   host.onExpandedDirsChanged?.((dirs) => {
+    settings = { ...settings, expandedDirs: dirs };
     browser.setExpandedDirs(dirs);
     browser.render();
   });
