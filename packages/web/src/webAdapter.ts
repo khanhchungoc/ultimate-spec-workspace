@@ -576,7 +576,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     async openExternalUrl(url) {
       const trimmed = url.trim();
-      if (!/^(https?:|mailto:)/i.test(trimmed)) {
+      if (!/^(?:https?:\/\/|mailto:)/i.test(trimmed)) {
         throw new Error(`Blocked external URL with unsupported scheme: ${url}`);
       }
       env.openExternalUrl?.(trimmed);
@@ -1077,6 +1077,16 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             if (!env.pickImportFiles) return { paths: [] };
             const picked = await env.pickImportFiles();
             if (!picked.length) return { paths: [] };
+            let totalBytes = 0;
+            for (const f of picked) {
+              if (f.bytes.byteLength > MAX_IMPORT_BYTES) {
+                throw new Error(`Imported file exceeds 50 MB limit: ${f.name}`);
+              }
+              totalBytes += f.bytes.byteLength;
+              if (totalBytes > MAX_IMPORT_BYTES) {
+                throw new Error('Total import size exceeds the 50 MB limit');
+              }
+            }
             return {
               paths: await writeNew(
                 target,

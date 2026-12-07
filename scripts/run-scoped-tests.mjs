@@ -99,6 +99,9 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
 }
 
 function getChangedFiles(baseRef) {
+  if (typeof baseRef !== 'string' || !baseRef || baseRef.startsWith('-')) {
+    throw new Error(`Invalid git baseRef: ${String(baseRef)}`);
+  }
   const files = new Set();
   try {
     const diff = execFileSync('git', ['diff', '--name-only', `${baseRef}...HEAD`], {
