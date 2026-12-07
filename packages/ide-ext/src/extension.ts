@@ -810,10 +810,13 @@ function setReviewSync(panel: vscode.WebviewPanel, state: unknown) {
   if (panel === reviewOwner || !s?.active) pushOwnerState();
 }
 
-function requestFileNote(relPath: string) {
+function requestFileNote(
+  relPath: string,
+  anchor?: { top: number; left: number; bottom: number; right: number }
+) {
   if (!reviewOwner || !relPath) return;
   reviewOwner.reveal(undefined, false);
-  postToSpec(reviewOwner, { type: 'addFileNote', path: relPath });
+  postToSpec(reviewOwner, { type: 'addFileNote', path: relPath, ...(anchor ? { anchor } : {}) });
 }
 
 /** Folders opened or closed in one file list: show the same in every other one. */
@@ -2666,7 +2669,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
-        addFileNoteListeners.forEach((cb) => cb(msg.path));
+        addFileNoteListeners.forEach((cb) => cb(msg.path, msg.anchor));
       } else if (msg.type === 'reviewNotice') {
         reviewNoticeListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {

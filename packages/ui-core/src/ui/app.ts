@@ -7308,7 +7308,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (restored) reviewNotes = restored.notes;
       reviewTray = createReviewTray(document, {
         onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
-        ...(canSendToChat ? { onSendToChat: () => sendReviewNotesToChat(false) } : {}),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -7891,12 +7890,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   adapter.onReviewNotice?.((relPath) => {
     if (reviewMode) reviewTray?.showNotice(formatReviewNotice(relPath));
   });
-  // Whole-file note asked for from the VS Code sidebar: the note box opens here, near the top third.
-  adapter.onAddFileNoteRequest?.((path) => {
+  // Whole-file/folder note asked for from the VS Code sidebar: anchor near the left edge at the row's vertical position.
+  adapter.onAddFileNoteRequest?.((path, anchor) => {
     if (!reviewMode || !path) return;
-    const top = Math.round(window.innerHeight / 3);
-    const left = Math.max(8, Math.round(window.innerWidth / 2 - 160));
-    openReviewComposerFor({ path, kind: 'file', snippet: '' }, { top, left, bottom: top, right: left });
+    const top = anchor ? Math.max(48, Math.round(anchor.top)) : Math.round(window.innerHeight / 3);
+    const bottom = anchor ? Math.max(top, Math.round(anchor.bottom)) : top;
+    const left = anchor ? 8 : Math.max(8, Math.round(window.innerWidth / 2 - 160));
+    openReviewComposerFor({ path, kind: 'file', snippet: '' }, { top, left, bottom, right: left });
   });
 
   wireDetailsHoverOutline();
