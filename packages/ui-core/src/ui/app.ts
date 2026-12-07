@@ -4979,6 +4979,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     docEl.querySelectorAll('.sb-delete-arm-pill').forEach((el) => el.remove());
   }
 
+  function armDeleteLabel(targetBlock: SpecBlock, targetEl: HTMLElement): string {
+    if (targetBlock.type === 'table') return 'table';
+    if (targetBlock.type === 'code') return 'code block';
+    if (targetBlock.type === 'blockquote' && targetEl.querySelector('.spec-alert')) return 'callout';
+    if (targetBlock.type === 'paragraph' && targetEl.querySelector('figure.spec-image-figure')) return 'image';
+    return 'block';
+  }
+
+  function isArmableDeleteBlock(blockEl: HTMLElement | null, block: SpecBlock | undefined): boolean {
+    if (!blockEl || !block) return false;
+    if (block.type === 'table' || block.type === 'code' || block.type === 'html') return true;
+    if (block.type === 'blockquote' && blockEl.querySelector('.spec-alert')) return true;
+    if (block.type === 'paragraph' && blockEl.querySelector('figure.spec-image-figure')) return true;
+    return false;
+  }
+
   function armDeleteBlock(
     targetBlock: SpecBlock,
     blocks: SpecBlock[],
@@ -4991,27 +5007,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       targetBlock.type === 'table'
         ? getTableLineRange(blocks, targetIdx)
         : { startLine: targetBlock.startLine, endLine: targetBlock.endLine };
+    const label = armDeleteLabel(targetBlock, targetEl);
     clearArmedDelete();
     targetEl.classList.add('sb-block-delete-armed');
     const pill = document.createElement('span');
     pill.className = 'sb-delete-arm-pill';
     pill.setAttribute('aria-hidden', 'true');
-    pill.textContent =
-      targetBlock.type === 'table'
-        ? 'Press Delete again to delete table'
-        : 'Press Delete again to delete code block';
+    pill.textContent = `Press Delete again to delete ${label}`;
     targetEl.appendChild(pill);
     armedDeleteBlock = {
       blockId: targetBlock.id,
       startLine: range.startLine,
       endLine: range.endLine,
-      kind: targetBlock.type as 'table' | 'code',
+      kind: targetBlock.type === 'table' ? 'table' : 'code',
       ownerBlockStartLine,
     };
-    dirtyStatusEl.textContent =
-      targetBlock.type === 'table'
-        ? 'Table highlighted. Press Delete again to delete.'
-        : 'Code block highlighted. Press Delete again to delete.';
+    dirtyStatusEl.textContent = `${label.charAt(0).toUpperCase()}${label.slice(1)} highlighted. Press Delete again to delete.`;
     targetEl.scrollIntoView?.({ block: 'nearest' });
     return true;
   }
@@ -5069,7 +5080,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const nextBlockIdx =
         curIdx >= 0 ? curIdx + 1 : blocks.findIndex((b) => b.startLine > liveEndLine);
       const nextBlock = nextBlockIdx >= 0 ? blocks[nextBlockIdx] : undefined;
-      if (key === 'Delete' && nextBlock && (nextBlock.type === 'table' || nextBlock.type === 'code')) {
+      const nextBlockEl = nextBlock
+        ? (docEl.querySelector(`[data-block-id="${CSS.escape(nextBlock.id)}"]`) as HTMLElement | null)
+        : null;
+      if (key === 'Delete' && nextBlock && isArmableDeleteBlock(nextBlockEl, nextBlock)) {
         return armDeleteBlock(nextBlock, blocks, nextBlockIdx, liveStartLine);
       }
 
@@ -5130,7 +5144,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const neighbor = blocks[neighborIdx];
     if (!neighbor) return false;
 
-    if (key === 'Delete' && (neighbor.type === 'table' || neighbor.type === 'code')) {
+    const neighborEl = docEl.querySelector(`[data-block-id="${CSS.escape(neighbor.id)}"]`) as HTMLElement | null;
+    if (key === 'Delete' && neighbor.type === 'hr') {
+      if (activeEditor) {
+        activeEditor.handle.commit();
+      }
+      const freshBlocks = parseSpecBlocks(currentText);
+      const freshOwnerIdx = freshBlocks.findIndex((b) => b.startLine === liveStartLine);
+      const freshHr = freshOwnerIdx >= 0 ? freshBlocks[freshOwnerIdx + 1] : undefined;
+      if (!freshHr || freshHr.type !== 'hr') return false;
+      deleteRange(freshHr.startLine, freshHr.endLine);
+      const refreshedBlocks = parseSpecBlocks(currentText);
+      const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+      const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
+      const ownerEl = ownerBlock
+        ? (docEl.querySelector(`[data-block-id="${CSS.escape(ownerBlock.id)}"]`) as HTMLElement | null)
+        : null;
+      if (ownerBlock && ownerEl && isRichTextBlockType(ownerBlock.type)) {
+        openBlockEditor(ownerEl, refreshedBlocks, ownerIdx, undefined, undefined, 'end');
+      }
+      return true;
+    }
+
+    if (key === 'Delete' && isArmableDeleteBlock(neighborEl, neighbor)) {
       return armDeleteBlock(neighbor, blocks, neighborIdx, liveStartLine);
     }
 
@@ -5322,25 +5358,75 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         : undefined,
       onContentChange: syncLiveRange,
-      onSplitParagraph: (beforeMd, afterMd) => {
+      onSplitParagraph: (beforeMd, afterMd, options) => {
         if (!activePath) return false;
         const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-        const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
-        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : beforeMd;
-        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
         const editorToClose = activeEditor;
         activeEditor = null;
         editingBlockId = null;
         activeEditorDirty = false;
         setEditingToolbar(false);
         editorToClose?.handle.detach?.();
+
+        if (!beforeMd && !afterMd) {
+          const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
+          applyDocumentMutation(nextText);
+          recomputeDiffs();
+          updateSaveUi();
+          renderDocument();
+          const refreshedBlocks = parseSpecBlocks(currentText);
+          const prevIdx = refreshedBlocks.reduce(
+            (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
+            -1
+          );
+          const prevBlock = prevIdx >= 0 ? refreshedBlocks[prevIdx] : null;
+          const prevEl = prevBlock
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(prevBlock.id)}"]`) as HTMLElement | null)
+            : null;
+          openInsertDraft(prevBlock?.endLine ?? 0, prevEl);
+          return true;
+        }
+
+        if (!beforeMd && afterMd) {
+          const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, afterMd);
+          applyDocumentMutation(nextText);
+          recomputeDiffs();
+          updateSaveUi();
+          renderDocument();
+          const refreshedBlocks = parseSpecBlocks(currentText);
+          if (options?.insertBlankBetween) {
+            const prevIdx = refreshedBlocks.reduce(
+              (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
+              -1
+            );
+            const prevBlock = prevIdx >= 0 ? refreshedBlocks[prevIdx] : null;
+            const prevEl = prevBlock
+              ? (docEl.querySelector(`[data-block-id="${CSS.escape(prevBlock.id)}"]`) as HTMLElement | null)
+              : null;
+            openInsertDraft(prevBlock?.endLine ?? 0, prevEl);
+            return true;
+          }
+          const targetIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
+          const targetBlock = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
+          const targetEl = targetBlock
+            ? (docEl.querySelector(`[data-block-id="${CSS.escape(targetBlock.id)}"]`) as HTMLElement | null)
+            : null;
+          if (targetBlock && targetEl) {
+            openBlockEditor(targetEl, refreshedBlocks, targetIdx, undefined, undefined, 'start');
+          }
+          return true;
+        }
+
+        const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
+        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : beforeMd;
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
         applyDocumentMutation(nextText);
         recomputeDiffs();
         updateSaveUi();
         renderDocument();
 
         const refreshedBlocks = parseSpecBlocks(currentText);
-        if (!afterMd) {
+        if (!afterMd || options?.insertBlankBetween) {
           const firstIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
           const firstBlock = firstIdx >= 0 ? refreshedBlocks[firstIdx] : null;
           const firstEl = firstBlock
