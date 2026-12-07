@@ -44,8 +44,11 @@ class MockEl {
     if (val.includes('sb-link-modal-body')) {
       const header = new MockEl('div', this.ownerDocument);
       header.className = 'sb-link-modal-header';
+      const title = new MockEl('span', this.ownerDocument);
+      title.className = 'sb-link-modal-title';
       const closeBtn = new MockEl('button', this.ownerDocument);
       closeBtn.setAttribute('data-link-act', 'close');
+      header.appendChild(title);
       header.appendChild(closeBtn);
       const body = new MockEl('div', this.ownerDocument);
       body.className = 'sb-link-modal-body';
@@ -510,6 +513,81 @@ test('createLinkActionController preserves and restores underlying document scro
   assert.equal(winScrollY, 640);
   assert.equal(root.scrollTop, 180);
   assert.equal(docEl.scrollTop, 95);
+  controller.closeAll();
+});
+
+test('createLinkActionController opens bottom sheet on table link click, puts bottom sheet first in toolbar, reuses sheet, and handles Backspace', async () => {
+  const doc = new MockDoc();
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const tableWrap = new MockEl('div', doc);
+  tableWrap.className = 'spec-table-wrap';
+  const tableAnchor = new MockEl('a', doc);
+  tableAnchor.setAttribute('href', './one.md');
+  tableWrap.appendChild(tableAnchor);
+  docEl.appendChild(tableWrap);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'main.md',
+    {
+      readFile: async (p) => `# ${p}`,
+      renderMarkdown: (md) => `<p>${md}</p>`,
+      onOpenInTab: () => {},
+    }
+  );
+
+  // 1. Hover toolbar puts quick-popup (bottom sheet) first
+  controller.showLinkToolbar(tableAnchor as unknown as HTMLAnchorElement, { hover: true });
+  const popover = root.querySelector('.sb-link-action-popover')!;
+  assert.equal(popover.children[0].getAttribute('data-link-act'), 'quick-popup');
+  controller.closeAll();
+
+  // 2. Single-click on table link opens the bottom sheet directly
+  await controller.handleLinkClick(
+    tableAnchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  const firstBackdrop = root.querySelector('.sb-link-modal-backdrop')!;
+  const firstModal = root.querySelector('.sb-link-modal')!;
+  assert.ok(firstBackdrop.classList.contains('is-open'));
+
+  // 3. Navigating to a nested link inside the sheet reuses the same backdrop/modal DOM
+  const bodyEl = firstModal.querySelector('.sb-link-modal-body')!;
+  const nestedAnchor = new MockEl('a', doc);
+  nestedAnchor.setAttribute('href', './two.md');
+  nestedAnchor.closest = (sel: string) => (sel === 'a' ? nestedAnchor : null);
+  bodyEl.appendChild(nestedAnchor);
+  (bodyEl.listeners.get('click') ?? []).forEach((fn) =>
+    fn({ target: nestedAnchor, preventDefault() {}, stopPropagation() {} })
+  );
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(root.querySelector('.sb-link-modal-backdrop'), firstBackdrop);
+  assert.equal(root.querySelector('.sb-link-modal'), firstModal);
+  assert.equal(firstModal.getAttribute('aria-label'), 'two.md');
+
+  // 4. Backspace inside an input does NOT navigate back
+  const inputEl = new MockEl('input', doc);
+  inputEl.closest = (sel: string) => (sel.includes('input') ? inputEl : null);
+  for (const fn of doc.listeners.get('keydown') ?? []) {
+    fn({ key: 'Backspace', target: inputEl, preventDefault() {} });
+  }
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(firstModal.getAttribute('aria-label'), 'two.md');
+
+  // 5. Backspace outside inputs navigates back to one.md without recreating the sheet
+  firstModal.closest = () => null;
+  for (const fn of doc.listeners.get('keydown') ?? []) {
+    fn({ key: 'Backspace', target: firstModal, preventDefault() {} });
+  }
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(root.querySelector('.sb-link-modal-backdrop'), firstBackdrop);
+  assert.equal(firstModal.getAttribute('aria-label'), 'one.md');
+
   controller.closeAll();
 });
 
