@@ -1272,3 +1272,114 @@ test('mountVisualBlockEditor triggers onEdgeDelete on Backspace at start of top-
   });
 });
 
+test('Enter on empty nested list item outdents level by level and exits at top level with blank line', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ol1 = doc.createElement('ol');
+    const li1 = doc.createElement('li');
+    li1.appendChild(doc.createTextNode('Level 1'));
+    const ol2 = doc.createElement('ol');
+    const li2 = doc.createElement('li');
+    li2.appendChild(doc.createTextNode('Level 2'));
+    const ol3 = doc.createElement('ol');
+    const li3 = doc.createElement('li');
+    li3.appendChild(doc.createTextNode('\u200B'));
+    ol3.appendChild(li3);
+    li2.appendChild(ol3);
+    ol2.appendChild(li2);
+    li1.appendChild(ol2);
+    const liAfter = doc.createElement('li');
+    liAfter.appendChild(doc.createTextNode('Trailing'));
+    ol1.appendChild(li1);
+    ol1.appendChild(liAfter);
+    blockEl.appendChild(ol1);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string; insertBlankBetween?: boolean }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'l2', type: 'list', startLine: 1, endLine: 4, raw: '1. Level 1\n  1. Level 2\n    1. \n2. Trailing' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onSplitParagraph: (beforeMd, afterMd, options) => {
+          splits.push({ beforeMd, afterMd, insertBlankBetween: options?.insertBlankBetween });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(li3.firstChild!, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    // Level 3 -> Level 2
+    ol1.dispatchEvent(makeKeyEvent('Enter', { target: ol1 }));
+    assert.equal(li3.parentElement, ol2);
+    assert.equal(splits.length, 0);
+
+    // Level 2 -> Level 1
+    ol1.dispatchEvent(makeKeyEvent('Enter', { target: ol1 }));
+    assert.equal(li3.parentElement, ol1);
+    assert.equal(splits.length, 0);
+
+    // Level 1 -> Exit list and open blank line between beforeMd and afterMd
+    ol1.dispatchEvent(makeKeyEvent('Enter', { target: ol1 }));
+    assert.equal(splits.length, 1);
+    assert.match(splits[0].beforeMd, /1\. Level 1/);
+    assert.match(splits[0].afterMd, /2\. Trailing/);
+    assert.equal(splits[0].insertBlankBetween, true);
+    handle.detach?.();
+  });
+});
+
+test('Backspace at start of 2nd top-level list item splits into an editable paragraph block', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ul = doc.createElement('ul');
+    const li1 = doc.createElement('li');
+    li1.appendChild(doc.createTextNode('First'));
+    const li2 = doc.createElement('li');
+    const txt2 = doc.createTextNode('Second');
+    li2.appendChild(txt2);
+    const li3 = doc.createElement('li');
+    li3.appendChild(doc.createTextNode('Third'));
+    ul.appendChild(li1);
+    ul.appendChild(li2);
+    ul.appendChild(li3);
+    blockEl.appendChild(ul);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'l3', type: 'list', startLine: 1, endLine: 3, raw: '- First\n- Second\n- Third' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onEdgeDelete: () => false,
+        onSplitParagraph: (beforeMd, afterMd) => {
+          splits.push({ beforeMd, afterMd });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(txt2, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const bs = makeKeyEvent('Backspace', { target: ul });
+    ul.dispatchEvent(bs);
+    assert.equal(bs.defaultPrevented, true);
+    assert.equal(splits.length, 1);
+    assert.equal(splits[0].beforeMd, '- First');
+    assert.equal(splits[0].afterMd, 'Second\n\n- Third');
+    handle.detach?.();
+  });
+});
+
