@@ -72,3 +72,81 @@ test('table diff keeps row classes and has no line spans', () => {
   assert.ok(html.includes('sb-diff-row-unchanged'));
   assert.ok(!html.includes('sb-diff-line'));
 });
+
+test('modified gherkin block preserves gherkin formatting and marks only changed lines', () => {
+  const oldMd = [
+    '```gherkin',
+    'Feature: Auth',
+    '  Scenario: Sign in',
+    '    Given the user is on /login',
+    '    When they submit valid credentials',
+    '```',
+  ].join('\n');
+  const newMd = [
+    '```gherkin',
+    'Feature: Auth',
+    '  Scenario: Sign in',
+    '    Given the user is on /signin',
+    '    When they submit valid credentials',
+    '    Then they see the dashboard',
+    '```',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'modified');
+  assert.ok(diff[0].wordTokens);
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('class="spec-code spec-gherkin"'));
+  assert.ok(html.includes('class="gh-kw gh-given"'));
+  assert.ok(html.includes('class="gh-kw gh-then"'));
+  assert.equal(count(html, 'class="gh-line'), 5);
+  assert.equal(count(html, 'is-changed'), 2);
+  assert.ok(html.includes('sb-diff-line is-changed is-mod'));
+  assert.ok(html.includes('sb-diff-line is-changed is-add'));
+  assert.ok(html.includes('<del class="sb-diff-del">/login</del>'));
+  assert.ok(html.includes('<ins class="sb-diff-add">/signin</ins>'));
+});
+
+test('added and removed gherkin blocks preserve spec-gherkin and mark all lines', () => {
+  const gherkin = ['```feature', 'Scenario: Export', '  Given a report', '  Then CSV downloads', '```'].join('\n');
+  const added = computeSpecDiff('', gherkin);
+  const addedHtml = renderDiffBlockHtml(added[0], renderInlineMarkdown);
+  assert.ok(addedHtml.includes('class="spec-code spec-gherkin"'));
+  assert.equal(count(addedHtml, 'sb-diff-line is-changed is-add'), 3);
+
+  const removed = computeSpecDiff(gherkin, '');
+  const removedHtml = renderDiffBlockHtml(removed[0], renderInlineMarkdown);
+  assert.ok(removedHtml.includes('class="spec-code spec-gherkin"'));
+  assert.equal(count(removedHtml, 'sb-diff-line is-changed is-del'), 3);
+});
+
+test('modified code block pairs gherkin aliases and diffs text code blocks line-by-line', () => {
+  const oldMd = '```ts\nconst limit = 10;\nconst mode = "fast";\n```';
+  const newMd = '```ts\nconst limit = 25;\nconst mode = "fast";\n```';
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('class="spec-code" data-lang="ts"'));
+  assert.equal(count(html, 'class="sb-diff-line'), 2);
+  assert.equal(count(html, 'is-changed'), 1);
+  assert.ok(html.includes('<del class="sb-diff-del">10;</del>'));
+  assert.ok(html.includes('<ins class="sb-diff-add">25;</ins>'));
+
+  const aliasDiff = computeSpecDiff(
+    '```gherkin\nScenario: A\n  Given x\n```',
+    '```feature\nScenario: A\n  Given y\n```'
+  );
+  assert.equal(aliasDiff.length, 1);
+  assert.equal(aliasDiff[0].status, 'modified');
+  assert.ok(aliasDiff[0].wordTokens);
+
+  const mermaidDiff = computeSpecDiff(
+    '```mermaid\ngraph TD\n  A --> B\n```',
+    '```mermaid\ngraph TD\n  A --> C\n```'
+  );
+  assert.equal(mermaidDiff.length, 1);
+  assert.equal(mermaidDiff[0].isDiagram, true);
+  assert.equal(mermaidDiff[0].wordTokens, undefined);
+});

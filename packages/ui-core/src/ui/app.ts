@@ -79,6 +79,8 @@ import {
 import { wrapHighlighted } from './highlightedTextarea.ts';
 import type { CodeFileView } from './codeFileView.ts';
 import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
+import { isGherkinBlock } from '../markdown/gherkin.ts';
+import { parseGherkinToTable, serializeTableToGherkin, type ParsedGherkinTable } from '../markdown/gherkinTable.ts';
 import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
@@ -432,6 +434,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
   let compareSession: CompareSession | null = null;
+  const gherkinTableBlocks = new Set<string>();
   let activeSelectionHistory: { startLine: number; endLine: number; label: string } | null = null;
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
@@ -1798,9 +1801,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function recomputeDiffs() {
     if (activeCodeView) return; // text files show their own Git diff inside the editor
+    const docText = compareSession?.targetText ?? currentText;
     const base = diffBaseText(compareSession, lastReviewedText);
-    diffEntries = (base || compareSession) && currentText !== base
-      ? computeSpecDiff(base, currentText)
+    diffEntries = (base || compareSession) && docText !== base
+      ? computeSpecDiff(base, docText)
       : [];
     syncFocusModeClasses();
     // Change review uses the Changes panel; keep the floating jump pill only for Version History compare.
@@ -5330,6 +5334,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     initialPoint?: { x: number; y: number }
   ) {
     const block = blocks[blockIdx];
+    if (compareSession?.isCommitCompare) return;
     if (activeEditor?.el === blockEl) return;
     clearArmedDelete();
     closeActiveTableViewMenu?.();
@@ -6132,8 +6137,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    const blocks = parseSpecBlocks(currentText);
-    headingCache.set(activePath, extractHeadingsFromMarkdown(activePath, currentText));
+    const docText = compareSession?.targetText ?? currentText;
+    const blocks = parseSpecBlocks(docText);
+    headingCache.set(activePath, extractHeadingsFromMarkdown(activePath, docText));
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;
 
@@ -6226,6 +6232,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         diffByNewId.set(entry.newBlock.id, entry);
       }
     }
+    const attachCodeLineNumbers = (container: HTMLElement) => {
+      const preEl = container.querySelector('pre.spec-code:not(.spec-gherkin)') as HTMLElement | null;
+      const codeEl = preEl?.querySelector('code');
+      if (!preEl || !codeEl || preEl.classList.contains('sb-code-has-lines')) return;
+      const diffLines = codeEl.querySelectorAll('.sb-diff-line').length;
+      const lineCount =
+        diffLines > 0
+          ? diffLines
+          : Math.max(1, (codeEl.textContent ?? '').replace(/\r\n?/g, '\n').split('\n').length);
+      const gutter = document.createElement('span');
+      gutter.className = 'sb-code-gutter';
+      gutter.setAttribute('aria-hidden', 'true');
+      for (let ln = 1; ln <= lineCount; ln++) {
+        const s = document.createElement('span');
+        s.className = 'sb-code-ln';
+        s.dataset.line = String(ln);
+        gutter.appendChild(s);
+      }
+      preEl.classList.add('sb-code-has-lines');
+      preEl.prepend(gutter);
+    };
+    const compareDiffUiMode = () =>
+      compareSession ? (compareSession.isCommitCompare ? 'history' : 'compare') : 'review';
     const pushRemoved = (entries: BlockDiffEntry[] | undefined) => {
       for (const entry of entries ?? []) {
         const removedEl = document.createElement('div');
@@ -6233,9 +6262,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         removedEl.innerHTML = renderDiffBlockHtml(
           entry,
           renderInlineMarkdown,
-          compareSession ? 'compare' : 'review',
+          compareDiffUiMode(),
           resolveDiffTableWidths(entry)
         );
+        attachCodeLineNumbers(removedEl);
         wireDiffActions(removedEl, entry);
         nextChildren.push(removedEl);
       }
@@ -6297,7 +6327,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       const isDiagramBlock = (block.type === 'diagram' || block.type === 'htmlDiagram') && Boolean(block.diagram);
       const isReuseEligible =
-        !isDiagramBlock && block.type !== 'table' && !activeDiff && editingBlockId !== block.id;
+        !isDiagramBlock &&
+        block.type !== 'table' &&
+        !gherkinTableBlocks.has(block.id) &&
+        !activeDiff &&
+        editingBlockId !== block.id;
       const reuseKey = isReuseEligible
         ? computeBlockRenderKey({
             id: block.id,
@@ -6345,13 +6379,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         wrapper.innerHTML = renderDiffBlockHtml(
           activeDiff,
           renderInlineMarkdown,
-          compareSession ? 'compare' : 'review',
+          compareDiffUiMode(),
           resolveDiffTableWidths(activeDiff, blocks, i)
         );
+        attachCodeLineNumbers(wrapper);
         wireDiffActions(wrapper, activeDiff);
 
-        // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode
-        if (block.type !== 'thematicBreak') {
+        // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode (disabled in read-only commit history)
+        if (block.type !== 'thematicBreak' && !compareSession?.isCommitCompare) {
           wrapper.addEventListener('click', (e) => {
             const target = e.target as HTMLElement;
             if (target.closest('[data-diff-act], [data-diff-row-act], a[data-spec-link="true"]')) return;
@@ -6488,36 +6523,254 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           const diffBar = document.createElement('div');
           diffBar.className = 'sb-diff-header';
           diffBar.setAttribute('data-diff-entry', activeDiff.id);
-          diffBar.innerHTML =
-            `<span class="sb-diff-badge">Updated externally</span>` +
-            `<div class="sb-diff-actions">` +
-            diffActionButtonsHtml('change', 'data-diff-act', '', '', compareSession ? 'compare' : 'review') +
-            `</div>`;
+          const badgeText = compareSession?.isCommitCompare ? 'Changed in this version' : 'Updated externally';
+          const acts = compareSession?.isCommitCompare
+            ? ''
+            : `<div class="sb-diff-actions">${diffActionButtonsHtml('change', 'data-diff-act', '', '', compareDiffUiMode())}</div>`;
+          diffBar.innerHTML = `<span class="sb-diff-badge">${badgeText}</span>${acts}`;
           wrapper.prepend(diffBar);
           wireDiffActions(wrapper, activeDiff);
         }
       } else {
         if (block.type === 'table') {
           mountInteractiveTable(wrapper, block, blocks, i);
+        } else if (block.type === 'code' && isGherkinBlock(block.value ?? '', block.lang)) {
+          const parsedGh = parseGherkinToTable(block.value ?? '');
+          const isTableMode = gherkinTableBlocks.has(block.id) && parsedGh.scenarios.length > 0;
+
+          const saveGherkinCode = (nextGherkin: string) => {
+            const fence = `\`\`\`${block.lang ?? 'gherkin'}\n${nextGherkin}\n\`\`\``;
+            const nextText = spliceBlockLines(currentText, block.startLine, block.endLine, fence);
+            if (nextText !== currentText) {
+              applyDocumentMutation(nextText);
+              recomputeDiffs();
+              updateSaveUi();
+              renderDocument();
+            }
+          };
+
+          const openNestedSpotlight = (nestedId: string) => {
+            const nested = parsedGh.nestedById.get(nestedId);
+            if (!nested) return;
+            if (activeEditor) activeEditor.handle.commit();
+            if (activeSpotlight?.handle.isOpen()) activeSpotlight.handle.close();
+
+            const handle = openTableSpotlightDialog(document, {
+              title: nested.heading || nested.label,
+              meta: `${nested.table.rows.length} rows \u00d7 ${nested.table.headers.length} cols`,
+              host: rootEl,
+              onBeforeClose: (reason) => {
+                if (reason === 'cancel' && handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
+                  return false;
+                }
+                if (activeEditor && handle.dialog.contains(activeEditor.el)) {
+                  if (activeEditorDirty) activeEditor.handle.commit();
+                  else {
+                    const ed = activeEditor;
+                    activeEditor = null;
+                    editingBlockId = null;
+                    activeEditorDirty = false;
+                    setEditingToolbar(false);
+                    ed.handle.cancel();
+                  }
+                }
+              },
+              onAfterClose: () => {
+                activeSpotlight = null;
+                setEditingToolbar(false);
+              },
+            });
+
+            const nestedBlock: SpecBlock = {
+              id: `${block.id}-${nested.id}`,
+              type: 'table',
+              startLine: block.startLine,
+              endLine: block.endLine,
+              raw: '',
+              table: nested.table,
+            };
+
+            const mountNestedView = (curTable: typeof nested.table) => {
+              const curBlock: SpecBlock = { ...nestedBlock, table: curTable };
+              handle.bodyEl.innerHTML = '';
+              const tableHost = document.createElement('div');
+              tableHost.className = 'sb-block sb-spotlight-table-block';
+              tableHost.innerHTML = renderBlockHtml(curBlock);
+              tableHost.addEventListener('click', (ev) => {
+                const target = ev.target as HTMLElement;
+                if (activeEditor?.el === tableHost || window.getSelection()?.toString().trim()) return;
+                const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+                const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
+                const isHeader = Boolean(trEl?.closest('thead'));
+                const rowIdx = trEl ? (isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl)) : 0;
+                const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: ev.clientX, y: ev.clientY } : undefined;
+                editingBlockId = curBlock.id;
+                activeEditorDirty = false;
+                setEditingToolbar(true);
+                const edHandle = mountTableEditor(
+                  tableHost,
+                  curBlock,
+                  {
+                    toolbarHost: handle.bodyEl,
+                    onDirtyChange: (dirty) => {
+                      activeEditorDirty = dirty;
+                      updateSaveUi();
+                    },
+                    onSave: (md) => {
+                      activeEditorDirty = false;
+                      editingBlockId = null;
+                      activeEditor = null;
+                      setEditingToolbar(false);
+                      const savedTable = parseSpecBlocks(md)[0]?.table;
+                      if (savedTable) {
+                        const nextGherkin = serializeTableToGherkin(
+                          parsedGh,
+                          parsedGh.table,
+                          new Map([[nested.id, savedTable]])
+                        );
+                        saveGherkinCode(nextGherkin);
+                        mountNestedView(savedTable);
+                      }
+                    },
+                    onCancel: () => {
+                      editingBlockId = null;
+                      activeEditor = null;
+                      activeEditorDirty = false;
+                      setEditingToolbar(false);
+                      mountNestedView(curTable);
+                    },
+                    onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
+                  },
+                  initialCell
+                );
+                activeEditor = { el: tableHost, handle: edHandle };
+              });
+              handle.bodyEl.appendChild(tableHost);
+            };
+            mountNestedView(nested.table);
+          };
+
+          const buildActionsBar = () => {
+            const bar = document.createElement('div');
+            bar.className = 'sb-gherkin-actions';
+            if (parsedGh.scenarios.length > 0) {
+              const modeBtn = document.createElement('button');
+              modeBtn.type = 'button';
+              modeBtn.className = 'sb-btn sb-btn-compact sb-gherkin-mode-btn';
+              modeBtn.textContent = isTableMode ? 'Gherkin' : 'Table';
+              modeBtn.title = isTableMode ? 'Switch to Gherkin steps view' : 'Switch to AC | Given | When | Then table';
+              modeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (isTableMode) gherkinTableBlocks.delete(block.id);
+                else gherkinTableBlocks.add(block.id);
+                renderDocument();
+              });
+              bar.appendChild(modeBtn);
+            }
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'sb-btn sb-btn-compact sb-btn-icon sb-gherkin-copy-btn';
+            copyBtn.title = 'Copy Gherkin';
+            copyBtn.setAttribute('aria-label', 'Copy Gherkin');
+            copyBtn.innerHTML = iconSvg('copy', 13);
+            copyBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const text = block.value ?? '';
+              if (adapter.copyToClipboard) void adapter.copyToClipboard(text, 'Gherkin copied');
+              else void navigator.clipboard?.writeText(text);
+              flashStatus('Copied Gherkin');
+            });
+            bar.appendChild(copyBtn);
+            return bar;
+          };
+
+          if (isTableMode) {
+            const tableBlock: SpecBlock = {
+              id: block.id,
+              type: 'table',
+              startLine: block.startLine,
+              endLine: block.endLine,
+              raw: block.raw,
+              table: parsedGh.table,
+            };
+            wrapper.classList.add('sb-gherkin-table-wrap');
+            wrapper.innerHTML = renderBlockHtml(tableBlock);
+            wrapper.appendChild(buildActionsBar());
+            wrapper.addEventListener('click', (e) => {
+              const target = e.target as HTMLElement;
+              const link = target.closest('a[data-spec-link="true"]') as HTMLAnchorElement | null;
+              const href = link?.getAttribute('href') ?? '';
+              if (href.startsWith('#gh-table:')) {
+                e.preventDefault();
+                e.stopPropagation();
+                openNestedSpotlight(href.slice('#gh-table:'.length));
+                return;
+              }
+              if (
+                target.closest('.sb-gherkin-actions') ||
+                target.closest('.sb-left-tab') ||
+                target.closest('a[data-spec-link="true"]') ||
+                activeEditor?.el === wrapper ||
+                window.getSelection()?.toString().trim()
+              ) {
+                return;
+              }
+              e.stopPropagation();
+              const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
+              const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
+              const isHeader = Boolean(trEl?.closest('thead'));
+              const rowIdx = trEl ? (isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl)) : 0;
+              const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY } : undefined;
+              editingBlockId = block.id;
+              activeEditorDirty = false;
+              setEditingToolbar(true);
+              const handle = mountTableEditor(
+                wrapper,
+                tableBlock,
+                {
+                  toolbarHost: editHostEl,
+                  onDirtyChange: (dirty) => {
+                    activeEditorDirty = dirty;
+                    updateSaveUi();
+                  },
+                  onSave: (md) => {
+                    activeEditorDirty = false;
+                    editingBlockId = null;
+                    activeEditor = null;
+                    setEditingToolbar(false);
+                    const updatedTable = parseSpecBlocks(md)[0]?.table;
+                    if (updatedTable) {
+                      saveGherkinCode(serializeTableToGherkin(parsedGh, updatedTable));
+                    } else {
+                      renderDocument();
+                    }
+                  },
+                  onCancel: () => {
+                    editingBlockId = null;
+                    activeEditor = null;
+                    activeEditorDirty = false;
+                    setEditingToolbar(false);
+                    updateSaveUi();
+                    renderDocument();
+                  },
+                  onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
+                },
+                initialCell
+              );
+              activeEditor = { el: wrapper, handle };
+              updateSaveUi();
+            });
+          } else {
+            wrapper.innerHTML = renderBlockHtml(block);
+            const ghPre = wrapper.querySelector('pre.spec-code.spec-gherkin') as HTMLElement | null;
+            if (ghPre) {
+              ghPre.appendChild(buildActionsBar());
+            }
+          }
         } else {
           wrapper.innerHTML = renderBlockHtml(block);
           if (block.type === 'code') {
-            const preEl = wrapper.querySelector('pre.spec-code:not(.spec-gherkin)') as HTMLElement | null;
-            const codeEl = preEl?.querySelector('code');
-            if (preEl && codeEl) {
-              const lineCount = Math.max(1, (codeEl.textContent ?? '').replace(/\r\n?/g, '\n').split('\n').length);
-              const gutter = document.createElement('span');
-              gutter.className = 'sb-code-gutter';
-              gutter.setAttribute('aria-hidden', 'true');
-              for (let ln = 1; ln <= lineCount; ln++) {
-                const s = document.createElement('span');
-                s.className = 'sb-code-ln';
-                s.dataset.line = String(ln);
-                gutter.appendChild(s);
-              }
-              preEl.classList.add('sb-code-has-lines');
-              preEl.prepend(gutter);
-            }
+            attachCodeLineNumbers(wrapper);
           }
           if (block.details === 'open') {
             wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
@@ -6889,9 +7142,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     historyPanelPath = path;
     historyPanel = createHistoryPanel(document, {
       load: (skip) => adapter.git!.getLog(path, { skip, limit: HISTORY_PAGE_SIZE }),
-      onSelect: (commit) => {
+      onSelect: (commit, meta) => {
         if (!commit) exitCompare();
-        else void enterCompare(commit);
+        else void enterCompare(commit, meta);
       },
       onNotRepo: () => {
         notRepoPath = path;
@@ -6936,24 +7189,53 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     editorToCancel.handle.cancel();
   }
 
-  async function enterCompare(commit: GitCommitInfo) {
+  async function enterCompare(
+    commit: GitCommitInfo,
+    meta?: { prevCommit: GitCommitInfo | null; isSinceHead: boolean }
+  ) {
     const git = adapter.git;
     if (!git || !activePath) return;
     const path = activePath;
     const seq = ++compareSeq;
-    historyPanel?.setSelected(commit.hash);
+    const isSinceHead = Boolean(meta?.isSinceHead);
+    const isCommitCompare = !isSinceHead;
+    historyPanel?.setSelected(isSinceHead ? '__since_head__' : commit.hash);
     const selCommit = commit as Partial<GitSelectionCommitInfo>;
     const partScope = activeSelectionHistory;
-    let baseText: string;
-    if (partScope && typeof selCommit.sliceText === 'string') {
+
+    const spliceSectionSlice = (sliceText: string): string => {
       const lines = currentText.replace(/\r\n/g, '\n').split('\n');
-      const before = lines.slice(0, Math.max(0, partScope.startLine - 1));
-      const after = lines.slice(Math.max(0, partScope.endLine));
-      const sliceLines = selCommit.sliceText === '' ? [] : selCommit.sliceText.split('\n');
-      baseText = [...before, ...sliceLines, ...after].join(currentText.includes('\r\n') ? '\r\n' : '\n');
+      const before = lines.slice(0, Math.max(0, partScope!.startLine - 1));
+      const after = lines.slice(Math.max(0, partScope!.endLine));
+      const sliceLines = sliceText === '' ? [] : sliceText.split('\n');
+      return [...before, ...sliceLines, ...after].join(currentText.includes('\r\n') ? '\r\n' : '\n');
+    };
+
+    let baseText: string;
+    let targetText: string | undefined;
+    if (partScope && typeof selCommit.sliceText === 'string') {
+      if (isSinceHead) {
+        baseText = spliceSectionSlice(selCommit.sliceText);
+      } else {
+        targetText = spliceSectionSlice(selCommit.sliceText);
+        const prevSel = meta?.prevCommit as Partial<GitSelectionCommitInfo> | null | undefined;
+        const prevSlice = prevSel && typeof prevSel.sliceText === 'string' ? prevSel.sliceText : '';
+        baseText = spliceSectionSlice(prevSlice);
+      }
     } else {
       try {
-        baseText = await git.getFileAtCommit(path, commit.hash);
+        if (isSinceHead) {
+          baseText = await git.getFileAtCommit(path, commit.hash);
+        } else {
+          targetText = await git.getFileAtCommit(path, commit.hash);
+          const prevRef = meta?.prevCommit ? meta.prevCommit.hash : `${commit.hash}~1`;
+          try {
+            baseText = await git.getFileAtCommit(path, prevRef);
+          } catch {
+            // Root commit or file added in this commit: no previous version, show all as added.
+            baseText = '';
+          }
+        }
       } catch (err) {
         if (seq !== compareSeq || path !== activePath) return;
         historyPanel?.setSelected(compareSession?.hash ?? null);
@@ -6969,10 +7251,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       shortHash: commit.shortHash,
       label: describeCommit(commit, Date.now()),
       baseText,
+      targetText,
+      isCommitCompare,
       scopeLabel: partScope ? partScope.label : undefined,
       authorUncertainty: commit.authorUncertainty,
     };
-    jumpPill.setMode('compare');
+    jumpPill.setMode(isCommitCompare ? 'history' : 'compare');
     jumpPill.setCompareInfo({
       shortHash: compareSession.shortHash,
       label: compareSession.label,
@@ -7038,7 +7322,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ],
     });
     if (choice !== 'restore' || compareSession !== session) return;
-    restoreFromOldVersion(session.baseText);
+    const targetRestoreText = session.isCommitCompare ? (session.targetText ?? session.baseText) : session.baseText;
+    restoreFromOldVersion(targetRestoreText);
+    if (session.isCommitCompare) {
+      exitCompare();
+    }
   }
 
   function renderRightPanel() {

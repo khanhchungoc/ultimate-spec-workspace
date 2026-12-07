@@ -9,8 +9,12 @@ export interface CompareSession {
   shortHash: string;
   /** Banner text, e.g. "docs: tighten rules · Ana · 3 days ago". */
   label: string;
-  /** The old version; "Hide" on a change moves this base towards the current text. */
+  /** The "before" version (previous commit, or HEAD when comparing uncommitted changes). */
   baseText: string;
+  /** The "after" version when viewing a historical commit (`Prev → Selected`); absent for `HEAD → Current`. */
+  targetText?: string;
+  /** True when inspecting a historical commit (`Prev → Selected`) rather than live `HEAD → Current`. */
+  isCommitCompare?: boolean;
   scopeLabel?: string;
   authorUncertainty?: AuthorUncertainty;
 }
