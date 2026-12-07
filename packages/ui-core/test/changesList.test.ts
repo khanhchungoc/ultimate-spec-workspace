@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changesLabelText, fileBadgeHtml, renderChangesPanelHtml, splitPath } from '../src/ui/changesList.ts';
+import { changesLabelText, createChangesList, fileBadgeHtml, renderChangesPanelHtml, splitPath } from '../src/ui/changesList.ts';
 
 type Item = Parameters<typeof renderChangesPanelHtml>[0]['items'][number];
 
@@ -98,4 +98,84 @@ test('Accept / Reject sit in a hover group; Accept all is in the footer', () => 
   const html = renderChangesPanelHtml({ items: [item('a.md', {}, { open: true }), item('b.md')], activePath: 'a.md' });
   assert.equal((html.match(/class="sb-changes-actions"/g) ?? []).length, 2);
   assert.ok(html.indexOf('data-act="accept-all"') > html.indexOf('sb-changes-body'));
+});
+
+function createStubDoc(): Document {
+  class StubEl {
+    tagName: string;
+    className = '';
+    id = '';
+    type = '';
+    hidden = false;
+    textContent = '';
+    innerHTML = '';
+    children: StubEl[] = [];
+    attrs = new Map<string, string>();
+    classList = {
+      _set: new Set<string>(),
+      toggle: (name: string, force?: boolean) => {
+        if (force === undefined) force = !this.classList._set.has(name);
+        if (force) this.classList._set.add(name);
+        else this.classList._set.delete(name);
+        return force;
+      },
+    };
+    style = { setProperty: () => {} };
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    append(...nodes: StubEl[]) { this.children.push(...nodes); }
+    addEventListener() {}
+    contains() { return false; }
+    querySelector(sel: string): StubEl | null {
+      if (sel === '.sb-changes-label-text') return new StubEl('span');
+      return null;
+    }
+    querySelectorAll() { return []; }
+    remove() {}
+  }
+  return {
+    activeElement: null,
+    createElement: (tag: string) => new StubEl(tag) as unknown as HTMLElement,
+  } as unknown as Document;
+}
+
+test('createChangesList auto-opens when changes appear, stays minimised after dismiss, and re-opens on next batch', () => {
+  const noop = () => {};
+  const ctrl = createChangesList(createStubDoc(), {
+    onOpenFile: noop,
+    onAcceptFile: noop,
+    onRejectFile: noop,
+    onAcceptAll: noop,
+    onRejectAll: noop,
+    onPrevFile: noop,
+    onNextFile: noop,
+  });
+  const [panel, , label] = Array.from((ctrl.el as unknown as { children: Array<{ hidden: boolean }> }).children);
+
+  ctrl.render({ items: [], activePath: '' });
+  assert.equal(ctrl.isOpen(), false);
+
+  // First change appears -> slides open automatically, pill hidden.
+  ctrl.render({ items: [item('a.md')], activePath: '' });
+  assert.equal(ctrl.isOpen(), true);
+  assert.equal(panel.hidden, false);
+  assert.equal(label.hidden, true);
+
+  // User dismisses into pill -> stays minimised even when more changes arrive.
+  ctrl.close();
+  assert.equal(ctrl.isOpen(), false);
+  assert.equal(panel.hidden, true);
+  assert.equal(label.hidden, false);
+
+  ctrl.render({ items: [item('a.md'), item('b.md')], activePath: '' });
+  assert.equal(ctrl.isOpen(), false);
+  assert.equal(label.hidden, false);
+
+  // All changes cleared, then a new change arrives -> auto-opens again.
+  ctrl.render({ items: [], activePath: '' });
+  assert.equal(ctrl.isOpen(), false);
+  ctrl.render({ items: [item('c.md')], activePath: '' });
+  assert.equal(ctrl.isOpen(), true);
+  assert.equal(panel.hidden, false);
 });
