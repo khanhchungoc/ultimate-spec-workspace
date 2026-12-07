@@ -361,3 +361,28 @@ test('filter matches file names rather than folder path and highlights matched t
   assert.equal(highlight.textContent, 'guide');
   assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]')!.querySelector('.sb-search-highlight'), null);
 });
+
+test('folder rows include quick-copy Markdown link button with folder tooltip and copyText op', async () => {
+  const copied: string[] = [];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    fileOp: async (op) => {
+      if (op.op === 'copyText') copied.push(op.text);
+      return { ok: true, paths: [] };
+    },
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const dirRow = treeEl.querySelector('[data-toggle-dir="docs"]')!;
+  const copyBtn = dirRow.querySelector('[data-copy-md-path="docs"]')!;
+  assert.ok(copyBtn);
+  assert.equal(copyBtn.attrs.get('title'), 'Cite for Chat: copy a Markdown link to this folder');
+
+  treeEl.fire('click', { target: copyBtn, stopPropagation() {} });
+  assert.deepEqual(copied, ['[docs](docs)']);
+});
