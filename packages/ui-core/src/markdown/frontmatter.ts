@@ -431,24 +431,45 @@ export interface DateValue {
   pickerValue: string;
   /** Separator between date and time in the file (`T` or a space). */
   sep: 'T' | ' ';
+  /** Date portion (`YYYY-MM-DD`). */
+  datePart: string;
+  /** Time portion without separator (`HH:mm`, `HH:mm:ss`, `HH:mm:ssZ`, etc.), if present. */
+  timePart?: string;
+  /** Trailing seconds / fractional seconds / timezone suffix preserved when picking a new date/time. */
+  suffix?: string;
 }
 
 /**
- * Recognises a plain ISO date (`2026-12-31`) or date and time without seconds or zone
- * (`2026-12-31T14:30`, `2026-12-31 14:30`). Anything else, or an impossible date, returns null.
+ * Recognises an ISO 8601 date (`2026-12-31`) or date and time (`2026-12-31T14:30`,
+ * `2026-12-31 14:30`, with optional `:ss`, `.sss`, and `Z` / `±HH:MM` zone).
+ * Anything else, or an impossible date/time, returns null.
  */
 export function parseDateValue(text: string): DateValue | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:([T ])(\d{2}):(\d{2}))?$/.exec(text.trim());
+  const m =
+    /^(\d{4})-(\d{2})-(\d{2})(?:([T ])(\d{2}):(\d{2})((?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):?(\d{2}))?))?$/.exec(
+      text.trim()
+    );
   if (!m) return null;
-  const [, y, mo, d, sep, h, mi] = m;
+  const [, y, mo, d, sep, h, mi, suffix = '', sec, tzH, tzM] = m;
   const probe = new Date(Date.UTC(+y, +mo - 1, +d));
   if (probe.getUTCFullYear() !== +y || probe.getUTCMonth() !== +mo - 1 || probe.getUTCDate() !== +d) return null;
-  if (sep === undefined) return { input: 'date', pickerValue: `${y}-${mo}-${d}`, sep: 'T' };
+  const datePart = `${y}-${mo}-${d}`;
+  if (sep === undefined) return { input: 'date', pickerValue: datePart, sep: 'T', datePart };
   if (+h > 23 || +mi > 59) return null;
-  return { input: 'datetime-local', pickerValue: `${y}-${mo}-${d}T${h}:${mi}`, sep: sep as 'T' | ' ' };
+  if (sec !== undefined && +sec > 59) return null;
+  if (tzH !== undefined && (+tzH > 23 || +tzM > 59)) return null;
+  const out: DateValue = {
+    input: 'datetime-local',
+    pickerValue: `${datePart}T${h}:${mi}`,
+    sep: sep as 'T' | ' ',
+    datePart,
+    timePart: `${h}:${mi}${suffix}`,
+  };
+  if (suffix) out.suffix = suffix;
+  return out;
 }
 
-/** Turns a picker value back into file text, keeping the separator the file used. */
-export function formatPickedDate(picked: string, sep: 'T' | ' '): string {
-  return picked.replace('T', sep);
+/** Turns a picker value back into file text, keeping the separator and any seconds/zone suffix the file used. */
+export function formatPickedDate(picked: string, sep: 'T' | ' ', suffix = ''): string {
+  return picked.replace('T', sep) + suffix;
 }

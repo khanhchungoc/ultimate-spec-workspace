@@ -2,7 +2,6 @@ import {
   addFrontmatterField,
   deleteFrontmatterField,
   formatPickedDate,
-  moveFrontmatterField,
   parseDateValue,
   renameFrontmatterField,
   spliceFrontmatterList,
@@ -12,13 +11,9 @@ import {
 import type { DateValue } from '../markdown/frontmatter.ts';
 import { renderFrontmatterValueHtml, splitInlineList, type FrontmatterEntry, type FrontmatterLinkResolver } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
-import { resolveInsertTarget } from './tableEditor.ts';
 import {
-  computeInsertLayout,
   computeRowHandlePosition,
   computeTableMenuPosition,
-  createInsertHoverStrips,
-  makeInsertLineClickable,
 } from './tableSelection.ts';
 
 export interface FrontmatterTableOptions {
@@ -85,19 +80,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   );
   rowHandleBtn.style.display = 'none';
 
-  const insertMarkerBtn = document.createElement('button');
-  insertMarkerBtn.type = 'button';
-  insertMarkerBtn.className = 'sb-table-insert-marker';
-  insertMarkerBtn.setAttribute('aria-label', 'Insert row');
-  insertMarkerBtn.title = 'Insert row';
-  insertMarkerBtn.innerHTML = iconSvg('plus', 12);
-  insertMarkerBtn.style.display = 'none';
-
-  const insertLineEl = document.createElement('div');
-  insertLineEl.className = 'sb-table-insert-line';
-  insertLineEl.setAttribute('aria-hidden', 'true');
-  insertLineEl.style.display = 'none';
-
   const ctxMenu = document.createElement('div');
   ctxMenu.className = 'sb-table-ctx-menu';
   ctxMenu.setAttribute('role', 'menu');
@@ -108,25 +90,17 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   errorEl.setAttribute('role', 'alert');
   errorEl.hidden = true;
 
-  host.append(wrapEl, errorEl, ...createInsertHoverStrips(false), rowHandleBtn, insertLineEl, insertMarkerBtn, ctxMenu);
-  makeInsertLineClickable(insertLineEl, insertMarkerBtn);
+  host.append(wrapEl, errorEl, rowHandleBtn, ctxMenu);
 
   /** `undefined`: no new-field row open. `null`: open at the end. A key: open above that field. */
   let draftBefore: string | null | undefined;
   let activeRowIdx: number | null = null;
   let menuIdx: number | null = null;
-  let activeInsertIndex: number | null = null;
   let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
 
   const setError = (message: string) => {
     errorEl.textContent = message;
     errorEl.hidden = !message;
-  };
-
-  const hideInsertMarker = () => {
-    activeInsertIndex = null;
-    insertMarkerBtn.style.display = 'none';
-    insertLineEl.style.display = 'none';
   };
 
   const cancelHideHandles = () => {
@@ -145,7 +119,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     hideHandlesTimer = setTimeout(() => {
       hideHandlesTimer = null;
       hideRowHandle();
-      hideInsertMarker();
     }, 180);
   };
 
@@ -170,7 +143,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
 
   const startDraft = (beforeKey: string | null) => {
     closeMenu();
-    hideInsertMarker();
     hideRowHandle();
     setError('');
     draftBefore = beforeKey;
@@ -285,11 +257,14 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     });
     input.addEventListener('change', () => {
       if (!input.value || input.value === date.pickerValue) return;
-      const next = spliceFrontmatterValue(getText(), key, formatPickedDate(input.value, date.sep));
+      const next = spliceFrontmatterValue(getText(), key, formatPickedDate(input.value, date.sep, date.suffix));
       if (next !== null && next !== getText()) apply(next);
     });
     picker.append(icon, input);
     wrap.append(value, picker);
+    wrap.addEventListener('click', (e) => {
+      if (e.target === wrap) value.focus();
+    });
     return wrap;
   };
 
@@ -320,8 +295,9 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   const buildEntryRow = (entry: FrontmatterEntry, idx: number): HTMLTableRowElement => {
     const row = document.createElement('tr');
     row.dataset.rowIdx = String(idx);
+    row.dataset.fmKey = entry.key;
     const keyCell = document.createElement('td');
-    const key = document.createElement('code');
+    const key = document.createElement('div');
     key.className = 'sb-fm-crud-key sb-cell-editable';
     key.textContent = entry.key;
     key.contentEditable = 'true';
@@ -346,7 +322,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         setError('');
         const next = renameFrontmatterField(getText(), entry.key, nextKey);
         if (next !== null && next !== getText()) apply(next);
-        else render();
+        else key.textContent = entry.key;
       };
       key.addEventListener('focus', () => {
         done = false;
@@ -370,6 +346,9 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
       key.addEventListener('blur', commitKey);
     }
     keyCell.appendChild(key);
+    keyCell.addEventListener('click', (e) => {
+      if (e.target === keyCell) key.focus();
+    });
 
     const valueCell = document.createElement('td');
     const value = document.createElement('div');
@@ -416,11 +395,12 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           ? spliceFrontmatterList(getText(), entry.key, text.trim() ? splitInlineList(text) : [])
           : spliceFrontmatterValue(getText(), entry.key, text);
         if (next !== null && next !== getText()) apply(next);
-        else render();
+        else if (editable && !entry.text && !entry.items?.length) value.textContent = '';
+        else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
       };
       value.addEventListener('focus', () => {
-        // A list shows as pills; while editing it is plain `a, b, c` text.
-        if (entry.items && value.querySelector('.spec-frontmatter-tags, .spec-frontmatter-empty')) {
+        // Lists and formatted dates render as chips; while editing they become plain raw text.
+        if (value.querySelector('.spec-frontmatter-tags, .spec-frontmatter-empty, .spec-frontmatter-date')) {
           value.textContent = editText(entry);
           const selection = window.getSelection();
           selection?.selectAllChildren(value);
@@ -460,7 +440,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           done = true;
           const next = spliceFrontmatterMultiline(getText(), entry.key, ta.value);
           if (next !== null && next !== getText()) apply(next);
-          else render();
+          else valueCell.replaceChildren(value);
         };
         ta.addEventListener('input', () => {
           ta.rows = Math.max(2, ta.value.split('\n').length);
@@ -497,7 +477,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   function render(): void {
     cancelHideHandles();
     hideRowHandle();
-    hideInsertMarker();
     closeMenu();
     wrapEl.innerHTML = '';
     const table = document.createElement('table');
@@ -565,8 +544,6 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     rowHandleBtn.setAttribute('aria-expanded', 'true');
     wrapEl.querySelector(`tbody tr[data-row-idx="${idx}"]`)?.classList.add('sb-table-row-selected');
     ctxMenu.innerHTML = `
-      <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
-      <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
       <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>Delete Row</span></button>
     `;
     ctxMenu.style.display = 'block';
@@ -589,12 +566,8 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
 
   host.addEventListener('mousemove', (e) => {
     const target = e.target as HTMLElement;
-    if (host.classList.contains('sb-fm-dragging')) return;
-    if (menuIdx !== null || draftBefore !== undefined) {
-      hideInsertMarker();
-      return;
-    }
-    if (target.closest('.sb-table-insert-marker, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+    if (menuIdx !== null || draftBefore !== undefined) return;
+    if (target.closest('.sb-row-handle-btn, .sb-table-ctx-menu')) {
       cancelHideHandles();
       return;
     }
@@ -606,122 +579,19 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     } else {
       scheduleHideHandles();
     }
-
-    const table = wrapEl.querySelector('table');
-    if (!table) return;
-    const tableRect = table.getBoundingClientRect();
-    const gridRect = wrapEl.getBoundingClientRect();
-    const rowRects = Array.from(table.querySelectorAll('tbody tr[data-row-idx]')).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom };
-    });
-    // Rows only: the Details table has no columns to insert.
-    const hit = resolveInsertTarget(
-      { x: e.clientX, y: e.clientY },
-      { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom: tableRect.top },
-      rowRects,
-      []
-    );
-    if (!hit || hit.axis !== 'row') {
-      hideInsertMarker();
-      return;
-    }
-    const hostRect = host.getBoundingClientRect();
-    const layout = computeInsertLayout({
-      axis: 'row',
-      pos: hit.pos,
-      tableTop: tableRect.top,
-      tableBottom: tableRect.bottom,
-      gridLeft: gridRect.left,
-      gridRight: Math.min(tableRect.right, gridRect.right),
-      wrapLeft: hostRect.left,
-      wrapTop: hostRect.top,
-    });
-    activeInsertIndex = hit.index;
-    insertMarkerBtn.style.display = 'inline-flex';
-    insertMarkerBtn.style.left = `${layout.marker.left}px`;
-    insertMarkerBtn.style.top = `${layout.marker.top}px`;
-    Object.assign(insertLineEl.style, {
-      display: 'block',
-      left: `${layout.line.left}px`,
-      top: `${layout.line.top}px`,
-      width: `${layout.line.width}px`,
-      height: `${layout.line.height}px`,
-    });
-    // The row ⋮ and the row + share the left strip: only one shows at a time.
-    hideRowHandle();
   });
   host.addEventListener('mouseleave', () => {
     scheduleHideHandles();
-    hideInsertMarker();
   });
   rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
-
-  insertMarkerBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-  });
-
-  /** Dragging the ⋮ handle moves the row; a plain click still opens the menu. */
-  let justDragged = false;
   rowHandleBtn.addEventListener('mousedown', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.button !== 0 || activeRowIdx === null || activeRowIdx >= entries.length) return;
-    const from = activeRowIdx;
-    const startY = e.clientY;
-    let dragging = false;
-    let target = from;
-    const rowEls = () => Array.from(wrapEl.querySelectorAll<HTMLElement>('tbody tr[data-row-idx]'));
-    const onMove = (ev: MouseEvent) => {
-      if (!dragging && Math.abs(ev.clientY - startY) < 4) return;
-      if (!dragging) {
-        dragging = true;
-        closeMenu();
-        hideInsertMarker();
-        host.classList.add('sb-fm-dragging');
-        rowEls()[from]?.classList.add('sb-table-row-selected');
-      }
-      const rects = rowEls().map((row) => row.getBoundingClientRect());
-      const below = rects.findIndex((r) => ev.clientY < r.top + r.height / 2);
-      target = below === -1 ? rects.length : below;
-      if (rects.length === 0) return;
-      const hostRect = host.getBoundingClientRect();
-      const tableRect = (wrapEl.querySelector('table') as HTMLElement).getBoundingClientRect();
-      const y = target === rects.length ? rects[rects.length - 1].bottom : rects[target].top;
-      Object.assign(insertLineEl.style, {
-        display: 'block',
-        left: `${tableRect.left - hostRect.left}px`,
-        width: `${tableRect.width}px`,
-        top: `${y - hostRect.top - 1}px`,
-        height: '2px',
-      });
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove, true);
-      document.removeEventListener('mouseup', onUp, true);
-      host.classList.remove('sb-fm-dragging');
-      if (!dragging) return;
-      justDragged = true;
-      setTimeout(() => (justDragged = false), 0);
-      hideInsertMarker();
-      rowEls()[from]?.classList.remove('sb-table-row-selected');
-      const next = target === from || target === from + 1 ? null : moveFrontmatterField(getText(), entries[from].key, entries[target]?.key ?? null);
-      if (next !== null && next !== getText()) apply(next);
-    };
-    document.addEventListener('mousemove', onMove, true);
-    document.addEventListener('mouseup', onUp, true);
   });
   ctxMenu.addEventListener('mousedown', (e) => e.stopPropagation());
 
-  insertMarkerBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (activeInsertIndex === null) return;
-    startDraft(entries[activeInsertIndex]?.key ?? null);
-  });
   rowHandleBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (justDragged) return;
     if (activeRowIdx !== null && activeRowIdx < entries.length) openMenu(activeRowIdx);
   });
   ctxMenu.addEventListener('click', (e) => {
@@ -730,9 +600,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     if (!btn || menuIdx === null) return;
     const idx = menuIdx;
     const act = btn.dataset.menuAct;
-    if (act === 'row-insert-above') startDraft(entries[idx].key);
-    else if (act === 'row-insert-below') startDraft(entries[idx + 1]?.key ?? null);
-    else if (act === 'row-del') {
+    if (act === 'row-del') {
       closeMenu();
       const next = deleteFrontmatterField(getText(), entries[idx].key);
       if (next !== null) apply(next);
