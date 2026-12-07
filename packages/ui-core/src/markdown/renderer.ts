@@ -106,7 +106,7 @@ export function renderInlineMarkdown(
   if (linkDefinitions) {
     out = out.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (full, alt: string, rawRef: string) => {
       const key = (rawRef || alt).trim().toLowerCase();
-      const def = linkDefinitions[key];
+      const def = Object.hasOwn(linkDefinitions, key) ? linkDefinitions[key] : undefined;
       if (!def) return full;
       const safeSrc = escapeHtml(sanitizeImageSrc(def.url));
       return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
@@ -117,9 +117,12 @@ export function renderInlineMarkdown(
     return `<a href="${safeHref}" data-spec-link="true">${label}</a>`;
   });
   if (linkDefinitions) {
-    const lookupRef = (rawKey: string) =>
-      linkDefinitions[rawKey.replace(/\u0000CODE\d+\u0000/g, '').trim().toLowerCase()] ??
-      linkDefinitions[rawKey.trim().toLowerCase()];
+    const lookupRef = (rawKey: string) => {
+      const stripped = rawKey.replace(/\u0000CODE\d+\u0000/g, '').trim().toLowerCase();
+      if (Object.hasOwn(linkDefinitions, stripped)) return linkDefinitions[stripped];
+      const raw = rawKey.trim().toLowerCase();
+      return Object.hasOwn(linkDefinitions, raw) ? linkDefinitions[raw] : undefined;
+    };
     out = out.replace(/\[([^\]]+)\]\[([^\]]*)\]/g, (full, label: string, rawRef: string) => {
       const def = lookupRef(rawRef || label);
       if (!def) return full;

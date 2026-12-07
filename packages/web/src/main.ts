@@ -105,7 +105,7 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
     },
     openExternalUrl: (url) => {
       const trimmed = url.trim();
-      if (!/^(https?:|mailto:)/i.test(trimmed)) return;
+      if (!/^(?:https?:\/\/|mailto:)/i.test(trimmed)) return;
       window.open(trimmed, '_blank', 'noopener,noreferrer');
     },
     assetUrl: (name, bytes) => {
