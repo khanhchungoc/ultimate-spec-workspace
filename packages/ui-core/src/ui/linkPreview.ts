@@ -5,7 +5,7 @@ import {
 } from '../markdown/linkSlicer.ts';
 import { iconSvg } from './icons.ts';
 import { escapeHtml, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
-import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile } from '../previews/previewTypes.ts';
+import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
 export interface LinkPreviewCallbacks {
@@ -14,6 +14,8 @@ export interface LinkPreviewCallbacks {
   onOpenInTab: (relPath: string, headingSlug: string | null) => void;
   /** Opens external http(s)/mailto links via the host's native handler when available. */
   onOpenExternalUrl?: (url: string) => Promise<void> | void;
+  /** Opens unsupported local file types in a new tab using the host's default IDE viewer. */
+  onOpenUnsupported?: (relPath: string) => Promise<void> | void;
   onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   onPreviewDiagramInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
@@ -659,6 +661,9 @@ export function createLinkActionController(
     }
     if (insideAccordion) {
       showActionPopover(anchor, parsed, true);
+    } else if (!isSpecBrowserFile(parsed.targetPath) && !isDiagramPreviewPath(parsed.targetPath) && callbacks.onOpenUnsupported) {
+      closePopover(false);
+      void callbacks.onOpenUnsupported(parsed.targetPath);
     } else {
       void openModal(parsed, anchor);
     }

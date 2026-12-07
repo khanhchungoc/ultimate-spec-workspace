@@ -591,4 +591,41 @@ test('createLinkActionController opens bottom sheet on table link click, puts bo
   controller.closeAll();
 });
 
+test('createLinkActionController opens unsupported file types in default IDE viewer instead of modal', async () => {
+  const doc = new MockDoc();
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const block = new MockEl('div', doc);
+  block.className = 'sb-block';
+  const anchor = new MockEl('a', doc);
+  anchor.setAttribute('href', './assets/archive.zip');
+  block.appendChild(anchor);
+  docEl.appendChild(block);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  const openedUnsupported: string[] = [];
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'docs/spec.md',
+    {
+      readFile: async () => '',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+      onOpenUnsupported: (relPath) => {
+        openedUnsupported.push(relPath);
+      },
+    }
+  );
+
+  const handled = await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  assert.equal(handled, true);
+  assert.deepEqual(openedUnsupported, ['docs/assets/archive.zip']);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+});
+
 
