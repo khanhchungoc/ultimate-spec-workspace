@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { LazyDirMatcher } from './explorerExclude';
@@ -9,6 +10,58 @@ export interface FileTreeNode {
   children?: FileTreeNode[];
   /** Folder not read yet (dependency / build folder): the list asks for it with `listDir` when opened. */
   lazy?: boolean;
+  /** True when marked hidden by the OS (e.g. Windows Hidden attribute / macOS hidden flag). */
+  hidden?: boolean;
+}
+
+function listOsHiddenNames(dirPath: string): Promise<Set<string>> {
+  if (process.platform === 'win32') {
+    return new Promise((resolve) => {
+      execFile(
+        'cmd.exe',
+        ['/d', '/s', '/c', 'dir /a:h /b'],
+        { cwd: dirPath, encoding: 'utf8', timeout: 2000, windowsHide: true },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(new Set());
+            return;
+          }
+          resolve(
+            new Set(
+              stdout
+                .split(/\r?\n/)
+                .map((s) => s.trim().toLowerCase())
+                .filter(Boolean)
+            )
+          );
+        }
+      );
+    });
+  }
+  if (process.platform === 'darwin') {
+    return new Promise((resolve) => {
+      execFile(
+        'find',
+        ['.', '-maxdepth', '1', '-mindepth', '1', '-flags', '+hidden'],
+        { cwd: dirPath, encoding: 'utf8', timeout: 2000 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolve(new Set());
+            return;
+          }
+          resolve(
+            new Set(
+              stdout
+                .split(/\r?\n/)
+                .map((s) => s.trim().replace(/^\.\//, ''))
+                .filter(Boolean)
+            )
+          );
+        }
+      );
+    });
+  }
+  return Promise.resolve(new Set());
 }
 
 function normalizeSlashes(p: string): string {
@@ -51,7 +104,15 @@ export function resolveRealPath(targetPath: string): string | null {
   }
 }
 
+function isPathWithin(candidatePath: string, rootPath: string): boolean {
+  const normalizedRoot = normalizeRealKey(rootPath);
+  const normalizedTarget = normalizeRealKey(candidatePath);
+  const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
+  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
+}
+
 export function isInsideRoot(targetPath: string, rootDir: string): boolean {
+  if (isPathWithin(targetPath, rootDir)) return true;
   let realRoot: string;
   try {
     realRoot = fs.realpathSync(path.resolve(rootDir));
@@ -60,14 +121,7 @@ export function isInsideRoot(targetPath: string, rootDir: string): boolean {
   }
   const realTarget = resolveRealPath(targetPath);
   if (!realTarget) return false;
-  let normalizedRoot = path.resolve(realRoot);
-  let normalizedTarget = path.resolve(realTarget);
-  if (process.platform === 'win32') {
-    normalizedRoot = normalizedRoot.toLowerCase();
-    normalizedTarget = normalizedTarget.toLowerCase();
-  }
-  const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
-  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
+  return isPathWithin(realTarget, realRoot);
 }
 
 /** Return filesystem metadata without a separate existence probe. */
@@ -81,8 +135,8 @@ export async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
 
 /**
  * Walk a workspace folder into the file-tree shape used by both the webview and sidebar.
- * Resolves in-root symbolic links to files/directories while guarding against cycles and
- * out-of-root escapes.
+ * Resolves symbolic links (including external targets) to files/directories while guarding
+ * against cycles and skipping broken links.
  */
 export async function walkSpecTree(
   dirPath: string,
@@ -104,11 +158,18 @@ export async function walkSpecTree(
   }
 
   let entries: fs.Dirent[];
+  let osHiddenNames: Set<string>;
   try {
-    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    [entries, osHiddenNames] = await Promise.all([
+      fs.promises.readdir(dirPath, { withFileTypes: true }),
+      listOsHiddenNames(dirPath),
+    ]);
   } catch {
     return [];
   }
+
+  const isOsHidden = (name: string): boolean =>
+    osHiddenNames.has(process.platform === 'win32' ? name.toLowerCase() : name);
 
   const dirs: FileTreeNode[] = [];
   const files: FileTreeNode[] = [];
@@ -118,13 +179,13 @@ export async function walkSpecTree(
     const rel = normalizeSlashes(path.relative(rootPath, fullPath));
     if (isExcluded(rel)) continue;
     const nodePath = prefix ? `${prefix}/${rel}` : rel;
+    const hidden = isOsHidden(entry.name);
 
     let isDir = entry.isDirectory();
     let isFile = entry.isFile();
     let realDirKey: string | null = null;
 
     if (entry.isSymbolicLink()) {
-      if (!isInsideRoot(fullPath, rootPath)) continue;
       const st = await statAsync(fullPath);
       if (!st) continue;
       isDir = st.isDirectory();
@@ -140,18 +201,18 @@ export async function walkSpecTree(
 
     if (isDir) {
       if (depth <= 1 || lazy?.isLazyDir(rel)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true });
+        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}) });
         continue;
       }
       if (realDirKey && visited.has(realDirKey)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [] });
+        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], ...(hidden ? { hidden: true } : {}) });
         continue;
       }
       const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
       const children = await walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy, nextVisited);
-      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
+      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children, ...(hidden ? { hidden: true } : {}) });
     } else if (isFile) {
-      files.push({ name: entry.name, path: nodePath, kind: 'file' });
+      files.push({ name: entry.name, path: nodePath, kind: 'file', ...(hidden ? { hidden: true } : {}) });
     }
   }
 
