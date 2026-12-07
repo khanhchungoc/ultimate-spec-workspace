@@ -178,19 +178,94 @@ function lineHtml(
   };
 }
 
-export function gherkinLinesHtml(code: string, opts?: { links?: boolean }): string {
+function parseGherkinTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const inner = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;
+  const body = inner.endsWith('|') && !inner.endsWith('\\|') ? inner.slice(0, -1) : inner;
+  const cells: string[] = [];
+  let cur = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\\' && body[i + 1] === '|') {
+      cur += '|';
+      i++;
+    } else if (ch === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isMarkdownSeparatorCells(cells: readonly string[]): boolean {
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+function renderGherkinTableHtml(rawLines: readonly string[], enableLinks: boolean): string {
+  const rows = rawLines.map(parseGherkinTableRow);
+  const colCount = rows.reduce((max, r) => Math.max(max, r.length), 0);
+  const hasMdSep = rows.length >= 2 && isMarkdownSeparatorCells(rows[1]);
+  const headerCells = rows[0] ?? [];
+  const bodyRows = rows.slice(hasMdSep ? 2 : 1);
+
+  const padCells = (cells: readonly string[]) => {
+    const out = cells.slice();
+    while (out.length < colCount) out.push('');
+    return out;
+  };
+
+  const thead = `<thead><tr>${padCells(headerCells)
+    .map((c) => `<th>${highlightGherkinInline(c, enableLinks)}</th>`)
+    .join('')}</tr></thead>`;
+  const tbody = bodyRows.length
+    ? `<tbody>${bodyRows
+        .map(
+          (r) =>
+            `<tr>${padCells(r)
+              .map((c) => `<td>${highlightGherkinInline(c, enableLinks)}</td>`)
+              .join('')}</tr>`
+        )
+        .join('')}</tbody>`
+    : '';
+  return `<div class="gh-table-wrap"><table class="gh-table">${thead}${tbody}</table></div>`;
+}
+
+export function gherkinLinesHtml(code: string, opts?: { links?: boolean; tables?: boolean }): string {
   const enableLinks = opts?.links ?? true;
+  const groupTables = opts?.tables ?? true;
   let phase: StepPhase = null;
   let inDocString = false;
-  return code
-    .split(/\r?\n/)
-    .map((line) => {
-      const out = lineHtml(line, phase, inDocString, enableLinks);
-      phase = out.phase;
-      inDocString = out.inDocString;
-      return out.html;
-    })
-    .join('');
+  const lines = code.split(/\r?\n/);
+  const parts: string[] = [];
+  let tableBuf: string[] = [];
+
+  const flushTable = () => {
+    if (tableBuf.length === 0) return;
+    parts.push(renderGherkinTableHtml(tableBuf, enableLinks));
+    tableBuf = [];
+  };
+
+  for (const line of lines) {
+    const meta = analyzeGherkinLine(line, phase, inDocString);
+    phase = meta.phase;
+    inDocString = meta.inDocString;
+    if (groupTables && meta.lineClass === 'gh-table-row') {
+      tableBuf.push(line);
+      continue;
+    }
+    flushTable();
+    const inner = gherkinLineInnerHtml(line, meta, enableLinks);
+    const extraCls =
+      (meta.isHeading ? ' gh-heading' : '') +
+      (meta.sectionStart ? ' gh-section-start' : '') +
+      (meta.lineClass === 'gh-table-row' ? ' gh-table-row' : '');
+    parts.push(`<div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${inner || '<br>'}</div>`);
+  }
+  flushTable();
+  return parts.join('');
 }
 
 /** Contenteditable stand-in for a textarea (same `value`, `focus`, `input` surface) that keeps Gherkin colors and hanging wraps while typing. */
@@ -243,7 +318,7 @@ export function createGherkinEditor(initial: string): HTMLTextAreaElement {
   };
 
   const render = (text: string) => {
-    el.innerHTML = gherkinLinesHtml(text, { links: false });
+    el.innerHTML = gherkinLinesHtml(text, { links: false, tables: false });
   };
   render(initial);
 
