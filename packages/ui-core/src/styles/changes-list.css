@@ -291,7 +291,8 @@
   animation: sbChangesPulse 1.2s ease-in-out infinite;
 }
 
-.sb-changes-icon-btn[disabled] {
+.sb-changes-icon-btn[disabled],
+.sb-changes-label button[disabled] {
   opacity: 0.4;
   cursor: not-allowed;
 }

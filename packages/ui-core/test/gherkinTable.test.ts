@@ -93,6 +93,7 @@ test('gherkinLinesHtml renders pipe tables and Markdown separator tables as HTML
   ].join('\n');
 
   const html = gherkinLinesHtml(src);
+  assert.match(html, /<div class="gh-table-wrap" style="--gh-indent:2ch">/);
   assert.match(html, /<table class="gh-table">/);
   assert.match(html, /<thead><tr><th>path<\/th><th>bookmark_name<\/th><\/tr><\/thead>/);
   assert.match(html, /<td>specs\/payments\/checkout\.md<\/td><td>Checkout<\/td>/);
