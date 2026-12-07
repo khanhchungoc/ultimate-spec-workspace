@@ -9,6 +9,8 @@ export interface FileTreeNode {
   children?: FileTreeNode[];
   /** Folder not read yet (dependency / build folder): its children come from `listDir` when opened. */
   lazy?: boolean;
+  /** True when marked hidden by the OS (e.g. Windows Hidden attribute / macOS hidden flag). */
+  hidden?: boolean;
 }
 
 export interface FileMetadata {

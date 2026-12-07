@@ -391,6 +391,8 @@ test('outline scrollbar hides at rest, shows on hover/focus-within, and trims ri
   assert.match(css, /\.sb-root \.sb-fb-outline-body\s*\{[\s\S]*scrollbar-width:\s*none;/);
   assert.match(css, /\.sb-root \.sb-fb-outline:hover \.sb-fb-outline-body[\s\S]*scrollbar-width:\s*thin;/);
   assert.match(css, /\.sb-fb-outline-item\s*\{[\s\S]*padding-right:\s*var\(--space-4\)/);
+  assert.match(css, /\.sb-right-panel-pane\s*\{[\s\S]*scrollbar-width:\s*none;/);
+  assert.match(css, /\.sb-right-panel:hover \.sb-right-panel-pane[\s\S]*scrollbar-width:\s*thin;/);
 });
 
 test('cross-block Delete arms non-text table/code targets and dirty restore preserves reviewInSync', () => {
@@ -402,5 +404,17 @@ test('cross-block Delete arms non-text table/code targets and dirty restore pres
   assert.match(appTs, /Press Delete again to delete \$\{label\}/);
   assert.match(appTs, /armDeleteLabel/);
   assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?lastReviewedText = dirtyRestore\.text;/);
+});
+
+test('fileBrowserView keeps settings.expandedDirs in sync across save and host broadcasts', () => {
+  const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
+  assert.match(fbViewTs, /saveExpandedDirs:\s*\(dirs\)\s*=>\s*\{[\s\S]*?settings\s*=\s*\{\s*\.\.\.settings,\s*expandedDirs:\s*dirs\s*\};[\s\S]*?host\.saveExpandedDirs\(dirs\);/);
+  assert.match(fbViewTs, /host\.onExpandedDirsChanged\?\.\(\(dirs\)\s*=>\s*\{[\s\S]*?settings\s*=\s*\{\s*\.\.\.settings,\s*expandedDirs:\s*dirs\s*\};/);
+});
+
+test('hovering a table block shows its move and add gutter controls', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.sb-block\[data-block-type="table"\]:hover\s*>\s*\.sb-block-gutter\s*\{\s*opacity:\s*0/);
+  assert.match(css, /\.sb-block\[data-block-type="table"\]:hover\s*>\s*\.sb-block-gutter[\s\S]*?opacity:\s*1;\s*pointer-events:\s*auto;/);
 });
 
