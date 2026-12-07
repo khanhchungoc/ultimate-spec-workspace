@@ -153,5 +153,8 @@ export async function mountBinaryPreview(
       innerHandle = null;
       container.innerHTML = '';
     },
+    setReviewMode: (on: boolean) => {
+      innerHandle?.setReviewMode?.(on);
+    },
   };
 }

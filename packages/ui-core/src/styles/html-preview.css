@@ -1,5 +1,6 @@
 /* Plain HTML page preview (see diagrams/htmlPreview.ts). */
 .sb-html-page-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -11,12 +12,19 @@
 }
 
 .sb-html-page-toolbar {
+  position: absolute;
+  top: var(--space-12);
+  right: var(--space-12);
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--sb-border);
-  flex-shrink: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--sb-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--sb-shadow-md);
 }
 
 .sb-html-page-toolbar .sb-btn[hidden] {

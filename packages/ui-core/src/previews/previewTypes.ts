@@ -46,13 +46,16 @@ export interface PreviewContext {
   getAssetUrl: () => Promise<string>;
   getFileInfo: () => Promise<FileMetadata>;
   onOpenExternal: () => void;
+  onOpenInDefaultTab?: () => void;
   onQuoteFile?: (suffix?: string) => void;
   onTableRendered?: () => void;
   maxPreviewBytes?: number;
+  initialReviewMode?: boolean;
 }
 
 export interface PreviewMountHandle {
   destroy: () => void;
+  setReviewMode?: (on: boolean) => void;
 }
 
 export function getFileExtension(relativePath: string): string {
