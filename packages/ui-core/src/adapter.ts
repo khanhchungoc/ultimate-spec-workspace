@@ -36,6 +36,7 @@ export interface UserSettings {
   rightPanelTab?: 'outline' | 'comments' | 'history';
   fileMetadataCollapsed?: boolean;
   detailsCollapsed?: boolean;
+  rawFrontmatter?: boolean;
   expandedDirs?: string[];
   /** Outline pane under the file list: open (default) or folded, and its height in px. */
   outlineOpen?: boolean;

@@ -108,20 +108,20 @@ test('linked values render as page links, with a warning icon when the link is a
   assert.equal(renderFrontmatterValueHtml(entry), 'epics/EP-12-onboarding.md');
 });
 
-test('priority colours only a fixed list; everything else stays neutral', () => {
-  for (const v of ['P0', 'p1', 'Blocker', 'Critical', 'Highest', 'Urgent', 'P1 - Critical']) assert.equal(priorityTone(v), 'blocked', v);
-  for (const v of ['P2', 'High']) assert.equal(priorityTone(v), 'waiting', v);
-  for (const v of ['P3', 'Medium']) assert.equal(priorityTone(v), 'active', v);
-  for (const v of ['P4', 'Low', 'Lowest', 'Must', 'Should', '1', '', 'Highly recommended']) assert.equal(priorityTone(v), 'neutral', v);
+test('priority colours only a fixed list (including MoSCoW); everything else stays neutral', () => {
+  for (const v of ['P0', 'p1', 'Blocker', 'Critical', 'Highest', 'Urgent', 'P1 - Critical', 'Must', 'Must Have']) assert.equal(priorityTone(v), 'blocked', v);
+  for (const v of ['P2', 'High', 'Should', 'Should Have']) assert.equal(priorityTone(v), 'waiting', v);
+  for (const v of ['P3', 'Medium', 'Could', 'Could Have']) assert.equal(priorityTone(v), 'active', v);
+  for (const v of ['P4', 'Low', 'Lowest', "Won't", "Won't Have", 'Wont', '1', '', 'Highly recommended']) assert.equal(priorityTone(v), 'neutral', v);
+  assert.match(renderFrontmatterValueHtml({ key: 'moscow', text: 'Must Have' }), /data-status="blocked"/);
 });
 
 test('status colours only a fixed list, matching the whole value', () => {
-  assert.equal(statusTone('Done'), 'done');
-  assert.equal(statusTone('In-Review'), 'active');
-  assert.equal(statusTone('on_hold'), 'waiting');
-  assert.equal(statusTone('Blocked'), 'blocked');
-  assert.equal(statusTone('Not blocked'), 'neutral');
-  assert.equal(statusTone('Draft'), 'neutral');
+  for (const v of ['Done', 'Ready', 'Resolved', 'Closed', 'Verified', 'Shipped', 'Published', 'Merged', 'Live', 'Signed off']) assert.equal(statusTone(v), 'done', v);
+  for (const v of ['Review', 'In-Review', 'Under Review', 'Open', 'In Test', 'In_Testing', 'QA', 'Staging', 'Reopened']) assert.equal(statusTone(v), 'active', v);
+  for (const v of ['Draft', 'on_hold', 'To Do', 'Backlog', 'Planned', 'Needs Review', 'Changes Requested']) assert.equal(statusTone(v), 'waiting', v);
+  for (const v of ['Blocked', 'Failed', 'Rejected', 'At Risk', 'Overdue']) assert.equal(statusTone(v), 'blocked', v);
+  for (const v of ['Not blocked', "Won't Fix", 'Wontfix', 'Abandoned', 'Deprecated', 'Archived', 'Superseded']) assert.equal(statusTone(v), 'neutral', v);
 });
 
 test('inline lists keep commas inside quotes', () => {

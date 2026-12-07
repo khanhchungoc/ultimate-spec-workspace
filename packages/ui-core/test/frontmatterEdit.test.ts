@@ -169,6 +169,14 @@ test('creating frontmatter keeps a leading BOM at the start of the file', () => 
 
 test('details value html keeps status lozenge and tag styling', () => {
   assert.match(renderFrontmatterValueHtml({ key: 'status', text: 'Done' }), /spec-frontmatter-status/);
+  assert.match(
+    renderFrontmatterValueHtml({ key: 'created', text: '2026-12-31T14:30:00Z' }),
+    /<span class="spec-frontmatter-date"><span class="spec-frontmatter-date-day">2026-12-31<\/span><span class="spec-frontmatter-date-time">14:30:00 Z<\/span><\/span>/
+  );
+  assert.match(
+    renderFrontmatterValueHtml({ key: 'due', text: '2026-12-31' }),
+    /<span class="spec-frontmatter-date"><span class="spec-frontmatter-date-day">2026-12-31<\/span><\/span>/
+  );
   assert.match(renderFrontmatterValueHtml({ key: 'tags', items: ['api'] }), /spec-frontmatter-tag/);
   assert.equal(renderFrontmatterValueHtml({ key: 'title', text: 'A & B' }), 'A &amp; B');
 });
@@ -190,17 +198,20 @@ test('explains why a new field name is rejected', () => {
   assert.match(describeFieldNameProblem('title'), /already exists/);
 });
 
-test('recognises plain ISO dates and date-times, and nothing else', () => {
-  assert.deepEqual(parseDateValue('2026-12-31'), { input: 'date', pickerValue: '2026-12-31', sep: 'T' });
-  assert.deepEqual(parseDateValue('2026-12-31T14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: 'T' });
-  assert.deepEqual(parseDateValue('2026-12-31 14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: ' ' });
-  for (const bad of ['', 'next Friday', '12/05/2026', '2026-02-30', '2026-13-01', '2026-12-31T25:00', '2026-12-31T14:30:00', '2026-12-31T14:30Z', '2026-12-31T14:30+07:00', '2026-1-5'])
+test('recognises ISO dates and date-times (including seconds/zone), and nothing else', () => {
+  assert.deepEqual(parseDateValue('2026-12-31'), { input: 'date', pickerValue: '2026-12-31', sep: 'T', datePart: '2026-12-31' });
+  assert.deepEqual(parseDateValue('2026-12-31T14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: 'T', datePart: '2026-12-31', timePart: '14:30' });
+  assert.deepEqual(parseDateValue('2026-12-31 14:30'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: ' ', datePart: '2026-12-31', timePart: '14:30' });
+  assert.deepEqual(parseDateValue('2026-12-31T14:30:00Z'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: 'T', datePart: '2026-12-31', timePart: '14:30:00Z', suffix: ':00Z' });
+  assert.deepEqual(parseDateValue('2026-12-31T14:30+07:00'), { input: 'datetime-local', pickerValue: '2026-12-31T14:30', sep: 'T', datePart: '2026-12-31', timePart: '14:30+07:00', suffix: '+07:00' });
+  for (const bad of ['', 'next Friday', '12/05/2026', '2026-02-30', '2026-13-01', '2026-12-31T25:00', '2026-12-31T14:60:00', '2026-12-31T14:30+25:00', '2026-1-5'])
     assert.equal(parseDateValue(bad), null, bad);
 });
 
-test('picked dates keep the file\'s separator and only change that line', () => {
+test('picked dates keep the file\'s separator and suffix and only change that line', () => {
   assert.equal(formatPickedDate('2026-12-31T14:30', ' '), '2026-12-31 14:30');
   assert.equal(formatPickedDate('2026-12-31T14:30', 'T'), '2026-12-31T14:30');
+  assert.equal(formatPickedDate('2026-12-31T14:30', 'T', ':00Z'), '2026-12-31T14:30:00Z');
   const md = '---\ndue: 2026-12-31 # ship it\nowner: A\n---\nBody';
   assert.equal(spliceFrontmatterValue(md, 'due', formatPickedDate('2027-01-15', 'T')), '---\ndue: 2027-01-15 # ship it\nowner: A\n---\nBody');
 });

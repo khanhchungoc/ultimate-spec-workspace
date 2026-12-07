@@ -300,7 +300,8 @@ test('front matter tags get a stable colour and status values a lozenge tone', (
   assert.equal(statusTone('In Review'), 'active');
   assert.equal(statusTone('Blocked'), 'blocked');
   assert.equal(statusTone('On hold'), 'waiting');
-  assert.equal(statusTone('Draft'), 'neutral');
+  assert.equal(statusTone('Draft'), 'waiting');
+  assert.equal(statusTone('Abandoned'), 'neutral');
   const html = renderBlockHtml({
     id: 'fm',
     type: 'frontmatter',
