@@ -79,8 +79,9 @@ export function nextFocusState(
  * ask for it), tells the host when to reveal the frame, and reports Esc presses that did
  * not just leave Present mode.
  */
-function hostScript(startInPresentation: boolean): string {
-  return `<script data-sb-host-script>(function(){
+function hostScript(startInPresentation: boolean, nonce?: string): string {
+  const nonceAttr = nonce && SAFE_NONCE.test(nonce) ? ` nonce="${nonce}"` : '';
+  return `<script data-sb-host-script${nonceAttr}>(function(){
 var s=document.currentScript;if(s)s.remove();
 var p=window.parent;function post(t){try{p.postMessage({type:t},'*');}catch(e){}}
 var wasPresent=false;
@@ -133,6 +134,14 @@ if(document.readyState==='complete')start();else addEventListener('load',start);
 
 /** Only plain CSS colour syntax may reach the frame (it is written into a <style>). */
 const SAFE_CSS_COLOR = /^[#a-z0-9(),.%\s-]{1,64}$/i;
+const SAFE_NONCE = /^[A-Za-z0-9+/=_-]{1,128}$/;
+
+/** Reads the host page's CSP script nonce (used so sandboxed srcdoc frames can run trusted scripts). */
+export function getDocumentNonce(doc: Document | null | undefined): string | undefined {
+  const el = doc?.querySelector?.('script[nonce]') as HTMLScriptElement | null | undefined;
+  const nonce = el?.nonce?.trim();
+  return nonce && SAFE_NONCE.test(nonce) ? nonce : undefined;
+}
 
 /**
  * Style that paints the diagram canvas with the host editor background, so the
@@ -151,9 +160,10 @@ export function diagramCanvasStyle(background: string | null | undefined): strin
 export function injectDiagramHostScript(
   html: string,
   canvasBackground?: string | null,
-  startInPresentation = true
+  startInPresentation = true,
+  nonce?: string
 ): string {
-  const extra = diagramCanvasStyle(canvasBackground) + hostScript(startInPresentation);
+  const extra = diagramCanvasStyle(canvasBackground) + hostScript(startInPresentation, nonce);
   const idx = html.toLowerCase().lastIndexOf('</body>');
   return idx < 0 ? html + extra : html.slice(0, idx) + extra + html.slice(idx);
 }
