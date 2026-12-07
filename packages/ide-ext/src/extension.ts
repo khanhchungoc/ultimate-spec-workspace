@@ -763,28 +763,28 @@ function scanWorkspaceReviewedCopies(store: ReviewedCopyStore, fallbackRootDir: 
   });
 }
 
-async function updateReviewedScanPath(relPath: string, deleted: boolean): Promise<void> {
+async function updateReviewedScanPath(relPath: string, deleted: boolean, baselineIfMissing = true): Promise<void> {
   if (!reviewedCopies || !reviewedScanCache.has() || !relPath.toLowerCase().endsWith('.md')) return;
   const store = reviewedCopies;
   if (deleted) {
-    await reviewedScanCache.updatePath(store, relPath, null);
+    await reviewedScanCache.updatePath(store, relPath, null, { baselineIfMissing });
     return;
   }
   const target = resolveWorkspacePath(relPath, primaryRoot());
   if (!target) {
-    await reviewedScanCache.updatePath(store, relPath, null);
+    await reviewedScanCache.updatePath(store, relPath, null, { baselineIfMissing });
     return;
   }
   const stat = await statAsync(target.resolved);
   if (!stat?.isFile()) {
-    await reviewedScanCache.updatePath(store, relPath, null);
+    await reviewedScanCache.updatePath(store, relPath, null, { baselineIfMissing });
     return;
   }
   await reviewedScanCache.updatePath(store, relPath, {
     key: relPath,
     size: stat.size,
     read: () => fs.promises.readFile(target.resolved, 'utf8'),
-  });
+  }, { baselineIfMissing });
 }
 
 function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
@@ -1689,7 +1689,7 @@ function bindSpecBrowserWebview(
               break;
             }
             await reviewedCopies.set(rel, msg.text);
-            void updateReviewedScanPath(rel, false);
+            void updateReviewedScanPath(rel, false, false);
             broadcastReviewedCopyChanged(rel, webviewPanel.webview);
             reply(true, null);
           }
@@ -1700,7 +1700,7 @@ function bindSpecBrowserWebview(
           if (reviewedCopies && rel && resolveWorkspacePath(rel, fallbackRootDir)) {
             await reviewedCopies.delete(rel);
             void undoHistoryStore?.delete(rel).catch(() => undefined);
-            void updateReviewedScanPath(rel, false);
+            void updateReviewedScanPath(rel, false, false);
             broadcastReviewedCopyChanged(rel, webviewPanel.webview);
           }
           reply(true, null);
@@ -2233,7 +2233,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (batch.treeChanged) workspaceTreeCache.invalidate();
       for (const ev of batch.events) {
         if (ev.path.toLowerCase().endsWith('.md')) {
-          void updateReviewedScanPath(ev.path, ev.kind === 'deleted');
+          void updateReviewedScanPath(ev.path, ev.kind === 'deleted', false);
         }
       }
       specFilesView?.onWatchBatch(batch);

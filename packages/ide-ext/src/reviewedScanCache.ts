@@ -19,7 +19,7 @@ export interface ReviewedScanCacheOptions {
 
 export interface ReviewedScanCache {
   getOrScan(store: ReviewedCopyStore, listFiles: () => Promise<ScanFile[]>): Promise<ReviewedScanResult>;
-  updatePath(store: ReviewedCopyStore, key: string, file: ScanFile | null): Promise<void>;
+  updatePath(store: ReviewedCopyStore, key: string, file: ScanFile | null, opts?: { baselineIfMissing?: boolean }): Promise<void>;
   invalidate(): void;
   has(): boolean;
 }
@@ -111,7 +111,7 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
   let cached: CacheState | null = null;
   let generation = 0;
   let inFlight: { gen: number; promise: Promise<ReviewedScanResult> } | null = null;
-  const pendingUpdates = new Map<string, { store: ReviewedCopyStore; file: ScanFile | null }>();
+  const pendingUpdates = new Map<string, { store: ReviewedCopyStore; file: ScanFile | null; baselineIfMissing?: boolean }>();
   const keyQueues = new Map<string, Promise<void>>();
 
   const serializeKey = (key: string, task: () => Promise<void>): Promise<void> => {
@@ -129,6 +129,7 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
     key: string,
     file: ScanFile | null,
     gen: number,
+    baselineIfMissing = true,
   ): Promise<void> => {
     if (gen !== generation || cached === null) return;
     const copy = await store.get(key);
@@ -168,6 +169,11 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
       cached.untrackedKeys.delete(key);
       if (lf(copy) !== lf(text)) cached.changed.add(key);
       else cached.changed.delete(key);
+    } else if (!baselineIfMissing) {
+      // Watcher events on newly created or unreviewed files must not seed reviewedCopies,
+      // otherwise changesController sees copy === disk and drops the new file from Changes.
+      cached.changed.delete(key);
+      cached.untrackedKeys.delete(key);
     } else {
       cached.changed.delete(key);
       if ((await store.size()) < store.maxEntries) {
@@ -216,7 +222,7 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
           const batch = Array.from(pendingUpdates.entries());
           pendingUpdates.clear();
           for (const [k, u] of batch) {
-            await serializeKey(k, () => applyUpdate(u.store, k, u.file, gen));
+            await serializeKey(k, () => applyUpdate(u.store, k, u.file, gen, u.baselineIfMissing));
           }
         }
 
@@ -229,15 +235,16 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
       return promise.then(cloneResult);
     },
 
-    updatePath(store, key, file) {
+    updatePath(store, key, file, opts) {
+      const baselineIfMissing = opts?.baselineIfMissing;
       if (cached === null) {
         if (inFlight !== null && inFlight.gen === generation) {
-          pendingUpdates.set(key, { store, file });
+          pendingUpdates.set(key, { store, file, baselineIfMissing });
         }
         return Promise.resolve();
       }
       const gen = generation;
-      return serializeKey(key, () => applyUpdate(store, key, file, gen));
+      return serializeKey(key, () => applyUpdate(store, key, file, gen, baselineIfMissing));
     },
 
     invalidate() {

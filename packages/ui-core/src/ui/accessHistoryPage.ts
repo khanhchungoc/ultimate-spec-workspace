@@ -108,9 +108,6 @@ function renderHistoryRowHtml(
     `${folderHtml}` +
     `${editedBadge}` +
     `</button>` +
-    `<button type="button" class="sb-history-remove-btn" data-history-action="remove-entry" data-entry-id="${escapedId}" title="Remove from history" aria-label="Remove ${escapeHtml(base)} from history">` +
-    `${iconSvg('close', 14)}` +
-    `</button>` +
     `</div>` +
     `</li>`
   );
