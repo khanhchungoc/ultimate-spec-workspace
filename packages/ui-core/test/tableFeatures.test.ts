@@ -9,7 +9,7 @@ import {
   serializeTableCellHtml,
 } from '../src/markdown/tableCells.ts';
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
-import { findNearestTableBorder, resolveInsertTarget } from '../src/ui/tableEditor.ts';
+import { findNearestTableBorder, pruneBlankTableRows, resolveInsertTarget } from '../src/ui/tableEditor.ts';
 import { openTableSpotlightDialog } from '../src/ui/tableSpotlight.ts';
 
 interface MockNode {
@@ -493,4 +493,27 @@ test('resolveInsertTarget: columns only from the header row or above it, rows an
   assert.deepEqual(resolveInsertTarget({ x: 300, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
   assert.equal(resolveInsertTarget({ x: 300, y: 148 }, table, rowRects, colRects), null);
   assert.equal(resolveInsertTarget({ x: 20, y: 166 }, table, rowRects, colRects), null);
+});
+
+test('pruneBlankTableRows removes completely blank rows on commit while keeping at least one row', () => {
+  assert.deepEqual(
+    pruneBlankTableRows([
+      ['A', 'B'],
+      ['', ''],
+      ['  ', '\u00a0'],
+      ['C', ''],
+    ]),
+    [
+      ['A', 'B'],
+      ['C', ''],
+    ]
+  );
+  assert.deepEqual(
+    pruneBlankTableRows([
+      ['', ''],
+      ['', ''],
+    ]),
+    [['', '']]
+  );
+  assert.deepEqual(pruneBlankTableRows([['', '']]), [['', '']]);
 });
