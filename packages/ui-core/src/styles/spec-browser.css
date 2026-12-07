@@ -3117,6 +3117,60 @@ a[data-spec-link]:focus-visible,
   font-family: var(--sb-font-mono);
 }
 
+.spec-code.sb-code-has-lines {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-12);
+  padding-left: var(--space-8);
+}
+
+.sb-code-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 2ch;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  border-right: 1px solid color-mix(in srgb, var(--sb-border) 70%, transparent);
+  padding-right: var(--space-8);
+}
+
+.sb-code-ln::before {
+  content: attr(data-line);
+}
+
+.spec-code.sb-code-has-lines > code {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.spec-code.spec-gherkin {
+  counter-reset: gh-line;
+}
+
+.spec-code.spec-gherkin .gh-line {
+  counter-increment: gh-line;
+  position: relative;
+  padding-left: calc(var(--gh-indent, 0) + 3.2ch);
+}
+
+.spec-code.spec-gherkin .gh-line::before {
+  content: counter(gh-line);
+  position: absolute;
+  left: 0;
+  width: 2.4ch;
+  text-align: right;
+  text-indent: 0;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
 /* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
    with the And / But under it) and the @tags in their own theme syntax colour.
    Long lines wrap and hang under the text after the keyword. */
@@ -4607,10 +4661,6 @@ th:focus-within .sb-col-handle-btn,
   transition: opacity var(--dur-fast) var(--curve-out);
 }
 
-.sb-diagram-card:has(iframe):not(.sb-diagram-standalone) {
-  padding-bottom: 42px;
-}
-
 .sb-diagram-card:has(iframe):not(.sb-diagram-standalone) > .sb-diagram-fullscreen-btn {
   bottom: 7px;
   right: 8px;
@@ -5572,9 +5622,12 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-block-gutter {
   position: absolute;
-  left: -28px;
-  top: 3px;
-  padding: 0 6px 0 0;
+  left: -30px;
+  top: 0;
+  bottom: 0;
+  width: 30px;
+  box-sizing: border-box;
+  padding: 3px 6px 0 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5657,7 +5710,8 @@ tr.sb-diff-row-modified > :first-child {
   border-radius: var(--radius-sm);
 }
 
-.sb-block:hover > .sb-block-gutter {
+.sb-block:hover > .sb-block-gutter,
+.sb-block.is-gutter-visible > .sb-block-gutter {
   opacity: 0.5;
   pointer-events: auto;
 }

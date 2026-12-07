@@ -1862,6 +1862,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onOpenExternalUrl: adapter.openExternalUrl
       ? (url) => adapter.openExternalUrl!(url)
       : undefined,
+    onOpenUnsupported: (relPath) => {
+      if (adapter.openSourceFile) void adapter.openSourceFile(relPath, activePath);
+      else openLinkedPath(relPath, null);
+    },
     onEditLink: (anchor) => editLinkInPlace(anchor),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
@@ -6408,6 +6412,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           mountInteractiveTable(wrapper, block, blocks, i);
         } else {
           wrapper.innerHTML = renderBlockHtml(block);
+          if (block.type === 'code') {
+            const preEl = wrapper.querySelector('pre.spec-code:not(.spec-gherkin)') as HTMLElement | null;
+            const codeEl = preEl?.querySelector('code');
+            if (preEl && codeEl) {
+              const lineCount = Math.max(1, (codeEl.textContent ?? '').replace(/\r\n?/g, '\n').split('\n').length);
+              const gutter = document.createElement('span');
+              gutter.className = 'sb-code-gutter';
+              gutter.setAttribute('aria-hidden', 'true');
+              for (let ln = 1; ln <= lineCount; ln++) {
+                const s = document.createElement('span');
+                s.className = 'sb-code-ln';
+                s.dataset.line = String(ln);
+                gutter.appendChild(s);
+              }
+              preEl.classList.add('sb-code-has-lines');
+              preEl.prepend(gutter);
+            }
+          }
           if (block.details === 'open') {
             wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
             if (block.startsOpen) wrapper.dataset.detailsStartsOpen = 'true';
@@ -6451,6 +6473,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (!activeDiff) {
         attachSectionLeftTab(wrapper, blocks, i);
+        if (block.type === 'diagram' || block.type === 'htmlDiagram') {
+          wrapper.addEventListener('mouseenter', () => wrapper.classList.add('is-gutter-visible'));
+          wrapper.addEventListener('mouseleave', () => wrapper.classList.remove('is-gutter-visible'));
+        }
       }
 
       if (reusedCard) {
@@ -7874,6 +7900,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!anchor) {
       if (
         target &&
+        target.isConnected &&
         docEl.classList.contains('sb-doc-markdown') &&
         activePath &&
         !reviewMode &&
