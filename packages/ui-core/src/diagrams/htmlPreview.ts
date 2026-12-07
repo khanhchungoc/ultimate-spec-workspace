@@ -10,7 +10,7 @@
  * same base as `block.startLine` from `parseSpecBlocks` that Markdown review
  * notes use, so `@path:Lx` prints the human line number.
  */
-import { injectDiagramHostScript } from './diagramInteraction.ts';
+import { getDocumentNonce, injectDiagramHostScript } from './diagramInteraction.ts';
 
 export interface HtmlReviewPick {
   kind: 'text' | 'table' | 'block';
@@ -478,9 +478,39 @@ export function injectSandboxCsp(html: string): string {
   return SANDBOX_CSP_META + html;
 }
 
-function injectPageScript(html: string): string {
+const SAFE_NONCE = /^[A-Za-z0-9+/=_-]{1,128}$/;
+
+/** Stamps a CSP `nonce` onto `<script>` tags in verified diagram HTML (skipping tags that already have a non-empty nonce). */
+export function stampScriptNonce(html: string, nonce: string | undefined): string {
+  if (!nonce || !SAFE_NONCE.test(nonce)) return html;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  for (const tok of tokenize(html)) {
+    if (tok.type !== 'tag' || tok.closing || tok.name !== 'script') continue;
+    const existing = tok.attrs.find((a) => a.name === 'nonce');
+    if (existing) {
+      if (existing.value.length === 0) {
+        edits.push({ start: existing.valueStart, end: existing.valueEnd, text: nonce });
+      }
+      continue;
+    }
+    edits.push({ start: tok.nameEnd, end: tok.nameEnd, text: ` nonce="${nonce}"` });
+  }
+  if (edits.length === 0) return html;
+  let out = html;
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const e = edits[i];
+    out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  }
+  return out;
+}
+
+function injectPageScript(html: string, nonce?: string): string {
+  const script =
+    nonce && SAFE_NONCE.test(nonce)
+      ? PAGE_SCRIPT.replace('<script data-sb-page-script>', `<script data-sb-page-script nonce="${nonce}">`)
+      : PAGE_SCRIPT;
   const idx = html.toLowerCase().lastIndexOf('</body>');
-  return idx < 0 ? html + PAGE_SCRIPT : html.slice(0, idx) + PAGE_SCRIPT + html.slice(idx);
+  return idx < 0 ? html + script : html.slice(0, idx) + script + html.slice(idx);
 }
 
 /* ------------------------------------------------------------------ */
@@ -595,7 +625,13 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
       if (token !== renderToken) return;
     }
     loaded = false;
-    iframe.srcdoc = injectDiagramHostScript(injectPageScript(injectSandboxCsp(processed)));
+    const nonce = getDocumentNonce(doc);
+    iframe.srcdoc = injectDiagramHostScript(
+      injectPageScript(injectSandboxCsp(processed), nonce),
+      undefined,
+      true,
+      nonce
+    );
   }
 
   function requestScroll(): Promise<{ x: number; y: number } | null> {

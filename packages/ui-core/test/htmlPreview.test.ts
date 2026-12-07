@@ -8,6 +8,7 @@ import {
   mountHtmlPage,
   rewriteLocalAssetUrls,
   SANDBOX_CSP_META,
+  stampScriptNonce,
 } from '../src/diagrams/htmlPreview.ts';
 
 const strip = (s: string) => s.replace(/ data-sb-line="\d+"/g, '');
@@ -305,4 +306,16 @@ test('injectSandboxCsp: injects strict CSP meta into head, html, doctype, and fr
     `<!DOCTYPE html>${SANDBOX_CSP_META}\n<body>Hi</body>`
   );
   assert.equal(injectSandboxCsp('<p>Hi</p>'), `${SANDBOX_CSP_META}<p>Hi</p>`);
+});
+
+test('stampScriptNonce: stamps nonce on real script tags only and ignores unsafe values', () => {
+  const html =
+    '<!-- <script>ignored()</script> --><script>a()</script><script nonce="">b()</script><script nonce="keep">c()</script><script>var s="<script>nope";</script>';
+  const stamped = stampScriptNonce(html, 'n123+=');
+  assert.match(stamped, /^<!-- <script>ignored\(\)<\/script> --><script nonce="n123\+=">a\(\)<\/script>/);
+  assert.ok(stamped.includes('<script nonce="n123+=">b()</script>'));
+  assert.ok(stamped.includes('<script nonce="keep">c()</script>'));
+  assert.ok(stamped.includes('<script nonce="n123+=">var s="<script>nope";</script>'));
+  assert.equal(stampScriptNonce(html, 'bad"nonce'), html);
+  assert.equal(stampScriptNonce(html, undefined), html);
 });

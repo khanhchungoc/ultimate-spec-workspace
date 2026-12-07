@@ -3,11 +3,12 @@ import {
   attachDiagramInteraction,
   centerOffset,
   DEFAULT_DIAGRAM_ZOOM,
+  getDocumentNonce,
   scaledContentHeight,
   hideUntilReady,
   injectDiagramHostScript,
 } from './diagramInteraction.ts';
-import { injectSandboxCsp } from './htmlPreview.ts';
+import { injectSandboxCsp, stampScriptNonce } from './htmlPreview.ts';
 import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
@@ -518,6 +519,19 @@ function validateSavePayload(
   return extra ? extra(text) : null;
 }
 
+function prepareDiagramSrcdoc(
+  html: string,
+  doc: Document,
+  canvasBackground: string | null,
+  startInPresentation: boolean,
+  allowDiagramScripts: boolean
+): string {
+  const nonce = getDocumentNonce(doc);
+  const cspHtml = injectSandboxCsp(html);
+  const nonced = allowDiagramScripts ? stampScriptNonce(cspHtml, nonce) : cspHtml;
+  return injectDiagramHostScript(nonced, canvasBackground, startInPresentation, nonce);
+}
+
 function mountHtmlDiagram(
   doc: Document,
   card: HTMLElement,
@@ -532,7 +546,13 @@ function mountHtmlDiagram(
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(initialContent ?? ''), null, !callbacks.standalone);
+  iframe.srcdoc = prepareDiagramSrcdoc(
+    initialContent ?? '',
+    doc,
+    null,
+    !callbacks.standalone,
+    isUltimateDiagramHtml(initialContent ?? '')
+  );
   hideUntilReady(iframe);
 
   const fsCtrl = mountFullscreenControl(doc, card, callbacks.standalone);
@@ -606,7 +626,13 @@ function mountHtmlDiagram(
     updateContent(nextContent: string) {
       source = nextContent;
       hideUntilReady(iframe);
-      iframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(nextContent), null, !callbacks.standalone);
+      iframe.srcdoc = prepareDiagramSrcdoc(
+        nextContent,
+        doc,
+        null,
+        !callbacks.standalone,
+        isUltimateDiagramHtml(nextContent)
+      );
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
@@ -1000,7 +1026,7 @@ function mountMermaidDiagram(
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hideUntilReady(ultimateIframe);
     const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
-    ultimateIframe.srcdoc = injectDiagramHostScript(injectSandboxCsp(html), hostBg, !callbacks.standalone);
+    ultimateIframe.srcdoc = prepareDiagramSrcdoc(html, doc, hostBg, !callbacks.standalone, true);
     interaction.sync();
     renderUltimateActions();
   };
