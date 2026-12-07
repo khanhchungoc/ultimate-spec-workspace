@@ -487,6 +487,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
+          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-reload" type="button" title="Reload page" aria-label="Reload page">${iconSvg('refresh', 16)}</button>
         </div>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
@@ -509,11 +510,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
           <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span>${iconSvg('save', 16)}<span>Save</span></button>
         </div>
-        <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
-          <span class="sb-toolbar-sep" aria-hidden="true"></span>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
@@ -601,6 +600,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
+  const navReloadBtnEl = container.querySelector('#sb-nav-reload') as HTMLButtonElement;
   const accessHistoryBtnEl = container.querySelector('#sb-access-history-btn') as HTMLButtonElement;
   const settingsSubmenuWrapEl = container.querySelector('#sb-settings-submenu-wrap') as HTMLElement;
   const settingsSubmenuBtnEl = container.querySelector('#sb-settings-submenu-btn') as HTMLButtonElement;
@@ -628,7 +628,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const saveStatusEl = container.querySelector('#sb-save-status') as HTMLElement;
   const dirtyStatusEl = container.querySelector('#sb-dirty-status') as HTMLElement;
   const editClusterEl = container.querySelector('#sb-toolbar-edit-cluster') as HTMLElement;
-  const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement;
+  const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement | null;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
   const reviewBtnEl = container.querySelector('#sb-review-btn') as HTMLButtonElement;
@@ -1393,7 +1393,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function syncEditSep() {
     const clusterVisible = !historyGroupEl.hidden || !cancelBtnEl.hidden || !saveBtnEl.hidden;
     editClusterEl.hidden = !clusterVisible;
-    editSepEl.hidden = editHostEl.hidden && !clusterVisible;
+    if (editSepEl) editSepEl.hidden = editHostEl.hidden && !clusterVisible;
   }
 
   function setEditingToolbar(editing: boolean) {
@@ -3502,7 +3502,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const editorToCancel = activeEditor;
       activeEditor = null;
       editingBlockId = null;
-      editorToCancel.handle.cancel();
+      if (editorToCancel.handle.detach) editorToCancel.handle.detach();
+      else editorToCancel.handle.cancel();
     }
     activeEditorDirty = false;
     setEditingToolbar(false);
@@ -6187,7 +6188,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const pooledHandles = new Set<DiagramMountHandle>();
       for (const entry of renderedDiagrams) {
         pooledHandles.add(entry.handle);
-        if (entry.card.isConnected) {
+        const currentCard = entry.handle.getCard();
+        if (currentCard.isConnected) {
+          entry.card = currentCard;
           const list = reusablePool.get(entry.key) ?? [];
           list.push(entry);
           reusablePool.set(entry.key, list);
@@ -6199,6 +6202,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (!pooledHandles.has(h)) h.destroy();
       }
       diagramHandles = [];
+      lazyDiagramHandles = [];
       diagramEntries = [];
       renderedDiagrams = [];
     } else {
@@ -6260,27 +6264,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         diffByNewId.set(entry.newBlock.id, entry);
       }
     }
-    const attachCodeLineNumbers = (container: HTMLElement) => {
-      const preEl = container.querySelector('pre.spec-code:not(.spec-gherkin)') as HTMLElement | null;
-      const codeEl = preEl?.querySelector('code');
-      if (!preEl || !codeEl || preEl.classList.contains('sb-code-has-lines')) return;
-      const diffLines = codeEl.querySelectorAll('.sb-diff-line').length;
-      const lineCount =
-        diffLines > 0
-          ? diffLines
-          : Math.max(1, (codeEl.textContent ?? '').replace(/\r\n?/g, '\n').split('\n').length);
-      const gutter = document.createElement('span');
-      gutter.className = 'sb-code-gutter';
-      gutter.setAttribute('aria-hidden', 'true');
-      for (let ln = 1; ln <= lineCount; ln++) {
-        const s = document.createElement('span');
-        s.className = 'sb-code-ln';
-        s.dataset.line = String(ln);
-        gutter.appendChild(s);
-      }
-      preEl.classList.add('sb-code-has-lines');
-      preEl.prepend(gutter);
-    };
     const compareDiffUiMode = () =>
       compareSession ? (compareSession.isCommitCompare ? 'history' : 'compare') : 'review';
     const pushRemoved = (entries: BlockDiffEntry[] | undefined) => {
@@ -6293,7 +6276,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           compareDiffUiMode(),
           resolveDiffTableWidths(entry)
         );
-        attachCodeLineNumbers(removedEl);
         wireDiffActions(removedEl, entry);
         nextChildren.push(removedEl);
       }
@@ -6410,7 +6392,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           compareDiffUiMode(),
           resolveDiffTableWidths(activeDiff, blocks, i)
         );
-        attachCodeLineNumbers(wrapper);
         wireDiffActions(wrapper, activeDiff);
 
         // Safe editing during active diffs: clicking changed block auto-accepts it into edit mode (disabled in read-only commit history)
@@ -6514,7 +6495,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const cached = reusablePool.get(cacheKey)?.shift();
         if (cached) {
           cached.handle.updateCallbacks(callbacks);
+          if ('rebindHost' in cached.handle && typeof cached.handle.rebindHost === 'function') {
+            (cached.handle as LazyDiagramMountHandle).rebindHost(wrapper);
+          }
+          if ('hibernate' in cached.handle) {
+            lazyDiagramHandles.push(cached.handle as LazyDiagramMountHandle);
+          }
           diagramHandles.push(cached.handle);
+          cached.card = cached.handle.getCard();
           renderedDiagrams.push(cached);
           const iframe = cached.handle.getIframe();
           if (iframe && block.diagramPath) {
@@ -6797,9 +6785,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         } else {
           wrapper.innerHTML = renderBlockHtml(block);
-          if (block.type === 'code') {
-            attachCodeLineNumbers(wrapper);
-          }
           if (block.details === 'open') {
             wrapper.dataset.detailsEnd = String(block.detailsEndLine ?? Number.POSITIVE_INFINITY);
             if (block.startsOpen) wrapper.dataset.detailsStartsOpen = 'true';
@@ -8105,6 +8090,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
   }
 
+  async function reloadCurrentPage() {
+    if (hasUnsavedEdits()) {
+      const ok = window.confirm('Reload page and discard unsaved changes?');
+      if (!ok) return;
+    }
+    if (activeEditor) {
+      activeEditor.handle.cancel?.();
+      activeEditor = null;
+      editingBlockId = null;
+      activeEditorDirty = false;
+      setEditingToolbar(false);
+    }
+    isDirty = false;
+    updateSaveUi();
+    if (activePath) {
+      await Promise.all([fileBrowser.reload(), loadFile(activePath, undefined, { recordHistory: false })]);
+      flashStatus('Reloaded');
+    } else {
+      await fileBrowser.reload();
+      activeHomePage?.update(buildHomePageData());
+    }
+  }
+
   saveBtnEl.addEventListener('click', () => {
     if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) void saveDirtyDiagrams();
     else void saveToDisk();
@@ -8129,6 +8137,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   redoBtnEl.addEventListener('click', () => performRedo());
   navBackBtnEl.addEventListener('click', () => navigateBack());
   navForwardBtnEl.addEventListener('click', () => navigateForward());
+  navReloadBtnEl.addEventListener('click', () => {
+    void reloadCurrentPage();
+  });
   accessHistoryBtnEl.addEventListener('click', () => {
     setSettingsOpen(false);
     toggleHistoryView();

@@ -208,8 +208,8 @@ function renderGherkinTableHtml(rawLines: readonly string[], enableLinks: boolea
   const rows = rawLines.map(parseGherkinTableRow);
   const colCount = rows.reduce((max, r) => Math.max(max, r.length), 0);
   const hasMdSep = rows.length >= 2 && isMarkdownSeparatorCells(rows[1]);
-  const headerCells = rows[0] ?? [];
-  const bodyRows = rows.slice(hasMdSep ? 2 : 1);
+  const headerCells = hasMdSep ? (rows[0] ?? []) : [];
+  const bodyRows = hasMdSep ? rows.slice(2) : rows;
 
   const padCells = (cells: readonly string[]) => {
     const out = cells.slice();
@@ -217,9 +217,11 @@ function renderGherkinTableHtml(rawLines: readonly string[], enableLinks: boolea
     return out;
   };
 
-  const thead = `<thead><tr>${padCells(headerCells)
-    .map((c) => `<th>${highlightGherkinInline(c, enableLinks)}</th>`)
-    .join('')}</tr></thead>`;
+  const thead = hasMdSep
+    ? `<thead><tr>${padCells(headerCells)
+        .map((c) => `<th>${highlightGherkinInline(c, enableLinks)}</th>`)
+        .join('')}</tr></thead>`
+    : '';
   const tbody = bodyRows.length
     ? `<tbody>${bodyRows
         .map(

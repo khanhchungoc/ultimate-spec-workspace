@@ -175,7 +175,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
       `<div class="sb-home-section-head">` +
       `<h2 class="sb-home-section-title">Recent Files</h2>` +
       (opts.showOpenHistory
-        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history">View all history (Alt+H)</button>`
+        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history" title="Full History (Alt+H)">Full History</button>`
         : '') +
       `</div>` +
       `<ul class="sb-home-list">` +

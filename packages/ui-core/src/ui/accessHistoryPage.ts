@@ -179,9 +179,8 @@ export function renderAccessHistoryPageHtml(
   const headerHtml =
     `<header class="sb-history-header">` +
     `<div class="sb-history-title-row">` +
-    `<button type="button" class="sb-btn sb-history-back-btn" data-history-close title="Back to previous page" aria-label="Back to previous page">` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-history-back-btn" data-history-close title="Back to previous page" aria-label="Back to previous page">` +
     `${iconSvg('arrow-left', 15)}` +
-    `<span>Back</span>` +
     `</button>` +
     `<h1 class="sb-history-title">Browsing History</h1>` +
     `</div>` +
@@ -190,14 +189,13 @@ export function renderAccessHistoryPageHtml(
     `<span class="sb-history-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
     `<input type="text" class="sb-history-search-input" data-history-search value="${escapeHtml(query)}" placeholder="Search history…" aria-label="Search history" autocomplete="off" />` +
     `</div>` +
-    `<button type="button" class="sb-btn sb-history-filter-btn${editedOnly ? ' is-active' : ''}" data-history-filter-edited aria-pressed="${editedOnly ? 'true' : 'false'}">` +
+    `<button type="button" class="sb-btn sb-history-filter-btn${editedOnly ? ' is-active' : ''}" data-history-filter-edited aria-pressed="${editedOnly ? 'true' : 'false'}" title="Show edited files only">` +
     `${iconSvg('edit', 14)}` +
     `<span>Edited only</span>` +
     `</button>` +
     `<div class="sb-history-clear-wrap">` +
-    `<button type="button" class="sb-btn sb-history-clear-btn" data-history-clear-btn aria-haspopup="menu" aria-expanded="${clearMenuOpen ? 'true' : 'false'}"${hasEntries ? '' : ' disabled'}>` +
-    `${iconSvg('trash', 14)}` +
-    `<span>Clear history</span>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-history-clear-btn" data-history-clear-btn aria-haspopup="menu" aria-expanded="${clearMenuOpen ? 'true' : 'false'}" title="Clear history" aria-label="Clear history"${hasEntries ? '' : ' disabled'}>` +
+    `${iconSvg('trash', 15)}` +
     `</button>` +
     `<div class="sb-history-clear-menu" role="menu" aria-label="Clear history range"${clearMenuOpen ? '' : ' hidden'}>` +
     `<button type="button" class="sb-history-clear-option" role="menuitem" data-history-clear-range="hour">Last hour</button>` +

@@ -96,6 +96,7 @@ export function placeMenu(a: { x: number; y: number; w: number; h: number; boxW:
 
 export type FileMenuAction =
   | 'openInNewTab'
+  | 'openWith'
   | 'newFile'
   | 'newFolder'
   | 'addFiles'
@@ -399,6 +400,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (ctx.openInNewTab) ctx.openInNewTab(row.path);
       else ctx.open(row.path);
     },
+    openWith: (row: Row) => {
+      if (!row.isDir) void fileOp({ op: 'openWith', path: row.path });
+    },
     newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
     newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
     addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
@@ -440,18 +444,21 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const items: Item[] = [
       { label: 'New File…', icon: 'file-plus', run: () => actions.newFile(row) },
       { label: 'New Folder…', icon: 'folder-plus', run: () => actions.newFolder(row) },
-      { label: 'Add Files…', icon: 'upload', run: () => actions.addFiles(row) },
       'sep',
     ];
     if (row) {
+      if (!many && !row.isDir && ctx.canReveal !== false) {
+        items.push(
+          { label: 'Open With…', icon: 'file-code', run: () => actions.openWith(row) },
+          'sep'
+        );
+      }
       items.push(
         { label: 'Cut', icon: 'scissors', keys: `${MOD}X`, run: () => actions.cut(row) },
         { label: 'Copy', icon: 'copy', keys: `${MOD}C`, run: () => actions.copy(row) },
         { label: 'Paste', icon: 'clipboard-paste', keys: `${MOD}V`, run: () => actions.paste(row) },
-        { label: 'Duplicate', icon: 'files', keys: `${MOD}D`, run: () => actions.duplicate(row) },
         'sep',
-        { label: 'Copy Path', icon: 'copy', run: () => actions.copyPath(row) },
-        { label: 'Copy Relative Path (Markdown link)', icon: 'link', run: () => actions.copyRelativePath(row) },
+        { label: 'Copy Path', icon: 'link', run: () => actions.copyRelativePath(row) },
         'sep'
       );
       if (!many) {
@@ -554,17 +561,20 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         actions[action](row);
         return;
       case 'openInNewTab':
+      case 'openWith':
       case 'cut':
       case 'copy':
       case 'duplicate':
-      case 'copyPath':
-      case 'copyRelativePath':
       case 'bookmark':
       case 'searchFolder':
       case 'reveal':
       case 'rename':
       case 'delete':
         if (row) actions[action](row);
+        return;
+      case 'copyPath':
+      case 'copyRelativePath':
+        if (row) actions.copyRelativePath(row);
         return;
     }
   }
