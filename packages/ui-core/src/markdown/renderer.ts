@@ -8,6 +8,7 @@ import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
 import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
+import { parseDateValue } from './frontmatter.ts';
 
 export function escapeHtml(input: string): string {
   return input
@@ -506,7 +507,7 @@ export function tagTone(text: string): number {
 }
 
 const STATUS_KEY_RE = /^(status|state|stage)$/i;
-const PRIORITY_KEY_RE = /^priority$/i;
+const PRIORITY_KEY_RE = /^(priority|moscow)$/i;
 
 export type FrontmatterTone = 'done' | 'active' | 'blocked' | 'waiting' | 'neutral';
 
@@ -516,10 +517,19 @@ function toneKey(value: string): string {
 }
 
 const STATUS_TONES: Record<string, FrontmatterTone> = {
-  done: 'done', complete: 'done', completed: 'done', approved: 'done', accepted: 'done', released: 'done', closed: 'done', signed: 'done',
+  done: 'done', complete: 'done', completed: 'done', approved: 'done', accepted: 'done', released: 'done', closed: 'done', signed: 'done', 'signed off': 'done',
+  ready: 'done', resolved: 'done', fixed: 'done', verified: 'done', passed: 'done', shipped: 'done', deployed: 'done', published: 'done', live: 'done', ga: 'done', merged: 'done', implemented: 'done', final: 'done', finalized: 'done', ratified: 'done', adopted: 'done', launched: 'done', delivered: 'done', certified: 'done', greenlit: 'done',
   blocked: 'blocked', rejected: 'blocked', cancelled: 'blocked', canceled: 'blocked',
-  review: 'active', 'in review': 'active', progress: 'active', 'in progress': 'active', active: 'active', doing: 'active', wip: 'active',
-  pending: 'waiting', waiting: 'waiting', 'on hold': 'waiting', hold: 'waiting', proposed: 'waiting',
+  failed: 'blocked', error: 'blocked', broken: 'blocked', declined: 'blocked', stalled: 'blocked', stuck: 'blocked', 'at risk': 'blocked', overdue: 'blocked',
+  review: 'active', 'in review': 'active', 'under review': 'active', reviewing: 'active', 'peer review': 'active', 'code review': 'active', 'qa review': 'active', 'design review': 'active',
+  progress: 'active', 'in progress': 'active', active: 'active', doing: 'active', wip: 'active', working: 'active',
+  open: 'active', started: 'active', developing: 'active', implementing: 'active', 'in dev': 'active', 'in development': 'active',
+  test: 'active', 'in test': 'active', testing: 'active', 'in testing': 'active', qa: 'active', 'in qa': 'active', validating: 'active', verifying: 'active', staging: 'active', canary: 'active', 'rolling out': 'active', triaged: 'active', assigned: 'active', reopened: 'active',
+  draft: 'waiting', drafting: 'waiting', idea: 'waiting', outline: 'waiting', sketch: 'waiting', discovery: 'waiting', exploring: 'waiting',
+  pending: 'waiting', waiting: 'waiting', 'on hold': 'waiting', hold: 'waiting', proposed: 'waiting', rfc: 'waiting',
+  todo: 'waiting', 'to do': 'waiting', backlog: 'waiting', planned: 'waiting', scheduled: 'waiting', queued: 'waiting', upcoming: 'waiting',
+  paused: 'waiting', snoozed: 'waiting', deferred: 'waiting', postponed: 'waiting', 'on ice': 'waiting', icebox: 'waiting', triage: 'waiting', 'needs triage': 'waiting',
+  'ready for review': 'waiting', 'needs review': 'waiting', 'pending review': 'waiting', 'awaiting review': 'waiting', 'awaiting approval': 'waiting', 'needs approval': 'waiting', 'needs info': 'waiting', 'needs changes': 'waiting', 'changes requested': 'waiting',
 };
 
 /** Colour for a status value. Only the words listed here are coloured; anything else stays neutral. */
@@ -528,12 +538,12 @@ export function statusTone(value: string): FrontmatterTone {
 }
 
 const PRIORITY_TONES: Record<string, FrontmatterTone> = {
-  p0: 'blocked', p1: 'blocked', blocker: 'blocked', critical: 'blocked', highest: 'blocked', urgent: 'blocked',
-  p2: 'waiting', high: 'waiting',
-  p3: 'active', medium: 'active',
+  p0: 'blocked', p1: 'blocked', blocker: 'blocked', critical: 'blocked', highest: 'blocked', urgent: 'blocked', must: 'blocked',
+  p2: 'waiting', high: 'waiting', should: 'waiting',
+  p3: 'active', medium: 'active', could: 'active',
 };
 
-/** Colour for a priority: red (P0, P1, blocker, critical, highest, urgent), amber (P2, high), blue (P3, medium), else neutral. */
+/** Colour for a priority: red (P0, P1, blocker, critical, highest, urgent, Must), amber (P2, high, Should), blue (P3, medium, Could), else neutral (including Won't). */
 export function priorityTone(value: string): FrontmatterTone {
   return PRIORITY_TONES[toneKey(value).split(' ')[0]] ?? 'neutral';
 }
@@ -563,6 +573,13 @@ export function renderFrontmatterValueHtml(entry: FrontmatterEntry, linkFor?: Fr
   if (entry.text && (STATUS_KEY_RE.test(entry.key) || PRIORITY_KEY_RE.test(entry.key))) {
     const tone = PRIORITY_KEY_RE.test(entry.key) ? priorityTone(entry.text) : statusTone(entry.text);
     return `<span class="spec-frontmatter-status" data-status="${tone}">${escapeHtml(entry.text)}</span>`;
+  }
+  const date = entry.text ? parseDateValue(entry.text) : null;
+  if (date) {
+    const dayHtml = `<span class="spec-frontmatter-date-day">${escapeHtml(date.datePart)}</span>`;
+    const timeText = date.timePart ? date.timePart.replace(/(Z|[+-]\d{2}:?\d{2})$/, ' $1') : '';
+    const timeHtml = timeText ? `<span class="spec-frontmatter-date-time">${escapeHtml(timeText)}</span>` : '';
+    return `<span class="spec-frontmatter-date">${dayHtml}${timeHtml}</span>`;
   }
   return entry.text ? linked(entry.text) : '<span class="spec-frontmatter-empty">—</span>';
 }

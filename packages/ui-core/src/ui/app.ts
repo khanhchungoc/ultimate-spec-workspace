@@ -454,6 +454,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let panelMetaOpen = true;
   let panelHistoryOpen = true;
   let detailsCollapsed = false;
+  let rawFrontmatter = false;
   let activeOutlineId = '';
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
@@ -1563,6 +1564,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(settings);
   }
 
+  function setRawFrontmatter(raw: boolean) {
+    rawFrontmatter = raw;
+    settings = { ...settings, rawFrontmatter };
+    void adapter.saveSettings(settings);
+  }
+
   function resetActiveFileMetadata() {
     ++activeFileMetaSeq;
     activeFileMeta = null;
@@ -1633,6 +1640,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
+      rawFrontmatter: s.rawFrontmatter ?? settings.rawFrontmatter,
       expandedDirs: s.expandedDirs ?? settings.expandedDirs,
       outlineOpen: s.outlineOpen ?? settings.outlineOpen,
       outlineHeight: s.outlineHeight ?? settings.outlineHeight,
@@ -1667,6 +1675,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (typeof settings.detailsCollapsed === 'boolean') {
       detailsCollapsed = settings.detailsCollapsed;
+    }
+    if (typeof settings.rawFrontmatter === 'boolean') {
+      rawFrontmatter = settings.rawFrontmatter;
     }
     applyDrawerLayout();
     applyContentWidthLayout();
@@ -4870,7 +4881,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (text.startsWith('/') && actionBar.pickFirstMenuItem()) return;
-        if (text.trim()) commitText(text);
+        commitText(text);
       }
     });
 
@@ -5516,7 +5527,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
 
         const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
-        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : beforeMd;
+        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : block.type === 'list' ? `${beforeMd}${eol}` : beforeMd;
         const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
         applyDocumentMutation(nextText);
         recomputeDiffs();
@@ -6964,7 +6975,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const rawBtn = document.createElement('button');
     rawBtn.type = 'button';
     rawBtn.className = 'sb-btn sb-btn-compact sb-jira-raw-btn';
-    rawBtn.title = 'Edit raw YAML';
+    rawBtn.setAttribute('aria-pressed', String(rawFrontmatter));
+    rawBtn.title = rawFrontmatter ? 'Switch to table view' : 'Switch to raw YAML';
     rawBtn.textContent = 'Raw YAML';
     rawBtn.style.position = 'absolute';
     rawBtn.style.top = '2px';
@@ -6974,6 +6986,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const body = document.createElement('div');
     body.className = 'sb-jira-panel-body';
+    let pendingFmCell: { key: string; col: 'key' | 'value' } | null = null;
+    body.addEventListener(
+      'mousedown',
+      (e) => {
+        const target = e.target as HTMLElement | null;
+        const row = target?.closest<HTMLTableRowElement>('tr[data-fm-key]');
+        const cell = target?.closest<HTMLTableCellElement>('td');
+        if (!row || !cell || !row.dataset.fmKey) {
+          pendingFmCell = null;
+          return;
+        }
+        const col = cell === row.cells[0] ? 'key' : 'value';
+        pendingFmCell = { key: row.dataset.fmKey, col };
+        setTimeout(() => {
+          pendingFmCell = null;
+        }, 0);
+      },
+      true
+    );
+
+    const mountRawEditor = () => {
+      if (!jiraFrontmatter.block) return;
+      refreshDetailsTable = null;
+      body.innerHTML = '';
+      const val = jiraFrontmatter.block.value ?? '';
+      const textarea = document.createElement('textarea');
+      textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
+      textarea.value = val;
+      textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
+      textarea.setAttribute('aria-label', 'Raw YAML frontmatter');
+      let fmStart = jiraFrontmatter.block.startLine;
+      let fmEnd = jiraFrontmatter.block.endLine;
+      textarea.addEventListener('input', () => {
+        const nextMd = `---\n${textarea.value}\n---`;
+        const nextText = spliceBlockLines(currentText, fmStart, fmEnd, nextMd);
+        if (nextText !== currentText) {
+          fmEnd = fmStart + nextMd.split('\n').length - 1;
+          applyDocumentMutation(nextText);
+          recomputeDiffs();
+          updateSaveUi();
+        }
+        textarea.rows = Math.max(4, textarea.value.split(/\r?\n/).length + 1);
+      });
+      body.appendChild(textarea);
+    };
+
     const renderGrid = () => {
       body.innerHTML = '';
       body.appendChild(
@@ -6982,6 +7040,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           getText: () => currentText,
           linkFor: (key, text) => resolveFrontmatterLink(key, text, activePath, knownFiles),
           apply: (next) => {
+            const targetCell = pendingFmCell;
+            pendingFmCell = null;
+            const inRightPanel = rightPanelEl.contains(body);
             const restoreScroll = captureScrollPositions();
             applyDocumentMutation(next);
             recomputeDiffs();
@@ -6990,14 +7051,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             // Editing a field must not move the page, however the page scrolls (window or a parent panel).
             restoreScroll();
             requestAnimationFrame(restoreScroll);
+            if (targetCell) {
+              const scope = inRightPanel ? rightPanelEl : docEl;
+              const nextRow = Array.from(scope.querySelectorAll<HTMLTableRowElement>('.sb-fm-table tr[data-fm-key]')).find(
+                (r) => r.dataset.fmKey === targetCell.key
+              );
+              const nextEl = nextRow?.querySelector<HTMLElement>(
+                targetCell.col === 'key' ? '.sb-fm-crud-key' : '.sb-fm-crud-value'
+              );
+              if (nextEl) {
+                if (nextEl.contentEditable === 'true') nextEl.focus();
+                else nextEl.click();
+              }
+            }
           },
         })
       );
     };
-    renderGrid();
+    if (rawFrontmatter && jiraFrontmatter.block) {
+      mountRawEditor();
+    } else {
+      renderGrid();
+    }
     let refreshWaiting = false;
     refreshDetailsTable = () => {
-      if (!body.isConnected) return;
+      if (!body.isConnected || rawFrontmatter) return;
       // Not while someone is typing in the table: redraw once they leave it.
       if (body.contains(document.activeElement)) {
         refreshWaiting = true;
@@ -7019,54 +7097,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
+      if (!jiraFrontmatter.block) return;
       card.open = true;
-      const val = jiraFrontmatter.block?.value ?? '';
-      refreshDetailsTable = null; // The raw editor is open: leave it alone.
-      body.innerHTML = '';
-      const textarea = document.createElement('textarea');
-      textarea.className = 'sb-raw-textarea sb-jira-raw-textarea';
-      textarea.value = val;
-      textarea.rows = Math.max(4, val.split(/\r?\n/).length + 1);
-
-      const actions = document.createElement('div');
-      actions.className = 'sb-jira-edit-actions';
-      actions.innerHTML = `
-        <button type="button" class="sb-btn sb-btn-compact primary sb-jira-save-btn">Save</button>
-        <button type="button" class="sb-btn sb-btn-compact sb-jira-cancel-btn">Cancel</button>
-      `;
-
-      body.append(textarea, actions);
-      rawBtn.hidden = true;
-      textarea.focus();
-
-      const saveFm = () => {
-        const nextMd = `---\n${textarea.value}\n---`;
-        if (jiraFrontmatter.block && nextMd !== jiraFrontmatter.block.raw) {
-          applyDocumentMutation(
-            spliceBlockLines(
-              currentText,
-              jiraFrontmatter.block.startLine,
-              jiraFrontmatter.block.endLine,
-              nextMd
-            )
-          );
-          recomputeDiffs();
-          updateSaveUi();
-        }
-        renderDocument();
-      };
-
-      actions.querySelector('.sb-jira-save-btn')?.addEventListener('click', saveFm);
-      actions.querySelector('.sb-jira-cancel-btn')?.addEventListener('click', () => renderDocument());
-      textarea.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-          e.preventDefault();
-          saveFm();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          renderDocument();
-        }
-      });
+      setRawFrontmatter(!rawFrontmatter);
+      renderDocument();
     });
 
     return wrap;
