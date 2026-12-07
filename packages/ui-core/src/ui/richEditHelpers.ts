@@ -922,13 +922,15 @@ export function placeCaretAtEdge(el: HTMLElement, edge: 'start' | 'end'): void {
 
 function fragmentHasMeaningfulContent(
   frag: DocumentFragment,
-  editableEl: HTMLElement
+  editableEl: HTMLElement,
+  edge: 'start' | 'end'
 ): boolean {
   frag.querySelectorAll('[contenteditable="false"]').forEach((el) => el.remove());
   if ((frag.textContent ?? '').length > 0) return true;
   if (frag.querySelector('img, input, hr')) return true;
   const brs = frag.querySelectorAll('br');
   if (brs.length === 0) return false;
+  if (edge === 'end') return brs.length > 1;
   const editableEmpty =
     (editableEl.textContent ?? '').length === 0 && !editableEl.querySelector('img, input, hr');
   return !(editableEmpty && brs.length === 1);
@@ -961,5 +963,5 @@ export function isCaretAtBlockEdge(editableEl: HTMLElement, edge: 'start' | 'end
   } else {
     checkRange.setStart(range.startContainer, range.startOffset);
   }
-  return !fragmentHasMeaningfulContent(checkRange.cloneContents(), editableEl);
+  return !fragmentHasMeaningfulContent(checkRange.cloneContents(), editableEl, edge);
 }

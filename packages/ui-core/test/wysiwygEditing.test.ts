@@ -1215,3 +1215,60 @@ test('mountVisualBlockEditor triggers onEdgeDelete only at exact block start/end
   });
 });
 
+test('isCaretAtBlockEdge treats a single trailing br on a non-empty block as end', () => {
+  withMockDom((doc, sel) => {
+    const p = doc.createElement('p');
+    const txt = doc.createTextNode('Hello');
+    p.appendChild(txt);
+    p.appendChild(doc.createElement('br'));
+    doc.body.appendChild(p);
+
+    const range = doc.createRange();
+    range.setStart(txt, 5);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    assert.equal(isCaretAtBlockEdge(p as any, 'end'), true);
+  });
+});
+
+test('mountVisualBlockEditor triggers onEdgeDelete on Backspace at start of top-level list item', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ul = doc.createElement('ul');
+    const li = doc.createElement('li');
+    const txt = doc.createTextNode('Item');
+    li.appendChild(txt);
+    ul.appendChild(li);
+    blockEl.appendChild(ul);
+    doc.body.appendChild(blockEl);
+
+    const calls: Array<'Backspace' | 'Delete'> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'l1', type: 'list', startLine: 3, endLine: 3, raw: '- Item' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onEdgeDelete: (key) => {
+          calls.push(key);
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(txt, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const bs = makeKeyEvent('Backspace', { target: ul });
+    ul.dispatchEvent(bs);
+    assert.equal(bs.defaultPrevented, true);
+    assert.deepEqual(calls, ['Backspace']);
+    assert.equal(ul.parentElement, blockEl);
+    handle.detach?.();
+  });
+});
+
