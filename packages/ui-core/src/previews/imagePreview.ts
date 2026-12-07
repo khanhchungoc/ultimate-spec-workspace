@@ -1,10 +1,8 @@
 import type { FileMetadata } from '../adapter.ts';
 import {
   REPO_BLOAT_BYTES,
-  createPreviewHeader,
   formatByteSize,
   getFileBasename,
-  getFileExtension,
   renderBloatGuardrailHtml,
   type PreviewContext,
   type PreviewMountHandle,
@@ -26,39 +24,39 @@ function clampZoom(value: number): number {
   return Math.round(clamped * 100) / 100;
 }
 
-function findElementByClass(root: HTMLElement, className: string): HTMLElement | null {
-  const tokens = root.className ? root.className.split(/\s+/) : [];
-  if (tokens.includes(className)) return root;
-  for (const child of Array.from(root.children)) {
-    const match = findElementByClass(child as HTMLElement, className);
-    if (match) return match;
-  }
-  return null;
-}
-
-function createLightboxButton(
+function createControlButton(
   doc: Document,
   label: string,
   className: string,
   ariaLabel: string,
-  onClick: () => void
+  onClick: () => void,
+  title?: string
 ): HTMLButtonElement {
   const btn = doc.createElement('button');
   btn.type = 'button';
   btn.className = className;
   btn.textContent = label;
   btn.setAttribute('aria-label', ariaLabel);
+  if (title) btn.title = title;
   btn.addEventListener('click', onClick);
   return btn;
 }
 
-/**
- * Opens a modal image lightbox with pan/zoom controls and native `<img>` rendering.
- * Returns an idempotent cleanup function that closes and removes the modal.
- */
-export function openImageLightbox(doc: Document, opts: LightboxOptions): () => void {
-  if (!doc.body) return () => {};
+interface PanZoomController {
+  setZoom: (nextZoom: number, focal?: { clientX?: number; clientY?: number }) => void;
+  resetView: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  destroy: () => void;
+}
 
+function attachPanZoom(
+  doc: Document,
+  stage: HTMLElement,
+  img: HTMLImageElement,
+  zoomLabel: HTMLElement,
+  isPanDisabled?: () => boolean
+): PanZoomController {
   let zoom = 1;
   let tx = 0;
   let ty = 0;
@@ -67,6 +65,130 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   let dragStartY = 0;
   let originTx = 0;
   let originTy = 0;
+
+  const applyTransform = () => {
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  };
+
+  const setZoom = (nextZoom: number, focal?: { clientX?: number; clientY?: number }) => {
+    const clamped = clampZoom(nextZoom);
+    if (
+      focal &&
+      typeof focal.clientX === 'number' &&
+      typeof focal.clientY === 'number' &&
+      typeof stage.getBoundingClientRect === 'function'
+    ) {
+      const rect = stage.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const px = focal.clientX - (rect.left + rect.width / 2);
+        const py = focal.clientY - (rect.top + rect.height / 2);
+        const ratio = clamped / zoom;
+        tx = Math.round((px - (px - tx) * ratio) * 100) / 100;
+        ty = Math.round((py - (py - ty) * ratio) * 100) / 100;
+      }
+    }
+    zoom = clamped;
+    applyTransform();
+  };
+
+  const resetView = () => {
+    zoom = 1;
+    tx = 0;
+    ty = 0;
+    applyTransform();
+  };
+
+  const startDrag = (ev: MouseEvent | PointerEvent) => {
+    if (isPanDisabled?.()) return;
+    if (typeof ev.button === 'number' && ev.button !== 0) return;
+    if (isDragging) return;
+    ev.preventDefault?.();
+    isDragging = true;
+    dragStartX = ev.clientX;
+    dragStartY = ev.clientY;
+    originTx = tx;
+    originTy = ty;
+    stage.classList.add('is-dragging');
+  };
+
+  const moveDrag = (ev: MouseEvent | PointerEvent) => {
+    if (!isDragging) return;
+    tx = originTx + (ev.clientX - dragStartX);
+    ty = originTy + (ev.clientY - dragStartY);
+    applyTransform();
+  };
+
+  const endDrag = () => {
+    if (!isDragging) return;
+    isDragging = false;
+    stage.classList.remove('is-dragging');
+  };
+
+  const onWheel = (ev: WheelEvent) => {
+    ev.preventDefault?.();
+    const factor = ev.deltaY < 0 ? 1.25 : 0.8;
+    setZoom(zoom * factor, { clientX: ev.clientX, clientY: ev.clientY });
+  };
+
+  const onDblClick = (ev: MouseEvent) => {
+    if (isPanDisabled?.()) return;
+    if (zoom === 1 && tx === 0 && ty === 0) {
+      setZoom(2, { clientX: ev.clientX, clientY: ev.clientY });
+    } else {
+      resetView();
+    }
+  };
+
+  applyTransform();
+
+  stage.addEventListener('wheel', onWheel, { passive: false });
+  stage.addEventListener('dblclick', onDblClick);
+  stage.addEventListener('pointerdown', startDrag);
+  stage.addEventListener('mousedown', startDrag);
+  stage.addEventListener('pointermove', moveDrag);
+  stage.addEventListener('mousemove', moveDrag);
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('mouseup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+  doc.addEventListener('pointermove', moveDrag);
+  doc.addEventListener('mousemove', moveDrag);
+  doc.addEventListener('pointerup', endDrag);
+  doc.addEventListener('mouseup', endDrag);
+  doc.addEventListener('pointercancel', endDrag);
+
+  return {
+    setZoom,
+    resetView,
+    zoomIn: () => setZoom(zoom + ZOOM_STEP),
+    zoomOut: () => setZoom(zoom - ZOOM_STEP),
+    destroy: () => {
+      doc.removeEventListener('pointermove', moveDrag);
+      doc.removeEventListener('mousemove', moveDrag);
+      doc.removeEventListener('pointerup', endDrag);
+      doc.removeEventListener('mouseup', endDrag);
+      doc.removeEventListener('pointercancel', endDrag);
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('dblclick', onDblClick);
+      stage.removeEventListener('pointerdown', startDrag);
+      stage.removeEventListener('mousedown', startDrag);
+      stage.removeEventListener('pointermove', moveDrag);
+      stage.removeEventListener('mousemove', moveDrag);
+      stage.removeEventListener('pointerup', endDrag);
+      stage.removeEventListener('mouseup', endDrag);
+      stage.removeEventListener('pointercancel', endDrag);
+    },
+  };
+}
+
+/**
+ * Opens a modal image lightbox with pan/zoom controls and native `<img>` rendering.
+ * Used for inline images inside Markdown documents.
+ * Returns an idempotent cleanup function that closes and removes the modal.
+ */
+export function openImageLightbox(doc: Document, opts: LightboxOptions): () => void {
+  if (!doc.body) return () => {};
+
   let closed = false;
 
   const backdrop = doc.createElement('div');
@@ -100,40 +222,17 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   img.draggable = false;
   img.setAttribute('draggable', 'false');
 
-  const applyTransform = () => {
-    img.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
-    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-  };
+  const panZoom = attachPanZoom(doc, stage, img, zoomLabel);
 
-  const setZoom = (nextZoom: number) => {
-    zoom = clampZoom(nextZoom);
-    applyTransform();
-  };
-
-  const resetView = () => {
-    zoom = 1;
-    tx = 0;
-    ty = 0;
-    applyTransform();
-  };
-
-  const zoomOutBtn = createLightboxButton(doc, '-', 'sb-btn sb-lightbox-zoom-out', 'Zoom out', () => {
-    setZoom(zoom - ZOOM_STEP);
-  });
-  const zoomInBtn = createLightboxButton(doc, '+', 'sb-btn sb-lightbox-zoom-in', 'Zoom in', () => {
-    setZoom(zoom + ZOOM_STEP);
-  });
-  const resetBtn = createLightboxButton(doc, 'Reset', 'sb-btn sb-lightbox-zoom-reset', 'Reset zoom', resetView);
-
-  controls.appendChild(zoomOutBtn);
+  controls.appendChild(createControlButton(doc, '-', 'sb-btn sb-lightbox-zoom-out', 'Zoom out', panZoom.zoomOut));
   controls.appendChild(zoomLabel);
-  controls.appendChild(zoomInBtn);
-  controls.appendChild(resetBtn);
+  controls.appendChild(createControlButton(doc, '+', 'sb-btn sb-lightbox-zoom-in', 'Zoom in', panZoom.zoomIn));
+  controls.appendChild(createControlButton(doc, 'Reset', 'sb-btn sb-lightbox-zoom-reset', 'Reset zoom', panZoom.resetView));
 
   if (opts.onOpenExternal) {
     const onOpenExternal = opts.onOpenExternal;
     controls.appendChild(
-      createLightboxButton(
+      createControlButton(
         doc,
         'Open in Native App',
         'sb-btn primary sb-open-external-btn',
@@ -142,37 +241,6 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
       )
     );
   }
-
-  const startDrag = (ev: MouseEvent | PointerEvent) => {
-    if (typeof ev.button === 'number' && ev.button !== 0) return;
-    if (isDragging) return;
-    ev.preventDefault?.();
-    isDragging = true;
-    dragStartX = ev.clientX;
-    dragStartY = ev.clientY;
-    originTx = tx;
-    originTy = ty;
-    stage.classList.add('is-dragging');
-  };
-
-  const moveDrag = (ev: MouseEvent | PointerEvent) => {
-    if (!isDragging) return;
-    tx = originTx + (ev.clientX - dragStartX);
-    ty = originTy + (ev.clientY - dragStartY);
-    applyTransform();
-  };
-
-  const endDrag = () => {
-    if (!isDragging) return;
-    isDragging = false;
-    stage.classList.remove('is-dragging');
-  };
-
-  const onWheel = (ev: WheelEvent) => {
-    ev.preventDefault?.();
-    const factor = ev.deltaY < 0 ? 1.25 : 0.8;
-    setZoom(zoom * factor);
-  };
 
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') close();
@@ -189,25 +257,13 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
     if (closed) return;
     closed = true;
     doc.removeEventListener('keydown', onKeyDown);
-    doc.removeEventListener('pointermove', moveDrag);
-    doc.removeEventListener('mousemove', moveDrag);
-    doc.removeEventListener('pointerup', endDrag);
-    doc.removeEventListener('mouseup', endDrag);
-    doc.removeEventListener('pointercancel', endDrag);
-    stage.removeEventListener('wheel', onWheel);
-    stage.removeEventListener('pointerdown', startDrag);
-    stage.removeEventListener('mousedown', startDrag);
-    stage.removeEventListener('pointermove', moveDrag);
-    stage.removeEventListener('mousemove', moveDrag);
-    stage.removeEventListener('pointerup', endDrag);
-    stage.removeEventListener('mouseup', endDrag);
-    stage.removeEventListener('pointercancel', endDrag);
     backdrop.removeEventListener('click', onBackdropClick);
+    panZoom.destroy();
     backdrop.remove();
   }
 
   controls.appendChild(
-    createLightboxButton(doc, 'Close', 'sb-btn sb-lightbox-close', 'Close', close)
+    createControlButton(doc, 'Close', 'sb-btn sb-lightbox-close', 'Close', close)
   );
   bar.appendChild(controls);
 
@@ -215,21 +271,6 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   backdrop.appendChild(bar);
   backdrop.appendChild(stage);
 
-  applyTransform();
-
-  stage.addEventListener('wheel', onWheel, { passive: false });
-  stage.addEventListener('pointerdown', startDrag);
-  stage.addEventListener('mousedown', startDrag);
-  stage.addEventListener('pointermove', moveDrag);
-  stage.addEventListener('mousemove', moveDrag);
-  stage.addEventListener('pointerup', endDrag);
-  stage.addEventListener('mouseup', endDrag);
-  stage.addEventListener('pointercancel', endDrag);
-  doc.addEventListener('pointermove', moveDrag);
-  doc.addEventListener('mousemove', moveDrag);
-  doc.addEventListener('pointerup', endDrag);
-  doc.addEventListener('mouseup', endDrag);
-  doc.addEventListener('pointercancel', endDrag);
   doc.addEventListener('keydown', onKeyDown);
   backdrop.addEventListener('click', onBackdropClick);
 
@@ -238,8 +279,8 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
 }
 
 /**
- * Mounts a read-only image preview card with bloat guardrail, dimensions metadata,
- * native `<img>` rendering, and click-to-lightbox support.
+ * Mounts a full-size read-only image viewer with inline zoom/pan controls,
+ * native `<img>` rendering, bloat guardrail, and floating open-in-tab action.
  */
 export async function mountImagePreview(
   container: HTMLElement,
@@ -247,8 +288,9 @@ export async function mountImagePreview(
 ): Promise<PreviewMountHandle> {
   const doc = container.ownerDocument;
   let destroyed = false;
-  let activeCloseLightbox: (() => void) | null = null;
+  let reviewOn = Boolean(ctx.initialReviewMode);
   let imgEl: HTMLImageElement | null = null;
+  let panZoom: PanZoomController | null = null;
 
   const [assetResult, infoResult] = await Promise.allSettled([
     ctx.getAssetUrl(),
@@ -264,41 +306,14 @@ export async function mountImagePreview(
     infoResult.status === 'fulfilled' ? infoResult.value : undefined;
 
   const basename = getFileBasename(ctx.relativePath);
-  const ext = getFileExtension(ctx.relativePath).replace(/^\./, '').toUpperCase();
-  const badge = ext || 'IMAGE';
-  const sizeText = fileInfo && typeof fileInfo.size === 'number' ? formatByteSize(fileInfo.size) : '';
-
-  const openLightbox = () => {
-    if (!assetUrl || destroyed) return;
-    activeCloseLightbox?.();
-    activeCloseLightbox = openImageLightbox(doc, {
-      src: assetUrl,
-      alt: basename,
-      title: ctx.relativePath,
-      onOpenExternal: ctx.onOpenExternal,
-    });
-  };
+  const sizeText = fileInfo && typeof fileInfo.size === 'number' && fileInfo.size > 0
+    ? formatByteSize(fileInfo.size)
+    : '';
 
   container.innerHTML = '';
 
   const root = doc.createElement('div');
   root.className = 'sb-image-preview';
-
-  const header = createPreviewHeader(doc, {
-    badge,
-    title: basename,
-    metaText: sizeText || undefined,
-    onOpenExternal: ctx.onOpenExternal,
-    onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
-    extraButtons: [
-      {
-        label: 'Lightbox',
-        className: 'sb-lightbox-open-btn',
-        onClick: openLightbox,
-      },
-    ],
-  });
-  root.appendChild(header);
 
   if (fileInfo && fileInfo.size > REPO_BLOAT_BYTES) {
     const bloatHtml = renderBloatGuardrailHtml(fileInfo.size);
@@ -310,13 +325,55 @@ export async function mountImagePreview(
     }
   }
 
-  const card = doc.createElement('div');
-  card.className = 'sb-image-preview-card';
+  const floatingActions = doc.createElement('div');
+  floatingActions.className = 'sb-viewer-floating-actions';
+
+  if (ctx.onOpenInDefaultTab) {
+    const onOpenInDefaultTab = ctx.onOpenInDefaultTab;
+    floatingActions.appendChild(
+      createControlButton(
+        doc,
+        'Open in VS Code',
+        'sb-btn sb-viewer-open-tab-btn',
+        'Open in VS Code',
+        () => onOpenInDefaultTab(),
+        'Open in default VS Code tab'
+      )
+    );
+  } else if (ctx.onOpenExternal) {
+    const onOpenExternal = ctx.onOpenExternal;
+    floatingActions.appendChild(
+      createControlButton(
+        doc,
+        'Open in Native App',
+        'sb-btn sb-open-external-btn',
+        'Open in Native App',
+        () => onOpenExternal(),
+        'Open in default app'
+      )
+    );
+  }
+
+  if (floatingActions.children.length > 0) {
+    root.appendChild(floatingActions);
+  }
 
   const stage = doc.createElement('div');
   stage.className = 'sb-image-stage';
 
-  let metaEl = findElementByClass(header, 'sb-preview-meta-text');
+  const controls = doc.createElement('div');
+  controls.className = 'sb-image-controls';
+
+  const zoomLabel = doc.createElement('span');
+  zoomLabel.className = 'sb-image-zoom-label';
+
+  const metaEl = doc.createElement('span');
+  metaEl.className = 'sb-image-meta';
+  if (sizeText) {
+    metaEl.textContent = sizeText;
+  } else {
+    metaEl.hidden = true;
+  }
 
   const onImgLoad = () => {
     if (destroyed || !imgEl) return;
@@ -325,22 +382,15 @@ export async function mountImagePreview(
     const dims = width > 0 && height > 0 ? `${width} × ${height}` : '';
     const nextMeta = [dims, sizeText].filter(Boolean).join(' • ');
     if (!nextMeta) return;
-
-    if (!metaEl) {
-      const headerMeta = findElementByClass(header, 'sb-preview-header-meta');
-      if (headerMeta) {
-        metaEl = doc.createElement('span');
-        metaEl.className = 'sb-preview-meta-text';
-        headerMeta.appendChild(metaEl);
-      }
-    }
-    if (metaEl) {
-      metaEl.textContent = nextMeta;
-    }
+    metaEl.textContent = nextMeta;
+    metaEl.hidden = false;
   };
 
   const onImgError = () => {
     if (destroyed) return;
+    panZoom?.destroy();
+    panZoom = null;
+    controls.hidden = true;
     stage.innerHTML = '';
     const errEl = doc.createElement('div');
     errEl.className = 'sb-preview-error';
@@ -349,36 +399,56 @@ export async function mountImagePreview(
   };
 
   if (assetUrl) {
+    // Always render via native <img> (including .svg) so embedded SVG scripts cannot execute.
     const img = doc.createElement('img');
     img.className = 'sb-image-preview-img';
     img.src = assetUrl;
     img.alt = basename;
-    img.style.cursor = 'zoom-in';
+    img.draggable = false;
+    img.setAttribute('draggable', 'false');
     img.addEventListener('load', onImgLoad);
     img.addEventListener('error', onImgError);
-    img.addEventListener('click', openLightbox);
     imgEl = img;
     stage.appendChild(img);
+
+    const controller = attachPanZoom(doc, stage, img, zoomLabel, () => reviewOn);
+    panZoom = controller;
+
+    controls.appendChild(
+      createControlButton(doc, '-', 'sb-btn sb-image-zoom-out', 'Zoom out', controller.zoomOut, 'Zoom out')
+    );
+    controls.appendChild(zoomLabel);
+    controls.appendChild(
+      createControlButton(doc, '+', 'sb-btn sb-image-zoom-in', 'Zoom in', controller.zoomIn, 'Zoom in')
+    );
+    controls.appendChild(
+      createControlButton(doc, 'Reset', 'sb-btn sb-image-zoom-reset', 'Reset zoom', controller.resetView, 'Reset zoom (100%)')
+    );
+    controls.appendChild(metaEl);
+
+    root.appendChild(stage);
+    root.appendChild(controls);
   } else {
     const errEl = doc.createElement('div');
     errEl.className = 'sb-preview-error';
     errEl.textContent = 'Image preview unavailable.';
     stage.appendChild(errEl);
+    root.appendChild(stage);
   }
 
-  card.appendChild(stage);
-  root.appendChild(card);
   container.appendChild(root);
 
   return {
+    setReviewMode(on: boolean) {
+      reviewOn = on;
+    },
     destroy() {
       destroyed = true;
-      activeCloseLightbox?.();
-      activeCloseLightbox = null;
+      panZoom?.destroy();
+      panZoom = null;
       if (imgEl) {
         imgEl.removeEventListener('load', onImgLoad);
         imgEl.removeEventListener('error', onImgError);
-        imgEl.removeEventListener('click', openLightbox);
         imgEl = null;
       }
       container.innerHTML = '';

@@ -169,15 +169,15 @@ function makeCtx(overrides: Partial<PreviewContext> = {}): PreviewContext {
   };
 }
 
-test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <iframe>) and wires header actions', async () => {
-  for (const [relativePath, assetUrl, expectedBadge] of [
-    ['diagrams/logo.svg', 'https://asset.local/logo.svg', 'SVG'],
-    ['assets/screen.png', 'https://asset.local/screen.png', 'PNG'],
+test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <iframe>), inline zoom/pan, and floating open-in-tab button', async () => {
+  for (const [relativePath, assetUrl] of [
+    ['diagrams/logo.svg', 'https://asset.local/logo.svg'],
+    ['assets/screen.png', 'https://asset.local/screen.png'],
   ] as const) {
     const doc = new MockDocument();
     const container = doc.createElement('div');
     let externalCalls = 0;
-    let quoteCalls = 0;
+    let defaultTabCalls = 0;
 
     const handle = await mountImagePreview(
       container as unknown as HTMLElement,
@@ -187,8 +187,8 @@ test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <
         onOpenExternal: () => {
           externalCalls += 1;
         },
-        onQuoteFile: () => {
-          quoteCalls += 1;
+        onOpenInDefaultTab: () => {
+          defaultTabCalls += 1;
         },
       })
     );
@@ -197,32 +197,68 @@ test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <
     assert.equal(imgs.length, 1);
     assert.equal(imgs[0].className, 'sb-image-preview-img');
     assert.equal(imgs[0].src, assetUrl);
+    assert.equal(imgs[0].draggable, false);
+    assert.equal(imgs[0].getAttribute('draggable'), 'false');
 
     assert.equal(container.findAll((el) => el.tagName === 'SVG').length, 0);
     assert.equal(container.findAll((el) => el.tagName === 'IFRAME').length, 0);
     assert.equal(container.innerHTML.includes('<svg'), false);
     assert.equal(container.innerHTML.includes('<iframe'), false);
 
-    const badge = container.findAll((el) => el.classList.contains('sb-preview-badge'))[0];
-    assert.equal(badge.textContent, expectedBadge);
+    // Floating Open in VS Code button
+    const openTabBtn = container.findAll((el) => el.classList.contains('sb-viewer-open-tab-btn'))[0];
+    assert.ok(openTabBtn);
+    assert.equal(openTabBtn.textContent, 'Open in VS Code');
+    openTabBtn.click();
+    assert.equal(defaultTabCalls, 1);
+    assert.equal(externalCalls, 0);
 
-    const openExtBtn = container.findAll((el) => el.classList.contains('sb-open-external-btn'))[0];
-    assert.ok(openExtBtn);
-    assert.equal(openExtBtn.textContent, 'Open in Native App');
-    openExtBtn.click();
-    assert.equal(externalCalls, 1);
+    // Inline zoom/pan controls
+    const zoomLabel = container.findAll((el) => el.classList.contains('sb-image-zoom-label'))[0];
+    const zoomInBtn = container.findAll((el) => el.classList.contains('sb-image-zoom-in'))[0];
+    const zoomOutBtn = container.findAll((el) => el.classList.contains('sb-image-zoom-out'))[0];
+    const resetBtn = container.findAll((el) => el.classList.contains('sb-image-zoom-reset'))[0];
+    const stage = container.findAll((el) => el.classList.contains('sb-image-stage'))[0];
 
-    const quoteBtn = container.findAll((el) => el.classList.contains('sb-preview-quote-btn'))[0];
-    assert.ok(quoteBtn);
-    quoteBtn.click();
-    assert.equal(quoteCalls, 1);
+    assert.equal(zoomLabel.textContent, '100%');
+    assert.equal(imgs[0].style.transform, 'translate(0px, 0px) scale(1)');
+
+    zoomInBtn.click();
+    assert.equal(zoomLabel.textContent, '125%');
+    assert.equal(imgs[0].style.transform, 'translate(0px, 0px) scale(1.25)');
+
+    zoomOutBtn.click();
+    assert.equal(zoomLabel.textContent, '100%');
+
+    // Pan via pointer events on stage
+    stage.dispatchEvent('pointerdown', { button: 0, clientX: 100, clientY: 100 });
+    stage.dispatchEvent('pointermove', { clientX: 130, clientY: 115 });
+    stage.dispatchEvent('pointerup', {});
+    assert.equal(imgs[0].style.transform, 'translate(30px, 15px) scale(1)');
+
+    // Wheel zoom
+    stage.dispatchEvent('wheel', { deltaY: -100 });
+    assert.equal(zoomLabel.textContent, '125%');
+
+    // Review mode disables pointer panning so citation snip-box works cleanly
+    handle.setReviewMode?.(true);
+    const transformBeforeReviewDrag = imgs[0].style.transform;
+    stage.dispatchEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 });
+    stage.dispatchEvent('pointermove', { clientX: 50, clientY: 50 });
+    stage.dispatchEvent('pointerup', {});
+    assert.equal(imgs[0].style.transform, transformBeforeReviewDrag);
+
+    // Reset restores zoom=1 and pan=(0,0)
+    resetBtn.click();
+    assert.equal(zoomLabel.textContent, '100%');
+    assert.equal(imgs[0].style.transform, 'translate(0px, 0px) scale(1)');
 
     // Simulate image load updating dimensions alongside formatted file size
     imgs[0].naturalWidth = 1280;
     imgs[0].naturalHeight = 720;
     imgs[0].dispatchEvent('load');
 
-    const meta = container.findAll((el) => el.classList.contains('sb-preview-meta-text'))[0];
+    const meta = container.findAll((el) => el.classList.contains('sb-image-meta'))[0];
     assert.ok(meta);
     assert.ok(meta.textContent.includes('1280 × 720'));
     assert.ok(meta.textContent.includes('2.0 KB'));
@@ -286,7 +322,7 @@ test('mountImagePreview handles getFileInfo failure and empty/failing getAssetUr
   imgs1[0].naturalWidth = 640;
   imgs1[0].naturalHeight = 480;
   imgs1[0].dispatchEvent('load');
-  const meta1 = c1.findAll((el) => el.classList.contains('sb-preview-meta-text'))[0];
+  const meta1 = c1.findAll((el) => el.classList.contains('sb-image-meta'))[0];
   assert.ok(meta1);
   assert.equal(meta1.textContent, '640 × 480');
   h1.destroy();
@@ -306,27 +342,19 @@ test('mountImagePreview handles getFileInfo failure and empty/failing getAssetUr
   h2.destroy();
 });
 
-test('clicking preview image opens lightbox with zoom/pan/reset, Escape cleanup, and destroy() cleanup', async () => {
+test('openImageLightbox supports zoom/pan/reset, Escape cleanup, and external open for inline images', async () => {
   const doc = new MockDocument();
-  const container = doc.createElement('div');
   let externalCalls = 0;
 
-  const handle = await mountImagePreview(
-    container as unknown as HTMLElement,
-    makeCtx({
-      relativePath: 'diagrams/flow.svg',
-      getAssetUrl: async () => 'blob:flow-svg',
-      onOpenExternal: () => {
-        externalCalls += 1;
-      },
-    })
-  );
+  const close = openImageLightbox(doc as unknown as Document, {
+    src: 'blob:flow-svg',
+    title: 'diagrams/flow.svg',
+    onOpenExternal: () => {
+      externalCalls += 1;
+    },
+  });
 
-  const previewImg = container.findAll((el) => el.classList.contains('sb-image-preview-img'))[0];
-  assert.ok(previewImg);
-  previewImg.click();
-
-  let backdrops = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'));
+  const backdrops = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'));
   assert.equal(backdrops.length, 1);
   const backdrop = backdrops[0];
   assert.equal(backdrop.getAttribute('role'), 'dialog');
@@ -385,16 +413,7 @@ test('clicking preview image opens lightbox with zoom/pan/reset, Escape cleanup,
   doc.dispatchEvent('keydown', { key: 'Escape' });
   assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
   assert.equal(doc.listeners.get('keydown')?.length ?? 0, 0);
-
-  // Reopen via Lightbox button, then verify mount handle.destroy() closes the lightbox too
-  const lbBtn = container.findAll((el) => el.classList.contains('sb-lightbox-open-btn'))[0];
-  lbBtn.click();
-  backdrops = doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop'));
-  assert.equal(backdrops.length, 1);
-
-  handle.destroy();
-  assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
-  assert.equal(container.innerHTML, '');
+  close();
 });
 
 test('openImageLightbox clamps zoom to [0.25, 8] and closes on close button or backdrop click', () => {

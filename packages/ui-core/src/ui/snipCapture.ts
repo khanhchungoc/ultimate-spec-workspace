@@ -91,7 +91,21 @@ export function startSnipSelection(
 ): { cancel(): void } {
   const minSize = opts.minSize ?? DEFAULT_MIN;
   const win = doc.defaultView ?? window;
-  const rect = targetEl.getBoundingClientRect();
+  const rawRect = targetEl.getBoundingClientRect();
+  const stageEl = typeof targetEl.closest === 'function' ? targetEl.closest('.sb-image-stage') : null;
+  const stageRect = stageEl ? stageEl.getBoundingClientRect() : null;
+  const rect = stageRect
+    ? {
+        left: Math.max(rawRect.left, stageRect.left),
+        top: Math.max(rawRect.top, stageRect.top),
+        right: Math.min(rawRect.right, stageRect.right),
+        bottom: Math.min(rawRect.bottom, stageRect.bottom),
+        width: Math.max(0, Math.min(rawRect.right, stageRect.right) - Math.max(rawRect.left, stageRect.left)),
+        height: Math.max(0, Math.min(rawRect.bottom, stageRect.bottom) - Math.max(rawRect.top, stageRect.top)),
+      }
+    : rawRect;
+  const regionOffsetX = rect.left - rawRect.left;
+  const regionOffsetY = rect.top - rawRect.top;
   const overlay = doc.createElement('div');
   overlay.className = 'sb-snip-overlay';
   overlay.style.left = `${rect.left}px`;
@@ -172,7 +186,12 @@ export function startSnipSelection(
     finish();
     if (r.width >= minSize && r.height >= minSize) {
       opts.onSelect({
-        region: r,
+        region: {
+          x: r.x + regionOffsetX,
+          y: r.y + regionOffsetY,
+          width: r.width,
+          height: r.height,
+        },
         viewportRect: {
           left: rect.left + r.x,
           top: rect.top + r.y,
