@@ -443,6 +443,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let notRepoPath = '';
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
   let reviewedCopyPath = '';
+  let hasReviewedCopy = false;
   /** Last reviewed copy written to (or read from) the host, per file. */
   const persistedReviewed = new LruCache<string, string>(10);
   let pendingReviewedSave: { path: string; text: string } | null = null;
@@ -1163,6 +1164,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   if (hostFileList) {
     const activity = createFileActivityTracker();
     const activityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleTreeRefresh = () => {
+      treeStale = true;
+      if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
+      treeRefreshTimer = setTimeout(() => {
+        treeRefreshTimer = null;
+        void refreshWorkspaceTree().catch(() => {});
+      }, 300);
+    };
     const scheduleActivityClear = (path: string, delayMs: number) => {
       clearTimeout(activityTimers.get(path));
       activityTimers.set(
@@ -1193,16 +1203,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recordActivity(path, kind = 'changed', ageMs = 0) {
         activity.record(path, activePath, kind, Date.now() - ageMs);
         updateFileActivityUi();
+        if (kind === 'created' || kind === 'deleted') scheduleTreeRefresh();
         if (ageMs < UPDATING_WINDOW_MS) {
           scheduleActivityClear(path, UPDATING_WINDOW_MS + 50 - ageMs);
         }
       },
       recordActivityBatch(events) {
         const now = Date.now();
+        let treeMutated = false;
         for (const ev of events) {
           activity.record(ev.path, activePath, ev.kind, now);
           scheduleActivityClear(ev.path, UPDATING_WINDOW_MS + 50);
+          if (ev.kind === 'created' || ev.kind === 'deleted') treeMutated = true;
         }
+        if (treeMutated) scheduleTreeRefresh();
         if (events.length > 0) updateFileActivityUi();
       },
       isUpdating: (path) => activity.isUpdating(path),
@@ -2321,6 +2335,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     flushReviewedCopySave();
     flushUndoHistorySave();
     reviewedCopyPath = '';
+    hasReviewedCopy = false;
     linkController.closeAll();
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
     activePreviewHandle?.destroy();
@@ -2537,6 +2552,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     currentText = diskText;
     savedText = currentText;
     // Highlight everything changed since the user last reviewed this file (even while it was closed).
+    hasReviewedCopy = reviewedCopy !== null;
     lastReviewedText = reviewedCopy ?? currentText;
     // Unsaved edits from before the tab was unloaded come back as the buffer; if the file changed
     // meanwhile, that is handled like an outside change that arrived while the buffer was dirty.
@@ -3453,6 +3469,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     savedText = currentText;
     lastReviewedText = currentText;
+    hasReviewedCopy = true;
     diffEntries = [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
@@ -7112,7 +7129,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * unsaved edits: those are the user's own, and may still be discarded.
    */
   function scheduleReviewedCopySave() {
-    if (!adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || isDirty) return;
+    if (!adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || !hasReviewedCopy || isDirty) return;
     if (persistedReviewed.get(activePath) === lastReviewedText) {
       if (pendingReviewedSave?.path === activePath) pendingReviewedSave = null;
       return;
@@ -10137,7 +10154,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   changes = createChangesController(adapter, rootEl, {
     activeFile: () =>
       activePath && reviewedCopyPath === activePath
-        ? { path: activePath, reviewed: lastReviewedText, current: currentText }
+        ? { path: activePath, reviewed: hasReviewedCopy ? lastReviewedText : null, current: currentText }
         : null,
     openFile: (path) => loadFile(path),
     jumpTo: (entryId) => {
@@ -10147,6 +10164,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     acceptInPage: (entryId) => {
       lastReviewedText = entryId ? acceptBlockDiff(lastReviewedText, currentText, entryId) : currentText;
+      if (!entryId || lastReviewedText === currentText) hasReviewedCopy = true;
       recomputeDiffs();
       renderDocument();
     },
@@ -10235,6 +10253,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (relPath !== activePath || reviewedCopyPath !== activePath) return;
     void Promise.all([loadReviewedCopy(relPath), adapter.readFile(relPath)]).then(([reviewed, disk]) => {
       if (relPath !== activePath || reviewed === null || isDirty || editingBlockId || activeEditorDirty) return;
+      hasReviewedCopy = true;
       if (reviewed === lastReviewedText && disk === currentText) return;
       lastReviewedText = reviewed;
       if (disk !== currentText) applyDiskVersion(disk);

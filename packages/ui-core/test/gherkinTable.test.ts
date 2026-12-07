@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGherkinToTable, serializeTableToGherkin } from '../src/markdown/gherkinTable.ts';
+import { gherkinLinesHtml } from '../src/markdown/gherkin.ts';
 
 test('parseGherkinToTable converts BA ACs, nested data tables, and Examples into 4-column table with links', () => {
   const gherkin = [
@@ -80,4 +81,24 @@ test('serializeTableToGherkin preserves preamble, tags, nested tables, and edits
   assert.match(out, /Then they see home/);
   assert.match(out, /AC 2: New check/);
   assert.match(out, /Given user is guest/);
+});
+
+test('gherkinLinesHtml renders pipe tables and Markdown separator tables as HTML tables unless tables: false', () => {
+  const src = [
+    'Examples:',
+    '  | path | bookmark_name |',
+    '  | --- | --- |',
+    '  | specs/payments/checkout.md | Checkout |',
+    '  | specs/identity/sign-in.md | Sign-in |',
+  ].join('\n');
+
+  const html = gherkinLinesHtml(src);
+  assert.match(html, /<table class="gh-table">/);
+  assert.match(html, /<thead><tr><th>path<\/th><th>bookmark_name<\/th><\/tr><\/thead>/);
+  assert.match(html, /<td>specs\/payments\/checkout\.md<\/td><td>Checkout<\/td>/);
+  assert.doesNotMatch(html, /---/);
+
+  const editorHtml = gherkinLinesHtml(src, { links: false, tables: false });
+  assert.doesNotMatch(editorHtml, /<table/);
+  assert.match(editorHtml, /class="gh-line gh-table-row"/);
 });
