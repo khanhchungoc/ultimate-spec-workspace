@@ -103,6 +103,7 @@ import {
   getSectionLineRange,
   getSectionMoveTargets,
   isLayoutWrapperRaw,
+  isRenderableHtmlBlock,
   moveBlockLines,
   parseSpecBlocks,
   serializeTableMarkdown,
@@ -6105,11 +6106,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (
         block.type === 'htmlComment' &&
         !activeDiff &&
-        (/table-config:/i.test(block.raw) ||
-          isSpecCommentRaw(block.raw) ||
-          block.details === 'summary' ||
-          block.details === 'close' ||
-          isLayoutWrapperRaw(block.raw))
+        block.details !== 'open' &&
+        !isRenderableHtmlBlock(block.raw)
       ) {
         continue;
       }
