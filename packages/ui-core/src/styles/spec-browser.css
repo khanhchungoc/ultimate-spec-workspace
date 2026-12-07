@@ -1267,7 +1267,7 @@ body::-webkit-scrollbar-button,
   left: 0;
   right: 0;
   z-index: 3;
-  padding: 0 var(--space-8);
+  padding: 0 var(--space-4);
   overflow: hidden;
   background: var(--sb-surface);
   box-shadow: 0 1px 0 var(--sb-border), var(--sb-shadow-sm);
@@ -1278,8 +1278,9 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-tree-sticky-inner {
-  width: 100%;
-  margin-left: 0;
+  width: calc(100% + var(--sb-slide, 0) * 1px);
+  margin-left: calc(var(--sb-slide, 0) * -1px);
+  transition: margin-left 150ms ease;
 }
 
 .sb-tree-sticky .sb-tree-item {
@@ -1325,7 +1326,7 @@ body::-webkit-scrollbar-button,
   overflow-x: hidden;
   overflow-y: auto;
   scroll-padding-top: 52px;
-  padding: var(--space-4) var(--space-8) var(--space-16);
+  padding: var(--space-4) var(--space-4) var(--space-16);
   font-size: var(--text-md);
 }
 
@@ -1333,8 +1334,9 @@ body::-webkit-scrollbar-button,
    the inner box moves left and grows by the same amount: rows still end at the panel's right edge and
    nothing overflows to the right (a transform would leave a scrollable overflow). */
 .sb-tree-inner {
-  width: 100%;
-  margin-left: 0;
+  width: calc(100% + var(--sb-slide, 0) * 1px);
+  margin-left: calc(var(--sb-slide, 0) * -1px);
+  transition: margin-left 150ms ease;
 }
 
 .sb-tree-item {
@@ -1345,7 +1347,7 @@ body::-webkit-scrollbar-button,
   width: 100%;
   box-sizing: border-box;
   height: 22px;
-  padding: 0 var(--space-8) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  padding: 0 var(--space-4) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   line-height: 22px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1354,7 +1356,7 @@ body::-webkit-scrollbar-button,
   font-weight: 400;
 }
 
-/* Long names are truncated cleanly on the right with ellipsis without left-clipping on hover. */
+/* Long names are cut at the end; on hover the name box scrolls left to show the rest (JS sets scrollLeft). */
 .sb-tree-item-label {
   flex: 1 1 0;
   min-width: 0;
@@ -1365,13 +1367,13 @@ body::-webkit-scrollbar-button,
 .sb-label-head {
   flex: 0 1 auto;
   min-width: 0;
-  overflow: clip;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .sb-label-head.is-running {
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 
 .sb-tree-item:hover {
@@ -1614,7 +1616,7 @@ body::-webkit-scrollbar-button,
    The marker gently pulses while the file is still being written. */
 .sb-tree-badges {
   position: sticky;
-  right: calc(-1 * var(--space-8));
+  right: calc(-1 * var(--space-4));
   z-index: 2;
   display: inline-flex;
   align-items: center;
