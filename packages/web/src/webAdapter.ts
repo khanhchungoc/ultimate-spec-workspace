@@ -195,7 +195,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   let pendingHeading: { path: string; slug: string } | null =
     currentPath && env.initialHeading ? { path: currentPath, slug: env.initialHeading } : null;
   /** Last-modified times of files on screen, to spot outside edits. */
-  const known = new Map<string, number>();
+  const known = new Map<string, { modifiedAt: number; size: number }>();
   let diagramDoc = '';
   let diagramPaths: string[] = [];
   let lastTree: Set<string> | null = null;
@@ -314,7 +314,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
 
   async function remember(path: string) {
     const info = await store.info(path);
-    if (info) known.set(path, info.modifiedAt);
+    if (info) known.set(path, { modifiedAt: info.modifiedAt, size: info.size });
   }
 
   async function readText(path: string): Promise<string> {
@@ -540,7 +540,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const info = await store.info(path);
     const before = known.get(path);
     if (!info) return before !== undefined;
-    return before !== undefined && info.modifiedAt !== before;
+    return before !== undefined && (info.modifiedAt !== before.modifiedAt || info.size !== before.size);
   }
 
   return {
