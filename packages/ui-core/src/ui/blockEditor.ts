@@ -1169,7 +1169,16 @@ export function mountVisualBlockEditor(
         e.preventDefault();
         return;
       }
-      if (handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
+      const atListBlockStart =
+        e.key === 'Backspace' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        Boolean(callbacks.onEdgeDelete) &&
+        isCaretAtBlockEdge(targetEl, 'start');
+      if (handleListIndentKeyDown(e, targetEl, checkVisualDirty, { allowUnwrapOnBackspace: !atListBlockStart })) {
         return;
       }
       if (
@@ -1187,6 +1196,9 @@ export function mountVisualBlockEditor(
           e.stopPropagation();
           return;
         }
+      }
+      if (atListBlockStart && handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
+        return;
       }
       handleEditorFormattingShortcut(e, {
         onFormat: (cmd) => {

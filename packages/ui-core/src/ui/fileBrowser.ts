@@ -482,6 +482,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           for (const attr of ['tabindex', 'role', 'aria-expanded', 'title', 'data-toggle-dir', 'draggable']) copy.removeAttribute(attr);
           copy.dataset.stickyDir = r.path;
           copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path, parentsOf(r.path).length));
+          const stickyCopy = copyPathBtnHtml(r.path, true);
+          if (stickyCopy) copy.insertAdjacentHTML('beforeend', badgesHtml(stickyCopy));
           return copy.outerHTML;
         })
         .join('');
@@ -491,6 +493,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   stickyEl.addEventListener('click', (e) => {
+    if (handleCopyMdClick(e)) return;
     const row = (e.target as HTMLElement).closest('.sb-tree-item') as HTMLElement | null;
     if (!row) return;
     if (row.dataset.stickyMore) {
@@ -528,10 +531,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this whole file">${iconSvg('comment', 12)}</button>`;
   }
 
-  function copyPathBtnHtml(path: string): string {
+  function copyPathBtnHtml(path: string, isDir = false): string {
     // Review mode has its own row button (add a note); one button per row is enough.
     if (review.active) return '';
-    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite for Chat: copy a Markdown link to this file">${iconSvg('cite', 12)}</button>`;
+    const target = isDir ? 'folder' : 'file';
+    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite for Chat: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
   }
 
   /** Selection and drag attributes for a file or folder row (file management only). */
@@ -564,7 +568,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         ? ''
         : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
       const dirManage = manageAttrs(n.path);
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
@@ -989,24 +993,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     host.onAddFileNote?.(path, { top: r.top, left: r.left, bottom: r.bottom, right: r.right });
   }
 
-  treeEl.addEventListener('click', (e) => {
+  function handleCopyMdClick(e: Event): boolean {
     const copyBtn = (e.target as HTMLElement).closest('[data-copy-md-path]') as HTMLElement | null;
-    if (copyBtn?.dataset.copyMdPath) {
-      e.stopPropagation();
-      const text = workspaceMarkdownLink(copyBtn.dataset.copyMdPath);
-      if (host.fileOp) {
-        void host.fileOp({ op: 'copyText', text });
-      } else {
-        void doc.defaultView?.navigator?.clipboard?.writeText?.(text);
-      }
-      copyBtn.classList.add('is-copied');
-      copyBtn.innerHTML = iconSvg('check', 12);
-      setTimeout(() => {
-        copyBtn.classList.remove('is-copied');
-        copyBtn.innerHTML = iconSvg('cite', 12);
-      }, 1200);
-      return;
+    if (!copyBtn?.dataset.copyMdPath) return false;
+    e.stopPropagation();
+    const text = workspaceMarkdownLink(copyBtn.dataset.copyMdPath);
+    if (host.fileOp) {
+      void host.fileOp({ op: 'copyText', text });
+    } else {
+      void doc.defaultView?.navigator?.clipboard?.writeText?.(text);
     }
+    copyBtn.classList.add('is-copied');
+    copyBtn.innerHTML = iconSvg('check', 12);
+    setTimeout(() => {
+      copyBtn.classList.remove('is-copied');
+      copyBtn.innerHTML = iconSvg('cite', 12);
+    }, 1200);
+    return true;
+  }
+
+  treeEl.addEventListener('click', (e) => {
+    if (handleCopyMdClick(e)) return;
     const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
     if (noteBtn?.dataset.addFileNote) {
       e.stopPropagation();
