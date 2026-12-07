@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeCommit, formatRelativeDate, renderHistoryHtml, type HistoryState } from '../src/ui/historyPanel.ts';
+import {
+  createHistoryPanel,
+  describeCommit,
+  formatRelativeDate,
+  renderHistoryHtml,
+  type HistoryState,
+} from '../src/ui/historyPanel.ts';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
 const commit = (hash: string, subject: string, authorDate: string) => ({
@@ -74,7 +80,26 @@ test('renderHistoryHtml adds a "Changes since last commit" row pointing at the n
   const rows = html.match(/data-history-hash="([0-9a-f]+)"/g) ?? [];
   assert.equal(rows.length, 3);
   assert.ok(rows[0].includes(commits[0].hash));
+  assert.ok(html.includes('data-history-since-head="true"'));
   assert.ok(html.indexOf('Changes since last commit') < html.indexOf('latest'));
+});
+
+test('renderHistoryHtml distinguishes since-head selection from commit selection', () => {
+  const commits = [commit('a', 'latest', '2026-12-02T12:00:00Z'), commit('b', 'older', '2026-11-01T12:00:00Z')];
+  const state: HistoryState = {
+    kind: 'ready',
+    commits,
+    changedSinceHead: true,
+    hasMore: false,
+    loadingMore: false,
+  };
+  const sinceHeadSel = renderHistoryHtml(state, '__since_head__', NOW);
+  assert.match(sinceHeadSel, /sb-history-since-head is-selected/);
+  assert.ok(!sinceHeadSel.includes('is-selected is-latest'));
+
+  const latestCommitSel = renderHistoryHtml(state, commits[0].hash, NOW);
+  assert.match(latestCommitSel, /is-selected is-latest/);
+  assert.ok(!latestCommitSel.includes('sb-history-since-head is-selected'));
 });
 
 test('renderHistoryHtml renders scope bar, scoped empty message, and authorUncertainty badge', () => {

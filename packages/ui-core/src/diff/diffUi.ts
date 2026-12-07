@@ -1,4 +1,11 @@
 import type { AuthorUncertainty } from '../adapter.ts';
+import {
+  analyzeGherkinLine,
+  gherkinLineInnerHtml,
+  highlightGherkinInline,
+  isGherkinBlock,
+  type StepPhase,
+} from '../markdown/gherkin.ts';
 import { escapeHtml, renderCodeBlockHtml } from '../markdown/renderer.ts';
 import { iconSvg, type IconName } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
@@ -24,8 +31,8 @@ export interface CompareBarInfo {
   authorUncertainty?: AuthorUncertainty;
 }
 
-/** `review`: outside (AI) changes. `compare`: differences from an older version (Version History). */
-export type DiffUiMode = 'review' | 'compare';
+/** `review`: outside (AI) changes. `compare`: working copy vs HEAD. `history`: historical commit (`Prev → Selected`). */
+export type DiffUiMode = 'review' | 'compare' | 'history';
 
 const ACTION_LABELS: Record<
   DiffUiMode,
@@ -40,6 +47,14 @@ const ACTION_LABELS: Record<
     rejectAllTitle: 'Reject all outside changes in this file',
   },
   compare: {
+    accept: 'Hide',
+    reject: 'Restore old',
+    rejectIcon: 'undo',
+    acceptAll: 'Hide All',
+    rejectAll: 'Restore this version',
+    rejectAllTitle: 'Replace this file with the selected version (asks to confirm; press Save to write)',
+  },
+  history: {
     accept: 'Hide',
     reject: 'Restore old',
     rejectIcon: 'undo',
@@ -121,21 +136,77 @@ function diffLineHtml(innerHtml: string, kind: DiffLineKind, isCode: boolean): s
   return `<span class="${cls}">${body}</span>`;
 }
 
+function renderTokenSpan(tok: WordDiffToken, isCode: boolean, renderInline: (t: string, allowBr?: boolean) => string): string {
+  const html = isCode ? escapeHtml(tok.text) : renderInline(tok.text, true);
+  if (tok.kind === 'add') return `<ins class="sb-diff-add">${html}</ins>`;
+  if (tok.kind === 'del') return `<del class="sb-diff-del">${html}</del>`;
+  return html;
+}
+
+function renderGherkinDiffLine(
+  tokens: WordDiffToken[],
+  kind: DiffLineKind,
+  phase: StepPhase,
+  inDocString: boolean
+): { html: string; phase: StepPhase; inDocString: boolean } {
+  const plainLine = (kind === 'del' ? tokens : tokens.filter((t) => t.kind !== 'del')).map((t) => t.text).join('');
+  const meta = analyzeGherkinLine(plainLine, phase, inDocString);
+  const cls = kind === 'same' ? 'sb-diff-line' : `sb-diff-line is-changed is-${kind}`;
+
+  let inner = '';
+  if (kind === 'same') {
+    inner = gherkinLineInnerHtml(plainLine, meta);
+  } else if (tokens.every((t) => t.kind === kind)) {
+    const tag = kind === 'add' ? 'ins' : 'del';
+    const gHtml = gherkinLineInnerHtml(plainLine, meta);
+    inner = gHtml === '' ? '' : `<${tag} class="sb-diff-${kind}">${gHtml}</${tag}>`;
+  } else if (meta.kwClass && tokens[0]?.kind === 'equal' && tokens[0].text.length >= meta.kwEnd) {
+    const head = tokens[0].text;
+    const headHtml =
+      escapeHtml(head.slice(0, meta.kwStart)) +
+      `<span class="${meta.kwClass}">${escapeHtml(head.slice(meta.kwStart, meta.kwEnd))}</span>` +
+      highlightGherkinInline(head.slice(meta.kwEnd));
+    const tailHtml = tokens
+      .slice(1)
+      .map((tok) => renderTokenSpan(tok, true, escapeHtml))
+      .join('');
+    inner = headHtml + tailHtml;
+  } else {
+    inner = tokens.map((tok) => renderTokenSpan(tok, true, escapeHtml)).join('');
+  }
+
+  const extraCls =
+    (meta.isHeading ? ' gh-heading' : '') +
+    (meta.sectionStart ? ' gh-section-start' : '') +
+    (meta.lineClass === 'gh-table-row' ? ' gh-table-row' : '');
+  return {
+    html: `<div class="${cls}"><div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${inner || '<br>'}</div></div>`,
+    phase: meta.phase,
+    inDocString: meta.inDocString,
+  };
+}
+
 function renderTokensHtml(
   tokens: WordDiffToken[],
   isCode: boolean,
-  renderInline: (t: string, allowBr?: boolean) => string
+  renderInline: (t: string, allowBr?: boolean) => string,
+  isGherkin = false
 ): string {
+  if (isGherkin) {
+    let phase: StepPhase = null;
+    let inDocString = false;
+    return splitTokensIntoLines(tokens)
+      .map((line) => {
+        const out = renderGherkinDiffLine(line.tokens, line.kind, phase, inDocString);
+        phase = out.phase;
+        inDocString = out.inDocString;
+        return out.html;
+      })
+      .join('');
+  }
   return splitTokensIntoLines(tokens)
     .map((line) => {
-      const inner = line.tokens
-        .map((tok) => {
-          const html = isCode ? escapeHtml(tok.text) : renderInline(tok.text, true);
-          if (tok.kind === 'add') return `<ins class="sb-diff-add">${html}</ins>`;
-          if (tok.kind === 'del') return `<del class="sb-diff-del">${html}</del>`;
-          return html;
-        })
-        .join('');
+      const inner = line.tokens.map((tok) => renderTokenSpan(tok, isCode, renderInline)).join('');
       return diffLineHtml(inner, line.kind, isCode);
     })
     .join('');
@@ -146,9 +217,29 @@ function renderWholeBlockHtml(
   text: string,
   kind: 'add' | 'del',
   isCode: boolean,
-  renderInline: (t: string, allowBr?: boolean) => string
+  renderInline: (t: string, allowBr?: boolean) => string,
+  isGherkin = false
 ): string {
   const tag = kind === 'add' ? 'ins' : 'del';
+  if (isGherkin) {
+    let phase: StepPhase = null;
+    let inDocString = false;
+    return text
+      .split('\n')
+      .map((line) => {
+        const meta = analyzeGherkinLine(line, phase, inDocString);
+        phase = meta.phase;
+        inDocString = meta.inDocString;
+        const gHtml = gherkinLineInnerHtml(line, meta);
+        const body = gHtml === '' ? '<br>' : `<${tag} class="sb-diff-${kind}">${gHtml}</${tag}>`;
+        const extraCls =
+          (meta.isHeading ? ' gh-heading' : '') +
+          (meta.sectionStart ? ' gh-section-start' : '') +
+          (meta.lineClass === 'gh-table-row' ? ' gh-table-row' : '');
+        return `<div class="sb-diff-line is-changed is-${kind}"><div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${body}</div></div>`;
+      })
+      .join('');
+  }
   return text
     .split('\n')
     .map((line) => {
@@ -174,7 +265,7 @@ function extractProseText(block: SpecBlock): string {
   return block.raw;
 }
 
-function wrapProseContainer(block: SpecBlock, innerHtml: string): string {
+function wrapProseContainer(block: SpecBlock, innerHtml: string, isGherkin = false): string {
   switch (block.type) {
     case 'heading': {
       const depth = Math.min(6, Math.max(1, block.depth ?? 1));
@@ -184,8 +275,10 @@ function wrapProseContainer(block: SpecBlock, innerHtml: string): string {
       return `<blockquote>${innerHtml}</blockquote>`;
     case 'list':
       return `<div class="sb-diff-list">${innerHtml}</div>`;
-    case 'code':
-      return `<pre class="spec-code" data-lang="${escapeHtml(block.lang ?? '')}"><code>${innerHtml}</code></pre>`;
+    case 'code': {
+      const cls = isGherkin ? 'spec-code spec-gherkin' : 'spec-code';
+      return `<pre class="${cls}" data-lang="${escapeHtml(block.lang ?? '')}"><code>${innerHtml}</code></pre>`;
+    }
     default:
       return `<p>${innerHtml}</p>`;
   }
@@ -243,7 +336,7 @@ function renderTableRowCells(
   }
 
   const actionsHtml =
-    row.kind === 'unchanged'
+    row.kind === 'unchanged' || mode === 'history'
       ? '<td class="sb-diff-row-actions"></td>'
       : `<td class="sb-diff-row-actions">` +
         diffActionButtonsHtml('row', 'data-diff-row-act', ` data-diff-entry="${escapeHtml(entryId)}" data-diff-row="${row.rowIndex}"`, '', mode) +
@@ -325,13 +418,18 @@ export function renderDiffBlockHtml(
     entry.status === 'added' ? 'Added' : entry.status === 'removed' ? 'Removed' : 'Modified';
   const diagramBadge = entry.isDiagram ? '<span class="sb-diff-badge">Updated externally</span>' : '';
 
+  const actionsHtml =
+    mode === 'history'
+      ? ''
+      : `<div class="sb-diff-actions">` +
+        diffActionButtonsHtml('change', 'data-diff-act', ` data-diff-entry="${escapedId}"`, ' sb-diff-btn', mode) +
+        `</div>`;
+
   const headerHtml =
     `<div class="sb-diff-header">` +
     `<span class="sb-diff-status sb-sr-only">${statusLabel}</span>` +
     diagramBadge +
-    `<div class="sb-diff-actions">` +
-    diffActionButtonsHtml('change', 'data-diff-act', ` data-diff-entry="${escapedId}"`, ' sb-diff-btn', mode) +
-    `</div>` +
+    actionsHtml +
     `</div>`;
 
   let bodyHtml = '';
@@ -343,18 +441,25 @@ export function renderDiffBlockHtml(
     bodyHtml = renderDiagramBody(entry);
   } else if (entry.wordTokens && refBlock) {
     const isCode = refBlock.type === 'code';
-    bodyHtml = wrapProseContainer(refBlock, renderTokensHtml(entry.wordTokens, isCode, renderInline));
+    const isGherkin = isCode && isGherkinBlock(refBlock.value ?? refBlock.raw, refBlock.lang);
+    bodyHtml = wrapProseContainer(refBlock, renderTokensHtml(entry.wordTokens, isCode, renderInline, isGherkin), isGherkin);
   } else if (entry.status === 'added' && entry.newBlock) {
     const isCode = entry.newBlock.type === 'code';
+    const text = extractProseText(entry.newBlock);
+    const isGherkin = isCode && isGherkinBlock(text, entry.newBlock.lang);
     bodyHtml = wrapProseContainer(
       entry.newBlock,
-      renderWholeBlockHtml(extractProseText(entry.newBlock), 'add', isCode, renderInline)
+      renderWholeBlockHtml(text, 'add', isCode, renderInline, isGherkin),
+      isGherkin
     );
   } else if (entry.status === 'removed' && entry.oldBlock) {
     const isCode = entry.oldBlock.type === 'code';
+    const text = extractProseText(entry.oldBlock);
+    const isGherkin = isCode && isGherkinBlock(text, entry.oldBlock.lang);
     bodyHtml = wrapProseContainer(
       entry.oldBlock,
-      renderWholeBlockHtml(extractProseText(entry.oldBlock), 'del', isCode, renderInline)
+      renderWholeBlockHtml(text, 'del', isCode, renderInline, isGherkin),
+      isGherkin
     );
   } else if (refBlock) {
     bodyHtml = `<div class="sb-diff-raw">${escapeHtml(refBlock.raw)}</div>`;
@@ -409,7 +514,7 @@ export function createJumpPillController(
   }
 
   function renderState() {
-    const inCompare = mode === 'compare' && compareInfo !== null;
+    const inCompare = (mode === 'compare' || mode === 'history') && compareInfo !== null;
     const n = currentEntries.length;
     if (n === 0 && !inCompare) {
       pillEl.hidden = true;
@@ -423,7 +528,8 @@ export function createJumpPillController(
       setHidden(compareMetaEl, !inCompare);
       if (inCompare && compareInfo) {
         const prefix = compareInfo.scopeLabel ? `${compareInfo.scopeLabel} · ` : '';
-        compareLabelEl.textContent = `${prefix}vs ${compareInfo.shortHash}`;
+        const refLabel = mode === 'history' ? `Changes in ${compareInfo.shortHash}` : `vs ${compareInfo.shortHash}`;
+        compareLabelEl.textContent = `${prefix}${refLabel}`;
         if (compareInfo.authorUncertainty && compareLabelEl.ownerDocument) {
           const badge = compareLabelEl.ownerDocument.createElement('span');
           badge.className = 'sb-author-uncertain';
@@ -433,26 +539,28 @@ export function createJumpPillController(
           badge.innerHTML = iconSvg('info', 12);
           compareLabelEl.appendChild(badge);
         }
-        compareMetaEl.title = `Comparing with ${compareInfo.label} (${compareInfo.shortHash})`;
+        compareMetaEl.title = `${compareInfo.label} (${compareInfo.shortHash})`;
       }
     }
     const hasDiffs = n > 0;
     setHidden(prevBtn, !hasDiffs);
     setHidden(nextBtn, !hasDiffs);
     setHidden(sepEl, !hasDiffs);
-    // In compare mode, Exit already leaves the diff view; Hide All is redundant.
-    setHidden(acceptAllBtn, !hasDiffs || mode === 'compare');
-    setHidden(rejectAllBtn, !hasDiffs);
+    // In compare / history mode, Exit already leaves the diff view; Hide All is redundant.
+    setHidden(acceptAllBtn, !hasDiffs || mode === 'compare' || mode === 'history');
+    setHidden(rejectAllBtn, !hasDiffs && mode !== 'history');
     setHidden(exitSepEl, !inCompare);
     setHidden(exitBtn, !inCompare);
-    if (mode === 'compare') {
+    if (mode === 'compare' || mode === 'history') {
       if (rejectAllBtn) {
-        const rejectAllLabel = compareInfo?.scopeLabel ? 'Restore part' : ACTION_LABELS.compare.rejectAll;
+        const rejectAllLabel = compareInfo?.scopeLabel ? 'Restore part' : ACTION_LABELS[mode].rejectAll;
         rejectAllBtn.innerHTML = `${iconSvg('undo', 13)}<span>${rejectAllLabel}</span>`;
       }
       countEl.textContent = hasDiffs
         ? `${n} ${n === 1 ? 'difference' : 'differences'}`
-        : 'Same as this version';
+        : mode === 'history'
+          ? 'No changes in this version'
+          : 'Same as this version';
     } else {
       countEl.textContent = `${n} ${n === 1 ? 'section' : 'sections'} updated`;
     }
@@ -502,7 +610,8 @@ export function createJumpPillController(
       const l = ACTION_LABELS[mode];
       if (acceptAllBtn) acceptAllBtn.textContent = l.acceptAll;
       if (rejectAllBtn) {
-        rejectAllBtn.innerHTML = mode === 'compare' ? `${iconSvg('undo', 13)}<span>${l.rejectAll}</span>` : l.rejectAll;
+        rejectAllBtn.innerHTML =
+          mode === 'compare' || mode === 'history' ? `${iconSvg('undo', 13)}<span>${l.rejectAll}</span>` : l.rejectAll;
         rejectAllBtn.title = l.rejectAllTitle;
       }
       renderState();

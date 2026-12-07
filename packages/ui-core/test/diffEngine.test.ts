@@ -613,6 +613,12 @@ test('compare mode labels diff controls Hide / Restore for blocks and table rows
   assert.ok(table.includes('title="Hide row"'));
   assert.ok(table.includes('title="Restore old row"'));
   assert.ok(!table.includes('Reject row'));
+
+  const histProse = renderDiffBlockHtml(diff[0], renderInlineMarkdown, 'history');
+  assert.ok(!histProse.includes('data-diff-act='));
+  const histTable = renderDiffBlockHtml(diff[1], renderInlineMarkdown, 'history');
+  assert.ok(!histTable.includes('data-diff-row-act='));
+  assert.ok(!histTable.includes('data-diff-act='));
 });
 
 test('compare session: diff base and whether user edits move the AI-review snapshot', () => {
