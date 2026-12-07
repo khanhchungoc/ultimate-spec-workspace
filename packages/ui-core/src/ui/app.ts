@@ -4917,6 +4917,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
     const lines = currentText.split(/\r?\n/);
     const idx = Math.min(lines.length, Math.max(0, afterLine));
+    if (snippet.trim() === '') {
+      const next = [...lines.slice(0, idx), '', ...lines.slice(idx)];
+      applyDocumentMutation(next.join(eol));
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+      const refreshedBlocks = parseSpecBlocks(currentText);
+      const prevIdx = refreshedBlocks.reduce(
+        (best, b, bIdx) => (b.endLine <= idx ? bIdx : best),
+        -1
+      );
+      const prevBlock = prevIdx >= 0 ? refreshedBlocks[prevIdx] : null;
+      const prevEl = prevBlock
+        ? (docEl.querySelector(`[data-block-id="${CSS.escape(prevBlock.id)}"]`) as HTMLElement | null)
+        : null;
+      openInsertDraft(idx + 1, prevEl);
+      return;
+    }
     const snippetLines = snippet.split('\n');
     const prefix = idx > 0 && lines[idx - 1].trim() !== '' ? [''] : [];
     // Keep a blank line after the new block so it never merges into the next one.
@@ -5545,7 +5563,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
 
         const beforeLines = beforeMd.replace(/\r\n/g, '\n').split('\n');
-        const replacement = afterMd ? `${beforeMd}${eol}${eol}${afterMd}` : block.type === 'list' ? `${beforeMd}${eol}` : beforeMd;
+        const replacement = afterMd
+          ? `${beforeMd}${eol}${eol}${options?.insertBlankBetween ? eol : ''}${afterMd}`
+          : block.type === 'list'
+            ? `${beforeMd}${eol}`
+            : beforeMd;
         const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
         applyDocumentMutation(nextText);
         recomputeDiffs();
