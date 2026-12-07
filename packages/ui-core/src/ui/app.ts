@@ -6490,13 +6490,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     card.style.border = 'none';
     card.style.borderRadius = '0';
     card.style.background = 'transparent';
-    card.open = !detailsCollapsed;
+    const hasFrontmatter = Boolean(jiraFrontmatter.block);
+    card.open = hasFrontmatter ? !detailsCollapsed : false;
     card.setAttribute('aria-label', 'Document details');
     let detailsLastOpen = card.open;
     card.addEventListener('toggle', () => {
       if (card.open === detailsLastOpen) return;
       detailsLastOpen = card.open;
-      setDetailsCollapsed(!card.open);
+      if (hasFrontmatter) setDetailsCollapsed(!card.open);
     });
 
     const header = document.createElement('summary');

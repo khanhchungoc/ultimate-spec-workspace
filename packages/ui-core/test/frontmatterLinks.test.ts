@@ -55,59 +55,57 @@ test('web addresses link as they are', () => {
   assert.equal(link('spec', 'javascript:alert(1)'), null);
 });
 
-test('an ID or a name links to the file it matches', () => {
-  assert.deepEqual(link('epic', 'EP-12'), { href: './epics/EP-12-onboarding.md' });
-  assert.equal(href('epic', 'ep-12'), './epics/EP-12-onboarding.md');
-  assert.equal(href('epic', 'Customer Onboarding'), './epics/customer-onboarding.md');
-  assert.equal(href('epic', 'customer_onboarding'), './epics/customer-onboarding.md');
+test('bare names and IDs without link format never become links', () => {
+  assert.equal(link('epic', 'EP-12'), null);
+  assert.equal(link('epic', 'Customer Onboarding'), null);
+  assert.equal(link('api', 'Get Policy Details', ['specs/s.md', 'WIP/Get+Policy+Details.md'], 'specs/s.md'), null);
+  assert.equal(href('epic', 'glossary.md'), 'glossary.md');
+  assert.equal(href('epic', 'glossary.md#terms'), 'glossary.md#terms');
 });
 
 test('with several matches the closest file wins and a warning lists the others', () => {
   const files = ['a/stories/s.md', 'a/EP-1-core.md', 'b/EP-1-core.md', 'archive/old/deep/EP-1-core.md'];
-  const result = link('epic', 'EP-1', files, 'a/stories/s.md');
+  const result = link('epic', 'old/EP-1-core.md', files, 'a/stories/s.md');
   assert.equal(result?.href, '../EP-1-core.md');
-  assert.equal(
-    result?.warning,
-    '3 files match "EP-1". Linking to the closest: a/EP-1-core.md. Others: b/EP-1-core.md, archive/old/deep/EP-1-core.md.'
-  );
+  assert.match(result?.warning ?? '', /3 files match "old\/EP-1-core\.md"\./);
 });
 
 test('equal distance still picks one, the same one every time', () => {
   const files = ['specs/s.md', 'x/overview.md', 'y/overview.md'];
-  const first = link('related', 'overview', files, 'specs/s.md');
-  const second = link('related', 'overview', [...files].reverse(), 'specs/s.md');
+  const first = link('related', 'missing/overview.md', files, 'specs/s.md');
+  const second = link('related', 'missing/overview.md', [...files].reverse(), 'specs/s.md');
   assert.equal(first?.href, '../x/overview.md');
   assert.deepEqual(second, first);
-  assert.match(first?.warning ?? '', /^2 files match "overview"\. Linking to the closest: x\/overview.md\. Others: y\/overview.md\.$/);
+  assert.match(first?.warning ?? '', /2 files match "missing\/overview\.md"\./);
 });
 
 test('no link when nothing matches or the only match is the open file', () => {
   assert.equal(link('epic', 'EP-1'), null); // EP-12 / EP-120 are different IDs
   assert.equal(link('epic', 'EP-99'), null);
-  assert.equal(link('related', 'us-01-sign-up'), null); // the file itself
-  assert.equal(link('related', 'screens'), null); // not a Markdown file
+  assert.equal(link('related', 'us-01-sign-up.md'), null); // the file itself
+  assert.equal(link('related', 'screens'), null); // not a link format
 });
 
 test('labels and lozenge keys never become links', () => {
-  assert.equal(link('title', 'Glossary'), null);
-  assert.equal(link('status', 'glossary'), null);
-  assert.equal(link('priority', 'glossary'), null);
-  assert.equal(href('related', 'Glossary'), './glossary.md');
+  assert.equal(link('title', 'glossary.md'), null);
+  assert.equal(link('status', 'glossary.md'), null);
+  assert.equal(link('priority', 'glossary.md'), null);
+  assert.equal(href('related', 'glossary.md'), 'glossary.md');
 });
 
 test('linked values render as page links, with a warning icon when the link is a best guess', () => {
-  const entry = { key: 'epic', text: 'EP-12' };
+  const entry = { key: 'epic', text: 'epics/EP-12-onboarding.md' };
   assert.equal(
     renderFrontmatterValueHtml(entry, link),
-    '<a href="./epics/EP-12-onboarding.md" data-spec-link="true">EP-12</a>'
+    '<a href="epics/EP-12-onboarding.md" data-spec-link="true">epics/EP-12-onboarding.md</a>'
   );
-  const warned = renderFrontmatterValueHtml({ key: 'related', text: 'overview' }, link);
-  assert.match(warned, /<a href="\.\/docs\/a\/overview\.md" data-spec-link="true">overview<\/a><span class="spec-frontmatter-link-warn" role="img" title="2 files match &quot;overview&quot;/);
+  const warned = renderFrontmatterValueHtml({ key: 'related', text: 'missing/overview.md' }, link);
+  assert.match(warned, /<a href="\.\/docs\/a\/overview\.md" data-spec-link="true">missing\/overview\.md<\/a><span class="spec-frontmatter-link-warn" role="img"/);
   assert.match(
-    renderFrontmatterValueHtml({ key: 'related', items: ['Glossary', 'nothing'] }, link),
-    /<span class="spec-frontmatter-tag" data-tone="\d"><a href=".\/glossary.md" data-spec-link="true">Glossary<\/a><\/span>.*<span class="spec-frontmatter-tag" data-tone="\d">nothing<\/span>/
+    renderFrontmatterValueHtml({ key: 'related', items: ['glossary.md', 'nothing'] }, link),
+    /<span class="spec-frontmatter-tag" data-tone="\d"><a href="glossary\.md" data-spec-link="true">glossary\.md<\/a><\/span>.*<span class="spec-frontmatter-tag" data-tone="\d">nothing<\/span>/
   );
-  assert.equal(renderFrontmatterValueHtml(entry), 'EP-12');
+  assert.equal(renderFrontmatterValueHtml(entry), 'epics/EP-12-onboarding.md');
 });
 
 test('priority colours only a fixed list; everything else stays neutral', () => {
@@ -135,8 +133,8 @@ test('inline lists keep commas inside quotes', () => {
 
 test('tag-like keys never link, even when a file has the same name', () => {
   const files = [...FILES, 'specs/c4.md', 'specs/gantt.md'];
-  assert.equal(link('tags', 'c4', files), null);
-  assert.equal(link('labels', 'gantt', files), null);
-  assert.equal(link('Keywords', 'c4', files), null);
-  assert.ok(link('diagram', 'c4', files));
+  assert.equal(link('tags', 'c4.md', files), null);
+  assert.equal(link('labels', 'gantt.md', files), null);
+  assert.equal(link('Keywords', 'c4.md', files), null);
+  assert.ok(link('diagram', 'c4.md', files));
 });

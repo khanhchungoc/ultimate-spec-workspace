@@ -4234,15 +4234,21 @@ th:focus-within .sb-col-handle-btn,
   overflow: hidden;
 }
 
-/* Link preview: bottom sheet that slides up, read-only, content styled like the main document. */
+/* Link preview: bottom sheet that slides up with a fading backdrop, read-only, content styled like the main document. */
 .sb-link-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: var(--sb-z-modal);
   background: var(--sb-overlay);
+  opacity: 0;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  transition: opacity 0.2s ease-out;
+}
+
+.sb-link-modal-backdrop.is-open {
+  opacity: 1;
 }
 
 .sb-link-modal {
@@ -4258,16 +4264,17 @@ th:focus-within .sb-col-handle-btn,
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--sb-shadow-xl);
   overflow: hidden;
-  animation: sb-sheet-up 0.22s ease-out;
+  transform: translateY(100%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes sb-sheet-up {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
+.sb-link-modal-backdrop.is-open .sb-link-modal {
+  transform: translateY(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sb-link-modal { animation: none; }
+  .sb-link-modal-backdrop { transition-duration: 0.08s; }
+  .sb-link-modal { transform: none; transition: none; }
 }
 
 .sb-link-modal-header {
