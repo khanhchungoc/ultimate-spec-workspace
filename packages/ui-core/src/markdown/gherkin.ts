@@ -1,4 +1,4 @@
-import { escapeHtml } from './renderer.ts';
+import { escapeHtml, sanitizeLinkHref } from './renderer.ts';
 
 /** Fence tags that get Gherkin rendering (colored keywords, wrapped lines hang under the text). */
 export function isGherkinLang(lang: string | null | undefined): boolean {
@@ -6,9 +6,15 @@ export function isGherkinLang(lang: string | null | undefined): boolean {
   return key === 'gherkin' || key === 'feature' || key === 'bdd' || key === 'cucumber';
 }
 
-const STRUCTURE = /^(\s*)(Feature|Background|Scenario Outline|Scenario Template|Scenario|Rule|Examples|Example):[ \t]?/;
+const STRUCTURE =
+  /^(\s*)(Feature|Background|Scenario Outline|Scenario Template|Scenario|Rule|Examples|Example|Acceptance Criteri(?:a|on)(?:[ \t]*[-#]?[ \t]*[\w.-]+)?|A\.?C\.?(?:[ \t]*[-#]?[ \t]*[\w.-]+)?)[ \t]*:[ \t]?/i;
+const SECTION_START_KW = /^(?:background|scenario|rule|example(?!s$)|acceptance|a\.?c\.?)/i;
 const STEP = /^(\s*)(Given|When|Then|And|But|\*)(?=\s|$)[ \t]?/;
 const STEP_WORD = /^(\s*)(Given|When|Then|And|But)(?=\s|$)/;
+const INLINE_TOKEN_RE =
+  /\[([^\]\n]+)\]\(([^)\s]+)\)|https?:\/\/[^\s<>"'`)]+|<[A-Za-z_][\w .-]*>|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b\d+(?:\.\d+)?%?/g;
+const DOCSTRING_DELIM_RE = /^\s*"""/;
+const TABLE_ROW_RE = /^\s*\|.*\|\s*$/;
 
 /**
  * True when the block is tagged as Gherkin or is an unlabeled block with Gherkin structure + steps.
@@ -17,50 +23,171 @@ export function isGherkinBlock(code: string, lang: string | null | undefined): b
   if (isGherkinLang(lang)) return true;
   if ((lang ?? '').trim()) return false;
   const lines = code.split(/\r?\n/);
-  return lines.some((l) => STRUCTURE.test(l)) && lines.some((l) => STEP_WORD.test(l));
+  const firstStruct = lines.findIndex((l) => STRUCTURE.test(l));
+  return firstStruct >= 0 && lines.slice(firstStruct + 1).some((l) => STEP_WORD.test(l));
 }
 
-type StepPhase = 'given' | 'when' | 'then' | null;
+export type StepPhase = 'given' | 'when' | 'then' | null;
+
+export interface GherkinLineMeta {
+  indent: number;
+  kwStart: number;
+  kwEnd: number;
+  kwClass: string | null;
+  lineClass: 'gh-comment' | 'gh-tag-line' | 'gh-table-row' | 'gh-docstring' | null;
+  isHeading: boolean;
+  sectionStart: boolean;
+  phase: StepPhase;
+  inDocString: boolean;
+}
+
+/** Highlight inline Gherkin links, parameters (`<param>`), quoted strings (`"..."`), and numbers. */
+export function highlightGherkinInline(text: string, enableLinks = true): string {
+  if (!text) return '';
+  let out = '';
+  let last = 0;
+  INLINE_TOKEN_RE.lastIndex = 0;
+  for (let m = INLINE_TOKEN_RE.exec(text); m; m = INLINE_TOKEN_RE.exec(text)) {
+    if (m.index > last) out += escapeHtml(text.slice(last, m.index));
+    const tok = m[0];
+    if (m[1] !== undefined && m[2] !== undefined) {
+      if (enableLinks) {
+        const href = escapeHtml(sanitizeLinkHref(m[2]));
+        out += `<a class="gh-link" href="${href}" data-spec-link="true">${escapeHtml(m[1])}</a>`;
+      } else {
+        out += escapeHtml(tok);
+      }
+    } else if (/^https?:\/\//i.test(tok)) {
+      if (enableLinks) {
+        const href = escapeHtml(sanitizeLinkHref(tok));
+        out += `<a class="gh-link" href="${href}" data-spec-link="true">${escapeHtml(tok)}</a>`;
+      } else {
+        out += escapeHtml(tok);
+      }
+    } else {
+      const cls = tok.startsWith('<') ? 'gh-param' : tok.startsWith('"') || tok.startsWith("'") ? 'gh-str' : 'gh-num';
+      out += `<span class="${cls}">${escapeHtml(tok)}</span>`;
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) out += escapeHtml(text.slice(last));
+  return out;
+}
+
+/** Analyze one plain-text Gherkin line for indentation, keyword span, section break, and step phase. */
+export function analyzeGherkinLine(line: string, phase: StepPhase, inDocString = false): GherkinLineMeta {
+  if (DOCSTRING_DELIM_RE.test(line)) {
+    return {
+      indent: 0,
+      kwStart: 0,
+      kwEnd: 0,
+      kwClass: null,
+      lineClass: 'gh-docstring',
+      isHeading: false,
+      sectionStart: false,
+      phase,
+      inDocString: !inDocString,
+    };
+  }
+  if (inDocString) {
+    return {
+      indent: 0,
+      kwStart: 0,
+      kwEnd: 0,
+      kwClass: null,
+      lineClass: 'gh-docstring',
+      isHeading: false,
+      sectionStart: false,
+      phase,
+      inDocString: true,
+    };
+  }
+  const structure = STRUCTURE.exec(line);
+  const step = structure ? null : STEP.exec(line);
+  if (structure || step) {
+    const [whole, ws, kw] = (structure ?? step)!;
+    const kwStart = ws.length;
+    const kwEnd = structure ? whole.trimEnd().length : ws.length + kw.length;
+    let cls = 'gh-kw';
+    const isHeading = Boolean(structure);
+    let sectionStart = false;
+    if (structure) {
+      phase = null;
+      sectionStart = SECTION_START_KW.test(kw.trim());
+    } else {
+      if (kw === 'Given' || kw === 'When' || kw === 'Then') phase = kw.toLowerCase() as StepPhase;
+      if (phase) cls += ` gh-${phase}`;
+    }
+    return { indent: whole.length, kwStart, kwEnd, kwClass: cls, lineClass: null, isHeading, sectionStart, phase, inDocString: false };
+  }
+  if (/^\s*#/.test(line)) {
+    return { indent: 0, kwStart: 0, kwEnd: 0, kwClass: null, lineClass: 'gh-comment', isHeading: false, sectionStart: false, phase, inDocString: false };
+  }
+  if (/^\s*@/.test(line)) {
+    return { indent: 0, kwStart: 0, kwEnd: 0, kwClass: null, lineClass: 'gh-tag-line', isHeading: false, sectionStart: false, phase, inDocString: false };
+  }
+  if (TABLE_ROW_RE.test(line)) {
+    return { indent: 0, kwStart: 0, kwEnd: 0, kwClass: null, lineClass: 'gh-table-row', isHeading: false, sectionStart: false, phase, inDocString: false };
+  }
+  return { indent: 0, kwStart: 0, kwEnd: 0, kwClass: null, lineClass: null, isHeading: false, sectionStart: false, phase, inDocString: false };
+}
 
 /**
  * One line as HTML. `--gh-indent` is the width up to the text after the keyword; wrapped lines hang there.
  * Steps are coloured by phase: And / But / * take the colour of the Given, When or Then above them.
  */
-function lineHtml(line: string, phase: StepPhase): { html: string; phase: StepPhase } {
-  const structure = STRUCTURE.exec(line);
-  const step = structure ? null : STEP.exec(line);
-  let inner = escapeHtml(line);
-  let indent = 0;
-  if (structure || step) {
-    const [whole, ws, kw] = (structure ?? step)!;
-    const kwEnd = ws.length + kw.length + (structure ? 1 : 0);
-    indent = whole.length;
-    let cls = 'gh-kw';
-    if (structure) {
-      phase = null;
-    } else {
-      if (kw === 'Given' || kw === 'When' || kw === 'Then') phase = kw.toLowerCase() as StepPhase;
-      if (phase) cls += ` gh-${phase}`;
-    }
-    inner =
-      escapeHtml(ws) +
-      `<span class="${cls}">${escapeHtml(line.slice(ws.length, kwEnd))}</span>` +
-      escapeHtml(line.slice(kwEnd));
-  } else if (/^\s*#/.test(line)) {
-    inner = `<span class="gh-comment">${inner}</span>`;
-  } else if (/^\s*@/.test(line)) {
-    inner = `<span class="gh-tag">${inner}</span>`;
+export function gherkinLineInnerHtml(line: string, meta: GherkinLineMeta, enableLinks = true): string {
+  if (meta.kwClass) {
+    return (
+      escapeHtml(line.slice(0, meta.kwStart)) +
+      `<span class="${meta.kwClass}">${escapeHtml(line.slice(meta.kwStart, meta.kwEnd))}</span>` +
+      highlightGherkinInline(line.slice(meta.kwEnd), enableLinks)
+    );
   }
-  return { html: `<div class="gh-line" style="--gh-indent:${indent}ch">${inner || '<br>'}</div>`, phase };
+  if (meta.lineClass === 'gh-comment') return `<span class="gh-comment">${escapeHtml(line)}</span>`;
+  if (meta.lineClass === 'gh-docstring') return `<span class="gh-docstring">${escapeHtml(line)}</span>`;
+  if (meta.lineClass === 'gh-tag-line') {
+    return line.replace(/(@[^\s]+)|([^@]+)/g, (_m, tag: string | undefined, rest: string | undefined) =>
+      tag ? `<span class="gh-tag">${escapeHtml(tag)}</span>` : escapeHtml(rest ?? '')
+    );
+  }
+  if (meta.lineClass === 'gh-table-row') {
+    return line.replace(/(\|)|([^|]+)/g, (_m, pipe: string | undefined, cell: string | undefined) =>
+      pipe ? '<span class="gh-pipe">|</span>' : highlightGherkinInline(cell ?? '', enableLinks)
+    );
+  }
+  return highlightGherkinInline(line, enableLinks);
 }
 
-export function gherkinLinesHtml(code: string): string {
+function lineHtml(
+  line: string,
+  phase: StepPhase,
+  inDocString: boolean,
+  enableLinks: boolean
+): { html: string; phase: StepPhase; inDocString: boolean } {
+  const meta = analyzeGherkinLine(line, phase, inDocString);
+  const inner = gherkinLineInnerHtml(line, meta, enableLinks);
+  const extraCls =
+    (meta.isHeading ? ' gh-heading' : '') +
+    (meta.sectionStart ? ' gh-section-start' : '') +
+    (meta.lineClass === 'gh-table-row' ? ' gh-table-row' : '');
+  return {
+    html: `<div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${inner || '<br>'}</div>`,
+    phase: meta.phase,
+    inDocString: meta.inDocString,
+  };
+}
+
+export function gherkinLinesHtml(code: string, opts?: { links?: boolean }): string {
+  const enableLinks = opts?.links ?? true;
   let phase: StepPhase = null;
+  let inDocString = false;
   return code
     .split(/\r?\n/)
     .map((line) => {
-      const out = lineHtml(line, phase);
+      const out = lineHtml(line, phase, inDocString, enableLinks);
       phase = out.phase;
+      inDocString = out.inDocString;
       return out.html;
     })
     .join('');
@@ -116,7 +243,7 @@ export function createGherkinEditor(initial: string): HTMLTextAreaElement {
   };
 
   const render = (text: string) => {
-    el.innerHTML = gherkinLinesHtml(text);
+    el.innerHTML = gherkinLinesHtml(text, { links: false });
   };
   render(initial);
 
@@ -139,6 +266,21 @@ export function createGherkinEditor(initial: string): HTMLTextAreaElement {
   // Registered before the editor's own listener, so `value` is already normalised when it reads.
   el.addEventListener('input', () => {
     if (!composing) refresh();
+  });
+  el.addEventListener('keydown', (e) => {
+    if (composing || e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const pos = caretOffset();
+    if (pos === null) return;
+    e.preventDefault();
+    const text = read();
+    const lineStart = text.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+    const currentLine = text.slice(lineStart, pos);
+    const leadingWs = currentLine.match(/^\s*/)?.[0] ?? '';
+    const nextIndent = STRUCTURE.test(currentLine) ? `${leadingWs}  ` : leadingWs;
+    const nextText = `${text.slice(0, pos)}\n${nextIndent}${text.slice(pos)}`;
+    render(nextText);
+    placeCaret(pos + 1 + nextIndent.length);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   return el as unknown as HTMLTextAreaElement;
 }

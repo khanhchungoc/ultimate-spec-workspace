@@ -3185,6 +3185,7 @@ a[data-spec-link]:focus-visible,
 }
 
 .spec-code.spec-gherkin {
+  position: relative;
   counter-reset: gh-line;
 }
 
@@ -3220,10 +3221,67 @@ a[data-spec-link]:focus-visible,
   min-height: 1lh;
 }
 .gh-kw { color: var(--sb-fg); font-weight: 600; }
+.gh-line.gh-heading { color: var(--sb-fg); font-weight: 700; }
+.gh-line.gh-heading .gh-kw { font-weight: 700; }
 .gh-kw.gh-given { color: var(--sb-gh-given); }
 .gh-kw.gh-when { color: var(--sb-gh-when); }
 .gh-kw.gh-then { color: var(--sb-gh-then); }
-.gh-tag { color: var(--sb-gh-tag); }
+.gh-tag {
+  display: inline-block;
+  color: var(--sb-gh-tag);
+  background: color-mix(in srgb, var(--sb-gh-tag) 12%, transparent);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  margin-right: var(--space-4);
+}
+.gh-str { color: var(--sb-syn-string); }
+.gh-link {
+  color: var(--sb-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.gh-num { color: var(--sb-syn-number); }
+.gh-param {
+  color: var(--sb-syn-type);
+  background: color-mix(in srgb, var(--sb-syn-type) 12%, transparent);
+  padding: 0 var(--space-2);
+  border-radius: 2px;
+}
+.gh-pipe { color: var(--sb-muted); opacity: 0.75; }
+.gh-table-row { background: color-mix(in srgb, var(--sb-fg) 3%, transparent); }
+.gh-docstring { color: var(--sb-syn-comment); }
+.gh-line.gh-section-start:not(:first-child) {
+  margin-top: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 1px dashed color-mix(in srgb, var(--sb-border) 60%, transparent);
+}
+.sb-gherkin-actions {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+.sb-gherkin-actions .sb-btn {
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+}
+.sb-gherkin-mode-btn {
+  font-size: var(--text-xs);
+  padding: 2px var(--space-8);
+}
+.spec-code.spec-gherkin:hover .sb-gherkin-actions,
+.spec-code.spec-gherkin:focus-within .sb-gherkin-actions,
+.sb-gherkin-table-wrap:hover .sb-gherkin-actions,
+.sb-gherkin-table-wrap:focus-within .sb-gherkin-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
 
@@ -4884,6 +4942,24 @@ th:focus-within .sb-col-handle-btn,
   background: var(--sb-comment-hi);
 }
 
+/* Code blocks: tint changed lines across the row and keep monospace alignment crisp. */
+.spec-code .sb-diff-line.is-add {
+  background: color-mix(in srgb, var(--sb-add) 11%, transparent);
+}
+
+.spec-code .sb-diff-line.is-del {
+  background: color-mix(in srgb, var(--sb-remove) 11%, transparent);
+}
+
+.spec-code .sb-diff-line.is-mod {
+  background: color-mix(in srgb, var(--sb-comment-hi) 9%, transparent);
+}
+
+.spec-code .sb-diff-add,
+.spec-code .sb-diff-del {
+  padding: 0;
+}
+
 /* Changed table rows: bar on the row's left edge, inside the scrolling table wrap
    (an outside bar would be clipped by its overflow). Inset shadow adds no layout. */
 tr.sb-diff-row-added > :first-child {
@@ -5025,7 +5101,7 @@ tr.sb-diff-row-modified > :first-child {
   white-space: nowrap;
 }
 
-/* Bottom-left Compare bar (contained within the editor pane so it never overflows over sidebars). */
+/* Bottom-left Compare bar (matches .sb-changes-panel / .sb-review-tray surface and radius). */
 .sb-jump-pill {
   position: sticky;
   bottom: var(--space-16);
@@ -5040,10 +5116,10 @@ tr.sb-diff-row-modified > :first-child {
   max-width: calc(100% - 2 * var(--space-16));
   margin: 0 var(--space-16) var(--space-16) calc(var(--space-16) + var(--sb-changes-left-offset, 0px));
   box-sizing: border-box;
-  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
-  border-radius: var(--radius-pill);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-lg);
   background: var(--sb-surface);
-  border: 1px solid color-mix(in srgb, var(--sb-accent) 40%, var(--sb-border));
+  border: 1px solid color-mix(in srgb, var(--sb-accent) 28%, var(--sb-border));
   box-shadow: var(--shadow-lg);
   font-size: var(--text-sm);
   color: var(--sb-fg);

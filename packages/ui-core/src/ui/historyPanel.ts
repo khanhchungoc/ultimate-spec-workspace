@@ -108,10 +108,10 @@ export function renderHistoryHtml(
   const rows: string[] = [];
   const headHash = state.commits[0].hash;
   if (state.changedSinceHead) {
-    const selected = selectedHash === headHash;
+    const selected = selectedHash === '__since_head__';
     rows.push(
       `<li class="sb-history-item sb-history-item-uncommitted${selected ? ' is-selected' : ''}">` +
-        `<button type="button" class="sb-history-row sb-history-since-head${selected ? ' is-selected' : ''}" data-history-hash="${escapeHtml(headHash)}" aria-pressed="${selected}">` +
+        `<button type="button" class="sb-history-row sb-history-since-head${selected ? ' is-selected' : ''}" data-history-hash="${escapeHtml(headHash)}" data-history-since-head="true" aria-pressed="${selected}">` +
         `<span class="sb-history-row-head">` +
         `<span class="sb-history-subject">Changes since last commit</span>` +
         (selected ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>` : '') +
@@ -123,7 +123,7 @@ export function renderHistoryHtml(
   for (let i = 0; i < state.commits.length; i++) {
     const c = state.commits[i];
     const isLatest = i === 0;
-    const isSel = selectedHash === c.hash && !(isLatest && state.changedSinceHead);
+    const isSel = selectedHash === c.hash;
     const subjectText = c.subject || '(no message)';
     const fullDate = formatFullDate(c.authorDate);
     const badgeHtml = isSel
@@ -159,10 +159,18 @@ export function renderHistoryHtml(
   return `${scopeBar}<ul class="sb-history-list" aria-label="Versions of this file">${rows.join('')}</ul>${footer}`;
 }
 
+export interface HistorySelection {
+  commit: GitCommitInfo;
+  /** The immediately preceding commit (`commits[i + 1]`), or `null` if none / `isSinceHead`. */
+  prevCommit: GitCommitInfo | null;
+  /** True when the user clicked "Changes since last commit" (`HEAD → Current`). */
+  isSinceHead: boolean;
+}
+
 export interface HistoryPanelOptions {
   load(skip: number): Promise<GitLogResult>;
-  /** A row was clicked: the commit, or null when the selected row was clicked again. */
-  onSelect(commit: GitCommitInfo | null): void;
+  /** A row was clicked: the selection, or null when the selected row was clicked again. */
+  onSelect(commit: GitCommitInfo | null, meta?: { prevCommit: GitCommitInfo | null; isSinceHead: boolean }): void;
   /** The first page showed the file is not in a Git repository (the host can drop the panel). */
   onNotRepo?(): void;
   now?: () => number;
@@ -263,10 +271,19 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
     if (act === 'retry') return loadFirst();
     if (act === 'more') return loadMore();
     if (act === 'whole-file') return activeScope?.onShowWholeFile();
-    const hash = target.closest<HTMLElement>('[data-history-hash]')?.dataset.historyHash;
+    const btn = target.closest<HTMLElement>('[data-history-hash]');
+    const hash = btn?.dataset.historyHash;
     if (!hash || state.kind !== 'ready') return;
-    const commit = state.commits.find((c) => c.hash === hash) ?? null;
-    opts.onSelect(selected === hash ? null : commit);
+    const isSinceHead = btn?.dataset.historySinceHead === 'true';
+    const selKey = isSinceHead ? '__since_head__' : hash;
+    const idx = state.commits.findIndex((c) => c.hash === hash);
+    const commit = idx >= 0 ? state.commits[idx] : null;
+    if (selected === selKey || !commit) {
+      opts.onSelect(null);
+      return;
+    }
+    const prevCommit = !isSinceHead && idx >= 0 && idx + 1 < state.commits.length ? state.commits[idx + 1] : null;
+    opts.onSelect(commit, { prevCommit, isSinceHead });
   });
 
   el.addEventListener('keydown', (e) => {
