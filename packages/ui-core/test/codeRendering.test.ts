@@ -106,8 +106,9 @@ test('gherkin recognizes AC / A.C. / Acceptance Criteria headings, inline values
   assert.match(html, /<span class="gh-num">3<\/span>/);
   assert.match(html, /<span class="gh-docstring">/);
   assert.match(html, /gh-line gh-heading gh-section-start"[^>]*><span class="gh-kw">A\.C\. 2:<\/span>/);
-  assert.match(html, /gh-line gh-table-row/);
-  assert.match(html, /<span class="gh-pipe">\|<\/span>/);
+  assert.match(html, /<table class="gh-table">/);
+  assert.match(html, /<th>role<\/th><th>limit<\/th>/);
+  assert.match(html, /<td><span class="gh-str">&quot;admin&quot;<\/span><\/td><td><span class="gh-num">10<\/span><\/td>/);
   assert.match(html, /gh-line gh-heading gh-section-start"[^>]*><span class="gh-kw">Acceptance Criteria:<\/span>/);
   assert.match(html, /<span class="gh-num">100%<\/span>/);
 });

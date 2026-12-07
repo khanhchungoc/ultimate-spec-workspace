@@ -3184,18 +3184,18 @@ a[data-spec-link]:focus-visible,
   overflow-x: auto;
 }
 
-.spec-code.spec-gherkin {
+:is(.spec-code.spec-gherkin, .sb-gherkin-edit) {
   position: relative;
   counter-reset: gh-line;
 }
 
-.spec-code.spec-gherkin .gh-line {
+:is(.spec-code.spec-gherkin, .sb-gherkin-edit) .gh-line {
   counter-increment: gh-line;
   position: relative;
   padding-left: calc(var(--gh-indent, 0) + 3.2ch);
 }
 
-.spec-code.spec-gherkin .gh-line::before {
+:is(.spec-code.spec-gherkin, .sb-gherkin-edit) .gh-line::before {
   content: counter(gh-line);
   position: absolute;
   left: 0;
@@ -3249,6 +3249,34 @@ a[data-spec-link]:focus-visible,
 }
 .gh-pipe { color: var(--sb-muted); opacity: 0.75; }
 .gh-table-row { background: color-mix(in srgb, var(--sb-fg) 3%, transparent); }
+.gh-table-wrap {
+  margin: var(--space-4) 0 var(--space-4) 3.2ch;
+  overflow-x: auto;
+  max-width: calc(100% - 3.2ch);
+}
+.gh-table {
+  border-collapse: collapse;
+  font-size: inherit;
+  line-height: 1.45;
+  width: max-content;
+  min-width: 40%;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--sb-fg) 2%, transparent);
+}
+.gh-table th,
+.gh-table td {
+  border: 1px solid var(--sb-border);
+  padding: 4px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gh-table th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--sb-fg) 6%, transparent);
+  color: var(--sb-fg);
+}
 .gh-docstring { color: var(--sb-syn-comment); }
 .gh-line.gh-section-start:not(:first-child) {
   margin-top: var(--space-8);
@@ -3264,7 +3292,7 @@ a[data-spec-link]:focus-visible,
   gap: var(--space-4);
   opacity: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 10;
   transition: opacity var(--dur-fast) var(--curve-out);
 }
 .sb-gherkin-actions .sb-btn {
