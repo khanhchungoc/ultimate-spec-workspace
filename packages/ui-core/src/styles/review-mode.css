@@ -74,7 +74,7 @@
 /* Citation mode frame: tinted inner border around citeable areas (tab body and file browser). */
 .sb-root.sb-review-mode:not(.sb-file-browser-view)::after {
   content: '';
-  position: absolute;
+  position: fixed;
   top: 44px;
   right: 0;
   bottom: 0;
@@ -91,7 +91,7 @@
 
 .sb-root.sb-file-browser-view.sb-review-mode::after {
   content: '';
-  position: absolute;
+  position: fixed;
   inset: 0;
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-warning, #d9a000) 75%, transparent);
   pointer-events: none;
@@ -325,7 +325,7 @@ img.sb-review-noted,
 }
 
 .sb-review-composer {
-  position: fixed;
+  position: absolute;
   width: 320px;
   max-width: calc(100vw - 16px);
   padding: var(--space-12);

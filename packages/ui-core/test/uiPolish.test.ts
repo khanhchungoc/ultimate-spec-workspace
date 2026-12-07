@@ -356,14 +356,22 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
   const reviewCss = readFileSync(new URL('../src/styles/review-mode.css', import.meta.url), 'utf8');
   const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
   const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
+  const reviewTrayTs = readFileSync(new URL('../src/ui/reviewTray.ts', import.meta.url), 'utf8');
+  const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
 
   assert.match(reviewCss, /\.sb-review-tray\s*\{[\s\S]*overflow:\s*hidden;/);
   assert.match(reviewCss, /\.sb-review-copied-text\s*\{[\s\S]*min-height:\s*0;[\s\S]*overflow-y:\s*auto;/);
-  assert.match(reviewCss, /\.sb-root\.sb-review-mode:not\(\.sb-file-browser-view\)::after\s*\{[\s\S]*position:\s*absolute;[\s\S]*top:\s*44px;/);
-  assert.match(reviewCss, /\.sb-root\.sb-file-browser-view\.sb-review-mode::after\s*\{[\s\S]*position:\s*absolute;/);
+  assert.match(reviewCss, /\.sb-root\.sb-review-mode:not\(\.sb-file-browser-view\)::after\s*\{[\s\S]*position:\s*fixed;[\s\S]*top:\s*44px;/);
+  assert.match(reviewCss, /\.sb-root\.sb-file-browser-view\.sb-review-mode::after\s*\{[\s\S]*position:\s*fixed;/);
+  assert.match(reviewCss, /\.sb-review-composer\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);
   assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
   assert.match(appTs, /on \? 'Exit Citation' : 'Cite for Chat'/);
+  assert.doesNotMatch(reviewTrayTs, /Send to Chat/);
+  assert.match(reviewTrayTs, /'Add to Chat'/);
+  assert.match(fbTs, /reviewAddBtnHtml\(n\.path,\s*true\)/);
+  assert.match(fbTs, /p === path \|\| p\.startsWith\(prefix\)/);
+  assert.match(appTs, /onAddFileNoteRequest\?\.\(\(path,\s*anchor\)/);
 });
 
 test('navbar hides undo/redo buttons and moves History + Settings submenu under 3-dots menu', () => {

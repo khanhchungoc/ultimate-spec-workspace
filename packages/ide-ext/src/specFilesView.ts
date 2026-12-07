@@ -74,7 +74,7 @@ export interface SpecFilesViewDeps {
   /** Review mode state of the spec browser panel that owns it. */
   getReviewState(): unknown;
   /** Forward a whole-file note request to the spec browser in review mode. */
-  addFileNote(relPath: string): void;
+  addFileNote(relPath: string, anchor?: { top: number; left: number; bottom: number; right: number }): void;
   /** Open the spec browser's address-bar search limited to a folder. */
   searchInFolder(relPath: string): void;
 }
@@ -185,9 +185,23 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             }
             case 'getReviewState':
               return reply(true, deps.getReviewState());
-            case 'addFileNote':
-              deps.addFileNote(String(msg.relativePath ?? ''));
+            case 'addFileNote': {
+              const a = msg.anchor as Record<string, unknown> | undefined;
+              const anchor =
+                a &&
+                typeof a.top === 'number' &&
+                Number.isFinite(a.top) &&
+                typeof a.left === 'number' &&
+                Number.isFinite(a.left) &&
+                typeof a.bottom === 'number' &&
+                Number.isFinite(a.bottom) &&
+                typeof a.right === 'number' &&
+                Number.isFinite(a.right)
+                  ? { top: a.top, left: a.left, bottom: a.bottom, right: a.right }
+                  : undefined;
+              deps.addFileNote(String(msg.relativePath ?? ''), anchor);
               return reply(true);
+            }
             case 'searchInFolder':
               deps.searchInFolder(String(msg.relativePath ?? ''));
               return reply(true);
@@ -375,7 +389,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onExpandedDirsChanged: on('expandedDirs'),
       getReviewState: () => callHost('getReviewState'),
       onReviewState: on('reviewState'),
-      addFileNote: (relativePath) => void callHost('addFileNote', { relativePath }),
+      addFileNote: (relativePath, anchor) => void callHost('addFileNote', { relativePath, anchor }),
       fileOp: (op) => callHost('fileOp', { op }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
       removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
