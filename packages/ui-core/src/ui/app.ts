@@ -6319,6 +6319,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
+    let prevVisibleEndLine = 0;
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       const activeDiff = diffByNewId.get(block.id);
@@ -6356,6 +6357,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ) {
         continue;
       }
+
+      const isBlankSpacerTarget =
+        !activeDiff &&
+        block.type !== 'frontmatter' &&
+        !(block.type === 'htmlComment' && block.details !== 'open' && !isRenderableHtmlBlock(block.raw));
+      if (isBlankSpacerTarget && prevVisibleEndLine > 0 && block.startLine - prevVisibleEndLine > 2) {
+        const extraLines = Math.min(8, block.startLine - prevVisibleEndLine - 2);
+        for (let b = 0; b < extraLines; b++) {
+          const blankLineEl = document.createElement('div');
+          blankLineEl.className = 'sb-blank-line';
+          blankLineEl.setAttribute('aria-hidden', 'true');
+          const insertAfter = prevVisibleEndLine;
+          blankLineEl.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (activeEditor) activeEditor.handle.commit();
+            openInsertDraft(insertAfter, blankLineEl);
+          });
+          nextChildren.push(blankLineEl);
+        }
+      }
+      if (isBlankSpacerTarget) prevVisibleEndLine = Math.max(prevVisibleEndLine, block.endLine);
 
       const isDiagramBlock = (block.type === 'diagram' || block.type === 'htmlDiagram') && Boolean(block.diagram);
       const isReuseEligible =

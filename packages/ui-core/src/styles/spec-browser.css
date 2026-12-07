@@ -848,8 +848,7 @@ body::-webkit-scrollbar-button,
   .sb-toolbar.is-editing .sb-btn-compact {
     padding: 0 6px;
   }
-  .sb-toolbar.is-editing .sb-filepath,
-  .sb-toolbar.is-editing .sb-nav-group {
+  .sb-toolbar.is-editing .sb-filepath {
     display: none;
   }
   .sb-toolbar.is-editing #sb-drawer-btn span,
@@ -3317,9 +3316,9 @@ a[data-spec-link]:focus-visible,
 .gh-pipe { color: var(--sb-muted); opacity: 0.75; }
 .gh-table-row { background: color-mix(in srgb, var(--sb-fg) 3%, transparent); }
 .gh-table-wrap {
-  margin: var(--space-4) 0;
+  margin: var(--space-4) 0 var(--space-4) var(--gh-indent, 0ch);
   overflow-x: auto;
-  max-width: 100%;
+  max-width: calc(100% - var(--gh-indent, 0ch));
 }
 .gh-table {
   border-collapse: collapse;
@@ -3641,6 +3640,11 @@ a[data-spec-link]:focus-visible,
   border-radius: var(--radius-md);
   margin-bottom: var(--space-8);
   transition: background-color var(--dur-micro) var(--curve-out);
+}
+
+.sb-blank-line {
+  min-height: 1.5em;
+  cursor: text;
 }
 
 .sb-block:not([data-block-type="table"]):not([data-block-type="code"]) {

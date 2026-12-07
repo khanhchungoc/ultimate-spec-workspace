@@ -151,10 +151,14 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="prev-file" title="Previous file (Alt+[)" aria-label="Previous file">${iconSvg('arrow-left', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-compact sb-changes-position-btn" data-act="open" title="Show changes list" aria-label="Show changes list"></button>` +
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="next-file" title="Next file (Alt+])" aria-label="Next file">${iconSvg('arrow-right', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-accept-file" data-act="accept-active" title="Accept changes" aria-label="Accept changes">${iconSvg('check', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-reject-file" data-act="reject-active" title="Reject changes" aria-label="Reject changes">${iconSvg('close', 14)}</button>` +
     `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-expand" data-act="open" title="Expand changes list" aria-label="Expand changes list">${iconSvg('chevron-up', 14)}</button>`;
   const labelText = label.querySelector('.sb-changes-label-text') as HTMLElement;
   const labelPos = label.querySelector('.sb-changes-position-btn') as HTMLElement | null;
   const labelToggle = label.querySelector('.sb-changes-bar-title') as HTMLElement | null;
+  const labelAccept = label.querySelector('.sb-changes-accept-file') as HTMLButtonElement | null;
+  const labelReject = label.querySelector('.sb-changes-reject-file') as HTMLButtonElement | null;
 
   const panel = doc.createElement('div');
   panel.className = 'sb-changes-panel';
@@ -241,6 +245,23 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
       const idx = next.items.findIndex((i) => i.summary.path === next.activePath);
       labelPos.textContent = `${idx >= 0 ? idx + 1 : '–'} / ${next.items.length}`;
     }
+    const activeItem = next.items.find((i) => i.summary.path === next.activePath);
+    if (labelAccept) {
+      labelAccept.disabled = !activeItem;
+      const t = activeItem ? acceptTitle(activeItem.summary) : 'Open a changed file to accept';
+      labelAccept.title = t;
+      labelAccept.setAttribute('aria-label', t);
+    }
+    if (labelReject) {
+      labelReject.disabled = !activeItem || activeItem.changing;
+      const t = !activeItem
+        ? 'Open a changed file to reject'
+        : activeItem.changing
+          ? 'Still being changed'
+          : rejectTitle(activeItem.summary);
+      labelReject.title = t;
+      labelReject.setAttribute('aria-label', t);
+    }
     label.classList.toggle('is-changing', next.items.some((i) => i.changing));
     if (!didOpen) refreshPanel();
   }
@@ -283,10 +304,17 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
   });
 
   label.addEventListener('click', (e) => {
-    const act = (e.target as HTMLElement | null)?.closest?.('[data-act]')?.getAttribute('data-act');
+    const target = (e.target as HTMLElement | null)?.closest?.('[data-act]') as HTMLElement | null;
+    if (target && (target as HTMLButtonElement).disabled) return;
+    const act = target?.getAttribute('data-act');
     if (act === 'prev-file') cb.onPrevFile();
     else if (act === 'next-file') cb.onNextFile();
-    else applyOpen(!panelOpen);
+    else if (act === 'accept-active') {
+      if (state.items.some((i) => i.summary.path === state.activePath)) cb.onAcceptFile(state.activePath);
+    } else if (act === 'reject-active') {
+      const item = state.items.find((i) => i.summary.path === state.activePath);
+      if (item && !item.changing) cb.onRejectFile(state.activePath);
+    } else applyOpen(!panelOpen);
   });
 
   function hideToast(): void {

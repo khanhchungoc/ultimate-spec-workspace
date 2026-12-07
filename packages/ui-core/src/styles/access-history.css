@@ -192,16 +192,45 @@
 .sb-doc .sb-history-page .sb-history-list li,
 .sb-history-page .sb-history-list li,
 .sb-history-page .sb-history-item {
-  position: static;
+  position: relative;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 20px;
 }
 
-.sb-history-page .sb-history-item::before,
-.sb-history-page .sb-history-item::after {
-  content: none;
+.sb-history-page .sb-history-item::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--sb-border);
+}
+
+.sb-history-page .sb-history-item:first-child::before {
+  top: 15px;
+}
+
+.sb-history-page .sb-history-item:last-child::before {
+  bottom: calc(100% - 15px);
+}
+
+.sb-history-page .sb-history-item:only-child::before {
   display: none;
+}
+
+.sb-history-page .sb-history-item::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sb-bg);
+  border: 1.5px solid var(--sb-muted);
+  box-sizing: border-box;
 }
 
 .sb-doc .sb-history-page .sb-history-list li::marker,
@@ -315,13 +344,13 @@
 }
 
 .sb-history-folder {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl;
-  text-align: right;
+  text-align: left;
   font-size: var(--text-xs);
   color: var(--sb-muted);
 }
