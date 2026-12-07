@@ -1192,8 +1192,6 @@ export function mountVisualBlockEditor(
                 const t = c.tagName.toLowerCase();
                 return t === 'ul' || t === 'ol';
               });
-              li.remove();
-              const beforeMd = beforeCount > 0 ? htmlToMarkdown(blockEl, 'list') : '';
               const afterParts: string[] = [];
               if (childLists.length > 0) {
                 const childHost = parentList.ownerDocument.createElement('div');
@@ -1205,6 +1203,8 @@ export function mountVisualBlockEditor(
                 const afterListMd = buildAfterListMd(afterItems);
                 if (afterListMd) afterParts.push(afterListMd);
               }
+              li.remove();
+              const beforeMd = beforeCount > 0 ? htmlToMarkdown(blockEl, 'list') : '';
               const afterMd = afterParts.join('\n\n');
               if (
                 callbacks.onSplitParagraph(beforeMd, afterMd, {
