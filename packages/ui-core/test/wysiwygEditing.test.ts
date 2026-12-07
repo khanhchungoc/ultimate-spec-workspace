@@ -1391,7 +1391,7 @@ test('mountVisualBlockEditor places code textarea caret at clicked character off
     const code = doc.createElement('code');
     const txt = doc.createTextNode('Feature: Auth\nScenario: Login');
     (txt as any).data = 'Feature: Auth\nScenario: Login';
-    txt.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 50, width: 50, height: 20 });
+    (txt as any).getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 50, width: 50, height: 20 });
     code.appendChild(txt);
     pre.appendChild(code);
     blockEl.appendChild(pre);
@@ -1410,7 +1410,7 @@ test('mountVisualBlockEditor places code textarea caret at clicked character off
       return el;
     };
     const origCreateRange = doc.createRange.bind(doc);
-    doc.createTreeWalker = () => {
+    (doc as any).createTreeWalker = () => {
       let done = false;
       return {
         nextNode: () => {

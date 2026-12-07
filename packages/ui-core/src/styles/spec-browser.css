@@ -1252,6 +1252,12 @@ body::-webkit-scrollbar-button,
   overflow-wrap: anywhere;
 }
 
+.sb-tree-empty.sb-tree-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
 .sb-tree-wrap {
   position: relative;
   flex: 1;
@@ -2321,6 +2327,7 @@ body::-webkit-scrollbar-button,
 /* An editable cell is one big click target: the cell has no padding of its own, its text box fills it. */
 .sb-fm-table-host .sb-fm-table td:has(> .sb-cell-editable, > .sb-fm-value-wrap) { padding: 0; }
 .sb-fm-table .sb-fm-crud-value { display: block; box-sizing: border-box; min-width: 8px; min-height: 2.25em; padding: 6px 10px; max-width: 100%; overflow-wrap: anywhere; }
+.sb-fm-table .sb-fm-multiline-input { display: block; width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--sb-focus); border-radius: var(--radius-sm); background: var(--sb-bg); color: var(--sb-fg); font-family: var(--sb-font-mono); font-size: var(--text-sm); line-height: 1.45; resize: vertical; outline: none; }
 .sb-fm-table .sb-fm-draft td:first-child .sb-fm-crud-value { min-width: 10ch; }
 .sb-fm-table .sb-cell-editable[contenteditable="true"] { cursor: text; }
 .sb-fm-table .sb-cell-editable[contenteditable="true"]:focus {
@@ -2723,6 +2730,12 @@ a[data-spec-link]:focus-visible,
   outline: 2px solid var(--sb-accent);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+.sb-doc a.sb-link-broken {
+  color: var(--sb-remove);
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
 }
 
 .sb-doc hr {
