@@ -1,7 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { isLayoutWrapperRaw, normalizeListIndentationForParsing, parseSpecBlocks, type LinkDefinitions, type SpecBlock } from './parser.ts';
+import { isRenderableHtmlBlock, normalizeListIndentationForParsing, parseSpecBlocks, type LinkDefinitions, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
@@ -610,11 +610,11 @@ export function renderBlockHtml(block: SpecBlock): string {
     case 'thematicBreak':
       return '<hr />';
     case 'htmlComment':
-      if (isTableConfigComment(block.raw) || isLayoutWrapperRaw(block.raw)) return '';
       if (block.details === 'open') {
         return `<button type="button" class="spec-details-toggle" aria-expanded="false" title="Double-click to rename">${escapeHtml(block.summary ?? '')}</button>`;
       }
       if (block.details) return '';
+      if (!parseCommentBlockRaw(block.raw) && !isRenderableHtmlBlock(block.raw)) return '';
       return `<div class="spec-comment-pill" title="${escapeHtml(block.raw)}">${escapeHtml(formatCommentPillLabel(block.raw))}</div>`;
     case 'table':
       return renderTable(block);
@@ -637,8 +637,15 @@ export function renderMarkdownDocument(markdown: string): string {
         openAccordions -= 1;
         return '</details>';
       }
-      if (block.details === 'summary') return '';
-      if (isLayoutWrapperRaw(block.raw) || block.isLinkDefinition) return '';
+      if (block.details === 'summary' || block.isLinkDefinition) return '';
+      if (
+        block.type === 'htmlComment' &&
+        block.details !== 'open' &&
+        !parseCommentBlockRaw(block.raw) &&
+        !isRenderableHtmlBlock(block.raw)
+      ) {
+        return '';
+      }
       return `<div class="sb-block">${renderBlockHtml(block)}</div>`;
     })
     .join('');

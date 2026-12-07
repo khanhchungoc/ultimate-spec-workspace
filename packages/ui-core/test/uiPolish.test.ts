@@ -39,7 +39,7 @@ test('renderBlockHtml renders inline IMPORTANT<br> and WARNING<br> callouts as s
   assert.ok(warnHtml.includes('<span class="spec-alert-label">Warning</span>'));
 });
 
-test('renderBlockHtml hides table-config HTML comments while keeping regular comments', () => {
+test('renderBlockHtml hides plain and table-config HTML comments while keeping spec comments', () => {
   const cfgHtml = renderBlockHtml({
     id: 'b-cfg',
     type: 'htmlComment',
@@ -49,12 +49,21 @@ test('renderBlockHtml hides table-config HTML comments while keeping regular com
   });
   assert.equal(cfgHtml, '');
 
-  const noteHtml = renderBlockHtml({
-    id: 'b-note',
+  const plainHtml = renderBlockHtml({
+    id: 'b-plain',
     type: 'htmlComment',
     startLine: 50,
     endLine: 50,
-    raw: '<!-- reviewer note -->',
+    raw: '<!-- arbitrary html comment -->',
+  });
+  assert.equal(plainHtml, '');
+
+  const noteHtml = renderBlockHtml({
+    id: 'b-note',
+    type: 'htmlComment',
+    startLine: 51,
+    endLine: 51,
+    raw: '<!-- @comment[open]: reviewer note -->',
   });
   assert.ok(noteHtml.includes('Comment'));
   assert.ok(noteHtml.includes('class="spec-comment-pill"'));
