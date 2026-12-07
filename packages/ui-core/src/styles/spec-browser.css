@@ -1968,6 +1968,7 @@ body::-webkit-scrollbar-button,
 
 .sb-fb-outline-item[data-depth="1"] .sb-fb-outline-level { opacity: .9; }
 .sb-fb-outline-item[data-depth="2"] .sb-fb-outline-level { opacity: .55; }
+.sb-fb-outline-item[data-depth="3"] { font-size: 12px; }
 .sb-fb-outline-item[data-depth="3"] .sb-fb-outline-level { opacity: .3; }
 
 .sb-fb-outline-item:hover {
@@ -3232,18 +3233,18 @@ a[data-spec-link]:focus-visible,
   overflow-x: auto;
 }
 
-:is(.spec-code.spec-gherkin, .sb-gherkin-edit) {
+.sb-gherkin-edit {
   position: relative;
   counter-reset: gh-line;
 }
 
-:is(.spec-code.spec-gherkin, .sb-gherkin-edit) .gh-line {
+.sb-gherkin-edit .gh-line {
   counter-increment: gh-line;
   position: relative;
   padding-left: calc(var(--gh-indent, 0) + 3.2ch);
 }
 
-:is(.spec-code.spec-gherkin, .sb-gherkin-edit) .gh-line::before {
+.sb-gherkin-edit .gh-line::before {
   content: counter(gh-line);
   position: absolute;
   left: 0;
@@ -3255,6 +3256,24 @@ a[data-spec-link]:focus-visible,
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
+}
+
+.sb-code-edit-with-lines {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  background: var(--sb-raised);
+  border-radius: var(--radius-sm);
+  font-family: var(--sb-font-mono);
+  font-size: var(--sb-code-font-size);
+  line-height: 1.5;
+}
+
+.sb-code-edit-with-lines > .sb-code-gutter {
+  padding: 10px var(--space-8);
+}
+
+.sb-code-edit-with-lines > .sb-hl-wrap > .sb-hl-under {
+  background: transparent;
 }
 
 /* Gherkin: structure keywords (Feature, Scenario...) in bold text colour, each step phase (Given / When / Then,
@@ -3298,9 +3317,9 @@ a[data-spec-link]:focus-visible,
 .gh-pipe { color: var(--sb-muted); opacity: 0.75; }
 .gh-table-row { background: color-mix(in srgb, var(--sb-fg) 3%, transparent); }
 .gh-table-wrap {
-  margin: var(--space-4) 0 var(--space-4) 3.2ch;
+  margin: var(--space-4) 0;
   overflow-x: auto;
-  max-width: calc(100% - 3.2ch);
+  max-width: 100%;
 }
 .gh-table {
   border-collapse: collapse;
@@ -3308,17 +3327,17 @@ a[data-spec-link]:focus-visible,
   line-height: 1.45;
   width: max-content;
   min-width: 40%;
-  max-width: 100%;
   background: color-mix(in srgb, var(--sb-fg) 2%, transparent);
 }
 .gh-table th,
 .gh-table td {
   border: 1px solid var(--sb-border);
   padding: 4px 10px;
+  max-width: 36ch;
   text-align: left;
   vertical-align: top;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .gh-table th {
   font-weight: 600;
@@ -3360,6 +3379,7 @@ a[data-spec-link]:focus-visible,
 }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
+.sb-doc .sb-raw-textarea.sb-gherkin-edit .gh-line.gh-table-row { white-space: pre; overflow-x: auto; }
 
 /* Syntax colours (highlight.js classes) mapped to VS Code theme tokens. */
 :is(.spec-code, .sb-hl-under) .hljs-keyword,

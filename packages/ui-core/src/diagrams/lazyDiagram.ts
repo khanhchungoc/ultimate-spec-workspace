@@ -8,6 +8,7 @@ import {
 
 export interface LazyDiagramMountHandle extends DiagramMountHandle {
   hibernate: () => boolean;
+  rebindHost: (nextHost: HTMLElement) => void;
 }
 
 export interface LazyDiagramMountOptions {
@@ -48,6 +49,7 @@ export function mountLazyDiagramCard(
   callbacks?: DiagramMountCallbacks,
   options?: LazyDiagramMountOptions
 ): LazyDiagramMountHandle {
+  let currentHost = hostEl;
   let latestContent = content;
   let latestCallbacks = callbacks;
   let inner: DiagramMountHandle | null = null;
@@ -66,7 +68,7 @@ export function mountLazyDiagramCard(
     if (inner) return inner;
     disconnectObserver();
     placeholderEl = null;
-    inner = mountDiagramCard(hostEl, descriptor, latestContent, latestCallbacks);
+    inner = mountDiagramCard(currentHost, descriptor, latestContent, latestCallbacks);
     return inner;
   };
 
@@ -83,13 +85,13 @@ export function mountLazyDiagramCard(
       },
       { rootMargin: options?.rootMargin ?? '300px 0px' }
     );
-    observer.observe(hostEl);
+    observer.observe(currentHost);
   };
 
   if (options?.eager || typeof IntersectionObserver === 'undefined') {
     mountInner();
   } else {
-    placeholderEl = createPlaceholderCard(hostEl, descriptor);
+    placeholderEl = createPlaceholderCard(currentHost, descriptor);
     attachObserver();
   }
 
@@ -114,15 +116,20 @@ export function mountLazyDiagramCard(
       latestCallbacks = nextCallbacks;
       inner?.updateCallbacks(nextCallbacks);
     },
-    getCard: () => inner?.getCard() ?? placeholderEl ?? hostEl,
+    getCard: () => inner?.getCard() ?? placeholderEl ?? currentHost,
     getIframe: () => inner?.getIframe() ?? null,
+    rebindHost: (nextHost: HTMLElement) => {
+      if (destroyed || currentHost === nextHost) return;
+      currentHost = nextHost;
+      if (!inner) attachObserver();
+    },
     hibernate: () => {
       if (destroyed || !inner || inner.isDirty()) {
         return false;
       }
       inner.destroy();
       inner = null;
-      placeholderEl = createPlaceholderCard(hostEl, descriptor);
+      placeholderEl = createPlaceholderCard(currentHost, descriptor);
       attachObserver();
       return true;
     },
