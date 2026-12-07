@@ -391,8 +391,8 @@ test('cross-block Delete arms non-text table/code targets and dirty restore pres
 
   assert.match(css, /\.sb-block\.sb-block-delete-armed/);
   assert.match(css, /\.sb-delete-arm-pill/);
-  assert.match(appTs, /Press Delete again to delete table/);
-  assert.match(appTs, /Press Delete again to delete code block/);
+  assert.match(appTs, /Press Delete again to delete \$\{label\}/);
+  assert.match(appTs, /armDeleteLabel/);
   assert.match(appTs, /dirtyRestore\.reviewInSync === true[\s\S]*?lastReviewedText = dirtyRestore\.text;/);
 });
 

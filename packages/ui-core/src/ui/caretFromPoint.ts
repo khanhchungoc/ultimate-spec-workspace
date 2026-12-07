@@ -42,7 +42,7 @@ const MAX_CHARS = 20000;
  */
 export function caretRangeNearPoint(root: HTMLElement, x: number, y: number): Range | null {
   const doc = root.ownerDocument;
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(root, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4);
   const chars: Array<{ node: Text; offset: number }> = [];
   const rects: CharRect[] = [];
   const probe = doc.createRange();
