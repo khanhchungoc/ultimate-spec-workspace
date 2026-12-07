@@ -759,15 +759,34 @@ export function mountVisualBlockEditor(
     codeTextarea.classList.add('sb-raw-textarea', 'sb-code-edit-textarea');
     codeTextarea.value = initialVal;
     // Live colours: other languages colour a copy behind the textarea (so native undo and caret stay intact).
-    const codeBox: HTMLElement = isGherkin
-      ? codeTextarea
-      : wrapHighlighted(
-          codeTextarea,
-          (code) => highlightCode(code, isFrontmatter ? 'yaml' : lang),
-          /^(md|markdown)$/i.test(lang) ? 'sb-hl-md' : ''
-        );
+    let editGutter: HTMLSpanElement | null = null;
+    const codeBox: HTMLElement = (() => {
+      if (isGherkin) return codeTextarea;
+      const wrap = document.createElement('div');
+      wrap.className = 'sb-code-edit-with-lines';
+      editGutter = document.createElement('span');
+      editGutter.className = 'sb-code-gutter';
+      editGutter.setAttribute('aria-hidden', 'true');
+      const hl = wrapHighlighted(
+        codeTextarea,
+        (code) => highlightCode(code, isFrontmatter ? 'yaml' : lang),
+        /^(md|markdown)$/i.test(lang) ? 'sb-hl-md' : ''
+      );
+      wrap.append(editGutter, hl);
+      return wrap;
+    })();
     const syncCodeRows = () => {
-      codeTextarea.rows = Math.max(1, codeTextarea.value.split(/\r?\n/).length);
+      const lineCount = Math.max(1, codeTextarea.value.split(/\r?\n/).length);
+      codeTextarea.rows = lineCount;
+      if (editGutter && editGutter.childElementCount !== lineCount) {
+        editGutter.innerHTML = '';
+        for (let ln = 1; ln <= lineCount; ln++) {
+          const s = document.createElement('span');
+          s.className = 'sb-code-ln';
+          s.dataset.line = String(ln);
+          editGutter.appendChild(s);
+        }
+      }
     };
     syncCodeRows();
 
@@ -775,7 +794,7 @@ export function mountVisualBlockEditor(
 
     const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
-    codeTextarea.focus();
+    codeTextarea.focus({ preventScroll: true });
     if (isGherkin) {
       if (callbacks.initialPoint) placeCaretNearPoint(codeTextarea, callbacks.initialPoint.x, callbacks.initialPoint.y);
       else if (callbacks.initialCaret) placeCaretAtEdge(codeTextarea, callbacks.initialCaret);
@@ -827,6 +846,15 @@ export function mountVisualBlockEditor(
 
     codeTextarea.addEventListener('keydown', onKeyDown);
     toolbar.addEventListener('keydown', onKeyDown);
+    codeTextarea.addEventListener('blur', (e) => {
+      const nextFocus = e.relatedTarget as Node | null;
+      if (nextFocus && (blockEl.contains(nextFocus) || toolbar.contains(nextFocus))) return;
+      setTimeout(() => {
+        if (!cleanedUp && !blockEl.contains(document.activeElement) && !toolbar.contains(document.activeElement)) {
+          commit();
+        }
+      }, 0);
+    });
     return { commit, cancel };
   }
 

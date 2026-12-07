@@ -192,7 +192,8 @@ export type FileOp =
   | { op: 'pickImport'; targetDir: string }
   | { op: 'copyPath'; paths: string[] }
   | { op: 'copyText'; text: string }
-  | { op: 'reveal'; path: string };
+  | { op: 'reveal'; path: string }
+  | { op: 'openWith'; path: string };
 
 /** What a file operation created or moved to (workspace-relative paths). */
 export interface FileOpResult {

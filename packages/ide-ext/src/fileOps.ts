@@ -26,7 +26,8 @@ export type FileOp =
   | { op: 'pickImport'; targetDir: string }
   | { op: 'copyPath'; paths: string[] }
   | { op: 'copyText'; text: string }
-  | { op: 'reveal'; path: string };
+  | { op: 'reveal'; path: string }
+  | { op: 'openWith'; path: string };
 
 /** Paths (workspace-relative) of what the operation created or moved to. */
 export interface FileOpResult {
@@ -440,6 +441,9 @@ export function createFileOps(deps: FileOpsDeps) {
         return { paths: [] };
       case 'reveal':
         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(mustResolve(op.path)));
+        return { paths: [] };
+      case 'openWith':
+        await vscode.commands.executeCommand('explorer.openWith', vscode.Uri.file(mustResolve(op.path)));
         return { paths: [] };
       default:
         throw new Error('Unknown file operation');

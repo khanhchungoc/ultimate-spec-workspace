@@ -17,6 +17,7 @@ const LOG_LIMIT = 1000;
 const MODAL_ITEM_CAP = 15;
 const MENU_ACTIONS = [
   'openInNewTab',
+  'openWith',
   'newFile',
   'newFolder',
   'addFiles',

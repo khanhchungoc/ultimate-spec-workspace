@@ -78,7 +78,7 @@
     "commands": [
       {
         "command": "baSpecBrowser.open",
-        "title": "Ultimate Spec Explorer: Open"
+        "title": "Open with Ultimate Spec Browser"
       },
       {
         "command": "baSpecBrowser.openInNewTab",
@@ -104,6 +104,10 @@
       {
         "command": "baSpecBrowser.ctx.openInNewTab",
         "title": "Open in New Tab"
+      },
+      {
+        "command": "baSpecBrowser.ctx.openWith",
+        "title": "Open With…"
       },
       {
         "command": "baSpecBrowser.ctx.newFile",
@@ -174,11 +178,6 @@
           "command": "baSpecBrowser.open",
           "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
           "group": "navigation"
-        },
-        {
-          "command": "baSpecBrowser.openInNewTab",
-          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
-          "group": "navigation"
         }
       ],
       "webview/context": [
@@ -186,6 +185,11 @@
           "command": "baSpecBrowser.ctx.openInNewTab",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !isDir && !multiSelect",
           "group": "0_open@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.openWith",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !isDir && !multiSelect",
+          "group": "0_open@2"
         },
         {
           "command": "baSpecBrowser.ctx.newFile",
@@ -196,11 +200,6 @@
           "command": "baSpecBrowser.ctx.newFolder",
           "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
           "group": "1_create@2"
-        },
-        {
-          "command": "baSpecBrowser.ctx.addFiles",
-          "when": "webviewId == 'baSpecBrowser.files' && (webviewSection == 'row' || webviewSection == 'empty')",
-          "group": "1_create@3"
         },
         {
           "command": "baSpecBrowser.ctx.cut",
@@ -218,19 +217,9 @@
           "group": "2_edit@3"
         },
         {
-          "command": "baSpecBrowser.ctx.duplicate",
-          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
-          "group": "2_edit@4"
-        },
-        {
           "command": "baSpecBrowser.ctx.copyPath",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "3_copy@1"
-        },
-        {
-          "command": "baSpecBrowser.ctx.copyRelativePath",
-          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
-          "group": "3_copy@2"
         },
         {
           "command": "baSpecBrowser.ctx.reveal",
@@ -261,6 +250,10 @@
       "commandPalette": [
         {
           "command": "baSpecBrowser.ctx.openInNewTab",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.openWith",
           "when": "false"
         },
         {
