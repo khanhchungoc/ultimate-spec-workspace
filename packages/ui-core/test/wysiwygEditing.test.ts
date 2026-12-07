@@ -1329,7 +1329,51 @@ test('Enter on empty nested list item outdents level by level and exits at top l
     ol1.dispatchEvent(makeKeyEvent('Enter', { target: ol1 }));
     assert.equal(splits.length, 1);
     assert.match(splits[0].beforeMd, /1\. Level 1/);
+    assert.ok(!splits[0].beforeMd.includes('Trailing'));
     assert.match(splits[0].afterMd, /2\. Trailing/);
+    assert.equal(splits[0].insertBlankBetween, true);
+    handle.detach?.();
+  });
+});
+
+test('Enter on empty bullet list item splits before/after without duplicating trailing items', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ul = doc.createElement('ul');
+    const li1 = doc.createElement('li');
+    li1.appendChild(doc.createTextNode('First'));
+    const liEmpty = doc.createElement('li');
+    liEmpty.appendChild(doc.createElement('br'));
+    const li3 = doc.createElement('li');
+    li3.appendChild(doc.createTextNode('Second'));
+    ul.append(li1, liEmpty, li3);
+    blockEl.appendChild(ul);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string; insertBlankBetween?: boolean }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'ul-split', type: 'list', startLine: 1, endLine: 3, raw: '- First\n- \n- Second' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onSplitParagraph: (beforeMd, afterMd, options) => {
+          splits.push({ beforeMd, afterMd, insertBlankBetween: options?.insertBlankBetween });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(liEmpty, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    ul.dispatchEvent(makeKeyEvent('Enter', { target: ul }));
+    assert.equal(splits.length, 1);
+    assert.equal(splits[0].beforeMd.trim(), '- First');
+    assert.equal(splits[0].afterMd.trim(), '- Second');
     assert.equal(splits[0].insertBlankBetween, true);
     handle.detach?.();
   });
