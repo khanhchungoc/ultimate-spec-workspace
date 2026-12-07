@@ -6,6 +6,7 @@ import {
   type SpecBlock,
   type TableData,
 } from '../markdown/parser.ts';
+import { isGherkinBlock } from '../markdown/gherkin.ts';
 import { parseTableConfigComment } from '../markdown/tableCells.ts';
 
 export type DiffDisplayMode = 'sticky' | 'flash';
@@ -536,7 +537,9 @@ function blockPairScore(a: SpecBlock, b: SpecBlock): number {
 
   if (a.type === 'code') {
     if (isDiagramBlock(a) !== isDiagramBlock(b)) return -1;
-    if ((a.lang ?? '').toLowerCase() !== (b.lang ?? '').toLowerCase()) return -1;
+    const sameLang = (a.lang ?? '').toLowerCase() === (b.lang ?? '').toLowerCase();
+    const bothGherkin = isGherkinBlock(a.value ?? '', a.lang) && isGherkinBlock(b.value ?? '', b.lang);
+    if (!sameLang && !bothGherkin) return -1;
     const sim = wordSimilarity(a.value ?? '', b.value ?? '');
     if (isDiagramBlock(a)) return 1 + 4 * sim;
     return sim >= 0.2 ? 0.5 + 4 * sim : -1;

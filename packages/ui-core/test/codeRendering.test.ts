@@ -67,7 +67,7 @@ test('gherkin steps take their phase colour; And / But follow the step above; ta
     '@FT @Car\nScenario: A\n  Given x\n  And y\n  When z\n  But w\n  Then ok\n  And done\nScenario: B\n  And loose',
     'gherkin'
   );
-  assert.match(html, /<span class="gh-tag">@FT @Car<\/span>/);
+  assert.match(html, /<span class="gh-tag">@FT<\/span> <span class="gh-tag">@Car<\/span>/);
   assert.match(html, /<span class="gh-kw gh-given">Given<\/span> x/);
   assert.match(html, /<span class="gh-kw gh-given">And<\/span> y/);
   assert.match(html, /<span class="gh-kw gh-when">But<\/span> w/);
@@ -80,4 +80,54 @@ test('gherkin rendering also matches bdd, cucumber, and unlabeled gherkin blocks
   assert.match(renderCodeBlockHtml('Scenario: A\n  Given x', 'cucumber'), /spec-gherkin/);
   assert.match(renderCodeBlockHtml('Scenario: A\n  Given x', ''), /spec-gherkin/);
   assert.equal(renderCodeBlockHtml('const x = 1;', ''), '<pre class="spec-code" data-lang=""><code>const x = 1;</code></pre>');
+});
+
+test('gherkin recognizes AC / A.C. / Acceptance Criteria headings, inline values, tables, and docstrings', () => {
+  const md = [
+    '@smoke @FR-1',
+    'AC 1: Login with <role> and "2FA"',
+    '  Given the user has 3 attempts left',
+    '  When they send payload:',
+    '    """',
+    '    {"code": "123456"}',
+    '    """',
+    '  Then status is "OK"',
+    'A.C. 2: Table check',
+    '  | role | limit |',
+    '  | "admin" | 10 |',
+    'Acceptance Criteria: Final check',
+    '  Then it passes 100%',
+  ].join('\n');
+  const html = renderCodeBlockHtml(md, '');
+  assert.match(html, /spec-gherkin/);
+  assert.match(html, /gh-line gh-heading gh-section-start"[^>]*><span class="gh-kw">AC 1:<\/span>/);
+  assert.match(html, /<span class="gh-param">&lt;role&gt;<\/span>/);
+  assert.match(html, /<span class="gh-str">&quot;2FA&quot;<\/span>/);
+  assert.match(html, /<span class="gh-num">3<\/span>/);
+  assert.match(html, /<span class="gh-docstring">/);
+  assert.match(html, /gh-line gh-heading gh-section-start"[^>]*><span class="gh-kw">A\.C\. 2:<\/span>/);
+  assert.match(html, /gh-line gh-table-row/);
+  assert.match(html, /<span class="gh-pipe">\|<\/span>/);
+  assert.match(html, /gh-line gh-heading gh-section-start"[^>]*><span class="gh-kw">Acceptance Criteria:<\/span>/);
+  assert.match(html, /<span class="gh-num">100%<\/span>/);
+});
+
+test('gherkin supports AC1 : spacing and clickable markdown/URL hyperlinks', () => {
+  const md = [
+    'AC1 : User opens [Auth spec](./auth.md#login)',
+    '  Given ticket https://jira.example.com/browse/SPEC-42',
+    'AC2 : Second check',
+    '  Then it works',
+  ].join('\n');
+  const html = renderCodeBlockHtml(md, 'gherkin');
+  assert.match(html, /<span class="gh-kw">AC1 :<\/span>/);
+  assert.match(html, /<span class="gh-kw">AC2 :<\/span>/);
+  assert.match(html, /<a class="gh-link" href="\.\/auth\.md#login" data-spec-link="true">Auth spec<\/a>/);
+  assert.match(
+    html,
+    /<a class="gh-link" href="https:\/\/jira\.example\.com\/browse\/SPEC-42" data-spec-link="true">https:\/\/jira\.example\.com\/browse\/SPEC-42<\/a>/
+  );
+  // Heading must appear at line start above steps, not mid-line or after steps in unlabeled blocks
+  const midLine = renderCodeBlockHtml('Given the AC1: value is set\nWhen it runs', '');
+  assert.ok(!midLine.includes('spec-gherkin'));
 });
