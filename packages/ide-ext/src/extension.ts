@@ -8,7 +8,6 @@ import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
-import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { isInsideRoot, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode } from './specTree';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
@@ -881,15 +880,6 @@ function followMovesInAccessHistory(
   return changed ? next : null;
 }
 
-/** True when an installed extension (or the user's "Open With" choice) gives VS Code a viewer for the file. */
-function opensInVsCodeViewer(fsPath: string): boolean {
-  const editors = vscode.extensions.all.flatMap(
-    (ext) => (ext.packageJSON?.contributes?.customEditors ?? []) as CustomEditorContribution[]
-  );
-  const associations = vscode.workspace.getConfiguration('workbench').get('editorAssociations');
-  return hasVsCodeViewer(fsPath, associations, editors, ['baSpecBrowser.editor', 'baSpecBrowser.htmlEditor']);
-}
-
 function openOrRevealPanel(
   context: vscode.ExtensionContext,
   targetUri?: vscode.Uri,
@@ -974,11 +964,7 @@ async function openSpecFileInNewTab(
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
       postToSpec(owner, { type: 'switchFile', path: targetRel, headingSlug });
     } else {
-      if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
-        await vscode.env.openExternal(targetUri);
-      } else {
-        await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
-      }
+      await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
       postToSpec(owner, { type: 'reviewNotice', path: targetRel });
     }
     return;
@@ -1030,8 +1016,6 @@ async function openSpecFileInNewTab(
         headingSlug,
       });
     }
-  } else if (OFFICE_EXTERNAL_EXTENSIONS.has(ext) && !opensInVsCodeViewer(target.resolved)) {
-    await vscode.env.openExternal(targetUri);
   } else if (isPreviewableSpecFile(target.resolved)) {
     if (headingSlug) {
       pendingHeadingByPath.set(fsKey, headingSlug);
