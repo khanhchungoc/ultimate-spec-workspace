@@ -52,11 +52,11 @@ test('indent is 16px per level by default', () => {
 });
 
 test('indent step: 16px for shallow trees, shrinks to 8px for deep ones in narrow panels', () => {
-  // room for the name = panel - 208 (chrome + 140px name), shared by all levels
+  // room for the name = panel - 196 (chrome + 140px name), shared by all levels
   assert.equal(treeIndentStep(0, 330), 16);
   assert.equal(treeIndentStep(3, 330), 16);
-  assert.equal(treeIndentStep(8, 330), 15);
-  assert.equal(treeIndentStep(8, 280), 9);
+  assert.equal(treeIndentStep(8, 330), 16);
+  assert.equal(treeIndentStep(8, 280), 10);
   assert.equal(treeIndentStep(8, 240), 8); // never below 8
   assert.equal(treeIndentStep(8, 600), 16); // wide panel: unchanged
   assert.equal(treeIndentStep(8, 0), 16); // hidden panel: unchanged

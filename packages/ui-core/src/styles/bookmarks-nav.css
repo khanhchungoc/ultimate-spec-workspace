@@ -220,6 +220,10 @@
   padding: var(--space-4) 0;
 }
 
+.sb-addr-dropdown:has(> .sb-addr-footer) {
+  padding-bottom: 0;
+}
+
 .sb-addr-dropdown[hidden] {
   display: none;
 }
