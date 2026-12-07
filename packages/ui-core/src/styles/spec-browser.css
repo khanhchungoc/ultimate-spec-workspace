@@ -398,11 +398,43 @@ body {
 }
 
 /* Shared thin themed scrollbars for every scroll container inside the app,
-   including root viewport/file explorer/viewer scrollbars without WebKit arrow buttons. */
+   including root viewport/file explorer/viewer scrollbars without WebKit arrow buttons.
+   File browser sidebar, spec viewer tab, and right outline sidebar hide their scrollbars
+   when the mouse is not in that section (via transparent thumb so layout never shifts). */
 html,
 body,
 .sb-root {
-  scrollbar-color: var(--sb-border) transparent;
+  --sb-scrollbar-active-thumb: var(--sb-border);
+  --sb-scrollbar-thumb: transparent;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+}
+
+.sb-doc {
+  --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+}
+
+.sb-tree,
+.sb-fb-outline-body,
+.sb-fb-bookmarks-body,
+.sb-right-panel-pane {
+  --sb-scrollbar-thumb: transparent;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
+}
+
+html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view)),
+.sb-tree-wrap:hover .sb-tree,
+.sb-fb-outline:hover .sb-fb-outline-body,
+.sb-fb-bookmarks:hover .sb-fb-bookmarks-body,
+.sb-right-panel:hover .sb-right-panel-pane {
+  --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+}
+
+@media (prefers-contrast: more) {
+  html,
+  body,
+  .sb-root {
+    --sb-scrollbar-active-thumb: CanvasText;
+  }
 }
 
 html,
@@ -448,14 +480,16 @@ body::-webkit-scrollbar-button,
   body::-webkit-scrollbar-thumb,
   .sb-root::-webkit-scrollbar-thumb,
   .sb-root *::-webkit-scrollbar-thumb {
-    background: var(--sb-border);
+    background: var(--sb-scrollbar-thumb);
     border-radius: var(--radius-pill);
   }
 
-  html::-webkit-scrollbar-thumb:hover,
-  body::-webkit-scrollbar-thumb:hover,
-  .sb-root::-webkit-scrollbar-thumb:hover,
-  .sb-root *::-webkit-scrollbar-thumb:hover {
+  html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view))::-webkit-scrollbar-thumb:hover,
+  .sb-tree-wrap:hover .sb-tree::-webkit-scrollbar-thumb:hover,
+  .sb-fb-outline:hover .sb-fb-outline-body::-webkit-scrollbar-thumb:hover,
+  .sb-fb-bookmarks:hover .sb-fb-bookmarks-body::-webkit-scrollbar-thumb:hover,
+  .sb-right-panel:hover .sb-right-panel-pane::-webkit-scrollbar-thumb:hover,
+  .sb-doc *::-webkit-scrollbar-thumb:hover {
     background: var(--sb-muted);
   }
 }
