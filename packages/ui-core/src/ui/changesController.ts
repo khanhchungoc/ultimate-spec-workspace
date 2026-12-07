@@ -10,8 +10,8 @@ import { createChangesTracker } from './changesTracker.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 
 export interface ChangesPageHooks {
-  /** The Markdown file open in this tab with its texts, or null (none, or not Markdown). */
-  activeFile(): { path: string; reviewed: string; current: string } | null;
+  /** Active file's Markdown text and reviewed baseline, or null (none, or not Markdown). */
+  activeFile(): { path: string; reviewed: string | null; current: string } | null;
   /** Open a file in this tab; resolves once it is shown. */
   openFile(path: string): Promise<void>;
   /** Scroll the open file to a change (no-op when not found). */
@@ -91,7 +91,11 @@ export function createChangesController(
     if (!isMarkdown(path)) return;
     const active = hooks.activeFile();
     if (active && active.path === path) {
-      tracker.update(path, summarizeFileChanges(path, active.reviewed, active.current));
+      if (active.reviewed === null && !created.has(path) && tracker.get(path)?.status !== 'added') {
+        tracker.update(path, null);
+      } else {
+        tracker.update(path, summarizeFileChanges(path, active.reviewed, active.current));
+      }
       render();
       return;
     }
