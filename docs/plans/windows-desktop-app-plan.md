@@ -106,7 +106,6 @@ Decided (2026-12-07):
 
 - Runtime order: Claude Code, then Codex CLI, then Antigravity.
 - Store account: individual.
+- No "keep data next to the exe" mode. User data stays in AppData only.
 
-Still open:
-
-- Should the portable build offer an optional "keep data next to the exe" mode (a true carry-on-a-USB-stick mode)? Default: no.
+Still open: none.
