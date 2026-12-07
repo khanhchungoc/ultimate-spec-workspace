@@ -47,6 +47,29 @@ export function computeStickyTableHeaderOffset(
   return offset > 0.5 ? offset : 0;
 }
 
+/**
+ * Computes the vertical translateY offset (in px) to keep a shorter cell's content
+ * visible below `stickyTopY` while scrolling through a tall table row.
+ */
+export function computeStickyTableCellOffset(
+  cellTop: number,
+  cellBottom: number,
+  contentHeight: number,
+  paddingTop: number,
+  paddingBottom: number,
+  stickyTopY: number
+): number {
+  const cellHeight = cellBottom - cellTop;
+  if (contentHeight <= 0 || cellHeight <= 0) return 0;
+  // Only float cells that actually have room to travel inside a taller row.
+  if (contentHeight + paddingTop + paddingBottom >= cellHeight - 8) return 0;
+  const contentTop = cellTop + paddingTop;
+  if (contentTop >= stickyTopY || cellBottom - paddingBottom <= stickyTopY) return 0;
+  const maxOffset = Math.max(0, cellHeight - paddingTop - paddingBottom - contentHeight);
+  const offset = Math.min(stickyTopY - contentTop, maxOffset);
+  return offset > 0.5 ? Math.round(offset) : 0;
+}
+
 /** Height of the sticky top toolbar (matches `.sb-toolbar`). */
 export const STICKY_TOOLBAR_HEIGHT = 44;
 /** Height of the sticky heading breadcrumb bar (matches `--sb-breadcrumb-height`). */

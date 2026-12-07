@@ -146,8 +146,8 @@ export function isMarkdownFile(filePath: string): boolean {
   return /\.(md|markdown)$/i.test(filePath);
 }
 
-export function isHiddenTreeNode(node: Pick<FileTreeNode, 'name'>): boolean {
-  return node.name.startsWith('.');
+export function isHiddenTreeNode(node: Pick<FileTreeNode, 'name' | 'hidden'>): boolean {
+  return node.hidden === true;
 }
 
 export function extractHeadingsUpToH3(md: string): Heading[] {
@@ -1091,10 +1091,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function revealHiddenAncestors(relPath: string) {
     const clean = normalizePath(relPath).replace(/^\//, '');
     const parts = clean.split('/').filter(Boolean);
-    for (let i = 0; i < parts.length; i++) {
-      if (parts[i].startsWith('.')) {
+    let nodes: FileTreeNode[] | undefined = cachedTree;
+    for (let i = 0; i < parts.length && nodes; i++) {
+      const node: FileTreeNode | undefined = nodes.find((n) => n.name === parts[i]);
+      if (!node) break;
+      if (isHiddenTreeNode(node)) {
         shownHiddenDirs.add(parts.slice(0, i).join('/'));
       }
+      nodes = node.children;
     }
   }
 
