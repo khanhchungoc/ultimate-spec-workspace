@@ -101,4 +101,10 @@ test('gherkinLinesHtml renders pipe tables and Markdown separator tables as HTML
   const editorHtml = gherkinLinesHtml(src, { links: false, tables: false });
   assert.doesNotMatch(editorHtml, /<table/);
   assert.match(editorHtml, /class="gh-line gh-table-row"/);
+
+  const noHeaderSrc = ['Examples:', '  | a | b |', '  | 1 | 2 |'].join('\n');
+  const noHeaderHtml = gherkinLinesHtml(noHeaderSrc);
+  assert.doesNotMatch(noHeaderHtml, /<thead>/);
+  assert.doesNotMatch(noHeaderHtml, /<th>/);
+  assert.match(noHeaderHtml, /<tbody><tr><td>a<\/td><td>b<\/td><\/tr><tr><td><span class="gh-num">1<\/span><\/td><td><span class="gh-num">2<\/span><\/td><\/tr><\/tbody>/);
 });

@@ -889,6 +889,27 @@
   letter-spacing: var(--tracking-caps);
 }
 
+.sb-home-section-action {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--sb-link);
+  cursor: pointer;
+}
+
+.sb-home-section-action:hover {
+  text-decoration: underline;
+}
+
+.sb-home-section-action:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 .sb-doc .sb-home-tree-list,
 .sb-doc .sb-home-list,
 .sb-home-tree-list,

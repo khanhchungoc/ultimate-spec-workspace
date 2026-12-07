@@ -417,7 +417,7 @@ test('runMenuAction routes context actions to fileOp and inline editing', async 
     { op: 'clipboard', paths: ['docs/a.md', 'docs/b.md'], cut: false },
     { op: 'paste', targetDir: '' },
     { op: 'duplicate', paths: ['docs/a.md', 'docs/b.md'] },
-    { op: 'copyPath', paths: ['docs/a.md', 'docs/b.md'] },
+    { op: 'copyText', text: '[a.md](./docs/a.md)\n[b.md](./docs/b.md)' },
     { op: 'copyText', text: '[a.md](./docs/a.md)\n[b.md](./docs/b.md)' },
     { op: 'reveal', path: 'docs/a.md' },
     { op: 'pickImport', targetDir: 'docs' },

@@ -128,9 +128,18 @@ function createStubDoc(): Document {
     addEventListener() {}
     contains() { return false; }
     querySelector(sel: string): StubEl | null {
-      if (sel === '.sb-changes-label-text') return new StubEl('span');
+      if (sel === '.sb-changes-label-text') {
+        this._labelText ??= new StubEl('span');
+        return this._labelText;
+      }
+      if (sel === '.sb-changes-position-btn') {
+        this._posBtn ??= new StubEl('button');
+        return this._posBtn;
+      }
       return null;
     }
+    _labelText?: StubEl;
+    _posBtn?: StubEl;
     querySelectorAll() { return []; }
     remove() {}
   }
@@ -178,4 +187,11 @@ test('createChangesList auto-opens when changes appear, stays minimised after di
   ctrl.render({ items: [item('c.md')], activePath: '' });
   assert.equal(ctrl.isOpen(), true);
   assert.equal(panel.hidden, false);
+
+  // Collapsed bar shows file count and X / N position.
+  ctrl.close();
+  ctrl.render({ items: [item('a.md'), item('c.md')], activePath: 'c.md' });
+  const bar = label as unknown as { _labelText?: { textContent: string }; _posBtn?: { textContent: string } };
+  assert.equal(bar._labelText?.textContent, '2 files changed');
+  assert.equal(bar._posBtn?.textContent, '2 / 2');
 });

@@ -141,13 +141,20 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
   root.className = 'sb-changes';
   root.hidden = true;
 
-  const label = doc.createElement('button');
-  label.type = 'button';
-  label.className = 'sb-changes-label';
-  label.setAttribute('aria-expanded', 'false');
-  label.setAttribute('aria-controls', 'sb-changes-panel');
-  label.innerHTML = `<span class="sb-changes-dot" aria-hidden="true"></span><span class="sb-changes-label-text"></span>`;
+  const label = doc.createElement('div');
+  label.className = 'sb-changes-label sb-changes-bar';
+  label.setAttribute('role', 'region');
+  label.setAttribute('aria-label', 'Changes bar');
+  label.innerHTML =
+    `<span class="sb-changes-dot" aria-hidden="true"></span>` +
+    `<button type="button" class="sb-changes-bar-title" data-act="open" aria-expanded="false" aria-controls="sb-changes-panel" title="Expand changes list"><span class="sb-changes-label-text"></span></button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="prev-file" title="Previous file (Alt+[)" aria-label="Previous file">${iconSvg('arrow-left', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-compact sb-changes-position-btn" data-act="open" title="Show changes list" aria-label="Show changes list"></button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact" data-act="next-file" title="Next file (Alt+])" aria-label="Next file">${iconSvg('arrow-right', 14)}</button>` +
+    `<button type="button" class="sb-btn sb-btn-icon sb-btn-compact sb-changes-expand" data-act="open" title="Expand changes list" aria-label="Expand changes list">${iconSvg('chevron-up', 14)}</button>`;
   const labelText = label.querySelector('.sb-changes-label-text') as HTMLElement;
+  const labelPos = label.querySelector('.sb-changes-position-btn') as HTMLElement | null;
+  const labelToggle = label.querySelector('.sb-changes-bar-title') as HTMLElement | null;
 
   const panel = doc.createElement('div');
   panel.className = 'sb-changes-panel';
@@ -200,15 +207,15 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
   function applyOpen(next: boolean): void {
     const want = next && state.items.length > 0;
     if (want === panelOpen) return;
-    const fromLabel = doc.activeElement === label;
+    const fromLabel = Boolean(doc.activeElement && label.contains(doc.activeElement));
     panelOpen = want;
     panel.hidden = !want;
-    // The panel header already says how many files changed: the label only shows while minimised.
+    // The panel header already says how many files changed: the bar only shows while minimised.
     label.hidden = want || state.items.length === 0;
-    label.setAttribute('aria-expanded', String(want));
+    labelToggle?.setAttribute('aria-expanded', String(want));
     if (want) {
       refreshPanel();
-      // The label just disappeared: keep keyboard focus inside the list.
+      // The bar just disappeared: keep keyboard focus inside the list.
       if (fromLabel) panel.querySelector<HTMLElement>('.sb-changes-hide')?.focus();
     }
     else panel.innerHTML = '';
@@ -230,19 +237,31 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     }
     label.hidden = none || panelOpen;
     labelText.textContent = changesLabelText(next.items);
+    if (labelPos) {
+      const idx = next.items.findIndex((i) => i.summary.path === next.activePath);
+      labelPos.textContent = `${idx >= 0 ? idx + 1 : '–'} / ${next.items.length}`;
+    }
     label.classList.toggle('is-changing', next.items.some((i) => i.changing));
     if (!didOpen) refreshPanel();
   }
 
   panel.addEventListener('click', (e) => {
-    const target = (e.target as HTMLElement | null)?.closest?.('[data-act]') as HTMLElement | null;
-    if (!target || !panel.contains(target) || (target as HTMLButtonElement).disabled) return;
+    const rawTarget = e.target as HTMLElement | null;
+    const target = rawTarget?.closest?.('[data-act]') as HTMLElement | null;
+    if (!target || !panel.contains(target)) {
+      if (rawTarget?.closest?.('.sb-changes-header')) {
+        applyOpen(false);
+        labelToggle?.focus();
+      }
+      return;
+    }
+    if ((target as HTMLButtonElement).disabled) return;
     const act = target.dataset.act;
     const path = target.dataset.path ?? '';
     switch (act) {
       case 'close':
         applyOpen(false);
-        label.focus();
+        labelToggle?.focus();
         break;
       case 'accept-all': cb.onAcceptAll(); break;
       case 'reject-all': cb.onRejectAll(); break;
@@ -259,11 +278,16 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
       e.preventDefault();
       e.stopPropagation();
       applyOpen(false);
-      label.focus();
+      labelToggle?.focus();
     }
   });
 
-  label.addEventListener('click', () => applyOpen(!panelOpen));
+  label.addEventListener('click', (e) => {
+    const act = (e.target as HTMLElement | null)?.closest?.('[data-act]')?.getAttribute('data-act');
+    if (act === 'prev-file') cb.onPrevFile();
+    else if (act === 'next-file') cb.onNextFile();
+    else applyOpen(!panelOpen);
+  });
 
   function hideToast(): void {
     if (toastTimer !== undefined) clearTimeout(toastTimer);
