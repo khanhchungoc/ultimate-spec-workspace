@@ -721,6 +721,17 @@ export function isLayoutWrapperRaw(raw: string): boolean {
   return /^\s*<\/?(div|center|section|article|header|footer|main|span)(\s[^>]*)?>\s*$/i.test(raw);
 }
 
+const RENDERABLE_HTML_TAG_RE =
+  /^\s*<(?:img|picture|figure|figcaption|video|audio|source|table|thead|tbody|tr|th|td|blockquote|pre|code|ul|ol|li|dl|dt|dd|h[1-6]|p|hr|br|kbd|sub|sup|mark|del|ins|a|strong|em|b|i|u|s)(?=[\s/>])/i;
+
+/**
+ * Allowlist for `htmlComment` blocks that carry visible content in the document body.
+ * Plain HTML comments (`<!-- ... -->`) and structural/layout tags return false and stay hidden.
+ */
+export function isRenderableHtmlBlock(raw: string): boolean {
+  return RENDERABLE_HTML_TAG_RE.test(raw);
+}
+
 const DETAILS_OPEN_RE = /^<details(\s[^>]*)?>/i;
 const SUMMARY_RE = /<summary[^>]*>([\s\S]*?)<\/summary>/i;
 
