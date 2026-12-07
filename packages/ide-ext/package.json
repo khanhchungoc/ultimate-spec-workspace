@@ -86,7 +86,8 @@
       },
       {
         "command": "baSpecBrowser.home",
-        "title": "Ultimate Spec Explorer: Home"
+        "title": "Ultimate Spec Explorer: Home",
+        "icon": "$(home)"
       },
       {
         "command": "baSpecBrowser.focusMode",
@@ -162,6 +163,12 @@
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "baSpecBrowser.home",
+          "group": "navigation"
+        }
+      ],
       "explorer/context": [
         {
           "command": "baSpecBrowser.open",
