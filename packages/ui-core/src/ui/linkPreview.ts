@@ -16,6 +16,8 @@ export interface LinkPreviewCallbacks {
   onOpenExternalUrl?: (url: string) => Promise<void> | void;
   /** Opens unsupported local file types in a new tab using the host's default IDE viewer. */
   onOpenUnsupported?: (relPath: string) => Promise<void> | void;
+  /** Optional hook to resolve workspace-root links pasted into nested files. */
+  resolveLocalLink?: (rawHref: string, parsed: ParsedLocalLink) => ParsedLocalLink;
   onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   onPreviewDiagramInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
@@ -635,7 +637,8 @@ export function createLinkActionController(
       event.stopPropagation();
       return true;
     }
-    const parsed = parseLocalMarkdownLink(rawHref, getCurrentPath());
+    const rawParsed = parseLocalMarkdownLink(rawHref, getCurrentPath());
+    const parsed = callbacks.resolveLocalLink ? callbacks.resolveLocalLink(rawHref, rawParsed) : rawParsed;
     const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
 
     if (parsed.isExternal) {

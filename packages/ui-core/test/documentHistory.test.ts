@@ -142,3 +142,35 @@ test('documentHistory restoreSnapshot trims oversized snapshots to maxEntries wh
   assert.equal(midHistory.canRedo(), false);
   assert.equal(midHistory.undo(), 'v1');
 });
+
+test('documentHistory coalesces same-kind typing within 1s and breaks on pause, kind switch, or discrete paste', () => {
+  const history = createDocumentHistory(20);
+  history.reset('');
+
+  // Typing burst within 1s merges into one undo step
+  history.push('h', { coalesce: true, kind: 'insert', now: 1000 });
+  history.push('he', { coalesce: true, kind: 'insert', now: 1200 });
+  history.push('hel', { coalesce: true, kind: 'insert', now: 1500 });
+  history.push('hello', { coalesce: true, kind: 'insert', now: 1900 });
+  assert.deepEqual(history.exportSnapshot().entries, ['', 'hello']);
+
+  // Pause > 1s starts a new undo step
+  history.push('hello world', { coalesce: true, kind: 'insert', now: 3000 });
+  assert.deepEqual(history.exportSnapshot().entries, ['', 'hello', 'hello world']);
+
+  // Discrete paste never merges with typing before or after it
+  history.push('hello world pasted', { coalesce: false, kind: 'discrete', now: 3100 });
+  history.push('hello world pasted!', { coalesce: true, kind: 'insert', now: 3200 });
+  assert.deepEqual(history.exportSnapshot().entries, [
+    '',
+    'hello',
+    'hello world',
+    'hello world pasted',
+    'hello world pasted!',
+  ]);
+
+  assert.equal(history.undo(), 'hello world pasted');
+  assert.equal(history.undo(), 'hello world');
+  assert.equal(history.undo(), 'hello');
+  assert.equal(history.undo(), '');
+});

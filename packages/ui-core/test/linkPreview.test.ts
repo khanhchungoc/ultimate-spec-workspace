@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLinkActionController } from '../src/ui/linkPreview.ts';
+import { findBrokenLocalLinkTarget, resolveWorkspaceFallbackPath } from '../src/markdown/linkSlicer.ts';
 
 class MockEl {
   tagName: string;
@@ -626,6 +627,43 @@ test('createLinkActionController opens unsupported file types in default IDE vie
   assert.equal(handled, true);
   assert.deepEqual(openedUnsupported, ['docs/assets/archive.zip']);
   assert.equal(root.querySelector('.sb-link-modal'), null);
+});
+
+test('findBrokenLocalLinkTarget flags missing workspace files from cached knownPaths while skipping valid, external, and lazy paths', () => {
+  const known = new Set(['', 'docs/spec.md', 'docs/existing.md', 'node_modules']);
+  assert.equal(
+    findBrokenLocalLinkTarget('./missing/SKILL.md', 'docs/spec.md', known, ['node_modules']),
+    'docs/missing/SKILL.md'
+  );
+  assert.equal(findBrokenLocalLinkTarget('./existing.md#intro', 'docs/spec.md', known, ['node_modules']), null);
+  assert.equal(findBrokenLocalLinkTarget('#local-heading', 'docs/spec.md', known, ['node_modules']), null);
+  assert.equal(findBrokenLocalLinkTarget('https://example.com', 'docs/spec.md', known, ['node_modules']), null);
+  assert.equal(findBrokenLocalLinkTarget('../node_modules/pkg/index.js', 'docs/spec.md', known, ['node_modules']), null);
+  assert.equal(findBrokenLocalLinkTarget('./missing.md', 'docs/spec.md', new Set([''])), null);
+});
+
+test('resolveWorkspaceFallbackPath resolves sidebar workspace-root links pasted into nested specs', () => {
+  const known = new Set([
+    '',
+    'Detective/.agent-artifacts/project-knowledge-base',
+    'Detective/.agent-artifacts/requirements/output/epic-04/spec.md',
+  ]);
+  assert.equal(
+    resolveWorkspaceFallbackPath(
+      'Detective/.agent-artifacts/project-knowledge-base',
+      'Detective/.agent-artifacts/requirements/output/epic-04/Detective/.agent-artifacts/project-knowledge-base',
+      known
+    ),
+    'Detective/.agent-artifacts/project-knowledge-base'
+  );
+  assert.equal(
+    findBrokenLocalLinkTarget(
+      'Detective/.agent-artifacts/project-knowledge-base',
+      'Detective/.agent-artifacts/requirements/output/epic-04/spec.md',
+      known
+    ),
+    null
+  );
 });
 
 

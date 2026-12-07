@@ -116,6 +116,50 @@ export function parseLocalMarkdownLink(href: string, currentFilePath: string): P
 }
 
 /**
+ * If a relative link without `./`, `../`, or `/` doesn't exist relative to the current file
+ * but matches a known workspace-root path (e.g. pasted from sidebar quick-copy), return that path.
+ */
+export function resolveWorkspaceFallbackPath(
+  rawHref: string,
+  targetPath: string,
+  knownPaths: ReadonlySet<string>
+): string {
+  if (knownPaths.size <= 1) return targetPath;
+  const normTarget = targetPath.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (normTarget && knownPaths.has(normTarget)) return normTarget;
+  const trimmed = rawHref.trim();
+  const pathPart = (trimmed.includes('#') ? trimmed.slice(0, trimmed.indexOf('#')) : trimmed).trim();
+  if (!pathPart || pathPart.startsWith('./') || pathPart.startsWith('../') || pathPart.startsWith('/')) {
+    return targetPath;
+  }
+  const candidate = safeDecodeUriComponent(pathPart).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (candidate && knownPaths.has(candidate)) return candidate;
+  return targetPath;
+}
+
+/**
+ * Returns the missing workspace-relative path if `href` is a local link whose target
+ * is absent from `knownPaths` (and not inside an unexpanded `lazyDirs` folder), or `null`.
+ */
+export function findBrokenLocalLinkTarget(
+  href: string,
+  currentFilePath: string,
+  knownPaths: ReadonlySet<string>,
+  lazyDirs: readonly string[] = []
+): string | null {
+  if (knownPaths.size <= 1) return null;
+  const parsed = parseLocalMarkdownLink(href, currentFilePath);
+  if (parsed.isExternal || !parsed.targetPath || parsed.isSameFile) return null;
+  const resolved = resolveWorkspaceFallbackPath(href, parsed.targetPath, knownPaths);
+  const target = resolved.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!target || knownPaths.has(target)) return null;
+  for (const dir of lazyDirs) {
+    if (target === dir || target.startsWith(`${dir}/`)) return null;
+  }
+  return target;
+}
+
+/**
  * Extract the section belonging to `headingSlug` (including nested subheadings)
  * until the next heading of equal or higher level, ignoring fenced code blocks.
  */

@@ -9,7 +9,9 @@ import {
   moveFrontmatterField,
   parseDateValue,
   parseFrontmatterLineMeta,
+  renameFrontmatterField,
   spliceFrontmatterList,
+  spliceFrontmatterMultiline,
   spliceFrontmatterValue,
 } from '../src/markdown/frontmatter.ts';
 
@@ -229,4 +231,56 @@ test('editing a list keeps its style, quotes items that need it and keeps the co
   assert.equal(spliceFrontmatterList(DOC, 'tags', [])?.includes('tags: []\ndue'), true);
   assert.equal(spliceFrontmatterList('---\r\ntags: [a]\r\n---\r\n', 'tags', ['b']), '---\r\ntags: [b]\r\n---\r\n');
   assert.equal(spliceFrontmatterList(DOC, 'missing', ['a']), null);
+});
+
+test('spliceFrontmatterMultiline edits nested YAML objects like typography while preserving indentation', () => {
+  const md = [
+    '---',
+    'version: alpha',
+    'typography:',
+    '  headline-lg:',
+    '    fontFamily: "Arial, sans-serif"',
+    '    fontSize: "46px"',
+    'spacing:',
+    '  xs: "4px"',
+    '---',
+    '',
+    '# Body',
+    '',
+  ].join('\n');
+
+  const updated = spliceFrontmatterMultiline(
+    md,
+    'typography',
+    'headline-lg:\n  fontFamily: "Inter, sans-serif"\n  fontSize: "48px"'
+  );
+  assert.equal(
+    updated,
+    [
+      '---',
+      'version: alpha',
+      'typography:',
+      '  headline-lg:',
+      '    fontFamily: "Inter, sans-serif"',
+      '    fontSize: "48px"',
+      'spacing:',
+      '  xs: "4px"',
+      '---',
+      '',
+      '# Body',
+      '',
+    ].join('\n')
+  );
+  assert.equal(spliceFrontmatterMultiline(md, 'typography', ''), '---\nversion: alpha\ntypography: ""\nspacing:\n  xs: "4px"\n---\n\n# Body\n');
+});
+
+test('renameFrontmatterField renames a key in place and rejects invalid or duplicate keys', () => {
+  const md = '---\ntitle: Hello # keep\ntypography:\n  size: 16px\n---\nBody';
+  assert.equal(
+    renameFrontmatterField(md, 'title', 'heading'),
+    '---\nheading: Hello # keep\ntypography:\n  size: 16px\n---\nBody'
+  );
+  assert.equal(renameFrontmatterField(md, 'title', 'typography'), null);
+  assert.equal(renameFrontmatterField(md, 'title', 'bad key!'), null);
+  assert.equal(renameFrontmatterField(md, 'title', 'title'), md);
 });
