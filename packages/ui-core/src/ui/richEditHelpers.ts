@@ -80,7 +80,7 @@ export function isListItemEmpty(li: HTMLElement): boolean {
     if (node.nodeType === 3) {
       const parentEl = node.parentElement;
       const inTaskRow = Boolean(parentEl?.classList?.contains('spec-task-row'));
-      const txt = (node.textContent ?? '').replace(/\u00a0/g, ' ').trim();
+      const txt = (node.textContent ?? '').replace(/[\u00a0\u200B-\u200D\uFEFF]/g, ' ').trim();
       if (inTaskRow && txt === '') return false;
       return txt.length > 0;
     }
