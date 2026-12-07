@@ -19,6 +19,7 @@
 | Agent connection | Start the installed agent CLI as a background process and read its streamed JSON output | Reuses the user's login, skills and MCP servers. The app stores no API keys. |
 | First runtime | Claude Code (`claude -p --output-format stream-json`) | Most used by the target users. |
 | Second runtime | Codex CLI (`codex exec --json`), behind a small adapter layer | Same chat panel, different event format. |
+| Third runtime | Antigravity | Decided by the user (order: Claude, Codex, Antigravity). How to connect is not yet known; needs a short research spike before Phase 6. |
 | Spec rule change | Reverse "Won't: Built-in AI Chat" in `project-summary.md`: the IDE extensions stay copy-only; the Windows app has its own chat | The old rule avoided breaking across IDEs. That does not apply to a standalone app. |
 | Packaging | electron-builder: `portable` target now, `msix` target later | One build, two outputs. |
 
@@ -66,7 +67,12 @@
 
 - Map its event stream to the same chat panel through the adapter layer.
 
-### Phase 6: Microsoft Store package (1–2 h build, plus review wait)
+### Phase 6: Third runtime, Antigravity (research spike first, estimate after)
+
+- Find out what Antigravity offers for outside programs to drive it (command line, local server, or none).
+- If a stable way exists, add it as another adapter. If not, report back and decide with the user.
+
+### Phase 7: Microsoft Store package (1–2 h build, plus review wait)
 
 - Add the `msix` target and Store assets (icons, screenshots, description, privacy policy page).
 - Submit as a "full trust" desktop app, explaining that it launches the user's installed agent CLI.
@@ -96,6 +102,11 @@ AI build time is 12–20 h in total, about 2–4 working days with review rounds
 
 ## 8. Open questions
 
-1. Is Claude Code the only runtime for the first release, or must Codex ship together with it?
-2. Should the portable build offer an optional "keep data next to the exe" mode? Default: no.
-3. Individual or organisation Store account (affects the publisher name)?
+Decided (2026-12-07):
+
+- Runtime order: Claude Code, then Codex CLI, then Antigravity.
+- Store account: individual.
+
+Still open:
+
+- Should the portable build offer an optional "keep data next to the exe" mode (a true carry-on-a-USB-stick mode)? Default: no.
