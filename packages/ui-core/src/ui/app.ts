@@ -2240,7 +2240,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       resolveAsset: adapter.getAssetUrl
         ? (rel) => adapter.getAssetUrl!(rel, relPath).catch(() => null)
         : undefined,
-      openInTextEditorLabel: inline ? 'View source' : 'Open in text editor',
+      openInTextEditorLabel: inline ? 'View source' : 'Open in VS Code',
       sourceMode: inline ? 'inline' : 'external',
       renderSourceHtml: (text) => renderCodeBlockHtml(text, 'html'),
       onOpenInTextEditor: () => void adapter.openSourceFile?.(relPath, relPath),
@@ -2399,6 +2399,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             void adapter.openSourceFile?.(relPath);
           }
         },
+        onOpenInDefaultTab: adapter.openSourceFile
+          ? () => void adapter.openSourceFile!(relPath, relPath)
+          : undefined,
+        initialReviewMode: reviewMode,
         onQuoteFile: (suffix) => {
           const isAnchor = suffix?.startsWith('page=') || suffix?.startsWith('section=') || suffix?.startsWith('slide=');
           const ref = isAnchor ? `@${relPath}#${suffix}` : suffix ? `@${relPath} (Sheet: ${suffix})` : `@${relPath}`;
@@ -7110,6 +7114,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
       : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
+    activePreviewHandle?.setReviewMode?.(on);
     if (on) {
       hideSelectionBar();
       // Snips from the previous review were kept until now so the agent could still read them.
@@ -7424,6 +7429,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       startPoint: { clientX: e.clientX, clientY: e.clientY },
       onClick: () => {
         reviewSnipSelection = null;
+        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
         const wholeEmbedNote = () => {
           if (blockEl) addReviewNoteFromClick(blockEl);
           else {
@@ -7452,9 +7458,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onCancel: () => {
         reviewSnipSelection = null;
+        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
       },
       onSelect: ({ region, viewportRect }) => {
         reviewSnipSelection = null;
+        if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
         void (async () => {
           let captured: { blob: Blob; region: { x: number; y: number; width: number; height: number } };
           try {
@@ -7647,7 +7655,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
