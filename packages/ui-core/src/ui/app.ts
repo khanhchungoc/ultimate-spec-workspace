@@ -6926,22 +6926,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   function enhanceInlineImages() {
     docEl.querySelectorAll('img.spec-inline-img').forEach((node) => {
       const img = node as HTMLImageElement;
-      const rawSrc = img.getAttribute('src') ?? '';
-      if (!img.dataset.rawSrc) img.dataset.rawSrc = rawSrc;
-      const isRemoteOrData = /^(https?:|data:|blob:|vscode-webview-resource:)/i.test(rawSrc);
-      if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && activePath) {
-        void adapter
-          .getAssetUrl(rawSrc, activePath)
-          .then((resolvedUrl) => {
-            if (resolvedUrl && img.isConnected) {
-              img.src = resolvedUrl;
-            }
-          })
-          .catch(() => {
-            // Keep original src if resolution fails
-          });
-      }
-      img.addEventListener('error', () => {
+      if (img.dataset.sbImgEnhanced === '1') return;
+      img.dataset.sbImgEnhanced = '1';
+
+      const rawSrc = img.dataset.rawSrc || img.getAttribute('src') || '';
+      img.dataset.rawSrc = rawSrc;
+      const isRemoteOrData = /^(https?:|data:|blob:|vscode-webview-resource:|vscode-resource:)/i.test(rawSrc);
+      let resolvingAsset = false;
+
+      const clearMissingCard = () => {
+        img.style.display = '';
+        img.closest('.spec-image-figure')?.querySelector('.sb-image-missing-card')?.remove();
+      };
+
+      const showMissingCard = () => {
         if (!img.isConnected) return;
         const figure = img.closest('.spec-image-figure');
         if (figure && !figure.querySelector('.sb-image-missing-card')) {
@@ -6957,7 +6955,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           `;
           figure.prepend(card);
         }
+      };
+
+      img.addEventListener('load', () => {
+        if (!img.isConnected) return;
+        clearMissingCard();
       });
+      img.addEventListener('error', () => {
+        if (!img.isConnected || resolvingAsset) return;
+        showMissingCard();
+      });
+
+      if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && activePath) {
+        resolvingAsset = true;
+        void adapter
+          .getAssetUrl(rawSrc, activePath)
+          .then((resolvedUrl) => {
+            resolvingAsset = false;
+            if (!img.isConnected) return;
+            if (resolvedUrl) {
+              clearMissingCard();
+              img.src = resolvedUrl;
+            } else {
+              showMissingCard();
+            }
+          })
+          .catch(() => {
+            resolvingAsset = false;
+            if (img.isConnected && img.complete && img.naturalWidth === 0) {
+              showMissingCard();
+            }
+          });
+      } else if (img.complete && img.naturalWidth === 0) {
+        showMissingCard();
+      }
+
       img.style.cursor = 'zoom-in';
       img.addEventListener('click', (e) => {
         e.stopPropagation();
