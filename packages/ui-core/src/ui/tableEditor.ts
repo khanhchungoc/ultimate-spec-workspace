@@ -129,6 +129,19 @@ export function resolveInsertTarget(
   return hit;
 }
 
+/**
+ * Removes completely blank rows (all cells empty or whitespace-only) when committing a table,
+ * keeping at least one row when every row is blank so the Markdown table stays valid.
+ */
+export function pruneBlankTableRows(rows: readonly string[][]): string[][] {
+  if (rows.length <= 1) return rows.map((r) => [...r]);
+  const nonBlank = rows.filter((row) =>
+    row.some((cell) => cell.replace(/\u00a0/g, ' ').trim() !== '')
+  );
+  if (nonBlank.length > 0) return nonBlank.map((r) => [...r]);
+  return [[...rows[0]]];
+}
+
 export function mountTableEditor(
   blockEl: HTMLElement,
   block: SpecBlock,
@@ -1198,6 +1211,8 @@ export function mountTableEditor(
 
   const commit = () => {
     syncStateFromDom();
+    rows = pruneBlankTableRows(rows);
+    freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
     const md = serializeTableMarkdown(headers, alignments, rows);
     if (hasColWidths && haveWidthsChanged()) {
       callbacks.onWidthsChange?.([...colWidths]);
