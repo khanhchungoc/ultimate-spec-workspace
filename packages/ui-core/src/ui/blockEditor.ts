@@ -1,7 +1,7 @@
 import type { SpecBlock } from '../markdown/parser.ts';
 import { escapeHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
-import { fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
+import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import { highlightCode } from '../markdown/codeHighlight.ts';
@@ -716,6 +716,20 @@ export function mountVisualBlockEditor(
     const lang = block.lang ?? '';
     const wrapValue = (val: string) => (isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
     const initialVal = block.value ?? '';
+    let initialOffset: number | null =
+      callbacks.initialCaret === 'start' ? 0 : callbacks.initialCaret === 'end' ? initialVal.length : null;
+    if (initialOffset === null && callbacks.initialPoint) {
+      const codeEl = blockEl.querySelector('.spec-code')?.querySelector('code') as HTMLElement | null;
+      if (codeEl && !codeEl.closest('.spec-gherkin')) {
+        const hit = caretRangeNearPoint(codeEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
+        if (hit) {
+          const before = codeEl.ownerDocument.createRange();
+          before.selectNodeContents(codeEl);
+          before.setEnd(hit.startContainer, hit.startOffset);
+          initialOffset = Math.min(initialVal.length, before.toString().length);
+        }
+      }
+    }
     let cleanedUp = false;
 
     blockEl.innerHTML = '';
@@ -741,6 +755,12 @@ export function mountVisualBlockEditor(
     const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
     codeTextarea.focus();
+    if (isGherkin) {
+      if (callbacks.initialPoint) placeCaretNearPoint(codeTextarea, callbacks.initialPoint.x, callbacks.initialPoint.y);
+      else if (callbacks.initialCaret) placeCaretAtEdge(codeTextarea, callbacks.initialCaret);
+    } else if (initialOffset !== null) {
+      codeTextarea.setSelectionRange?.(initialOffset, initialOffset);
+    }
     requestAnimationFrame(() => positionFloatingToolbar(toolbar, codeTextarea));
 
     const cleanup = () => {

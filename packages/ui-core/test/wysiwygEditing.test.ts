@@ -1383,3 +1383,102 @@ test('Backspace at start of 2nd top-level list item splits into an editable para
   });
 });
 
+test('mountVisualBlockEditor places code textarea caret at clicked character offset when initialPoint is given', () => {
+  withMockDom((doc) => {
+    const blockEl = doc.createElement('div');
+    const pre = doc.createElement('pre');
+    pre.classList.add('spec-code');
+    const code = doc.createElement('code');
+    const txt = doc.createTextNode('Feature: Auth\nScenario: Login');
+    (txt as any).data = 'Feature: Auth\nScenario: Login';
+    txt.getBoundingClientRect = () => ({ top: 0, bottom: 20, left: 0, right: 50, width: 50, height: 20 });
+    code.appendChild(txt);
+    pre.appendChild(code);
+    blockEl.appendChild(pre);
+    doc.body.appendChild(blockEl);
+
+    // Mock Range.getBoundingClientRect and createTreeWalker on the probe range inside caretRangeNearPoint
+    const origCreateEl = (globalThis as any).document.createElement.bind((globalThis as any).document);
+    (globalThis as any).document.createElement = (tag: string) => {
+      const el = origCreateEl(tag);
+      if (tag === 'textarea') {
+        el.setSelectionRange = (s: number, e: number) => {
+          el.selectionStart = s;
+          el.selectionEnd = e;
+        };
+      }
+      return el;
+    };
+    const origCreateRange = doc.createRange.bind(doc);
+    doc.createTreeWalker = () => {
+      let done = false;
+      return {
+        nextNode: () => {
+          if (done) return null;
+          done = true;
+          return txt;
+        },
+      };
+    };
+    doc.createRange = () => {
+      const r = origCreateRange();
+      r.setStart = (n: any, o: number) => {
+        r.startContainer = n;
+        r.startOffset = o;
+      };
+      r.setEnd = (n: any, o: number) => {
+        r.endContainer = n;
+        r.endOffset = o;
+      };
+      r.toString = () => (r.endContainer === txt ? txt.data.slice(0, r.endOffset) : '');
+      r.getBoundingClientRect = () => {
+        const idx = r.startOffset ?? 0;
+        const line = idx >= 6 ? 1 : 0;
+        const col = idx >= 6 ? idx - 6 : idx;
+        return {
+          top: line * 20,
+          bottom: (line + 1) * 20,
+          left: col * 10,
+          right: (col + 1) * 10,
+          width: 10,
+          height: 20,
+        };
+      };
+      return r;
+    };
+
+    const prevTa = (globalThis as any).HTMLTextAreaElement;
+    const prevClear = (globalThis as any).window.clearTimeout;
+    const prevSet = (globalThis as any).window.setTimeout;
+    (globalThis as any).window.clearTimeout = clearTimeout;
+    (globalThis as any).window.setTimeout = setTimeout;
+    (globalThis as any).HTMLTextAreaElement = class {
+      get value() {
+        return '';
+      }
+      set value(_v: string) {}
+    };
+    try {
+      const handle = mountVisualBlockEditor(
+        blockEl as any,
+        { id: 'c1', type: 'code', startLine: 1, endLine: 3, raw: '```\nline1\nline2\n```', value: 'line1\nline2', lang: '' },
+        {
+          onSave: () => {},
+          onCancel: () => {},
+          initialPoint: { x: 22, y: 10 },
+        }
+      );
+
+      const ta = blockEl.querySelector('.sb-code-edit-textarea') as any;
+      assert.ok(ta);
+      assert.equal(ta.selectionStart, 2);
+      assert.equal(ta.selectionEnd, 2);
+      handle.cancel();
+    } finally {
+      (globalThis as any).HTMLTextAreaElement = prevTa;
+      (globalThis as any).window.clearTimeout = prevClear;
+      (globalThis as any).window.setTimeout = prevSet;
+    }
+  });
+});
+
