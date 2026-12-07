@@ -340,6 +340,8 @@ export interface StorageAdapter {
   openExternalUrl?(url: string): Promise<void>;
   /** Clear all locally persisted app data (reviewed copies, undo history, access history, settings, saved folder). */
   clearAllLocalData?(): Promise<void>;
+  /** Notify the host when the active file or diagram has unsaved edits (used by IDE hosts on tab close). */
+  dirtyStateChanged?(state: { dirty: boolean; path: string; content: string | null }): void;
 }
 
 export interface UndoHistorySnapshot {

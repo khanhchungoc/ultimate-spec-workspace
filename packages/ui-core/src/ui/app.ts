@@ -314,6 +314,15 @@ export function isEditableCtrlBTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** True when the active document, inline editor, or any mounted diagram has unsaved edits. */
+export function shouldPromptBeforeUnload(state: {
+  isDirty: boolean;
+  activeEditorDirty: boolean;
+  hasDirtyDiagrams: boolean;
+}): boolean {
+  return state.isDirty || state.activeEditorDirty || state.hasDirtyDiagrams;
+}
+
 /** Pure state derivation for the top bar's edit cluster (Undo/Redo, Discard, Save). */
 export function computeSaveUiState(input: {
   activePath: string;
@@ -366,6 +375,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
   let activeEditorDirty = false;
   let isDirty = false;
+  let lastReportedDirty = false;
   // Outside edits (AI agents, other tools) that arrived while the buffer had unsaved work.
   let pendingExternal: string | null = null;
   let keepMineFor: string | null = null;
@@ -3043,6 +3053,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       saveBtnEl.disabled = false;
       saveBtnEl.classList.add('primary', 'is-dirty');
       dirtyStatusEl.textContent = 'Unsaved diagram changes';
+    }
+    if (adapter.dirtyStateChanged) {
+      const dirty = Boolean(activePath) && hasUnsavedEdits();
+      if (dirty || lastReportedDirty) {
+        lastReportedDirty = dirty;
+        const content =
+          dirty && isDirty && !activeEditorDirty && dirtyDiagramHandles().length === 0
+            ? currentText
+            : null;
+        adapter.dirtyStateChanged({ dirty, path: activePath, content });
+      }
     }
     syncEditSep();
     scheduleReviewedCopySave();
@@ -7697,9 +7718,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) void saveDirtyDiagrams();
     else void saveToDisk();
   });
-  // Web version: closing or reloading the page with unsaved diagram edits asks first.
+  function hasUnsavedEdits(): boolean {
+    return shouldPromptBeforeUnload({
+      isDirty,
+      activeEditorDirty,
+      hasDirtyDiagrams: dirtyDiagramHandles().length > 0,
+    });
+  }
+
+  // Web version: closing or reloading the page with unsaved edits asks first.
   window.addEventListener('beforeunload', (e) => {
-    if (dirtyDiagramHandles().length > 0) e.preventDefault();
+    if (hasUnsavedEdits()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
   });
   cancelBtnEl.addEventListener('click', () => cancelWholeFile());
   undoBtnEl.addEventListener('click', () => performUndo());

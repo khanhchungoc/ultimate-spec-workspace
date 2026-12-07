@@ -1174,6 +1174,7 @@ function bindSpecBrowserWebview(
   };
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
+  let unsavedState: { path: string; content: string | null } | null = null;
   const localResourceRoots = [vscode.Uri.joinPath(context.extensionUri, 'media')];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     localResourceRoots.push(folder.uri);
@@ -1208,6 +1209,7 @@ function bindSpecBrowserWebview(
     if (!rel) return;
     // A hidden tab loads the moved file when it comes back, even if the message below is held up.
     currentRelPath = rel;
+    if (unsavedState) unsavedState = { ...unsavedState, path: rel };
     const movedTarget = resolveWorkspacePath(rel, fallbackRootDir);
     if (movedTarget) {
       specTabRegistry.setFile(webviewPanel, normalizeFsKey(movedTarget.resolved), rel);
@@ -1678,6 +1680,19 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'dirtyStateChanged': {
+          const dirty = msg.dirty === true;
+          const relPath = typeof msg.path === 'string' ? msg.path : '';
+          if (dirty && relPath) {
+            unsavedState = {
+              path: relPath,
+              content: typeof msg.content === 'string' ? msg.content : null,
+            };
+          } else {
+            unsavedState = null;
+          }
+          break;
+        }
         case 'openMergeEditor': {
           const rel = String(msg.relativePath ?? currentRelPath);
           const target = resolveWorkspacePath(rel, fallbackRootDir);
@@ -1929,6 +1944,8 @@ function bindSpecBrowserWebview(
 
   webviewPanel.onDidDispose(() => {
     disposed = true;
+    const pendingUnsaved = unsavedState;
+    unsavedState = null;
     searchAbort?.abort();
     searchAbort = null;
     clearTimeout(readyFallback);
@@ -1947,7 +1964,36 @@ function bindSpecBrowserWebview(
     themeSub.dispose();
     msgSub.dispose();
     onDispose?.();
+    if (pendingUnsaved) {
+      void promptUnsavedOnDispose(pendingUnsaved, fallbackRootDir);
+    }
   });
+}
+
+async function promptUnsavedOnDispose(
+  unsaved: { path: string; content: string | null },
+  fallbackRootDir: string
+): Promise<void> {
+  const fileName = path.basename(unsaved.path) || unsaved.path;
+  if (unsaved.content !== null) {
+    const choice = await vscode.window.showWarningMessage(
+      `Do you want to save the changes you made to ${fileName}?`,
+      { modal: true },
+      'Save',
+      "Don't Save"
+    );
+    if (choice === 'Save') {
+      const target = resolveWorkspacePath(unsaved.path, fallbackRootDir);
+      if (target) {
+        await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
+      }
+    }
+    return;
+  }
+  await vscode.window.showWarningMessage(
+    `${fileName} was closed with unsaved changes that could not be saved automatically.`,
+    { modal: true }
+  );
 }
 
 let standalonePanel: vscode.WebviewPanel | undefined;
@@ -2814,6 +2860,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       saveUndoHistory: (relativePath, snapshot) => callHost('saveUndoHistory', { relativePath, snapshot }),
       openExternalUrl: (url) => callHost('openExternalUrl', { url }),
       clearAllLocalData: () => callHost('clearAllLocalData'),
+      dirtyStateChanged: (state) => vscode.postMessage({ type: 'dirtyStateChanged', ...state }),
       viewReady: () => vscode.postMessage({ type: 'viewReady' }),
       saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
       clearReviewSnips: () => callHost('clearReviewSnips'),

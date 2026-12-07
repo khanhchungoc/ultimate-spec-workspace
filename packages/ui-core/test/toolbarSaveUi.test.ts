@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeSaveUiState } from '../src/ui/app.ts';
+import { computeSaveUiState, shouldPromptBeforeUnload } from '../src/ui/app.ts';
 
 test('computeSaveUiState hides Save and Discard when clean', () => {
   const clean = computeSaveUiState({
@@ -34,4 +34,42 @@ test('computeSaveUiState shows Save dot, Discard, and screen-reader status when 
   assert.equal(dirty.canUndo, true);
   assert.equal(dirty.canRedo, false);
   assert.equal(dirty.dirtyStatusText, 'Unsaved changes');
+});
+
+test('shouldPromptBeforeUnload is false when all edit sources are clean', () => {
+  assert.equal(
+    shouldPromptBeforeUnload({
+      isDirty: false,
+      activeEditorDirty: false,
+      hasDirtyDiagrams: false,
+    }),
+    false
+  );
+});
+
+test('shouldPromptBeforeUnload is true for document, inline editor, or diagram unsaved edits', () => {
+  assert.equal(
+    shouldPromptBeforeUnload({
+      isDirty: true,
+      activeEditorDirty: false,
+      hasDirtyDiagrams: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldPromptBeforeUnload({
+      isDirty: false,
+      activeEditorDirty: true,
+      hasDirtyDiagrams: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldPromptBeforeUnload({
+      isDirty: false,
+      activeEditorDirty: false,
+      hasDirtyDiagrams: true,
+    }),
+    true
+  );
 });
