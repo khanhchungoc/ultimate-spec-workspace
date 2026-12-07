@@ -289,8 +289,8 @@ const TREE_GAP = 4;
 export const TREE_MIN_INDENT = 8;
 /** The deepest open row keeps at least this much room for its name. */
 export const TREE_MIN_NAME = 140;
-/** Width besides indent and name: tree side padding (16), row padding (4 + 8), chevron + icon + gaps (40). */
-const TREE_CHROME = 16 + TREE_BASE_PAD + 8 + 2 * TREE_ICON + 2 * TREE_GAP;
+/** Width besides indent and name: tree side padding (8), row padding (4 + 4), chevron + icon + gaps (40). */
+const TREE_CHROME = 8 + TREE_BASE_PAD + 4 + 2 * TREE_ICON + 2 * TREE_GAP;
 
 /** Left padding of a file/folder row at this depth. */
 export function treeRowPadding(depth: number, step = TREE_INDENT): number {
