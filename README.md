@@ -1,5 +1,7 @@
 # Ultimate Spec Explorer
 
+**Language:** English · [Tiếng Việt](README.vi.md)
+
 **Created by a BA, for BAs (and everyone else).**
 
 Read, review and edit your specifications like a real document, with your AI assistant right beside you. Your files stay plain Markdown, so AI tools and Git keep working as before.
