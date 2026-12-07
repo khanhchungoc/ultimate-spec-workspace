@@ -192,9 +192,9 @@ test('outside edits to a diagram of the open document resend the diagrams', asyn
   await adapter.openFile('docs/a.md');
   await adapter.readFile('docs/a.md');
   await adapter.readHtmlDiagrams('docs/a.md', ['flow.html']);
-  await store.writeBytes('docs/flow.html', enc.encode('v2'));
+  await store.writeBytes('docs/flow.html', enc.encode('v2-updated'));
   await adapter.checkForChanges();
-  assert.deepEqual(events[0].htmlDiagrams, { 'flow.html': 'v2' });
+  assert.deepEqual(events[0].htmlDiagrams, { 'flow.html': 'v2-updated' });
 });
 
 test('new and deleted files refresh the file list', async () => {
