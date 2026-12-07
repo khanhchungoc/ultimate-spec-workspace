@@ -3,8 +3,8 @@ import { parseLocalMarkdownLink } from './linkSlicer.ts';
 
 /** Keys whose values are labels or lozenges (tags like `c4` are not file names), never references to another file. */
 const NO_LINK_KEYS = /^(title|status|state|stage|priority|tags?|labels?|keywords?|categor(y|ies))$/i;
-const ID_RE = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 const MARKDOWN_RE = /\.(md|markdown)$/i;
+const FILE_EXT_RE = /\.[a-z0-9]{1,10}$/i;
 const SHOWN_OTHERS = 4;
 
 export interface FrontmatterLink {
@@ -14,17 +14,8 @@ export interface FrontmatterLink {
   warning?: string;
 }
 
-/** `Customer Onboarding`, `customer_onboarding` and `customer-onboarding` are the same name. */
-function normalizeName(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
-
 function baseOf(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
-}
-
-function stemOf(path: string): string {
-  return baseOf(path).replace(MARKDOWN_RE, '');
 }
 
 function parentOf(path: string): string {
@@ -70,14 +61,13 @@ function pickClosest(
 }
 
 /**
- * Turns a front matter value into a link, or null when it does not point at anything.
+ * Turns a front matter value into a link, or null when it does not look like a link.
  *  - `https://…` links as is.
- *  - A path with slashes links when that file exists, from the open file's folder first, then from
- *    the workspace root. If the file has moved, the files whose path ends the same way, then the
- *    files with the same name, are used and a warning says the written path is out of date.
- *  - A bare name or ID (`Customer Onboarding`, `EP-12`) matches Markdown files by name, or for an
- *    ID by a name that starts with it (`EP-12-onboarding.md`).
- * With several matches the closest file wins, and a warning lists the others.
+ *  - A path with slashes or a filename with an extension (e.g. `epics/EP-12.md`, `glossary.md`)
+ *    links when that file exists, from the open file's folder first, then from the workspace root.
+ *    If the file has moved, the files whose path ends the same way, then the files with the same
+ *    name, are used and a warning says the written path is out of date.
+ * Plain words without a link format (e.g. `Get Policy Details`) are never auto-linked.
  */
 export function resolveFrontmatterLink(
   key: string,
@@ -91,15 +81,12 @@ export function resolveFrontmatterLink(
 
   if (value.includes('/')) return resolveSlashValue(value, currentPath, files);
 
-  const name = normalizeName(value);
-  if (!name) return null;
-  const isId = ID_RE.test(value);
-  const matches = files.filter((file) => {
-    if (file === currentPath || !MARKDOWN_RE.test(file)) return false;
-    const stem = normalizeName(stemOf(file));
-    return stem === name || (isId && stem.startsWith(`${name}-`));
-  });
-  return pickClosest(matches, currentPath, value);
+  const hash = value.indexOf('#');
+  const pathPart = hash === -1 ? value : value.slice(0, hash);
+  if (!/\s/.test(value) && FILE_EXT_RE.test(pathPart)) {
+    return resolveSlashValue(value, currentPath, files);
+  }
+  return null;
 }
 
 function resolveSlashValue(value: string, currentPath: string, files: readonly string[]): FrontmatterLink | null {
@@ -116,8 +103,12 @@ function resolveSlashValue(value: string, currentPath: string, files: readonly s
   const fromRoot = parseLocalMarkdownLink(`/${pathPart.replace(/^\.?\//, '')}`, currentPath).targetPath;
   for (const target of [fromDoc, fromRoot]) {
     if (!target) continue;
-    if (fileSet.has(target)) return { href: target === fromDoc ? value : relativePath(parentOf(currentPath), target) + fragment };
+    if (fileSet.has(target)) {
+      if (target === currentPath && !fragment) return null;
+      return { href: target === fromDoc ? value : relativePath(parentOf(currentPath), target) + fragment };
+    }
     if (!hasExtension && fileSet.has(`${target}.md`)) {
+      if (`${target}.md` === currentPath && !fragment) return null;
       return { href: relativePath(parentOf(currentPath), `${target}.md`) + fragment };
     }
   }

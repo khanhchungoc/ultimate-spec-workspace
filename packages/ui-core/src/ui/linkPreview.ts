@@ -143,6 +143,8 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let modalReqId = 0;
+  let currentModalParsed: ParsedLocalLink | null = null;
+  let modalBodyCleanup: (() => void) | void;
   // Links followed inside the sheet, so Back / Forward can retrace them.
   let modalTrail: ParsedLocalLink[] = [];
   let modalPos = -1;
@@ -222,25 +224,49 @@ export function createLinkActionController(
     }
   }
 
-  function closeModal(restoreFocus = true, keepTrail = false): void {
+  function closeModal(restoreFocus = true, immediate = false): void {
     modalReqId++;
-    if (!keepTrail) {
-      modalTrail = [];
-      modalPos = -1;
-    }
+    modalTrail = [];
+    modalPos = -1;
+    currentModalParsed = null;
     const prevFocus = modalPrevFocus;
     if (restoreFocus) {
       modalPrevFocus = null;
     }
+    modalBodyCleanup?.();
+    modalBodyCleanup = undefined;
     modalCleanup?.();
     modalCleanup = null;
-    activeModalBackdrop?.remove();
+    const closing = activeModalBackdrop;
     activeModalBackdrop = null;
     setModalScrollLock(false);
+    if (closing) {
+      closing.classList?.remove?.('is-open');
+      const win = doc.defaultView;
+      const reducedMotion = win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      const canAnimate = !immediate && !reducedMotion && typeof win?.getComputedStyle === 'function';
+      if (!canAnimate) {
+        closing.remove();
+      } else {
+        let removed = false;
+        const finishRemove = () => {
+          if (removed) return;
+          removed = true;
+          clearTimeout(fallbackTimer);
+          closing.removeEventListener('transitionend', onTransitionEnd);
+          closing.remove();
+        };
+        const onTransitionEnd = (e: Event) => {
+          if (e.target === closing) finishRemove();
+        };
+        const fallbackTimer = setTimeout(finishRemove, 260);
+        closing.addEventListener('transitionend', onTransitionEnd);
+      }
+    }
     if (restoreFocus) {
       restoreFocusTarget(prevFocus);
       restoreModalScroll();
-    } else if (!keepTrail) {
+    } else {
       savedModalScroll = null;
     }
   }
@@ -248,7 +274,7 @@ export function createLinkActionController(
   function closeAll(): void {
     closePopover(false);
     modalPrevFocus = null;
-    closeModal(false);
+    closeModal(false, true);
     docEl.querySelectorAll('.sb-link-accordion').forEach((el) => removeAccordion(el as HTMLElement));
   }
 
@@ -257,7 +283,8 @@ export function createLinkActionController(
     explicitPrevFocus?: HTMLElement | null,
     fromTrail = false
   ): Promise<void> {
-    if (!activeModalBackdrop) {
+    const isReusingSheet = Boolean(activeModalBackdrop);
+    if (!isReusingSheet) {
       modalPrevFocus = explicitPrevFocus ?? (doc.activeElement as HTMLElement | null);
       captureModalScroll();
       modalTrail = [];
@@ -268,92 +295,123 @@ export function createLinkActionController(
       modalTrail.push(parsed);
       modalPos = modalTrail.length - 1;
     }
-    closeModal(false, true);
     const reqId = ++modalReqId;
+    currentModalParsed = parsed;
     const targetLabel = formatLinkTargetLabel(parsed);
 
-    const backdrop = doc.createElement('div');
-    backdrop.className = 'sb-link-modal-backdrop';
+    let modal: HTMLElement;
+    if (!isReusingSheet) {
+      const backdrop = doc.createElement('div');
+      backdrop.className = 'sb-link-modal-backdrop';
 
-    const modal = doc.createElement('div');
-    modal.className = 'sb-link-modal';
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-label', targetLabel);
-    modal.setAttribute('data-read-only', 'true');
+      modal = doc.createElement('div');
+      modal.className = 'sb-link-modal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-label', targetLabel);
+      modal.setAttribute('data-read-only', 'true');
 
-    modal.innerHTML = sheetMarkup(
-      targetLabel,
-      'sb-link-modal-body sb-doc',
-      '<div class="sb-link-loading">Loading preview...</div>',
-      'Open in Tab',
-      true
-    );
+      modal.innerHTML = sheetMarkup(
+        targetLabel,
+        'sb-link-modal-body sb-doc',
+        '<div class="sb-link-loading">Loading preview...</div>',
+        'Open in Tab',
+        true
+      );
 
-    backdrop.appendChild(modal);
-    getOverlayHost().appendChild(backdrop);
-    activeModalBackdrop = backdrop;
-    setModalScrollLock(true);
+      backdrop.appendChild(modal);
+      getOverlayHost().appendChild(backdrop);
+      activeModalBackdrop = backdrop;
+      setModalScrollLock(true);
+      // Force layout before adding .is-open so backdrop opacity and sheet transform transition in.
+      void (backdrop as unknown as { offsetHeight?: number }).offsetHeight;
+      backdrop.classList?.add?.('is-open');
 
-    const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
-    closeBtn?.focus?.({ preventScroll: true });
+      const closeBtn = modal.querySelector('[data-link-act="close"]') as HTMLElement | null;
+      closeBtn?.focus?.({ preventScroll: true });
 
-    let bodyCleanup: (() => void) | void;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeModal(true);
-    };
-    doc.addEventListener('keydown', onKeyDown);
-    modalCleanup = () => {
-      doc.removeEventListener('keydown', onKeyDown);
-      bodyCleanup?.();
-    };
+      const step = (delta: number) => {
+        const next = modalTrail[modalPos + delta];
+        if (!next) return;
+        modalPos += delta;
+        void openModal(next, null, true);
+      };
 
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal(true);
-    });
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          closeModal(true);
+          return;
+        }
+        if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+          if (modalPos > 0) {
+            e.preventDefault();
+            step(-1);
+          }
+        }
+      };
+      doc.addEventListener('keydown', onKeyDown);
+      modalCleanup = () => {
+        doc.removeEventListener('keydown', onKeyDown);
+      };
 
-    closeBtn?.addEventListener('click', () => closeModal(true));
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeModal(true);
+      });
+
+      closeBtn?.addEventListener('click', () => closeModal(true));
+      modal.querySelector('[data-link-act="back"]')?.addEventListener('click', () => step(-1));
+      modal.querySelector('[data-link-act="forward"]')?.addEventListener('click', () => step(1));
+      modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
+        const active = currentModalParsed;
+        modalPrevFocus = null;
+        closeModal(false, true);
+        if (active) callbacks.onOpenInTab(active.targetPath, active.headingSlug);
+      });
+
+      const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
+      bodyEl.addEventListener('click', (e) => {
+        const active = currentModalParsed;
+        if (!active) return;
+        const targetAnchor = (e.target as HTMLElement | null)?.closest('a') as HTMLAnchorElement | null;
+        if (!targetAnchor) return;
+        const nestedHref = targetAnchor.getAttribute('href') ?? '';
+        const nestedParsed = parseLocalMarkdownLink(nestedHref, active.targetPath);
+        if (nestedParsed.isExternal) {
+          e.preventDefault();
+          openExternalLink(nestedHref);
+          return;
+        }
+        if (!nestedParsed.targetPath) return;
+        e.preventDefault();
+        void openModal(nestedParsed);
+      });
+    } else {
+      modal = activeModalBackdrop!.querySelector('.sb-link-modal') as HTMLElement;
+      modal.setAttribute('aria-label', targetLabel);
+      const titleEl = modal.querySelector('.sb-link-modal-title') as HTMLElement | null;
+      if (titleEl) titleEl.textContent = targetLabel;
+      modalBodyCleanup?.();
+      modalBodyCleanup = undefined;
+      const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
+      bodyEl.scrollTop = 0;
+      bodyEl.innerHTML = '<div class="sb-link-loading">Loading preview...</div>';
+    }
+
     const backBtn = modal.querySelector('[data-link-act="back"]') as HTMLButtonElement | null;
     const forwardBtn = modal.querySelector('[data-link-act="forward"]') as HTMLButtonElement | null;
     if (backBtn) backBtn.disabled = modalPos <= 0;
     if (forwardBtn) forwardBtn.disabled = modalPos >= modalTrail.length - 1;
-    const step = (delta: number) => {
-      const next = modalTrail[modalPos + delta];
-      if (!next) return;
-      modalPos += delta;
-      void openModal(next, null, true);
-    };
-    backBtn?.addEventListener('click', () => step(-1));
-    forwardBtn?.addEventListener('click', () => step(1));
-    modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
-      modalPrevFocus = null;
-      closeModal(false);
-      callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
-    });
 
     const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
-    bodyEl.addEventListener('click', (e) => {
-      const targetAnchor = (e.target as HTMLElement | null)?.closest('a') as HTMLAnchorElement | null;
-      if (!targetAnchor) return;
-      const nestedHref = targetAnchor.getAttribute('href') ?? '';
-      const nestedParsed = parseLocalMarkdownLink(nestedHref, parsed.targetPath);
-      if (nestedParsed.isExternal) {
-        e.preventDefault();
-        openExternalLink(nestedHref);
-        return;
-      }
-      if (!nestedParsed.targetPath) return;
-      e.preventDefault();
-      void openModal(nestedParsed);
-    });
-
     try {
       const cleanup = await mountLinkPreviewBody(bodyEl, parsed, callbacks, () => reqId !== modalReqId);
       if (reqId !== modalReqId) {
         cleanup?.();
         return;
       }
-      bodyCleanup = cleanup;
+      modalBodyCleanup = cleanup;
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
@@ -472,7 +530,7 @@ export function createLinkActionController(
     editBtn.title = 'Edit Link';
 
     // Web links (parsed === null) only offer Edit Link.
-    if (parsed) popover.append(openBtn, popupBtn, expandBtn);
+    if (parsed) popover.append(popupBtn, openBtn, expandBtn);
     if (opts.edit && callbacks.onEditLink) popover.append(editBtn);
     getOverlayHost().appendChild(popover);
     activePopover = popover;
@@ -490,7 +548,7 @@ export function createLinkActionController(
     popover.style.top = `${top}px`;
 
     // Hover must not steal focus from the document.
-    if (!opts.hover) (parsed ? openBtn : editBtn).focus?.();
+    if (!opts.hover) (parsed ? popupBtn : editBtn).focus?.();
 
     editBtn.addEventListener('click', () => {
       closePopover(false);
@@ -599,8 +657,8 @@ export function createLinkActionController(
       callbacks.onOpenInTab(parsed.targetPath, parsed.headingSlug);
       return true;
     }
-    if (insideAccordion || insideTable) {
-      showActionPopover(anchor, parsed, insideAccordion || insideTable);
+    if (insideAccordion) {
+      showActionPopover(anchor, parsed, true);
     } else {
       void openModal(parsed, anchor);
     }
