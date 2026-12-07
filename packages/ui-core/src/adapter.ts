@@ -276,7 +276,9 @@ export interface StorageAdapter {
   /** The host opened a file the spec browser cannot show while review mode is on. */
   onReviewNotice?(callback: (relPath: string) => void): void;
   /** Another file list (the VS Code sidebar) asked for a whole-file review note. */
-  onAddFileNoteRequest?(callback: (relativePath: string) => void): () => void;
+  onAddFileNoteRequest?(
+    callback: (relativePath: string, anchor?: { top: number; left: number; bottom: number; right: number }) => void
+  ): () => void;
   /** Rename, move, copy, delete, add files... (the file list's file management). */
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Files were moved, created or deleted by a file list: reload the tree. */

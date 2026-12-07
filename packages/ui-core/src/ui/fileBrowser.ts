@@ -518,17 +518,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     let n = 0;
     if (isDir) {
       const prefix = `${path}/`;
-      for (const [p, c] of review.counts) if (p.startsWith(prefix)) n += c;
+      for (const [p, c] of review.counts) if (p === path || p.startsWith(prefix)) n += c;
     } else {
       n = review.counts.get(path) ?? 0;
     }
     return reviewCountPillHtml(n);
   }
 
-  function reviewAddBtnHtml(path: string): string {
+  function reviewAddBtnHtml(path: string, isDir = false): string {
     if (!review.active || !host.onAddFileNote) return '';
     // Mouse affordance only; keyboard users press N on the focused row.
-    return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this whole file">${iconSvg('comment', 12)}</button>`;
+    const target = isDir ? 'folder' : 'file';
+    return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this ${target}">${iconSvg('comment', 12)}</button>`;
   }
 
   function copyPathBtnHtml(path: string, isDir = false): string {
@@ -568,7 +569,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         ? ''
         : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
       const dirManage = manageAttrs(n.path);
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      const dirReviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this folder"' : '';
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirReviewTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
@@ -1034,10 +1036,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
   treeEl.addEventListener('keydown', (e) => {
     if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path]') as HTMLElement | null;
-      if (row?.dataset.openPath) {
+      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path], .sb-tree-item[data-toggle-dir]') as HTMLElement | null;
+      const targetPath = row?.dataset.openPath || row?.dataset.toggleDir;
+      if (row && targetPath) {
         e.preventDefault();
-        requestFileNote(row.dataset.openPath, row);
+        requestFileNote(targetPath, row);
         return;
       }
     }
