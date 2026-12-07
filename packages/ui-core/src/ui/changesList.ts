@@ -165,6 +165,7 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
 
   let state: ChangesListState = { items: [], activePath: '' };
   let panelOpen = false;
+  let autoOpened = false;
   let suspended = false;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -217,11 +218,20 @@ export function createChangesList(doc: Document, cb: ChangesListCallbacks): Chan
     state = next;
     const none = next.items.length === 0;
     root.hidden = suspended || (none && toast.hidden);
-    if (none) applyOpen(false);
+    let didOpen = false;
+    if (none) {
+      autoOpened = false;
+      applyOpen(false);
+    } else if (!autoOpened) {
+      // Slide into full view when changes first appear; stay minimised once the user dismisses it.
+      autoOpened = true;
+      applyOpen(true);
+      didOpen = true;
+    }
     label.hidden = none || panelOpen;
     labelText.textContent = changesLabelText(next.items);
     label.classList.toggle('is-changing', next.items.some((i) => i.changing));
-    refreshPanel();
+    if (!didOpen) refreshPanel();
   }
 
   panel.addEventListener('click', (e) => {

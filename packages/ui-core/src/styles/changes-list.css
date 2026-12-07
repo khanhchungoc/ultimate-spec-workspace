@@ -23,10 +23,10 @@
   align-items: center;
   gap: var(--space-8);
   padding: var(--space-4) var(--space-12);
-  border: 1px solid color-mix(in srgb, var(--sb-accent) 45%, var(--sb-border));
+  border: 1px solid var(--sb-accent);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-surface));
-  color: var(--sb-fg);
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
   box-shadow: var(--shadow-lg);
   font: inherit;
   font-weight: 500;
@@ -34,7 +34,7 @@
 }
 
 .sb-changes-label:hover {
-  background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-surface));
+  background: color-mix(in srgb, var(--sb-accent) 88%, var(--sb-fg));
 }
 
 .sb-changes-label:focus-visible,
@@ -47,11 +47,11 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--sb-accent);
+  background: var(--sb-accent-fg);
 }
 
 .sb-changes-label.is-changing .sb-changes-dot {
-  background: var(--sb-accent);
+  background: var(--sb-accent-fg);
   animation: sbChangesPulse 1.2s ease-in-out infinite;
 }
 
@@ -63,10 +63,30 @@
   flex-direction: column;
   box-sizing: border-box;
   background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
+  border: 1px solid color-mix(in srgb, var(--sb-accent) 28%, var(--sb-border));
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    display 0.22s ease-out,
+    opacity 0.22s ease-out,
+    translate 0.22s ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .sb-changes-panel {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+.sb-changes-panel[hidden] {
+  display: none;
+  opacity: 0;
+  translate: 0 16px;
 }
 
 .sb-changes-header {
@@ -74,8 +94,8 @@
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
-  border-bottom: 1px solid var(--sb-border);
-  background: color-mix(in srgb, var(--sb-accent) 7%, var(--sb-surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--sb-accent) 22%, var(--sb-border));
+  background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-surface));
 }
 
 .sb-changes-footer {
@@ -118,22 +138,21 @@
   font-weight: 600;
 }
 
-/* Accept / Reject appear only for the row under the pointer or keyboard focus. */
+/* Accept / Reject appear only for the row under the pointer or keyboard focus, without leaving a gap when hidden. */
 .sb-changes-actions {
-  display: inline-flex;
+  display: none;
   flex: none;
   gap: 2px;
-  visibility: hidden;
 }
 
 .sb-changes-file-row:hover .sb-changes-actions,
 .sb-changes-file-row:focus-within .sb-changes-actions {
-  visibility: visible;
+  display: inline-flex;
 }
 
 @media (hover: none) {
   .sb-changes-actions {
-    visibility: visible;
+    display: inline-flex;
   }
 }
 
@@ -266,7 +285,7 @@
   gap: var(--space-8);
   padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12);
   background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
+  border: 1px solid color-mix(in srgb, var(--sb-accent) 28%, var(--sb-border));
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
 }
@@ -280,5 +299,20 @@
   .sb-changes-label.is-changing .sb-changes-dot,
   .sb-changes-updating {
     animation: none;
+  }
+
+  .sb-changes-panel {
+    translate: none;
+    transition-duration: 0.1s;
+  }
+
+  @starting-style {
+    .sb-changes-panel {
+      translate: none;
+    }
+  }
+
+  .sb-changes-panel[hidden] {
+    translate: none;
   }
 }
