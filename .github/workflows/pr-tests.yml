@@ -4,15 +4,18 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   scoped-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -22,8 +25,10 @@ jobs:
 
       - name: Plan scoped tests
         id: plan
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          OUTPUT=$(node scripts/run-scoped-tests.mjs --base "origin/${{ github.base_ref }}" --dry-run)
+          OUTPUT=$(node scripts/run-scoped-tests.mjs --base "origin/${BASE_REF}" --dry-run)
           echo "$OUTPUT"
           if echo "$OUTPUT" | grep -q "E2E scope: none"; then
             echo "needs_e2e=false" >> "$GITHUB_OUTPUT"
@@ -36,4 +41,6 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run scoped unit and E2E tests
-        run: node scripts/run-scoped-tests.mjs --base "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/run-scoped-tests.mjs --base "origin/${BASE_REF}"

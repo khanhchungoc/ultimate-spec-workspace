@@ -566,12 +566,12 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
       value: frontmatter.value,
     });
   }
-  const linkDefinitions: LinkDefinitions = {};
+  const linkDefinitions: LinkDefinitions = Object.create(null);
   for (const node of tree.children ?? []) {
     if (node.type === 'definition') {
       const key = String(node.identifier ?? '').trim().toLowerCase();
       const url = typeof node.url === 'string' ? node.url : '';
-      if (key && url && !linkDefinitions[key]) {
+      if (key && url && !Object.hasOwn(linkDefinitions, key)) {
         linkDefinitions[key] = node.title ? { url, title: String(node.title) } : { url };
       }
     }

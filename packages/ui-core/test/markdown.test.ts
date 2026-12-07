@@ -419,4 +419,15 @@ test('test-artifacts Sample badge image path resolves to an existing asset and r
   assert.ok(html.includes('<a href="./domains/payments/checkout/rules/validation-rules.md#validation-rules" data-spec-link="true">Validation Rules</a>'));
 });
 
-
+test('renderMarkdownDocument ignores Object.prototype keys in reference links and images', () => {
+  const md = [
+    'See [constructor], [toString], [__proto__], [x][constructor], and ![img][__proto__].',
+    '',
+    '[real]: https://example.com',
+  ].join('\n');
+  const html = renderMarkdownDocument(md);
+  assert.ok(html.includes('[constructor]'));
+  assert.ok(html.includes('[toString]'));
+  assert.ok(html.includes('[__proto__]'));
+  assert.ok(html.includes('![img][__proto__]'));
+});
