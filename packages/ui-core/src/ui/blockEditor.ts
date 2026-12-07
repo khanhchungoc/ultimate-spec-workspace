@@ -50,8 +50,12 @@ export interface BlockEditorCallbacks {
   initialCaret?: 'start' | 'end';
   /** Rich-text blocks only: insert a new block after this block when Enter is pressed at its end. */
   onEnterAtEnd?: () => boolean;
-  /** Paragraph blocks only: split into two paragraph blocks when Enter is pressed. */
-  onSplitParagraph?: (beforeMd: string, afterMd: string) => boolean;
+  /** Paragraph/list blocks: split into blocks when Enter or Backspace exits a list item. */
+  onSplitParagraph?: (
+    beforeMd: string,
+    afterMd: string,
+    options?: { insertBlankBetween?: boolean }
+  ) => boolean;
   /** Paragraph blocks only: live Markdown trigger (`# `, `- `, `1. `, `- [ ] `, `> `, `---`, ```` ``` ````). */
   onLiveBlockConvert?: (markdown: string, trigger: LiveMarkdownTrigger) => boolean;
   /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
@@ -1092,7 +1096,19 @@ export function mountVisualBlockEditor(
       ) {
         const sel = typeof window !== 'undefined' ? window.getSelection() : null;
         const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
-        const li = range && range.collapsed ? findClosestListItem(range.startContainer, targetEl) : null;
+        let li = range && range.collapsed ? findClosestListItem(range.startContainer, targetEl) : null;
+        if (!li && range && range.collapsed && range.startContainer.nodeType === 1) {
+          const containerEl = range.startContainer as HTMLElement;
+          const tag = containerEl.tagName.toLowerCase();
+          if (tag === 'ul' || tag === 'ol') {
+            const candidate =
+              containerEl.childNodes[range.startOffset] ??
+              containerEl.childNodes[Math.max(0, range.startOffset - 1)];
+            if (candidate?.nodeType === 1 && (candidate as HTMLElement).tagName.toLowerCase() === 'li') {
+              li = candidate as HTMLElement;
+            }
+          }
+        }
         if (li && range) {
           if (isListItemEmpty(li)) {
             e.preventDefault();
@@ -1109,34 +1125,51 @@ export function mountVisualBlockEditor(
               }
               return;
             }
-            if (parentList) {
+            if (parentList && callbacks.onSplitParagraph) {
               const items = Array.from(parentList.children).filter(
                 (c): c is HTMLElement => c.tagName.toLowerCase() === 'li'
               );
               const liIdx = items.indexOf(li);
               const beforeCount = liIdx > 0 ? liIdx : 0;
               const afterItems = liIdx >= 0 ? items.slice(liIdx + 1) : [];
-              if (beforeCount > 0 && afterItems.length === 0 && callbacks.onSplitParagraph) {
-                li.remove();
-                const beforeMd = htmlToMarkdown(blockEl, 'list');
-                if (callbacks.onSplitParagraph(beforeMd, '')) return;
-              }
-              if (beforeCount > 0 && afterItems.length > 0 && callbacks.onSplitParagraph) {
-                li.remove();
+              const buildAfterListMd = (trailing: HTMLElement[]): string => {
                 const afterList = parentList.cloneNode(false) as HTMLElement;
                 if (afterList.tagName.toLowerCase() === 'ol') {
                   const startAttr = Number(parentList.getAttribute('start'));
                   const baseStart = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
                   afterList.setAttribute('start', String(baseStart + beforeCount));
                 }
-                for (const afterLi of afterItems) {
+                for (const afterLi of trailing) {
                   afterList.appendChild(afterLi);
                 }
                 const tempHost = parentList.ownerDocument.createElement('div');
                 tempHost.appendChild(afterList);
-                const beforeMd = htmlToMarkdown(blockEl, 'list');
-                const afterMd = htmlToMarkdown(tempHost, 'list');
-                if (callbacks.onSplitParagraph(beforeMd, afterMd)) return;
+                return htmlToMarkdown(tempHost, 'list');
+              };
+              const childLists = Array.from(li.children).filter((c) => {
+                const t = c.tagName.toLowerCase();
+                return t === 'ul' || t === 'ol';
+              });
+              li.remove();
+              const beforeMd = beforeCount > 0 ? htmlToMarkdown(blockEl, 'list') : '';
+              const afterParts: string[] = [];
+              if (childLists.length > 0) {
+                const childHost = parentList.ownerDocument.createElement('div');
+                childLists.forEach((cl) => childHost.appendChild(cl));
+                const childMd = htmlToMarkdown(childHost, 'list');
+                if (childMd) afterParts.push(childMd);
+              }
+              if (afterItems.length > 0) {
+                const afterListMd = buildAfterListMd(afterItems);
+                if (afterListMd) afterParts.push(afterListMd);
+              }
+              const afterMd = afterParts.join('\n\n');
+              if (
+                callbacks.onSplitParagraph(beforeMd, afterMd, {
+                  insertBlankBetween: afterParts.length > 0,
+                })
+              ) {
+                return;
               }
             }
             if (callbacks.onEnterAtEnd?.()) return;
@@ -1169,16 +1202,19 @@ export function mountVisualBlockEditor(
         e.preventDefault();
         return;
       }
-      const atListBlockStart =
+      const isTopLevelListBackspace =
         e.key === 'Backspace' &&
         !e.shiftKey &&
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
         !e.isComposing &&
-        Boolean(callbacks.onEdgeDelete) &&
-        isCaretAtBlockEdge(targetEl, 'start');
-      if (handleListIndentKeyDown(e, targetEl, checkVisualDirty, { allowUnwrapOnBackspace: !atListBlockStart })) {
+        block.type === 'list';
+      if (
+        handleListIndentKeyDown(e, targetEl, checkVisualDirty, {
+          allowUnwrapOnBackspace: !isTopLevelListBackspace,
+        })
+      ) {
         return;
       }
       if (
@@ -1197,7 +1233,79 @@ export function mountVisualBlockEditor(
           return;
         }
       }
-      if (atListBlockStart && handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
+      if (isTopLevelListBackspace && callbacks.onSplitParagraph) {
+        const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        const li = range && range.collapsed ? findClosestListItem(range.startContainer, targetEl) : null;
+        if (li && li.parentElement === targetEl) {
+          // Only unwrap to a real paragraph block when the caret is at the very start of `li`.
+          const probe = li.ownerDocument.createRange();
+          probe.selectNodeContents(li);
+          probe.setEnd(range!.startContainer, range!.startOffset);
+          const beforeText = probe.toString().replace(/[\u00a0\u200B-\u200D\uFEFF]/g, '').trim();
+          const hasLeadingMedia = Boolean(probe.cloneContents().querySelector('img'));
+          if (beforeText === '' && !hasLeadingMedia) {
+            e.preventDefault();
+            e.stopPropagation();
+            const parentList = targetEl;
+            const items = Array.from(parentList.children).filter(
+              (c): c is HTMLElement => c.tagName.toLowerCase() === 'li'
+            );
+            const liIdx = items.indexOf(li);
+            const beforeCount = liIdx > 0 ? liIdx : 0;
+            const afterItems = liIdx >= 0 ? items.slice(liIdx + 1) : [];
+            const pHost = parentList.ownerDocument.createElement('div');
+            const pEl = parentList.ownerDocument.createElement('p');
+            const nestedLists: HTMLElement[] = [];
+            for (const child of Array.from(li.childNodes)) {
+              if (child.nodeType === 1) {
+                const el = child as HTMLElement;
+                const tag = el.tagName.toLowerCase();
+                if (tag === 'ul' || tag === 'ol') {
+                  nestedLists.push(el);
+                  continue;
+                }
+                if (el.classList?.contains('spec-task-row')) {
+                  const span = el.querySelector('span');
+                  if (span) {
+                    while (span.firstChild) pEl.appendChild(span.firstChild);
+                  }
+                  continue;
+                }
+              }
+              pEl.appendChild(child);
+            }
+            pHost.appendChild(pEl);
+            const pMd = htmlToMarkdown(pHost, 'paragraph');
+            const trailingParts: string[] = [];
+            if (pMd) trailingParts.push(pMd);
+            if (nestedLists.length > 0) {
+              const nlHost = parentList.ownerDocument.createElement('div');
+              nestedLists.forEach((nl) => nlHost.appendChild(nl));
+              const nlMd = htmlToMarkdown(nlHost, 'list');
+              if (nlMd) trailingParts.push(nlMd);
+            }
+            if (afterItems.length > 0) {
+              const afterList = parentList.cloneNode(false) as HTMLElement;
+              if (afterList.tagName.toLowerCase() === 'ol') {
+                const startAttr = Number(parentList.getAttribute('start'));
+                const baseStart = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
+                afterList.setAttribute('start', String(baseStart + beforeCount));
+              }
+              afterItems.forEach((item) => afterList.appendChild(item));
+              const afterHost = parentList.ownerDocument.createElement('div');
+              afterHost.appendChild(afterList);
+              const afterListMd = htmlToMarkdown(afterHost, 'list');
+              if (afterListMd) trailingParts.push(afterListMd);
+            }
+            li.remove();
+            const beforeMd = beforeCount > 0 ? htmlToMarkdown(blockEl, 'list') : '';
+            const afterMd = trailingParts.join('\n\n');
+            if (callbacks.onSplitParagraph(beforeMd, afterMd)) return;
+          }
+        }
+      }
+      if (isTopLevelListBackspace && handleListIndentKeyDown(e, targetEl, checkVisualDirty)) {
         return;
       }
       handleEditorFormattingShortcut(e, {
