@@ -785,3 +785,38 @@ test('createAddressBar Backspace on empty input and Escape step out of folder se
   assert.equal(el.classList.contains('is-open'), false);
   bar.destroy();
 });
+
+test('createAddressBar hides Ctrl+L shortcut when input text overflows', () => {
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input') as unknown as {
+    value: string;
+    clientWidth: number;
+    scrollWidth: number;
+  };
+  const shortcut = el.querySelector('.sb-addr-shortcut');
+
+  input.clientWidth = 120;
+  input.scrollWidth = 120;
+  bar.setPath('short.md');
+  assert.equal(shortcut.hidden, false);
+
+  input.scrollWidth = 240;
+  bar.setPath('docs/architecture/very-long-spec-filename.md');
+  assert.equal(shortcut.hidden, true);
+
+  input.scrollWidth = 80;
+  bar.setPath('a.md');
+  assert.equal(shortcut.hidden, false);
+  bar.destroy();
+});
