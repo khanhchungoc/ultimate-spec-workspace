@@ -73,7 +73,7 @@ export interface FileBrowserViewHost {
   getReviewState?(): Promise<ReviewSyncState>;
   onReviewState?(callback: (state: ReviewSyncState) => void): () => void;
   /** Ask the spec browser in review mode to add a whole-file note. */
-  addFileNote?(relativePath: string): void;
+  addFileNote?(relativePath: string, anchor?: { top: number; left: number; bottom: number; right: number }): void;
   /** File management (same as the Files drawer). */
   fileOp?(op: FileOp): Promise<FileOpResult>;
   /** Delegate right-click menu to VS Code's native `webview/context` menu. */
@@ -140,7 +140,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     openInNewTab: host.openInNewTab ? (path, headingSlug) => void host.openInNewTab!(path, headingSlug) : undefined,
     saveExpandedDirs: (dirs) => host.saveExpandedDirs(dirs),
     saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
-    onAddFileNote: host.addFileNote ? (path) => host.addFileNote?.(path) : undefined,
+    onAddFileNote: host.addFileNote ? (path, anchor) => host.addFileNote?.(path, anchor) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
     nativeContextMenu: host.nativeContextMenu,
     searchFolder: host.searchInFolder ? (relPath) => host.searchInFolder!(relPath) : undefined,
