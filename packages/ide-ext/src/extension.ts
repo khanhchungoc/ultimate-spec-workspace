@@ -10,6 +10,7 @@ import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { hasVsCodeViewer, type CustomEditorContribution } from './editorAssociations';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
+import { isInsideRoot, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode } from './specTree';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
@@ -186,15 +187,6 @@ const DEFAULT_SETTINGS = {
   diffMode: 'sticky',
 };
 
-interface FileTreeNode {
-  name: string;
-  path: string;
-  kind: 'file' | 'dir';
-  children?: FileTreeNode[];
-  /** Folder not read yet (dependency / build folder): the list asks for it with `listDir` when opened. */
-  lazy?: boolean;
-}
-
 interface ResolvedWorkspacePath {
   rootDir: string;
   resolved: string;
@@ -208,69 +200,10 @@ function isPreviewableSpecFile(fileName: string): boolean {
   return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
 }
 
-function resolveRealPath(targetPath: string): string | null {
-  const abs = path.resolve(targetPath);
-  try {
-    return fs.realpathSync(abs);
-  } catch {
-    try {
-      if (fs.lstatSync(abs).isSymbolicLink()) return null;
-    } catch {
-      // Target does not exist yet: resolve the nearest existing ancestor below.
-    }
-    const tail: string[] = [];
-    let cur = abs;
-    while (true) {
-      const parent = path.dirname(cur);
-      if (parent === cur) return null;
-      tail.unshift(path.basename(cur));
-      cur = parent;
-      try {
-        const realAncestor = fs.realpathSync(cur);
-        return path.join(realAncestor, ...tail);
-      } catch {
-        try {
-          if (fs.lstatSync(cur).isSymbolicLink()) return null;
-        } catch {
-          // Keep walking up until an existing ancestor is found.
-        }
-      }
-    }
-  }
-}
-
-function isInsideRoot(targetPath: string, rootDir: string): boolean {
-  let realRoot: string;
-  try {
-    realRoot = fs.realpathSync(path.resolve(rootDir));
-  } catch {
-    return false;
-  }
-  const realTarget = resolveRealPath(targetPath);
-  if (!realTarget) return false;
-  let normalizedRoot = path.resolve(realRoot);
-  let normalizedTarget = path.resolve(realTarget);
-  if (process.platform === 'win32') {
-    normalizedRoot = normalizedRoot.toLowerCase();
-    normalizedTarget = normalizedTarget.toLowerCase();
-  }
-  const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : normalizedRoot + path.sep;
-  return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(rootWithSep);
-}
-
 function isProtectedConfigPath(targetPath: string, rootDir: string): boolean {
   const rel = normalizeSlashes(path.relative(path.resolve(rootDir), path.resolve(targetPath)));
   const segments = rel.split('/').filter(Boolean);
   return segments.some((seg) => PROTECTED_CONFIG_DIRS.has(seg.toLowerCase()));
-}
-
-/** Return filesystem metadata without a separate existence probe. */
-async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
-  try {
-    return await fs.promises.stat(fsPath);
-  } catch {
-    return undefined;
-  }
 }
 
 const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
@@ -391,37 +324,7 @@ async function walkSpecTree(
   depth = Infinity,
   lazy: LazyDirMatcher | null = depth > 1 ? lazyDirsFor(rootPath, true) : null
 ): Promise<FileTreeNode[]> {
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  const dirs: FileTreeNode[] = [];
-  const files: FileTreeNode[] = [];
-
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-    const rel = normalizeSlashes(path.relative(rootPath, fullPath));
-    if (isExcluded(rel)) continue;
-    const nodePath = prefix ? `${prefix}/${rel}` : rel;
-
-    if (entry.isDirectory()) {
-      if (depth <= 1 || lazy?.isLazyDir(rel)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true });
-        continue;
-      }
-      const children = await walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy);
-      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children });
-    } else if (entry.isFile()) {
-      files.push({ name: entry.name, path: nodePath, kind: 'file' });
-    }
-  }
-
-  dirs.sort((a, b) => a.name.localeCompare(b.name));
-  files.sort((a, b) => a.name.localeCompare(b.name));
-  return [...dirs, ...files];
+  return walkSpecTreeCore(dirPath, rootPath, prefix, isExcluded, depth, lazy);
 }
 
 /** Every file in the workspace (absolute paths), searched for links on moves. */
