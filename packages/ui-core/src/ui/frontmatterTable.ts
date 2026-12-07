@@ -4,7 +4,9 @@ import {
   formatPickedDate,
   moveFrontmatterField,
   parseDateValue,
+  renameFrontmatterField,
   spliceFrontmatterList,
+  spliceFrontmatterMultiline,
   spliceFrontmatterValue,
 } from '../markdown/frontmatter.ts';
 import type { DateValue } from '../markdown/frontmatter.ts';
@@ -30,6 +32,19 @@ export interface FrontmatterTableOptions {
 }
 
 const KEY_RE = /^[A-Za-z0-9_.-]+$/;
+
+/** Strips the shared child indent from lines 1..N (line 0 was trimmed by parseYamlFrontmatter). */
+function dedentMultilineText(raw: string): string {
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  if (lines.length <= 1) return raw;
+  const tailIndents = lines
+    .slice(1)
+    .filter((l) => l.trim() !== '')
+    .map((l) => l.match(/^(\s*)/)?.[1].length ?? 0);
+  const strip = tailIndents.length > 0 ? Math.min(...tailIndents) : 0;
+  if (strip === 0) return lines.join('\n');
+  return [lines[0], ...lines.slice(1).map((l) => (l.trim() === '' ? '' : l.slice(strip)))].join('\n');
+}
 
 /** What a value shows while it is being edited: the text, or a list as `a, b, c`. */
 const editText = (entry: FrontmatterEntry): string =>
@@ -307,8 +322,53 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     row.dataset.rowIdx = String(idx);
     const keyCell = document.createElement('td');
     const key = document.createElement('code');
-    key.className = 'sb-fm-crud-key';
+    key.className = 'sb-fm-crud-key sb-cell-editable';
     key.textContent = entry.key;
+    key.contentEditable = 'true';
+    key.setAttribute('role', 'textbox');
+    key.setAttribute('aria-label', `${entry.key} key`);
+    key.tabIndex = 0;
+    {
+      let done = false;
+      const commitKey = () => {
+        if (done) return;
+        done = true;
+        const nextKey = (key.textContent ?? '').trim();
+        if (nextKey === entry.key) {
+          key.textContent = entry.key;
+          return;
+        }
+        if (!KEY_RE.test(nextKey) || entries.some((e) => e.key === nextKey)) {
+          setError(describeFieldNameProblem(nextKey));
+          key.textContent = entry.key;
+          return;
+        }
+        setError('');
+        const next = renameFrontmatterField(getText(), entry.key, nextKey);
+        if (next !== null && next !== getText()) apply(next);
+        else render();
+      };
+      key.addEventListener('focus', () => {
+        done = false;
+      });
+      key.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+          e.stopPropagation();
+          return;
+        }
+        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+          e.preventDefault();
+          commitKey();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          done = true;
+          setError('');
+          key.textContent = entry.key;
+          key.blur();
+        }
+      });
+      key.addEventListener('blur', commitKey);
+    }
     keyCell.appendChild(key);
 
     const valueCell = document.createElement('td');
@@ -327,9 +387,11 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     value.contentEditable = String(editable && !isLink);
     value.setAttribute('role', 'textbox');
     value.setAttribute('aria-label', `${entry.key} value`);
-    value.tabIndex = editable && !isLink ? 0 : -1;
+    value.tabIndex = (editable || entry.multiline) && !isLink ? 0 : -1;
     if (editable) {
       value.dataset.placeholder = 'value';
+    } else if (entry.multiline) {
+      value.title = 'Click to edit';
     } else {
       value.title = 'Edit this value in Raw YAML';
       value.setAttribute('aria-readonly', 'true');
@@ -382,6 +444,52 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         }
       });
       value.addEventListener('blur', commit);
+    } else if (entry.multiline) {
+      const startMultilineEdit = () => {
+        if (valueCell.querySelector('.sb-fm-multiline-input')) return;
+        const initialBody = dedentMultilineText(entry.text ?? '');
+        const ta = document.createElement('textarea');
+        ta.className = 'sb-fm-multiline-input';
+        ta.value = initialBody;
+        ta.rows = Math.max(2, initialBody.split('\n').length);
+        ta.spellcheck = false;
+        ta.setAttribute('aria-label', `${entry.key} YAML value`);
+        let done = false;
+        const commit = () => {
+          if (done) return;
+          done = true;
+          const next = spliceFrontmatterMultiline(getText(), entry.key, ta.value);
+          if (next !== null && next !== getText()) apply(next);
+          else render();
+        };
+        ta.addEventListener('input', () => {
+          ta.rows = Math.max(2, ta.value.split('\n').length);
+        });
+        ta.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
+            e.stopPropagation();
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            commit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            done = true;
+            render();
+          }
+        });
+        ta.addEventListener('blur', commit);
+        valueCell.replaceChildren(ta);
+        ta.focus();
+      };
+      value.addEventListener('click', startMultilineEdit);
+      value.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          startMultilineEdit();
+        }
+      });
     }
     return row;
   };

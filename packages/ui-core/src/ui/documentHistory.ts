@@ -3,9 +3,17 @@ export interface DocumentHistorySnapshot {
   index: number;
 }
 
+export type HistoryEditKind = 'insert' | 'delete' | 'discrete';
+
+export interface HistoryPushOptions {
+  coalesce?: boolean;
+  kind?: HistoryEditKind;
+  now?: number;
+}
+
 export interface DocumentHistory {
   reset: (initialContent: string) => void;
-  push: (content: string) => boolean;
+  push: (content: string, options?: HistoryPushOptions) => boolean;
   canUndo: () => boolean;
   canRedo: () => boolean;
   undo: () => string | null;
@@ -15,21 +23,43 @@ export interface DocumentHistory {
   restoreSnapshot: (snapshot: DocumentHistorySnapshot | null | undefined, currentText: string) => boolean;
 }
 
+const COALESCE_WINDOW_MS = 1000;
+
 /**
  * Maintains per-document undo/redo text snapshots for editable spec files.
  */
 export function createDocumentHistory(maxEntries = 50): DocumentHistory {
   const entries: string[] = [];
   let index = -1;
+  let lastCoalesceKind: 'insert' | 'delete' | null = null;
+  let lastCoalesceAt = 0;
 
   return {
     reset(initialContent: string) {
       entries.length = 0;
       entries.push(initialContent);
       index = 0;
+      lastCoalesceKind = null;
+      lastCoalesceAt = 0;
     },
-    push(content: string) {
+    push(content: string, options?: HistoryPushOptions) {
       if (index >= 0 && entries[index] === content) return false;
+      const now = options?.now ?? Date.now();
+      const kind = options?.kind ?? 'discrete';
+      const canMerge =
+        Boolean(options?.coalesce) &&
+        (kind === 'insert' || kind === 'delete') &&
+        lastCoalesceKind === kind &&
+        index > 0 &&
+        index === entries.length - 1 &&
+        now - lastCoalesceAt <= COALESCE_WINDOW_MS;
+
+      if (canMerge) {
+        entries[index] = content;
+        lastCoalesceAt = now;
+        return true;
+      }
+
       if (index < entries.length - 1) {
         entries.splice(index + 1);
       }
@@ -38,6 +68,13 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
         entries.shift();
       }
       index = entries.length - 1;
+      if (options?.coalesce && (kind === 'insert' || kind === 'delete')) {
+        lastCoalesceKind = kind;
+        lastCoalesceAt = now;
+      } else {
+        lastCoalesceKind = null;
+        lastCoalesceAt = 0;
+      }
       return true;
     },
     canUndo() {
@@ -88,6 +125,8 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       const trimmed = snapshot.entries.slice(start, end);
       entries.length = 0;
       entries.push(...trimmed);
+      lastCoalesceKind = null;
+      lastCoalesceAt = 0;
       index = snapshot.index - start;
       return true;
     },

@@ -755,7 +755,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     renderedMaxDepth = searchEl.value.trim() ? 0 : maxTreeDepth(cachedTree);
     const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
     const body = statusText
-      ? `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
+      ? statusText === 'Loading files…'
+        ? `<div class="sb-tree-empty sb-tree-loading" role="status"><span class="sb-search-spinner" aria-hidden="true"></span><span>${escapeHtml(statusText)}</span></div>`
+        : `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
       : !treeHtml && searchEl.value.trim()
         ? noMatchHtml(searchEl.value)
         : treeHtml;
@@ -796,6 +798,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   async function reload() {
+    searchBusyEl.hidden = false;
+    if (cachedTree.length === 0) {
+      statusText = 'Loading files…';
+      render();
+    }
     try {
       cachedTree = await host.listTree();
       statusText = cachedTree.length ? null : 'This folder has no files.';
@@ -803,6 +810,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } catch (err) {
       cachedTree = [];
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      searchBusyEl.hidden = true;
     }
     updateCollapseAllButton();
     syncBookmarksPane();

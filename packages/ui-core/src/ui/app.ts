@@ -95,7 +95,7 @@ import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../dif
 import { showConfirmDialog } from './confirmDialog.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
 import { createHistoryPanel, describeCommit, HISTORY_PAGE_SIZE, type HistoryPanel } from './historyPanel.ts';
-import { parseLocalMarkdownLink, slugifyHeading } from '../markdown/linkSlicer.ts';
+import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   deleteBlockLines,
   detectMergeConflict,
@@ -190,7 +190,7 @@ import {
   closeActiveMoveMenu,
   createLeftTabButton,
 } from './leftMoveTab.ts';
-import { createDocumentHistory } from './documentHistory.ts';
+import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory } from './navigationHistory.ts';
 import {
@@ -351,6 +351,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let knownFiles: string[] = [];
   let knownFolders: string[] = [];
   let knownPaths = new Set<string>(['']);
+  let knownLazyDirs: string[] = [];
   let searchWithinPath = '';
   const headingCache = new LruCache<string, SearchHeading[]>(50);
   let selectedBlockAnchor: BookmarkAnchor | null = null;
@@ -637,17 +638,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const before = knownFiles;
     knownFiles = collectFilePaths(nodes);
     const folders: string[] = [];
+    const lazyDirs: string[] = [];
     const collectFolders = (items: readonly FileTreeNode[]) => {
       for (const node of items) {
         if (node.kind === 'dir') {
-          folders.push(normalizePath(node.path).replace(/^\//, ''));
+          const norm = normalizePath(node.path).replace(/^\//, '');
+          folders.push(norm);
+          if (node.lazy && !node.children?.length) lazyDirs.push(norm);
           if (node.children) collectFolders(node.children);
         }
       }
     };
     collectFolders(nodes);
     knownFolders = folders;
+    knownLazyDirs = lazyDirs;
     knownPaths = collectKnownPaths(nodes);
+    markBrokenLinks();
     refreshBookmarksUi();
     // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
     const gone =
@@ -1866,6 +1872,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (adapter.openSourceFile) void adapter.openSourceFile(relPath, activePath);
       else openLinkedPath(relPath, null);
     },
+    resolveLocalLink: (rawHref, parsed) => {
+      if (parsed.isExternal || !parsed.targetPath || parsed.isSameFile) return parsed;
+      const targetPath = resolveWorkspaceFallbackPath(rawHref, parsed.targetPath, knownPaths);
+      if (targetPath === parsed.targetPath) return parsed;
+      return {
+        ...parsed,
+        targetPath,
+        isMarkdown: /\.(md|markdown)$/i.test(targetPath),
+      };
+    },
     onEditLink: (anchor) => editLinkInPlace(anchor),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
@@ -3033,13 +3049,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleViewStateSave();
   }
 
-  function applyDocumentMutation(nextText: string) {
+  function applyDocumentMutation(nextText: string, historyMeta?: HistoryPushOptions) {
     if (nextText !== currentText) {
       if (editKeepsReviewInSync(compareSession, lastReviewedText, currentText, diffEntries.length)) {
         lastReviewedText = nextText;
       }
       currentText = nextText;
-      if (docHistory.push(nextText)) scheduleSaveUndoHistory();
+      if (docHistory.push(nextText, historyMeta)) scheduleSaveUndoHistory();
       isDirty = nextText !== savedText;
     }
   }
@@ -4993,7 +5009,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function isArmableDeleteBlock(blockEl: HTMLElement | null, block: SpecBlock | undefined): boolean {
     if (!blockEl || !block) return false;
-    if (block.type === 'table' || block.type === 'code' || block.type === 'html') return true;
+    if (block.type === 'table' || block.type === 'code' || block.type === 'htmlDiagram' || block.type === 'diagram') return true;
     if (block.type === 'blockquote' && blockEl.querySelector('.spec-alert')) return true;
     if (block.type === 'paragraph' && blockEl.querySelector('figure.spec-image-figure')) return true;
     return false;
@@ -5149,14 +5165,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!neighbor) return false;
 
     const neighborEl = docEl.querySelector(`[data-block-id="${CSS.escape(neighbor.id)}"]`) as HTMLElement | null;
-    if (key === 'Delete' && neighbor.type === 'hr') {
+    if (key === 'Delete' && neighbor.type === 'thematicBreak') {
       if (activeEditor) {
         activeEditor.handle.commit();
       }
       const freshBlocks = parseSpecBlocks(currentText);
       const freshOwnerIdx = freshBlocks.findIndex((b) => b.startLine === liveStartLine);
       const freshHr = freshOwnerIdx >= 0 ? freshBlocks[freshOwnerIdx + 1] : undefined;
-      if (!freshHr || freshHr.type !== 'hr') return false;
+      if (!freshHr || freshHr.type !== 'thematicBreak') return false;
       deleteRange(freshHr.startLine, freshHr.endLine);
       const refreshedBlocks = parseSpecBlocks(currentText);
       const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
@@ -5311,11 +5327,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
     let liveStartLine = block.startLine;
     let liveEndLine = block.endLine;
-    const syncLiveRange = (md: string) => {
+    const syncLiveRange = (md: string, historyMeta?: HistoryPushOptions) => {
       const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, md);
       liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
       if (nextText !== currentText) {
-        applyDocumentMutation(nextText);
+        applyDocumentMutation(nextText, historyMeta);
         recomputeDiffs();
         updateSaveUi();
       }
@@ -6512,6 +6528,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderRightPanel();
     applyHeadingCollapse();
     enhanceInlineImages();
+    markBrokenLinks();
     commentsController.update(docComments, activeCommentsHostEl);
     void refreshCommentAuthors(docComments);
     refreshActiveSpotlight();
@@ -6602,8 +6619,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     card.style.border = 'none';
     card.style.borderRadius = '0';
     card.style.background = 'transparent';
+    const fmEntries = jiraFrontmatter.block ? parseYamlFrontmatter(jiraFrontmatter.block.value ?? '').entries : [];
     const hasFrontmatter = Boolean(jiraFrontmatter.block);
-    card.open = hasFrontmatter ? !detailsCollapsed : false;
+    card.open = fmEntries.length > 0;
     card.setAttribute('aria-label', 'Document details');
     let detailsLastOpen = card.open;
     card.addEventListener('toggle', () => {
@@ -7034,6 +7052,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') historyPanel?.ensureLoaded();
 
     setActiveOutlineItem(activeOutlineId, true);
+  }
+
+  function markBrokenLinks() {
+    if (!activePath) return;
+    docEl.querySelectorAll<HTMLAnchorElement>('a[data-spec-link="true"]').forEach((anchor) => {
+      const missing = findBrokenLocalLinkTarget(
+        anchor.getAttribute('href') ?? '',
+        activePath,
+        knownPaths,
+        knownLazyDirs
+      );
+      if (missing) {
+        anchor.classList.add('sb-link-broken');
+        anchor.dataset.brokenLink = 'true';
+        anchor.title = `File not found: ${missing}`;
+      } else {
+        anchor.classList.remove('sb-link-broken');
+        delete anchor.dataset.brokenLink;
+        if (anchor.title.startsWith('File not found: ')) anchor.removeAttribute('title');
+      }
+    });
   }
 
   function enhanceInlineImages() {
@@ -9525,7 +9564,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target?.closest('input, textarea, [contenteditable="true"]')
       );
       const canFallbackHistory = Boolean(
-        activeEditor && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
+        activeEditor && !activeEditorDirty && (e.shiftKey ? docHistory.canRedo() : docHistory.canUndo())
       );
       if (!isEditingText || canFallbackHistory) {
         e.preventDefault();
@@ -9541,7 +9580,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isEditingText = Boolean(
         target?.closest('input, textarea, [contenteditable="true"]')
       );
-      const canFallbackRedo = Boolean(activeEditor && docHistory.canRedo());
+      const canFallbackRedo = Boolean(activeEditor && !activeEditorDirty && docHistory.canRedo());
       if (!isEditingText || canFallbackRedo) {
         e.preventDefault();
         e.stopPropagation();
