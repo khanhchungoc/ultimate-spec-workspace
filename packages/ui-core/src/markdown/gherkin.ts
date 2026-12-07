@@ -232,7 +232,9 @@ function renderGherkinTableHtml(rawLines: readonly string[], enableLinks: boolea
         )
         .join('')}</tbody>`
     : '';
-  return `<div class="gh-table-wrap"><table class="gh-table">${thead}${tbody}</table></div>`;
+  const indent = (rawLines[0]?.match(/^([ \t]*)/)?.[1] ?? '').replace(/\t/g, '  ').length;
+  const style = indent > 0 ? ` style="--gh-indent:${indent}ch"` : '';
+  return `<div class="gh-table-wrap"${style}><table class="gh-table">${thead}${tbody}</table></div>`;
 }
 
 export function gherkinLinesHtml(code: string, opts?: { links?: boolean; tables?: boolean }): string {

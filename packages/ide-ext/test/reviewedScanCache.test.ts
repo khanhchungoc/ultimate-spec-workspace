@@ -138,6 +138,10 @@ test('incremental updatePath handles change, CRLF equivalence, reviewed-copy sav
       untracked: 0,
     });
 
+    // 4b. New file with baselineIfMissing: false -> NOT baselined in store.
+    await cache.updatePath(store, 'd.md', file('d.md', 'D'), { baselineIfMissing: false });
+    assert.equal(await store.get('d.md'), null);
+
     // 5. Tracked file modified then deleted -> removed from changed, added to deleted.
     await cache.updatePath(store, 'b.md', file('b.md', 'B2'));
     assert.deepEqual((await cache.getOrScan(store, neverList)).changed, ['b.md']);

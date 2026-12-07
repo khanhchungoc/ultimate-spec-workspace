@@ -62,8 +62,7 @@ test('renderAccessHistoryPageHtml renders header, date groups, edited badge, hea
   assert.match(html, /#token-refresh/);
   assert.match(html, /docs\/auth/);
   assert.equal(html.match(/sb-history-edited-badge/g)?.length, 1);
-  assert.match(html, /data-history-action="remove-entry" data-entry-id="e1"/);
-  assert.match(html, /data-history-action="remove-entry" data-entry-id="e2"/);
+  assert.doesNotMatch(html, /sb-history-remove-btn/);
 });
 
 test('renderAccessHistoryPageHtml marks missing files and escapes unsafe text', () => {
@@ -90,7 +89,7 @@ test('renderAccessHistoryPageHtml marks missing files and escapes unsafe text', 
   assert.match(html, /&lt;script&gt;gone\.md/);
   assert.match(html, /#sec&lt;1&gt;/);
   assert.doesNotMatch(html, /<script>/);
-  assert.match(html, /data-history-action="remove-entry" data-entry-id="e-miss"/);
+  assert.doesNotMatch(html, /sb-history-remove-btn/);
 });
 
 test('renderAccessHistoryPageHtml filters by search query and edited-only toggle', () => {
@@ -499,9 +498,7 @@ test('mountAccessHistoryPage preserves search input focus and state across updat
   });
   container.querySelector('[data-history-action="open-entry"]')!.dispatch('click');
   assert.equal(opened.length, 1, 'missing entry must not open on click');
-
-  container.querySelector('[data-history-action="remove-entry"]')!.dispatch('click');
-  assert.deepEqual(removed, ['e-miss']);
+  assert.equal(container.querySelector('[data-history-action="remove-entry"]'), null);
 
   // Clear history menu
   const clearBtn = container.querySelector('[data-history-clear-btn]')!;

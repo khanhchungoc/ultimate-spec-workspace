@@ -136,10 +136,22 @@ function createStubDoc(): Document {
         this._posBtn ??= new StubEl('button');
         return this._posBtn;
       }
+      if (sel === '.sb-changes-accept-file') {
+        this._acceptBtn ??= new StubEl('button');
+        return this._acceptBtn;
+      }
+      if (sel === '.sb-changes-reject-file') {
+        this._rejectBtn ??= new StubEl('button');
+        return this._rejectBtn;
+      }
       return null;
     }
     _labelText?: StubEl;
     _posBtn?: StubEl;
+    _acceptBtn?: StubEl;
+    _rejectBtn?: StubEl;
+    disabled = false;
+    title = '';
     querySelectorAll() { return []; }
     remove() {}
   }
@@ -188,10 +200,21 @@ test('createChangesList auto-opens when changes appear, stays minimised after di
   assert.equal(ctrl.isOpen(), true);
   assert.equal(panel.hidden, false);
 
-  // Collapsed bar shows file count and X / N position.
+  // Collapsed bar shows file count and X / N position, plus Accept/Reject for active file.
   ctrl.close();
   ctrl.render({ items: [item('a.md'), item('c.md')], activePath: 'c.md' });
-  const bar = label as unknown as { _labelText?: { textContent: string }; _posBtn?: { textContent: string } };
+  const bar = label as unknown as {
+    _labelText?: { textContent: string };
+    _posBtn?: { textContent: string };
+    _acceptBtn?: { disabled: boolean };
+    _rejectBtn?: { disabled: boolean };
+  };
   assert.equal(bar._labelText?.textContent, '2 files changed');
   assert.equal(bar._posBtn?.textContent, '2 / 2');
+  assert.equal(bar._acceptBtn?.disabled, false);
+  assert.equal(bar._rejectBtn?.disabled, false);
+
+  ctrl.render({ items: [item('a.md')], activePath: 'other.md' });
+  assert.equal(bar._acceptBtn?.disabled, true);
+  assert.equal(bar._rejectBtn?.disabled, true);
 });
