@@ -386,3 +386,27 @@ test('folder rows include quick-copy Markdown link button with folder tooltip an
   treeEl.fire('click', { target: copyBtn, stopPropagation() {} });
   assert.deepEqual(copied, ['[docs](docs)']);
 });
+
+test('reload shows loading indicator while folder tree is pending and clears it when resolved', async () => {
+  let resolveTree!: (nodes: FileTreeNode[]) => void;
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: () => new Promise<FileTreeNode[]>((res) => { resolveTree = res; }),
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+
+  const pending = browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const busyEl = root.querySelector('.sb-fb-search-busy')!;
+  const loadingEl = root.querySelector('.sb-tree-loading');
+  assert.equal(busyEl.hidden, false);
+  assert.ok(loadingEl);
+  assert.ok(loadingEl.children[1].textContent.includes('Loading files'));
+
+  resolveTree(sampleTree);
+  await pending;
+  assert.equal(busyEl.hidden, true);
+  assert.equal(root.querySelector('.sb-tree-loading'), null);
+  assert.ok(root.querySelector('[data-open-path="README.md"]'));
+});

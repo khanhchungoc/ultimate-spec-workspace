@@ -2,6 +2,7 @@ import type { SpecBlock } from '../markdown/parser.ts';
 import { escapeHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
+import type { HistoryPushOptions } from './documentHistory.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import { highlightCode } from '../markdown/codeHighlight.ts';
@@ -38,7 +39,7 @@ export interface BlockEditorCallbacks {
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   /** Live content updates while editing (used to record undo/redo snapshots immediately). */
-  onContentChange?: (md: string) => void;
+  onContentChange?: (md: string, historyMeta?: HistoryPushOptions) => void;
   toolbarHost?: HTMLElement;
   /** Rich-text blocks only: caret left the block with ArrowUp/ArrowDown on its edge line. */
   onNavigate?: (dir: BlockNavDirection) => boolean;
@@ -696,6 +697,26 @@ function buildLiveTriggerMarkdown(trigger: LiveMarkdownTrigger, afterMd: string)
   }
 }
 
+function historyMetaForInput(e?: Event): HistoryPushOptions {
+  const inputType = (e as InputEvent | undefined)?.inputType ?? '';
+  if (
+    inputType === 'insertFromPaste' ||
+    inputType === 'insertFromDrop' ||
+    inputType === 'insertParagraph' ||
+    inputType === 'historyUndo' ||
+    inputType === 'historyRedo'
+  ) {
+    return { coalesce: false, kind: 'discrete' };
+  }
+  if (inputType.startsWith('delete')) {
+    return { coalesce: true, kind: 'delete' };
+  }
+  if (inputType.startsWith('insert') || inputType === '') {
+    return { coalesce: true, kind: 'insert' };
+  }
+  return { coalesce: false, kind: 'discrete' };
+}
+
 export function mountVisualBlockEditor(
   blockEl: HTMLElement,
   block: SpecBlock,
@@ -785,10 +806,10 @@ export function mountVisualBlockEditor(
       callbacks.onCancel();
     };
 
-    codeTextarea.addEventListener('input', () => {
+    codeTextarea.addEventListener('input', (e) => {
       syncCodeRows();
       notifyDirty(codeTextarea.value !== initialVal);
-      callbacks.onContentChange?.(wrapValue(codeTextarea.value));
+      callbacks.onContentChange?.(wrapValue(codeTextarea.value), historyMetaForInput(e));
     });
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
@@ -956,15 +977,16 @@ export function mountVisualBlockEditor(
     callbacks.onSlashCommand?.onClose();
   };
 
-  const checkVisualDirty = () => {
+  const checkVisualDirty = (historyMeta?: HistoryPushOptions) => {
     const md = htmlToMarkdown(blockEl, block.type);
     notifyDirty(md !== block.raw);
-    callbacks.onContentChange?.(md);
+    callbacks.onContentChange?.(md, historyMeta);
   };
 
-  const onVisualInput = () => {
+  const onVisualInput = (e?: Event) => {
+    const meta = historyMetaForInput(e);
     if (block.type === 'list' && convertTypedTaskMarkerInListItem(targetEl)) {
-      checkVisualDirty();
+      checkVisualDirty({ coalesce: false, kind: 'discrete' });
       return;
     }
     if (block.type === 'paragraph' && callbacks.onLiveBlockConvert) {
@@ -980,10 +1002,10 @@ export function mountVisualBlockEditor(
       }
     }
     if (convertTypedListMarker(targetEl)) {
-      checkVisualDirty();
+      checkVisualDirty({ coalesce: false, kind: 'discrete' });
       return;
     }
-    checkVisualDirty();
+    checkVisualDirty(meta);
     if (!callbacks.onSlashCommand) return;
     const caretInfo = getTextBeforeCaret(targetEl);
     const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
@@ -999,7 +1021,7 @@ export function mountVisualBlockEditor(
     }
   };
 
-  targetEl.addEventListener('input', onVisualInput);
+  targetEl.addEventListener('input', (e) => onVisualInput(e));
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;

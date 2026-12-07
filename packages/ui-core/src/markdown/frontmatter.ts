@@ -349,6 +349,50 @@ export function spliceFrontmatterList(markdown: string, key: string, items: stri
   return next.map((s) => s.text + s.eol).join('');
 }
 
+/** Replaces a nested YAML object or multiline block scalar field, preserving indentation. */
+export function spliceFrontmatterMultiline(markdown: string, key: string, body: string): string | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  const meta = parseFrontmatterLineMeta(markdown).find((m) => m.key === key);
+  if (!bounds || !meta) return null;
+  const match = lines[meta.lineIndex].match(KEY_LINE_RE);
+  if (!match) return null;
+  const [, rawKey, colon, afterColon] = match;
+  const { leadingWs, rawValue, trailing } = splitValueAndComment(afterColon);
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  const eol = segments[meta.lineIndex].eol;
+
+  const normalized = body.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (!normalized.trim()) {
+    const comment = trailing.startsWith('#') ? ` ${trailing}` : trailing;
+    const next = [...segments];
+    next.splice(meta.lineIndex, end - meta.lineIndex + 1, {
+      text: `${rawKey}${colon}${leadingWs || ' '}""${comment}`,
+      eol,
+    });
+    return next.map((s) => s.text + s.eol).join('');
+  }
+
+  const existingIndents = lines
+    .slice(meta.lineIndex + 1, end + 1)
+    .filter((l) => l.trim() !== '')
+    .map((l) => l.match(/^(\s*)/)?.[1].length ?? 2);
+  const baseIndentLen = existingIndents.length > 0 ? Math.min(...existingIndents) : 2;
+  const baseIndent = ' '.repeat(Math.max(2, baseIndentLen));
+
+  const isBlockScalar = /^[|>][+-]?$/.test(rawValue);
+  const headerLine = isBlockScalar
+    ? `${rawKey}${colon}${afterColon}`
+    : `${rawKey}${colon}${trailing.startsWith('#') ? ` ${trailing}` : trailing}`;
+  const bodyLines = normalized.split('\n').map((l) => (l.trim() === '' ? '' : `${baseIndent}${l}`));
+  const replacement = [headerLine, ...bodyLines];
+
+  const next = [...segments];
+  next.splice(meta.lineIndex, end - meta.lineIndex + 1, ...replacement.map((text) => ({ text, eol })));
+  return next.map((s) => s.text + s.eol).join('');
+}
+
 export function deleteFrontmatterField(markdown: string, key: string): string | null {
   const segments = splitLineSegments(markdown);
   const lines = segments.map((s) => s.text);
@@ -361,6 +405,23 @@ export function deleteFrontmatterField(markdown: string, key: string): string | 
   const next = segments.slice();
   next.splice(meta.lineIndex, end - meta.lineIndex + 1);
   return next.map((s) => s.text + s.eol).join('');
+}
+
+/** Renames a frontmatter field key in place, keeping its value, inline comment, and child lines intact. */
+export function renameFrontmatterField(markdown: string, oldKey: string, newKey: string): string | null {
+  const cleanNew = newKey.trim();
+  if (!/^[A-Za-z0-9_.-]+$/.test(cleanNew)) return null;
+  if (cleanNew === oldKey) return markdown;
+  const metas = parseFrontmatterLineMeta(markdown);
+  const meta = metas.find((m) => m.key === oldKey);
+  if (!meta || metas.some((m) => m.key === cleanNew)) return null;
+
+  const segments = splitLineSegments(markdown);
+  const target = segments[meta.lineIndex];
+  const match = target.text.match(KEY_LINE_RE);
+  if (!match) return null;
+  target.text = `${cleanNew}${match[2]}${match[3]}`;
+  return segments.map((s) => s.text + s.eol).join('');
 }
 
 export interface DateValue {
