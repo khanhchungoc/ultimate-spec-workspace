@@ -5,6 +5,7 @@ import {
   attachDiagramInteraction,
   centerOffset,
   DEFAULT_DIAGRAM_ZOOM,
+  getDocumentNonce,
   scaledContentHeight,
   INITIAL_FOCUS_STATE,
   iframeFitHeight,
@@ -274,4 +275,15 @@ test('attachDiagramInteraction posts sb-diagram-refit on fullscreen transitions'
   assert.equal(posted.some((m) => (m as { type?: string }).type === 'sb-diagram-refit'), true);
 
   interaction.destroy();
+});
+
+test('getDocumentNonce and injectDiagramHostScript propagate valid host nonces', () => {
+  const validDoc = { querySelector: () => ({ nonce: 'abc+123=' }) } as unknown as Document;
+  const badDoc = { querySelector: () => ({ nonce: 'bad"quote' }) } as unknown as Document;
+  assert.equal(getDocumentNonce(validDoc), 'abc+123=');
+  assert.equal(getDocumentNonce(badDoc), undefined);
+  assert.equal(getDocumentNonce(undefined), undefined);
+
+  const out = injectDiagramHostScript('<body></body>', null, true, 'abc+123=');
+  assert.match(out, /<script data-sb-host-script nonce="abc\+123=">/);
 });
