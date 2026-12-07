@@ -790,6 +790,33 @@ test('Ctrl+B stops propagation inside editable blocks and frontmatter inputs', (
     const fmCtrlB = makeEvent('keydown', { key: 'b', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false });
     fmInput.dispatchEvent(fmCtrlB);
     assert.equal(fmCtrlB._stopped, true);
+
+    // Blurring an unchanged cell keeps sibling cells connected (no 2-click edit bug).
+    const multiTable = createFrontmatterTable({
+      entries: [
+        { key: 'status', text: 'Done' },
+        { key: 'priority', text: 'Must' },
+      ],
+      getText: () => '---\nstatus: Done\npriority: Must\n---',
+      apply: () => {},
+    }) as unknown as MiniNode;
+    doc.body.appendChild(multiTable);
+    const values = multiTable.querySelectorAll('.sb-fm-crud-value');
+    assert.equal(values.length, 2);
+    const [statusVal, priorityVal] = values;
+    statusVal.dispatchEvent(makeEvent('focus'));
+    statusVal.dispatchEvent(makeEvent('blur'));
+    assert.equal(priorityVal.isConnected, true);
+
+    // Clicking the key <td> padding focuses the key textbox in one click.
+    const firstKeyCell = multiTable.querySelector('td') as MiniNode;
+    const firstKeyCode = firstKeyCell.querySelector('.sb-fm-crud-key') as MiniNode;
+    let focusedKey = false;
+    firstKeyCode.focus = () => {
+      focusedKey = true;
+    };
+    firstKeyCell.dispatchEvent(makeEvent('click', { target: firstKeyCell }));
+    assert.equal(focusedKey, true);
   });
 });
 
