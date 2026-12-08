@@ -342,6 +342,18 @@ export function openLinkPopover(
   popover.style.top = `${Math.round(anchorRect.bottom + 6)}px`;
   popover.style.left = `${Math.round(clampedLeft)}px`;
 
+  const closePopover = (restoreFocus: boolean) => {
+    document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+    popover.remove();
+    if (restoreFocus) editableEl.focus();
+  };
+  const onOutsidePointerDown = (e: Event) => {
+    const target = e.target as Node | null;
+    if (target && (popover.contains(target) || anchorBtn.contains(target))) return;
+    closePopover(false);
+  };
+  document.addEventListener('pointerdown', onOutsidePointerDown, true);
+
   const urlInput = popover.querySelector('.sb-link-url') as HTMLInputElement;
   const textInput = popover.querySelector('.sb-link-text') as HTMLInputElement;
   urlInput.focus();
@@ -349,8 +361,7 @@ export function openLinkPopover(
   const apply = () => {
     const rawUrl = urlInput.value.trim();
     const text = textInput.value.trim() || rawUrl;
-    popover.remove();
-    editableEl.focus();
+    closePopover(true);
     if (!rawUrl) return;
     const url = sanitizeLinkHref(rawUrl);
 
@@ -385,8 +396,7 @@ export function openLinkPopover(
   });
   popover.querySelector('.sb-link-apply')?.addEventListener('click', apply);
   popover.querySelector('.sb-link-cancel')?.addEventListener('click', () => {
-    popover.remove();
-    editableEl.focus();
+    closePopover(true);
   });
   popover.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -396,11 +406,9 @@ export function openLinkPopover(
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      popover.remove();
-      editableEl.focus();
+      closePopover(true);
     }
   });
-  void anchorBtn;
 }
 
 export function computeFloatingToolbarPosition(
@@ -1204,12 +1212,23 @@ export function mountVisualBlockEditor(
               const afterItems = liIdx >= 0 ? items.slice(liIdx + 1) : [];
               const buildAfterListMd = (trailing: HTMLElement[]): string => {
                 const afterList = parentList.cloneNode(false) as HTMLElement;
-                if (afterList.tagName.toLowerCase() === 'ol') {
-                  const startAttr = Number(parentList.getAttribute('start'));
-                  const baseStart = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
-                  afterList.setAttribute('start', String(baseStart + beforeCount));
+                const listTag = afterList.tagName.toLowerCase();
+                if (listTag === 'ol') {
+                  afterList.removeAttribute('start');
+                  const curDelim =
+                    parentList.getAttribute('data-delimiter') === ')' || /^\s*\d+\)/.test(block.raw)
+                      ? ')'
+                      : '.';
+                  const nextDelim = curDelim === ')' ? '.' : ')';
+                  if (nextDelim === ')') afterList.setAttribute('data-delimiter', ')');
+                  else afterList.removeAttribute('data-delimiter');
+                } else if (listTag === 'ul') {
+                  const curBullet = parentList.getAttribute('data-bullet') || '-';
+                  const nextBullet = curBullet === '-' ? '*' : '-';
+                  afterList.setAttribute('data-bullet', nextBullet);
                 }
                 for (const afterLi of trailing) {
+                  if (listTag === 'ul') afterLi.removeAttribute('data-bullet');
                   afterList.appendChild(afterLi);
                 }
                 const tempHost = parentList.ownerDocument.createElement('div');
