@@ -28,9 +28,12 @@ import { createReviewedScanCache } from './reviewedScanCache';
 import {
   createTreeCache,
   createWorkspaceWatcherBatcher,
+  isActiveFileWatchEvent,
+  isSameRelPath,
   type WatchBatch,
   type WatchEventKind,
 } from './workspaceWatcher';
+import { migrateFlashDiffModeToSticky, SETTINGS_KEY } from './settingsMigration';
 import {
   areFileTreesEqual,
   clearPersistedWorkspaceIndex,
@@ -183,9 +186,10 @@ function wasOwnChange(fsPath: string): boolean {
 
 let specFilesView: SpecFilesView | undefined;
 let syncBreadcrumbs: (() => void) | undefined;
+let settingsMigrationReady: Promise<unknown> = Promise.resolve();
 
 function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
-  const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
+  const stored = context.globalState.get<Record<string, unknown>>(SETTINGS_KEY, {});
   return {
     ...DEFAULT_SETTINGS,
     ...(stored && typeof stored === 'object' ? stored : {}),
@@ -1320,15 +1324,16 @@ function bindSpecBrowserWebview(
       });
     }
     void (async () => {
+      const winCase = process.platform === 'win32';
       for (const ev of batch.events) {
         if (disposed || !outbox.isReady()) return;
-        if (ev.kind !== 'changed') continue;
+        if (ev.kind !== 'changed' && ev.kind !== 'created') continue;
         const changedRel = ev.path;
         const target = resolveWorkspacePath(changedRel, fallbackRootDir);
         if (!target) continue;
         const ext = path.extname(target.resolved).toLowerCase();
         try {
-          if (currentRelPath && changedRel === currentRelPath) {
+          if (isActiveFileWatchEvent(ev, currentRelPath, winCase)) {
             if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
               postToSpec(webviewPanel, {
                 type: 'externalChange',
@@ -1339,7 +1344,7 @@ function bindSpecBrowserWebview(
             }
             const content = await fs.promises.readFile(target.resolved, 'utf8');
             let htmlDiagrams: Record<string, string> | undefined;
-            if (ext === '.md' && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+            if (ext === '.md' && isSameRelPath(lastHtmlDiagramDoc, currentRelPath, winCase) && lastHtmlDiagramPaths.length > 0) {
               const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
               if (docTarget) {
                 htmlDiagrams = await readHtmlDiagramsFromDisk(
@@ -1359,7 +1364,7 @@ function bindSpecBrowserWebview(
             continue;
           }
 
-          if (ext === '.html' && currentRelPath && lastHtmlDiagramDoc === currentRelPath && lastHtmlDiagramPaths.length > 0) {
+          if (ext === '.html' && currentRelPath && isSameRelPath(lastHtmlDiagramDoc, currentRelPath, winCase) && lastHtmlDiagramPaths.length > 0) {
             const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
             if (docTarget && (await statAsync(docTarget.resolved))) {
               const docDir = path.dirname(docTarget.resolved);
@@ -1414,6 +1419,7 @@ function bindSpecBrowserWebview(
     try {
       switch (msg.type) {
         case 'getBootstrap': {
+          await settingsMigrationReady;
           const settings = readSettings(context);
           const workspaceRoot = fallbackRootDir;
           const accessHistory = readAccessHistory(context);
@@ -1795,6 +1801,7 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'getSettings':
+          await settingsMigrationReady;
           reply(true, readSettings(context));
           break;
         case 'saveSettings': {
@@ -2427,6 +2434,7 @@ function watchGitMoves(context: vscode.ExtensionContext) {
 export function activate(context: vscode.ExtensionContext) {
   extensionContextRef = context;
   coldDiskCacheConsumed = false;
+  settingsMigrationReady = migrateFlashDiffModeToSticky(context.globalState).catch(() => false);
   void resolveGitPath().then((gitPath) => {
     if (gitPath !== syncGitPath) {
       syncGitPath = gitPath;

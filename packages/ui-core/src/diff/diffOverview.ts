@@ -42,6 +42,30 @@ export function computeOverviewTicks(marks: OverviewMark[], scrollHeight: number
   return out.sort((a, b) => a.top - b.top || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 }
 
+export interface OverviewStripLayout { top: number; height: number; left: number }
+
+/**
+ * Compute fixed strip coordinates from the scroller's viewport box.
+ * Returns null when the viewport is hidden/collapsed (`height <= 0` or `right <= 0`).
+ * Leaves a small clearance next to overlay scrollbars (where `rawScrollbarWidth === 0` while overflowing).
+ */
+export function computeOverviewStripLayout(opts: {
+  top: number;
+  height: number;
+  right: number;
+  scrollHeight: number;
+  rawScrollbarWidth: number;
+}): OverviewStripLayout | null {
+  const { top, height, right, scrollHeight, rawScrollbarWidth } = opts;
+  if (!(height > 0) || !(right > 0)) return null;
+  const safeScrollbar = rawScrollbarWidth > 0 ? rawScrollbarWidth : scrollHeight > height ? 4 : 0;
+  return {
+    top,
+    height,
+    left: Math.max(0, right - safeScrollbar - 8),
+  };
+}
+
 export interface DiffOverviewController { refresh(): void; destroy(): void }
 
 const KIND_LABEL: Record<OverviewKind, string> = { add: 'Added', del: 'Removed', mod: 'Edited' };
@@ -93,23 +117,53 @@ export function createDiffOverview(opts: { scrollEl: HTMLElement; contentEl: HTM
     const base = isWindow ? -win.scrollY : scrollEl.getBoundingClientRect().top - scrollEl.scrollTop;
     const marks: OverviewMark[] = [];
     const els: Element[] = [];
-    const add = (el: Element, kind: OverviewKind) => {
-      const r = el.getBoundingClientRect();
+    const coveredBlocks = new Set<Element>();
+    const isCollapsedOrZero = (el: Element, r: DOMRect) =>
+      Boolean(el.closest('.sb-section-hidden')) || (r.height <= 0 && r.width <= 0);
+    const add = (el: Element, kind: OverviewKind, r: DOMRect) => {
       marks.push({ top: r.top - base, height: r.height, kind, label: makeLabel(kind, el) });
       els.push(el);
     };
-    contentEl.querySelectorAll(LINE_SEL).forEach((el) => add(el, lineKind(el)));
-    contentEl.querySelectorAll(ROW_SEL).forEach((el) => add(el, rowKind(el)));
+    contentEl.querySelectorAll(LINE_SEL).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (isCollapsedOrZero(el, r)) return;
+      add(el, lineKind(el), r);
+      const blk = el.closest('.sb-block.sb-diff-block');
+      if (blk) coveredBlocks.add(blk);
+    });
+    contentEl.querySelectorAll(ROW_SEL).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (isCollapsedOrZero(el, r)) return;
+      add(el, rowKind(el), r);
+      const blk = el.closest('.sb-block.sb-diff-block');
+      if (blk) coveredBlocks.add(blk);
+    });
     contentEl.querySelectorAll('.sb-block.sb-diff-block').forEach((el) => {
       if (el.parentElement?.closest('.sb-diff-block')) return;
-      if (el.querySelector(`${LINE_SEL}, ${ROW_SEL}`)) return;
-      add(el, blockKind(el));
+      if (coveredBlocks.has(el)) return;
+      const r = el.getBoundingClientRect();
+      if (isCollapsedOrZero(el, r)) return;
+      add(el, blockKind(el), r);
     });
     return { marks, els };
   }
 
   function refresh(): void {
     if (destroyed) return;
+    const top = isWindow ? 0 : scrollEl.getBoundingClientRect().top;
+    const height = isWindow ? win.innerHeight : scrollEl.getBoundingClientRect().height;
+    const right = isWindow ? win.innerWidth : scrollEl.getBoundingClientRect().right;
+    const scrollHeight = isWindow ? doc.documentElement.scrollHeight : scrollEl.scrollHeight;
+    const rawScrollbarWidth = isWindow
+      ? win.innerWidth - doc.documentElement.clientWidth
+      : scrollEl.offsetWidth - scrollEl.clientWidth;
+    const layout = computeOverviewStripLayout({ top, height, right, scrollHeight, rawScrollbarWidth });
+    if (!layout) {
+      elements = [];
+      strip.hidden = true;
+      strip.replaceChildren();
+      return;
+    }
     const { marks, els } = collect();
     elements = els;
     if (!marks.length) {
@@ -117,21 +171,11 @@ export function createDiffOverview(opts: { scrollEl: HTMLElement; contentEl: HTM
       strip.replaceChildren();
       return;
     }
-    const top = isWindow ? 0 : scrollEl.getBoundingClientRect().top;
-    const height = isWindow ? win.innerHeight : scrollEl.getBoundingClientRect().height;
-    const right = isWindow ? win.innerWidth : scrollEl.getBoundingClientRect().right;
-    const scrollbar = isWindow
-      ? win.innerWidth - doc.documentElement.clientWidth
-      : scrollEl.offsetWidth - scrollEl.clientWidth;
-    strip.style.top = `${top}px`;
-    strip.style.height = `${height}px`;
-    strip.style.left = `${right - scrollbar - 8}px`;
+    strip.style.top = `${layout.top}px`;
+    strip.style.height = `${layout.height}px`;
+    strip.style.left = `${layout.left}px`;
     strip.hidden = false;
-    const ticks = computeOverviewTicks(
-      marks,
-      isWindow ? doc.documentElement.scrollHeight : scrollEl.scrollHeight,
-      height,
-    );
+    const ticks = computeOverviewTicks(marks, scrollHeight, layout.height);
     strip.replaceChildren(
       ...ticks.map((t) => {
         const b = doc.createElement('button');
