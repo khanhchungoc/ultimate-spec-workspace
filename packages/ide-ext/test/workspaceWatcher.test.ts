@@ -269,3 +269,22 @@ test('TreeCache recovers cleanly when loader rejects', async () => {
   assert.equal(await cache.get(async () => 42), 42);
   assert.equal(cache.has(), true);
 });
+
+test('TreeCache.set replaces value directly and invalidates any in-flight loader', async () => {
+  const cache = createTreeCache<string[]>();
+  let resolveSlow!: (v: string[]) => void;
+  const slow = cache.get(
+    () =>
+      new Promise<string[]>((resolve) => {
+        resolveSlow = resolve;
+      }),
+  );
+
+  cache.set(['hydrated']);
+  assert.equal(cache.has(), true);
+  assert.deepEqual(await cache.get(async () => ['unexpected']), ['hydrated']);
+
+  resolveSlow(['stale']);
+  await slow;
+  assert.deepEqual(await cache.get(async () => ['unexpected']), ['hydrated']);
+});

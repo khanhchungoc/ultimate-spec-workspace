@@ -13,6 +13,15 @@ interface IndexEntry {
   file: string;
   /** Last read or write, ms since 1970 (for dropping the least recently used). */
   used: number;
+  /** Workspace file mtimeMs when this copy was last verified equal to disk. */
+  diskMtimeMs?: number;
+  /** Workspace file size in bytes when this copy was last verified equal to disk. */
+  diskSize?: number;
+}
+
+export interface DiskStamp {
+  mtimeMs: number;
+  size: number;
 }
 
 export interface ReviewedCopyOptions {
@@ -36,7 +45,7 @@ export interface ReviewedCopyStore {
   /** A file or folder was moved / renamed: its copies follow (keys are `/`-separated paths). */
   move(fromKey: string, toKey: string): Promise<void>;
   /** Store many copies, saving the index once (same size rules as `set`). */
-  setMany(entries: Array<{ key: string; text: string }>): Promise<void>;
+  setMany(entries: Array<{ key: string; text: string; mtimeMs?: number; size?: number }>): Promise<void>;
   /** Forget one copy (no-op when absent). */
   delete(key: string): Promise<void>;
   /** Forget many copies, saving the index once (no-op for absent keys). */
@@ -49,6 +58,10 @@ export interface ReviewedCopyStore {
   keys(): Promise<string[]>;
   /** Number of stored copies. */
   size(): Promise<number>;
+  /** Last-verified disk stamps (mtimeMs + size) keyed by path, for skipping unchanged reads. */
+  getDiskStamps?(): Promise<Map<string, DiskStamp>>;
+  /** Record verified disk stamps for keys already in the store (debounced). */
+  setDiskStamps?(entries: Array<{ key: string; mtimeMs: number; size: number }>): Promise<void>;
   readonly maxEntries: number;
   readonly maxBytes: number;
 }
@@ -153,20 +166,22 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
     return true;
   }
 
-  const applySetMany = (entries: Array<{ key: string; text: string }>, immediate: boolean) =>
+  const applySetMany = (entries: Array<{ key: string; text: string; mtimeMs?: number; size?: number }>, immediate: boolean) =>
     serial(async () => {
       if (!entries.length) return;
       const idx = await loadIndex();
       await pruneExpired(idx);
       await fsp.mkdir(dir, { recursive: true });
-      for (const { key, text } of entries) {
+      for (const { key, text, mtimeMs, size } of entries) {
         if (Buffer.byteLength(text, 'utf8') > maxBytes) {
           await removeEntry(idx, key);
           continue;
         }
         const file = idx[key]?.file ?? newFileName();
         await fsp.writeFile(path.join(dir, file), text, 'utf8');
-        idx[key] = { file, used: now() };
+        const hasStamp =
+          typeof mtimeMs === 'number' && Number.isFinite(mtimeMs) && typeof size === 'number' && Number.isFinite(size);
+        idx[key] = hasStamp ? { file, used: now(), diskMtimeMs: mtimeMs, diskSize: size } : { file, used: now() };
       }
       const keys = Object.keys(idx);
       if (keys.length > maxEntries) {
@@ -222,6 +237,41 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
         return Object.keys(idx).length;
       }),
 
+    getDiskStamps: () =>
+      serial(async () => {
+        const idx = await loadIndex();
+        if (await pruneExpired(idx)) await markDirty(false);
+        const stamps = new Map<string, DiskStamp>();
+        for (const [key, entry] of Object.entries(idx)) {
+          if (
+            typeof entry.diskMtimeMs === 'number' &&
+            Number.isFinite(entry.diskMtimeMs) &&
+            typeof entry.diskSize === 'number' &&
+            Number.isFinite(entry.diskSize)
+          ) {
+            stamps.set(key, { mtimeMs: entry.diskMtimeMs, size: entry.diskSize });
+          }
+        }
+        return stamps;
+      }),
+
+    setDiskStamps: (entries) =>
+      serial(async () => {
+        if (!entries.length) return;
+        const idx = await loadIndex();
+        let changed = false;
+        for (const { key, mtimeMs, size } of entries) {
+          const entry = idx[key];
+          if (!entry || !Number.isFinite(mtimeMs) || !Number.isFinite(size)) continue;
+          if (entry.diskMtimeMs !== mtimeMs || entry.diskSize !== size) {
+            entry.diskMtimeMs = mtimeMs;
+            entry.diskSize = size;
+            changed = true;
+          }
+        }
+        if (changed) await markDirty(false);
+      }),
+
     get: async (key) => {
       const idx = await loadIndex();
       const entry = idx[key];
@@ -260,7 +310,8 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
           else if (key.startsWith(`${fromKey}/`)) next = toKey + key.slice(fromKey.length);
           if (next === null) continue;
           await removeEntry(idx, next); // the destination's old copy is stale
-          idx[next] = idx[key];
+          const { file, used } = idx[key];
+          idx[next] = { file, used };
           delete idx[key];
           changed = true;
         }

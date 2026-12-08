@@ -133,6 +133,97 @@ export async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
   }
 }
 
+export interface WalkSpecTreeOptions {
+  /**
+   * Directories currently expanded in the UI (ancestors are included automatically).
+   * Used by `shallow` (to stop at collapsed dirs) and `includeOsHidden: 'expanded'`.
+   */
+  expandedDirs?: ReadonlySet<string>;
+  /**
+   * When `true`, only recurse into root and directories in `expandedDirs` (plus ancestors).
+   * Other directories become `lazy: true` without reading their contents.
+   */
+  shallow?: boolean;
+  /**
+   * Whether to query OS hidden attributes (`cmd.exe` on Windows, `find` on macOS).
+   * - `true` (default): check every visited folder.
+   * - `'expanded'`: check only root and directories present in `expandedDirs`.
+   * - `false`: skip OS hidden attribute checks entirely (for background path indexing).
+   */
+  includeOsHidden?: boolean | 'expanded';
+  /** Max concurrent directory I/O operations across the walk (default 8). */
+  concurrency?: number;
+  /** Yield to the event loop every N directories (default 25, 0 to disable). */
+  yieldEvery?: number;
+}
+
+interface WalkContext {
+  walkTargets: Set<string> | null;
+  shallow: boolean;
+  osHiddenMode: boolean | 'expanded';
+  acquire: () => Promise<void>;
+  release: () => void;
+  tickYield: () => Promise<void>;
+}
+
+/** Expand `dirs` into a set containing each directory and all its ancestor paths. */
+export function expandAncestorPaths(dirs: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const raw of dirs) {
+    const clean = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean) continue;
+    const parts = clean.split('/').filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) {
+      out.add(parts.slice(0, i).join('/'));
+    }
+  }
+  return out;
+}
+
+function createWalkContext(opts?: WalkSpecTreeOptions): WalkContext {
+  const concurrency = Math.max(1, opts?.concurrency ?? 8);
+  const yieldEvery = Math.max(0, opts?.yieldEvery ?? 25);
+  let active = 0;
+  const waiters: Array<() => void> = [];
+  let visitedDirs = 0;
+
+  const acquire = (): Promise<void> => {
+    if (active < concurrency) {
+      active++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      waiters.push(() => {
+        active++;
+        resolve();
+      });
+    });
+  };
+
+  const release = (): void => {
+    active--;
+    const next = waiters.shift();
+    if (next) next();
+  };
+
+  const tickYield = async (): Promise<void> => {
+    if (yieldEvery <= 0) return;
+    visitedDirs++;
+    if (visitedDirs > 1 && visitedDirs % yieldEvery === 1) {
+      await new Promise<void>((r) => setImmediate(r));
+    }
+  };
+
+  return {
+    walkTargets: opts?.expandedDirs ? expandAncestorPaths(opts.expandedDirs) : null,
+    shallow: Boolean(opts?.shallow),
+    osHiddenMode: opts?.includeOsHidden ?? true,
+    acquire,
+    release,
+    tickYield,
+  };
+}
+
 /**
  * Walk a workspace folder into the file-tree shape used by both the webview and sidebar.
  * Resolves symbolic links (including external targets) to files/directories while guarding
@@ -145,8 +236,12 @@ export async function walkSpecTree(
   isExcluded: (relPath: string) => boolean = () => false,
   depth = Infinity,
   lazy: LazyDirMatcher | null = null,
-  ancestors?: Set<string>
+  ancestors?: Set<string>,
+  opts?: WalkSpecTreeOptions,
+  ctx?: WalkContext,
+  currentNodePath = ''
 ): Promise<FileTreeNode[]> {
+  const walkCtx = ctx ?? createWalkContext(opts);
   let visited = ancestors;
   if (!visited) {
     visited = new Set<string>();
@@ -157,63 +252,113 @@ export async function walkSpecTree(
     }
   }
 
+  await walkCtx.tickYield();
+
   let entries: fs.Dirent[];
-  let osHiddenNames: Set<string>;
-  try {
-    [entries, osHiddenNames] = await Promise.all([
-      fs.promises.readdir(dirPath, { withFileTypes: true }),
-      listOsHiddenNames(dirPath),
-    ]);
-  } catch {
-    return [];
-  }
-
-  const isOsHidden = (name: string): boolean =>
-    osHiddenNames.has(process.platform === 'win32' ? name.toLowerCase() : name);
-
+  let osHiddenNames = new Set<string>();
+  const pendingChildDirs: Array<{
+    name: string;
+    fullPath: string;
+    nodePath: string;
+    hidden: boolean;
+    nextVisited: Set<string>;
+  }> = [];
   const dirs: FileTreeNode[] = [];
   const files: FileTreeNode[] = [];
 
-  for (const entry of entries) {
-    const fullPath = path.join(dirPath, entry.name);
-    const rel = normalizeSlashes(path.relative(rootPath, fullPath));
-    if (isExcluded(rel)) continue;
-    const nodePath = prefix ? `${prefix}/${rel}` : rel;
-    const hidden = isOsHidden(entry.name);
+  // Hold the concurrency permit only for this directory's own filesystem/OS calls,
+  // releasing before recursing into children so nested folders cannot deadlock.
+  await walkCtx.acquire();
+  try {
+    try {
+      entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    } catch {
+      return [];
+    }
 
-    let isDir = entry.isDirectory();
-    let isFile = entry.isFile();
-    let realDirKey: string | null = null;
+    const checkHidden =
+      entries.length > 0 &&
+      (walkCtx.osHiddenMode === true ||
+        (walkCtx.osHiddenMode === 'expanded' &&
+          (currentNodePath === '' || currentNodePath === prefix || Boolean(walkCtx.walkTargets?.has(currentNodePath)))));
 
-    if (entry.isSymbolicLink()) {
-      const st = await statAsync(fullPath);
-      if (!st) continue;
-      isDir = st.isDirectory();
-      isFile = st.isFile();
-      if (isDir) {
-        try {
-          realDirKey = normalizeRealKey(fs.realpathSync(fullPath));
-        } catch {
-          continue;
+    if (checkHidden) {
+      osHiddenNames = await listOsHiddenNames(dirPath);
+    }
+
+    const isOsHidden = (name: string): boolean =>
+      osHiddenNames.has(process.platform === 'win32' ? name.toLowerCase() : name);
+
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
+      const rel = normalizeSlashes(path.relative(rootPath, fullPath));
+      if (isExcluded(rel)) continue;
+      const nodePath = prefix ? `${prefix}/${rel}` : rel;
+      const hidden = isOsHidden(entry.name);
+
+      let isDir = entry.isDirectory();
+      let isFile = entry.isFile();
+      let realDirKey: string | null = null;
+
+      if (entry.isSymbolicLink()) {
+        const st = await statAsync(fullPath);
+        if (!st) continue;
+        isDir = st.isDirectory();
+        isFile = st.isFile();
+        if (isDir) {
+          try {
+            realDirKey = normalizeRealKey(fs.realpathSync(fullPath));
+          } catch {
+            continue;
+          }
         }
       }
-    }
 
-    if (isDir) {
-      if (depth <= 1 || lazy?.isLazyDir(rel)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}) });
-        continue;
+      if (isDir) {
+        const shallowSkip = walkCtx.shallow && !walkCtx.walkTargets?.has(nodePath);
+        if (depth <= 1 || lazy?.isLazyDir(rel) || shallowSkip) {
+          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}) });
+          continue;
+        }
+        if (realDirKey && visited.has(realDirKey)) {
+          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], ...(hidden ? { hidden: true } : {}) });
+          continue;
+        }
+        const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
+        pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, nextVisited });
+      } else if (isFile) {
+        files.push({ name: entry.name, path: nodePath, kind: 'file', ...(hidden ? { hidden: true } : {}) });
       }
-      if (realDirKey && visited.has(realDirKey)) {
-        dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], ...(hidden ? { hidden: true } : {}) });
-        continue;
-      }
-      const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
-      const children = await walkSpecTree(fullPath, rootPath, prefix, isExcluded, depth - 1, lazy, nextVisited);
-      dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children, ...(hidden ? { hidden: true } : {}) });
-    } else if (isFile) {
-      files.push({ name: entry.name, path: nodePath, kind: 'file', ...(hidden ? { hidden: true } : {}) });
     }
+  } finally {
+    walkCtx.release();
+  }
+
+  if (pendingChildDirs.length > 0) {
+    const childNodes = await Promise.all(
+      pendingChildDirs.map(async (child) => {
+        const children = await walkSpecTree(
+          child.fullPath,
+          rootPath,
+          prefix,
+          isExcluded,
+          depth - 1,
+          lazy,
+          child.nextVisited,
+          opts,
+          walkCtx,
+          child.nodePath
+        );
+        return {
+          name: child.name,
+          path: child.nodePath,
+          kind: 'dir' as const,
+          children,
+          ...(child.hidden ? { hidden: true } : {}),
+        };
+      })
+    );
+    dirs.push(...childNodes);
   }
 
   dirs.sort((a, b) => a.name.localeCompare(b.name));
