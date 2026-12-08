@@ -2154,6 +2154,13 @@ body::-webkit-scrollbar-button,
   gap: var(--space-8);
 }
 
+#sb-notice-host {
+  position: sticky;
+  top: 44px;
+  z-index: calc(var(--sb-z-sticky) - 2);
+  background: var(--sb-bg);
+}
+
 .sb-root.sb-drawer-pinned #sb-notice-host {
   margin-left: var(--sb-drawer-width, 280px);
 }
