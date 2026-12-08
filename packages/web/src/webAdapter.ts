@@ -45,7 +45,7 @@ const SNIP_DIR = '.spec-review/snips';
 /** Closed files are compared at most this often. */
 const SWEEP_EVERY_MS = 5000;
 const SCAN_BATCH = 20;
-const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
+const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false };
 const MAX_SNIPPET_CHARS = 160;
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const LINKING_EXTENSIONS = new Set(['.md', '.html']);
