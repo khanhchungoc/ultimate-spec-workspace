@@ -148,6 +148,8 @@ export function doesTreeChangeAffectDirs(
 export interface TreeCache<T> {
   /** Return cached value, share an in-flight load, or invoke `loader`. */
   get(loader: () => Promise<T>): Promise<T>;
+  /** Replace cached value directly and bump generation so stale in-flight loads cannot overwrite it. */
+  set(value: T): void;
   /** Drop cached value and discard any stale in-flight load. */
   invalidate(): void;
   /** Whether a fresh cached value is currently held. */
@@ -188,6 +190,13 @@ export function createTreeCache<T>(): TreeCache<T> {
       );
       inFlight = { gen, promise };
       return promise;
+    },
+
+    set(nextValue) {
+      generation++;
+      value = nextValue;
+      hasValue = true;
+      inFlight = null;
     },
 
     invalidate() {

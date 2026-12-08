@@ -94,6 +94,8 @@ export interface SpecFilesView {
   /** Forward a batched workspace file-activity update from the shared watcher. */
   onWatchBatch(batch: WatchBatch): void;
   reviewStateChanged(state: unknown): void;
+  /** Show or hide the non-blocking background-indexing progress bar. */
+  setIndexing(active: boolean): void;
   /** Reveal and expand a folder in the sidebar file tree. */
   revealFolder(relPath: string): void;
   /** Whether the sidebar webview is currently visible. */
@@ -104,6 +106,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   let view: vscode.WebviewView | undefined;
   let activeFile = '';
   let activeShown = false;
+  let indexing = false;
+  let dirtyWhileHidden = false;
   const log: { path: string; kind: FileActivityKind | 'seen'; at: number }[] = [];
   const addToLog = (path: string, kind: FileActivityKind | 'seen') => {
     log.push({ path, kind, at: Date.now() });
@@ -117,6 +121,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(webviewView) {
       view = webviewView;
+      dirtyWhileHidden = false;
       webviewView.webview.options = {
         enableScripts: true,
         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
@@ -131,8 +136,14 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
         }, 250);
       };
       const visibilitySub = webviewView.onDidChangeVisibility(() => {
-        if (webviewView.visible) scheduleVisible();
-        else if (visibleTimer) {
+        if (webviewView.visible) {
+          post({ type: 'indexingState', active: indexing });
+          if (dirtyWhileHidden) {
+            dirtyWhileHidden = false;
+            post({ type: 'reload' });
+          }
+          scheduleVisible();
+        } else if (visibleTimer) {
           clearTimeout(visibleTimer);
           visibleTimer = undefined;
         }
@@ -144,7 +155,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
           visibleTimer = undefined;
         }
         visibilitySub.dispose();
-        if (view === webviewView) view = undefined;
+        if (view === webviewView) {
+          view = undefined;
+          dirtyWhileHidden = false;
+        }
       });
       webviewView.webview.onDidReceiveMessage(async (msg) => {
         const reply = (ok: boolean, data?: unknown, error?: string) =>
@@ -186,6 +200,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             }
             case 'getReviewState':
               return reply(true, deps.getReviewState());
+            case 'getIndexingState':
+              return reply(true, indexing);
             case 'addFileNote': {
               const a = msg.anchor as Record<string, unknown> | undefined;
               const anchor =
@@ -274,6 +290,11 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       post({ type: 'expandedDirs', dirs });
     },
     treeChanged() {
+      if (view && !view.visible) {
+        dirtyWhileHidden = true;
+        return;
+      }
+      dirtyWhileHidden = false;
       post({ type: 'reload' });
     },
     onWatchBatch(batch) {
@@ -283,6 +304,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     },
     reviewStateChanged(state) {
       post({ type: 'reviewState', state });
+    },
+    setIndexing(active) {
+      indexing = active;
+      post({ type: 'indexingState', active });
     },
     revealFolder(relPath) {
       post({ type: 'revealFolder', path: relPath });
@@ -323,6 +348,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       expandedDirs: new Set(),
       reviewState: new Set(),
       revealFolder: new Set(),
+      indexingState: new Set(),
     };
     const on = (name) => (cb) => {
       listeners[name].add(cb);
@@ -359,6 +385,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.reviewState.forEach((cb) => cb(msg.state));
       } else if (msg.type === 'revealFolder') {
         listeners.revealFolder.forEach((cb) => cb(msg.path));
+      } else if (msg.type === 'indexingState') {
+        listeners.indexingState.forEach((cb) => cb(Boolean(msg.active)));
       } else if (msg.type === 'reload') {
         browser?.reload();
       } else if (msg.type === 'menuAction') {
@@ -390,6 +418,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onExpandedDirsChanged: on('expandedDirs'),
       getReviewState: () => callHost('getReviewState'),
       onReviewState: on('reviewState'),
+      getIndexingState: () => callHost('getIndexingState'),
+      onIndexingState: on('indexingState'),
       addFileNote: (relativePath, anchor) => void callHost('addFileNote', { relativePath, anchor }),
       fileOp: (op) => callHost('fileOp', { op }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),

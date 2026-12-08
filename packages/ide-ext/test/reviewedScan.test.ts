@@ -100,3 +100,49 @@ test('baselines are flushed in batches, not one index write per file', async () 
     assert.equal(await store.size(), 450);
   });
 });
+
+test('mtimeMs and size disk stamps skip reading unchanged files on repeat scans and invalidate on edit or store.set/move', async () => {
+  await withStore({}, async (store) => {
+    let reads = 0;
+    const stampedFile = (key: string, text: string, mtimeMs: number): ScanFile => ({
+      key,
+      size: Buffer.byteLength(text),
+      mtimeMs,
+      read: async () => {
+        reads++;
+        return text;
+      },
+    });
+
+    // Initial scan reads once to baseline a.md and records disk stamp.
+    const first = await scanReviewedCopies(store, [stampedFile('a.md', 'hello', 1000)]);
+    assert.deepEqual(first, { changed: [], deleted: [], untracked: 0 });
+    assert.equal(reads, 1);
+
+    // Repeat scan with identical mtimeMs + size must NOT read file contents.
+    reads = 0;
+    const second = await scanReviewedCopies(store, [stampedFile('a.md', 'hello', 1000)]);
+    assert.deepEqual(second, { changed: [], deleted: [], untracked: 0 });
+    assert.equal(reads, 0);
+
+    // Changing mtimeMs or size triggers a read and detects the change.
+    const edited = await scanReviewedCopies(store, [stampedFile('a.md', 'hello!', 1000)]);
+    assert.deepEqual(edited.changed, ['a.md']);
+    assert.equal(reads, 1);
+
+    // Explicit store.set() clears the stamp so next scan checks content even if mtimeMs+size stayed old.
+    await store.set('a.md', 'different-reviewed-copy');
+    reads = 0;
+    const afterSet = await scanReviewedCopies(store, [stampedFile('a.md', 'hello', 1000)]);
+    assert.deepEqual(afterSet.changed, ['a.md']);
+    assert.equal(reads, 1);
+
+    // store.move() also clears the stamp on the moved key.
+    await store.setMany([{ key: 'm.md', text: 'same', mtimeMs: 2000, size: 4 }]);
+    await store.move('m.md', 'n.md');
+    reads = 0;
+    const afterMove = await scanReviewedCopies(store, [stampedFile('n.md', 'changed', 2000)]);
+    assert.deepEqual(afterMove.changed, ['n.md']);
+    assert.equal(reads, 1);
+  });
+});
