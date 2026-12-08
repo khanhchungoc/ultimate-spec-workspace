@@ -274,3 +274,36 @@ test('invalidate clears cache and discards in-flight scan result', async () => {
     assert.deepEqual(fresh, { changed: ['a.md'], deleted: [], untracked: 0 });
   });
 });
+
+test('getOrScan skips reading unchanged files when mtimeMs and size match disk stamps across cache restarts', async () => {
+  await withStore({}, async (store) => {
+    let reads = 0;
+    const stamped = (key: string, text: string, mtimeMs: number): ScanFile => ({
+      key,
+      size: Buffer.byteLength(text),
+      mtimeMs,
+      read: async () => {
+        reads++;
+        return text;
+      },
+    });
+
+    const cache1 = createReviewedScanCache();
+    await cache1.getOrScan(store, async () => [stamped('a.md', 'v1', 5000)]);
+    assert.equal(reads, 1);
+
+    // Simulate extension restart with a fresh ReviewedScanCache over the same store.
+    reads = 0;
+    const cache2 = createReviewedScanCache();
+    const res2 = await cache2.getOrScan(store, async () => [stamped('a.md', 'v1', 5000)]);
+    assert.deepEqual(res2, { changed: [], deleted: [], untracked: 0 });
+    assert.equal(reads, 0);
+
+    // Next restart where file size changed triggers read and detects change.
+    reads = 0;
+    const cache3 = createReviewedScanCache();
+    const res3 = await cache3.getOrScan(store, async () => [stamped('a.md', 'v1-edited', 5000)]);
+    assert.deepEqual(res3, { changed: ['a.md'], deleted: [], untracked: 0 });
+    assert.equal(reads, 1);
+  });
+});

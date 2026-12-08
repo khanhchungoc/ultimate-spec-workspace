@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { isInsideRoot, walkSpecTree } from '../src/specTree.ts';
+import { expandAncestorPaths, isInsideRoot, walkSpecTree } from '../src/specTree.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -112,4 +112,61 @@ test('walkSpecTree marks OS-hidden entries with hidden: true and leaves dot-file
   const byName = new Map(tree.map((n) => [n.name, n]));
   assert.equal(byName.get('.gitignore')?.hidden, undefined);
   assert.equal(byName.get('secret.md')?.hidden, true);
+});
+
+test('expandAncestorPaths normalizes and includes every ancestor prefix', () => {
+  assert.deepEqual(
+    [...expandAncestorPaths(['/docs/api/v2/', 'specs\\auth'])].sort(),
+    ['docs', 'docs/api', 'docs/api/v2', 'specs', 'specs/auth']
+  );
+  assert.equal(expandAncestorPaths(['', '/']).size, 0);
+});
+
+test('walkSpecTree shallow mode reads only root and expandedDirs (plus ancestors) while marking others lazy', async (t) => {
+  const root = makeTempDir('spec-tree-shallow-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  for (const rel of [
+    'README.md',
+    'docs/api/v1/endpoints.md',
+    'docs/guides/intro.md',
+    'archive/2025/old.md',
+  ]) {
+    const full = path.join(root, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, '# doc\n');
+  }
+
+  const shallow = await walkSpecTree(root, root, '', () => false, Infinity, null, undefined, {
+    expandedDirs: new Set(['docs/api/v1']),
+    shallow: true,
+    includeOsHidden: false,
+  });
+
+  const byName = new Map(shallow.map((n) => [n.name, n]));
+  // Collapsed top-level folder "archive" is marked lazy and not descended into.
+  assert.equal(byName.get('archive')?.lazy, true);
+  assert.deepEqual(byName.get('archive')?.children, []);
+
+  // Ancestor "docs" is walked; its collapsed sibling "guides" is lazy while "api/v1" is walked.
+  const docsChildren = new Map((byName.get('docs')?.children ?? []).map((n) => [n.name, n]));
+  assert.equal(docsChildren.get('guides')?.lazy, true);
+  assert.equal(docsChildren.get('api')?.lazy, undefined);
+
+  const apiChildren = new Map((docsChildren.get('api')?.children ?? []).map((n) => [n.name, n]));
+  const v1 = apiChildren.get('v1');
+  assert.equal(v1?.lazy, undefined);
+  assert.deepEqual(v1?.children?.map((c) => c.name), ['endpoints.md']);
+
+  // Full background walk (shallow: false, includeOsHidden: 'expanded') populates all non-lazy dirs.
+  const full = await walkSpecTree(root, root, '', () => false, Infinity, null, undefined, {
+    expandedDirs: new Set(['docs/api/v1']),
+    shallow: false,
+    includeOsHidden: 'expanded',
+    concurrency: 2,
+    yieldEvery: 2,
+  });
+  const fullByName = new Map(full.map((n) => [n.name, n]));
+  assert.equal(fullByName.get('archive')?.lazy, undefined);
+  assert.equal(fullByName.get('archive')?.children?.[0]?.name, '2025');
 });

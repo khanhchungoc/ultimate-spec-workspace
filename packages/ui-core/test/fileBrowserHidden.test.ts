@@ -424,3 +424,76 @@ test('reload shows loading indicator while folder tree is pending and clears it 
   assert.equal(root.querySelector('.sb-tree-loading'), null);
   assert.ok(root.querySelector('[data-open-path="README.md"]'));
 });
+
+test('setIndexing toggles background progress bar and live status without hiding loaded tree', async () => {
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const busyEl = root.querySelector('.sb-fb-search-busy')!;
+  const statusEl = root.querySelector('.sb-fb-index-status')!;
+  assert.equal(busyEl.hidden, true);
+  assert.equal(statusEl.textContent, '');
+
+  browser.setIndexing?.(true);
+  assert.equal(busyEl.hidden, false);
+  assert.equal(busyEl.getAttribute('aria-label'), 'Indexing workspace files');
+  assert.equal(statusEl.textContent, 'Indexing workspace files');
+  assert.ok(root.querySelector('[data-open-path="README.md"]'));
+
+  browser.setIndexing?.(false);
+  assert.equal(busyEl.hidden, true);
+  assert.equal(statusEl.textContent, '');
+});
+
+test('reload preserves user-expanded lazy folders and ignores stale out-of-order tree responses', async () => {
+  let call = 0;
+  let resolveFirst!: (nodes: FileTreeNode[]) => void;
+  let resolveSecond!: (nodes: FileTreeNode[]) => void;
+  const lazyTree: FileTreeNode[] = [
+    { kind: 'dir', name: 'dist', path: 'dist', children: [], lazy: true },
+    { kind: 'file', name: 'README.md', path: 'README.md' },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: () => {
+      call++;
+      if (call === 1) return Promise.resolve(lazyTree);
+      if (call === 2) return new Promise<FileTreeNode[]>((r) => { resolveFirst = r; });
+      return new Promise<FileTreeNode[]>((r) => { resolveSecond = r; });
+    },
+    listDir: async (dir) => (dir === 'dist' ? [{ kind: 'file', name: 'bundle.js', path: 'dist/bundle.js' }] : []),
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Expand lazy "dist" folder
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="dist"]')! });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(treeEl.querySelector('[data-open-path="dist/bundle.js"]'));
+
+  // Trigger two overlapping reloads; resolve the newer one first, then the stale older one.
+  const staleReload = browser.reload();
+  const newerReload = browser.reload();
+  resolveSecond([
+    { kind: 'dir', name: 'dist', path: 'dist', children: [], lazy: true },
+    { kind: 'file', name: 'fresh.md', path: 'fresh.md' },
+  ]);
+  await newerReload;
+  resolveFirst([{ kind: 'file', name: 'stale.md', path: 'stale.md' }]);
+  await staleReload;
+
+  assert.ok(treeEl.querySelector('[data-open-path="fresh.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="stale.md"]'), null);
+  assert.ok(treeEl.querySelector('[data-open-path="dist/bundle.js"]'));
+});

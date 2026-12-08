@@ -137,6 +137,7 @@ export interface FileBrowserController {
   ): void;
   isUpdating(path: string): boolean;
   setReviewState(state: FileBrowserReviewState): void;
+  setIndexing?(active: boolean): void;
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
 
@@ -204,6 +205,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     </div>
     <div class="sb-tree-wrap">
       <div class="sb-fb-busy sb-fb-search-busy" role="progressbar" aria-label="Filtering files" hidden><div class="sb-fb-busy-bar"></div></div>
+      <span class="sb-sr-only sb-fb-index-status" role="status" aria-live="polite"></span>
       <div class="sb-tree-sticky" aria-hidden="true" hidden><div class="sb-tree-sticky-inner"></div></div>
       <div class="sb-tree"></div>
     </div>`;
@@ -235,6 +237,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const stickyInnerEl = el.querySelector('.sb-tree-sticky-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
   const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
+  const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
+  const indexStatusEl = el.querySelector('.sb-fb-index-status') as HTMLElement | null;
 
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
   removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
@@ -269,6 +273,41 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Lazy folders being read right now. */
   const lazyLoading = new Set<string>();
+  /** Lazy folders already loaded by user expansion, preserved across background tree refreshes. */
+  const loadedLazyDirs = new Map<string, FileTreeNode[]>();
+  let isReloading = false;
+  let isFiltering = false;
+  let isIndexing = false;
+  let lastIndexAnnouncement = '';
+  function syncBusyBar() {
+    const active = isReloading || isFiltering || isIndexing;
+    searchBusyEl.hidden = !active;
+    if (isFiltering) searchBusyEl.setAttribute('aria-label', 'Filtering files');
+    else if (isIndexing) searchBusyEl.setAttribute('aria-label', 'Indexing workspace files');
+    else searchBusyEl.setAttribute('aria-label', 'Loading files');
+  }
+  function setIndexStatus(message: string) {
+    if (!indexStatusEl) return;
+    if (!message) {
+      indexStatusEl.textContent = '';
+      return;
+    }
+    const next = message === lastIndexAnnouncement ? `${message}\u00A0` : message;
+    lastIndexAnnouncement = message;
+    indexStatusEl.textContent = next;
+  }
+  function preserveLoadedLazyDirs(nodes: FileTreeNode[]): void {
+    if (loadedLazyDirs.size === 0) return;
+    for (const node of nodes) {
+      if (node.kind !== 'dir') continue;
+      if (node.lazy && loadedLazyDirs.has(node.path)) {
+        node.children = loadedLazyDirs.get(node.path)!;
+        node.lazy = false;
+      } else if (node.children?.length) {
+        preserveLoadedLazyDirs(node.children);
+      }
+    }
+  }
   let renderedDeletedKey = '';
   const selection = new Set<string>();
 
@@ -789,6 +828,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     void host
       .listDir(dirPath)
       .then((children) => {
+        loadedLazyDirs.set(dirPath, children);
         const node = findDirNode(cachedTree, dirPath);
         if (!node) return;
         node.children = children;
@@ -799,21 +839,31 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       .finally(() => lazyLoading.delete(dirPath));
   }
 
+  let reloadSeq = 0;
   async function reload() {
-    searchBusyEl.hidden = false;
+    const seq = ++reloadSeq;
+    isReloading = true;
+    syncBusyBar();
     if (cachedTree.length === 0) {
       statusText = 'Loading files…';
       render();
     }
     try {
-      cachedTree = await host.listTree();
+      const nextTree = await host.listTree();
+      if (seq !== reloadSeq) return;
+      preserveLoadedLazyDirs(nextTree);
+      cachedTree = nextTree;
       statusText = cachedTree.length ? null : 'This folder has no files.';
       fileActivity.prune(collectTreeFilePaths(cachedTree));
     } catch (err) {
+      if (seq !== reloadSeq) return;
       cachedTree = [];
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
-      searchBusyEl.hidden = true;
+      if (seq === reloadSeq) {
+        isReloading = false;
+        syncBusyBar();
+      }
     }
     updateCollapseAllButton();
     syncBookmarksPane();
@@ -949,7 +999,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     render();
   });
 
-  const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
   let filterTimer: ReturnType<typeof setTimeout> | null = null;
   /** Trees at least this big redraw slowly: wait for a typing pause and show a loading bar meanwhile. */
   const SLOW_TREE_NODES = 500;
@@ -961,14 +1010,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (filterTimer) clearTimeout(filterTimer);
     if (countNodes(cachedTree) < SLOW_TREE_NODES) {
       filterTimer = null;
+      isFiltering = false;
+      syncBusyBar();
       render();
       return;
     }
-    searchBusyEl.hidden = false;
+    isFiltering = true;
+    syncBusyBar();
     filterTimer = setTimeout(() => {
       filterTimer = null;
       render();
-      searchBusyEl.hidden = true;
+      isFiltering = false;
+      syncBusyBar();
     }, FILTER_PAUSE_MS);
   }
   function clearFilter() {
@@ -1202,6 +1255,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     setReviewState(state) {
       review = state;
       render();
+    },
+    setIndexing(active) {
+      if (isIndexing === active) return;
+      isIndexing = active;
+      syncBusyBar();
+      setIndexStatus(active ? 'Indexing workspace files' : '');
     },
     runMenuAction(action, targetPath) {
       manage?.runMenuAction(action, targetPath);

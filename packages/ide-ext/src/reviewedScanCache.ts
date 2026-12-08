@@ -58,19 +58,27 @@ function cloneResult(res: ReviewedScanResult): ReviewedScanResult {
 
 /**
  * Full scan matching `scanReviewedCopies` semantics while also retaining the set of
- * untracked keys so incremental `updatePath` calls keep the untracked count accurate.
+ * untracked keys and using mtimeMs+size disk stamps to skip unchanged files.
  */
 async function runFullScan(store: ReviewedCopyStore, files: ScanFile[]): Promise<CacheState> {
   const changed = new Set<string>();
   const untrackedKeys = new Set<string>();
+  const stamps = store.getDiskStamps ? await store.getDiskStamps() : null;
   let count = await store.size();
   let n = 0;
-  let pending: Array<{ key: string; text: string }> = [];
+  let pending: Array<{ key: string; text: string; mtimeMs?: number; size?: number }> = [];
+  let pendingStamps: Array<{ key: string; mtimeMs: number; size: number }> = [];
   const flush = async () => {
-    if (!pending.length) return;
-    const batch = pending;
-    pending = [];
-    await store.setMany(batch);
+    if (pending.length) {
+      const batch = pending;
+      pending = [];
+      await store.setMany(batch);
+    }
+    if (pendingStamps.length && store.setDiskStamps) {
+      const stampBatch = pendingStamps;
+      pendingStamps = [];
+      await store.setDiskStamps(stampBatch);
+    }
   };
 
   for (const file of files) {
@@ -78,6 +86,12 @@ async function runFullScan(store: ReviewedCopyStore, files: ScanFile[]): Promise
     if (file.size > store.maxBytes) {
       untrackedKeys.add(file.key);
       continue;
+    }
+    if (stamps && typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)) {
+      const stamp = stamps.get(file.key);
+      if (stamp && stamp.mtimeMs === file.mtimeMs && stamp.size === file.size) {
+        continue;
+      }
     }
     let text: string;
     try {
@@ -87,9 +101,20 @@ async function runFullScan(store: ReviewedCopyStore, files: ScanFile[]): Promise
     }
     const copy = await store.get(file.key);
     if (copy !== null) {
-      if (lf(copy) !== lf(text)) changed.add(file.key);
+      if (lf(copy) !== lf(text)) {
+        changed.add(file.key);
+      } else if (store.setDiskStamps && typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)) {
+        pendingStamps.push({ key: file.key, mtimeMs: file.mtimeMs, size: file.size });
+        if (pendingStamps.length >= FLUSH_EVERY) await flush();
+      }
     } else if (count < store.maxEntries) {
-      pending.push({ key: file.key, text });
+      pending.push({
+        key: file.key,
+        text,
+        ...(typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)
+          ? { mtimeMs: file.mtimeMs, size: file.size }
+          : {}),
+      });
       count++;
       if (pending.length >= FLUSH_EVERY) await flush();
     } else {
@@ -167,8 +192,14 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
 
     if (copy !== null) {
       cached.untrackedKeys.delete(key);
-      if (lf(copy) !== lf(text)) cached.changed.add(key);
-      else cached.changed.delete(key);
+      if (lf(copy) !== lf(text)) {
+        cached.changed.add(key);
+      } else {
+        cached.changed.delete(key);
+        if (store.setDiskStamps && typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)) {
+          await store.setDiskStamps([{ key, mtimeMs: file.mtimeMs, size: file.size }]);
+        }
+      }
     } else if (!baselineIfMissing) {
       // Watcher events on newly created or unreviewed files must not seed reviewedCopies,
       // otherwise changesController sees copy === disk and drops the new file from Changes.
@@ -178,7 +209,15 @@ export function createReviewedScanCache(opts: ReviewedScanCacheOptions = {}): Re
       cached.changed.delete(key);
       if ((await store.size()) < store.maxEntries) {
         if (gen !== generation || cached === null) return;
-        await store.set(key, text);
+        await store.setMany([
+          {
+            key,
+            text,
+            ...(typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)
+              ? { mtimeMs: file.mtimeMs, size: file.size }
+              : {}),
+          },
+        ]);
         if (gen !== generation || cached === null) return;
         cached.untrackedKeys.delete(key);
       } else {
