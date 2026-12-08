@@ -362,7 +362,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diffMode: DiffDisplayMode = 'sticky';
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   let htmlDiagrams: Record<string, string> = {};
-  let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky' };
+  let settings: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false };
+  const isOutsideChangeHighlightsEnabled = () => settings.outsideChangeHighlights === true;
   let workspaceRoot = '';
   let knownFiles: string[] = [];
   let knownFolders: string[] = [];
@@ -571,10 +572,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 <button class="sb-btn" data-width-opt="centered" type="button">Centered</button>
                 <button class="sb-btn" data-width-opt="full" type="button">Full</button>
               </div>
-              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights</div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Outside change highlights <span style="font-weight:400;color:var(--sb-muted);">(Beta)</span></div>
               <div style="display:flex;gap:6px;">
-                <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
-                <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
+                <button class="sb-btn" data-diff-flag="off" type="button" title="Do not track or highlight outside changes">Off</button>
+                <button class="sb-btn" data-diff-flag="on" type="button" title="Track and highlight changes made outside the viewer">On</button>
+              </div>
+              <div id="sb-diff-mode-row" style="margin-top:8px;" hidden>
+                <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Highlight duration</div>
+                <div style="display:flex;gap:6px;">
+                  <button class="sb-btn" data-diff-opt="sticky" type="button" title="Keep highlights until reviewed">Keep</button>
+                  <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
+                </div>
               </div>
               ${
                 adapter.capabilities.hostShowsFilePath
@@ -1681,6 +1689,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
+      outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
@@ -1744,9 +1753,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
     );
+    const diffEnabled = isOutsideChangeHighlightsEnabled();
+    settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.diffFlag === 'on') === diffEnabled))
+    );
+    const diffModeRowEl = settingsPopEl.querySelector('#sb-diff-mode-row') as HTMLElement | null;
+    if (diffModeRowEl) diffModeRowEl.hidden = !diffEnabled;
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
     );
+    changes?.setEnabled(diffEnabled);
     settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
       b.setAttribute(
         'aria-pressed',
@@ -1889,6 +1905,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function recomputeDiffs() {
     if (activeCodeView) return; // text files show their own Git diff inside the editor
+    if (!compareSession && !isOutsideChangeHighlightsEnabled()) {
+      diffEntries = [];
+      syncFocusModeClasses();
+      jumpPill.update([]);
+      clearFlashTimer();
+      return;
+    }
     const docText = compareSession?.targetText ?? currentText;
     const base = diffBaseText(compareSession, lastReviewedText);
     diffEntries = (base || compareSession) && docText !== base
@@ -2658,9 +2681,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     try {
       [diskText, reviewedCopy] = await Promise.all([
         options?.preloaded?.text !== undefined ? Promise.resolve(options.preloaded.text) : adapter.readFile(relPath),
-        options?.preloaded?.reviewedCopy !== undefined
+        options?.preloaded?.reviewedCopy !== undefined && isOutsideChangeHighlightsEnabled()
           ? Promise.resolve(options.preloaded.reviewedCopy)
-          : isMarkdownFile(relPath)
+          : isMarkdownFile(relPath) && isOutsideChangeHighlightsEnabled()
             ? loadReviewedCopy(relPath)
             : Promise.resolve(null),
       ]);
@@ -3667,7 +3690,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     savedText = currentText;
     lastReviewedText = currentText;
-    hasReviewedCopy = true;
+    hasReviewedCopy = isOutsideChangeHighlightsEnabled();
     diffEntries = [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
@@ -7449,7 +7472,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
    * unsaved edits: those are the user's own, and may still be discarded.
    */
   function scheduleReviewedCopySave() {
-    if (!adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || !hasReviewedCopy || isDirty) return;
+    if (!isOutsideChangeHighlightsEnabled() || !adapter.saveReviewedCopy || !activePath || reviewedCopyPath !== activePath || !hasReviewedCopy || isDirty) return;
     if (persistedReviewed.get(activePath) === lastReviewedText) {
       if (pendingReviewedSave?.path === activePath) pendingReviewedSave = null;
       return;
@@ -9736,6 +9759,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
     });
   });
+  settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const enabled = (btn as HTMLElement).dataset.diffFlag === 'on';
+      if (enabled === isOutsideChangeHighlightsEnabled()) {
+        setSettingsOpen(false);
+        return;
+      }
+      applySettings({ ...settings, outsideChangeHighlights: enabled });
+      void adapter.saveSettings(settings);
+      if (enabled) {
+        changesStartRequested = true;
+        scheduleChangesStart();
+        if (activePath && isMarkdownFile(activePath)) {
+          const path = activePath;
+          void loadReviewedCopy(path).then((reviewed) => {
+            if (activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
+            hasReviewedCopy = reviewed !== null;
+            lastReviewedText = reviewed ?? currentText;
+            recomputeDiffs();
+            renderDocument();
+          });
+        }
+      } else {
+        clearFlashTimer();
+        hasReviewedCopy = false;
+        lastReviewedText = currentText;
+        if (!compareSession) {
+          recomputeDiffs();
+          renderDocument();
+        }
+      }
+      setSettingsOpen(false);
+    });
+  });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
@@ -9760,7 +9817,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       if (choice !== 'clear') return;
       await adapter.clearAllLocalData?.();
-      applySettings({ fontSize: 'medium', theme: 'auto', diffMode: 'sticky', ideTheme });
+      applySettings({ fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false, ideTheme });
       flashStatus('Local data cleared');
       renderDocument();
     })();
@@ -10482,8 +10539,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   adapter.onSearchInFolder?.(searchInFolder);
   adapter.onSettingsChanged?.((next) => {
+    const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
     settings = {
       ...settings,
+      diffMode: next.diffMode ?? settings.diffMode,
+      outsideChangeHighlights: next.outsideChangeHighlights ?? settings.outsideChangeHighlights,
       bookmarks: next.bookmarks ?? settings.bookmarks,
       bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
@@ -10495,6 +10555,39 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
     };
+    diffMode = settings.diffMode ?? 'sticky';
+    const nextDiffEnabled = isOutsideChangeHighlightsEnabled();
+    settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.diffFlag === 'on') === nextDiffEnabled))
+    );
+    const diffModeRowEl = settingsPopEl.querySelector('#sb-diff-mode-row') as HTMLElement | null;
+    if (diffModeRowEl) diffModeRowEl.hidden = !nextDiffEnabled;
+    settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
+    );
+    changes?.setEnabled(nextDiffEnabled);
+    if (prevDiffEnabled && !nextDiffEnabled) {
+      clearFlashTimer();
+      hasReviewedCopy = false;
+      lastReviewedText = currentText;
+      if (!compareSession) {
+        recomputeDiffs();
+        renderDocument();
+      }
+    } else if (!prevDiffEnabled && nextDiffEnabled) {
+      changesStartRequested = true;
+      scheduleChangesStart();
+      if (activePath && isMarkdownFile(activePath)) {
+        const path = activePath;
+        void loadReviewedCopy(path).then((reviewed) => {
+          if (activePath !== path || !isOutsideChangeHighlightsEnabled()) return;
+          hasReviewedCopy = reviewed !== null;
+          lastReviewedText = reviewed ?? currentText;
+          recomputeDiffs();
+          renderDocument();
+        });
+      }
+    }
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,
       height: settings.bookmarksHeight,
@@ -10527,6 +10620,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rejectAllInPage: () => rejectAllToReviewed(),
     leftOffset: () => bottomLeftOffset(),
   });
+  changes?.setEnabled(isOutsideChangeHighlightsEnabled());
   let changesStartRequested = false;
   let changesStarted = false;
   let changesStartHandle: number | ReturnType<typeof setTimeout> | null = null;
@@ -10544,10 +10638,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scheduleChangesStart() {
-    if (!changes || changesStarted || changesStartHandle !== null || document.hidden) return;
+    if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || changesStartHandle !== null || document.hidden) return;
     const run = () => {
       changesStartHandle = null;
-      if (!changes || changesStarted || document.hidden) return;
+      if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || document.hidden) return;
       changesStarted = true;
       changes.start();
     };
@@ -10644,7 +10738,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a
   // move): compare against it. The file is re-read with it, so a link update never shows as a change.
   adapter.onReviewedCopyChanged?.((relPath) => {
-    if (relPath !== activePath || reviewedCopyPath !== activePath) return;
+    if (!isOutsideChangeHighlightsEnabled() || relPath !== activePath || reviewedCopyPath !== activePath) return;
     void Promise.all([loadReviewedCopy(relPath), adapter.readFile(relPath)]).then(([reviewed, disk]) => {
       if (relPath !== activePath || reviewed === null || isDirty || editingBlockId || activeEditorDirty) return;
       hasReviewedCopy = true;

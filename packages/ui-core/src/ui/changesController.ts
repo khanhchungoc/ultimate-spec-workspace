@@ -29,6 +29,8 @@ export interface ChangesController {
   activeChanged(): void;
   /** Re-read the drawer position. */
   layout(): void;
+  /** Enable or disable outside-change tracking at runtime. */
+  setEnabled(enabled: boolean): void;
   /** Temporarily hide the bottom-left Changes popup while Version History compare mode is active. */
   setSuspended(suspended: boolean): void;
   /** Start: scan every file once (call after the first file is shown). */
@@ -56,6 +58,7 @@ export function createChangesController(
   let activeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last file seen as open: once left, its entry is rebuilt from the copy and the disk. */
   let lastActive = '';
+  let enabled = true;
 
   const activePath = () => hooks.activeFile()?.path ?? '';
 
@@ -234,6 +237,7 @@ export function createChangesController(
 
   if (adapter.onFileActivityBatch) {
     adapter.onFileActivityBatch((events) => {
+      if (!enabled) return;
       let touched = false;
       for (const { path, kind } of events) {
         if (!isMarkdown(path)) continue;
@@ -246,6 +250,7 @@ export function createChangesController(
     });
   } else {
     adapter.onFileActivity?.((path, kind = 'changed') => {
+      if (!enabled) return;
       if (!isMarkdown(path)) return;
       if (kind === 'created') created.add(path);
       tracker.noteWrite(path);
@@ -253,13 +258,17 @@ export function createChangesController(
       scheduleRefresh(path);
     });
   }
-  adapter.onReviewedCopyChanged?.((path) => scheduleRefresh(path));
+  adapter.onReviewedCopyChanged?.((path) => {
+    if (enabled) scheduleRefresh(path);
+  });
 
-  return {
+  const controller: ChangesController = {
     activeChanged() {
+      if (!enabled) return;
       if (activeTimer) clearTimeout(activeTimer);
       activeTimer = setTimeout(() => {
         activeTimer = null;
+        if (!enabled) return;
         const path = activePath();
         if (lastActive && lastActive !== path) void refresh(lastActive);
         lastActive = path;
@@ -270,25 +279,54 @@ export function createChangesController(
     layout() {
       list.setLeftOffset(hooks.leftOffset());
     },
+    setEnabled(next: boolean) {
+      if (enabled === next) return;
+      enabled = next;
+      if (!enabled) {
+        if (activeTimer) {
+          clearTimeout(activeTimer);
+          activeTimer = null;
+        }
+        if (settleTimer) {
+          clearTimeout(settleTimer);
+          settleTimer = null;
+        }
+        for (const t of refreshTimers.values()) clearTimeout(t);
+        refreshTimers.clear();
+        created.clear();
+        tracker.clear();
+        lastActive = '';
+        list.close();
+        list.render({ items: [], activePath: '' });
+        return;
+      }
+      controller.activeChanged();
+      controller.start();
+    },
     setSuspended(suspended: boolean) {
       list.setSuspended(suspended);
     },
     start() {
-      if (!adapter.scanReviewedCopies) return;
+      if (!enabled || !adapter.scanReviewedCopies) return;
       void adapter
         .scanReviewedCopies()
         .then(async (result) => {
+          if (!enabled) return;
           for (const path of [...result.changed, ...result.deleted]) await refresh(path);
         })
         .catch(() => undefined);
     },
     toggle() {
-      if (tracker.count() > 0) list.toggle();
+      if (enabled && tracker.count() > 0) list.toggle();
     },
-    nextFile,
+    nextFile(dir: 1 | -1) {
+      if (enabled) nextFile(dir);
+    },
     move(from, to) {
+      if (!enabled) return;
       tracker.move(from, to);
       render();
     },
   };
+  return controller;
 }
