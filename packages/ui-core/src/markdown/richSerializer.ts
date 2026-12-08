@@ -114,6 +114,7 @@ function findDirectCheckbox(node: Node): HTMLInputElement | null {
 
 function serializeList(listEl: HTMLElement, ordered: boolean, indent = ''): string {
   const listBullet = parseBulletMarker(listEl.getAttribute?.('data-bullet'));
+  const listDelimiter = ordered && listEl.getAttribute?.('data-delimiter') === ')' ? ')' : '.';
   const startAttr = ordered ? Number(listEl.getAttribute?.('start')) : NaN;
   const startNum = Number.isInteger(startAttr) && startAttr > 0 ? startAttr : 1;
 
@@ -151,12 +152,12 @@ function serializeList(listEl: HTMLElement, ordered: boolean, indent = ''): stri
       const mark = checkbox.checked ? 'x' : ' ';
       prefix = `${bullet} [${mark}] `;
     } else if (ordered) {
-      prefix = `${startNum + itemIdx}. `;
+      prefix = `${startNum + itemIdx}${listDelimiter} `;
     } else {
       prefix = `${bullet} `;
     }
 
-    lastPrefixLen = ordered ? `${startNum + itemIdx}. `.length : 2;
+    lastPrefixLen = ordered ? `${startNum + itemIdx}${listDelimiter} `.length : 2;
     itemIdx++;
 
     lines.push(`${indent}${prefix}${text}`.trimEnd());
