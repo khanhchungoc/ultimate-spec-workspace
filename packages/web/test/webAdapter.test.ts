@@ -131,7 +131,13 @@ test('back/forward switches file, but not to the file already shown', async () =
 
 test('settings: defaults, saved values, broken saved text ignored', async () => {
   const { adapter } = setup({});
-  assert.deepEqual(await adapter.getSettings(), { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', ideTheme: 'dark' });
+  assert.deepEqual(await adapter.getSettings(), {
+    fontSize: 'medium',
+    theme: 'auto',
+    diffMode: 'sticky',
+    outsideChangeHighlights: false,
+    ideTheme: 'dark',
+  });
   await adapter.saveSettings({ fontSize: 'large', theme: 'light' });
   assert.equal((await adapter.getSettings()).fontSize, 'large');
   const broken = setup({}, { loadSettings: () => '{oops' }).adapter;

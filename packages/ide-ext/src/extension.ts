@@ -33,7 +33,7 @@ import {
   type WatchBatch,
   type WatchEventKind,
 } from './workspaceWatcher';
-import { migrateFlashDiffModeToSticky, SETTINGS_KEY } from './settingsMigration';
+import { migrateFlashDiffModeToSticky, migrateOutsideChangeHighlightsOff, SETTINGS_KEY } from './settingsMigration';
 import {
   areFileTreesEqual,
   clearPersistedWorkspaceIndex,
@@ -201,6 +201,7 @@ const DEFAULT_SETTINGS = {
   fontSize: 'medium',
   theme: 'auto',
   diffMode: 'sticky',
+  outsideChangeHighlights: false,
 };
 
 interface ResolvedWorkspacePath {
@@ -1459,7 +1460,7 @@ function bindSpecBrowserWebview(
             if (isTextSpec) {
               const [textRes, reviewedRes] = await Promise.all([
                 fs.promises.readFile(target.resolved, 'utf8').catch(() => undefined),
-                ext === '.md' && reviewedCopies
+                settings.outsideChangeHighlights === true && ext === '.md' && reviewedCopies
                   ? Promise.resolve(reviewedCopies.get(target.resolved)).catch(() => undefined)
                   : Promise.resolve(undefined),
               ]);
@@ -2434,7 +2435,13 @@ function watchGitMoves(context: vscode.ExtensionContext) {
 export function activate(context: vscode.ExtensionContext) {
   extensionContextRef = context;
   coldDiskCacheConsumed = false;
-  settingsMigrationReady = migrateFlashDiffModeToSticky(context.globalState).catch(() => false);
+  settingsMigrationReady = Promise.all([
+    migrateFlashDiffModeToSticky(context.globalState),
+    migrateOutsideChangeHighlightsOff(context.globalState),
+  ]).then(
+    () => true,
+    () => false
+  );
   void resolveGitPath().then((gitPath) => {
     if (gitPath !== syncGitPath) {
       syncGitPath = gitPath;
