@@ -4614,6 +4614,23 @@ th:focus-within .sb-col-handle-btn,
 }
 
 /* Diagram Cards & Fullscreen */
+.sb-diagram-park {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  content-visibility: hidden;
+}
+
+@supports not (content-visibility: hidden) {
+  .sb-diagram-park {
+    display: none;
+  }
+}
+
 .sb-diagram-card {
   border: 1px solid var(--sb-border);
   border-radius: var(--radius-md);

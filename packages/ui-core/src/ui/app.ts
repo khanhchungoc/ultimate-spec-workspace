@@ -69,6 +69,7 @@ import {
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
 import { mountLazyDiagramCard, type LazyDiagramMountHandle } from '../diagrams/lazyDiagram.ts';
+import { createDiagramPark, getNavWindowPaths } from '../diagrams/diagramPark.ts';
 import { computeBlockRenderKey, reconcileContainerChildren } from './blockReuse.ts';
 import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
 import { detectUltimateDiagram, type UltimateDiagramKind } from '../diagrams/ultimateDiagram/renderer.ts';
@@ -401,8 +402,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramDiskPending: string | null = null;
   interface RenderedDiagramEntry {
     key: string;
+    path?: string;
+    content?: string;
     card: HTMLElement;
     handle: DiagramMountHandle;
+    makeKey?: (content: string | undefined, theme: 'light' | 'dark') => string;
   }
   let renderedDiagrams: RenderedDiagramEntry[] = [];
   let lastRenderedPath = '';
@@ -606,6 +610,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   `;
 
   const rootEl = container.querySelector('.sb-root') as HTMLElement;
+  const MAX_HOT_MOUNTED_DIAGRAMS = 8;
+  const diagramParkHostEl = document.createElement('div');
+  diagramParkHostEl.className = 'sb-diagram-park';
+  diagramParkHostEl.setAttribute('aria-hidden', 'true');
+  diagramParkHostEl.setAttribute('inert', '');
+  rootEl.appendChild(diagramParkHostEl);
+  const diagramPark = createDiagramPark({
+    parkHost: diagramParkHostEl,
+    moveNode: (parent, node, before) => moveElementPreservingState(parent, node, before),
+    maxMounted: MAX_HOT_MOUNTED_DIAGRAMS,
+  });
   const toolbarEl = container.querySelector('.sb-toolbar') as HTMLElement;
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
@@ -2153,6 +2168,58 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return diagramHandles.filter((h) => h.isDirty());
   }
 
+  function destroyAllDiagrams() {
+    diagramEntries = [];
+    diagramHandles.forEach((h) => h.destroy());
+    diagramHandles = [];
+    lazyDiagramHandles = [];
+    renderedDiagrams = [];
+  }
+
+  function releaseCurrentDiagramsForNavigation() {
+    const windowPaths = getNavWindowPaths(
+      navHistory.getBackList(),
+      navHistory.current(),
+      navHistory.getForwardList(),
+      1
+    );
+    if (
+      lastRenderedPath &&
+      lastRenderedPath !== activePath &&
+      isMarkdownFile(lastRenderedPath) &&
+      renderedDiagrams.length > 0 &&
+      windowPaths.has(lastRenderedPath)
+    ) {
+      const parkedSet = new Set<DiagramMountHandle>();
+      for (const entry of renderedDiagrams) parkedSet.add(entry.handle);
+      diagramPark.park(
+        lastRenderedPath,
+        renderedDiagrams,
+        htmlDiagrams,
+        (h) => !('isMounted' in h) || (h as LazyDiagramMountHandle).isMounted()
+      );
+      for (const h of diagramHandles) {
+        if (!parkedSet.has(h)) h.destroy();
+      }
+      diagramEntries = [];
+      diagramHandles = [];
+      lazyDiagramHandles = [];
+      renderedDiagrams = [];
+    } else {
+      destroyAllDiagrams();
+    }
+    diagramPark.prune(windowPaths);
+  }
+
+  function updateDiagramEntryContent(entry: RenderedDiagramEntry, nextContent: string) {
+    if (entry.content === nextContent) return;
+    entry.content = nextContent;
+    if (entry.makeKey) {
+      entry.key = entry.makeKey(nextContent, resolveEffectiveTheme());
+    }
+    entry.handle.updateContent(nextContent);
+  }
+
   /** Before leaving a file: Save / Discard / Cancel when a diagram has unsaved edits. Resolves true to go on. */
   async function confirmLeaveDirtyDiagrams(): Promise<boolean> {
     const dirty = dirtyDiagramHandles();
@@ -2478,10 +2545,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffEntries = [];
       syncFocusModeClasses();
       htmlDiagrams = {};
-      diagramEntries = [];
-      diagramHandles.forEach((h) => h.destroy());
-      diagramHandles = [];
-      renderedDiagrams = [];
+      releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
@@ -2549,10 +2613,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffEntries = [];
       syncFocusModeClasses();
       htmlDiagrams = {};
-      diagramEntries = [];
-      diagramHandles.forEach((h) => h.destroy());
-      diagramHandles = [];
-      renderedDiagrams = [];
+      releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
@@ -2648,10 +2709,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (isPlainTextFile(relPath)) {
       htmlDiagrams = {};
-      diagramEntries = [];
-      diagramHandles.forEach((h) => h.destroy());
-      diagramHandles = [];
-      renderedDiagrams = [];
+      releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
       jumpPill.update([]);
       conflictHostEl.innerHTML = '';
@@ -2668,10 +2726,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
       htmlDiagrams = {};
-      diagramEntries = [];
-      diagramHandles.forEach((h) => h.destroy());
-      diagramHandles = [];
-      renderedDiagrams = [];
+      releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
@@ -2727,7 +2782,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           .map((b) => b.diagramPath as string)
       )
     );
-    htmlDiagrams = {};
+    htmlDiagrams = diagramPark.peekHtmlDiagrams(relPath) ?? {};
     if (diagramPaths.length > 0) {
       void adapter
         .readHtmlDiagrams(relPath, diagramPaths)
@@ -2736,8 +2791,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           Object.assign(htmlDiagrams, loaded);
           for (const [diagPath, html] of Object.entries(loaded)) {
             for (const entry of renderedDiagrams) {
-              if (entry.key.endsWith(`:${diagPath}`) || entry.key === diagPath) {
-                entry.handle.updateContent(html);
+              if (entry.path === diagPath) {
+                updateDiagramEntryContent(entry, html);
               }
             }
           }
@@ -2758,8 +2813,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (!item) continue;
           htmlDiagrams[item.diagPath] = item.text;
           for (const entry of renderedDiagrams) {
-            if (entry.key.endsWith(`:${item.diagPath}`) || entry.key === item.diagPath) {
-              entry.handle.updateContent(item.text);
+            if (entry.path === item.diagPath) {
+              updateDiagramEntryContent(entry, item.text);
             }
           }
         }
@@ -6177,17 +6232,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const sameFile = lastRenderedPath !== '' && lastRenderedPath === activePath;
     const prevScrollY = window.scrollY;
     const prevDocScrollTop = docEl.scrollTop;
-    const destroyAllDiagrams = () => {
-      diagramEntries = [];
-      diagramHandles.forEach((h) => h.destroy());
-      diagramHandles = [];
-      lazyDiagramHandles = [];
-      renderedDiagrams = [];
-    };
 
     setFilepath(activePath || 'No file selected');
 
     if (activePath === HISTORY_VIEW_PATH) {
+      releaseCurrentDiagramsForNavigation();
       renderAccessHistoryView();
       return;
     }
@@ -6198,7 +6247,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (!activePath) {
-      destroyAllDiagrams();
+      releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
       lastRenderedPath = '';
       conflictHostEl.innerHTML = '';
@@ -6259,7 +6308,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (detectMergeConflict(currentText)) {
-      destroyAllDiagrams();
+      if (sameFile) destroyAllDiagrams();
+      else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
       hasRightPanelContent = false;
       activeOutlineHostEl = null;
@@ -6292,7 +6342,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     conflictHostEl.innerHTML = '';
 
     if (isRawDocMode) {
-      destroyAllDiagrams();
+      if (sameFile) destroyAllDiagrams();
+      else releaseCurrentDiagramsForNavigation();
       docEl.style.minHeight = '';
       hasRightPanelContent = false;
       activeOutlineHostEl = null;
@@ -6361,7 +6412,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diagramEntries = [];
       renderedDiagrams = [];
     } else {
-      destroyAllDiagrams();
+      releaseCurrentDiagramsForNavigation();
+      const parkedPage = isMarkdownFile(activePath) ? diagramPark.take(activePath) : null;
+      if (parkedPage) {
+        for (const [diagPath, diagHtml] of Object.entries(parkedPage.htmlDiagrams)) {
+          if (!(diagPath in htmlDiagrams)) htmlDiagrams[diagPath] = diagHtml;
+        }
+        for (const entry of parkedPage.entries) {
+          const currentCard = entry.handle.getCard();
+          if (currentCard.isConnected) {
+            entry.card = currentCard;
+            const list = reusablePool.get(entry.key) ?? [];
+            list.push(entry);
+            reusablePool.set(entry.key, list);
+          } else {
+            entry.handle.destroy();
+          }
+        }
+      }
     }
 
     const oldChildren = Array.from(docEl.childNodes);
@@ -6623,14 +6691,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               ? htmlDiagrams[block.diagramPath]
               : undefined;
         const theme = resolveEffectiveTheme();
-        const cacheKey = computeDiagramCacheKey({
-          kind: block.diagram.kind,
-          source: block.diagram.source,
-          path: block.diagramPath ?? block.diagram.path ?? '',
-          title: block.diagram.title,
-          content: initialContent,
-          theme,
-        });
+        const diagramMeta = block.diagram;
+        const diagramRelPath = block.diagramPath ?? diagramMeta.path ?? '';
+        const makeKey = (content: string | undefined, t: 'light' | 'dark') =>
+          computeDiagramCacheKey({
+            kind: diagramMeta.kind,
+            source: diagramMeta.source,
+            path: diagramRelPath,
+            title: diagramMeta.title,
+            content,
+            theme: t,
+          });
+        const cacheKey = makeKey(initialContent, theme);
         const callbacks: DiagramMountCallbacks = {
           theme,
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
@@ -6690,10 +6762,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
           diagramHandles.push(cached.handle);
           cached.card = cached.handle.getCard();
+          cached.path = block.diagramPath;
+          cached.makeKey = makeKey;
           renderedDiagrams.push(cached);
           const iframe = cached.handle.getIframe();
           if (iframe && block.diagramPath) {
             diagramEntries.push({ iframe, relativePath: block.diagramPath });
+          }
+          if (
+            block.type === 'diagram' &&
+            block.diagram.source === 'embed' &&
+            block.diagramPath &&
+            block.diagram.kind === 'mermaid' &&
+            adapter.readTextFile
+          ) {
+            void adapter
+              .readTextFile(block.diagramPath, activePath)
+              .then((text) => updateDiagramEntryContent(cached, text))
+              .catch(() => {
+                // Keep parked diagram if file cannot be read
+              });
           }
           reusedCard = cached.card;
         } else {
@@ -6702,7 +6790,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           });
           diagramHandles.push(handle);
           lazyDiagramHandles.push(handle);
-          renderedDiagrams.push({ key: cacheKey, card: handle.getCard(), handle });
+          const entry: RenderedDiagramEntry = {
+            key: cacheKey,
+            path: block.diagramPath,
+            content: initialContent,
+            card: handle.getCard(),
+            handle,
+            makeKey,
+          };
+          renderedDiagrams.push(entry);
           const iframe = handle.getIframe();
           if (iframe && block.diagramPath) {
             diagramEntries.push({ iframe, relativePath: block.diagramPath });
@@ -6716,7 +6812,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           ) {
             void adapter
               .readTextFile(block.diagramPath, activePath)
-              .then((text) => handle.updateContent(text))
+              .then((text) => updateDiagramEntryContent(entry, text))
               .catch(() => {
                 // Keep metadata fallback card if file cannot be read
               });
@@ -8310,6 +8406,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isDirty = false;
     updateSaveUi();
     if (activePath) {
+      diagramPark.evict(activePath);
+      destroyAllDiagrams();
       await Promise.all([fileBrowser.reload(), loadFile(activePath, undefined, { recordHistory: false })]);
       flashStatus('Reloaded');
     } else {
@@ -10478,8 +10576,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     for (const h of lazyDiagramHandles) {
       if (!h.isDirty()) h.hibernate();
     }
+    diagramPark.clear();
   }
-  const MAX_HOT_MOUNTED_DIAGRAMS = 8;
   const OFFSCREEN_HIBERNATE_MARGIN_PX = 2400;
   function hibernateFarOffscreenDiagrams() {
     const mounted = lazyDiagramHandles.filter((h) => h.isMounted() && !h.isDirty());
