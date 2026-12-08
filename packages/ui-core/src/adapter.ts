@@ -340,6 +340,16 @@ export interface StorageAdapter {
   loadUndoHistory?(relativePath: string): Promise<UndoHistorySnapshot | null>;
   /** Persist undo/redo history snapshot for a file. */
   saveUndoHistory?(relativePath: string, snapshot: UndoHistorySnapshot): Promise<void>;
+  /** Load a bounded window of undo/redo steps around `targetIndex` from disk. */
+  loadUndoWindow?(
+    relativePath: string,
+    opts?: { targetIndex?: number; expectedCurrentText?: string; windowSize?: number }
+  ): Promise<UndoHistoryWindow | null>;
+  /** Persist the active RAM window to disk, merging with older steps stored on disk. */
+  saveUndoWindow?(
+    relativePath: string,
+    window: UndoHistoryWindow
+  ): Promise<{ total: number; index: number } | void>;
   /** Open an external http(s)/mailto URL via the host's native handler (e.g., VS Code Trusted Domains). */
   openExternalUrl?(url: string): Promise<void>;
   /** Clear all locally persisted app data (reviewed copies, undo history, access history, settings, saved folder). */
@@ -351,6 +361,13 @@ export interface StorageAdapter {
 export interface UndoHistorySnapshot {
   entries: string[];
   index: number;
+}
+
+export interface UndoHistoryWindow {
+  entries: string[];
+  startIndex: number;
+  index: number;
+  total: number;
 }
 
 export interface ReviewedScanResult {

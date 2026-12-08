@@ -7,9 +7,21 @@ export interface UndoHistorySnapshot {
   index: number;
 }
 
+export interface UndoHistoryWindow {
+  entries: string[];
+  startIndex: number;
+  index: number;
+  total: number;
+}
+
 export interface UndoHistoryStore {
   load(key: string): Promise<UndoHistorySnapshot | null>;
   save(key: string, snapshot: UndoHistorySnapshot): Promise<void>;
+  loadWindow(
+    key: string,
+    opts?: { targetIndex?: number; expectedCurrentText?: string; windowSize?: number }
+  ): Promise<UndoHistoryWindow | null>;
+  saveWindow(key: string, window: UndoHistoryWindow): Promise<{ total: number; index: number }>;
   delete(key: string): Promise<void>;
   clearAll(): Promise<void>;
   flush(): Promise<void>;
@@ -25,7 +37,7 @@ export interface UndoHistoryStoreOptions {
 }
 
 const DEFAULT_MAX_ENTRIES = 50;
-const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_FILES = 100;
 export const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_AGE_MS = DEFAULT_MAX_AGE_MS;
@@ -203,76 +215,167 @@ export function createUndoHistoryStore(
     return tracked;
   }
 
+  async function loadSnapshot(key: string): Promise<UndoHistorySnapshot | null> {
+    const pendingSnap = pending.get(key);
+    if (pendingSnap) {
+      return cloneSnapshot(pendingSnap);
+    }
+
+    const targetPath = path.join(dir, keyToFileName(key));
+    if (maxAgeMs > 0) {
+      try {
+        const st = await fs.promises.stat(targetPath);
+        if (now() - st.mtimeMs > maxAgeMs) {
+          await fs.promises.rm(targetPath, { force: true }).catch(() => {});
+          return null;
+        }
+      } catch {
+        return null;
+      }
+    }
+
+    let raw: string;
+    try {
+      raw = await fs.promises.readFile(targetPath, 'utf8');
+    } catch {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as Partial<UndoHistorySnapshot>;
+      if (
+        !parsed ||
+        !Array.isArray(parsed.entries) ||
+        !parsed.entries.every((e) => typeof e === 'string') ||
+        typeof parsed.index !== 'number' ||
+        !Number.isFinite(parsed.index)
+      ) {
+        return null;
+      }
+      return {
+        entries: parsed.entries,
+        index: parsed.index,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function saveSnapshot(key: string, snapshot: UndoHistorySnapshot): Promise<UndoHistorySnapshot> {
+    const trimmed = trimSnapshot(snapshot, maxEntries, maxBytes);
+    generations.set(key, (generations.get(key) ?? 0) + 1);
+    pending.set(key, trimmed);
+    clearTimer(key);
+
+    if (debounceMs <= 0) {
+      await scheduleWrite(key);
+      return trimmed;
+    }
+
+    const timer = setTimeout(() => {
+      timers.delete(key);
+      void scheduleWrite(key).catch(() => {});
+    }, debounceMs);
+    timer.unref?.();
+    timers.set(key, timer);
+    return trimmed;
+  }
+
+  const windowSaveChain = new Map<string, Promise<unknown>>();
+
   return {
-    async load(key: string): Promise<UndoHistorySnapshot | null> {
-      const pendingSnap = pending.get(key);
-      if (pendingSnap) {
-        return cloneSnapshot(pendingSnap);
-      }
-
-      const targetPath = path.join(dir, keyToFileName(key));
-      if (maxAgeMs > 0) {
-        try {
-          const st = await fs.promises.stat(targetPath);
-          if (now() - st.mtimeMs > maxAgeMs) {
-            await fs.promises.rm(targetPath, { force: true }).catch(() => {});
-            return null;
-          }
-        } catch {
-          return null;
-        }
-      }
-
-      let raw: string;
-      try {
-        raw = await fs.promises.readFile(targetPath, 'utf8');
-      } catch {
-        return null;
-      }
-
-      try {
-        const parsed = JSON.parse(raw) as Partial<UndoHistorySnapshot>;
-        if (
-          !parsed ||
-          !Array.isArray(parsed.entries) ||
-          !parsed.entries.every((e) => typeof e === 'string') ||
-          typeof parsed.index !== 'number' ||
-          !Number.isFinite(parsed.index)
-        ) {
-          return null;
-        }
-        return {
-          entries: parsed.entries,
-          index: parsed.index,
-        };
-      } catch {
-        return null;
-      }
+    load(key: string): Promise<UndoHistorySnapshot | null> {
+      return loadSnapshot(key);
     },
 
     async save(key: string, snapshot: UndoHistorySnapshot): Promise<void> {
-      const trimmed = trimSnapshot(snapshot, maxEntries, maxBytes);
-      generations.set(key, (generations.get(key) ?? 0) + 1);
-      pending.set(key, trimmed);
-      clearTimer(key);
+      await saveSnapshot(key, snapshot);
+    },
 
-      if (debounceMs <= 0) {
-        await scheduleWrite(key);
-        return;
+    async loadWindow(
+      key: string,
+      opts?: { targetIndex?: number; expectedCurrentText?: string; windowSize?: number }
+    ): Promise<UndoHistoryWindow | null> {
+      const snap = await loadSnapshot(key);
+      if (!snap || snap.entries.length === 0) return null;
+      const snapIndex = Math.max(0, Math.min(snap.entries.length - 1, Math.trunc(snap.index)));
+      if (opts?.expectedCurrentText !== undefined && snap.entries[snapIndex] !== opts.expectedCurrentText) {
+        return null;
       }
+      const target =
+        typeof opts?.targetIndex === 'number' && Number.isInteger(opts.targetIndex)
+          ? Math.max(0, Math.min(snap.entries.length - 1, opts.targetIndex))
+          : snapIndex;
+      const winSize =
+        typeof opts?.windowSize === 'number' && Number.isFinite(opts.windowSize)
+          ? Math.max(1, Math.min(maxEntries, Math.floor(opts.windowSize)))
+          : 3;
+      const end = Math.min(snap.entries.length, Math.max(target + 1, winSize));
+      const start = Math.max(0, end - winSize);
+      return {
+        entries: snap.entries.slice(start, end),
+        startIndex: start,
+        index: target,
+        total: snap.entries.length,
+      };
+    },
 
-      const timer = setTimeout(() => {
-        timers.delete(key);
-        void scheduleWrite(key).catch(() => {});
-      }, debounceMs);
-      timer.unref?.();
-      timers.set(key, timer);
+    saveWindow(key: string, window: UndoHistoryWindow): Promise<{ total: number; index: number }> {
+      const prev = windowSaveChain.get(key) ?? Promise.resolve();
+      const run = prev
+        .catch(() => {})
+        .then(async () => {
+          const startGen = generations.get(key) ?? 0;
+          const existing = await loadSnapshot(key);
+          if ((generations.get(key) ?? 0) !== startGen) {
+            return { total: 0, index: -1 };
+          }
+          const winEntries = Array.isArray(window.entries) ? window.entries : [];
+          if (winEntries.length === 0) {
+            return { total: existing?.entries.length ?? 0, index: existing?.index ?? -1 };
+          }
+          const startIdx = Math.max(0, Math.trunc(window.startIndex));
+          const totalHint = Math.max(startIdx + winEntries.length, Math.trunc(window.total));
+          let entries: string[];
+          let globalIndex = Math.trunc(window.index);
+          if (existing && startIdx > 0 && startIdx <= existing.entries.length) {
+            const prefix = existing.entries.slice(0, startIdx);
+            const suffixStart = startIdx + winEntries.length;
+            const suffix =
+              totalHint > suffixStart && existing.entries.length > suffixStart
+                ? existing.entries.slice(suffixStart, totalHint)
+                : [];
+            entries = [...prefix, ...winEntries, ...suffix];
+          } else {
+            const suffixStart = startIdx + winEntries.length;
+            const suffix =
+              existing && totalHint > suffixStart && existing.entries.length > suffixStart
+                ? existing.entries.slice(suffixStart, totalHint)
+                : [];
+            entries = [...winEntries, ...suffix];
+            globalIndex = globalIndex - startIdx;
+          }
+          const saved = await saveSnapshot(key, { entries, index: globalIndex });
+          return { total: saved.entries.length, index: saved.index };
+        });
+      const tracked = run.finally(() => {
+        if (windowSaveChain.get(key) === tracked) {
+          windowSaveChain.delete(key);
+        }
+      });
+      windowSaveChain.set(key, tracked);
+      return tracked;
     },
 
     async delete(key: string): Promise<void> {
       generations.set(key, (generations.get(key) ?? 0) + 1);
       clearTimer(key);
       pending.delete(key);
+
+      const pendingChain = windowSaveChain.get(key);
+      if (pendingChain) {
+        await pendingChain.catch(() => {});
+      }
 
       const active = inFlightByKey.get(key);
       if (active) {

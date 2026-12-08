@@ -1,4 +1,5 @@
 import { escapeHtml } from '../../markdown/renderer.ts';
+import { LruCache } from '../../ui/lruCache.ts';
 import {
   mmdDetectType,
   type MermaidDetectResult,
@@ -33,7 +34,15 @@ interface CachedRuntime {
   layoutDiagram: (data: Record<string, unknown>) => Record<string, unknown>;
 }
 
+interface CachedLayout {
+  dataJson: string;
+  defaultDataTitle: string;
+  infos: string[];
+  warnings: string[];
+}
+
 const runtimeCache = new Map<UltimateDiagramKind, CachedRuntime>();
+const layoutCache = new LruCache<string, CachedLayout>(20);
 let tokensCache: Record<string, unknown> | null = null;
 
 async function loadTokens(): Promise<Record<string, unknown>> {
@@ -81,6 +90,15 @@ async function getRuntime(kind: UltimateDiagramKind): Promise<CachedRuntime> {
   return runtime;
 }
 
+/** Pre-warms a diagram runtime module and design tokens during idle time. */
+export async function preloadUltimateDiagramRuntime(kind: UltimateDiagramKind): Promise<void> {
+  try {
+    await getRuntime(kind);
+  } catch {
+    /* best-effort idle warmup */
+  }
+}
+
 export function detectUltimateDiagram(text: string): MermaidDetectResult {
   return mmdDetectType(text);
 }
@@ -91,33 +109,54 @@ export async function buildUltimateDiagramHtml(
   options: { title?: string; theme?: 'light' | 'dark' } = {}
 ): Promise<{ html: string; title: string; infos: string[]; warnings: string[] }> {
   const runtime = await getRuntime(kind);
-  const parsed = runtime.fromMermaid(mermaidText);
-  const data = { ...(parsed.data ?? {}) };
-
-  if (options.title && (!data.title || data.title === runtime.defaultTitle)) {
-    data.title = options.title;
+  const cacheKey = `${kind}\0${mermaidText}`;
+  let cachedLayout = layoutCache.get(cacheKey);
+  if (!cachedLayout) {
+    const parsed = runtime.fromMermaid(mermaidText);
+    const data = { ...(parsed.data ?? {}) };
+    runtime.layoutDiagram(data);
+    const payload = {
+      _readme: runtime.dataNote,
+      ...data,
+    };
+    cachedLayout = {
+      dataJson: JSON.stringify(payload, null, 2).replace(/<\//g, '<\\/'),
+      defaultDataTitle: typeof data.title === 'string' ? data.title : '',
+      infos: parsed.infos ?? [],
+      warnings: parsed.warnings ?? [],
+    };
+    if (cachedLayout.dataJson.length <= 256 * 1024) {
+      layoutCache.set(cacheKey, cachedLayout);
+    }
   }
 
-  runtime.layoutDiagram(data);
+  let dataJson = cachedLayout.dataJson;
+  const shouldOverrideTitle =
+    Boolean(options.title) &&
+    (!cachedLayout.defaultDataTitle || cachedLayout.defaultDataTitle === runtime.defaultTitle);
+  const resolvedTitle = String(
+    (shouldOverrideTitle ? options.title : cachedLayout.defaultDataTitle) ||
+      options.title ||
+      runtime.defaultTitle
+  );
+  if (shouldOverrideTitle && options.title !== cachedLayout.defaultDataTitle) {
+    const parsedPayload = JSON.parse(dataJson.replace(/<\\\//g, '</')) as Record<string, unknown>;
+    parsedPayload.title = options.title;
+    dataJson = JSON.stringify(parsedPayload, null, 2).replace(/<\//g, '<\\/');
+  }
 
-  const payload = {
-    _readme: runtime.dataNote,
-    ...data,
-  };
-  const jsonText = JSON.stringify(payload, null, 2).replace(/<\//g, '<\\/');
-  const resolvedTitle = String(data.title || options.title || runtime.defaultTitle);
   const escapedTitle = escapeHtml(resolvedTitle);
   const theme = options.theme === 'dark' ? 'dark' : 'light';
 
   const html = runtime.template
     .replace(/__SB_TITLE__/g, () => escapedTitle)
-    .replace('__SB_DATA__', () => jsonText)
+    .replace('__SB_DATA__', () => dataJson)
     .replace('__SB_THEME__', () => theme);
 
   return {
     html,
     title: resolvedTitle,
-    infos: parsed.infos ?? [],
-    warnings: parsed.warnings ?? [],
+    infos: cachedLayout.infos,
+    warnings: cachedLayout.warnings,
   };
 }

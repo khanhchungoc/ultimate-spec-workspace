@@ -3,12 +3,23 @@ export interface DocumentHistorySnapshot {
   index: number;
 }
 
+export interface DocumentHistoryWindow {
+  entries: string[];
+  startIndex: number;
+  index: number;
+  total: number;
+}
+
 export type HistoryEditKind = 'insert' | 'delete' | 'discrete';
 
 export interface HistoryPushOptions {
   coalesce?: boolean;
   kind?: HistoryEditKind;
   now?: number;
+}
+
+export interface DocumentHistoryOptions {
+  maxRamEntries?: number;
 }
 
 export interface DocumentHistory {
@@ -19,26 +30,58 @@ export interface DocumentHistory {
   undo: () => string | null;
   redo: () => string | null;
   current: () => string | null;
+  globalIndex: () => number;
+  total: () => number;
   exportSnapshot: () => DocumentHistorySnapshot;
   restoreSnapshot: (snapshot: DocumentHistorySnapshot | null | undefined, currentText: string) => boolean;
+  exportWindow: () => DocumentHistoryWindow;
+  applyWindow: (win: DocumentHistoryWindow | null | undefined, expectedCurrentText?: string) => boolean;
+  reconcileDiskBounds: (diskTotal: number, diskIndex: number) => void;
 }
 
 const COALESCE_WINDOW_MS = 1000;
 
 /**
  * Maintains per-document undo/redo text snapshots for editable spec files.
+ * When `maxRamEntries` is smaller than `maxEntries`, keeps only a sliding window in RAM
+ * while tracking total logical steps for on-demand disk paging.
  */
-export function createDocumentHistory(maxEntries = 50): DocumentHistory {
+export function createDocumentHistory(
+  maxEntries = 50,
+  opts?: DocumentHistoryOptions
+): DocumentHistory {
+  const limit = Math.max(1, maxEntries);
+  const ramLimit =
+    typeof opts?.maxRamEntries === 'number' && Number.isFinite(opts.maxRamEntries)
+      ? Math.max(1, Math.min(limit, Math.floor(opts.maxRamEntries)))
+      : limit;
+
   const entries: string[] = [];
   let index = -1;
+  let ramStart = 0;
+  let totalEntries = 0;
   let lastCoalesceKind: 'insert' | 'delete' | null = null;
   let lastCoalesceAt = 0;
+
+  function trimRamWindow(): void {
+    while (entries.length > ramLimit) {
+      if (index > 0) {
+        entries.shift();
+        ramStart++;
+        index--;
+      } else {
+        entries.pop();
+      }
+    }
+  }
 
   return {
     reset(initialContent: string) {
       entries.length = 0;
       entries.push(initialContent);
       index = 0;
+      ramStart = 0;
+      totalEntries = 1;
       lastCoalesceKind = null;
       lastCoalesceAt = 0;
     },
@@ -46,12 +89,13 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       if (index >= 0 && entries[index] === content) return false;
       const now = options?.now ?? Date.now();
       const kind = options?.kind ?? 'discrete';
+      const atTip = ramStart + index === totalEntries - 1;
       const canMerge =
         Boolean(options?.coalesce) &&
         (kind === 'insert' || kind === 'delete') &&
         lastCoalesceKind === kind &&
-        index > 0 &&
-        index === entries.length - 1 &&
+        ramStart + index > 0 &&
+        atTip &&
         now - lastCoalesceAt <= COALESCE_WINDOW_MS;
 
       if (canMerge) {
@@ -63,11 +107,27 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       if (index < entries.length - 1) {
         entries.splice(index + 1);
       }
+      totalEntries = ramStart + index + 1;
       entries.push(content);
-      if (entries.length > maxEntries) {
-        entries.shift();
+      index += 1;
+      totalEntries += 1;
+
+      if (totalEntries > limit) {
+        const dropGlobal = totalEntries - limit;
+        totalEntries = limit;
+        if (ramStart >= dropGlobal) {
+          ramStart -= dropGlobal;
+        } else {
+          const shiftRam = dropGlobal - ramStart;
+          ramStart = 0;
+          if (shiftRam > 0) {
+            entries.splice(0, shiftRam);
+            index = Math.max(0, index - shiftRam);
+          }
+        }
       }
-      index = entries.length - 1;
+      trimRamWindow();
+
       if (options?.coalesce && (kind === 'insert' || kind === 'delete')) {
         lastCoalesceKind = kind;
         lastCoalesceAt = now;
@@ -78,28 +138,46 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       return true;
     },
     canUndo() {
-      return index > 0;
+      return ramStart + index > 0;
     },
     canRedo() {
-      return index >= 0 && index < entries.length - 1;
+      return index >= 0 && ramStart + index < totalEntries - 1;
     },
     undo() {
       if (index <= 0) return null;
       index -= 1;
+      lastCoalesceKind = null;
+      lastCoalesceAt = 0;
       return entries[index] ?? null;
     },
     redo() {
       if (index < 0 || index >= entries.length - 1) return null;
       index += 1;
+      lastCoalesceKind = null;
+      lastCoalesceAt = 0;
       return entries[index] ?? null;
     },
     current() {
       return index >= 0 ? (entries[index] ?? null) : null;
     },
+    globalIndex() {
+      return index >= 0 ? ramStart + index : -1;
+    },
+    total() {
+      return totalEntries;
+    },
     exportSnapshot() {
       return {
         entries: [...entries],
         index,
+      };
+    },
+    exportWindow() {
+      return {
+        entries: [...entries],
+        startIndex: ramStart,
+        index: index >= 0 ? ramStart + index : -1,
+        total: totalEntries,
       };
     },
     restoreSnapshot(snapshot: DocumentHistorySnapshot | null | undefined, currentText: string) {
@@ -110,7 +188,6 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       if (!snapshot.entries.every((entry) => typeof entry === 'string')) return false;
       if (snapshot.entries[snapshot.index] !== currentText) return false;
 
-      const limit = Math.max(1, maxEntries);
       let start = 0;
       let end = snapshot.entries.length;
       if (end > limit) {
@@ -123,12 +200,73 @@ export function createDocumentHistory(maxEntries = 50): DocumentHistory {
       }
 
       const trimmed = snapshot.entries.slice(start, end);
+      const localIndex = snapshot.index - start;
+      let ramSliceStart = 0;
+      let ramSliceEnd = trimmed.length;
+      if (ramSliceEnd > ramLimit) {
+        if (localIndex >= ramSliceEnd - ramLimit) {
+          ramSliceStart = ramSliceEnd - ramLimit;
+        } else {
+          ramSliceEnd = Math.max(ramLimit, localIndex + 1);
+          ramSliceStart = ramSliceEnd - ramLimit;
+        }
+      }
+
       entries.length = 0;
-      entries.push(...trimmed);
+      entries.push(...trimmed.slice(ramSliceStart, ramSliceEnd));
+      ramStart = ramSliceStart;
+      totalEntries = trimmed.length;
       lastCoalesceKind = null;
       lastCoalesceAt = 0;
-      index = snapshot.index - start;
+      index = localIndex - ramSliceStart;
       return true;
+    },
+    applyWindow(win: DocumentHistoryWindow | null | undefined, expectedCurrentText?: string) {
+      if (!win || typeof win !== 'object') return false;
+      if (!Array.isArray(win.entries) || win.entries.length === 0) return false;
+      if (!Number.isInteger(win.startIndex) || win.startIndex < 0) return false;
+      if (!Number.isInteger(win.total) || win.total < win.startIndex + win.entries.length) return false;
+      if (!Number.isInteger(win.index)) return false;
+      const localIdx = win.index - win.startIndex;
+      if (localIdx < 0 || localIdx >= win.entries.length) return false;
+      if (!win.entries.every((entry) => typeof entry === 'string')) return false;
+      if (expectedCurrentText !== undefined && win.entries[localIdx] !== expectedCurrentText) return false;
+
+      let ramSliceStart = 0;
+      let ramSliceEnd = win.entries.length;
+      if (ramSliceEnd > ramLimit) {
+        if (localIdx >= ramSliceEnd - ramLimit) {
+          ramSliceStart = ramSliceEnd - ramLimit;
+        } else {
+          ramSliceEnd = Math.max(ramLimit, localIdx + 1);
+          ramSliceStart = ramSliceEnd - ramLimit;
+        }
+      }
+
+      entries.length = 0;
+      entries.push(...win.entries.slice(ramSliceStart, ramSliceEnd));
+      ramStart = win.startIndex + ramSliceStart;
+      totalEntries = Math.min(limit, win.total);
+      index = localIdx - ramSliceStart;
+      lastCoalesceKind = null;
+      lastCoalesceAt = 0;
+      return true;
+    },
+    reconcileDiskBounds(diskTotal: number, diskIndex: number) {
+      if (!Number.isInteger(diskTotal) || !Number.isInteger(diskIndex) || diskTotal <= 0 || index < 0) return;
+      const curGlobal = ramStart + index;
+      const droppedFromFront = curGlobal - diskIndex;
+      if (droppedFromFront <= 0 && diskTotal >= totalEntries) return;
+      if (droppedFromFront > 0) {
+        ramStart -= droppedFromFront;
+        if (ramStart < 0) {
+          const dropRam = -ramStart;
+          entries.splice(0, dropRam);
+          index = Math.max(0, index - dropRam);
+          ramStart = 0;
+        }
+      }
+      totalEntries = Math.min(limit, Math.max(ramStart + entries.length, diskTotal));
     },
   };
 }
