@@ -211,3 +211,26 @@ export function createTreeCache<T>(): TreeCache<T> {
     },
   };
 }
+
+/**
+ * Compares two workspace-relative paths after slash normalization (case-insensitive on Windows).
+ */
+export function isSameRelPath(a: string, b: string, caseInsensitive = false): boolean {
+  if (!a || !b) return false;
+  const na = normalizeRelPath(a);
+  const nb = normalizeRelPath(b);
+  return caseInsensitive ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+/**
+ * Returns true when a watcher event represents a content write or atomic recreate
+ * targeting the active file (`changed` or `created`).
+ */
+export function isActiveFileWatchEvent(
+  event: WatchEvent,
+  activeRelPath: string,
+  caseInsensitive = false,
+): boolean {
+  if (event.kind !== 'changed' && event.kind !== 'created') return false;
+  return isSameRelPath(event.path, activeRelPath, caseInsensitive);
+}

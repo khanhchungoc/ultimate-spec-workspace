@@ -4,6 +4,8 @@ import {
   createTreeCache,
   createWorkspaceWatcherBatcher,
   doesTreeChangeAffectDirs,
+  isActiveFileWatchEvent,
+  isSameRelPath,
   type WatchBatch,
 } from '../src/workspaceWatcher.ts';
 
@@ -287,4 +289,19 @@ test('TreeCache.set replaces value directly and invalidates any in-flight loader
   resolveSlow(['stale']);
   await slow;
   assert.deepEqual(await cache.get(async () => ['unexpected']), ['hydrated']);
+});
+
+test('isSameRelPath normalizes slashes and respects case sensitivity flag', () => {
+  assert.equal(isSameRelPath('docs\\Spec.md', 'docs/Spec.md', false), true);
+  assert.equal(isSameRelPath('docs/spec.md', 'docs/Spec.md', false), false);
+  assert.equal(isSameRelPath('docs/spec.md', 'docs/Spec.md', true), true);
+  assert.equal(isSameRelPath('', 'docs/Spec.md', true), false);
+});
+
+test('isActiveFileWatchEvent accepts changed and created events for active file, ignores deleted', () => {
+  assert.equal(isActiveFileWatchEvent({ path: 'specs/a.md', kind: 'changed' }, 'specs/a.md', false), true);
+  assert.equal(isActiveFileWatchEvent({ path: 'specs/a.md', kind: 'created' }, 'specs/a.md', false), true);
+  assert.equal(isActiveFileWatchEvent({ path: 'specs/a.md', kind: 'deleted' }, 'specs/a.md', false), false);
+  assert.equal(isActiveFileWatchEvent({ path: 'specs/A.md', kind: 'created' }, 'specs/a.md', true), true);
+  assert.equal(isActiveFileWatchEvent({ path: 'specs/other.md', kind: 'changed' }, 'specs/a.md', true), false);
 });
