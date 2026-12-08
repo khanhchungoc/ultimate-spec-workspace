@@ -281,13 +281,41 @@ function run(gitPath: string, args: string[], cwd: string): Promise<RunResult> {
   });
 }
 
+const DEFAULT_MAX_PATH_CACHE_ENTRIES = 2000;
+
+export interface GitHistoryOptions {
+  maxPathCacheEntries?: number;
+}
+
 /**
  * History for one file. `fileAbs` must already be checked to be inside the workspace.
  * Keeps, per instance, which path each commit had so `getFileAtCommit` never takes a path from the webview.
  */
-export function createGitHistory(getGitPath: () => Promise<string>) {
+export function createGitHistory(getGitPath: () => Promise<string>, opts?: GitHistoryOptions) {
   /** `${fileAbs}\0${hash}` -> repo-relative path at that commit. */
   const pathCache = new Map<string, string>();
+  const maxPathCacheEntries =
+    typeof opts?.maxPathCacheEntries === 'number' && Number.isFinite(opts.maxPathCacheEntries)
+      ? Math.max(1, Math.floor(opts.maxPathCacheEntries))
+      : DEFAULT_MAX_PATH_CACHE_ENTRIES;
+
+  function setCachedPath(key: string, value: string): void {
+    if (pathCache.has(key)) pathCache.delete(key);
+    pathCache.set(key, value);
+    while (pathCache.size > maxPathCacheEntries) {
+      const oldest = pathCache.keys().next();
+      if (oldest.done) break;
+      pathCache.delete(oldest.value);
+    }
+  }
+
+  function getCachedPath(key: string): string | undefined {
+    const value = pathCache.get(key);
+    if (value === undefined) return undefined;
+    pathCache.delete(key);
+    pathCache.set(key, value);
+    return value;
+  }
 
   async function repoRoot(gitPath: string, fileAbs: string): Promise<string | null> {
     const res = await run(gitPath, ['rev-parse', '--show-toplevel'], path.dirname(fileAbs));
@@ -316,7 +344,7 @@ export function createGitHistory(getGitPath: () => Promise<string>) {
     ]);
     // No commits yet on this branch: git log fails; treat as empty history.
     const entries = log.code === 0 ? parseGitLog(log.stdout, currentPath) : [];
-    for (const e of entries) pathCache.set(`${fileAbs}\0${e.hash}`, e.pathAtCommit);
+    for (const e of entries) setCachedPath(`${fileAbs}\0${e.hash}`, e.pathAtCommit);
     const page = entries.slice(safeSkip, safeSkip + safeLimit);
     return {
       status: 'ok',
@@ -328,7 +356,7 @@ export function createGitHistory(getGitPath: () => Promise<string>) {
 
   async function getFileAtCommit(fileAbs: string, hash: string): Promise<string> {
     if (!isValidHash(hash)) throw new Error('Not a valid commit id.');
-    const pathAtCommit = pathCache.get(`${fileAbs}\0${hash}`);
+    const pathAtCommit = getCachedPath(`${fileAbs}\0${hash}`);
     if (!pathAtCommit) throw new Error('This version is not in the loaded history. Reload the History tab.');
     const gitPath = await getGitPath();
     const res = await run(gitPath, ['show', `${hash}:${pathAtCommit}`], path.dirname(fileAbs));

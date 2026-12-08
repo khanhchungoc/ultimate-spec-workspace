@@ -9,6 +9,8 @@ import {
 export interface LazyDiagramMountHandle extends DiagramMountHandle {
   hibernate: () => boolean;
   rebindHost: (nextHost: HTMLElement) => void;
+  isMounted: () => boolean;
+  isEager: () => boolean;
 }
 
 export interface LazyDiagramMountOptions {
@@ -16,11 +18,29 @@ export interface LazyDiagramMountOptions {
   rootMargin?: string;
 }
 
-function createPlaceholderCard(hostEl: HTMLElement, descriptor: DiagramDescriptor): HTMLElement {
+const DEFAULT_PLACEHOLDER_HEIGHT_PX = 240;
+const DEFAULT_PRELOAD_ROOT_MARGIN = '1200px 0px';
+
+function measureHostHeightPx(hostEl: HTMLElement): number {
+  const rect = typeof hostEl.getBoundingClientRect === 'function' ? hostEl.getBoundingClientRect() : null;
+  const h = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : hostEl.offsetHeight;
+  if (typeof h === 'number' && Number.isFinite(h) && h > 0) {
+    return Math.max(DEFAULT_PLACEHOLDER_HEIGHT_PX, Math.round(h));
+  }
+  return DEFAULT_PLACEHOLDER_HEIGHT_PX;
+}
+
+function createPlaceholderCard(
+  hostEl: HTMLElement,
+  descriptor: DiagramDescriptor,
+  heightPx = DEFAULT_PLACEHOLDER_HEIGHT_PX
+): HTMLElement {
   const doc = hostEl.ownerDocument;
   const card = doc.createElement('div');
   card.className = 'sb-diagram-card sb-diagram-lazy-placeholder';
-  card.style.minHeight = '240px';
+  const safeHeight = Math.max(DEFAULT_PLACEHOLDER_HEIGHT_PX, Math.round(heightPx));
+  card.style.minHeight = `${safeHeight}px`;
+  card.style.containIntrinsicSize = `auto none auto ${safeHeight}px`;
 
   const header = doc.createElement('div');
   header.className = 'sb-diagram-lazy-header';
@@ -56,6 +76,7 @@ export function mountLazyDiagramCard(
   let placeholderEl: HTMLElement | null = null;
   let observer: IntersectionObserver | null = null;
   let destroyed = false;
+  let lastHeightPx = DEFAULT_PLACEHOLDER_HEIGHT_PX;
 
   const disconnectObserver = (): void => {
     if (observer) {
@@ -83,7 +104,7 @@ export function mountLazyDiagramCard(
           mountInner();
         }
       },
-      { rootMargin: options?.rootMargin ?? '300px 0px' }
+      { rootMargin: options?.rootMargin ?? DEFAULT_PRELOAD_ROOT_MARGIN }
     );
     observer.observe(currentHost);
   };
@@ -91,13 +112,15 @@ export function mountLazyDiagramCard(
   if (options?.eager || typeof IntersectionObserver === 'undefined') {
     mountInner();
   } else {
-    placeholderEl = createPlaceholderCard(currentHost, descriptor);
+    placeholderEl = createPlaceholderCard(currentHost, descriptor, lastHeightPx);
     attachObserver();
   }
 
   return {
     isDirty: () => inner?.isDirty() ?? false,
     isHosted: () => inner?.isHosted() ?? false,
+    isMounted: () => inner !== null,
+    isEager: () => Boolean(options?.eager),
     requestSave: async () => {
       if (destroyed) return false;
       const mounted = mountInner();
@@ -127,9 +150,10 @@ export function mountLazyDiagramCard(
       if (destroyed || !inner || inner.isDirty()) {
         return false;
       }
+      lastHeightPx = measureHostHeightPx(currentHost);
       inner.destroy();
       inner = null;
-      placeholderEl = createPlaceholderCard(currentHost, descriptor);
+      placeholderEl = createPlaceholderCard(currentHost, descriptor, lastHeightPx);
       attachObserver();
       return true;
     },

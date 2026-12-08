@@ -16,7 +16,12 @@ import { safePostMessage } from './webviewPost';
 import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
-import { createUndoHistoryStore, type UndoHistorySnapshot, type UndoHistoryStore } from './undoHistoryStore';
+import {
+  createUndoHistoryStore,
+  type UndoHistorySnapshot,
+  type UndoHistoryStore,
+  type UndoHistoryWindow,
+} from './undoHistoryStore';
 import { rebaselineAfterGitMove } from './gitSync';
 import type { ReviewedScanResult, ScanFile } from './reviewedScan';
 import { createReviewedScanCache } from './reviewedScanCache';
@@ -1276,6 +1281,10 @@ function bindSpecBrowserWebview(
   specBrowserWebviews.add(webviewPanel.webview);
   aliveSpecPanels.add(webviewPanel);
   const initialTarget = initialRelPath ? resolveWorkspacePath(initialRelPath, fallbackRootDir) : null;
+  const tabUndoKeys = new Map<string, string>();
+  if (initialRelPath && initialTarget) {
+    tabUndoKeys.set(initialRelPath, normalizeFsKey(initialTarget.resolved));
+  }
   specTabRegistry.register(
     webviewPanel,
     initialTarget ? normalizeFsKey(initialTarget.resolved) : undefined,
@@ -1954,20 +1963,78 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'saveUndoHistory': {
+          if (disposed) {
+            reply(true);
+            break;
+          }
           const rel = String(msg.relativePath ?? '');
           const snap = msg.snapshot as Partial<UndoHistorySnapshot> | undefined;
+          const target = rel ? resolveWorkspacePath(rel, fallbackRootDir) : null;
           if (
             undoHistoryStore &&
             rel &&
-            resolveWorkspacePath(rel, fallbackRootDir) &&
+            target &&
             snap &&
             Array.isArray(snap.entries) &&
             typeof snap.index === 'number'
           ) {
+            tabUndoKeys.set(rel, normalizeFsKey(target.resolved));
             await undoHistoryStore.save(rel, {
               entries: snap.entries.map(String),
               index: snap.index,
             });
+          }
+          reply(true);
+          break;
+        }
+        case 'loadUndoWindow': {
+          const rel = String(msg.relativePath ?? '');
+          if (!undoHistoryStore || !rel || !resolveWorkspacePath(rel, fallbackRootDir)) {
+            reply(true, null);
+            break;
+          }
+          const rawOpts =
+            msg.opts && typeof msg.opts === 'object' ? (msg.opts as Record<string, unknown>) : {};
+          reply(
+            true,
+            await undoHistoryStore.loadWindow(rel, {
+              targetIndex: typeof rawOpts.targetIndex === 'number' ? rawOpts.targetIndex : undefined,
+              expectedCurrentText:
+                typeof rawOpts.expectedCurrentText === 'string'
+                  ? rawOpts.expectedCurrentText
+                  : undefined,
+              windowSize: typeof rawOpts.windowSize === 'number' ? rawOpts.windowSize : undefined,
+            })
+          );
+          break;
+        }
+        case 'saveUndoWindow': {
+          if (disposed) {
+            reply(true);
+            break;
+          }
+          const rel = String(msg.relativePath ?? '');
+          const win = msg.window as Partial<UndoHistoryWindow> | undefined;
+          const target = rel ? resolveWorkspacePath(rel, fallbackRootDir) : null;
+          if (
+            undoHistoryStore &&
+            rel &&
+            target &&
+            win &&
+            Array.isArray(win.entries) &&
+            typeof win.startIndex === 'number' &&
+            typeof win.index === 'number' &&
+            typeof win.total === 'number'
+          ) {
+            tabUndoKeys.set(rel, normalizeFsKey(target.resolved));
+            const res = await undoHistoryStore.saveWindow(rel, {
+              entries: win.entries.map(String),
+              startIndex: win.startIndex,
+              index: win.index,
+              total: win.total,
+            });
+            reply(true, res);
+            break;
           }
           reply(true);
           break;
@@ -2015,7 +2082,7 @@ function bindSpecBrowserWebview(
     if (e.webviewPanel.active || e.webviewPanel.visible) {
       lastActiveSpecPanel = webviewPanel;
       specTabRegistry.touch(webviewPanel);
-      for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(3)) {
+      for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(2)) {
         safePostMessage(stalePanel, { type: 'trimMemory' });
       }
     }
@@ -2035,7 +2102,18 @@ function bindSpecBrowserWebview(
     specOutboxes.delete(panelWebview);
     specBrowserWebviews.delete(panelWebview);
     aliveSpecPanels.delete(webviewPanel);
+    const disposedEntry = specTabRegistry.getFile(webviewPanel);
     specTabRegistry.unregister(webviewPanel);
+    if (disposedEntry?.relPath && disposedEntry.fsKey) {
+      tabUndoKeys.set(disposedEntry.relPath, disposedEntry.fsKey);
+    }
+    if (undoHistoryStore) {
+      for (const [rel, fsKey] of tabUndoKeys) {
+        if (!specTabRegistry.findByFile(fsKey)) {
+          void undoHistoryStore.delete(rel).catch(() => undefined);
+        }
+      }
+    }
     if (lastActiveSpecPanel === webviewPanel) lastActiveSpecPanel = undefined;
     watchBatchListeners.delete(onWatchBatch);
     cancelConfirms(panelWebview);
@@ -2538,12 +2616,6 @@ export function activate(context: vscode.ExtensionContext) {
         }
       }
 
-      if (!redirectTarget) openCustomEditorPanels.set(fsKey, webviewPanel);
-      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, true, () => {
-        if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
-          openCustomEditorPanels.delete(fsKey);
-        }
-      });
       if (redirectTarget) {
         const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
         pendingHeadingByPath.delete(fsKey);
@@ -2553,7 +2625,15 @@ export function activate(context: vscode.ExtensionContext) {
         }
         postToSpec(redirectTarget, { type: 'switchFile', path: relPath, headingSlug });
         setTimeout(() => webviewPanel.dispose(), 0);
+        return;
       }
+
+      openCustomEditorPanels.set(fsKey, webviewPanel);
+      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, true, () => {
+        if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
+          openCustomEditorPanels.delete(fsKey);
+        }
+      });
     },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
@@ -2946,6 +3026,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       saveViewState: (view) => vscode.setState({ ...(vscode.getState() || {}), view }),
       loadUndoHistory: (relativePath) => callHost('loadUndoHistory', { relativePath }),
       saveUndoHistory: (relativePath, snapshot) => callHost('saveUndoHistory', { relativePath, snapshot }),
+      loadUndoWindow: (relativePath, opts) => callHost('loadUndoWindow', { relativePath, opts }),
+      saveUndoWindow: (relativePath, window) => callHost('saveUndoWindow', { relativePath, window }),
       openExternalUrl: (url) => callHost('openExternalUrl', { url }),
       clearAllLocalData: () => callHost('clearAllLocalData'),
       dirtyStateChanged: (state) => vscode.postMessage({ type: 'dirtyStateChanged', ...state }),

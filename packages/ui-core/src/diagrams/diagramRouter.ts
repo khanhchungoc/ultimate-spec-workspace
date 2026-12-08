@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
+import { LruCache } from '../ui/lruCache.ts';
 import {
   attachDiagramInteraction,
   centerOffset,
@@ -13,6 +14,7 @@ import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
+  preloadUltimateDiagramRuntime,
   type UltimateDiagramKind,
 } from './ultimateDiagram/renderer.ts';
 
@@ -92,6 +94,9 @@ const KIND_LABELS: Record<DiagramKind, string> = {
   dmn: 'DMN',
 };
 
+const MAX_CACHED_SVG_CHARS = 256 * 1024;
+const mermaidSvgCache = new LruCache<string, string>(25);
+
 let mermaidRenderSeq = 0;
 let mermaidRuntimePromise: Promise<MermaidRuntime | null> | null = null;
 
@@ -114,6 +119,21 @@ async function loadMermaidRuntime(): Promise<MermaidRuntime | null> {
       .catch(() => null);
   }
   return mermaidRuntimePromise;
+}
+
+/** Preloads requested diagram renderer bundles ahead of user scroll. */
+export function preloadDiagramRuntimes(opts: {
+  mermaid?: boolean;
+  ultimateKinds?: readonly UltimateDiagramKind[];
+}): void {
+  if (opts.mermaid) {
+    void loadMermaidRuntime();
+  }
+  if (opts.ultimateKinds) {
+    for (const kind of new Set(opts.ultimateKinds)) {
+      void preloadUltimateDiagramRuntime(kind);
+    }
+  }
 }
 
 function stripTargetDecorators(rawTarget: string): string {
@@ -946,6 +966,17 @@ function mountMermaidDiagram(
 
   const renderRegularMermaid = (seq: number) => {
     clearUltimateIframe();
+    const themeMode = currentCallbacks.theme === 'dark' ? 'dark' : 'default';
+    const svgCacheKey = `${themeMode}\0${sourceCode}`;
+    const cachedSvg = mermaidSvgCache.get(svgCacheKey);
+    if (cachedSvg) {
+      renderedSvg = cachedSvg;
+      stage.innerHTML = renderedSvg;
+      resetView();
+      renderActions(true);
+      return;
+    }
+
     const renderWith = (mermaidApi: MermaidRuntime | null) => {
       if (!mermaidApi) {
         renderOfflineFallback('Mermaid runtime unavailable — showing source');
@@ -970,7 +1001,7 @@ function mountMermaidDiagram(
         mermaidApi.initialize?.({
           startOnLoad: false,
           securityLevel: 'strict',
-          theme: currentCallbacks.theme === 'dark' ? 'dark' : 'default',
+          theme: themeMode,
         });
         Promise.resolve(mermaidApi.render(renderId, sourceCode, sandbox))
           .then((res) => {
@@ -981,9 +1012,13 @@ function mountMermaidDiagram(
               renderOfflineFallback('Mermaid returned empty diagram — showing source');
               return;
             }
+            const hasBind = Boolean(res && 'bindFunctions' in res && typeof res.bindFunctions === 'function');
+            if (!hasBind && renderedSvg.length <= MAX_CACHED_SVG_CHARS) {
+              mermaidSvgCache.set(svgCacheKey, renderedSvg);
+            }
             stage.innerHTML = renderedSvg;
-            if (res && 'bindFunctions' in res && typeof res.bindFunctions === 'function') {
-              res.bindFunctions(stage);
+            if (hasBind) {
+              (res as { bindFunctions: (el: Element) => void }).bindFunctions(stage);
             }
             resetView();
             renderActions(true);
