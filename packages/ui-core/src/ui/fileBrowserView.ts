@@ -80,6 +80,8 @@ export interface FileBrowserViewHost {
   nativeContextMenu?: boolean;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(): Promise<void>;
+  getIndexingState?(): Promise<boolean>;
+  onIndexingState?(callback: (active: boolean) => void): () => void;
 }
 
 export interface ActivityLogEntry {
@@ -244,6 +246,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   }
   host.onActiveFile((path) => browser.setActivePath(path));
   host.onReviewState?.(applyReviewState);
+  host.onIndexingState?.((active) => browser.setIndexing?.(active));
   host.onRevealFolder?.((relPath) => browser.revealFolder(relPath));
   host.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
@@ -272,12 +275,14 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     syncBookmarks();
     syncBookmarksState();
+    if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());
     await browser.reload();
     for (const entry of (await host.getActivityLog?.()) ?? []) {
       if (entry.kind === 'seen') browser.setActivePath(entry.path);
       else browser.recordActivity(entry.path, entry.kind, entry.ageMs);
     }
     if (host.getReviewState) applyReviewState(await host.getReviewState());
+    if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());
     browser.render();
   })();
 
