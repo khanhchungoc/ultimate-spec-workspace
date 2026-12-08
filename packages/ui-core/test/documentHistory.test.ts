@@ -174,3 +174,52 @@ test('documentHistory coalesces same-kind typing within 1s and breaks on pause, 
   assert.equal(history.undo(), 'hello');
   assert.equal(history.undo(), '');
 });
+
+test('documentHistory keeps only maxRamEntries in RAM while tracking total steps for disk paging', () => {
+  const history = createDocumentHistory(50, { maxRamEntries: 3 });
+  history.reset('v0');
+  for (let i = 1; i <= 5; i++) {
+    history.push(`v${i}`);
+  }
+
+  assert.equal(history.total(), 6);
+  assert.equal(history.globalIndex(), 5);
+  assert.deepEqual(history.exportWindow(), {
+    entries: ['v3', 'v4', 'v5'],
+    startIndex: 3,
+    index: 5,
+    total: 6,
+  });
+
+  // Inside RAM window -> synchronous undo
+  assert.equal(history.undo(), 'v4');
+  assert.equal(history.undo(), 'v3');
+  assert.equal(history.canUndo(), true);
+
+  // Crossing RAM boundary returns null so caller can page from disk
+  assert.equal(history.undo(), null);
+  assert.equal(history.globalIndex(), 3);
+
+  // Applying a paged disk window restores earlier entries while staying capped at 3 in RAM
+  assert.equal(
+    history.applyWindow({
+      entries: ['v0', 'v1', 'v2'],
+      startIndex: 0,
+      index: 2,
+      total: 6,
+    }),
+    true
+  );
+  assert.equal(history.current(), 'v2');
+  assert.equal(history.canUndo(), true);
+  assert.equal(history.canRedo(), true);
+  assert.equal(history.undo(), 'v1');
+  assert.equal(history.undo(), 'v0');
+  assert.equal(history.canUndo(), false);
+
+  // Disk byte eviction reconciles logical total and globalIndex cleanly
+  history.applyWindow({ entries: ['v3', 'v4', 'v5'], startIndex: 3, index: 5, total: 6 });
+  history.reconcileDiskBounds(4, 3);
+  assert.equal(history.total(), 4);
+  assert.equal(history.globalIndex(), 3);
+});

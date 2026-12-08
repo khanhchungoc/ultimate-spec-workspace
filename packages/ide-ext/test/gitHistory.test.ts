@@ -424,3 +424,45 @@ test('real repo: getSelectionLog tracks line shifts, table row, heading section,
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('createGitHistory caps pathCache via LRU eviction when maxPathCacheEntries is exceeded', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-git-lru-'));
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'A',
+        GIT_AUTHOR_EMAIL: 'a@example.com',
+        GIT_COMMITTER_NAME: 'A',
+        GIT_COMMITTER_EMAIL: 'a@example.com',
+      },
+    });
+  try {
+    git('init');
+    const file = path.join(dir, 'doc.md');
+    for (let i = 1; i <= 4; i++) {
+      fs.writeFileSync(file, `v${i}\n`);
+      git('add', 'doc.md');
+      git('commit', '-qm', `v${i}`);
+    }
+
+    const history = createGitHistory(async () => 'git', { maxPathCacheEntries: 2 });
+    const page = await history.getLog(file, 0, 4);
+    assert.equal(page.status, 'ok');
+    if (page.status !== 'ok') return;
+    assert.equal(page.commits.length, 4);
+
+    // Commits are newest-first; parsing loops newest-first so the last 2 inserted (oldest commits [2] and [3]) stay in a capacity-2 LRU.
+    const oldest = page.commits[3].hash;
+    const secondOldest = page.commits[2].hash;
+    const newest = page.commits[0].hash;
+
+    assert.equal((await history.getFileAtCommit(file, oldest)).trim(), 'v1');
+    assert.equal((await history.getFileAtCommit(file, secondOldest)).trim(), 'v2');
+    await assert.rejects(history.getFileAtCommit(file, newest), /Reload the History tab/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -931,3 +931,65 @@ test('mountDiagramCard renders Mermaid inside a scoped offscreen container and r
     }
   }
 });
+
+test('mountDiagramCard reuses cached Mermaid SVG for identical theme and source without calling mermaid.render again', async () => {
+  const doc = new MockDocument();
+  const host1 = doc.createElement('div') as unknown as HTMLElement;
+  const host2 = doc.createElement('div') as unknown as HTMLElement;
+  const prevMermaid = (globalThis as Record<string, unknown>).mermaid;
+  let renderCalls = 0;
+
+  (globalThis as Record<string, unknown>).mermaid = {
+    initialize() {},
+    async render() {
+      renderCalls++;
+      return { svg: '<svg><g>cached-shape</g></svg>' };
+    },
+  };
+
+  try {
+    const code = 'stateDiagram-v2\n  Idle --> Active';
+    const h1 = mountDiagramCard(
+      host1,
+      { kind: 'mermaid', source: 'fence', title: 'State', code },
+      code,
+      { theme: 'light' }
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(renderCalls, 1);
+
+    const h2 = mountDiagramCard(
+      host2,
+      { kind: 'mermaid', source: 'fence', title: 'State', code },
+      code,
+      { theme: 'light' }
+    );
+    // Cache hit resolves synchronously with zero extra mermaid.render calls
+    assert.equal(renderCalls, 1);
+    const stage2 = (host2 as unknown as MockElement).findAll((el) => el.className.includes('sb-diagram-stage'))[0];
+    assert.ok(stage2.innerHTML.includes('cached-shape'));
+
+    h1.destroy();
+    h2.destroy();
+  } finally {
+    if (prevMermaid !== undefined) {
+      (globalThis as Record<string, unknown>).mermaid = prevMermaid;
+    } else {
+      delete (globalThis as Record<string, unknown>).mermaid;
+    }
+  }
+});
+
+test('buildUltimateDiagramHtml preserves distinct titles and themes across layout cache hits', async () => {
+  const code = 'flowchart TD\n  A[Start] --> B[End]';
+  const det = detectUltimateDiagram(code);
+  assert.equal(det.kind, 'flowchart');
+  const first = await buildUltimateDiagramHtml('flowchart', det.text, { title: 'Flow One', theme: 'light' });
+  const second = await buildUltimateDiagramHtml('flowchart', det.text, { title: 'Flow Two', theme: 'dark' });
+
+  assert.equal(first.title, 'Flow One');
+  assert.equal(second.title, 'Flow Two');
+  assert.ok(first.html.includes('Flow One'));
+  assert.ok(second.html.includes('Flow Two'));
+  assert.ok(!second.html.includes('Flow One'));
+});

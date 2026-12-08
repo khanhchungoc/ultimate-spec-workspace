@@ -71,7 +71,7 @@ export interface SearchWorkspaceTextOptions {
   signal?: AbortSignal;
 }
 
-const SEARCH_CONCURRENCY = 16;
+const SEARCH_CONCURRENCY = 6;
 
 function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, '/');
