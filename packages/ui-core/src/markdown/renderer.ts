@@ -220,11 +220,20 @@ function renderListNode(
     const rawLine = rawLines[lineNum - 1] ?? '';
     return rawLine.match(/^\s*([-*+])\s+/)?.[1];
   };
+  const itemDelimiterAt = (item: any): '.' | ')' | undefined => {
+    const lineNum = item?.position?.start?.line;
+    if (typeof lineNum !== 'number' || lineNum < 1) return undefined;
+    const rawLine = rawLines[lineNum - 1] ?? '';
+    const d = rawLine.match(/^\s*\d+([.)])\s+/)?.[1];
+    return d === ')' ? ')' : d === '.' ? '.' : undefined;
+  };
 
   const listItems = Array.isArray(listNode.children) ? listNode.children : [];
   const firstBullet = !isOrdered && listItems.length > 0 ? itemBulletAt(listItems[0]) : undefined;
   const listBullet = !isOrdered && firstBullet ? firstBullet : '-';
-  const ulAttr = !isOrdered && (listBullet === '*' || listBullet === '+') ? ` data-bullet="${listBullet}"` : '';
+  const firstDelim = isOrdered && listItems.length > 0 ? itemDelimiterAt(listItems[0]) : undefined;
+  const olAttr = isOrdered && firstDelim === ')' ? ` data-delimiter=")"` : '';
+  const ulAttr = !isOrdered && (listBullet === '*' || listBullet === '+') ? ` data-bullet="${listBullet}"` : olAttr;
 
   const itemsHtml = listItems
     .map((item: any) => {

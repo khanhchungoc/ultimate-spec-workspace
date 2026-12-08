@@ -1061,14 +1061,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function openTypedPath(typedPath: string) {
-    const clean = normalizePath(typedPath).replace(/^\//, '');
-    if (!clean) return;
-    if (clean === activePath) return;
-    if (!isSpecBrowserFile(clean) && adapter.openInNewTab) {
-      void adapter.openInNewTab(clean).catch(() => void loadFile(clean, null));
+    let raw = typedPath.trim();
+    if (!raw) return;
+    const mdMatch = raw.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
+    if (mdMatch) raw = mdMatch[1].trim();
+    if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1).trim();
+    const titleMatch = raw.match(/^(.*?)\s+(?:"[^"]*"|'[^']*')$/);
+    if (titleMatch) raw = titleMatch[1].trim();
+    const hashIdx = raw.indexOf('#');
+    const pathPart = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+    const headingSlug = hashIdx >= 0 ? raw.slice(hashIdx + 1).trim() || null : null;
+    const clean = normalizePath(pathPart).replace(/^\.\//, '').replace(/^\//, '');
+    if (!clean) {
+      if (headingSlug) scrollToHeadingSlug(headingSlug);
       return;
     }
-    void loadFile(clean, null);
+    if (clean === activePath) {
+      if (headingSlug) scrollToHeadingSlug(headingSlug);
+      return;
+    }
+    void loadFile(clean, headingSlug);
   }
 
   function handleAddressBarSelect(item: SuggestItem) {
@@ -1958,6 +1970,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       };
     },
     onEditLink: (anchor) => editLinkInPlace(anchor),
+    copyToClipboard: (text) => adapter.copyToClipboard(text),
     onPreviewBinaryInModal: async (bodyEl, relPath) => {
       const handle = await mountBinaryPreview(bodyEl, {
         relativePath: relPath,
@@ -8606,7 +8619,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener('contextmenu', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
     if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-fm-table-host')) return;
-    clearTimeout(linkHoverTimer);
     linkController.closeAll();
     const sel = window.getSelection();
     if (!sel) return;
@@ -8617,14 +8629,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     hadSelectionAtContextDown = true;
   });
 
-  // Hover a link: show the same toolbar after a short delay (not while editing text).
-  let linkHoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // Hover a link: show the link address in the native tooltip (no hover toolbar).
   docEl.addEventListener('mouseover', (e) => {
     const anchor = (e.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null;
-    if (!anchor || !docEl.contains(anchor) || anchor.closest('.sb-link-accordion, .sb-editing, .sb-fm-table-host')) return;
-    clearTimeout(linkHoverTimer);
-    linkHoverTimer = setTimeout(() => linkController.showLinkToolbar(anchor, { hover: true }), 350);
-    anchor.addEventListener('mouseleave', () => clearTimeout(linkHoverTimer), { once: true });
+    if (!anchor || !docEl.contains(anchor)) return;
+    const href = anchor.getAttribute('href');
+    if (href && !anchor.getAttribute('title')) {
+      anchor.setAttribute('title', href);
+    }
   });
 
   function editLinkInPlace(anchor: HTMLAnchorElement) {
@@ -8636,7 +8648,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     range.selectNodeContents(anchor);
     sel.removeAllRanges();
     sel.addRange(range);
-    const editableEl = ensureSelectionEditableEl();
+    let editableEl = ensureSelectionEditableEl();
+    if (!editableEl && activeEditor) {
+      const cellEditable = anchor.closest('.sb-cell-editable') as HTMLElement | null;
+      if (cellEditable && activeEditor.el.contains(cellEditable)) {
+        cellEditable.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+        editableEl =
+          (activeEditor.el.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
+          (cellEditable.getAttribute('contenteditable') === 'true' ? cellEditable : null);
+      }
+    }
     if (!editableEl) return;
     const live = Array.from(editableEl.querySelectorAll('a')).find(
       (a) => a.getAttribute('href') === href && a.textContent === text
