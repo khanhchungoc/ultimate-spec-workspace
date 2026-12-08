@@ -17,6 +17,7 @@ import {
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
 import type {
   AuthorUncertainty,
+  ExternalChangeEvent,
   FileMetadata,
   FileTreeNode,
   GitCommitInfo,
@@ -5855,6 +5856,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyDetailsCollapse(blockEls);
     scheduleStickyUpdate();
     scheduleViewStateSave();
+    requestAnimationFrame(() => diffOverview.refresh());
   }
 
   /**
@@ -7107,6 +7109,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       applyStickyOffsets();
       updateStickyHeaders();
+      if (prevHeight > 0) diffOverview.refresh();
     });
   }
 
@@ -10535,6 +10538,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
         void refreshWorkspaceTree().catch(() => {});
       }
+      requestAnimationFrame(() => diffOverview.refresh());
+      void resyncActiveFileFromDisk();
     }
   });
 
@@ -10555,7 +10560,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   });
 
-  adapter.onExternalChange((evt) => {
+  function handleExternalChange(evt: ExternalChangeEvent) {
     if (evt.path !== activePath) return;
     if (isBinaryOrReferencePreview(activePath)) {
       void loadFile(activePath, undefined, { recordHistory: false });
@@ -10600,7 +10605,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     pendingExternal = evt.content;
     if (evt.htmlDiagrams) htmlDiagrams = evt.htmlDiagrams;
     renderNotices();
-  });
+  }
+
+  let resyncSeq = 0;
+  /** Re-reads the open file on tab focus or after startup in case a watcher event was missed. */
+  async function resyncActiveFileFromDisk() {
+    const path = activePath;
+    if (!path || path === HISTORY_VIEW_PATH || isBinaryOrReferencePreview(path)) return;
+    const seq = ++resyncSeq;
+    const loadSeq = activeLoadSeq;
+    try {
+      const disk = await adapter.readFile(path);
+      if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== activePath) return;
+      if (disk === savedText) return;
+      let nextDiagrams: Record<string, string> | undefined;
+      if (isMarkdownFile(path)) {
+        const diagramPaths = parseSpecBlocks(disk)
+          .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
+          .map((b) => b.diagramPath as string);
+        if (diagramPaths.length > 0) {
+          nextDiagrams = await adapter.readHtmlDiagrams(path, diagramPaths).catch(() => undefined);
+          if (seq !== resyncSeq || loadSeq !== activeLoadSeq || path !== activePath) return;
+        }
+      }
+      handleExternalChange({
+        path,
+        content: disk,
+        ...(nextDiagrams ? { htmlDiagrams: nextDiagrams } : {}),
+      });
+    } catch {
+      // Ignore transient read errors during external writes or deletes.
+    }
+  }
+
+  adapter.onExternalChange(handleExternalChange);
 
   window.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
   window.addEventListener('scroll', () => {
@@ -10774,6 +10812,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       viewStateReady = true;
       scheduleViewStateSave();
       adapter.viewReady?.();
+      void resyncActiveFileFromDisk();
     },
     (err) => {
       // The saved state stays untouched until the user opens something; queued host messages still go out.
