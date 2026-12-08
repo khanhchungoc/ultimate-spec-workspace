@@ -1330,7 +1330,7 @@ test('Enter on empty nested list item outdents level by level and exits at top l
     assert.equal(splits.length, 1);
     assert.match(splits[0].beforeMd, /1\. Level 1/);
     assert.ok(!splits[0].beforeMd.includes('Trailing'));
-    assert.match(splits[0].afterMd, /2\. Trailing/);
+    assert.match(splits[0].afterMd, /1\) Trailing/);
     assert.equal(splits[0].insertBlankBetween, true);
     handle.detach?.();
   });
@@ -1373,7 +1373,50 @@ test('Enter on empty bullet list item splits before/after without duplicating tr
     ul.dispatchEvent(makeKeyEvent('Enter', { target: ul }));
     assert.equal(splits.length, 1);
     assert.equal(splits[0].beforeMd.trim(), '- First');
-    assert.equal(splits[0].afterMd.trim(), '- Second');
+    assert.equal(splits[0].afterMd.trim(), '* Second');
+    assert.equal(splits[0].insertBlankBetween, true);
+    handle.detach?.();
+  });
+});
+
+test('Enter on empty numbered list item splits into two lists and restarts numbering at 1 on the second list', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    const ol = doc.createElement('ol');
+    const li1 = doc.createElement('li');
+    li1.appendChild(doc.createTextNode('First'));
+    const liEmpty = doc.createElement('li');
+    liEmpty.appendChild(doc.createElement('br'));
+    const li3 = doc.createElement('li');
+    li3.appendChild(doc.createTextNode('Second'));
+    ol.append(li1, liEmpty, li3);
+    blockEl.appendChild(ol);
+    doc.body.appendChild(blockEl);
+
+    const splits: Array<{ beforeMd: string; afterMd: string; insertBlankBetween?: boolean }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'ol-split', type: 'list', startLine: 1, endLine: 3, raw: '1. First\n2. \n3. Second' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onSplitParagraph: (beforeMd, afterMd, options) => {
+          splits.push({ beforeMd, afterMd, insertBlankBetween: options?.insertBlankBetween });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(liEmpty, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    ol.dispatchEvent(makeKeyEvent('Enter', { target: ol }));
+    assert.equal(splits.length, 1);
+    assert.equal(splits[0].beforeMd.trim(), '1. First');
+    assert.equal(splits[0].afterMd.trim(), '1) Second');
     assert.equal(splits[0].insertBlankBetween, true);
     handle.detach?.();
   });

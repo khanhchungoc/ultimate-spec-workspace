@@ -25,6 +25,8 @@ export interface LinkPreviewCallbacks {
   afterRender?: (containerEl: HTMLElement, markdown: string) => void;
   /** Lets the toolbar's Edit Link button open the host's link editor for this anchor. */
   onEditLink?: (anchor: HTMLAnchorElement) => void;
+  /** Copies text (e.g. bottom-sheet file path) to the clipboard. */
+  copyToClipboard?: (text: string) => Promise<void> | void;
 }
 
 export interface LinkActionController {
@@ -118,7 +120,7 @@ function sheetMarkup(title: string, bodyClass: string, bodyHtml: string, openLab
   return `
       <div class="sb-link-modal-header">
         ${nav}
-        <span class="sb-link-modal-title">${escapeHtml(title)}</span>
+        <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${escapeHtml(title)}</button>
         <button class="sb-btn primary" type="button" data-link-act="open-tab">${openLabel}</button>
         <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
       </div>
@@ -373,6 +375,29 @@ export function createLinkActionController(
         closeModal(false, true);
         if (active) callbacks.onOpenInTab(active.targetPath, active.headingSlug);
       });
+      let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+      modal.querySelector('[data-link-act="copy-path"]')?.addEventListener('click', () => {
+        const active = currentModalParsed;
+        if (!active) return;
+        const text = formatLinkTargetLabel(active);
+        if (callbacks.copyToClipboard) {
+          void callbacks.copyToClipboard(text);
+        } else {
+          void doc.defaultView?.navigator?.clipboard?.writeText?.(text).catch(() => {});
+        }
+        const titleBtn = modal.querySelector('[data-link-act="copy-path"]') as HTMLElement | null;
+        if (titleBtn) {
+          titleBtn.setAttribute('data-copied', 'true');
+          titleBtn.title = `Copied: ${text}`;
+          clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            if (!titleBtn.isConnected) return;
+            titleBtn.removeAttribute('data-copied');
+            const latest = currentModalParsed ? formatLinkTargetLabel(currentModalParsed) : text;
+            titleBtn.title = latest;
+          }, 1500);
+        }
+      });
 
       const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;
       bodyEl.addEventListener('click', (e) => {
@@ -395,7 +420,12 @@ export function createLinkActionController(
       modal = activeModalBackdrop!.querySelector('.sb-link-modal') as HTMLElement;
       modal.setAttribute('aria-label', targetLabel);
       const titleEl = modal.querySelector('.sb-link-modal-title') as HTMLElement | null;
-      if (titleEl) titleEl.textContent = targetLabel;
+      if (titleEl) {
+        titleEl.textContent = targetLabel;
+        titleEl.title = targetLabel;
+        titleEl.setAttribute('aria-label', `Copy path: ${targetLabel}`);
+        titleEl.removeAttribute?.('data-copied');
+      }
       modalBodyCleanup?.();
       modalBodyCleanup = undefined;
       const bodyEl = modal.querySelector('.sb-link-modal-body') as HTMLElement;

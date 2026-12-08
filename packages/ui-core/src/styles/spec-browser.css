@@ -4563,11 +4563,24 @@ th:focus-within .sb-col-handle-btn,
 .sb-link-modal-title {
   flex: 1;
   min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sb-link-modal-title:hover {
+  text-decoration: underline;
+}
+.sb-link-modal-title[data-copied="true"] {
+  color: var(--sb-accent);
 }
 
 .sb-link-modal-body {
