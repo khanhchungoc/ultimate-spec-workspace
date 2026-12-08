@@ -195,3 +195,87 @@ test('clearAll cancels pending writes and removes all persisted undo history fil
     assert.deepEqual(fs.readdirSync(dir), []);
   });
 });
+
+test('saveWindow and loadWindow maintain full disk history from 3-step RAM windows', async () => {
+  await withTempDir(async (dir) => {
+    const store = createUndoHistoryStore(dir, { maxEntries: 50, maxBytes: 100_000, debounceMs: 0 });
+    const key = 'docs/long.md';
+
+    await store.saveWindow(key, { entries: ['v0', 'v1', 'v2'], startIndex: 0, index: 2, total: 3 });
+    await store.saveWindow(key, { entries: ['v1', 'v2', 'v3'], startIndex: 1, index: 3, total: 4 });
+    await store.saveWindow(key, { entries: ['v3', 'v4', 'v5'], startIndex: 3, index: 5, total: 6 });
+
+    const full = await store.load(key);
+    assert.deepEqual(full, { entries: ['v0', 'v1', 'v2', 'v3', 'v4', 'v5'], index: 5 });
+
+    // Load initial window for reopening the file at v5
+    const reopenWin = await store.loadWindow(key, { expectedCurrentText: 'v5', windowSize: 3 });
+    assert.deepEqual(reopenWin, {
+      entries: ['v3', 'v4', 'v5'],
+      startIndex: 3,
+      index: 5,
+      total: 6,
+    });
+
+    // External modification invalidates undo window
+    assert.equal(await store.loadWindow(key, { expectedCurrentText: 'changed', windowSize: 3 }), null);
+
+    // Paging back to targetIndex 1 loads [v0, v1, v2] centered with target at index 1 (or end)
+    const olderWin = await store.loadWindow(key, { targetIndex: 1, windowSize: 3 });
+    assert.deepEqual(olderWin, {
+      entries: ['v0', 'v1', 'v2'],
+      startIndex: 0,
+      index: 1,
+      total: 6,
+    });
+
+    // Branching a new edit from v2 truncates v3..v5 cleanly
+    const res = await store.saveWindow(key, {
+      entries: ['v1', 'v2', 'v2b'],
+      startIndex: 1,
+      index: 3,
+      total: 4,
+    });
+    assert.deepEqual(res, { total: 4, index: 3 });
+    assert.deepEqual(await store.load(key), { entries: ['v0', 'v1', 'v2', 'v2b'], index: 3 });
+  });
+});
+
+test('saveWindow returns trimmed bounds when maxBytes evicts oldest entries on disk', async () => {
+  await withTempDir(async (dir) => {
+    const store = createUndoHistoryStore(dir, { maxEntries: 50, maxBytes: 15, debounceMs: 0 });
+    const key = 'docs/big.md';
+
+    await store.saveWindow(key, {
+      entries: ['123456', 'abcdef'],
+      startIndex: 0,
+      index: 1,
+      total: 2,
+    });
+    const res = await store.saveWindow(key, {
+      entries: ['abcdef', 'ghijkl'],
+      startIndex: 1,
+      index: 2,
+      total: 3,
+    });
+    assert.deepEqual(res, { total: 2, index: 1 });
+    assert.deepEqual(await store.load(key), { entries: ['abcdef', 'ghijkl'], index: 1 });
+  });
+});
+
+test('delete cancels concurrent in-flight saveWindow and leaves disk empty', async () => {
+  await withTempDir(async (dir) => {
+    const store = createUndoHistoryStore(dir, { debounceMs: 0 });
+    const key = 'docs/tab-closed.md';
+
+    await store.saveWindow(key, { entries: ['v0', 'v1'], startIndex: 0, index: 1, total: 2 });
+    const savePromise = store.saveWindow(key, { entries: ['v1', 'v2'], startIndex: 1, index: 2, total: 3 });
+    const delPromise = store.delete(key);
+
+    await Promise.all([savePromise, delPromise]);
+    await store.flush();
+
+    assert.equal(await store.load(key), null);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+});

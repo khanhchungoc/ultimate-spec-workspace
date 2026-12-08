@@ -173,8 +173,10 @@ test('mountLazyDiagramCard defers mount until intersection and hydrates with lat
     const handle = mountLazyDiagramCard(host, sampleDescriptor, '<div>initial</div>');
 
     assert.equal(io.instances.length, 1);
-    assert.equal(io.instances[0].options?.rootMargin, '300px 0px');
+    assert.equal(io.instances[0].options?.rootMargin, '1200px 0px');
     assert.equal(handle.getCard().classList.contains('sb-diagram-lazy-placeholder'), true);
+    assert.equal(handle.isMounted(), false);
+    assert.equal(handle.isEager(), false);
     assert.equal(handle.getIframe(), null);
     assert.equal(handle.isDirty(), false);
     assert.equal(handle.isHosted(), false);
@@ -186,6 +188,7 @@ test('mountLazyDiagramCard defers mount until intersection and hydrates with lat
     // Trigger intersection -> mounts real diagram card
     io.instances[0].trigger(true);
     assert.equal(io.instances[0].disconnected, true);
+    assert.equal(handle.isMounted(), true);
     assert.equal(handle.getCard().classList.contains('sb-diagram-lazy-placeholder'), false);
     assert.notEqual(handle.getIframe(), null);
     assert.equal(handle.getIframe()?.getAttribute('srcdoc') !== undefined, true);
@@ -196,11 +199,14 @@ test('mountLazyDiagramCard defers mount until intersection and hydrates with lat
   }
 });
 
-test('hibernate() unloads clean mounted diagram and re-observes, but skips when already unloaded', () => {
+test('hibernate() unloads clean mounted diagram preserving measured height and re-observes', () => {
   const io = installMockIO();
   try {
     const doc = new MockDocument();
-    const host = doc.createElement('div') as unknown as HTMLElement;
+    const rawHost = doc.createElement('div');
+    (rawHost as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = () =>
+      ({ height: 612 }) as DOMRect;
+    const host = rawHost as unknown as HTMLElement;
 
     const handle = mountLazyDiagramCard(host, sampleDescriptor, '<div>diagram</div>');
     // Not mounted yet -> hibernate returns false
@@ -210,10 +216,13 @@ test('hibernate() unloads clean mounted diagram and re-observes, but skips when 
     io.instances[0].trigger(true);
     assert.notEqual(handle.getIframe(), null);
 
-    // Hibernate clean diagram -> returns true, restores placeholder, attaches new observer
+    // Hibernate clean diagram -> returns true, preserves height on placeholder, attaches new observer
     assert.equal(handle.hibernate(), true);
+    assert.equal(handle.isMounted(), false);
     assert.equal(handle.getIframe(), null);
     assert.equal(handle.getCard().classList.contains('sb-diagram-lazy-placeholder'), true);
+    assert.equal(handle.getCard().style.minHeight, '612px');
+    assert.equal(handle.getCard().style.containIntrinsicSize, 'auto none auto 612px');
     assert.equal(io.instances.length, 2);
     assert.equal(io.instances[1].disconnected, false);
 
@@ -237,6 +246,8 @@ test('mountLazyDiagramCard mounts immediately when eager is true or Intersection
       eager: true,
     });
     assert.equal(io.instances.length, 0);
+    assert.equal(eagerHandle.isEager(), true);
+    assert.equal(eagerHandle.isMounted(), true);
     assert.notEqual(eagerHandle.getIframe(), null);
     eagerHandle.destroy();
   } finally {

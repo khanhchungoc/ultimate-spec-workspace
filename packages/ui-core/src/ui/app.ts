@@ -63,12 +63,14 @@ import {
   classifyDiagramEmbed,
   isMermaidFile,
   mountDiagramCard,
+  preloadDiagramRuntimes,
   type DiagramMountCallbacks,
   type DiagramMountHandle,
 } from '../diagrams/diagramRouter.ts';
 import { mountLazyDiagramCard, type LazyDiagramMountHandle } from '../diagrams/lazyDiagram.ts';
 import { computeBlockRenderKey, reconcileContainerChildren } from './blockReuse.ts';
 import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
+import { detectUltimateDiagram, type UltimateDiagramKind } from '../diagrams/ultimateDiagram/renderer.ts';
 import {
   locateTextLines,
   mountHtmlPage,
@@ -469,9 +471,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** `<details>` accordions the reader flipped from their default (closed, or open with the `open` attribute). */
   const toggledDetails = new Set<string>();
   const navHistory = createNavigationHistory();
-  const docHistory = createDocumentHistory();
+  const RAM_UNDO_WINDOW_SIZE = 3;
+  const usesDiskUndoWindow = Boolean(adapter.loadUndoWindow && adapter.saveUndoWindow);
+  const docHistory = createDocumentHistory(50, {
+    maxRamEntries: usesDiskUndoWindow ? RAM_UNDO_WINDOW_SIZE : 50,
+  });
   let pendingUndoSavePath: string | null = null;
   let undoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let undoSaveInFlight: Promise<unknown> = Promise.resolve();
+  let historyStepQueue: Promise<void> = Promise.resolve();
   // Tab state kept by the host so a reloaded page (VS Code unloads hidden tabs) comes back as it was left.
   // Nothing is saved until the first load is done, so a half-built page never overwrites good state.
   let viewStateReady = false;
@@ -1766,25 +1774,52 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     jumpPill.setLeftOffset(offset);
   }
 
-  function flushUndoHistorySave() {
+  function flushUndoHistorySave(): Promise<void> {
     if (undoSaveTimer) {
       clearTimeout(undoSaveTimer);
       undoSaveTimer = null;
     }
     const path = pendingUndoSavePath;
     pendingUndoSavePath = null;
-    if (!path || !adapter.saveUndoHistory || path !== activePath || !isMarkdownFile(path)) return;
+    if (!path || path !== activePath || !isMarkdownFile(path)) return undoSaveInFlight.then(() => {});
+    if (usesDiskUndoWindow && adapter.saveUndoWindow) {
+      const win = docHistory.exportWindow();
+      if (win.entries.length === 0) return undoSaveInFlight.then(() => {});
+      const sentTotal = win.total;
+      const sentIndex = win.index;
+      const p = undoSaveInFlight
+        .catch(() => {})
+        .then(() =>
+          adapter.saveUndoWindow!(path, win).then((res) => {
+            if (
+              res &&
+              path === activePath &&
+              docHistory.total() === sentTotal &&
+              docHistory.globalIndex() === sentIndex
+            ) {
+              docHistory.reconcileDiskBounds(res.total, res.index);
+              updateSaveUi();
+            }
+          })
+        )
+        .catch(() => {});
+      undoSaveInFlight = p;
+      return p;
+    }
+    if (!adapter.saveUndoHistory) return Promise.resolve();
     const snap = docHistory.exportSnapshot();
-    if (snap.entries.length === 0) return;
-    void adapter.saveUndoHistory(path, snap).catch(() => {});
+    if (snap.entries.length === 0) return Promise.resolve();
+    const p = adapter.saveUndoHistory(path, snap).catch(() => {});
+    undoSaveInFlight = p;
+    return p;
   }
 
   function scheduleSaveUndoHistory() {
-    if (!adapter.saveUndoHistory || !activePath || !isMarkdownFile(activePath)) return;
+    if ((!usesDiskUndoWindow && !adapter.saveUndoHistory) || !activePath || !isMarkdownFile(activePath)) return;
     pendingUndoSavePath = activePath;
     if (undoSaveTimer) clearTimeout(undoSaveTimer);
     undoSaveTimer = setTimeout(() => {
-      flushUndoHistorySave();
+      void flushUndoHistorySave();
     }, 250);
   }
 
@@ -2665,13 +2700,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const diagramPaths = blocks
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
       .map((b) => b.diagramPath as string);
+    const embedDiagramPaths = Array.from(
+      new Set(
+        blocks
+          .filter(
+            (b) =>
+              b.type === 'diagram' &&
+              b.diagram?.source === 'embed' &&
+              b.diagram.kind !== 'mermaid' &&
+              Boolean(b.diagramPath)
+          )
+          .map((b) => b.diagramPath as string)
+      )
+    );
     htmlDiagrams = {};
     if (diagramPaths.length > 0) {
       void adapter
         .readHtmlDiagrams(relPath, diagramPaths)
         .then((loaded) => {
           if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
-          htmlDiagrams = loaded;
+          Object.assign(htmlDiagrams, loaded);
           for (const [diagPath, html] of Object.entries(loaded)) {
             for (const entry of renderedDiagrams) {
               if (entry.key.endsWith(`:${diagPath}`) || entry.key === diagPath) {
@@ -2682,8 +2730,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         })
         .catch(() => {});
     }
+    if (embedDiagramPaths.length > 0 && adapter.readTextFile) {
+      void Promise.all(
+        embedDiagramPaths.map((diagPath) =>
+          adapter
+            .readTextFile!(diagPath, relPath)
+            .then((text) => ({ diagPath, text }))
+            .catch(() => null)
+        )
+      ).then((results) => {
+        if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+        for (const item of results) {
+          if (!item) continue;
+          htmlDiagrams[item.diagPath] = item.text;
+          for (const entry of renderedDiagrams) {
+            if (entry.key.endsWith(`:${item.diagPath}`) || entry.key === item.diagPath) {
+              entry.handle.updateContent(item.text);
+            }
+          }
+        }
+      });
+    }
     docHistory.reset(currentText);
-    if (adapter.loadUndoHistory) {
+    if (usesDiskUndoWindow && adapter.loadUndoWindow) {
+      void adapter
+        .loadUndoWindow(relPath, {
+          expectedCurrentText: currentText,
+          windowSize: RAM_UNDO_WINDOW_SIZE,
+        })
+        .then((win) => {
+          if (loadSeq !== activeLoadSeq || activePath !== relPath) return;
+          if (docHistory.canUndo() || docHistory.canRedo()) return;
+          if (docHistory.applyWindow(win, currentText)) {
+            updateSaveUi();
+          }
+        })
+        .catch(() => {});
+    } else if (adapter.loadUndoHistory) {
       void adapter
         .loadUndoHistory(relPath)
         .then((snap) => {
@@ -3158,25 +3241,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function applyHistoryStep(direction: 'undo' | 'redo') {
-    if (!activePath || !isMarkdownFile(activePath)) return;
-    if (activeEditor) {
-      const editorToClose = activeEditor;
-      activeEditor = null;
-      editingBlockId = null;
-      activeEditorDirty = false;
-      setEditingToolbar(false);
-      if (editorToClose.handle.detach) {
-        editorToClose.handle.detach();
-      } else {
-        editorToClose.handle.cancel();
-      }
-    }
-    const targetText = direction === 'undo' ? docHistory.undo() : docHistory.redo();
-    if (targetText === null) {
-      updateSaveUi();
-      return;
-    }
+  function commitHistoryTarget(targetText: string) {
     scheduleSaveUndoHistory();
     const prevScrollTop = docEl.scrollTop;
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
@@ -3191,6 +3256,59 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     requestAnimationFrame(() => {
       docEl.scrollTop = prevScrollTop;
     });
+  }
+
+  function applyHistoryStep(direction: 'undo' | 'redo') {
+    historyStepQueue = historyStepQueue
+      .catch(() => {})
+      .then(async () => {
+        if (!activePath || !isMarkdownFile(activePath)) return;
+        const stepPath = activePath;
+        const stepLoadSeq = activeLoadSeq;
+        if (activeEditor) {
+          const editorToClose = activeEditor;
+          activeEditor = null;
+          editingBlockId = null;
+          activeEditorDirty = false;
+          setEditingToolbar(false);
+          if (editorToClose.handle.detach) {
+            editorToClose.handle.detach();
+          } else {
+            editorToClose.handle.cancel();
+          }
+        }
+        const canStep = direction === 'undo' ? docHistory.canUndo() : docHistory.canRedo();
+        if (!canStep) {
+          updateSaveUi();
+          return;
+        }
+        const immediateText = direction === 'undo' ? docHistory.undo() : docHistory.redo();
+        if (immediateText !== null) {
+          commitHistoryTarget(immediateText);
+          return;
+        }
+        if (!usesDiskUndoWindow || !adapter.loadUndoWindow) {
+          updateSaveUi();
+          return;
+        }
+        await flushUndoHistorySave();
+        if (stepLoadSeq !== activeLoadSeq || activePath !== stepPath) return;
+        const targetIndex = docHistory.globalIndex() + (direction === 'undo' ? -1 : 1);
+        const win = await adapter
+          .loadUndoWindow(stepPath, { targetIndex, windowSize: RAM_UNDO_WINDOW_SIZE })
+          .catch(() => null);
+        if (stepLoadSeq !== activeLoadSeq || activePath !== stepPath) return;
+        if (!docHistory.applyWindow(win)) {
+          updateSaveUi();
+          return;
+        }
+        const pagedText = docHistory.current();
+        if (pagedText === null) {
+          updateSaveUi();
+          return;
+        }
+        commitHistoryTarget(pagedText);
+      });
   }
 
   function performUndo() {
@@ -6320,6 +6438,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     let prevVisibleEndLine = 0;
+    let diagramMountOrdinal = 0;
+    let needsMermaidWarmup = false;
+    const neededUltimateKinds = new Set<UltimateDiagramKind>();
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
       const activeDiff = diffByNewId.get(block.id);
@@ -6536,6 +6657,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               : undefined,
         };
 
+        const isEagerDiagram = diagramMountOrdinal < 2;
+        diagramMountOrdinal++;
+        if (block.diagram.kind === 'mermaid') {
+          const detected = initialContent ? detectUltimateDiagram(initialContent) : { kind: null };
+          if (detected.kind) neededUltimateKinds.add(detected.kind);
+          else needsMermaidWarmup = true;
+        }
         const cached = reusablePool.get(cacheKey)?.shift();
         if (cached) {
           cached.handle.updateCallbacks(callbacks);
@@ -6555,7 +6683,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           reusedCard = cached.card;
         } else {
           const handle = mountLazyDiagramCard(wrapper, block.diagram, initialContent, callbacks, {
-            eager: i < 6,
+            eager: isEagerDiagram,
           });
           diagramHandles.push(handle);
           lazyDiagramHandles.push(handle);
@@ -6568,6 +6696,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             block.type === 'diagram' &&
             block.diagram.source === 'embed' &&
             block.diagramPath &&
+            initialContent === undefined &&
             adapter.readTextFile
           ) {
             void adapter
@@ -6942,6 +7071,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       window.scrollTo(0, 0);
     }
     lastRenderedPath = activePath;
+    if (needsMermaidWarmup || neededUltimateKinds.size > 0) {
+      const warmupPayload = {
+        mermaid: needsMermaidWarmup,
+        ultimateKinds: Array.from(neededUltimateKinds),
+      };
+      const ric = (
+        window as Window & {
+          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        }
+      ).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(() => preloadDiagramRuntimes(warmupPayload), { timeout: 300 });
+      } else {
+        setTimeout(() => preloadDiagramRuntimes(warmupPayload), 120);
+      }
+    }
 
     requestAnimationFrame(() => {
       if (seq === renderDocSeq) {
@@ -10310,6 +10455,42 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!h.isDirty()) h.hibernate();
     }
   }
+  const MAX_HOT_MOUNTED_DIAGRAMS = 8;
+  const OFFSCREEN_HIBERNATE_MARGIN_PX = 2400;
+  function hibernateFarOffscreenDiagrams() {
+    const mounted = lazyDiagramHandles.filter((h) => h.isMounted() && !h.isDirty());
+    if (mounted.length <= MAX_HOT_MOUNTED_DIAGRAMS) return;
+    const viewHeight = window.innerHeight || 900;
+    // Batch DOM reads before calling hibernate() writes to prevent layout thrashing.
+    const candidates: Array<{ handle: LazyDiagramMountHandle; distance: number }> = [];
+    for (const handle of mounted) {
+      if (handle.isEager()) continue;
+      const rect = handle.getCard().getBoundingClientRect?.();
+      if (!rect || rect.height <= 0) continue;
+      if (rect.bottom < -OFFSCREEN_HIBERNATE_MARGIN_PX) {
+        candidates.push({ handle, distance: -OFFSCREEN_HIBERNATE_MARGIN_PX - rect.bottom });
+      } else if (rect.top > viewHeight + OFFSCREEN_HIBERNATE_MARGIN_PX) {
+        candidates.push({ handle, distance: rect.top - (viewHeight + OFFSCREEN_HIBERNATE_MARGIN_PX) });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => b.distance - a.distance);
+    let remainingMounted = mounted.length;
+    for (const { handle } of candidates) {
+      if (remainingMounted <= MAX_HOT_MOUNTED_DIAGRAMS) break;
+      if (handle.hibernate()) remainingMounted--;
+    }
+  }
+  let offscreenDiagramTrimTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleOffscreenDiagramTrim = () => {
+    if (offscreenDiagramTrimTimer !== null) clearTimeout(offscreenDiagramTrimTimer);
+    offscreenDiagramTrimTimer = setTimeout(() => {
+      offscreenDiagramTrimTimer = null;
+      hibernateFarOffscreenDiagrams();
+    }, 450);
+  };
+  docEl.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
+  window.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   adapter.onTrimMemory?.(hibernateCleanDiagrams);
   let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null;
   document.addEventListener('visibilitychange', () => {
@@ -10322,7 +10503,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       idleHibernateTimer = setTimeout(() => {
         idleHibernateTimer = null;
         hibernateCleanDiagrams();
-      }, 60_000);
+      }, 20_000);
     } else {
       if (idleHibernateTimer !== null) {
         clearTimeout(idleHibernateTimer);
