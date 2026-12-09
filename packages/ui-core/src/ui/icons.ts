@@ -87,7 +87,8 @@ export type IconName =
   | 'git-added'
   | 'git-modified'
   | 'git-deleted'
-  | 'git-conflict';
+  | 'git-conflict'
+  | 'cloud';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -200,6 +201,7 @@ const ICON_PATHS: Record<IconName, string> = {
   'git-modified': '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
   'git-deleted': '<path d="M5 12h14"/>',
   'git-conflict': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
 };
 
 /** Icon per callout (GitHub alert) type; shared by the renderer and the action bar. */

@@ -7897,6 +7897,11 @@ tr.sb-comment-hover > th {
   color: var(--sb-secondary);
 }
 
+.sb-history-badge-uncommitted {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
+}
+
 .sb-history-exit-hint {
   background: var(--sb-accent);
   color: var(--sb-accent-fg);
@@ -7920,6 +7925,30 @@ tr.sb-comment-hover > th {
   flex: 1 1 auto;
 }
 
+.sb-history-meta-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sb-history-sync {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.sb-history-sync.is-synced {
+  color: var(--sb-muted);
+}
+
+.sb-history-sync.is-local {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--sb-accent);
+  opacity: 0.85;
+}
+
 .sb-history-meta code.sb-history-hash {
   flex: none;
   font-family: var(--sb-font-mono);
@@ -7929,6 +7958,14 @@ tr.sb-comment-hover > th {
   background: var(--sb-code-bg);
   color: var(--sb-secondary);
   white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--dur-micro, 100ms) var(--curve-out, ease);
+}
+
+.sb-history-row:hover code.sb-history-hash,
+.sb-history-row:focus-visible code.sb-history-hash,
+.sb-history-row.is-selected code.sb-history-hash {
+  opacity: 1;
 }
 
 .sb-history-message {

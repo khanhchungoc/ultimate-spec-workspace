@@ -40,6 +40,7 @@ export function formatRelativeDate(iso: string, now: number): string {
   for (const [size, unit] of steps) {
     if (value < size) {
       const n = Math.max(1, Math.round(value));
+      if (unit === 'day' && n === 1) return 'yesterday';
       return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
     }
     value /= size;
@@ -114,7 +115,9 @@ export function renderHistoryHtml(
         `<button type="button" class="sb-history-row sb-history-since-head${selected ? ' is-selected' : ''}" data-history-hash="${escapeHtml(headHash)}" data-history-since-head="true" aria-pressed="${selected}">` +
         `<span class="sb-history-row-head">` +
         `<span class="sb-history-subject">Changes since last commit</span>` +
-        (selected ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>` : '') +
+        (selected
+          ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>`
+          : `<span class="sb-history-badge sb-history-badge-uncommitted">Uncommitted</span>`) +
         `</span>` +
         `<span class="sb-history-meta">Compare working copy with latest commit</span>` +
         `</button></li>`
@@ -134,6 +137,12 @@ export function renderHistoryHtml(
     const uncertainHtml = c.authorUncertainty
       ? `<span class="sb-author-uncertain" title="${escapeHtml(c.authorUncertainty.details)}" aria-label="${escapeHtml(c.authorUncertainty.details)}" tabindex="0">${iconSvg('info', 12)}</span>`
       : '';
+    const syncHtml =
+      c.remoteSynced === true
+        ? `<span class="sb-history-sync is-synced" title="Synced to remote" aria-label="Synced to remote">${iconSvg('cloud', 12)}</span>`
+        : c.remoteSynced === false
+          ? `<span class="sb-history-sync is-local" title="Local only (not pushed to remote)">Local</span>`
+          : '';
     rows.push(
       `<li class="sb-history-item${isSel ? ' is-selected' : ''}${isLatest ? ' is-latest' : ''}">` +
         `<button type="button" class="sb-history-row${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(c.hash)}" aria-pressed="${isSel}" title="${escapeHtml(subjectText)}">` +
@@ -144,7 +153,10 @@ export function renderHistoryHtml(
         `<span class="sb-history-meta">` +
         `<span class="sb-history-meta-author">${escapeHtml(c.authorName)}${uncertainHtml} · ` +
         `<time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time></span>` +
+        `<span class="sb-history-meta-right">` +
         `<code class="sb-history-hash">${escapeHtml(c.shortHash)}</code>` +
+        syncHtml +
+        `</span>` +
         `</span>` +
         `</button></li>`
     );
