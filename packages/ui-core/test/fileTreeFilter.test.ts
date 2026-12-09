@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { FileTreeNode } from '../src/adapter.ts';
+import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
+
+test('gitStatusToMarkerKind maps all GitChangeStatus values', () => {
+  assert.equal(gitStatusToMarkerKind('conflicted'), 'conflicted');
+  assert.equal(gitStatusToMarkerKind('added'), 'created');
+  assert.equal(gitStatusToMarkerKind('untracked'), 'created');
+  assert.equal(gitStatusToMarkerKind('deleted'), 'deleted');
+  assert.equal(gitStatusToMarkerKind('modified'), 'changed');
+});
+
+test('filterTreeByGitChanges keeps only changed files and their ancestor folders', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [
+        { name: 'a.md', path: 'specs/a.md', kind: 'file' },
+        { name: 'b.md', path: 'specs/b.md', kind: 'file' },
+      ],
+    },
+    {
+      name: 'empty-dir',
+      path: 'empty-dir',
+      kind: 'dir',
+      children: [{ name: 'c.md', path: 'empty-dir/c.md', kind: 'file' }],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  const filtered = filterTreeByGitChanges(tree, new Set(['specs/b.md', 'README.md']));
+  assert.deepEqual(filtered, [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [{ name: 'b.md', path: 'specs/b.md', kind: 'file' }],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ]);
+});
+
+test('sortTreeNodes orders by updated time descending including folder newest descendant', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'older-dir',
+      path: 'older-dir',
+      kind: 'dir',
+      children: [{ name: 'old.md', path: 'older-dir/old.md', kind: 'file' }],
+    },
+    {
+      name: 'newer-dir',
+      path: 'newer-dir',
+      kind: 'dir',
+      children: [
+        { name: 'mid.md', path: 'newer-dir/mid.md', kind: 'file' },
+        { name: 'hot.md', path: 'newer-dir/hot.md', kind: 'file' },
+      ],
+    },
+    { name: 'root-recent.md', path: 'root-recent.md', kind: 'file' },
+  ];
+
+  const mtimes = new Map<string, number>([
+    ['older-dir/old.md', 100],
+    ['newer-dir/mid.md', 200],
+    ['newer-dir/hot.md', 500],
+    ['root-recent.md', 300],
+  ]);
+
+  const sorted = sortTreeNodes(tree, 'updated', mtimes);
+  assert.deepEqual(
+    sorted.map((n) => n.path),
+    ['newer-dir', 'root-recent.md', 'older-dir']
+  );
+  assert.deepEqual(
+    sorted[0].children?.map((n) => n.path),
+    ['newer-dir/hot.md', 'newer-dir/mid.md']
+  );
+});

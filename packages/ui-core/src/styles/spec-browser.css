@@ -1712,8 +1712,57 @@ body::-webkit-scrollbar-button,
   --sb-change-color: var(--sb-add);
 }
 
-.sb-tree-change[data-kind="deleted"] {
+.sb-tree-change[data-kind="deleted"],
+.sb-tree-change[data-kind="conflicted"] {
   --sb-change-color: var(--sb-remove);
+}
+
+.sb-fb-changes-btn,
+.sb-fb-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sb-fb-changes-btn[aria-pressed="true"],
+.sb-fb-sort-btn[aria-pressed="true"] {
+  background: var(--sb-accent-soft, color-mix(in srgb, var(--sb-accent) 16%, transparent));
+  color: var(--sb-accent);
+  border-color: color-mix(in srgb, var(--sb-accent) 40%, transparent);
+}
+
+.sb-fb-changes-count {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sb-fg) 12%, transparent);
+}
+
+.sb-fb-changes-btn[aria-pressed="true"] .sb-fb-changes-count {
+  background: color-mix(in srgb, var(--sb-accent) 22%, transparent);
+}
+
+.sb-fb-changes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+  font-size: var(--text-xs);
+}
+
+.sb-fb-changes-bar[hidden] {
+  display: none;
+}
+
+.sb-fb-commit-push-btn {
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
 }
 
 /* Parent folders: a small, fainter dot so the changed file itself stands out. */

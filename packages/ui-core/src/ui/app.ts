@@ -1274,12 +1274,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       listTree: refreshWorkspaceTree,
       listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
       readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
-      open: (path, headingSlug) => {
+      open: (path, headingSlug, opts) => {
         if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
         // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
         if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
+        else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
         else void loadFile(path, headingSlug);
       },
+      openNativeDiff: adapter.openNativeDiff ? (path) => adapter.openNativeDiff!(path) : undefined,
+      getGitStatus: adapter.git?.getStatus ? () => adapter.git!.getStatus!() : undefined,
+      onGitStatusChanged: adapter.git?.onStatusChanged ? (cb) => adapter.git!.onStatusChanged!(cb) : undefined,
+      commitAndPush: adapter.git?.commitAndPush ? (opts) => adapter.git!.commitAndPush!(opts) : undefined,
+      getFileMtimes: adapter.getFileMtimes ? () => adapter.getFileMtimes!() : undefined,
+      saveFileSort: (fileSort) => {
+        settings = { ...settings, fileSort };
+        void adapter.saveSettings(settings);
+      },
+      showNotice: (msg) => flashStatus(msg),
       saveExpandedDirs: (dirs) => {
         settings = { ...settings, expandedDirs: dirs };
         void adapter.saveSettings(settings);
@@ -1690,6 +1701,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
+      fileSort: s.fileSort ?? settings.fileSort,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
@@ -1712,6 +1724,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
     };
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
+    if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,
@@ -7585,7 +7598,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       try {
         if (isSinceHead) {
-          baseText = await git.getFileAtCommit(path, commit.hash);
+          try {
+            baseText = await git.getFileAtCommit(path, commit.hash);
+          } catch {
+            // Untracked or newly added file not yet in HEAD: show all blocks as added.
+            baseText = '';
+          }
         } else {
           targetText = await git.getFileAtCommit(path, commit.hash);
           const prevRef = meta?.prevCommit ? meta.prevCommit.hash : `${commit.hash}~1`;
@@ -10496,7 +10514,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }, true);
 
-  adapter.onSwitchFile?.((nextPath, headingSlug) => {
+  async function openFileWithCompareHead(nextPath: string, headingSlug?: string | null) {
+    if (nextPath !== activePath) {
+      await loadFile(nextPath, headingSlug ?? null);
+    } else if (headingSlug) {
+      scrollToHeadingSlug(headingSlug);
+    }
+    if (activePath === nextPath && adapter.git) {
+      await enterCompare(
+        {
+          hash: 'HEAD',
+          shortHash: 'HEAD',
+          authorName: '',
+          authorDate: '',
+          subject: 'Last commit (HEAD)',
+        },
+        { prevCommit: null, isSinceHead: true }
+      );
+    }
+  }
+
+  adapter.onSwitchFile?.((nextPath, headingSlug, opts) => {
+    if (nextPath && opts?.compareHead && isMarkdownFile(nextPath)) {
+      void openFileWithCompareHead(nextPath, headingSlug);
+      return;
+    }
     if (nextPath && nextPath !== activePath) {
       void loadFile(nextPath, headingSlug);
     } else if (headingSlug) {
