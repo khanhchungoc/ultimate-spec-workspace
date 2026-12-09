@@ -374,7 +374,8 @@
 }
 
 .sb-addr-item-label {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: calc(100% - 24px);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -383,7 +384,7 @@
 }
 
 .sb-addr-item-detail {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
