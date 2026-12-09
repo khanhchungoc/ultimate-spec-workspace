@@ -82,6 +82,8 @@ export interface GitCommitInfo {
   /** ISO 8601. */
   authorDate: string;
   authorUncertainty?: AuthorUncertainty;
+  /** True when reachable from the upstream remote branch, false when local-only/unpushed. */
+  remoteSynced?: boolean;
 }
 
 export interface GitSelectionCommitInfo extends GitCommitInfo {

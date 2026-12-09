@@ -26,6 +26,8 @@ export interface GitCommitInfo {
   /** ISO 8601. */
   authorDate: string;
   authorUncertainty?: AuthorUncertainty;
+  /** True when reachable from the upstream remote branch, false when local-only/unpushed. */
+  remoteSynced?: boolean;
 }
 
 export interface GitSelectionCommitInfo extends GitCommitInfo {
@@ -338,17 +340,25 @@ export function createGitHistory(getGitPath: () => Promise<string>, opts?: GitHi
     const safeSkip = Math.min(MAX_COMMITS, Math.max(0, Math.floor(skip)));
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
     const currentPath = path.relative(root, fileAbs).split(path.sep).join('/');
-    const [log, diff] = await Promise.all([
+    const [log, diff, unpushed] = await Promise.all([
       run(gitPath, ['log', '--follow', LOG_FORMAT, '--name-only', '-n', String(safeSkip + safeLimit + 1), '--', fileAbs], cwd),
       run(gitPath, ['diff', '--quiet', 'HEAD', '--', fileAbs], cwd),
+      run(gitPath, ['rev-list', '@{upstream}..HEAD'], cwd),
     ]);
+    const hasUpstream = unpushed.code === 0;
+    const unpushedHashes = hasUpstream
+      ? new Set(unpushed.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))
+      : null;
     // No commits yet on this branch: git log fails; treat as empty history.
     const entries = log.code === 0 ? parseGitLog(log.stdout, currentPath) : [];
     for (const e of entries) setCachedPath(`${fileAbs}\0${e.hash}`, e.pathAtCommit);
     const page = entries.slice(safeSkip, safeSkip + safeLimit);
     return {
       status: 'ok',
-      commits: page.map(({ pathAtCommit: _p, ...c }) => c),
+      commits: page.map(({ pathAtCommit: _p, ...c }) => ({
+        ...c,
+        remoteSynced: hasUpstream ? !unpushedHashes!.has(c.hash) : false,
+      })),
       changedSinceHead: diff.code === 1,
       hasMore: entries.length > safeSkip + safeLimit && safeSkip + safeLimit < MAX_COMMITS,
     };
