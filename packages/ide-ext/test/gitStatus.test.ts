@@ -6,9 +6,11 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   ensureGitIgnoreEntry,
+  getGitWorkingChanges,
   hasGitRemote,
   initGitRepo,
   parseGitStatusPorcelain,
+  resolveGitRepoRoot,
   setGitIdentity,
   stageCommitAndPush,
 } from '../src/gitStatus.ts';
@@ -79,6 +81,40 @@ test('initGitRepo, hasGitRemote, and local-only stageCommitAndPush work without 
     await fs.promises.writeFile(path.join(tmp, 'spec.md'), '# Spec\n\nUpdated\n', 'utf8');
     const commitRes = await stageCommitAndPush('git', tmp, 'Update spec', { push: false });
     assert.deepEqual(commitRes, { committed: true, pushed: false, noRemote: true });
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('resolveGitRepoRoot and getGitWorkingChanges read status without optional locks', async () => {
+  let hasGit = true;
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+  } catch {
+    hasGit = false;
+  }
+  if (!hasGit) return;
+
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitstatus-'));
+  try {
+    execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+    await setGitIdentity('git', tmp, 'Test BA', 'ba@local.spec', false);
+    await fs.promises.mkdir(path.join(tmp, 'specs'), { recursive: true });
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'a.md'), '# A\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: tmp, stdio: 'ignore' });
+
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'a.md'), '# A2\n', 'utf8');
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'b.md'), '# B\n', 'utf8');
+
+    const root = await resolveGitRepoRoot('git', path.join(tmp, 'specs'));
+    assert.equal(root ? fs.realpathSync(root) : null, fs.realpathSync(tmp));
+
+    const changes = await getGitWorkingChanges('git', tmp);
+    assert.deepEqual(changes, [
+      { path: 'specs/a.md', status: 'modified', staged: false },
+      { path: 'specs/b.md', status: 'untracked', staged: false },
+    ]);
   } finally {
     await fs.promises.rm(tmp, { recursive: true, force: true });
   }

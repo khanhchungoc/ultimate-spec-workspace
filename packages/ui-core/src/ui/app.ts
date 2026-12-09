@@ -1925,6 +1925,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const isMarkdownDoc = Boolean(activePath) && isMarkdownFile(activePath);
     docEl.classList.toggle('sb-doc-markdown', isMarkdownDoc);
     rootEl.classList.toggle('sb-diff-focus-mode', isMarkdownDoc && diffEntries.length > 0);
+    docEl.classList.toggle(
+      'sb-diff-new-file',
+      isMarkdownDoc && Boolean(compareSession && compareSession.baseText === '' && diffEntries.length > 0)
+    );
   }
 
   function recomputeDiffs() {
@@ -10565,16 +10569,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       scrollToHeadingSlug(headingSlug);
     }
     if (activePath === nextPath && adapter.git) {
-      await enterCompare(
-        {
-          hash: 'HEAD',
-          shortHash: 'HEAD',
-          authorName: '',
-          authorDate: '',
-          subject: 'Last commit (HEAD)',
-        },
-        { prevCommit: null, isSinceHead: true }
-      );
+      let headCommit: GitCommitInfo = {
+        hash: 'HEAD',
+        shortHash: 'HEAD',
+        authorName: '',
+        authorDate: '',
+        subject: 'Last commit (HEAD)',
+      };
+      try {
+        const log = await adapter.git.getLog(nextPath, { limit: 1 });
+        if (log.status === 'ok' && log.changedSinceHead && log.commits[0]) {
+          headCommit = log.commits[0];
+        }
+      } catch {
+        // Fall back to empty baseline when the file has no committed version yet.
+      }
+      if (activePath !== nextPath) return;
+      await enterCompare(headCommit, { prevCommit: null, isSinceHead: true });
     }
   }
 
