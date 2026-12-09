@@ -439,6 +439,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'full';
   let rightPanelCollapsed = false;
+  let rightPanelWidth = 280;
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
   let compareSession: CompareSession | null = null;
@@ -459,8 +460,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Floating list of files changed since they were last reviewed (null when the host keeps no copies). */
   let changes: ChangesController | null = null;
   let openCommentsCount = 0;
-  /** Side panel accordions start expanded. */
-  let panelMetaOpen = true;
+  /** File metadata starts collapsed by default; History starts expanded. */
+  let panelMetaOpen = false;
   let panelHistoryOpen = true;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
@@ -1274,12 +1275,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       listTree: refreshWorkspaceTree,
       listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,
       readText: (path) => (path === activePath ? Promise.resolve(currentText) : adapter.readFile(path)),
-      open: (path, headingSlug) => {
+      open: (path, headingSlug, opts) => {
         if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
         // Files the spec browser cannot show open in the editor's own viewer (the host decides how).
         if (!isSpecBrowserFile(path) && adapter.openInNewTab) void adapter.openInNewTab(path);
+        else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
         else void loadFile(path, headingSlug);
       },
+      openNativeDiff: adapter.openNativeDiff ? (path) => adapter.openNativeDiff!(path) : undefined,
+      getGitStatus: adapter.git?.getStatus ? () => adapter.git!.getStatus!() : undefined,
+      getGitSetupState: adapter.git?.getSetupState ? () => adapter.git!.getSetupState!() : undefined,
+      initGitFolders: adapter.git?.initFolders ? (paths, dontAsk) => adapter.git!.initFolders!(paths, dontAsk) : undefined,
+      setGitSetupDontAsk: adapter.git?.setSetupDontAsk ? (v) => adapter.git!.setSetupDontAsk!(v) : undefined,
+      onGitStatusChanged: adapter.git?.onStatusChanged ? (cb) => adapter.git!.onStatusChanged!(cb) : undefined,
+      commitAndPush: adapter.git?.commitAndPush ? (opts) => adapter.git!.commitAndPush!(opts) : undefined,
+      getFileMtimes: adapter.getFileMtimes ? () => adapter.getFileMtimes!() : undefined,
+      saveFileSort: (fileSort) => {
+        settings = { ...settings, fileSort };
+        void adapter.saveSettings(settings);
+      },
+      showNotice: (msg) => flashStatus(msg),
       saveExpandedDirs: (dirs) => {
         settings = { ...settings, expandedDirs: dirs };
         void adapter.saveSettings(settings);
@@ -1552,6 +1567,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applyRightPanelLayout() {
+    const clampedWidth = Math.max(200, Math.min(600, Math.round(rightPanelWidth)));
+    rightPanelWidth = clampedWidth;
+    rootEl.style.setProperty('--sb-right-panel-width', `${clampedWidth}px`);
     const visible = hasRightPanelContent && !rightPanelCollapsed;
     rightPanelEl.hidden = !visible;
     rightPanelBtnEl.hidden = !hasRightPanelContent;
@@ -1690,6 +1708,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
+      fileSort: s.fileSort ?? settings.fileSort,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
@@ -1697,6 +1716,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelWidth: s.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       rawFrontmatter: s.rawFrontmatter ?? settings.rawFrontmatter,
@@ -1712,6 +1732,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
     };
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
+    if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,
@@ -1728,6 +1749,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
+    }
+    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) {
+      rightPanelWidth = settings.rightPanelWidth;
     }
     if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
       rightPanelTab = settings.rightPanelTab;
@@ -7585,7 +7609,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       try {
         if (isSinceHead) {
-          baseText = await git.getFileAtCommit(path, commit.hash);
+          try {
+            baseText = await git.getFileAtCommit(path, commit.hash);
+          } catch {
+            // Untracked or newly added file not yet in HEAD: show all blocks as added.
+            baseText = '';
+          }
         } else {
           targetText = await git.getFileAtCommit(path, commit.hash);
           const prevRef = meta?.prevCommit ? meta.prevCommit.hash : `${commit.hash}~1`;
@@ -7748,7 +7777,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
-    rightPanelEl.append(outlineHost, commentsHost);
+    const resizerEl = document.createElement('div');
+    resizerEl.className = 'sb-right-panel-resizer';
+    resizerEl.setAttribute('aria-hidden', 'true');
+    rightPanelEl.append(resizerEl, outlineHost, commentsHost);
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -8569,6 +8601,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   rightPanelBtnEl.addEventListener('click', () => {
     setRightPanelCollapsed(!rightPanelCollapsed);
+  });
+
+  rightPanelEl.addEventListener('mousedown', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('.sb-right-panel-resizer')) return;
+    e.preventDefault();
+    rightPanelEl.classList.add('is-resizing');
+    const panelRight = rightPanelEl.getBoundingClientRect().right;
+    const onMove = (ev: MouseEvent) => {
+      rightPanelWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
+      applyRightPanelLayout();
+    };
+    const onUp = () => {
+      rightPanelEl.classList.remove('is-resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      settings = { ...settings, rightPanelWidth };
+      void adapter.saveSettings(settings);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
   });
 
   settingsPopEl.querySelectorAll('[data-width-opt]').forEach((btn) => {
@@ -10506,7 +10558,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }, true);
 
-  adapter.onSwitchFile?.((nextPath, headingSlug) => {
+  async function openFileWithCompareHead(nextPath: string, headingSlug?: string | null) {
+    if (nextPath !== activePath) {
+      await loadFile(nextPath, headingSlug ?? null);
+    } else if (headingSlug) {
+      scrollToHeadingSlug(headingSlug);
+    }
+    if (activePath === nextPath && adapter.git) {
+      await enterCompare(
+        {
+          hash: 'HEAD',
+          shortHash: 'HEAD',
+          authorName: '',
+          authorDate: '',
+          subject: 'Last commit (HEAD)',
+        },
+        { prevCommit: null, isSinceHead: true }
+      );
+    }
+  }
+
+  adapter.onSwitchFile?.((nextPath, headingSlug, opts) => {
+    if (nextPath && opts?.compareHead && isMarkdownFile(nextPath)) {
+      void openFileWithCompareHead(nextPath, headingSlug);
+      return;
+    }
     if (nextPath && nextPath !== activePath) {
       void loadFile(nextPath, headingSlug);
     } else if (headingSlug) {
@@ -10563,6 +10639,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
       rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
     };
     diffMode = settings.diffMode ?? 'sticky';
@@ -10606,6 +10683,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     refreshBookmarksUi();
     // Another tab opened or closed the side panel: this one follows.
     if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
+    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) rightPanelWidth = settings.rightPanelWidth;
     if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') rightPanelTab = settings.rightPanelTab;
     applyRightPanelLayout();
   });

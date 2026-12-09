@@ -72,6 +72,7 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await page.locator(`${HOST_SELECTOR} .sb-addr-home`).click();
     await expect(page.locator(`${HOST_SELECTOR} .sb-home-title`)).toHaveText('Ultimate Spec Explorer');
 
+    await page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`).click();
     const filterInput = page.locator(`${SIDEBAR_SELECTOR} .sb-drawer-search`);
     await filterInput.fill('password');
     await expect(

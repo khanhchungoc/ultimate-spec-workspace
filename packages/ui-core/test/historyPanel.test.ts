@@ -21,6 +21,7 @@ test('formatRelativeDate covers seconds to years and bad input', () => {
   assert.equal(formatRelativeDate('2026-12-03T11:59:50Z', NOW), 'just now');
   assert.equal(formatRelativeDate('2026-12-03T11:55:00Z', NOW), '5 minutes ago');
   assert.equal(formatRelativeDate('2026-12-03T11:00:00Z', NOW), '1 hour ago');
+  assert.equal(formatRelativeDate('2026-12-02T12:00:00Z', NOW), 'yesterday');
   assert.equal(formatRelativeDate('2026-11-30T12:00:00Z', NOW), '3 days ago');
   assert.equal(formatRelativeDate('2026-09-03T12:00:00Z', NOW), '3 months ago');
   assert.equal(formatRelativeDate('2024-12-03T12:00:00Z', NOW), '2 years ago');
@@ -46,8 +47,8 @@ test('renderHistoryHtml shows plain-language empty and error states', () => {
 
 test('renderHistoryHtml lists commits, escapes text, marks selection and paging', () => {
   const commits = [
-    commit('a', 'feat: <script>alert(1)</script>', '2026-12-02T12:00:00Z'),
-    commit('b', 'first', '2026-11-01T12:00:00Z'),
+    { ...commit('a', 'feat: <script>alert(1)</script>', '2026-12-02T12:00:00Z'), remoteSynced: false },
+    { ...commit('b', 'first', '2026-11-01T12:00:00Z'), remoteSynced: true },
   ];
   const state: HistoryState = { kind: 'ready', commits, changedSinceHead: false, hasMore: true, loadingMore: false };
   const html = renderHistoryHtml(state, commits[1].hash, NOW);
@@ -56,9 +57,12 @@ test('renderHistoryHtml lists commits, escapes text, marks selection and paging'
   assert.equal((html.match(/class="sb-history-row(?:\s|")/g) ?? []).length, 2);
   assert.ok(html.includes(`data-history-hash="${commits[1].hash}" aria-pressed="true"`));
   assert.ok(html.includes(`data-history-hash="${commits[0].hash}" aria-pressed="false"`));
-  assert.ok(html.includes('1 day ago'));
+  assert.ok(html.includes('yesterday'));
   assert.ok(html.includes('<code class="sb-history-hash">bbbbbbb</code>'));
-  assert.ok(html.includes('<span class="sb-history-badge">Latest</span>'));
+  assert.ok(!html.includes('>Latest<'));
+  assert.ok(!html.includes('sb-history-sync is-local'));
+  assert.ok(html.includes('sb-history-sync is-synced'));
+  assert.ok(html.includes('Synced to remote'));
   assert.ok(html.includes('class="sb-history-exit-hint"'));
   assert.match(html, /data-history-act="more">Show more</);
   assert.ok(!html.includes('Changes since last commit'));
@@ -81,6 +85,8 @@ test('renderHistoryHtml adds a "Changes since last commit" row pointing at the n
   assert.equal(rows.length, 3);
   assert.ok(rows[0].includes(commits[0].hash));
   assert.ok(html.includes('data-history-since-head="true"'));
+  assert.ok(html.includes('sb-history-badge-uncommitted'));
+  assert.ok(html.includes('Uncommitted'));
   assert.ok(html.indexOf('Changes since last commit') < html.indexOf('latest'));
 });
 

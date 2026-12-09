@@ -81,7 +81,14 @@ export type IconName =
   | 'folder-minus'
   | 'upload'
   | 'history'
-  | 'refresh';
+  | 'refresh'
+  | 'git-branch'
+  | 'clock'
+  | 'git-added'
+  | 'git-modified'
+  | 'git-deleted'
+  | 'git-conflict'
+  | 'cloud';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -188,6 +195,13 @@ const ICON_PATHS: Record<IconName, string> = {
   'folder-minus': '<path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  'git-branch': '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  'git-added': '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  'git-modified': '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+  'git-deleted': '<path d="M5 12h14"/>',
+  'git-conflict': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
 };
 
 /** Icon per callout (GitHub alert) type; shared by the renderer and the action bar. */

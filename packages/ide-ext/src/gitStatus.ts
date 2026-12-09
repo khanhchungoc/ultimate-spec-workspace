@@ -1,0 +1,198 @@
+import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const GIT_TIMEOUT_MS = 15_000;
+const GIT_MAX_BUFFER = 8 * 1024 * 1024;
+
+export type GitChangeStatus = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflicted';
+
+export interface GitWorkingChange {
+  path: string;
+  status: GitChangeStatus;
+  staged: boolean;
+}
+
+const CONFLICT_CODES = new Set(['UU', 'AA', 'DD', 'AU', 'UA', 'DU', 'UD']);
+
+function normalizeSlashes(p: string): string {
+  return p.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+/**
+ * Parses `git status --porcelain=v1 -z -uall` output into workspace-relative change records.
+ */
+export function parseGitStatusPorcelain(stdout: string, pathPrefix = ''): GitWorkingChange[] {
+  if (!stdout) return [];
+  const prefix = pathPrefix ? `${normalizeSlashes(pathPrefix).replace(/\/+$/, '')}/` : '';
+  const tokens = stdout.split('\0');
+  const out: GitWorkingChange[] = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry || entry.length < 4) continue;
+    const xy = entry.slice(0, 2);
+    const x = xy[0];
+    const y = xy[1];
+    const rawPath = entry.slice(3);
+    if (!rawPath) continue;
+
+    // Rename/copy entries in porcelain v1 -z have a second NUL-terminated token (the original path).
+    if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
+      i++;
+    }
+
+    const rel = prefix + normalizeSlashes(rawPath);
+    let status: GitChangeStatus;
+    let staged = false;
+
+    if (CONFLICT_CODES.has(xy)) {
+      status = 'conflicted';
+    } else if (xy === '??') {
+      status = 'untracked';
+    } else {
+      staged = x !== ' ' && x !== '?';
+      if (x === 'D' || y === 'D') status = 'deleted';
+      else if (x === 'A' || y === 'A') status = 'added';
+      else status = 'modified';
+    }
+
+    out.push({ path: rel, status, staged });
+  }
+
+  return out;
+}
+
+async function runGit(gitPath: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(gitPath, args, {
+      cwd,
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: GIT_MAX_BUFFER,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    return { code: 0, stdout, stderr };
+  } catch (err) {
+    const e = err as { code?: number | string; stdout?: string; stderr?: string; message?: string };
+    return {
+      code: typeof e.code === 'number' ? e.code : 1,
+      stdout: typeof e.stdout === 'string' ? e.stdout : '',
+      stderr: typeof e.stderr === 'string' ? e.stderr : (e.message ?? ''),
+    };
+  }
+}
+
+export async function resolveGitRepoRoot(gitPath: string, cwd: string): Promise<string | null> {
+  const res = await runGit(gitPath, ['rev-parse', '--show-toplevel'], cwd);
+  if (res.code !== 0) return null;
+  const top = res.stdout.trim();
+  return top || null;
+}
+
+export async function hasGitRemote(gitPath: string, repoRoot: string): Promise<boolean> {
+  const res = await runGit(gitPath, ['remote'], repoRoot);
+  return res.code === 0 && res.stdout.trim().length > 0;
+}
+
+export async function getGitIdentity(gitPath: string, cwd: string): Promise<{ name: string; email: string }> {
+  const [nameRes, emailRes] = await Promise.all([
+    runGit(gitPath, ['config', 'user.name'], cwd),
+    runGit(gitPath, ['config', 'user.email'], cwd),
+  ]);
+  return {
+    name: nameRes.code === 0 ? nameRes.stdout.trim() : '',
+    email: emailRes.code === 0 ? emailRes.stdout.trim() : '',
+  };
+}
+
+export async function setGitIdentity(
+  gitPath: string,
+  cwd: string,
+  name: string,
+  email: string,
+  global = true
+): Promise<void> {
+  const scope = global ? ['--global'] : [];
+  await runGit(gitPath, ['config', ...scope, 'user.name', name.trim()], cwd);
+  await runGit(gitPath, ['config', ...scope, 'user.email', email.trim()], cwd);
+}
+
+export async function ensureGitIgnoreEntry(repoRoot: string, entry: string): Promise<void> {
+  const gitignorePath = path.join(repoRoot, '.gitignore');
+  let existing = '';
+  try {
+    existing = await fs.promises.readFile(gitignorePath, 'utf8');
+  } catch {
+    existing = '';
+  }
+  const lines = existing.split(/\r?\n/).map((l) => l.trim());
+  if (lines.includes(entry.trim())) return;
+  const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
+  await fs.promises.writeFile(gitignorePath, `${existing}${prefix}${entry.trim()}\n`, 'utf8');
+}
+
+export async function initGitRepo(gitPath: string, folderPath: string): Promise<{ ok: boolean; error?: string }> {
+  const initRes = await runGit(gitPath, ['init'], folderPath);
+  if (initRes.code !== 0) {
+    return { ok: false, error: initRes.stderr.trim() || 'git init failed' };
+  }
+  await ensureGitIgnoreEntry(folderPath, '.spec-review/');
+  await runGit(gitPath, ['add', '-A'], folderPath);
+  const commitRes = await runGit(gitPath, ['commit', '--allow-empty', '-m', 'Initial version'], folderPath);
+  if (commitRes.code !== 0) {
+    return { ok: false, error: commitRes.stderr.trim() || 'Initial commit failed' };
+  }
+  return { ok: true };
+}
+
+export async function getGitWorkingChanges(
+  gitPath: string,
+  repoRoot: string,
+  pathPrefix = ''
+): Promise<GitWorkingChange[]> {
+  const res = await runGit(gitPath, ['status', '--porcelain=v1', '-z', '-uall'], repoRoot);
+  if (res.code !== 0) return [];
+  return parseGitStatusPorcelain(res.stdout, pathPrefix);
+}
+
+export async function stageCommitAndPush(
+  gitPath: string,
+  repoRoot: string,
+  message: string,
+  opts?: { push?: boolean }
+): Promise<{ committed: boolean; pushed: boolean; noRemote?: boolean; error?: string }> {
+  const trimmed = message.trim();
+  if (!trimmed) return { committed: false, pushed: false, error: 'Commit message is empty' };
+
+  const addRes = await runGit(gitPath, ['add', '-A'], repoRoot);
+  if (addRes.code !== 0) {
+    return { committed: false, pushed: false, error: addRes.stderr.trim() || 'git add failed' };
+  }
+
+  const commitRes = await runGit(gitPath, ['commit', '-m', trimmed], repoRoot);
+  if (commitRes.code !== 0) {
+    return {
+      committed: false,
+      pushed: false,
+      error: commitRes.stderr.trim() || commitRes.stdout.trim() || 'git commit failed',
+    };
+  }
+
+  if (opts?.push === false) {
+    return { committed: true, pushed: false, noRemote: true };
+  }
+
+  const pushRes = await runGit(gitPath, ['push'], repoRoot);
+  if (pushRes.code !== 0) {
+    return {
+      committed: true,
+      pushed: false,
+      error: pushRes.stderr.trim() || pushRes.stdout.trim() || 'git push failed',
+    };
+  }
+
+  return { committed: true, pushed: true };
+}

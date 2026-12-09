@@ -1,16 +1,19 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import type { FileActivityKind } from './fileActivity.ts';
+import { iconSvg, type IconName } from './icons.ts';
 
 /**
  * Pure markup helpers for the file browser's chrome (filter, badges, markers),
  * kept apart from the DOM wiring so they can be tested without a document.
  */
 
-// Same letters VS Code uses for source control: Added, Modified, Deleted.
-export const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
-  created: { letter: 'A', label: 'New file' },
-  changed: { letter: 'M', label: 'Updated' },
-  deleted: { letter: 'D', label: 'Deleted' },
+export type FileMarkerKind = FileActivityKind | 'conflicted';
+
+export const FILE_CHANGE_MARKERS: Record<FileMarkerKind, { icon: IconName; label: string }> = {
+  created: { icon: 'git-added', label: 'New file' },
+  changed: { icon: 'git-modified', label: 'Updated' },
+  deleted: { icon: 'git-deleted', label: 'Deleted' },
+  conflicted: { icon: 'git-conflict', label: 'Merge conflict' },
 };
 
 export interface ChangeMarker {
@@ -18,10 +21,10 @@ export interface ChangeMarker {
   html: string;
 }
 
-/** Row class and marker: a coloured letter on the changed file, a faint dot on its parent folders. */
+/** Row class and marker: a coloured icon on the changed file, a faint dot on its parent folders. */
 export function changeMarkerHtml(
   isDir: boolean,
-  state: { kind?: FileActivityKind; updating: boolean } | null
+  state: { kind?: FileMarkerKind; updating: boolean } | null
 ): ChangeMarker {
   if (!state) return { cls: '', html: '' };
   const cls = state.updating ? ' has-change is-updating' : ' has-change';
@@ -31,11 +34,12 @@ export function changeMarkerHtml(
       html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
     };
   }
-  const { letter, label } = FILE_CHANGE_MARKERS[state.kind ?? 'changed'];
+  const kind = state.kind ?? 'changed';
+  const { icon, label } = FILE_CHANGE_MARKERS[kind];
   const text = state.updating ? `${label}, updating now` : label;
   return {
     cls,
-    html: `<span class="sb-tree-change" data-kind="${state.kind ?? 'changed'}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
+    html: `<span class="sb-tree-change" data-kind="${kind}" title="${text}">${iconSvg(icon, 13)}<span class="sb-sr-only">${text}</span></span>`,
   };
 }
 

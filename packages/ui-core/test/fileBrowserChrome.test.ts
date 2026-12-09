@@ -37,16 +37,20 @@ test('changed file gets a letter marker; its parent folder only a faint dot', ()
   tracker.record('domains/payments/checkout/spec.md', 'other.md', 'changed');
   const file = changeMarkerHtml(false, tracker.stateOf('domains/payments/checkout/spec.md'));
   assert.match(file.cls, /has-change/);
-  assert.match(file.html, /data-kind="changed"[^>]*>.*>M</);
+  assert.match(file.html, /data-kind="changed"[^>]*>.*<svg/);
   const dir = changeMarkerHtml(true, tracker.stateUnder('domains/payments'));
   assert.match(dir.cls, /has-change/);
   assert.match(dir.html, /data-kind="folder"/);
-  assert.doesNotMatch(dir.html, />M</);
+  assert.doesNotMatch(dir.html, /<svg/);
   assert.deepEqual(changeMarkerHtml(false, null), { cls: '', html: '' });
 });
 
 test('updating files keep the pulse class', () => {
   const m = changeMarkerHtml(false, { kind: 'created', updating: true });
   assert.match(m.cls, /is-updating/);
-  assert.match(m.html, />A</);
+  assert.match(m.html, /data-kind="created"[^>]*>.*<svg/);
+  const d = changeMarkerHtml(false, { kind: 'deleted', updating: false });
+  assert.match(d.html, /data-kind="deleted"[^>]*>.*<svg/);
+  const c = changeMarkerHtml(false, { kind: 'conflicted', updating: false });
+  assert.match(c.html, /data-kind="conflicted"[^>]*>.*<svg/);
 });
