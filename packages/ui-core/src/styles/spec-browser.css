@@ -1914,6 +1914,24 @@ body::-webkit-scrollbar-button,
   opacity: 0.5;
 }
 
+.sb-tree-dir[aria-expanded="true"] .sb-tree-change[data-kind="folder"] {
+  display: none;
+}
+
+.sb-tree-mtime {
+  display: none;
+  align-items: center;
+  padding: 0 var(--space-4);
+  font-size: 11px;
+  color: var(--sb-muted);
+  white-space: nowrap;
+}
+
+.sb-tree-item:hover .sb-tree-mtime,
+.sb-tree-item:focus-within .sb-tree-mtime {
+  display: inline-flex;
+}
+
 .sb-tree-item.is-updating .sb-tree-change {
   animation: sbActivityBlink 1.2s ease-in-out infinite;
 }
