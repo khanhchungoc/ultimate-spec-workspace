@@ -4,6 +4,7 @@ import type {
   FileOpResult,
   FileTreeNode,
   GitCommitAndPushResult,
+  GitDiscardResult,
   GitSetupState,
   GitWorkingChange,
   ReviewSyncState,
@@ -45,6 +46,7 @@ export interface FileBrowserViewHost {
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
   /** Open the file in a new spec browser tab (optionally at a heading). */
   openInNewTab?(relativePath: string, headingSlug: string | null): Promise<void>;
@@ -157,6 +159,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     setGitSetupDontAsk: host.setGitSetupDontAsk ? (v) => host.setGitSetupDontAsk!(v) : undefined,
     onGitStatusChanged: host.onGitStatusChanged ? (cb) => host.onGitStatusChanged!(cb) : undefined,
     commitAndPush: host.commitAndPush ? (opts) => host.commitAndPush!(opts) : undefined,
+    discardChanges: host.discardChanges ? (path) => host.discardChanges!(path) : undefined,
     getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,
     saveFileSort: (fileSort) => updateSettings({ fileSort }),
     showNotice: host.showNotice ? (msg) => host.showNotice!(msg) : undefined,
