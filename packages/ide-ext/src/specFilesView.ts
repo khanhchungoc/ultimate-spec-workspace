@@ -33,6 +33,8 @@ const MENU_ACTIONS = [
   'initGit',
   'rename',
   'delete',
+  'hideFromView',
+  'unhideFromView',
 ] as const;
 
 /** Native VS Code modal confirmation (not clipped to sidebar bounds and trusted by VS Code). */
