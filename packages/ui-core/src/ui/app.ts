@@ -1296,6 +1296,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         settings = { ...settings, fileSort };
         void adapter.saveSettings(settings);
       },
+      saveHiddenPaths: (hiddenPaths) => {
+        settings = { ...settings, hiddenPaths };
+        void adapter.saveSettings(settings);
+      },
       showNotice: (msg) => flashStatus(msg),
       saveExpandedDirs: (dirs) => {
         settings = { ...settings, expandedDirs: dirs };
@@ -1711,6 +1715,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
       fileSort: s.fileSort ?? settings.fileSort,
+      hiddenPaths: s.hiddenPaths ?? settings.hiddenPaths,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
       ideTheme: s.ideTheme ?? ideTheme,
       tableColWidths: s.tableColWidths ?? settings.tableColWidths,
@@ -1735,6 +1740,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
+    fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
     fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,

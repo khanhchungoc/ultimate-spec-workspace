@@ -534,3 +534,44 @@ test('symlink folders render is-symlink class and small link icon while normal f
   assert.equal(regularRow.querySelector('.sb-tree-symlink-icon'), null);
 });
 
+test('hideFromView and unhideFromView toggle file and folder visibility into (show hidden)', async () => {
+  const savedHidden: string[][] = [];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    fileOp: async () => ({ ok: true, paths: [] }),
+    saveHiddenPaths: (paths) => savedHidden.push([...paths]),
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Expand specs folder so specs/changed.md is rendered.
+  const specsRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
+  treeEl.fire('click', { target: specsRow });
+  assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
+
+  // Hide a file via menu action.
+  browser.runMenuAction('hideFromView', 'specs/changed.md');
+  assert.deepEqual(savedHidden, [['specs/changed.md']]);
+  assert.equal(treeEl.querySelector('[data-open-path="specs/changed.md"]'), null);
+  const toggleHidden = treeEl.querySelector('[data-toggle-hidden="specs"]')!;
+  assert.ok(toggleHidden);
+
+  // Reveal hidden items inside specs and unhide via menu action.
+  treeEl.fire('click', { target: toggleHidden });
+  assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
+  browser.runMenuAction('unhideFromView', 'specs/changed.md');
+  assert.deepEqual(savedHidden, [['specs/changed.md'], []]);
+  assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
+
+  // Apply persisted hidden folder via setHiddenPaths.
+  browser.setHiddenPaths?.(['specs']);
+  assert.equal(treeEl.querySelector('[data-toggle-dir="specs"]'), null);
+  assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
+});
+
+

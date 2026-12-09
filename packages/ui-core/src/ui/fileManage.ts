@@ -111,7 +111,9 @@ export type FileMenuAction =
   | 'initGit'
   | 'reveal'
   | 'rename'
-  | 'delete';
+  | 'delete'
+  | 'hideFromView'
+  | 'unhideFromView';
 
 export interface FileManageContext {
   doc: Document;
@@ -135,6 +137,10 @@ export interface FileManageContext {
   onSearchFolder?: (dirPath: string) => void;
   isDirGitTracked?: (dirPath: string) => boolean;
   onInitGit?: (dirPath: string) => void;
+  /** Check whether a path is currently hidden by the user. */
+  isPathHidden?: (path: string) => boolean;
+  /** Toggle whether a file or folder is hidden from the sidebar view. */
+  onToggleHide?: (path: string) => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
   /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
@@ -425,6 +431,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     reveal: (row: Row) => void fileOp({ op: 'reveal', path: row.path }),
     rename: (row: Row) => startRename(row),
     delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
+    hideFromView: (row: Row) => ctx.onToggleHide?.(row.path),
+    unhideFromView: (row: Row) => ctx.onToggleHide?.(row.path),
   };
 
   // ---- right-click menu -------------------------------------------------------
@@ -435,12 +443,39 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   menuEl.hidden = true;
   ctx.hostEl.appendChild(menuEl);
 
-  type Item = { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean } | 'sep';
+  type Item =
+    | { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean }
+    | { kind: 'more'; items: Array<{ label: string; icon: IconName; run: () => void }> }
+    | 'sep';
 
   function closeMenu() {
     if (menuEl.hidden) return;
     menuEl.hidden = true;
     menuEl.replaceChildren();
+  }
+
+  function makeMenuButton(
+    row: Row | null,
+    spec: { label: string; icon: IconName; keys?: string; run: () => void; danger?: boolean }
+  ): HTMLButtonElement {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
+    btn.tabIndex = -1;
+    if (spec.danger) btn.classList.add('sb-ctx-danger');
+    btn.innerHTML = `<span class="sb-fb-menu-main"><span class="sb-fb-menu-icon" aria-hidden="true">${iconSvg(spec.icon, 14)}</span><span class="sb-fb-menu-label"></span></span>${spec.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
+    const labelEl = btn.querySelector('.sb-fb-menu-label') as HTMLElement | null;
+    if (labelEl) labelEl.textContent = spec.label;
+    if (spec.keys) {
+      const keysEl = btn.querySelector('.sb-fb-menu-keys') as HTMLElement | null;
+      if (keysEl) keysEl.textContent = spec.keys;
+    }
+    btn.addEventListener('click', () => {
+      closeMenu();
+      row?.el.focus();
+      spec.run();
+    });
+    return btn;
   }
 
   function openMenu(row: Row | null, x: number, y: number) {
@@ -485,38 +520,60 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         run: () => actions.delete(row),
         danger: true,
       });
+      if (!many && ctx.onToggleHide) {
+        const isHidden = ctx.isPathHidden?.(row.path) ?? false;
+        items.push('sep', {
+          kind: 'more',
+          items: [
+            {
+              label: isHidden ? 'Show in View' : 'Hide from View',
+              icon: isHidden ? 'eye' : 'eye-off',
+              run: () => (isHidden ? actions.unhideFromView(row) : actions.hideFromView(row)),
+            },
+          ],
+        });
+      }
     } else {
       items.push({ label: 'Paste', icon: 'clipboard-paste', keys: `${MOD}V`, run: () => actions.paste(null) });
     }
 
-    menuEl.replaceChildren(
-      ...items.map((item) => {
-        if (item === 'sep') {
-          const sep = doc.createElement('div');
-          sep.className = 'sb-ctx-sep';
-          sep.setAttribute('role', 'separator');
-          return sep;
+    const nodes: HTMLElement[] = [];
+    for (const item of items) {
+      if (item === 'sep') {
+        const sep = doc.createElement('div');
+        sep.className = 'sb-ctx-sep';
+        sep.setAttribute('role', 'separator');
+        nodes.push(sep);
+        continue;
+      }
+      if ('kind' in item) {
+        const moreBtn = doc.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'sb-fb-menu-more';
+        moreBtn.setAttribute('role', 'menuitem');
+        moreBtn.setAttribute('aria-expanded', 'false');
+        moreBtn.tabIndex = -1;
+        moreBtn.innerHTML = `<span class="sb-fb-menu-main"><span class="sb-fb-menu-icon" aria-hidden="true">${iconSvg('more', 14)}</span><span class="sb-fb-menu-label">Show more</span></span><span class="sb-fb-menu-chevron" aria-hidden="true">${iconSvg('chevron-right', 12)}</span>`;
+        const subWrap = doc.createElement('div');
+        subWrap.className = 'sb-fb-menu-sub';
+        subWrap.hidden = true;
+        for (const sub of item.items) {
+          subWrap.appendChild(makeMenuButton(row, sub));
         }
-        const btn = doc.createElement('button');
-        btn.type = 'button';
-        btn.setAttribute('role', 'menuitem');
-        btn.tabIndex = -1;
-        if (item.danger) btn.classList.add('sb-ctx-danger');
-        btn.innerHTML = `<span class="sb-fb-menu-main"><span class="sb-fb-menu-icon" aria-hidden="true">${iconSvg(item.icon, 14)}</span><span class="sb-fb-menu-label"></span></span>${item.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
-        const labelEl = btn.querySelector('.sb-fb-menu-label') as HTMLElement | null;
-        if (labelEl) labelEl.textContent = item.label;
-        if (item.keys) {
-          const keysEl = btn.querySelector('.sb-fb-menu-keys') as HTMLElement | null;
-          if (keysEl) keysEl.textContent = item.keys;
-        }
-        btn.addEventListener('click', () => {
-          closeMenu();
-          row?.el.focus();
-          item.run();
+        moreBtn.addEventListener('click', () => {
+          const expanding = subWrap.hidden;
+          subWrap.hidden = !expanding;
+          moreBtn.setAttribute('aria-expanded', String(expanding));
+          if (expanding) {
+            (subWrap.querySelector('button') as HTMLButtonElement | null)?.focus();
+          }
         });
-        return btn;
-      })
-    );
+        nodes.push(moreBtn, subWrap);
+        continue;
+      }
+      nodes.push(makeMenuButton(row, item));
+    }
+    menuEl.replaceChildren(...nodes);
     menuEl.hidden = false;
     // Placed inside the file browser so it stays in the drawer / sidebar.
     const box = ctx.hostEl.getBoundingClientRect();
@@ -580,6 +637,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'reveal':
       case 'rename':
       case 'delete':
+      case 'hideFromView':
+      case 'unhideFromView':
         if (row) actions[action](row);
         return;
       case 'copyPath':
@@ -602,6 +661,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       targetPath: row.path,
       isDir: row.isDir,
       ...(row.isDir && ctx.isDirGitTracked ? { isGitTracked: ctx.isDirGitTracked(row.path) } : {}),
+      ...(ctx.isPathHidden ? { isUserHidden: ctx.isPathHidden(row.path) } : {}),
       multiSelect: selection.size > 1,
       preventDefaultContextMenuItems: true,
     });
