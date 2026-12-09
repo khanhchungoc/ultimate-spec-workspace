@@ -11,6 +11,8 @@ export interface FileTreeNode {
   lazy?: boolean;
   /** True when marked hidden by the OS (e.g. Windows Hidden attribute / macOS hidden flag). */
   hidden?: boolean;
+  /** Last modified timestamp (ms), when available. */
+  mtimeMs?: number;
 }
 
 export interface FileMetadata {
@@ -27,6 +29,8 @@ export interface UserSettings {
   diffMode?: 'sticky' | 'flash';
   /** Experimental: track and highlight outside changes since last review (default off). */
   outsideChangeHighlights?: boolean;
+  /** File tree sort order: alphabetical by name (default) or most recently updated first. */
+  fileSort?: 'name' | 'updated';
   /** VS Code host: hide its file-path breadcrumb bar while a viewer tab is active (default on). */
   autoHideBreadcrumbs?: boolean;
   ideTheme?: 'light' | 'dark';
@@ -108,6 +112,21 @@ export type GitLogResult =
   | { status: 'not-repo' }
   | { status: 'no-git' };
 
+export type GitChangeStatus = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflicted';
+
+export interface GitWorkingChange {
+  path: string;
+  status: GitChangeStatus;
+  staged: boolean;
+}
+
+export interface GitCommitAndPushResult {
+  committed: boolean;
+  pushed: boolean;
+  message?: string;
+  error?: string;
+}
+
 /** Read-only Git access (present when `capabilities.gitHistory` is true). */
 export interface GitHistoryAccess {
   getLog(relativePath: string, opts?: { skip?: number; limit?: number }): Promise<GitLogResult>;
@@ -116,6 +135,9 @@ export interface GitHistoryAccess {
     relativePath: string,
     opts: { startLine: number; endLine: number; skip?: number; limit?: number }
   ): Promise<GitSelectionLogResult>;
+  getStatus?(): Promise<GitWorkingChange[]>;
+  onStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
 }
 
 export type CommentOrigin =
@@ -255,6 +277,10 @@ export interface StorageAdapter {
   /** Copy citations and pre-fill the host IDE's AI chat box when supported. */
   sendToChat?(payload: SendToChatPayload): Promise<SendToChatOutcome>;
   openMergeEditor(relativePath: string): Promise<void>;
+  /** Open the host IDE's native diff or merge editor for a file (VS Code only). */
+  openNativeDiff?(relativePath: string): Promise<void>;
+  /** Last modified timestamps (ms) keyed by workspace-relative path for "updated time" sorting. */
+  getFileMtimes?(): Promise<Record<string, number>>;
   getSettings(): Promise<UserSettings>;
   saveSettings(settings: UserSettings): Promise<void>;
   getTheme?(): Promise<'light' | 'dark'>;
@@ -266,7 +292,7 @@ export interface StorageAdapter {
   /** Batched file activity events with parent directories affected by creations/deletions. */
   onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
-  onSwitchFile?(callback: (path: string, headingSlug?: string | null) => void): () => void;
+  onSwitchFile?(callback: (path: string, headingSlug?: string | null, opts?: { compareHead?: boolean }) => void): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;

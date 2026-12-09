@@ -6,11 +6,14 @@ import type { FileActivityKind } from './fileActivity.ts';
  * kept apart from the DOM wiring so they can be tested without a document.
  */
 
-// Same letters VS Code uses for source control: Added, Modified, Deleted.
-export const FILE_CHANGE_MARKERS: Record<FileActivityKind, { letter: string; label: string }> = {
+export type FileMarkerKind = FileActivityKind | 'conflicted';
+
+// Same letters VS Code uses for source control: Added, Modified, Deleted, Conflict.
+export const FILE_CHANGE_MARKERS: Record<FileMarkerKind, { letter: string; label: string }> = {
   created: { letter: 'A', label: 'New file' },
   changed: { letter: 'M', label: 'Updated' },
   deleted: { letter: 'D', label: 'Deleted' },
+  conflicted: { letter: '!', label: 'Merge conflict' },
 };
 
 export interface ChangeMarker {
@@ -21,7 +24,7 @@ export interface ChangeMarker {
 /** Row class and marker: a coloured letter on the changed file, a faint dot on its parent folders. */
 export function changeMarkerHtml(
   isDir: boolean,
-  state: { kind?: FileActivityKind; updating: boolean } | null
+  state: { kind?: FileMarkerKind; updating: boolean } | null
 ): ChangeMarker {
   if (!state) return { cls: '', html: '' };
   const cls = state.updating ? ' has-change is-updating' : ' has-change';
@@ -31,11 +34,12 @@ export function changeMarkerHtml(
       html: `<span class="sb-tree-change" data-kind="folder" title="Contains changed files"><span class="sb-sr-only">Contains changed files</span></span>`,
     };
   }
-  const { letter, label } = FILE_CHANGE_MARKERS[state.kind ?? 'changed'];
+  const kind = state.kind ?? 'changed';
+  const { letter, label } = FILE_CHANGE_MARKERS[kind];
   const text = state.updating ? `${label}, updating now` : label;
   return {
     cls,
-    html: `<span class="sb-tree-change" data-kind="${state.kind ?? 'changed'}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
+    html: `<span class="sb-tree-change" data-kind="${kind}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
   };
 }
 

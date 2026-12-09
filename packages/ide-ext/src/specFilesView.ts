@@ -62,7 +62,11 @@ export interface SpecFilesViewDeps {
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(): Promise<void>;
-  openInBrowser(relPath: string, headingSlug: string | null): Promise<void>;
+  openInBrowser(relPath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): Promise<void>;
+  openNativeDiff?(relPath: string): Promise<void>;
+  getGitStatus?(): Promise<unknown>;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<unknown>;
+  getFileMtimes?(): Promise<Record<string, number>>;
   openInNewTab(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
   saveSettings(settings: Record<string, unknown>): Promise<void>;
@@ -93,6 +97,7 @@ export interface SpecFilesView {
   treeChanged(): void;
   /** Forward a batched workspace file-activity update from the shared watcher. */
   onWatchBatch(batch: WatchBatch): void;
+  gitStatusChanged(changes: unknown): void;
   reviewStateChanged(state: unknown): void;
   /** Show or hide the non-blocking background-indexing progress bar. */
   setIndexing(active: boolean): void;
@@ -236,8 +241,26 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               await deps.removeWorkspaceFolder();
               return reply(true);
             case 'open':
-              await deps.openInBrowser(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
+              await deps.openInBrowser(
+                String(msg.relativePath ?? ''),
+                msg.headingSlug ?? null,
+                msg.opts && typeof msg.opts === 'object' ? (msg.opts as { compareHead?: boolean }) : undefined
+              );
               return reply(true);
+            case 'openNativeDiff':
+              await deps.openNativeDiff?.(String(msg.relativePath ?? ''));
+              return reply(true);
+            case 'gitGetStatus':
+              return reply(true, deps.getGitStatus ? await deps.getGitStatus() : []);
+            case 'gitCommitAndPush':
+              return reply(
+                true,
+                deps.commitAndPush
+                  ? await deps.commitAndPush(msg as { generateMessage?: boolean; message?: string })
+                  : { committed: false, pushed: false, error: 'Git commit not supported' }
+              );
+            case 'getFileMtimes':
+              return reply(true, deps.getFileMtimes ? await deps.getFileMtimes() : {});
             case 'openInNewTab':
               await deps.openInNewTab(String(msg.relativePath ?? ''), msg.headingSlug ?? null);
               return reply(true);
@@ -302,6 +325,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       for (const ev of batch.events) addToLog(ev.path, ev.kind);
       post({ type: 'fileActivityBatch', events: batch.events, changedDirs: batch.changedDirs });
     },
+    gitStatusChanged(changes) {
+      post({ type: 'gitStatusChanged', changes });
+    },
     reviewStateChanged(state) {
       post({ type: 'reviewState', state });
     },
@@ -342,6 +368,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
     const listeners = {
       fileActivity: new Set(),
       fileActivityBatch: new Set(),
+      gitStatusChanged: new Set(),
       activeFile: new Set(),
       themeChanged: new Set(),
       settingsChanged: new Set(),
@@ -373,6 +400,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.fileActivity.forEach((cb) => cb(msg.path, msg.kind));
       } else if (msg.type === 'fileActivityBatch') {
         listeners.fileActivityBatch.forEach((cb) => cb(msg.events, msg.changedDirs));
+      } else if (msg.type === 'gitStatusChanged') {
+        listeners.gitStatusChanged.forEach((cb) => cb(msg.changes));
       } else if (msg.type === 'activeFile') {
         listeners.activeFile.forEach((cb) => cb(msg.path, msg.shown));
       } else if (msg.type === 'themeChanged') {
@@ -398,7 +427,12 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       listTree: () => callHost('listTree'),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
-      open: (relativePath, headingSlug) => void callHost('open', { relativePath, headingSlug }),
+      open: (relativePath, headingSlug, opts) => void callHost('open', { relativePath, headingSlug, opts }),
+      openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
+      getGitStatus: () => callHost('gitGetStatus'),
+      onGitStatusChanged: on('gitStatusChanged'),
+      commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
+      getFileMtimes: () => callHost('getFileMtimes'),
       openInNewTab: (relativePath, headingSlug) => callHost('openInNewTab', { relativePath, headingSlug }),
       getSettings: () => callHost('getSettings'),
       saveSettings: (settings) => callHost('saveSettings', { settings }),

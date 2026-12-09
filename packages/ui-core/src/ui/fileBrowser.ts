@@ -1,4 +1,5 @@
-import type { FileOp, FileOpResult, FileTreeNode } from '../adapter.ts';
+import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitWorkingChange } from '../adapter.ts';
+import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { extractMarkdownHeadings } from '../markdown/parser.ts';
@@ -71,7 +72,16 @@ export interface FileBrowserHost {
   /** File text, used to list the open Markdown file's headings in the Outline pane. */
   readText(path: string): Promise<string>;
   /** Open a file, optionally at a heading. */
-  open(path: string, headingSlug: string | null): void;
+  open(path: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
+  /** Open the host IDE's native diff or merge editor for unsupported or conflicted files. */
+  openNativeDiff?(path: string): Promise<void>;
+  /** Uncommitted / staged / conflicted Git changes in the workspace. */
+  getGitStatus?(): Promise<GitWorkingChange[]>;
+  onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  getFileMtimes?(): Promise<Record<string, number>>;
+  saveFileSort?(sort: 'name' | 'updated'): void;
+  showNotice?(message: string): void;
   /** Open a file in a new tab, optionally at a heading. */
   openInNewTab?(path: string, headingSlug: string | null): void | Promise<void>;
   /** Persist the expanded folders. */
@@ -128,6 +138,8 @@ export interface FileBrowserController {
   /** Expand a folder and its ancestors, persist, re-render, and scroll it into view. */
   revealFolder(relPath: string): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
+  setFileSort?(sort: 'name' | 'updated'): void;
+  setGitChanges?(changes: readonly GitWorkingChange[]): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   /** Record a batch of activity events with a single UI update and conditional tree refresh. */
@@ -193,6 +205,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-drawer-header-actions">
+        <button class="sb-btn sb-btn-compact sb-fb-changes-btn" type="button" aria-label="Show only uncommitted changes" aria-pressed="false" title="Show only uncommitted changes" hidden>${iconSvg('git-branch', 14)}<span class="sb-fb-changes-count">0</span></button>
+        <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">${iconSvg('folder-plus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
@@ -204,6 +218,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
     </div>
     <div class="sb-tree-wrap">
+      <div class="sb-fb-changes-bar" hidden>
+        <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
+      </div>
       <div class="sb-fb-busy sb-fb-search-busy" role="progressbar" aria-label="Filtering files" hidden><div class="sb-fb-busy-bar"></div></div>
       <span class="sb-sr-only sb-fb-index-status" role="status" aria-live="polite"></span>
       <div class="sb-tree-sticky" aria-hidden="true" hidden><div class="sb-tree-sticky-inner"></div></div>
@@ -228,6 +245,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
+  const changesBtnEl = el.querySelector('.sb-fb-changes-btn') as HTMLButtonElement;
+  const changesCountEl = el.querySelector('.sb-fb-changes-count') as HTMLElement;
+  const sortBtnEl = el.querySelector('.sb-fb-sort-btn') as HTMLButtonElement;
+  const changesBarEl = el.querySelector('.sb-fb-changes-bar') as HTMLElement;
+  const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const addWorkspaceFolderBtnEl = el.querySelector('.sb-fb-add-workspace-folder') as HTMLButtonElement;
   const removeWorkspaceFolderBtnEl = el.querySelector('.sb-fb-remove-workspace-folder') as HTMLButtonElement;
@@ -240,6 +262,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
   const indexStatusEl = el.querySelector('.sb-fb-index-status') as HTMLElement | null;
 
+  changesBtnEl.hidden = !host.getGitStatus;
+  sortBtnEl.hidden = !host.getFileMtimes;
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
   removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
   addWorkspaceFolderBtnEl.addEventListener('click', () => void host.addWorkspaceFolder?.().then(() => reload()));
@@ -310,15 +334,126 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
   let renderedDeletedKey = '';
   const selection = new Set<string>();
+  let changesOnly = false;
+  let sortMode: 'name' | 'updated' = 'name';
+  let commitInFlight = false;
+  const gitChangesMap = new Map<string, GitWorkingChange>();
+  const gitDirSet = new Set<string>();
+  const fileMtimes = new Map<string, number>();
+
+  function syncChangesUi() {
+    const count = gitChangesMap.size;
+    changesCountEl.textContent = String(count);
+    changesBtnEl.setAttribute('aria-pressed', String(changesOnly));
+    changesBtnEl.title = changesOnly
+      ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'} (click to show all)`
+      : `Show only uncommitted changes (${count})`;
+    changesBarEl.hidden = !changesOnly || count === 0 || !host.commitAndPush;
+  }
+
+  function applyGitChanges(changes: readonly GitWorkingChange[]) {
+    gitChangesMap.clear();
+    gitDirSet.clear();
+    for (const c of changes) {
+      gitChangesMap.set(c.path, c);
+      const parts = c.path.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        gitDirSet.add(parts.slice(0, i).join('/'));
+      }
+    }
+    syncChangesUi();
+    if (changesOnly) {
+      render();
+    } else {
+      updateActivityUi();
+    }
+  }
+
+  function refreshMtimesAndRender() {
+    if (!host.getFileMtimes) {
+      render();
+      return;
+    }
+    void host
+      .getFileMtimes()
+      .then((map) => {
+        fileMtimes.clear();
+        for (const [p, t] of Object.entries(map)) {
+          if (typeof t === 'number' && Number.isFinite(t)) fileMtimes.set(p, t);
+        }
+        render();
+      })
+      .catch(() => render());
+  }
+
+  changesBtnEl.addEventListener('click', () => {
+    changesOnly = !changesOnly;
+    syncChangesUi();
+    if (changesOnly && host.getGitStatus) {
+      void host.getGitStatus().then(applyGitChanges).catch(() => {});
+    }
+    render();
+  });
+
+  sortBtnEl.addEventListener('click', () => {
+    sortMode = sortMode === 'updated' ? 'name' : 'updated';
+    sortBtnEl.setAttribute('aria-pressed', String(sortMode === 'updated'));
+    sortBtnEl.title = sortMode === 'updated' ? 'Ordered by updated time (click for name order)' : 'Order by updated time';
+    host.saveFileSort?.(sortMode);
+    if (sortMode === 'updated') refreshMtimesAndRender();
+    else render();
+  });
+
+  commitPushBtnEl.addEventListener('click', () => {
+    if (!host.commitAndPush || commitInFlight) return;
+    commitInFlight = true;
+    commitPushBtnEl.disabled = true;
+    const labelEl = commitPushBtnEl.querySelector('span');
+    if (labelEl) labelEl.textContent = 'Committing…';
+    void host
+      .commitAndPush({ generateMessage: true })
+      .then((res) => {
+        if (res.committed && res.pushed) {
+          host.showNotice?.(`Committed & pushed${res.message ? `: ${res.message}` : ''}`);
+          if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
+        } else if (res.committed && !res.pushed) {
+          host.showNotice?.(`Committed locally, push failed: ${res.error ?? 'unknown error'}`);
+        } else if (res.error) {
+          host.showNotice?.(res.error);
+        }
+      })
+      .catch((err) => {
+        host.showNotice?.(`Commit & Push failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        commitInFlight = false;
+        commitPushBtnEl.disabled = false;
+        if (labelEl) labelEl.textContent = 'Commit & Push';
+      });
+  });
+
+  if (host.getGitStatus) {
+    void host.getGitStatus().then(applyGitChanges).catch(() => {});
+  }
+  host.onGitStatusChanged?.((changes) => applyGitChanges(changes));
 
   // ---- change markers -------------------------------------------------------
 
   /** Row class and marker for a file-list row (file or folder). */
   function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string } {
-    return changeMarkerHtml(
-      isDir,
-      isDir ? fileActivity.stateUnder(path) : fileActivity.stateOf(path)
-    );
+    const activity = isDir ? fileActivity.stateUnder(path) : fileActivity.stateOf(path);
+    if (!isDir) {
+      const gitChange = gitChangesMap.get(path);
+      if (gitChange) {
+        return changeMarkerHtml(false, {
+          kind: gitStatusToMarkerKind(gitChange.status),
+          updating: activity?.updating ?? false,
+        });
+      }
+    } else if (gitDirSet.has(path)) {
+      return changeMarkerHtml(true, { updating: activity?.updating ?? false });
+    }
+    return changeMarkerHtml(isDir, activity);
   }
 
   /** Syncs markers in place, or re-renders when the set of deleted rows changed. */
@@ -593,11 +728,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeParentDir = getDirectParentDir(activePath);
     if (n.kind === 'dir') {
       renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-      const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q);
+      const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q || (changesOnly ? '1' : ''));
       // Rows under closed folders are never shown: skip building them (big trees redraw fast).
-      if (!isCollapsed && n.lazy && !q) loadLazyDir(n.path);
+      if (!isCollapsed && n.lazy && !q && !changesOnly) loadLazyDir(n.path);
       const childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], filter, depth + 1, n.path);
-      if (!childrenHtml && q) return '';
+      if (!childrenHtml && (q || changesOnly)) return '';
       const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
       // Every folder on the open file's path keeps its guide line visible (others show on hover).
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
@@ -630,7 +765,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
     const q = filter.trim();
-    if (q) {
+    if (q || changesOnly) {
       return nodes.map((n) => renderTreeNode(n, filter, depth)).join('');
     }
     const visible: FileTreeNode[] = [];
@@ -899,6 +1034,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // Opening clears its change marker, also for files shown outside the spec browser.
     fileActivity.markSeen(filePath);
     updateActivityUi();
+    if (changesOnly) {
+      const change = gitChangesMap.get(filePath);
+      if (change) {
+        if ((change.status === 'conflicted' || !isMarkdownFile(filePath)) && host.openNativeDiff) {
+          void host.openNativeDiff(filePath);
+          return;
+        }
+        host.open(filePath, headingSlug, { compareHead: true });
+        return;
+      }
+    }
     host.open(filePath, headingSlug);
   }
 
@@ -1161,6 +1307,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl,
     reload,
     render: () => render(),
+    setFileSort(next) {
+      sortMode = next === 'updated' ? 'updated' : 'name';
+      sortBtnEl.setAttribute('aria-pressed', String(sortMode === 'updated'));
+      sortBtnEl.title = sortMode === 'updated' ? 'Ordered by updated time (click for name order)' : 'Order by updated time';
+      if (sortMode === 'updated') refreshMtimesAndRender();
+      else render();
+    },
+    setGitChanges: applyGitChanges,
     setActivePath(path, text) {
       // Selection follows the open file, so a folder clicked earlier does not stay marked.
       if (path !== activePath && path && !selection.has(path)) {
