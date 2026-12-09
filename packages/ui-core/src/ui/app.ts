@@ -8730,6 +8730,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (anchor.closest('.sb-editing') && !insideTable) return;
     if (insideTable && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);
+    if (activeEditor && !activeEditor.el.contains(anchor)) {
+      closeOrCommitActiveEditor();
+    }
   });
 
   // Middle click: open a local link's file in a new tab.
@@ -10068,8 +10071,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !target.closest('.sb-move-menu')
     ) {
       const clickedBlock = target.closest('.sb-block[data-block-id]') as HTMLElement | null;
+      const clickedLink = target.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
       const isInteractiveSkip = Boolean(
-        target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, a[data-spec-link="true"], .sb-diagram-bar')
+        clickedLink ||
+          target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, .sb-diagram-bar')
       );
 
       // Shift+Click from an active editor into another block extends selection across blocks.
@@ -10125,6 +10130,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       // Clean visual editors detach in place so native drag selection across blocks works untouched.
       if (closeActiveEditorInPlaceIfClean()) {
+        return;
+      }
+
+      // Keep the clicked link connected until click/auxclick fires; commit() re-renders and detaches it.
+      if (clickedLink) {
         return;
       }
 
