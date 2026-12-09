@@ -8,23 +8,37 @@ export function gitStatusToMarkerKind(status: GitChangeStatus): FileMarkerKind {
   return 'changed';
 }
 
+const NAME_COLLATOR = new Intl.Collator();
+
 export function filterTreeByGitChanges(
   nodes: FileTreeNode[],
   changedPaths: ReadonlySet<string>
 ): FileTreeNode[] {
-  if (changedPaths.size === 0) return [];
-  const out: FileTreeNode[] = [];
-  for (const node of nodes) {
-    if (node.kind === 'dir') {
-      const children = filterTreeByGitChanges(node.children ?? [], changedPaths);
-      if (children.length > 0) {
-        out.push({ ...node, children });
-      }
-    } else if (changedPaths.has(node.path)) {
-      out.push(node);
+  if (changedPaths.size === 0 || nodes.length === 0) return [];
+  const ancestorDirs = new Set<string>();
+  for (const p of changedPaths) {
+    let idx = p.indexOf('/');
+    while (idx !== -1) {
+      if (idx > 0) ancestorDirs.add(p.slice(0, idx));
+      idx = p.indexOf('/', idx + 1);
     }
   }
-  return out;
+  const filterLevel = (list: FileTreeNode[]): FileTreeNode[] => {
+    const out: FileTreeNode[] = [];
+    for (const node of list) {
+      if (node.kind === 'dir') {
+        if (!ancestorDirs.has(node.path)) continue;
+        const children = filterLevel(node.children ?? []);
+        if (children.length > 0) {
+          out.push({ ...node, children });
+        }
+      } else if (changedPaths.has(node.path)) {
+        out.push(node);
+      }
+    }
+    return out;
+  };
+  return filterLevel(nodes);
 }
 
 function maxSubtreeMtime(
@@ -62,7 +76,7 @@ export function sortTreeNodes(
       const diff = maxSubtreeMtime(b, mtimes, cache) - maxSubtreeMtime(a, mtimes, cache);
       if (diff !== 0) return diff;
       if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
-      return a.name.localeCompare(b.name);
+      return NAME_COLLATOR.compare(a.name, b.name);
     });
     return sorted;
   };

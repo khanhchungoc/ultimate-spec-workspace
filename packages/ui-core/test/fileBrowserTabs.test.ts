@@ -1,0 +1,389 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createFileBrowser } from '../src/ui/fileBrowser.ts';
+import type { FileTreeNode, GitSetupState, GitWorkingChange } from '../src/adapter.ts';
+
+if (!('CSS' in globalThis)) {
+  (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
+}
+if (!('getComputedStyle' in globalThis)) {
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ paddingLeft: '0' });
+}
+
+class DomStub {
+  tagName: string;
+  children: DomStub[] = [];
+  parentElement: DomStub | null = null;
+  dataset: Record<string, string> = {};
+  attrs = new Map<string, string>();
+  classes = new Set<string>();
+  listeners = new Map<string, Array<(e: unknown) => void>>();
+  hidden = false;
+  tabIndex = 0;
+  type = '';
+  value = '';
+  placeholder = '';
+  spellcheck = true;
+  disabled = false;
+  title = '';
+  draggable = false;
+  textContent = '';
+  clientWidth = 240;
+  clientHeight = 600;
+  offsetWidth = 140;
+  offsetHeight = 200;
+  scrollTop = 0;
+  scrollLeft = 0;
+  scrollWidth = 100;
+  innerHtmlSetCount = 0;
+  style = {
+    height: '',
+    left: '',
+    top: '',
+    maxHeight: '',
+    overflowY: '',
+    right: '',
+    scrollPaddingTop: '',
+    props: new Map<string, string>(),
+    setProperty: (k: string, v: string) => {
+      this.style.props.set(k, v);
+    },
+    getPropertyValue: (k: string) => this.style.props.get(k) ?? '',
+  };
+  private _html = '';
+  classList = {
+    add: (...c: string[]) => c.forEach((x) => this.classes.add(x)),
+    remove: (...c: string[]) => c.forEach((x) => this.classes.delete(x)),
+    toggle: (c: string, force?: boolean) => {
+      if (force === undefined) {
+        if (this.classes.has(c)) {
+          this.classes.delete(c);
+          return false;
+        }
+        this.classes.add(c);
+        return true;
+      }
+      if (force) this.classes.add(c);
+      else this.classes.delete(c);
+      return force;
+    },
+    contains: (c: string) => this.classes.has(c),
+  };
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+  set className(v: string) {
+    this.classes = new Set(v.split(/\s+/).filter(Boolean));
+  }
+  get className(): string {
+    return [...this.classes].join(' ');
+  }
+  get firstElementChild(): DomStub | null {
+    return this.children[0] ?? null;
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, v);
+    if (k.startsWith('data-')) {
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[camel] = v;
+    }
+  }
+  getAttribute(k: string): string | null {
+    return this.attrs.get(k) ?? null;
+  }
+  removeAttribute(k: string) {
+    this.attrs.delete(k);
+  }
+  appendChild(child: DomStub): DomStub {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+  append(...nodes: Array<DomStub | string>) {
+    for (const n of nodes) if (n instanceof DomStub) this.appendChild(n);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+    this.parentElement = null;
+  }
+  contains(node: unknown): boolean {
+    if (node === this) return true;
+    return this.children.some((c) => c.contains(node));
+  }
+  getBoundingClientRect() {
+    return { top: 0, left: 0, bottom: 22, right: 200, width: 200, height: 22 };
+  }
+  focus() {}
+  select() {}
+  scrollIntoView() {}
+  addEventListener(type: string, fn: (e: unknown) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  fire(type: string, event: Record<string, unknown> = {}) {
+    const ev = { preventDefault() {}, stopPropagation() {}, ...event };
+    for (const fn of this.listeners.get(type) ?? []) fn(ev);
+  }
+  private parseHtmlInto(html: string, target: DomStub, prepend = false) {
+    const root = new DomStub('div');
+    root.parseHtml(html);
+    if (prepend) {
+      for (let i = root.children.length - 1; i >= 0; i--) {
+        const c = root.children[i];
+        c.parentElement = target;
+        target.children.unshift(c);
+      }
+    } else {
+      for (const c of root.children) target.appendChild(c);
+    }
+  }
+  insertAdjacentHTML(pos: string, html: string) {
+    this.parseHtmlInto(html, this, pos === 'afterbegin');
+  }
+  parseHtml(html: string) {
+    this.children = [];
+    if (!html.includes('<')) {
+      this.textContent = html;
+      return;
+    }
+    const stack: DomStub[] = [this];
+    const tagRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>/g;
+    let lastIdx = 0;
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(html)) !== null) {
+      if (m.index > lastIdx && stack.length > 0) {
+        const text = html.slice(lastIdx, m.index).trim();
+        if (text) stack[stack.length - 1].textContent += text;
+      }
+      lastIdx = m.index + m[0].length;
+      if (m[0].startsWith('</')) {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const el = new DomStub(m[1]);
+      const attrRe = /([a-zA-Z0-9-:]+)(?:="([^"]*)")?/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(m[2])) !== null) {
+        const key = am[1];
+        const val = am[2] ?? '';
+        if (key === 'class') el.className = val;
+        else if (key === 'hidden') el.hidden = true;
+        else el.setAttribute(key, val);
+      }
+      stack[stack.length - 1].appendChild(el);
+      const voidTag = /^(input|br|hr|img|path|rect|circle|line|polyline|polygon)$/i.test(m[1]);
+      if (!m[0].endsWith('/>') && !voidTag) stack.push(el);
+    }
+  }
+  set innerHTML(html: string) {
+    this.innerHtmlSetCount++;
+    this._html = html;
+    this.parseHtml(html);
+  }
+  get innerHTML(): string {
+    return this._html;
+  }
+  private matches(sel: string): boolean {
+    for (const part of sel.split(',').map((s) => s.trim())) {
+      if (this.matchesOne(part)) return true;
+    }
+    return false;
+  }
+  private matchesOne(sel: string): boolean {
+    const clean = sel.replace(/^:scope\s*>\s*/, '');
+    const attrMatches = [...clean.matchAll(/\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]/g)];
+    const stripped = clean.replace(/\[[^\]]+\]/g, '');
+    const classMatches = [...stripped.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+    if (!classMatches.length && !attrMatches.length) return false;
+    if (!classMatches.every((c) => this.classes.has(c))) return false;
+    for (const [, name, val] of attrMatches) {
+      const got = this.attrs.get(name);
+      if (got === undefined) return false;
+      if (val !== undefined && got !== val) return false;
+    }
+    return true;
+  }
+  querySelectorAll(sel: string): DomStub[] {
+    const out: DomStub[] = [];
+    const directOnly = sel.trim().startsWith(':scope >');
+    const walk = (n: DomStub) => {
+      for (const c of n.children) {
+        if (c.matches(sel)) out.push(c);
+        if (!directOnly) walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel: string): DomStub | null {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+  closest(sel: string): DomStub | null {
+    let cur: DomStub | null = this;
+    while (cur) {
+      if (cur.matches(sel)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+}
+
+function makeDoc(): Document {
+  return {
+    activeElement: null as DomStub | null,
+    defaultView: { addEventListener() {} },
+    createElement: (tag: string) => new DomStub(tag),
+    addEventListener() {},
+  } as unknown as Document;
+}
+
+const sampleTree: FileTreeNode[] = [
+  {
+    kind: 'dir',
+    name: 'specs',
+    path: 'specs',
+    children: [
+      { kind: 'file', name: 'changed.md', path: 'specs/changed.md' },
+      { kind: 'file', name: 'clean.md', path: 'specs/clean.md' },
+    ],
+  },
+  { kind: 'file', name: 'README.md', path: 'README.md' },
+];
+
+test('clicking Changes switches synchronously once git setup state is cached', async () => {
+  let setupCalls = 0;
+  const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    getGitSetupState: async () => {
+      setupCalls++;
+      return { gitInstalled: true, dontAskAgain: false, trackedRoots: [''], untrackedFolders: [] };
+    },
+    getGitStatus: async () => changes,
+  });
+
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(setupCalls, 1);
+
+  const root = browser.el as unknown as DomStub;
+  const allBtn = root.querySelector('.sb-fb-all-btn')!;
+  const changesBtn = root.querySelector('.sb-fb-changes-btn')!;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Click Changes: must update synchronously without waiting on another getGitSetupState round-trip.
+  changesBtn.fire('click');
+  assert.equal(setupCalls, 1);
+  assert.equal(changesBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(allBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(treeEl.querySelectorAll('[data-open-path]').map((n) => n.dataset.openPath).join(','), 'specs/changed.md');
+
+  // Switch back to All synchronously.
+  allBtn.fire('click');
+  assert.equal(allBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(changesBtn.getAttribute('aria-pressed'), 'false');
+});
+
+test('canceling pending Changes switch via All click ignores stale setup resolution', async () => {
+  let resolveSetup!: (s: GitSetupState) => void;
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    getGitSetupState: () =>
+      new Promise((resolve) => {
+        resolveSetup = resolve;
+      }),
+    getGitStatus: async () => [],
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const allBtn = root.querySelector('.sb-fb-all-btn')!;
+  const changesBtn = root.querySelector('.sb-fb-changes-btn')!;
+
+  changesBtn.fire('click');
+  allBtn.fire('click');
+
+  resolveSetup({ gitInstalled: true, dontAskAgain: false, trackedRoots: [''], untrackedFolders: [] });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(allBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(changesBtn.getAttribute('aria-pressed'), 'false');
+});
+
+test('identical setGitChanges payloads skip redundant DOM rebuilds and activity updates', async () => {
+  let activityChangeCalls = 0;
+  const statusHolder: { cb?: (c: GitWorkingChange[]) => void } = {};
+  const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    getGitStatus: async () => changes,
+    onGitStatusChanged: (cb) => {
+      statusHolder.cb = cb;
+      return () => {};
+    },
+    onActivityChange: () => {
+      activityChangeCalls++;
+    },
+  });
+
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  root.querySelector('.sb-fb-changes-btn')!.fire('click');
+
+  const rendersAfterSwitch = treeEl.innerHtmlSetCount;
+  const activityBeforeDup = activityChangeCalls;
+
+  statusHolder.cb?.([{ path: 'specs/changed.md', status: 'modified', staged: false }]);
+  assert.equal(treeEl.innerHtmlSetCount, rendersAfterSwitch);
+  assert.equal(activityChangeCalls, activityBeforeDup);
+
+  // Actual change still updates.
+  statusHolder.cb?.([
+    { path: 'specs/changed.md', status: 'modified', staged: false },
+    { path: 'README.md', status: 'untracked', staged: false },
+  ]);
+  assert.equal(treeEl.innerHtmlSetCount, rendersAfterSwitch + 1);
+});
+
+test('setFileSort is a no-op when mode is unchanged and avoids redundant getFileMtimes calls', async () => {
+  let mtimeCalls = 0;
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    getFileMtimes: async () => {
+      mtimeCalls++;
+      return { 'specs/changed.md': 200, 'specs/clean.md': 100, 'README.md': 300 };
+    },
+  });
+
+  browser.setFileSort?.('updated');
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(mtimeCalls, 1);
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const rendersBefore = treeEl.innerHtmlSetCount;
+
+  // Repeated settings broadcasts with the same fileSort must not rescan mtimes or re-render.
+  browser.setFileSort?.('updated');
+  browser.setFileSort?.('updated');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(mtimeCalls, 1);
+  assert.equal(treeEl.innerHtmlSetCount, rendersBefore);
+});

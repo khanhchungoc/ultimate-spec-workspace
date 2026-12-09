@@ -89,3 +89,44 @@ test('isLikelyMediaFolder identifies raw photo/media folders vs spec folders', (
   assert.equal(isLikelyMediaFolder('specs'), false);
   assert.equal(isLikelyMediaFolder('requirements'), false);
 });
+
+test('filterTreeByGitChanges prunes deep unrelated branches and handles empty inputs', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'a',
+      path: 'a',
+      kind: 'dir',
+      children: [
+        {
+          name: 'b',
+          path: 'a/b',
+          kind: 'dir',
+          children: [{ name: 'target.md', path: 'a/b/target.md', kind: 'file' }],
+        },
+        {
+          name: 'other',
+          path: 'a/other',
+          kind: 'dir',
+          children: [{ name: 'skip.md', path: 'a/other/skip.md', kind: 'file' }],
+        },
+      ],
+    },
+  ];
+  assert.deepEqual(filterTreeByGitChanges(tree, new Set()), []);
+  assert.deepEqual(filterTreeByGitChanges([], new Set(['a/b/target.md'])), []);
+  assert.deepEqual(filterTreeByGitChanges(tree, new Set(['a/b/target.md'])), [
+    {
+      name: 'a',
+      path: 'a',
+      kind: 'dir',
+      children: [
+        {
+          name: 'b',
+          path: 'a/b',
+          kind: 'dir',
+          children: [{ name: 'target.md', path: 'a/b/target.md', kind: 'file' }],
+        },
+      ],
+    },
+  ]);
+});
