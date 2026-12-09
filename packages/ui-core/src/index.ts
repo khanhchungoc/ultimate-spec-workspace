@@ -42,6 +42,7 @@ export type {
   GitChangeStatus,
   GitCommitAndPushResult,
   GitCommitInfo,
+  GitDiscardResult,
   GitHistoryAccess,
   GitLogResult,
   GitSetupFolder,

@@ -13,6 +13,8 @@ export interface FileTreeNode {
   hidden?: boolean;
   /** Last modified timestamp (ms), when available. */
   mtimeMs?: number;
+  /** True when the entry is a symbolic link. */
+  symlink?: boolean;
 }
 
 export interface FileMetadata {
@@ -131,6 +133,12 @@ export interface GitCommitAndPushResult {
   error?: string;
 }
 
+export interface GitDiscardResult {
+  discarded: boolean;
+  canceled?: boolean;
+  error?: string;
+}
+
 export interface GitSetupFolder {
   path: string;
   name: string;
@@ -154,6 +162,7 @@ export interface GitHistoryAccess {
   getStatus?(): Promise<GitWorkingChange[]>;
   onStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string): Promise<GitDiscardResult>;
   getSetupState?(): Promise<GitSetupState>;
   initFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setSetupDontAsk?(value: boolean): Promise<void>;

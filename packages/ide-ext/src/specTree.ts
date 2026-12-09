@@ -12,6 +12,8 @@ export interface FileTreeNode {
   lazy?: boolean;
   /** True when marked hidden by the OS (e.g. Windows Hidden attribute / macOS hidden flag). */
   hidden?: boolean;
+  /** True when the entry is a symbolic link. */
+  symlink?: boolean;
 }
 
 function listOsHiddenNames(dirPath: string): Promise<Set<string>> {
@@ -261,6 +263,7 @@ export async function walkSpecTree(
     fullPath: string;
     nodePath: string;
     hidden: boolean;
+    symlink: boolean;
     nextVisited: Set<string>;
   }> = [];
   const dirs: FileTreeNode[] = [];
@@ -298,9 +301,10 @@ export async function walkSpecTree(
 
       let isDir = entry.isDirectory();
       let isFile = entry.isFile();
+      const isSymlink = entry.isSymbolicLink();
       let realDirKey: string | null = null;
 
-      if (entry.isSymbolicLink()) {
+      if (isSymlink) {
         const st = await statAsync(fullPath);
         if (!st) continue;
         isDir = st.isDirectory();
@@ -315,17 +319,18 @@ export async function walkSpecTree(
       }
 
       if (isDir) {
+        const symlinkProp = isSymlink ? { symlink: true } : {};
         const shallowSkip = walkCtx.shallow && !walkCtx.walkTargets?.has(nodePath);
         if (depth <= 1 || lazy?.isLazyDir(rel) || shallowSkip) {
-          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}) });
+          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], lazy: true, ...(hidden ? { hidden: true } : {}), ...symlinkProp });
           continue;
         }
         if (realDirKey && visited.has(realDirKey)) {
-          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], ...(hidden ? { hidden: true } : {}) });
+          dirs.push({ name: entry.name, path: nodePath, kind: 'dir', children: [], ...(hidden ? { hidden: true } : {}), ...symlinkProp });
           continue;
         }
         const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
-        pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, nextVisited });
+        pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, symlink: isSymlink, nextVisited });
       } else if (isFile) {
         files.push({ name: entry.name, path: nodePath, kind: 'file', ...(hidden ? { hidden: true } : {}) });
       }
@@ -355,6 +360,7 @@ export async function walkSpecTree(
           kind: 'dir' as const,
           children,
           ...(child.hidden ? { hidden: true } : {}),
+          ...(child.symlink ? { symlink: true } : {}),
         };
       })
     );
