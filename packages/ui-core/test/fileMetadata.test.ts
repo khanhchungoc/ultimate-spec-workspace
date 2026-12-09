@@ -8,19 +8,21 @@ import {
 } from '../src/ui/fileMetadata.ts';
 
 test('computeDocumentStats handles empty, whitespace-only, LF, and CRLF documents', () => {
-  assert.deepEqual(computeDocumentStats(''), { lines: 0, words: 0 });
-  assert.deepEqual(computeDocumentStats('   \n\n  \t '), { lines: 3, words: 0 });
+  assert.deepEqual(computeDocumentStats(''), { lines: 0, words: 0, tokens: 0 });
+  assert.deepEqual(computeDocumentStats('   \n\n  \t '), { lines: 3, words: 0, tokens: 3 });
   assert.deepEqual(computeDocumentStats('# Title\n\nHello world from Spec Browser'), {
     lines: 3,
     words: 7,
+    tokens: 10,
   });
   assert.deepEqual(computeDocumentStats('Line one\r\nLine two\r\n'), {
     lines: 3,
     words: 4,
+    tokens: 5,
   });
 });
 
-test('buildFileMetadataEntries formats ready FileMetadata with name, path, size, modified, lines, and words', () => {
+test('buildFileMetadataEntries formats ready FileMetadata with name, size, modified, lines, words, and token estimate without path', () => {
   const entries = buildFileMetadataEntries({
     relativePath: 'domains/payments/spec.md',
     text: '# Spec\n\nTwo three four',
@@ -34,7 +36,7 @@ test('buildFileMetadataEntries formats ready FileMetadata with name, path, size,
 
   const byKey = Object.fromEntries(entries.map((e) => [e.key, e]));
   assert.equal(byKey.name.value, 'spec.md');
-  assert.equal(byKey.path.value, 'domains/payments/spec.md');
+  assert.equal(byKey.path, undefined);
   assert.equal(byKey.size.value, '2.0 KB');
   assert.equal(byKey.size.title, '2,048 bytes');
   assert.equal(byKey.size.muted, false);
@@ -43,6 +45,9 @@ test('buildFileMetadataEntries formats ready FileMetadata with name, path, size,
   assert.equal(byKey.modified.muted, false);
   assert.equal(byKey.lines.value, '3');
   assert.equal(byKey.words.value, '5');
+  assert.equal(byKey.tokens.label, 'Token size (est.)');
+  assert.equal(byKey.tokens.value, '~6');
+  assert.match(byKey.tokens.title ?? '', /~6 tokens/);
 });
 
 test('buildFileMetadataEntries handles loading and error/fallback states gracefully', () => {
@@ -97,18 +102,17 @@ test('renderFileMetadataRowsHtml escapes XSS payloads in metadata values and tit
   assert.ok(html.includes('data-copy-value="&lt;script&gt;alert(1)&lt;/script&gt;.md"'));
 });
 
-test('renderFileMetadataRowsHtml adds copy buttons only for name and path rows', () => {
+test('renderFileMetadataRowsHtml adds copy button only for name row', () => {
   const html = renderFileMetadataRowsHtml([
     { key: 'name', label: 'Name', value: 'spec.md' },
-    { key: 'path', label: 'Path', value: 'docs/spec.md' },
     { key: 'size', label: 'Size', value: '1.2 KB' },
     { key: 'words', label: 'Words', value: '120' },
+    { key: 'tokens', label: 'Token size (est.)', value: '~30' },
   ]);
 
   const copyMatches = html.match(/sb-file-meta-copy-btn/g) ?? [];
-  assert.equal(copyMatches.length, 2);
+  assert.equal(copyMatches.length, 1);
   assert.ok(html.includes('data-copy-value="spec.md"'));
-  assert.ok(html.includes('data-copy-value="docs/spec.md"'));
 });
 
 test('createFileMetadataSection builds semantic <details>/<summary> and emits onToggle on state change', () => {
