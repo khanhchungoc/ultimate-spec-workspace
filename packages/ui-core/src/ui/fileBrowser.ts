@@ -1827,6 +1827,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       revealedEl?.classList.remove('is-revealed');
       revealedEl = row ?? null;
       if (row) {
+        row.classList.remove('is-revealed');
+        void row.offsetWidth;
         row.classList.add('is-revealed');
         revealTimer = setTimeout(() => {
           row.classList.remove('is-revealed');
