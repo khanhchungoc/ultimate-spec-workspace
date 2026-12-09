@@ -89,6 +89,46 @@ export function resolveFrontmatterLink(
   return null;
 }
 
+/**
+ * Ordered workspace-relative candidate targets (nearest-first: doc folder, ancestor folders, root)
+ * for a frontmatter slash/file value.
+ */
+export function frontmatterCandidatePaths(value: string, currentPath: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed)) return [];
+  const hash = trimmed.indexOf('#');
+  const pathPart = hash === -1 ? trimmed : trimmed.slice(0, hash);
+  if (!pathPart || pathPart.endsWith('/')) return [];
+  const hasExtension = baseOf(pathPart).includes('.');
+  const cleanRel = pathPart.replace(/^\.?\//, '');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const pushWithMd = (target: string) => {
+    if (!target) return;
+    if (!seen.has(target)) {
+      seen.add(target);
+      out.push(target);
+    }
+    if (!hasExtension && !seen.has(`${target}.md`)) {
+      seen.add(`${target}.md`);
+      out.push(`${target}.md`);
+    }
+  };
+
+  pushWithMd(parseLocalMarkdownLink(pathPart, currentPath).targetPath);
+  if (!pathPart.startsWith('./') && !pathPart.startsWith('../') && !pathPart.startsWith('/')) {
+    // Walk up ancestor folders (e.g. same parent folder) before workspace root.
+    let dir = parentOf(currentPath);
+    while (dir) {
+      dir = parentOf(dir);
+      const candidate = dir ? `${dir}/${cleanRel}` : cleanRel;
+      pushWithMd(parseLocalMarkdownLink(`/${candidate}`, currentPath).targetPath);
+    }
+  }
+  pushWithMd(parseLocalMarkdownLink(`/${cleanRel}`, currentPath).targetPath);
+  return out;
+}
+
 function resolveSlashValue(value: string, currentPath: string, files: readonly string[]): FrontmatterLink | null {
   if (/\s/.test(value)) return null;
   const hash = value.indexOf('#');
@@ -98,19 +138,15 @@ function resolveSlashValue(value: string, currentPath: string, files: readonly s
 
   const hasExtension = baseOf(pathPart).includes('.');
   const fileSet = new Set(files);
-  // 1. Where a Markdown link would point: next to the open file, then from the workspace root.
   const fromDoc = parseLocalMarkdownLink(pathPart, currentPath).targetPath;
-  const fromRoot = parseLocalMarkdownLink(`/${pathPart.replace(/^\.?\//, '')}`, currentPath).targetPath;
-  for (const target of [fromDoc, fromRoot]) {
-    if (!target) continue;
-    if (fileSet.has(target)) {
-      if (target === currentPath && !fragment) return null;
-      return { href: target === fromDoc ? value : relativePath(parentOf(currentPath), target) + fragment };
-    }
-    if (!hasExtension && fileSet.has(`${target}.md`)) {
-      if (`${target}.md` === currentPath && !fragment) return null;
-      return { href: relativePath(parentOf(currentPath), `${target}.md`) + fragment };
-    }
+  // 1. Where a Markdown link would point: doc folder, ancestor folders, then workspace root.
+  for (const target of frontmatterCandidatePaths(value, currentPath)) {
+    if (!fileSet.has(target)) continue;
+    if (target === currentPath && !fragment) return null;
+    const isExactDoc = target === fromDoc || (!hasExtension && target === `${fromDoc}.md`);
+    return {
+      href: isExactDoc && target === fromDoc ? value : relativePath(parentOf(currentPath), target) + fragment,
+    };
   }
 
   // 2. The file has moved or been renamed folders: same ending path, then same file name.

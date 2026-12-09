@@ -244,7 +244,8 @@ import {
 } from '../markdown/tableWidthKeys.ts';
 import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
-import { resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
+import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
+import { relativePath as relativeFilePath } from './fileManage.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
@@ -5867,6 +5868,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         return true;
       },
+      onPasteMarkdown: (beforeMd, pastedMd, afterMd) => {
+        if (!activePath) return false;
+        const parts: string[] = [];
+        if (beforeMd.trim()) parts.push(beforeMd.trimEnd());
+        parts.push(pastedMd.trim());
+        if (afterMd.trim()) parts.push(afterMd.trimStart());
+        const combinedMd = parts.join('\n\n');
+        const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, combinedMd);
+        const editorToClose = activeEditor;
+        activeEditor = null;
+        editingBlockId = null;
+        activeEditorDirty = false;
+        setEditingToolbar(false);
+        editorToClose?.handle.detach?.();
+        applyDocumentMutation(nextText);
+        recomputeDiffs();
+        updateSaveUi();
+        renderDocument();
+        return true;
+      },
       onEnterAtEnd: () => {
         if (block.type === 'blockquote') {
           if (!isCalloutTrailingLineEmpty(blockEl)) return false;
@@ -7390,6 +7411,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const renderGrid = () => {
       body.innerHTML = '';
+      const fmDocPath = activePath;
       body.appendChild(
         createFrontmatterTable({
           entries: parseYamlFrontmatter(jiraFrontmatter.block?.value ?? '').entries,
@@ -7423,6 +7445,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
         })
       );
+      if (adapter.getFileInfo && fmDocPath) {
+        const getFileInfo = adapter.getFileInfo.bind(adapter);
+        const slashIdx = fmDocPath.lastIndexOf('/');
+        const currentDir = slashIdx > 0 ? fmDocPath.slice(0, slashIdx) : '';
+        body.querySelectorAll<HTMLSpanElement>('.spec-frontmatter-link-warn').forEach((warnEl) => {
+          const anchor = warnEl.previousElementSibling as HTMLAnchorElement | null;
+          if (!anchor || anchor.tagName !== 'A') return;
+          const rawVal = (anchor.textContent ?? '').trim();
+          const hashIdx = rawVal.indexOf('#');
+          const fragment = hashIdx === -1 ? '' : rawVal.slice(hashIdx);
+          const candidates = frontmatterCandidatePaths(rawVal, fmDocPath);
+          if (candidates.length === 0) return;
+          void (async () => {
+            for (const candidate of candidates) {
+              try {
+                await getFileInfo(candidate);
+                if (activePath !== fmDocPath || !anchor.isConnected) return;
+                anchor.setAttribute('href', relativeFilePath(currentDir, candidate) + fragment);
+                warnEl.remove();
+                return;
+              } catch {
+                // Try next nearest candidate.
+              }
+            }
+          })();
+        });
+      }
     };
     if (rawFrontmatter && jiraFrontmatter.block) {
       mountRawEditor();
@@ -10383,6 +10432,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
 
+  let docAllSelected = false;
+  let selectingWholeDoc = false;
+  document.addEventListener('selectionchange', () => {
+    if (!selectingWholeDoc) docAllSelected = false;
+  });
+
+  document.addEventListener('copy', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
+    if (!docAllSelected || !docEl.classList.contains('sb-doc-markdown') || isRawDocMode) return;
+    e.preventDefault();
+    if (e.clipboardData) {
+      e.clipboardData.setData('text/plain', currentText);
+    } else if (activePath) {
+      void adapter.copyToClipboard(currentText, activePath);
+    }
+  });
+
   document.addEventListener('cut', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor')) return;
@@ -10434,6 +10501,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       clearArmedDelete();
+    }
+    const isSelectAllKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a';
+    if (isSelectAllKey) {
+      const target = e.target as HTMLElement | null;
+      const inEditor = Boolean(
+        target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor, [role="dialog"], .sb-popover, .sb-move-menu')
+      );
+      if (!inEditor && docEl.classList.contains('sb-doc-markdown') && !isRawDocMode && !compareSession) {
+        const sel = window.getSelection();
+        if (sel) {
+          e.preventDefault();
+          e.stopPropagation();
+          selectingWholeDoc = true;
+          try {
+            const range = document.createRange();
+            range.selectNodeContents(docEl);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            docAllSelected = true;
+          } finally {
+            queueMicrotask(() => {
+              selectingWholeDoc = false;
+            });
+          }
+          return;
+        }
+      }
     }
     const isAddressBarKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l';
     const isFindKey = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';

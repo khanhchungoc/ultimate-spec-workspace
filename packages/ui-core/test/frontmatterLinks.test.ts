@@ -39,6 +39,17 @@ test('a path written from the workspace root still links, without a warning', ()
   assert.deepEqual(link('epic', 'product/epics/EP-1.md', files, 'product/specs/story.md'), { href: '../epics/EP-1.md' });
 });
 
+test('a path in an ancestor/same parent folder links cleanly without falling back to unrelated same-named files', () => {
+  const files = [
+    'project/specs/story.md',
+    'project/design-system/README.md',
+    'other/Discovery Artifacts/README.md',
+  ];
+  assert.deepEqual(link('ref', 'design-system/README', files, 'project/specs/story.md'), {
+    href: '../design-system/README.md',
+  });
+});
+
 test('a moved file is found again and the warning says the path is out of date', () => {
   const files = ['specs/story.md', 'archive/2026/EP-12-onboarding.md'];
   const moved = link('epic', 'epics/EP-12-onboarding.md', files, 'specs/story.md');
