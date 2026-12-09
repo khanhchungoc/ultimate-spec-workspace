@@ -59,8 +59,8 @@ test('renderHistoryHtml lists commits, escapes text, marks selection and paging'
   assert.ok(html.includes(`data-history-hash="${commits[0].hash}" aria-pressed="false"`));
   assert.ok(html.includes('yesterday'));
   assert.ok(html.includes('<code class="sb-history-hash">bbbbbbb</code>'));
-  assert.ok(html.includes('<span class="sb-history-badge">Latest</span>'));
-  assert.ok(html.includes('sb-history-sync is-local'));
+  assert.ok(!html.includes('>Latest<'));
+  assert.ok(!html.includes('sb-history-sync is-local'));
   assert.ok(html.includes('sb-history-sync is-synced'));
   assert.ok(html.includes('Synced to remote'));
   assert.ok(html.includes('class="sb-history-exit-hint"'));

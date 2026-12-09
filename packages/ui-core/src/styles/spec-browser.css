@@ -2386,8 +2386,8 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-right-panel {
-  width: 280px;
-  flex: 0 0 280px;
+  width: var(--sb-right-panel-width, 280px);
+  flex: 0 0 var(--sb-right-panel-width, 280px);
   position: sticky;
   top: 60px;
   height: calc(100vh - 76px);
@@ -2397,6 +2397,26 @@ body::-webkit-scrollbar-button,
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+}
+
+.sb-right-panel.is-resizing {
+  user-select: none;
+}
+
+.sb-right-panel-resizer {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 2;
+}
+
+.sb-right-panel-resizer:hover,
+.sb-right-panel.is-resizing .sb-right-panel-resizer {
+  background: var(--sb-accent);
+  opacity: 0.45;
 }
 
 .sb-right-panel[hidden] {
