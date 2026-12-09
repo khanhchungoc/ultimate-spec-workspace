@@ -2546,6 +2546,11 @@ async function commitAndPushWorkspace(
   }
   if (!repoRoot) return { committed: false, pushed: false, error: 'Workspace is not a Git repository' };
 
+  const currentChanges = await getGitWorkingChanges(gitPath, repoRoot);
+  if (currentChanges.some((c) => c.status === 'conflicted')) {
+    return { committed: false, pushed: false, error: 'Resolve merge conflicts before committing' };
+  }
+
   let message = typeof opts?.message === 'string' ? opts.message.trim() : '';
   const gitExt = vscode.extensions.getExtension('vscode.git') as
     | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }

@@ -1703,14 +1703,14 @@ body::-webkit-scrollbar-button,
 
 .sb-tree-change {
   --sb-change-color: var(--sb-ide-git-modified, var(--sb-comment-hi));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   margin-left: auto;
   padding: 0 var(--space-4);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  line-height: 16px;
-  min-width: 14px;
-  text-align: center;
+  min-width: 16px;
+  height: 16px;
   color: var(--sb-change-color);
 }
 
@@ -1726,6 +1726,25 @@ body::-webkit-scrollbar-button,
 .sb-tree-item.is-git-deleted .sb-tree-item-label {
   text-decoration: line-through;
   opacity: 0.72;
+}
+
+.sb-fb-conflicts-group {
+  border-bottom: 1px solid var(--sb-border);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+
+.sb-fb-section-header {
+  padding: 4px 10px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--sb-muted);
+}
+
+.sb-fb-section-header.is-conflict {
+  color: var(--sb-remove);
 }
 
 .sb-drawer-header-actions .sb-btn.sb-fb-changes-btn {

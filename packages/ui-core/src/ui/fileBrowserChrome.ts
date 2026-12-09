@@ -1,5 +1,6 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import type { FileActivityKind } from './fileActivity.ts';
+import { iconSvg, type IconName } from './icons.ts';
 
 /**
  * Pure markup helpers for the file browser's chrome (filter, badges, markers),
@@ -8,12 +9,11 @@ import type { FileActivityKind } from './fileActivity.ts';
 
 export type FileMarkerKind = FileActivityKind | 'conflicted';
 
-// Same letters VS Code uses for source control: Added, Modified, Deleted, Conflict.
-export const FILE_CHANGE_MARKERS: Record<FileMarkerKind, { letter: string; label: string }> = {
-  created: { letter: '(+)', label: 'New file' },
-  changed: { letter: 'M', label: 'Updated' },
-  deleted: { letter: '(-)', label: 'Deleted' },
-  conflicted: { letter: '!', label: 'Merge conflict' },
+export const FILE_CHANGE_MARKERS: Record<FileMarkerKind, { icon: IconName; label: string }> = {
+  created: { icon: 'git-added', label: 'New file' },
+  changed: { icon: 'git-modified', label: 'Updated' },
+  deleted: { icon: 'git-deleted', label: 'Deleted' },
+  conflicted: { icon: 'git-conflict', label: 'Merge conflict' },
 };
 
 export interface ChangeMarker {
@@ -21,7 +21,7 @@ export interface ChangeMarker {
   html: string;
 }
 
-/** Row class and marker: a coloured letter on the changed file, a faint dot on its parent folders. */
+/** Row class and marker: a coloured icon on the changed file, a faint dot on its parent folders. */
 export function changeMarkerHtml(
   isDir: boolean,
   state: { kind?: FileMarkerKind; updating: boolean } | null
@@ -35,11 +35,11 @@ export function changeMarkerHtml(
     };
   }
   const kind = state.kind ?? 'changed';
-  const { letter, label } = FILE_CHANGE_MARKERS[kind];
+  const { icon, label } = FILE_CHANGE_MARKERS[kind];
   const text = state.updating ? `${label}, updating now` : label;
   return {
     cls,
-    html: `<span class="sb-tree-change" data-kind="${kind}" title="${text}"><span aria-hidden="true">${letter}</span><span class="sb-sr-only">${text}</span></span>`,
+    html: `<span class="sb-tree-change" data-kind="${kind}" title="${text}">${iconSvg(icon, 13)}<span class="sb-sr-only">${text}</span></span>`,
   };
 }
 

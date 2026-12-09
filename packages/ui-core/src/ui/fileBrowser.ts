@@ -386,8 +386,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return trackedGitRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
   }
 
+  function hasMergeConflicts(): boolean {
+    for (const c of gitChangesMap.values()) {
+      if (c.status === 'conflicted') return true;
+    }
+    return false;
+  }
+
   function syncChangesUi() {
     const count = gitChangesMap.size;
+    const conflicts = hasMergeConflicts();
     changesCountEl.textContent = String(count);
     changesCountEl.dataset.zero = String(count === 0);
     changesBtnEl.setAttribute('aria-pressed', String(changesOnly));
@@ -395,6 +403,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'} (click to show all)`
       : `Show only uncommitted changes (${count})`;
     changesBarEl.hidden = !changesOnly || count === 0 || !host.commitAndPush;
+    commitPushBtnEl.disabled = commitInFlight || conflicts;
+    commitPushBtnEl.title = conflicts
+      ? 'Resolve merge conflicts before committing'
+      : 'Auto-generate commit message (via Source Control), stage all, commit & push';
+    const labelEl = commitPushBtnEl.querySelector('span');
+    if (labelEl && !commitInFlight) {
+      labelEl.textContent = conflicts ? 'Resolve Conflicts to Commit' : 'Commit & Push';
+    }
   }
 
   function applyGitChanges(changes: readonly GitWorkingChange[]) {
@@ -1011,13 +1027,41 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
     renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : maxTreeDepth(cachedTree);
     let viewTree = mergeDeletedFiles(cachedTree, deleted);
+    let conflictsHtml = '';
+    let hasNonConflictChanges = false;
     if (changesOnly) {
-      viewTree = filterTreeByGitChanges(viewTree, new Set(gitChangesMap.keys()));
+      const conflictPaths = new Set<string>();
+      const normalPaths = new Set<string>();
+      for (const [p, c] of gitChangesMap) {
+        if (c.status === 'conflicted') conflictPaths.add(p);
+        else normalPaths.add(p);
+      }
+      if (conflictPaths.size > 0) {
+        const conflictNodes: FileTreeNode[] = [];
+        for (const p of conflictPaths) {
+          const name = p.split('/').pop() || p;
+          conflictNodes.push({ name, path: p, kind: 'file' });
+        }
+        const sortedConflicts = sortMode === 'updated' ? sortTreeNodes(conflictNodes, 'updated', fileMtimes) : conflictNodes;
+        const rowsHtml = renderTree(sortedConflicts, searchEl.value);
+        if (rowsHtml) {
+          conflictsHtml = `<div class="sb-fb-conflicts-group"><div class="sb-fb-section-header is-conflict">Merge Conflicts (${conflictPaths.size})</div>${rowsHtml}</div>`;
+        }
+      }
+      viewTree = filterTreeByGitChanges(viewTree, normalPaths);
+      hasNonConflictChanges = normalPaths.size > 0;
     }
     if (sortMode === 'updated') {
       viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
     }
-    const treeHtml = renderTree(viewTree, searchEl.value);
+    let treeHtml = renderTree(viewTree, searchEl.value);
+    if (conflictsHtml) {
+      const changesSection =
+        treeHtml && hasNonConflictChanges
+          ? `<div class="sb-fb-section-header">Changes</div>${treeHtml}`
+          : treeHtml;
+      treeHtml = `${conflictsHtml}${changesSection}`;
+    }
     const body = statusText
       ? statusText === 'Loading files…'
         ? `<div class="sb-tree-empty sb-tree-loading" role="status"><span class="sb-search-spinner" aria-hidden="true"></span><span>${escapeHtml(statusText)}</span></div>`
