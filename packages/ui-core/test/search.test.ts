@@ -67,10 +67,18 @@ test('fuzzyScore ranks exact/prefix/basename/word-boundary matches higher and re
   assert.ok(prefix.score > scattered.score);
 
   const camel = fuzzyScore('ac', 'specs/authConfig.md');
-  const plain = fuzzyScore('ac', 'specs/abacus.md');
+  const plain = fuzzyScore('ac', 'specs/arch.md');
   assert.ok(camel && plain);
   assert.deepEqual(camel.indices, [6, 10]);
   assert.ok(camel.score > plain.score);
+
+  // Contiguous substring matches must always outrank scattered word-boundary fuzzy matches.
+  const basenameSub = fuzzyScore('srs', 'docs/my-srs.md');
+  const pathSub = fuzzyScore('srs', 'archive/srs-docs/overview.md');
+  const wordBoundaryFuzzy = fuzzyScore('srs', 'project/service-rules-summary.md');
+  assert.ok(basenameSub && pathSub && wordBoundaryFuzzy);
+  assert.ok(basenameSub.score > pathSub.score);
+  assert.ok(pathSub.score > wordBoundaryFuzzy.score);
 });
 
 test('suggest empty query returns bookmarks and recents (excluding code files) with files fallback', () => {

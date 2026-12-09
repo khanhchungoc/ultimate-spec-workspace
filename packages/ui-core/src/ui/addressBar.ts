@@ -161,8 +161,14 @@ export function renderSuggestionsHtml(
           const detail = item.missing
             ? 'Not in this workspace'
             : item.detail ?? (item.line !== undefined ? `${item.path}:${item.line}` : item.path);
+          const fullTooltip = item.missing
+            ? `${item.path} (not in this workspace)`
+            : item.line !== undefined
+              ? `${item.path}:${item.line}`
+              : item.path;
+          const titleAttr = fullTooltip ? ` title="${escapeHtml(fullTooltip)}"` : '';
           return (
-            `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}">` +
+            `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}"${titleAttr}>` +
             `${itemIconHtml(item)}` +
             `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
             (detail ? `<span class="sb-addr-item-detail">${highlightHtml(detail, query)}</span>` : '') +

@@ -276,11 +276,15 @@ export function fuzzyScore(query: string, target: string): FuzzyMatch | null {
     curJ = prevIdx[i][curJ];
   }
 
-  // Exact and prefix bonuses (whole target or basename).
+  // Tier bonuses: exact > prefix > basename substring > path substring > scattered fuzzy.
   if (tLower === qLower || basenameLower === qLower) {
-    total += 80;
+    total += 400;
   } else if (tLower.startsWith(qLower) || basenameLower.startsWith(qLower)) {
-    total += 40;
+    total += 300;
+  } else if (basenameLower.includes(qLower)) {
+    total += 200;
+  } else if (tLower.includes(qLower)) {
+    total += 100;
   }
 
   // Mild preference for shorter targets on ties.
