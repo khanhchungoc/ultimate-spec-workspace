@@ -1,5 +1,7 @@
-import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitWorkingChange } from '../adapter.ts';
+import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
 import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
+import { showConfirmDialog } from './confirmDialog.ts';
+import { showGitSetupDialog } from './gitSetupDialog.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
 import { extractMarkdownHeadings } from '../markdown/parser.ts';
@@ -77,6 +79,9 @@ export interface FileBrowserHost {
   openNativeDiff?(path: string): Promise<void>;
   /** Uncommitted / staged / conflicted Git changes in the workspace. */
   getGitStatus?(): Promise<GitWorkingChange[]>;
+  getGitSetupState?(): Promise<GitSetupState>;
+  initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
+  setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
@@ -340,6 +345,30 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const gitChangesMap = new Map<string, GitWorkingChange>();
   const gitDirSet = new Set<string>();
   const fileMtimes = new Map<string, number>();
+  let trackedGitRoots: string[] = [];
+  let gitInstalled = true;
+
+  function applyGitSetupState(state: GitSetupState | null | undefined) {
+    if (!state) return;
+    gitInstalled = state.gitInstalled;
+    trackedGitRoots = state.trackedRoots;
+  }
+
+  function refreshGitSetupState(): Promise<GitSetupState | null> {
+    if (!host.getGitSetupState) return Promise.resolve(null);
+    return host
+      .getGitSetupState()
+      .then((state) => {
+        applyGitSetupState(state);
+        return state;
+      })
+      .catch(() => null);
+  }
+
+  function isDirGitTracked(dirPath: string): boolean {
+    if (!gitInstalled || trackedGitRoots.length === 0) return false;
+    return trackedGitRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
+  }
 
   function syncChangesUi() {
     const count = gitChangesMap.size;
@@ -387,12 +416,42 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   changesBtnEl.addEventListener('click', () => {
-    changesOnly = !changesOnly;
-    syncChangesUi();
-    if (changesOnly && host.getGitStatus) {
-      void host.getGitStatus().then(applyGitChanges).catch(() => {});
+    if (changesOnly) {
+      changesOnly = false;
+      syncChangesUi();
+      render();
+      return;
     }
-    render();
+    void (async () => {
+      if (host.getGitSetupState) {
+        const state = await refreshGitSetupState();
+        if (state && !state.gitInstalled) {
+          await showConfirmDialog(el, {
+            title: 'Version tracking needs Git',
+            message:
+              'Git is not installed on this computer yet. Install Git to track document changes and keep version history.',
+            buttons: [{ id: 'ok', label: 'OK', primary: true }],
+          });
+          return;
+        }
+        if (state && state.untrackedFolders.length > 0 && !state.dontAskAgain) {
+          const choice = await showGitSetupDialog(el, state.untrackedFolders);
+          if (choice.confirmed && choice.selectedPaths.length > 0 && host.initGitFolders) {
+            const initRes = await host.initGitFolders(choice.selectedPaths, choice.dontAskAgain);
+            if (initRes.error) host.showNotice?.(initRes.error);
+            await refreshGitSetupState();
+          } else if (choice.dontAskAgain) {
+            void host.setGitSetupDontAsk?.(true);
+          }
+        }
+      }
+      changesOnly = true;
+      syncChangesUi();
+      if (host.getGitStatus) {
+        void host.getGitStatus().then(applyGitChanges).catch(() => {});
+      }
+      render();
+    })();
   });
 
   sortBtnEl.addEventListener('click', () => {
@@ -416,6 +475,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (res.committed && res.pushed) {
           host.showNotice?.(`Committed & pushed${res.message ? `: ${res.message}` : ''}`);
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
+        } else if (res.committed && res.noRemote) {
+          host.showNotice?.(`Saved version locally${res.message ? `: ${res.message}` : ''} (no remote connected)`);
+          if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.committed && !res.pushed) {
           host.showNotice?.(`Committed locally, push failed: ${res.error ?? 'unknown error'}`);
         } else if (res.error) {
@@ -432,6 +494,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       });
   });
 
+  if (host.getGitSetupState) void refreshGitSetupState();
   if (host.getGitStatus) {
     void host.getGitStatus().then(applyGitChanges).catch(() => {});
   }
@@ -1282,6 +1345,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           ? (relPath, kind) => host.bookmarks!.addBookmarkFromTree(relPath, kind)
           : undefined,
         onSearchFolder: host.searchFolder ? (dirPath) => host.searchFolder!(dirPath) : undefined,
+        isDirGitTracked: host.getGitSetupState ? isDirGitTracked : undefined,
+        onInitGit: host.initGitFolders
+          ? (dirPath) => {
+              void host.initGitFolders!([dirPath]).then((res) => {
+                if (res.error) host.showNotice?.(res.error);
+                else host.showNotice?.(`Version history turned on for ${dirPath}`);
+                void refreshGitSetupState();
+              });
+            }
+          : undefined,
         nativeContextMenu: host.nativeContextMenu,
         canReveal: host.canReveal,
       })

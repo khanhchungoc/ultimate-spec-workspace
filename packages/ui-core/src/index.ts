@@ -44,6 +44,8 @@ export type {
   GitCommitInfo,
   GitHistoryAccess,
   GitLogResult,
+  GitSetupFolder,
+  GitSetupState,
   GitWorkingChange,
   ReviewSyncState,
   StorageAdapter,
