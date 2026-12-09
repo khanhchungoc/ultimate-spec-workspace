@@ -439,6 +439,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'full';
   let rightPanelCollapsed = false;
+  let rightPanelWidth = 280;
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
   let compareSession: CompareSession | null = null;
@@ -459,8 +460,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Floating list of files changed since they were last reviewed (null when the host keeps no copies). */
   let changes: ChangesController | null = null;
   let openCommentsCount = 0;
-  /** Side panel accordions start expanded. */
-  let panelMetaOpen = true;
+  /** File metadata starts collapsed by default; History starts expanded. */
+  let panelMetaOpen = false;
   let panelHistoryOpen = true;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
@@ -1566,6 +1567,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applyRightPanelLayout() {
+    const clampedWidth = Math.max(200, Math.min(600, Math.round(rightPanelWidth)));
+    rightPanelWidth = clampedWidth;
+    rootEl.style.setProperty('--sb-right-panel-width', `${clampedWidth}px`);
     const visible = hasRightPanelContent && !rightPanelCollapsed;
     rightPanelEl.hidden = !visible;
     rightPanelBtnEl.hidden = !hasRightPanelContent;
@@ -1712,6 +1716,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       drawerWidth: s.drawerWidth ?? settings.drawerWidth,
       contentWidth: s.contentWidth ?? settings.contentWidth,
       rightPanelCollapsed: s.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelWidth: s.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: s.rightPanelTab ?? settings.rightPanelTab,
       detailsCollapsed: s.detailsCollapsed ?? settings.detailsCollapsed,
       rawFrontmatter: s.rawFrontmatter ?? settings.rawFrontmatter,
@@ -1744,6 +1749,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (typeof settings.rightPanelCollapsed === 'boolean') {
       rightPanelCollapsed = settings.rightPanelCollapsed;
+    }
+    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) {
+      rightPanelWidth = settings.rightPanelWidth;
     }
     if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') {
       rightPanelTab = settings.rightPanelTab;
@@ -7769,7 +7777,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     activeOutlineHostEl = outlineHost;
     activeCommentsHostEl = commentsHost;
-    rightPanelEl.append(outlineHost, commentsHost);
+    const resizerEl = document.createElement('div');
+    resizerEl.className = 'sb-right-panel-resizer';
+    resizerEl.setAttribute('aria-hidden', 'true');
+    rightPanelEl.append(resizerEl, outlineHost, commentsHost);
     applyRightPanelLayout();
 
     const infoCard = document.createElement('div');
@@ -8590,6 +8601,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   rightPanelBtnEl.addEventListener('click', () => {
     setRightPanelCollapsed(!rightPanelCollapsed);
+  });
+
+  rightPanelEl.addEventListener('mousedown', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('.sb-right-panel-resizer')) return;
+    e.preventDefault();
+    rightPanelEl.classList.add('is-resizing');
+    const panelRight = rightPanelEl.getBoundingClientRect().right;
+    const onMove = (ev: MouseEvent) => {
+      rightPanelWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
+      applyRightPanelLayout();
+    };
+    const onUp = () => {
+      rightPanelEl.classList.remove('is-resizing');
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      settings = { ...settings, rightPanelWidth };
+      void adapter.saveSettings(settings);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
   });
 
   settingsPopEl.querySelectorAll('[data-width-opt]').forEach((btn) => {
@@ -10598,6 +10629,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksHeight: next.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: next.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
       rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
+      rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
     };
     diffMode = settings.diffMode ?? 'sticky';
@@ -10641,6 +10673,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     refreshBookmarksUi();
     // Another tab opened or closed the side panel: this one follows.
     if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
+    if (typeof settings.rightPanelWidth === 'number' && Number.isFinite(settings.rightPanelWidth)) rightPanelWidth = settings.rightPanelWidth;
     if (settings.rightPanelTab === 'outline' || settings.rightPanelTab === 'comments') rightPanelTab = settings.rightPanelTab;
     applyRightPanelLayout();
   });

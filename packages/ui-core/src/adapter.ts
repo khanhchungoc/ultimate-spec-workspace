@@ -39,6 +39,7 @@ export interface UserSettings {
   drawerWidth?: number;
   contentWidth?: 'centered' | 'full';
   rightPanelCollapsed?: boolean;
+  rightPanelWidth?: number;
   rightPanelTab?: 'outline' | 'comments' | 'history';
   fileMetadataCollapsed?: boolean;
   detailsCollapsed?: boolean;

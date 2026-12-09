@@ -131,18 +131,14 @@ export function renderHistoryHtml(
     const fullDate = formatFullDate(c.authorDate);
     const badgeHtml = isSel
       ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>`
-      : isLatest
-        ? `<span class="sb-history-badge">Latest</span>`
-        : '';
+      : '';
     const uncertainHtml = c.authorUncertainty
       ? `<span class="sb-author-uncertain" title="${escapeHtml(c.authorUncertainty.details)}" aria-label="${escapeHtml(c.authorUncertainty.details)}" tabindex="0">${iconSvg('info', 12)}</span>`
       : '';
     const syncHtml =
       c.remoteSynced === true
         ? `<span class="sb-history-sync is-synced" title="Synced to remote" aria-label="Synced to remote">${iconSvg('cloud', 12)}</span>`
-        : c.remoteSynced === false
-          ? `<span class="sb-history-sync is-local" title="Local only (not pushed to remote)">Local</span>`
-          : '';
+        : '';
     rows.push(
       `<li class="sb-history-item${isSel ? ' is-selected' : ''}${isLatest ? ' is-latest' : ''}">` +
         `<button type="button" class="sb-history-row${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(c.hash)}" aria-pressed="${isSel}" title="${escapeHtml(subjectText)}">` +
