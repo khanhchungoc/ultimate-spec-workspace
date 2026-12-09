@@ -1171,6 +1171,7 @@ body::-webkit-scrollbar-button,
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
 }
 
 .sb-file-browser-view .sb-fb-outline {
@@ -1191,11 +1192,17 @@ body::-webkit-scrollbar-button,
   display: none;
 }
 
+.sb-file-browser-view .sb-fb-view-tabs {
+  grid-column: 1;
+  grid-row: 1;
+  margin: var(--space-4) 0 var(--space-4) var(--space-8);
+}
+
 .sb-file-browser-view .sb-drawer-header-actions {
-  grid-column: 1 / -1;
+  grid-column: 2;
   grid-row: 1;
   justify-content: flex-end;
-  padding: var(--space-4) var(--space-8);
+  padding: var(--space-4) var(--space-8) var(--space-4) 0;
 }
 
 .sb-file-browser-view .sb-fb-filter {
@@ -1211,6 +1218,7 @@ body::-webkit-scrollbar-button,
 .sb-file-browser-view .sb-tree-wrap {
   grid-column: 1 / -1;
   grid-row: 3;
+  align-self: stretch;
 }
 
 .sb-fb-filter {
@@ -1747,24 +1755,94 @@ body::-webkit-scrollbar-button,
   color: var(--sb-remove);
 }
 
-.sb-drawer-header-actions .sb-btn.sb-fb-changes-btn {
-  width: auto;
-  min-width: 24px;
-  padding: 0 6px;
-}
-
-.sb-fb-changes-btn,
-.sb-fb-sort-btn {
+.sb-fb-view-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--sb-fg) 6%, transparent);
+  justify-self: start;
 }
 
-.sb-fb-changes-btn[aria-pressed="true"],
-.sb-fb-sort-btn[aria-pressed="true"] {
-  background: var(--sb-accent-soft, color-mix(in srgb, var(--sb-accent) 16%, transparent));
-  color: var(--sb-accent);
-  border-color: color-mix(in srgb, var(--sb-accent) 40%, transparent);
+.sb-fb-view-tabs[hidden] {
+  display: none;
+}
+
+.sb-fb-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--sb-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sb-fb-view-tab:hover {
+  color: var(--sb-fg);
+}
+
+.sb-fb-view-tab[aria-pressed="true"] {
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.sb-fb-more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.sb-fb-more-wrap[hidden] {
+  display: none;
+}
+
+.sb-fb-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 190px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sb-border);
+  background: var(--sb-bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+.sb-fb-more-menu[hidden] {
+  display: none;
+}
+
+.sb-fb-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-fg);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-fb-more-item:hover {
+  background: var(--sb-hover);
+}
+
+.sb-fb-more-item[hidden] {
+  display: none;
 }
 
 .sb-fb-changes-count {
@@ -1801,6 +1879,27 @@ body::-webkit-scrollbar-button,
   width: 100%;
   justify-content: center;
   gap: 6px;
+}
+
+.sb-fb-commit-push-btn[hidden] {
+  display: none;
+}
+
+.sb-fb-conflict-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--sb-remove) 10%, transparent);
+  color: var(--sb-remove);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sb-fb-conflict-notice[hidden] {
+  display: none;
 }
 
 /* Parent folders: a small, fainter dot so the changed file itself stands out. */

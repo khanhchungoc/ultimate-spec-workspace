@@ -196,9 +196,9 @@ const ICON_PATHS: Record<IconName, string> = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   'git-branch': '<line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
-  'git-added': '<circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/>',
-  'git-modified': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
-  'git-deleted': '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  'git-added': '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  'git-modified': '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+  'git-deleted': '<path d="M5 12h14"/>',
   'git-conflict': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
 };
 
