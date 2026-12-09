@@ -419,3 +419,12 @@ test('hovering a table block shows its move and add gutter controls', () => {
   assert.match(css, /\.sb-block\[data-block-type="table"\]:hover\s*>\s*\.sb-block-gutter[\s\S]*?opacity:\s*1;\s*pointer-events:\s*auto;/);
 });
 
+test('new-file diffs drop full green highlights while keeping left margin bars', () => {
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.match(appTs, /openFileWithCompareHead[\s\S]*?adapter\.git\.getLog\(nextPath,\s*\{\s*limit:\s*1\s*\}\)/);
+  assert.match(appTs, /docEl\.classList\.toggle\(\s*'sb-diff-new-file',\s*isMarkdownDoc && Boolean\(compareSession && compareSession\.baseText === '' && diffEntries\.length > 0\)/);
+  assert.match(css, /\.sb-diff-new-file \.sb-diff-add\s*\{[^}]*background:\s*transparent;/);
+  assert.match(css, /\.sb-diff-new-file \.spec-code \.sb-diff-line\.is-add[\s\S]*?background:\s*transparent;/);
+});
+

@@ -2138,6 +2138,10 @@ function bindSpecBrowserWebview(
     if (e.webviewPanel.active || e.webviewPanel.visible) {
       lastActiveSpecPanel = webviewPanel;
       specTabRegistry.touch(webviewPanel);
+      if (gitStatusDirtyWhileHidden) {
+        gitStatusDirtyWhileHidden = false;
+        scheduleGitStatusBroadcast(primaryRoot());
+      }
       for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(2)) {
         safePostMessage(stalePanel, { type: 'trimMemory' });
       }
@@ -2481,37 +2485,139 @@ function watchGitMoves(context: vscode.ExtensionContext) {
       check();
     };
     api.repositories.forEach(watch);
-    context.subscriptions.push(api.onDidOpenRepository(watch));
+    context.subscriptions.push(
+      api.onDidOpenRepository((repo) => {
+        gitRepoRootCache.clear();
+        watch(repo);
+      })
+    );
   })();
 }
 
+const gitRepoRootCache = new Map<string, string | null>();
 let gitStatusBroadcastTimer: ReturnType<typeof setTimeout> | undefined;
-function scheduleGitStatusBroadcast(fallbackRootDir: string): void {
-  if (gitStatusBroadcastTimer) clearTimeout(gitStatusBroadcastTimer);
-  gitStatusBroadcastTimer = setTimeout(() => {
-    gitStatusBroadcastTimer = undefined;
-    void readWorkspaceGitStatus(fallbackRootDir).then((changes) => {
+let gitStatusInFlight: Promise<void> | null = null;
+let gitStatusNeedsRerun = false;
+let gitStatusDirtyWhileHidden = false;
+let lastBroadcastGitStatusKey: string | null = null;
+
+function serializeGitChangesKey(changes: readonly GitWorkingChange[]): string {
+  if (changes.length === 0) return '';
+  return changes
+    .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}`)
+    .sort()
+    .join('\n');
+}
+
+function findOpenGitRepoRoot(dirPath: string): string | null {
+  try {
+    const ext = vscode.extensions.getExtension<{
+      getAPI?(v: 1): { repositories: Array<{ rootUri: vscode.Uri }> };
+    }>('vscode.git');
+    const repos = ext?.isActive ? ext.exports?.getAPI?.(1)?.repositories : undefined;
+    if (!repos?.length) return null;
+    const resolvedDir = path.resolve(dirPath);
+    const dirKey = process.platform === 'win32' ? resolvedDir.toLowerCase() : resolvedDir;
+    let best: string | null = null;
+    for (const repo of repos) {
+      const repoPath = path.resolve(repo.rootUri.fsPath);
+      const repoKey = process.platform === 'win32' ? repoPath.toLowerCase() : repoPath;
+      const prefix = repoKey.endsWith(path.sep) ? repoKey : repoKey + path.sep;
+      if (dirKey === repoKey || dirKey.startsWith(prefix)) {
+        if (!best || repoPath.length > best.length) best = repoPath;
+      }
+    }
+    return best;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCachedGitRepoRoot(gitPath: string, dirPath: string): Promise<string | null> {
+  const key = path.resolve(dirPath);
+  if (gitRepoRootCache.has(key)) {
+    const cached = gitRepoRootCache.get(key) ?? null;
+    if (cached !== null) return cached;
+    if (!(await statAsync(path.join(key, '.git')))) return null;
+  }
+  const fromExt = findOpenGitRepoRoot(key);
+  if (fromExt) {
+    gitRepoRootCache.set(key, fromExt);
+    return fromExt;
+  }
+  const resolved = await resolveGitRepoRoot(gitPath, key).catch(() => null);
+  gitRepoRootCache.set(key, resolved);
+  return resolved;
+}
+
+function runGitStatusBroadcast(fallbackRootDir: string): void {
+  if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible()) {
+    gitStatusDirtyWhileHidden = true;
+    return;
+  }
+  if (gitStatusInFlight) {
+    gitStatusNeedsRerun = true;
+    return;
+  }
+  gitStatusDirtyWhileHidden = false;
+  const p = readWorkspaceGitStatus(fallbackRootDir)
+    .then((changes) => {
+      const key = serializeGitChangesKey(changes);
+      if (key === lastBroadcastGitStatusKey) return;
+      lastBroadcastGitStatusKey = key;
       for (const webview of specBrowserWebviews) {
         postToSpec(webview, { type: 'gitStatusChanged', changes });
       }
       specFilesView?.gitStatusChanged(changes);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      if (gitStatusInFlight === p) gitStatusInFlight = null;
+      if (gitStatusNeedsRerun) {
+        gitStatusNeedsRerun = false;
+        scheduleGitStatusBroadcast(fallbackRootDir);
+      }
     });
-  }, 250);
+  gitStatusInFlight = p;
+}
+
+function scheduleGitStatusBroadcast(fallbackRootDir: string): void {
+  if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible()) {
+    gitStatusDirtyWhileHidden = true;
+    return;
+  }
+  if (gitStatusBroadcastTimer) clearTimeout(gitStatusBroadcastTimer);
+  gitStatusBroadcastTimer = setTimeout(() => {
+    gitStatusBroadcastTimer = undefined;
+    runGitStatusBroadcast(fallbackRootDir);
+  }, 300);
 }
 
 async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorkingChange[]> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return [];
   const roots = getWorkspaceRootDescriptors(fallbackRootDir);
+  const resolvedRoots = await Promise.all(
+    roots.map(async (r) => ({
+      prefix: roots.length > 1 ? r.prefix : '',
+      repoRoot: await resolveCachedGitRepoRoot(gitPath, r.rootPath),
+    }))
+  );
   const seenRepos = new Set<string>();
-  const byPath = new Map<string, GitWorkingChange>();
-  for (const r of roots) {
-    const repoRoot = await resolveGitRepoRoot(gitPath, r.rootPath).catch(() => null);
-    if (!repoRoot) continue;
-    const key = `${repoRoot}\0${roots.length > 1 ? r.prefix : ''}`;
+  const targets: Array<{ repoRoot: string; prefix: string }> = [];
+  for (const item of resolvedRoots) {
+    if (!item.repoRoot) continue;
+    const key = `${item.repoRoot}\0${item.prefix}`;
     if (seenRepos.has(key)) continue;
     seenRepos.add(key);
-    const changes = await getGitWorkingChanges(gitPath, repoRoot, roots.length > 1 ? r.prefix : '');
+    targets.push({ repoRoot: item.repoRoot, prefix: item.prefix });
+  }
+  if (targets.length === 0) return [];
+  const batches = await Promise.all(
+    targets.map((t) => getGitWorkingChanges(gitPath, t.repoRoot, t.prefix))
+  );
+  const byPath = new Map<string, GitWorkingChange>();
+  for (const changes of batches) {
     for (const c of changes) {
       if (!byPath.has(c.path)) byPath.set(c.path, c);
     }
@@ -2622,34 +2728,42 @@ async function getGitSetupStateWorkspace(fallbackRootDir: string): Promise<{
   const trackedRoots: string[] = [];
   const untrackedFolders: Array<{ path: string; name: string }> = [];
 
-  for (const r of roots) {
-    const rootRel = roots.length > 1 ? r.prefix : '';
-    const repoRoot = await resolveGitRepoRoot(gitPath, r.rootPath).catch(() => null);
-    if (repoRoot) {
-      trackedRoots.push(rootRel);
-      continue;
-    }
-    let childDirs: fs.Dirent[] = [];
-    try {
-      const entries = await fs.promises.readdir(r.rootPath, { withFileTypes: true });
-      childDirs = entries.filter(
-        (e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)
-      );
-    } catch {
-      childDirs = [];
-    }
-    if (childDirs.length > 0) {
-      for (const d of childDirs) {
-        const childAbs = path.join(r.rootPath, d.name);
-        const childRel = rootRel ? `${rootRel}/${d.name}` : d.name;
-        const childRepo = await resolveGitRepoRoot(gitPath, childAbs).catch(() => null);
-        if (childRepo) trackedRoots.push(childRel);
-        else untrackedFolders.push({ path: childRel, name: childRel });
+  await Promise.all(
+    roots.map(async (r) => {
+      const rootRel = roots.length > 1 ? r.prefix : '';
+      const repoRoot = await resolveCachedGitRepoRoot(gitPath, r.rootPath);
+      if (repoRoot) {
+        trackedRoots.push(rootRel);
+        return;
       }
-    } else {
-      untrackedFolders.push({ path: rootRel, name: r.prefix || path.basename(r.rootPath) });
-    }
-  }
+      let childDirs: fs.Dirent[] = [];
+      try {
+        const entries = await fs.promises.readdir(r.rootPath, { withFileTypes: true });
+        childDirs = entries.filter(
+          (e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)
+        );
+      } catch {
+        childDirs = [];
+      }
+      if (childDirs.length > 0) {
+        const CONCURRENCY = 8;
+        for (let i = 0; i < childDirs.length; i += CONCURRENCY) {
+          const batch = childDirs.slice(i, i + CONCURRENCY);
+          await Promise.all(
+            batch.map(async (d) => {
+              const childAbs = path.join(r.rootPath, d.name);
+              const childRel = rootRel ? `${rootRel}/${d.name}` : d.name;
+              const childRepo = await resolveCachedGitRepoRoot(gitPath, childAbs);
+              if (childRepo) trackedRoots.push(childRel);
+              else untrackedFolders.push({ path: childRel, name: childRel });
+            })
+          );
+        }
+      } else {
+        untrackedFolders.push({ path: rootRel, name: r.prefix || path.basename(r.rootPath) });
+      }
+    })
+  );
 
   return { gitInstalled: true, dontAskAgain, trackedRoots, untrackedFolders };
 }
@@ -2707,6 +2821,7 @@ async function initGitFoldersWorkspace(
     initialized.push(rel);
   }
 
+  gitRepoRootCache.clear();
   invalidateWorkspaceTree();
   for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
   specFilesView?.treeChanged();
@@ -2889,8 +3004,11 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      gitRepoRootCache.clear();
+      lastBroadcastGitStatusKey = null;
       invalidateWorkspaceTree();
       reviewedScanCache.invalidate();
+      scheduleGitStatusBroadcast(primaryRoot());
     }),
     // Code colours follow the VS Code theme's token colours (read from the theme file, not VS Code's tokenizer).
     vscode.window.onDidChangeActiveColorTheme(() => {
@@ -3025,7 +3143,10 @@ export function activate(context: vscode.ExtensionContext) {
       if (!target) return;
       await openSpecFileInNewTab(context, target, relPath, headingSlug);
       if (opts?.compareHead) {
-        const panel = specTabRegistry.findByFile(target.resolved) ?? standalonePanel;
+        const panel =
+          (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
+          specTabRegistry.findByFile(target.resolved) ??
+          standalonePanel;
         if (panel) postToSpec(panel, { type: 'switchFile', path: relPath, headingSlug, opts });
       }
     },
@@ -3053,6 +3174,10 @@ export function activate(context: vscode.ExtensionContext) {
     },
     onViewVisible: () => {
       ensureWorkspaceServicesStarted();
+      if (gitStatusDirtyWhileHidden) {
+        gitStatusDirtyWhileHidden = false;
+        scheduleGitStatusBroadcast(primaryRoot());
+      }
       if (!hasOpenSpecTab()) {
         openOrRevealPanel(context, undefined, { preserveFocus: true });
       }

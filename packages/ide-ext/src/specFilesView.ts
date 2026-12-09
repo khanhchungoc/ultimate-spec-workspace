@@ -117,6 +117,8 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
   let activeShown = false;
   let indexing = false;
   let dirtyWhileHidden = false;
+  let gitDirtyWhileHidden = false;
+  let latestGitChanges: unknown = null;
   const log: { path: string; kind: FileActivityKind | 'seen'; at: number }[] = [];
   const addToLog = (path: string, kind: FileActivityKind | 'seen') => {
     log.push({ path, kind, at: Date.now() });
@@ -131,6 +133,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
     resolveWebviewView(webviewView) {
       view = webviewView;
       dirtyWhileHidden = false;
+      gitDirtyWhileHidden = false;
       webviewView.webview.options = {
         enableScripts: true,
         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
@@ -151,6 +154,10 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             dirtyWhileHidden = false;
             post({ type: 'reload' });
           }
+          if (gitDirtyWhileHidden && latestGitChanges !== null) {
+            gitDirtyWhileHidden = false;
+            post({ type: 'gitStatusChanged', changes: latestGitChanges });
+          }
           scheduleVisible();
         } else if (visibleTimer) {
           clearTimeout(visibleTimer);
@@ -167,6 +174,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
         if (view === webviewView) {
           view = undefined;
           dirtyWhileHidden = false;
+          gitDirtyWhileHidden = false;
         }
       });
       webviewView.webview.onDidReceiveMessage(async (msg) => {
@@ -345,6 +353,12 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       post({ type: 'fileActivityBatch', events: batch.events, changedDirs: batch.changedDirs });
     },
     gitStatusChanged(changes) {
+      latestGitChanges = changes;
+      if (view && !view.visible) {
+        gitDirtyWhileHidden = true;
+        return;
+      }
+      gitDirtyWhileHidden = false;
       post({ type: 'gitStatusChanged', changes });
     },
     reviewStateChanged(state) {

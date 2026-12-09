@@ -399,22 +399,50 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const fileMtimes = new Map<string, number>();
   let trackedGitRoots: string[] = [];
   let gitInstalled = true;
+  let gitSetupState: GitSetupState | null = null;
+  let gitSetupInFlight: Promise<GitSetupState | null> | null = null;
+  let lastGitChangesKey = '';
+  let gitChangesVersion = 0;
+  let mtimesVersion = 0;
+  let mtimesInFlight: Promise<void> | null = null;
+  let changesSwitchSeq = 0;
+  let cachedTreeMaxDepth = 0;
+  let cachedDirPaths: string[] = [];
+  let sortedAllCache: {
+    tree: FileTreeNode[];
+    deletedKey: string;
+    mtimesVersion: number;
+    result: FileTreeNode[];
+  } | null = null;
+
+  function updateTreeDerivedCaches() {
+    cachedTreeMaxDepth = maxTreeDepth(cachedTree);
+    cachedDirPaths = collectDirPaths(cachedTree);
+    sortedAllCache = null;
+  }
 
   function applyGitSetupState(state: GitSetupState | null | undefined) {
     if (!state) return;
+    gitSetupState = state;
     gitInstalled = state.gitInstalled;
     trackedGitRoots = state.trackedRoots;
   }
 
   function refreshGitSetupState(): Promise<GitSetupState | null> {
     if (!host.getGitSetupState) return Promise.resolve(null);
-    return host
+    if (gitSetupInFlight) return gitSetupInFlight;
+    const p = host
       .getGitSetupState()
       .then((state) => {
         applyGitSetupState(state);
         return state;
       })
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => {
+        if (gitSetupInFlight === p) gitSetupInFlight = null;
+      });
+    gitSetupInFlight = p;
+    return p;
   }
 
   function isDirGitTracked(dirPath: string): boolean {
@@ -450,7 +478,19 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
+  function gitChangesKey(changes: readonly GitWorkingChange[]): string {
+    if (changes.length === 0) return '';
+    return changes
+      .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}`)
+      .sort()
+      .join('\n');
+  }
+
   function applyGitChanges(changes: readonly GitWorkingChange[]) {
+    const nextKey = gitChangesKey(changes);
+    if (nextKey === lastGitChangesKey) return;
+    lastGitChangesKey = nextKey;
+    gitChangesVersion++;
     gitChangesMap.clear();
     gitDirSet.clear();
     for (const c of changes) {
@@ -468,61 +508,105 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
-  function refreshMtimesAndRender() {
+  function refreshMtimesAndRender(renderIfUnchanged = true) {
     if (!host.getFileMtimes) {
-      render();
+      if (renderIfUnchanged) render();
       return;
     }
-    void host
+    if (mtimesInFlight) return;
+    const p = host
       .getFileMtimes()
       .then((map) => {
-        fileMtimes.clear();
-        for (const [p, t] of Object.entries(map)) {
-          if (typeof t === 'number' && Number.isFinite(t)) fileMtimes.set(p, t);
+        let changed = false;
+        let validCount = 0;
+        const entries = Object.entries(map);
+        for (const [path, t] of entries) {
+          if (typeof t !== 'number' || !Number.isFinite(t)) continue;
+          validCount++;
+          if (fileMtimes.get(path) !== t) {
+            changed = true;
+          }
         }
-        render();
+        if (validCount !== fileMtimes.size) changed = true;
+        if (changed) {
+          fileMtimes.clear();
+          for (const [path, t] of entries) {
+            if (typeof t === 'number' && Number.isFinite(t)) fileMtimes.set(path, t);
+          }
+          mtimesVersion++;
+          sortedAllCache = null;
+        }
+        if (sortMode === 'updated' && (changed || (renderIfUnchanged && cachedTree.length > 0))) {
+          render();
+        }
       })
-      .catch(() => render());
+      .catch(() => {
+        if (sortMode === 'updated' && renderIfUnchanged && cachedTree.length > 0) render();
+      })
+      .finally(() => {
+        if (mtimesInFlight === p) mtimesInFlight = null;
+      });
+    mtimesInFlight = p;
   }
 
   allBtnEl.addEventListener('click', () => {
+    changesSwitchSeq++;
     if (!changesOnly) return;
     changesOnly = false;
     syncChangesUi();
     render();
   });
 
+  function switchToChangesView() {
+    changesOnly = true;
+    syncChangesUi();
+    render();
+    if (host.getGitStatus) {
+      void host.getGitStatus().then(applyGitChanges).catch(() => {});
+    }
+  }
+
   changesBtnEl.addEventListener('click', () => {
     if (changesOnly) return;
+    const seq = ++changesSwitchSeq;
+    const needsSetupPrompt =
+      Boolean(host.getGitSetupState) &&
+      gitChangesMap.size === 0 &&
+      (!gitSetupState ||
+        !gitSetupState.gitInstalled ||
+        (gitSetupState.untrackedFolders.length > 0 && !gitSetupState.dontAskAgain));
+
+    if (!needsSetupPrompt) {
+      switchToChangesView();
+      return;
+    }
+
     void (async () => {
-      if (host.getGitSetupState) {
-        const state = await refreshGitSetupState();
-        if (state && !state.gitInstalled) {
-          await showConfirmDialog(el, {
-            title: 'Version tracking needs Git',
-            message:
-              'Git is not installed on this computer yet. Install Git to track document changes and keep version history.',
-            buttons: [{ id: 'ok', label: 'OK', primary: true }],
-          });
-          return;
-        }
-        if (state && state.untrackedFolders.length > 0 && !state.dontAskAgain) {
-          const choice = await showGitSetupDialog(el, state.untrackedFolders);
-          if (choice.confirmed && choice.selectedPaths.length > 0 && host.initGitFolders) {
-            const initRes = await host.initGitFolders(choice.selectedPaths, choice.dontAskAgain);
-            if (initRes.error) host.showNotice?.(initRes.error);
-            await refreshGitSetupState();
-          } else if (choice.dontAskAgain) {
-            void host.setGitSetupDontAsk?.(true);
-          }
+      const state = gitSetupState ?? (await refreshGitSetupState());
+      if (seq !== changesSwitchSeq || changesOnly) return;
+      if (state && !state.gitInstalled) {
+        await showConfirmDialog(el, {
+          title: 'Version tracking needs Git',
+          message:
+            'Git is not installed on this computer yet. Install Git to track document changes and keep version history.',
+          buttons: [{ id: 'ok', label: 'OK', primary: true }],
+        });
+        return;
+      }
+      if (state && state.untrackedFolders.length > 0 && !state.dontAskAgain) {
+        const choice = await showGitSetupDialog(el, state.untrackedFolders);
+        if (seq !== changesSwitchSeq || changesOnly) return;
+        if (choice.confirmed && choice.selectedPaths.length > 0 && host.initGitFolders) {
+          const initRes = await host.initGitFolders(choice.selectedPaths, choice.dontAskAgain);
+          if (initRes.error) host.showNotice?.(initRes.error);
+          await refreshGitSetupState();
+        } else if (choice.dontAskAgain) {
+          if (gitSetupState) gitSetupState = { ...gitSetupState, dontAskAgain: true };
+          void host.setGitSetupDontAsk?.(true);
         }
       }
-      changesOnly = true;
-      syncChangesUi();
-      if (host.getGitStatus) {
-        void host.getGitStatus().then(applyGitChanges).catch(() => {});
-      }
-      render();
+      if (seq !== changesSwitchSeq || changesOnly) return;
+      switchToChangesView();
     })();
   });
 
@@ -531,8 +615,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     sortBtnEl.setAttribute('aria-pressed', String(sortMode === 'updated'));
     sortBtnEl.title = sortMode === 'updated' ? 'Ordered by updated time (click for name order)' : 'Order by updated time';
     host.saveFileSort?.(sortMode);
-    if (sortMode === 'updated') refreshMtimesAndRender();
-    else render();
+    if (sortMode === 'updated') {
+      if (fileMtimes.size > 0) {
+        render();
+        refreshMtimesAndRender(false);
+      } else {
+        refreshMtimesAndRender(true);
+      }
+    } else {
+      render();
+    }
   });
 
   commitPushBtnEl.addEventListener('click', () => {
@@ -575,20 +667,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   // ---- change markers -------------------------------------------------------
 
   /** Row class and marker for a file-list row (file or folder). */
-  function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string } {
-    const activity = isDir ? fileActivity.stateUnder(path) : fileActivity.stateOf(path);
-    if (!isDir) {
-      const gitChange = gitChangesMap.get(path);
-      if (gitChange) {
-        return changeMarkerHtml(false, {
-          kind: gitStatusToMarkerKind(gitChange.status),
-          updating: activity?.updating ?? false,
-        });
+  function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string; kindKey: string } {
+    if (isDir) {
+      const activity = fileActivity.stateUnder(path);
+      if (gitDirSet.has(path)) {
+        const marker = changeMarkerHtml(true, { updating: activity?.updating ?? false });
+        return { ...marker, kindKey: 'folder' };
       }
-    } else if (gitDirSet.has(path)) {
-      return changeMarkerHtml(true, { updating: activity?.updating ?? false });
+      const marker = changeMarkerHtml(true, activity);
+      return { ...marker, kindKey: marker.html ? 'folder' : '' };
     }
-    return changeMarkerHtml(isDir, activity);
+    const activity = fileActivity.stateOf(path);
+    const gitChange = gitChangesMap.get(path);
+    if (gitChange) {
+      const kind = gitStatusToMarkerKind(gitChange.status);
+      const marker = changeMarkerHtml(false, {
+        kind,
+        updating: activity?.updating ?? false,
+      });
+      return { ...marker, kindKey: kind };
+    }
+    const marker = changeMarkerHtml(false, activity);
+    const kindKey = marker.html ? (activity?.kind ?? 'changed') : '';
+    return { ...marker, kindKey };
   }
 
   /** Syncs markers in place, or re-renders when the set of deleted rows changed. */
@@ -607,16 +708,31 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         const isDir = node.dataset.toggleDir !== undefined;
         const path = node.dataset.toggleDir ?? node.dataset.openPath ?? node.dataset.dismissDeleted ?? '';
         const marker = fileActivityMarker(path, isDir);
-        node.classList.toggle('has-change', marker.cls.includes('has-change'));
-        node.classList.toggle('is-updating', marker.cls.includes('is-updating'));
-        let badges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
-        badges?.querySelector(':scope > .sb-tree-change')?.remove();
-        if (marker.html) {
-          if (!badges) {
-            node.insertAdjacentHTML('beforeend', '<span class="sb-tree-badges"></span>');
-            badges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
+        const wantChange = marker.cls.includes('has-change');
+        const wantUpdating = marker.cls.includes('is-updating');
+        const hadUpdating = node.classList.contains('is-updating');
+        if (node.classList.contains('has-change') !== wantChange) node.classList.toggle('has-change', wantChange);
+        if (hadUpdating !== wantUpdating) node.classList.toggle('is-updating', wantUpdating);
+        if (!isDir) {
+          const wantGitDeleted = gitChangesMap.get(path)?.status === 'deleted';
+          if (node.classList.contains('is-git-deleted') !== wantGitDeleted) {
+            node.classList.toggle('is-git-deleted', wantGitDeleted);
           }
-          badges?.insertAdjacentHTML('beforeend', marker.html);
+        }
+        const badges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
+        const existingChange = badges?.querySelector<HTMLElement>(':scope > .sb-tree-change') ?? null;
+        const existingKind = existingChange?.dataset.kind ?? '';
+        if (existingKind === marker.kindKey && hadUpdating === wantUpdating) {
+          return;
+        }
+        existingChange?.remove();
+        if (marker.html) {
+          let targetBadges = badges;
+          if (!targetBadges) {
+            node.insertAdjacentHTML('beforeend', '<span class="sb-tree-badges"></span>');
+            targetBadges = node.querySelector<HTMLElement>(':scope > .sb-tree-badges');
+          }
+          targetBadges?.insertAdjacentHTML('beforeend', marker.html);
         } else if (badges && !badges.firstElementChild) {
           badges.remove();
         }
@@ -684,10 +800,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   // ---- rendering --------------------------------------------------------------
 
   function updateCollapseAllButton() {
-    const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
+    const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
     collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
-    collapseAllBtnEl.disabled = allDirs.length === 0;
+    collapseAllBtnEl.disabled = cachedDirPaths.length === 0;
     collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
   }
@@ -928,12 +1043,22 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   // ---- deep trees: indent step, side scroll on hover, long names --------------
 
   let indentStep = 16;
+  let appliedIndentStep = -1;
+  let lastIndentClientWidth = -1;
+  let lastIndentMaxDepth = -1;
   let slidePx = 0;
 
   /** One indent step for the whole tree; rows, frozen rows and guides read it from `--sb-indent`. */
   function applyIndent() {
-    indentStep = treeIndentStep(renderedMaxDepth, treeEl.clientWidth);
-    treeWrapEl.style.setProperty('--sb-indent', `${indentStep}px`);
+    const width = treeEl.clientWidth;
+    if (width === lastIndentClientWidth && renderedMaxDepth === lastIndentMaxDepth) return;
+    lastIndentClientWidth = width;
+    lastIndentMaxDepth = renderedMaxDepth;
+    indentStep = treeIndentStep(renderedMaxDepth, width);
+    if (indentStep !== appliedIndentStep) {
+      appliedIndentStep = indentStep;
+      treeWrapEl.style.setProperty('--sb-indent', `${indentStep}px`);
+    }
   }
 
   /** Where a row's icon sits with no side scroll: tree padding + row padding + chevron + gap. */
@@ -1064,7 +1189,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       focusKeys.map((k) => (node.dataset[k] !== undefined ? `1:${node.dataset[k]}` : '0')).join('\u0000');
     const focusKey = focused ? focusKeyOf(focused) : null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
-    renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : maxTreeDepth(cachedTree);
+    renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : cachedTreeMaxDepth;
     let viewTree = mergeDeletedFiles(cachedTree, deleted);
     let conflictsHtml = '';
     let hasNonConflictChanges = false;
@@ -1089,9 +1214,26 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
       viewTree = filterTreeByGitChanges(viewTree, normalPaths);
       hasNonConflictChanges = normalPaths.size > 0;
-    }
-    if (sortMode === 'updated') {
-      viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+      if (sortMode === 'updated') {
+        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+      }
+    } else if (sortMode === 'updated') {
+      if (
+        sortedAllCache &&
+        sortedAllCache.tree === cachedTree &&
+        sortedAllCache.deletedKey === renderedDeletedKey &&
+        sortedAllCache.mtimesVersion === mtimesVersion
+      ) {
+        viewTree = sortedAllCache.result;
+      } else {
+        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+        sortedAllCache = {
+          tree: cachedTree,
+          deletedKey: renderedDeletedKey,
+          mtimesVersion,
+          result: viewTree,
+        };
+      }
     }
     let treeHtml = renderTree(viewTree, searchEl.value);
     if (conflictsHtml) {
@@ -1141,6 +1283,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (!node) return;
         node.children = children;
         node.lazy = false;
+        updateTreeDerivedCaches();
+        updateCollapseAllButton();
         render();
       })
       .catch(() => undefined)
@@ -1161,11 +1305,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (seq !== reloadSeq) return;
       preserveLoadedLazyDirs(nextTree);
       cachedTree = nextTree;
+      updateTreeDerivedCaches();
       statusText = cachedTree.length ? null : 'This folder has no files.';
       fileActivity.prune(collectTreeFilePaths(cachedTree));
     } catch (err) {
       if (seq !== reloadSeq) return;
       cachedTree = [];
+      updateTreeDerivedCaches();
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
     } finally {
       if (seq === reloadSeq) {
@@ -1306,12 +1452,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   collapseAllBtnEl.addEventListener('click', () => {
-    const allDirs = collectDirPaths(cachedTree);
-    const anyExpanded = allDirs.some((d) => expandedDirs.has(d));
+    const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
       expandedDirs.clear();
     } else {
-      allDirs.forEach((d) => expandedDirs.add(d));
+      cachedDirPaths.forEach((d) => expandedDirs.add(d));
     }
     persistExpandedDirs();
     updateCollapseAllButton();
@@ -1491,11 +1636,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     reload,
     render: () => render(),
     setFileSort(next) {
-      sortMode = next === 'updated' ? 'updated' : 'name';
+      const nextMode = next === 'updated' ? 'updated' : 'name';
+      if (nextMode === sortMode) return;
+      sortMode = nextMode;
       sortBtnEl.setAttribute('aria-pressed', String(sortMode === 'updated'));
       sortBtnEl.title = sortMode === 'updated' ? 'Ordered by updated time (click for name order)' : 'Order by updated time';
-      if (sortMode === 'updated') refreshMtimesAndRender();
-      else render();
+      if (sortMode === 'updated') {
+        if (cachedTree.length === 0) {
+          refreshMtimesAndRender(false);
+        } else if (fileMtimes.size > 0) {
+          render();
+          refreshMtimesAndRender(false);
+        } else {
+          refreshMtimesAndRender(true);
+        }
+      } else if (cachedTree.length > 0) {
+        render();
+      }
     },
     setGitChanges: applyGitChanges,
     setActivePath(path, text) {
