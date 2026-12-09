@@ -422,3 +422,115 @@ test('when ordered by time, rows include compact hover time and updated title, a
   browser.setFileSort?.('name');
   assert.equal(treeEl.querySelectorAll('.sb-tree-mtime').length, 0);
 });
+
+test('Changes tab renders Discard All button and per-file/folder hover discard buttons', async () => {
+  const discardCalls: Array<string | undefined> = [];
+  let resolveDiscard!: (r: { discarded: boolean }) => void;
+  let openCalls = 0;
+  const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {
+      openCalls++;
+    },
+    saveExpandedDirs: () => {},
+    getGitStatus: async () => changes,
+    discardChanges: (targetPath) => {
+      discardCalls.push(targetPath);
+      return new Promise((resolve) => {
+        resolveDiscard = resolve;
+      });
+    },
+  });
+
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const changesBar = root.querySelector('.sb-fb-changes-bar')!;
+  const discardAllBtn = root.querySelector('.sb-fb-discard-all-btn')!;
+
+  // All tab: no per-row discard buttons.
+  assert.equal(treeEl.querySelectorAll('[data-discard-path]').length, 0);
+  assert.equal(changesBar.hidden, true);
+
+  // Switch to Changes tab: Discard All and per-file/folder discard buttons appear.
+  root.querySelector('.sb-fb-changes-btn')!.fire('click');
+  assert.equal(changesBar.hidden, false);
+  assert.equal(discardAllBtn.hidden, false);
+
+  const dirDiscardBtn = treeEl
+    .querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!
+    .querySelector('[data-discard-path="specs"]')!;
+  const fileDiscardBtn = treeEl
+    .querySelector('.sb-tree-item[data-open-path="specs/changed.md"]')!
+    .querySelector('[data-discard-path="specs/changed.md"]')!;
+  assert.ok(dirDiscardBtn);
+  assert.ok(fileDiscardBtn);
+
+  // Clicking file discard triggers discardChanges('specs/changed.md') without opening the file.
+  let stopped = false;
+  treeEl.fire('click', {
+    target: fileDiscardBtn,
+    stopPropagation: () => {
+      stopped = true;
+    },
+  });
+  assert.equal(stopped, true);
+  assert.equal(openCalls, 0);
+  assert.deepEqual(discardCalls, ['specs/changed.md']);
+  assert.equal(discardAllBtn.disabled, true);
+
+  // Duplicate click while in flight is ignored.
+  discardAllBtn.fire('click');
+  assert.deepEqual(discardCalls, ['specs/changed.md']);
+
+  resolveDiscard({ discarded: true });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(discardAllBtn.disabled, false);
+
+  // Clicking Discard All calls discardChanges(undefined).
+  discardAllBtn.fire('click');
+  assert.deepEqual(discardCalls, ['specs/changed.md', undefined]);
+  resolveDiscard({ discarded: true });
+  await new Promise((r) => setTimeout(r, 0));
+});
+
+test('symlink folders render is-symlink class and small link icon while normal folders do not', async () => {
+  const symlinkTree: FileTreeNode[] = [
+    {
+      name: 'linked',
+      path: 'linked',
+      kind: 'dir',
+      symlink: true,
+      children: [{ name: 'a.md', path: 'linked/a.md', kind: 'file' }],
+    },
+    {
+      name: 'regular',
+      path: 'regular',
+      kind: 'dir',
+      children: [{ name: 'b.md', path: 'regular/b.md', kind: 'file' }],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => symlinkTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const linkedRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="linked"]')!;
+  const regularRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="regular"]')!;
+
+  assert.equal(linkedRow.classList.contains('is-symlink'), true);
+  assert.ok(linkedRow.querySelector('.sb-tree-symlink-icon'));
+  assert.equal(regularRow.classList.contains('is-symlink'), false);
+  assert.equal(regularRow.querySelector('.sb-tree-symlink-icon'), null);
+});
+

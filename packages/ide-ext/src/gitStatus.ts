@@ -196,3 +196,54 @@ export async function stageCommitAndPush(
 
   return { committed: true, pushed: true };
 }
+
+export async function discardGitChanges(
+  gitPath: string,
+  repoRoot: string,
+  repoRelPath = ''
+): Promise<{ discarded: boolean; error?: string }> {
+  const cleanRel = normalizeSlashes(repoRelPath).replace(/\/+$/, '');
+  const pathArgs = cleanRel && cleanRel !== '.' ? ['--', cleanRel] : [];
+  const headRes = await runGit(gitPath, ['--no-optional-locks', 'rev-parse', '--verify', 'HEAD'], repoRoot);
+  const hasHead = headRes.code === 0;
+
+  if (hasHead) {
+    const resetRes = await runGit(gitPath, ['reset', '-q', 'HEAD', ...pathArgs], repoRoot);
+    if (resetRes.code !== 0) {
+      return { discarded: false, error: resetRes.stderr.trim() || 'git reset failed' };
+    }
+    const trackedRes = await runGit(gitPath, ['--no-optional-locks', 'ls-files', '-z', ...pathArgs], repoRoot);
+    if (trackedRes.code === 0 && trackedRes.stdout.length > 0) {
+      const checkoutRes = await runGit(gitPath, ['checkout', '-f', 'HEAD', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
+      if (checkoutRes.code !== 0) {
+        return { discarded: false, error: checkoutRes.stderr.trim() || 'git checkout failed' };
+      }
+    }
+  } else {
+    await runGit(gitPath, ['rm', '-rf', '--cached', '--ignore-unmatch', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
+  }
+
+  const cleanRes = await runGit(gitPath, ['clean', '-fd', ...(pathArgs.length ? pathArgs : [])], repoRoot);
+  if (cleanRes.code !== 0) {
+    return { discarded: false, error: cleanRes.stderr.trim() || 'git clean failed' };
+  }
+
+  return { discarded: true };
+}
+
+export function suggestCommitMessage(changes: readonly GitWorkingChange[]): string {
+  if (changes.length === 0) return 'Update specs';
+  const baseName = (p: string): string => path.posix.basename(normalizeSlashes(p)) || p;
+  const allAdded = changes.every((c) => c.status === 'added' || c.status === 'untracked');
+  const allDeleted = changes.every((c) => c.status === 'deleted');
+  const verb = allAdded ? 'Add' : allDeleted ? 'Remove' : 'Update';
+
+  if (changes.length === 1) {
+    return `${verb} ${baseName(changes[0].path)}`;
+  }
+  if (changes.length === 2) {
+    return `${verb} ${baseName(changes[0].path)} and ${baseName(changes[1].path)}`;
+  }
+  return `${verb} ${baseName(changes[0].path)}, ${baseName(changes[1].path)} (+${changes.length - 2} more)`;
+}
+
