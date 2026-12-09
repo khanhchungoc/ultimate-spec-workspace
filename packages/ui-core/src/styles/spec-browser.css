@@ -1633,6 +1633,25 @@ body::-webkit-scrollbar-button,
   padding: 0;
 }
 
+.sb-fb-menu-chevron {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.7;
+  transition: transform 120ms ease;
+}
+
+.sb-fb-menu-more[aria-expanded="true"] .sb-fb-menu-chevron {
+  transform: rotate(90deg);
+}
+
+.sb-fb-menu-sub[hidden] {
+  display: none;
+}
+
+.sb-fb-menu-sub {
+  padding-left: 12px;
+}
+
 .sb-tree-type-icon {
   display: inline-flex;
   align-items: center;

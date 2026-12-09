@@ -33,6 +33,8 @@ export interface UserSettings {
   outsideChangeHighlights?: boolean;
   /** File tree sort order: alphabetical by name (default) or most recently updated first. */
   fileSort?: 'name' | 'updated';
+  /** Workspace-relative file or folder paths hidden from the sidebar view by the user. */
+  hiddenPaths?: string[];
   /** VS Code host: hide its file-path breadcrumb bar while a viewer tab is active (default on). */
   autoHideBreadcrumbs?: boolean;
   ideTheme?: 'light' | 'dark';

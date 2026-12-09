@@ -168,6 +168,20 @@
       {
         "command": "baSpecBrowser.ctx.delete",
         "title": "Delete"
+      },
+      {
+        "command": "baSpecBrowser.ctx.hideFromView",
+        "title": "Hide from View"
+      },
+      {
+        "command": "baSpecBrowser.ctx.unhideFromView",
+        "title": "Show in View"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "baSpecBrowser.ctx.more",
+        "label": "Show More"
       }
     ],
     "menus": {
@@ -254,6 +268,23 @@
           "command": "baSpecBrowser.ctx.delete",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row'",
           "group": "5_modify@2"
+        },
+        {
+          "submenu": "baSpecBrowser.ctx.more",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
+          "group": "6_more@1"
+        }
+      ],
+      "baSpecBrowser.ctx.more": [
+        {
+          "command": "baSpecBrowser.ctx.hideFromView",
+          "when": "!isUserHidden",
+          "group": "1_visibility@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.unhideFromView",
+          "when": "isUserHidden",
+          "group": "1_visibility@1"
         }
       ],
       "commandPalette": [
@@ -323,6 +354,14 @@
         },
         {
           "command": "baSpecBrowser.ctx.delete",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.hideFromView",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.unhideFromView",
           "when": "false"
         }
       ]
