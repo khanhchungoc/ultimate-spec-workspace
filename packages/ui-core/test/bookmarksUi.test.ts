@@ -452,11 +452,11 @@ function manyFiles(n: number): SuggestGroup {
   };
 }
 
-test('buildSuggestSections shows 8 per group with a Show more row, all 30 when expanded', () => {
+test('buildSuggestSections shows 5 per group with a Show more row, all 30 when expanded', () => {
   const group = manyFiles(30);
   const [collapsed] = buildSuggestSections([group]);
-  assert.equal(collapsed.rows.length, 9);
-  assert.deepEqual(collapsed.rows[8], { type: 'more', group: 'files', label: 'Show 22 more files' });
+  assert.equal(collapsed.rows.length, 6);
+  assert.deepEqual(collapsed.rows[5], { type: 'more', group: 'files', label: 'Show 25 more files' });
   assert.equal(collapsed.note, undefined);
 
   const [open] = buildSuggestSections([group], new Set(['files']));
@@ -464,8 +464,8 @@ test('buildSuggestSections shows 8 per group with a Show more row, all 30 when e
   assert.ok(open.rows.every((r) => r.type === 'item'));
   assert.equal(open.note, undefined);
 
-  // Exactly 8 results: nothing to expand.
-  assert.equal(buildSuggestSections([manyFiles(8)])[0].rows.length, 8);
+  // Exactly 5 results: nothing to expand.
+  assert.equal(buildSuggestSections([manyFiles(5)])[0].rows.length, 5);
 });
 
 test('buildSuggestSections tells the user when an expanded group was still cut off', () => {
@@ -475,9 +475,9 @@ test('buildSuggestSections tells the user when an expanded group was still cut o
 });
 
 test('renderSuggestionsHtml numbers the Show more row as the next option', () => {
-  const html = renderSuggestionsHtml([manyFiles(12)], 8, 'o');
-  assert.match(html, /id="o-8" class="sb-addr-item sb-addr-more is-active" role="option" aria-selected="true" data-addr-idx="8">Show 4 more files</);
-  assert.doesNotMatch(html, /id="o-9"/);
+  const html = renderSuggestionsHtml([manyFiles(12)], 5, 'o');
+  assert.match(html, /id="o-5" class="sb-addr-item sb-addr-more is-active" role="option" aria-selected="true" data-addr-idx="5">Show 7 more files</);
+  assert.doesNotMatch(html, /id="o-6"/);
   assert.match(renderSuggestionsHtml([manyFiles(12)], -1, 'o', '', { expanded: new Set(['files']) }), /id="o-11"/);
 });
 
@@ -500,16 +500,16 @@ test('createAddressBar expands a group with the keyboard and resets on a new que
   const dropdown = el.querySelector('.sb-addr-dropdown');
 
   bar.focus();
-  assert.match(dropdown.innerHTML, /Show 4 more files/);
-  for (let i = 0; i < 9; i++) input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  assert.match(dropdown.innerHTML, /Show 7 more files/);
+  for (let i = 0; i < 6; i++) input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
   input.fire('keydown', { key: 'Enter', preventDefault() {} });
   assert.equal(selected.length, 0, 'Enter on Show more must not open anything');
-  assert.doesNotMatch(dropdown.innerHTML, /Show 4 more files/);
+  assert.doesNotMatch(dropdown.innerHTML, /Show 7 more files/);
   assert.match(dropdown.innerHTML, /id="[^"]*-11"/);
 
   input.value = 'f';
   input.fire('input');
-  assert.match(dropdown.innerHTML, /Show 4 more files/);
+  assert.match(dropdown.innerHTML, /Show 7 more files/);
   bar.destroy();
 });
 
