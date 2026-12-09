@@ -702,6 +702,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     knownFolders = folders;
     knownLazyDirs = lazyDirs;
     knownPaths = collectKnownPaths(nodes);
+    verifiedLocalLinkExists.clear();
     markBrokenLinks();
     refreshBookmarksUi();
     // Stays set until the file is reopened or comes back; a file that was never in the list does not count.
@@ -7811,25 +7812,77 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setActiveOutlineItem(activeOutlineId, true);
   }
 
+  let brokenLinkCheckGen = 0;
+  const verifiedLocalLinkExists = new Map<string, boolean>();
+
+  function setBrokenLinkState(anchor: HTMLAnchorElement, missing: string | null) {
+    if (missing) {
+      anchor.classList.add('sb-link-broken');
+      anchor.dataset.brokenLink = 'true';
+      anchor.title = `File not found: ${missing}`;
+    } else {
+      anchor.classList.remove('sb-link-broken');
+      delete anchor.dataset.brokenLink;
+      if (anchor.title.startsWith('File not found: ')) anchor.removeAttribute('title');
+    }
+  }
+
   function markBrokenLinks() {
     if (!activePath) return;
+    const gen = ++brokenLinkCheckGen;
+    const docPath = activePath;
+    const pendingByPathPart = new Map<string, Array<{ anchor: HTMLAnchorElement; missing: string }>>();
+
     docEl.querySelectorAll<HTMLAnchorElement>('a[data-spec-link="true"]').forEach((anchor) => {
-      const missing = findBrokenLocalLinkTarget(
-        anchor.getAttribute('href') ?? '',
-        activePath,
-        knownPaths,
-        knownLazyDirs
-      );
-      if (missing) {
-        anchor.classList.add('sb-link-broken');
-        anchor.dataset.brokenLink = 'true';
-        anchor.title = `File not found: ${missing}`;
+      const rawHref = anchor.getAttribute('href') ?? '';
+      const missing = findBrokenLocalLinkTarget(rawHref, docPath, knownPaths, knownLazyDirs);
+      if (!missing) {
+        setBrokenLinkState(anchor, null);
+        return;
+      }
+      const trimmed = rawHref.trim();
+      const hashIdx = trimmed.indexOf('#');
+      const pathPart = (hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx)).trim();
+      if (!adapter.getFileInfo || !pathPart) {
+        setBrokenLinkState(anchor, missing);
+        return;
+      }
+      const cacheKey = `${docPath}\0${pathPart}`;
+      const cached = verifiedLocalLinkExists.get(cacheKey);
+      if (cached !== undefined) {
+        setBrokenLinkState(anchor, cached ? null : missing);
+        return;
+      }
+      setBrokenLinkState(anchor, null);
+      const bucket = pendingByPathPart.get(pathPart);
+      if (bucket) {
+        bucket.push({ anchor, missing });
       } else {
-        anchor.classList.remove('sb-link-broken');
-        delete anchor.dataset.brokenLink;
-        if (anchor.title.startsWith('File not found: ')) anchor.removeAttribute('title');
+        pendingByPathPart.set(pathPart, [{ anchor, missing }]);
       }
     });
+
+    if (pendingByPathPart.size === 0 || !adapter.getFileInfo) return;
+    const getFileInfo = adapter.getFileInfo.bind(adapter);
+    for (const [pathPart, items] of pendingByPathPart) {
+      const cacheKey = `${docPath}\0${pathPart}`;
+      void getFileInfo(pathPart, docPath).then(
+        () => {
+          verifiedLocalLinkExists.set(cacheKey, true);
+          if (gen !== brokenLinkCheckGen || activePath !== docPath) return;
+          for (const { anchor } of items) {
+            if (anchor.isConnected) setBrokenLinkState(anchor, null);
+          }
+        },
+        () => {
+          verifiedLocalLinkExists.set(cacheKey, false);
+          if (gen !== brokenLinkCheckGen || activePath !== docPath) return;
+          for (const { anchor, missing } of items) {
+            if (anchor.isConnected) setBrokenLinkState(anchor, missing);
+          }
+        }
+      );
+    }
   }
 
   function enhanceInlineImages() {

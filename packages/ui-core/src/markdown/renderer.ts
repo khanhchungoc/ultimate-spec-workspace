@@ -1,7 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
-import { isRenderableHtmlBlock, normalizeListIndentationForParsing, parseSpecBlocks, type LinkDefinitions, type SpecBlock } from './parser.ts';
+import { isRenderableHtmlBlock, normalizeListIndentationForParsing, parseSpecBlocks, parseTableAstNode, type LinkDefinitions, type SpecBlock } from './parser.ts';
 import { parseTableConfigComment, renderTableCellHtml } from './tableCells.ts';
 import { parseCommentBlockRaw } from './comments.ts';
 import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
@@ -205,7 +205,8 @@ function renderListNode(
   listNode: any,
   parseSource: string,
   rawLines: string[],
-  linkDefinitions?: LinkDefinitions
+  linkDefinitions?: LinkDefinitions,
+  blockStartLine = 1
 ): string {
   const isOrdered = Boolean(listNode.ordered);
   const tag = isOrdered ? 'ol' : 'ul';
@@ -271,7 +272,26 @@ function renderListNode(
             parts.push(`<p>${inlineHtml}</p>`);
           }
         } else if (child.type === 'list') {
-          parts.push(renderListNode(child, parseSource, rawLines, linkDefinitions));
+          parts.push(renderListNode(child, parseSource, rawLines, linkDefinitions, blockStartLine));
+        } else if (child.type === 'table') {
+          const parsedTable = parseTableAstNode(child, rawLines);
+          const childStartLine = blockStartLine + ((child.position?.start?.line ?? 1) - 1);
+          parts.push(
+            renderTable({
+              id: `list-table-${childStartLine}`,
+              type: 'table',
+              startLine: childStartLine,
+              endLine: childStartLine,
+              raw: getAstSlice(parseSource, child),
+              table: {
+                headers: parsedTable.headers,
+                alignments: parsedTable.alignments,
+                rows: parsedTable.rows,
+                freezeCols: 1,
+              },
+              linkDefinitions,
+            })
+          );
         } else if (child.type === 'code') {
           parts.push(renderCodeBlockHtml(child.value ?? '', child.lang));
         } else if (child.type === 'blockquote') {
@@ -281,6 +301,17 @@ function renderListNode(
           parts.push(`<blockquote>${quoteLines.map((l) => renderInlineMarkdown(l, false, linkDefinitions)).join('<br>')}</blockquote>`);
         } else if (child.type === 'thematicBreak') {
           parts.push('<hr />');
+        } else if (child.type === 'heading') {
+          const depth = Math.min(6, Math.max(1, child.depth ?? 1));
+          const headingText = getAstSlice(parseSource, child)
+            .replace(/^#{1,6}\s+/, '')
+            .replace(/\s+#+\s*$/, '');
+          parts.push(`<h${depth}>${renderInlineMarkdown(headingText, false, linkDefinitions)}</h${depth}>`);
+        } else if (child.type === 'html') {
+          const rawHtml = getAstSlice(parseSource, child);
+          if (isRenderableHtmlBlock(rawHtml)) parts.push(rawHtml);
+        } else if (child.type === 'definition') {
+          // Link definitions are resolved via linkDefinitions and not rendered as visible text.
         } else {
           const rawChild = getAstSlice(parseSource, child);
           if (rawChild) parts.push(renderInlineMarkdown(rawChild, false, linkDefinitions));
@@ -308,7 +339,7 @@ function renderList(block: SpecBlock): string {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
   const listNodes = (tree.children ?? []).filter((n: any) => n.type === 'list');
   if (listNodes.length > 0) {
-    return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines, block.linkDefinitions)).join('');
+    return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines, block.linkDefinitions, block.startLine)).join('');
   }
   return `<ul><li>${renderInlineMarkdown(block.raw, false, block.linkDefinitions)}</li></ul>`;
 }

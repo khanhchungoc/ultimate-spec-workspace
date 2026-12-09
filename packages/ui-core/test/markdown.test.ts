@@ -431,3 +431,38 @@ test('renderMarkdownDocument ignores Object.prototype keys in reference links an
   assert.ok(html.includes('[__proto__]'));
   assert.ok(html.includes('![img][__proto__]'));
 });
+
+test('renderMarkdownDocument renders GFM tables nested inside list items as HTML tables', () => {
+  const md = [
+    '- **Service Versioning Matrix (Legacy vs OneAPI)**:',
+    '  - **OneAPI**: Obeys [MSD API Design Standards](../.agent-artifacts/msd-api-design-standard/.index.md).',
+    '',
+    '  | Service | Legacy | OneAPI |',
+    '  |---|---|---|',
+    '  | Policy (`policy-service`) | `v1` | `v2` |',
+    '  | Document (`document-service`) | — | `v2` |',
+  ].join('\n');
+  const html = renderMarkdownDocument(md);
+  assert.ok(html.includes('<ul><li><strong>Service Versioning Matrix (Legacy vs OneAPI)</strong>:'));
+  assert.ok(html.includes('<div class="spec-table-wrap"'));
+  assert.ok(html.includes('<thead><tr data-line="4"><th class="freeze-col" data-freeze-idx="0">Service</th><th>Legacy</th><th>OneAPI</th></tr></thead>'));
+  assert.ok(html.includes('<tbody><tr data-line="6"><td class="freeze-col" data-freeze-idx="0">Policy (<code>policy-service</code>)</td><td><code>v1</code></td><td><code>v2</code></td></tr>'));
+  assert.ok(html.includes('<tr data-line="7"><td class="freeze-col" data-freeze-idx="0">Document (<code>document-service</code>)</td><td>—</td><td><code>v2</code></td></tr></tbody>'));
+});
+
+test('renderMarkdownDocument renders headings and hides comments/definitions inside list items', () => {
+  const md = [
+    '- Item one',
+    '',
+    '  ### Nested Heading',
+    '',
+    '  <!-- hidden comment -->',
+    '',
+    '  [ref-link]: https://example.com',
+  ].join('\n');
+  const html = renderMarkdownDocument(md);
+  assert.ok(html.includes('<h3>Nested Heading</h3>'));
+  assert.ok(!html.includes('### Nested Heading'));
+  assert.ok(!html.includes('hidden comment'));
+  assert.ok(!html.includes('[ref-link]:'));
+});
