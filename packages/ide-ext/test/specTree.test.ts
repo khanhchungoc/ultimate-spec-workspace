@@ -4,7 +4,14 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { expandAncestorPaths, isInsideRoot, walkSpecTree } from '../src/specTree.ts';
+import {
+  expandAncestorPaths,
+  externalFileToken,
+  isInsideRoot,
+  resolveExternalAssetPath,
+  resolveExternalFilePath,
+  walkSpecTree,
+} from '../src/specTree.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -189,4 +196,33 @@ test('walkSpecTree marks symlinked directories with symlink: true', async () => 
     await fs.promises.rm(targetDir, { recursive: true, force: true });
   }
 });
+
+test('resolveExternalFilePath resolves only the explicitly opened external file', () => {
+  const externalPath = path.join(os.tmpdir(), 'outside-plan', 'plan.md');
+  const tok = externalFileToken(externalPath);
+  assert.deepEqual(resolveExternalFilePath(tok, externalPath), {
+    rootDir: path.dirname(path.resolve(externalPath)),
+    resolved: path.resolve(externalPath),
+  });
+  assert.equal(resolveExternalFilePath('/etc/passwd', externalPath), null);
+  assert.equal(resolveExternalFilePath('plan.md', externalPath), null);
+});
+
+test('resolveExternalAssetPath resolves relative assets inside external folder and blocks traversal', async () => {
+  const dir = makeTempDir('sb-external-asset-');
+  try {
+    const docPath = path.join(dir, 'plan.md');
+    const tok = externalFileToken(docPath);
+    assert.deepEqual(resolveExternalAssetPath('./diagram.png', tok, docPath), {
+      rootDir: dir,
+      resolved: path.join(dir, 'diagram.png'),
+    });
+    assert.equal(resolveExternalAssetPath('../secret.txt', tok, docPath), null);
+    assert.equal(resolveExternalAssetPath('/etc/passwd', tok, docPath), null);
+    assert.equal(resolveExternalAssetPath('./diagram.png', 'other.md', docPath), null);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
 
