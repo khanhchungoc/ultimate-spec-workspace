@@ -116,9 +116,6 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.avif',
   '.bmp',
   '.ico',
-  '.xlsx',
-  '.csv',
-  '.tsv',
   '.eml',
   '.msg',
 ]);
