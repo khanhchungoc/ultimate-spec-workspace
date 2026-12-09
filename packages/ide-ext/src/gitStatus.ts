@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -90,6 +92,62 @@ export async function resolveGitRepoRoot(gitPath: string, cwd: string): Promise<
   return top || null;
 }
 
+export async function hasGitRemote(gitPath: string, repoRoot: string): Promise<boolean> {
+  const res = await runGit(gitPath, ['remote'], repoRoot);
+  return res.code === 0 && res.stdout.trim().length > 0;
+}
+
+export async function getGitIdentity(gitPath: string, cwd: string): Promise<{ name: string; email: string }> {
+  const [nameRes, emailRes] = await Promise.all([
+    runGit(gitPath, ['config', 'user.name'], cwd),
+    runGit(gitPath, ['config', 'user.email'], cwd),
+  ]);
+  return {
+    name: nameRes.code === 0 ? nameRes.stdout.trim() : '',
+    email: emailRes.code === 0 ? emailRes.stdout.trim() : '',
+  };
+}
+
+export async function setGitIdentity(
+  gitPath: string,
+  cwd: string,
+  name: string,
+  email: string,
+  global = true
+): Promise<void> {
+  const scope = global ? ['--global'] : [];
+  await runGit(gitPath, ['config', ...scope, 'user.name', name.trim()], cwd);
+  await runGit(gitPath, ['config', ...scope, 'user.email', email.trim()], cwd);
+}
+
+export async function ensureGitIgnoreEntry(repoRoot: string, entry: string): Promise<void> {
+  const gitignorePath = path.join(repoRoot, '.gitignore');
+  let existing = '';
+  try {
+    existing = await fs.promises.readFile(gitignorePath, 'utf8');
+  } catch {
+    existing = '';
+  }
+  const lines = existing.split(/\r?\n/).map((l) => l.trim());
+  if (lines.includes(entry.trim())) return;
+  const prefix = existing && !existing.endsWith('\n') ? '\n' : '';
+  await fs.promises.writeFile(gitignorePath, `${existing}${prefix}${entry.trim()}\n`, 'utf8');
+}
+
+export async function initGitRepo(gitPath: string, folderPath: string): Promise<{ ok: boolean; error?: string }> {
+  const initRes = await runGit(gitPath, ['init'], folderPath);
+  if (initRes.code !== 0) {
+    return { ok: false, error: initRes.stderr.trim() || 'git init failed' };
+  }
+  await ensureGitIgnoreEntry(folderPath, '.spec-review/');
+  await runGit(gitPath, ['add', '-A'], folderPath);
+  const commitRes = await runGit(gitPath, ['commit', '--allow-empty', '-m', 'Initial version'], folderPath);
+  if (commitRes.code !== 0) {
+    return { ok: false, error: commitRes.stderr.trim() || 'Initial commit failed' };
+  }
+  return { ok: true };
+}
+
 export async function getGitWorkingChanges(
   gitPath: string,
   repoRoot: string,
@@ -103,8 +161,9 @@ export async function getGitWorkingChanges(
 export async function stageCommitAndPush(
   gitPath: string,
   repoRoot: string,
-  message: string
-): Promise<{ committed: boolean; pushed: boolean; error?: string }> {
+  message: string,
+  opts?: { push?: boolean }
+): Promise<{ committed: boolean; pushed: boolean; noRemote?: boolean; error?: string }> {
   const trimmed = message.trim();
   if (!trimmed) return { committed: false, pushed: false, error: 'Commit message is empty' };
 
@@ -120,6 +179,10 @@ export async function stageCommitAndPush(
       pushed: false,
       error: commitRes.stderr.trim() || commitRes.stdout.trim() || 'git commit failed',
     };
+  }
+
+  if (opts?.push === false) {
+    return { committed: true, pushed: false, noRemote: true };
   }
 
   const pushRes = await runGit(gitPath, ['push'], repoRoot);

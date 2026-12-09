@@ -108,6 +108,7 @@ export type FileMenuAction =
   | 'copyRelativePath'
   | 'bookmark'
   | 'searchFolder'
+  | 'initGit'
   | 'reveal'
   | 'rename'
   | 'delete';
@@ -132,6 +133,8 @@ export interface FileManageContext {
   onBookmark?: (path: string, kind: 'file' | 'dir') => void;
   /** Limit the address-bar search to a folder. */
   onSearchFolder?: (dirPath: string) => void;
+  isDirGitTracked?: (dirPath: string) => boolean;
+  onInitGit?: (dirPath: string) => void;
   /** Delegate the right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
   /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
@@ -416,6 +419,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     searchFolder: (row: Row) => {
       if (row.isDir) ctx.onSearchFolder?.(row.path);
     },
+    initGit: (row: Row) => {
+      if (row.isDir) ctx.onInitGit?.(row.path);
+    },
     reveal: (row: Row) => void fileOp({ op: 'reveal', path: row.path }),
     rename: (row: Row) => startRename(row),
     delete: (row: Row) => void run({ op: 'delete', paths: pathsFor(row) }),
@@ -465,6 +471,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         const groupStart = items.length;
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
+        if (ctx.onInitGit && row.isDir && ctx.isDirGitTracked && !ctx.isDirGitTracked(row.path)) {
+          items.push({ label: 'Turn on Version History', icon: 'git-branch', run: () => actions.initGit(row) });
+        }
         if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
         if (items.length > groupStart) items.push('sep');
       }
@@ -567,6 +576,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'duplicate':
       case 'bookmark':
       case 'searchFolder':
+      case 'initGit':
       case 'reveal':
       case 'rename':
       case 'delete':
@@ -591,6 +601,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       webviewSection: 'row',
       targetPath: row.path,
       isDir: row.isDir,
+      ...(row.isDir && ctx.isDirGitTracked ? { isGitTracked: ctx.isDirGitTracked(row.path) } : {}),
       multiSelect: selection.size > 1,
       preventDefaultContextMenuItems: true,
     });

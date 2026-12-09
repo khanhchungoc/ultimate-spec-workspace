@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../src/adapter.ts';
 import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
+import { isLikelyMediaFolder } from '../src/ui/gitSetupDialog.ts';
 
 test('gitStatusToMarkerKind maps all GitChangeStatus values', () => {
   assert.equal(gitStatusToMarkerKind('conflicted'), 'conflicted');
@@ -79,4 +80,12 @@ test('sortTreeNodes orders by updated time descending including folder newest de
     sorted[0].children?.map((n) => n.path),
     ['newer-dir/hot.md', 'newer-dir/mid.md']
   );
+});
+
+test('isLikelyMediaFolder identifies raw photo/media folders vs spec folders', () => {
+  assert.equal(isLikelyMediaFolder('photos'), true);
+  assert.equal(isLikelyMediaFolder('Images'), true);
+  assert.equal(isLikelyMediaFolder('workspace/assets'), true);
+  assert.equal(isLikelyMediaFolder('specs'), false);
+  assert.equal(isLikelyMediaFolder('requirements'), false);
 });

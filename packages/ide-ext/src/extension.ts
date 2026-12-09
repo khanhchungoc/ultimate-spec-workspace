@@ -15,7 +15,16 @@ import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader'
 import { safePostMessage } from './webviewPost';
 import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
-import { getGitWorkingChanges, resolveGitRepoRoot, stageCommitAndPush, type GitWorkingChange } from './gitStatus';
+import {
+  getGitIdentity,
+  getGitWorkingChanges,
+  hasGitRemote,
+  initGitRepo,
+  resolveGitRepoRoot,
+  setGitIdentity,
+  stageCommitAndPush,
+  type GitWorkingChange,
+} from './gitStatus';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import {
   createUndoHistoryStore,
@@ -1811,6 +1820,23 @@ function bindSpecBrowserWebview(
         case 'gitGetStatus':
           reply(true, await readWorkspaceGitStatus(fallbackRootDir));
           break;
+        case 'gitGetSetupState':
+          reply(true, await getGitSetupStateWorkspace(fallbackRootDir));
+          break;
+        case 'gitInitFolders':
+          reply(
+            true,
+            await initGitFoldersWorkspace(
+              fallbackRootDir,
+              Array.isArray(msg.paths) ? msg.paths.map(String) : [],
+              typeof msg.dontAskAgain === 'boolean' ? msg.dontAskAgain : undefined
+            )
+          );
+          break;
+        case 'gitSetSetupDontAsk':
+          await extensionContextRef?.globalState.update('baSpecBrowser.gitSetupDontAsk', Boolean(msg.value));
+          reply(true);
+          break;
         case 'gitCommitAndPush':
           reply(
             true,
@@ -2553,10 +2579,134 @@ async function commitAndPushWorkspace(
   }
 
   if (!message) return { committed: false, pushed: false, error: 'Commit message is required' };
-  const result = await stageCommitAndPush(gitPath, repoRoot, message);
+  const remoteExists = await hasGitRemote(gitPath, repoRoot);
+  if (remoteExists && extensionContextRef) {
+    const warned = extensionContextRef.globalState.get<boolean>('baSpecBrowser.pushWarningShown', false);
+    if (!warned) {
+      const picked = await vscode.window.showWarningMessage(
+        'This repository has a remote connected. Committing here will also push your changes to the remote.',
+        { modal: true },
+        'Commit & Push'
+      );
+      if (picked !== 'Commit & Push') {
+        return { committed: false, pushed: false, error: 'Commit & Push canceled' };
+      }
+      await extensionContextRef.globalState.update('baSpecBrowser.pushWarningShown', true);
+    }
+  }
+  const result = await stageCommitAndPush(gitPath, repoRoot, message, { push: remoteExists });
   if (result.committed && repoObj) repoObj.inputBox.value = '';
   scheduleGitStatusBroadcast(fallbackRootDir);
   return { ...result, message };
+}
+
+const GIT_SETUP_DONT_ASK_KEY = 'baSpecBrowser.gitSetupDontAsk';
+
+async function getGitSetupStateWorkspace(fallbackRootDir: string): Promise<{
+  gitInstalled: boolean;
+  dontAskAgain: boolean;
+  trackedRoots: string[];
+  untrackedFolders: Array<{ path: string; name: string }>;
+}> {
+  const dontAskAgain = Boolean(extensionContextRef?.globalState.get<boolean>(GIT_SETUP_DONT_ASK_KEY, false));
+  const gitPath = await resolveGitPath();
+  if (!gitPath) {
+    return { gitInstalled: false, dontAskAgain, trackedRoots: [], untrackedFolders: [] };
+  }
+  const roots = getWorkspaceRootDescriptors(fallbackRootDir);
+  const trackedRoots: string[] = [];
+  const untrackedFolders: Array<{ path: string; name: string }> = [];
+
+  for (const r of roots) {
+    const rootRel = roots.length > 1 ? r.prefix : '';
+    const repoRoot = await resolveGitRepoRoot(gitPath, r.rootPath).catch(() => null);
+    if (repoRoot) {
+      trackedRoots.push(rootRel);
+      continue;
+    }
+    let childDirs: fs.Dirent[] = [];
+    try {
+      const entries = await fs.promises.readdir(r.rootPath, { withFileTypes: true });
+      childDirs = entries.filter(
+        (e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)
+      );
+    } catch {
+      childDirs = [];
+    }
+    if (childDirs.length > 0) {
+      for (const d of childDirs) {
+        const childAbs = path.join(r.rootPath, d.name);
+        const childRel = rootRel ? `${rootRel}/${d.name}` : d.name;
+        const childRepo = await resolveGitRepoRoot(gitPath, childAbs).catch(() => null);
+        if (childRepo) trackedRoots.push(childRel);
+        else untrackedFolders.push({ path: childRel, name: childRel });
+      }
+    } else {
+      untrackedFolders.push({ path: rootRel, name: r.prefix || path.basename(r.rootPath) });
+    }
+  }
+
+  return { gitInstalled: true, dontAskAgain, trackedRoots, untrackedFolders };
+}
+
+async function initGitFoldersWorkspace(
+  fallbackRootDir: string,
+  relPaths: string[],
+  dontAskAgain?: boolean
+): Promise<{ initialized: string[]; error?: string }> {
+  if (dontAskAgain && extensionContextRef) {
+    await extensionContextRef.globalState.update(GIT_SETUP_DONT_ASK_KEY, true);
+  }
+  if (relPaths.length === 0) return { initialized: [] };
+  const gitPath = await resolveGitPath();
+  if (!gitPath) return { initialized: [], error: 'Git is not installed' };
+
+  const roots = getWorkspaceRootDescriptors(fallbackRootDir);
+  const resolveDirAbs = (rel: string): string | null => {
+    if (!rel) return roots[0]?.rootPath ?? fallbackRootDir;
+    return resolveWorkspaceDirOrPath(rel, fallbackRootDir);
+  };
+
+  const firstAbs = resolveDirAbs(relPaths[0]);
+  if (!firstAbs) return { initialized: [], error: 'Folder not found in workspace' };
+
+  const id = await getGitIdentity(gitPath, firstAbs);
+  if (!id.name || !id.email) {
+    const enteredName = await vscode.window.showInputBox({
+      title: 'Turn on Version History',
+      prompt: 'Enter your name (shown on saved document versions and comments)',
+      placeHolder: 'Alex Morgan',
+      ignoreFocusOut: true,
+    });
+    if (!enteredName?.trim()) return { initialized: [], error: 'Setup canceled' };
+    const cleanName = enteredName.trim();
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '.') || 'user';
+    const enteredEmail = await vscode.window.showInputBox({
+      title: 'Turn on Version History',
+      prompt: 'Enter your email (optional — press Enter for a local-only placeholder)',
+      value: `${slug}@local.spec`,
+      ignoreFocusOut: true,
+    });
+    const cleanEmail = enteredEmail?.trim() || `${slug}@local.spec`;
+    await setGitIdentity(gitPath, firstAbs, cleanName, cleanEmail, true);
+  }
+
+  const initialized: string[] = [];
+  for (const rel of relPaths) {
+    const abs = resolveDirAbs(rel);
+    if (!abs) continue;
+    const res = await initGitRepo(gitPath, abs);
+    if (!res.ok) {
+      return { initialized, error: res.error ?? `Failed to initialize ${rel || 'workspace'}` };
+    }
+    initialized.push(rel);
+  }
+
+  invalidateWorkspaceTree();
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+  specFilesView?.treeChanged();
+  scheduleGitStatusBroadcast(fallbackRootDir);
+  return { initialized };
 }
 
 async function collectFileMtimes(fallbackRootDir: string): Promise<Record<string, number>> {
@@ -2876,6 +3026,10 @@ export function activate(context: vscode.ExtensionContext) {
     },
     openNativeDiff: (relPath) => openNativeDiffForPath(relPath, sidebarRoot()),
     getGitStatus: () => readWorkspaceGitStatus(sidebarRoot()),
+    getGitSetupState: () => getGitSetupStateWorkspace(sidebarRoot()),
+    initGitFolders: (paths, dontAskAgain) => initGitFoldersWorkspace(sidebarRoot(), paths, dontAskAgain),
+    setGitSetupDontAsk: (value) =>
+      Promise.resolve(extensionContextRef?.globalState.update(GIT_SETUP_DONT_ASK_KEY, value)).then(() => undefined),
     commitAndPush: (opts) => commitAndPushWorkspace(sidebarRoot(), opts),
     getFileMtimes: () => collectFileMtimes(sidebarRoot()),
     openInNewTab: async (relPath, headingSlug) => {
@@ -3103,6 +3257,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           }),
         getFileAtCommit: (relativePath, hash) => callHost('gitGetFileAtCommit', { relativePath, hash }),
         getStatus: () => callHost('gitGetStatus'),
+        getSetupState: () => callHost('gitGetSetupState'),
+        initFolders: (paths, dontAskAgain) => callHost('gitInitFolders', { paths, dontAskAgain }),
+        setSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
         onStatusChanged: (cb) => {
           gitStatusListeners.add(cb);
           return () => gitStatusListeners.delete(cb);

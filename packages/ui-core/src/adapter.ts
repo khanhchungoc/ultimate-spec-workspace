@@ -123,8 +123,21 @@ export interface GitWorkingChange {
 export interface GitCommitAndPushResult {
   committed: boolean;
   pushed: boolean;
+  noRemote?: boolean;
   message?: string;
   error?: string;
+}
+
+export interface GitSetupFolder {
+  path: string;
+  name: string;
+}
+
+export interface GitSetupState {
+  gitInstalled: boolean;
+  dontAskAgain: boolean;
+  trackedRoots: string[];
+  untrackedFolders: GitSetupFolder[];
 }
 
 /** Read-only Git access (present when `capabilities.gitHistory` is true). */
@@ -138,6 +151,9 @@ export interface GitHistoryAccess {
   getStatus?(): Promise<GitWorkingChange[]>;
   onStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  getSetupState?(): Promise<GitSetupState>;
+  initFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
+  setSetupDontAsk?(value: boolean): Promise<void>;
 }
 
 export type CommentOrigin =

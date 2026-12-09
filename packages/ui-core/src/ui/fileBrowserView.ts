@@ -4,6 +4,7 @@ import type {
   FileOpResult,
   FileTreeNode,
   GitCommitAndPushResult,
+  GitSetupState,
   GitWorkingChange,
   ReviewSyncState,
   UserSettings,
@@ -39,6 +40,9 @@ export interface FileBrowserViewHost {
   open(relativePath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
   openNativeDiff?(relativePath: string): Promise<void>;
   getGitStatus?(): Promise<GitWorkingChange[]>;
+  getGitSetupState?(): Promise<GitSetupState>;
+  initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
+  setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
@@ -148,6 +152,9 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     open: (path, headingSlug, opts) => host.open(path, headingSlug, opts),
     openNativeDiff: host.openNativeDiff ? (path) => host.openNativeDiff!(path) : undefined,
     getGitStatus: host.getGitStatus ? () => host.getGitStatus!() : undefined,
+    getGitSetupState: host.getGitSetupState ? () => host.getGitSetupState!() : undefined,
+    initGitFolders: host.initGitFolders ? (paths, dontAsk) => host.initGitFolders!(paths, dontAsk) : undefined,
+    setGitSetupDontAsk: host.setGitSetupDontAsk ? (v) => host.setGitSetupDontAsk!(v) : undefined,
     onGitStatusChanged: host.onGitStatusChanged ? (cb) => host.onGitStatusChanged!(cb) : undefined,
     commitAndPush: host.commitAndPush ? (opts) => host.commitAndPush!(opts) : undefined,
     getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,

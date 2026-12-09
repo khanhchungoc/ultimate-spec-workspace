@@ -30,6 +30,7 @@ const MENU_ACTIONS = [
   'reveal',
   'bookmark',
   'searchFolder',
+  'initGit',
   'rename',
   'delete',
 ] as const;
@@ -65,6 +66,9 @@ export interface SpecFilesViewDeps {
   openInBrowser(relPath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): Promise<void>;
   openNativeDiff?(relPath: string): Promise<void>;
   getGitStatus?(): Promise<unknown>;
+  getGitSetupState?(): Promise<unknown>;
+  initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<unknown>;
+  setGitSetupDontAsk?(value: boolean): Promise<void>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<unknown>;
   getFileMtimes?(): Promise<Record<string, number>>;
   openInNewTab(relPath: string, headingSlug: string | null): Promise<void>;
@@ -252,6 +256,21 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return reply(true);
             case 'gitGetStatus':
               return reply(true, deps.getGitStatus ? await deps.getGitStatus() : []);
+            case 'gitGetSetupState':
+              return reply(true, deps.getGitSetupState ? await deps.getGitSetupState() : null);
+            case 'gitInitFolders':
+              return reply(
+                true,
+                deps.initGitFolders
+                  ? await deps.initGitFolders(
+                      Array.isArray(msg.paths) ? msg.paths.map(String) : [],
+                      typeof msg.dontAskAgain === 'boolean' ? msg.dontAskAgain : undefined
+                    )
+                  : { initialized: [] }
+              );
+            case 'gitSetSetupDontAsk':
+              await deps.setGitSetupDontAsk?.(Boolean(msg.value));
+              return reply(true);
             case 'gitCommitAndPush':
               return reply(
                 true,
@@ -430,6 +449,9 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       open: (relativePath, headingSlug, opts) => void callHost('open', { relativePath, headingSlug, opts }),
       openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
       getGitStatus: () => callHost('gitGetStatus'),
+      getGitSetupState: () => callHost('gitGetSetupState'),
+      initGitFolders: (paths, dontAskAgain) => callHost('gitInitFolders', { paths, dontAskAgain }),
+      setGitSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
       onGitStatusChanged: on('gitStatusChanged'),
       commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
       getFileMtimes: () => callHost('getFileMtimes'),
