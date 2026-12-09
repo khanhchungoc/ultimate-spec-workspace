@@ -10,9 +10,9 @@ export type FileMarkerKind = FileActivityKind | 'conflicted';
 
 // Same letters VS Code uses for source control: Added, Modified, Deleted, Conflict.
 export const FILE_CHANGE_MARKERS: Record<FileMarkerKind, { letter: string; label: string }> = {
-  created: { letter: 'A', label: 'New file' },
+  created: { letter: '(+)', label: 'New file' },
   changed: { letter: 'M', label: 'Updated' },
-  deleted: { letter: 'D', label: 'Deleted' },
+  deleted: { letter: '(-)', label: 'Deleted' },
   conflicted: { letter: '!', label: 'Merge conflict' },
 };
 

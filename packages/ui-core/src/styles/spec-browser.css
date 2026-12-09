@@ -1170,17 +1170,17 @@ body::-webkit-scrollbar-button,
 .sb-file-browser-view .sb-file-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
 }
 
 .sb-file-browser-view .sb-fb-outline {
   grid-column: 1 / -1;
-  grid-row: 3;
+  grid-row: 4;
 }
 
 .sb-file-browser-view .sb-fb-bookmarks {
   grid-column: 1 / -1;
-  grid-row: 4;
+  grid-row: 5;
 }
 
 .sb-file-browser-view .sb-drawer-header {
@@ -1192,19 +1192,25 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-file-browser-view .sb-drawer-header-actions {
-  grid-column: 2;
+  grid-column: 1 / -1;
   grid-row: 1;
-  padding-right: var(--space-8);
+  justify-content: flex-end;
+  padding: var(--space-4) var(--space-8);
 }
 
 .sb-file-browser-view .sb-fb-filter {
-  grid-column: 1;
-  grid-row: 1;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 0;
+}
+
+.sb-fb-filter[hidden] {
+  display: none;
 }
 
 .sb-file-browser-view .sb-tree-wrap {
   grid-column: 1 / -1;
-  grid-row: 2;
+  grid-row: 3;
 }
 
 .sb-fb-filter {
@@ -1717,6 +1723,17 @@ body::-webkit-scrollbar-button,
   --sb-change-color: var(--sb-remove);
 }
 
+.sb-tree-item.is-git-deleted .sb-tree-item-label {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+
+.sb-drawer-header-actions .sb-btn.sb-fb-changes-btn {
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px;
+}
+
 .sb-fb-changes-btn,
 .sb-fb-sort-btn {
   display: inline-flex;
@@ -1737,11 +1754,13 @@ body::-webkit-scrollbar-button,
   line-height: 1;
   padding: 2px 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--sb-fg) 12%, transparent);
+  background: var(--sb-accent);
+  color: var(--sb-on-accent, #ffffff);
 }
 
-.sb-fb-changes-btn[aria-pressed="true"] .sb-fb-changes-count {
-  background: color-mix(in srgb, var(--sb-accent) 22%, transparent);
+.sb-fb-changes-count[data-zero="true"] {
+  background: color-mix(in srgb, var(--sb-fg) 14%, transparent);
+  color: var(--sb-muted);
 }
 
 .sb-fb-changes-bar {

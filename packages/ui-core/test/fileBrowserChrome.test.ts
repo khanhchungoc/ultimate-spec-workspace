@@ -48,5 +48,9 @@ test('changed file gets a letter marker; its parent folder only a faint dot', ()
 test('updating files keep the pulse class', () => {
   const m = changeMarkerHtml(false, { kind: 'created', updating: true });
   assert.match(m.cls, /is-updating/);
-  assert.match(m.html, />A</);
+  assert.match(m.html, />\(\+\)</);
+  const d = changeMarkerHtml(false, { kind: 'deleted', updating: false });
+  assert.match(d.html, />\(\-\)</);
+  const c = changeMarkerHtml(false, { kind: 'conflicted', updating: false });
+  assert.match(c.html, />!</);
 });

@@ -210,14 +210,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-drawer-header-actions">
-        <button class="sb-btn sb-btn-compact sb-fb-changes-btn" type="button" aria-label="Show only uncommitted changes" aria-pressed="false" title="Show only uncommitted changes" hidden>${iconSvg('git-branch', 14)}<span class="sb-fb-changes-count">0</span></button>
+        <button class="sb-btn sb-btn-compact sb-fb-search-toggle" type="button" aria-label="Filter files" aria-pressed="false" title="Filter files">${iconSvg('search', 14)}</button>
+        <button class="sb-btn sb-btn-compact sb-fb-changes-btn" type="button" aria-label="Show only uncommitted changes" aria-pressed="false" title="Show only uncommitted changes" hidden>${iconSvg('git-branch', 14)}<span class="sb-fb-changes-count" data-zero="true">0</span></button>
         <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">${iconSvg('folder-plus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
       </div>
     </div>
-    <div class="sb-fb-filter">
+    <div class="sb-fb-filter" hidden>
       <span class="sb-fb-filter-icon" aria-hidden="true">${iconSvg('search', 14)}</span>
       <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false" />
       <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
@@ -250,6 +251,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
+  const searchToggleBtnEl = el.querySelector('.sb-fb-search-toggle') as HTMLButtonElement;
+  const filterRowEl = el.querySelector('.sb-fb-filter') as HTMLElement;
   const changesBtnEl = el.querySelector('.sb-fb-changes-btn') as HTMLButtonElement;
   const changesCountEl = el.querySelector('.sb-fb-changes-count') as HTMLElement;
   const sortBtnEl = el.querySelector('.sb-fb-sort-btn') as HTMLButtonElement;
@@ -266,6 +269,19 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
   const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
   const indexStatusEl = el.querySelector('.sb-fb-index-status') as HTMLElement | null;
+
+  searchToggleBtnEl.addEventListener('click', () => {
+    const opening = filterRowEl.hidden;
+    filterRowEl.hidden = !opening;
+    searchToggleBtnEl.setAttribute('aria-pressed', String(opening));
+    if (opening) {
+      searchEl.focus();
+    } else if (searchEl.value) {
+      searchEl.value = '';
+      filterClearEl.hidden = true;
+      render();
+    }
+  });
 
   changesBtnEl.hidden = !host.getGitStatus;
   sortBtnEl.hidden = !host.getFileMtimes;
@@ -373,6 +389,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function syncChangesUi() {
     const count = gitChangesMap.size;
     changesCountEl.textContent = String(count);
+    changesCountEl.dataset.zero = String(count === 0);
     changesBtnEl.setAttribute('aria-pressed', String(changesOnly));
     changesBtnEl.title = changesOnly
       ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'} (click to show all)`
@@ -814,6 +831,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const isActive = n.path === activePath;
     const activeCls = isActive ? ' active' : '';
     const marker = fileActivityMarker(n.path, false);
+    const gitDeletedCls = gitChangesMap.get(n.path)?.status === 'deleted' ? ' is-git-deleted' : '';
     if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
       // Ghost row: the file is gone from disk; click dismisses it.
       const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
@@ -823,7 +841,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
     const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
