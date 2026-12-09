@@ -152,6 +152,26 @@ test('real repo: log follows a rename, pages, reads old versions, guards input',
     assert.deepEqual(clean.commits.map((c) => c.subject), ['rename', 'second', 'first']);
     assert.equal(clean.changedSinceHead, false);
     assert.equal(clean.hasMore, false);
+    assert.deepEqual(clean.commits.map((c) => c.remoteSynced), [false, false, false]);
+
+    // Push to a bare remote and add one unpushed local commit
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-bare-'));
+    try {
+      execFileSync('git', ['init', '--bare', bare], { stdio: 'ignore' });
+      git('remote', 'add', 'origin', bare);
+      git('push', '-qu', 'origin', 'HEAD');
+      fs.writeFileSync(file, '# Spec\n\nv2.5 unpushed\n');
+      git('commit', '-qam', 'local-only');
+      const withRemote = await history.getLog(file);
+      assert.equal(withRemote.status, 'ok');
+      if (withRemote.status === 'ok') {
+        assert.deepEqual(withRemote.commits.map((c) => c.subject), ['local-only', 'rename', 'second', 'first']);
+        assert.deepEqual(withRemote.commits.map((c) => c.remoteSynced), [false, true, true, true]);
+      }
+      git('reset', '--hard', 'HEAD~1');
+    } finally {
+      fs.rmSync(bare, { recursive: true, force: true });
+    }
 
     assert.equal(await history.getFileAtCommit(file, clean.commits[2].hash), '# Spec\n\nv1 MUST\n');
     assert.equal(await history.getFileAtCommit(file, clean.commits[1].hash), '# Spec\n\nv2 SHOULD\n');

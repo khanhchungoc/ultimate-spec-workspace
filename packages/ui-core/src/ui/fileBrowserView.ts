@@ -3,6 +3,9 @@ import type {
   FileOp,
   FileOpResult,
   FileTreeNode,
+  GitCommitAndPushResult,
+  GitSetupState,
+  GitWorkingChange,
   ReviewSyncState,
   UserSettings,
 } from '../adapter.ts';
@@ -34,7 +37,15 @@ export interface FileBrowserViewHost {
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
   /** Open the file in the spec browser (optionally at a heading). */
-  open(relativePath: string, headingSlug: string | null): void;
+  open(relativePath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
+  openNativeDiff?(relativePath: string): Promise<void>;
+  getGitStatus?(): Promise<GitWorkingChange[]>;
+  getGitSetupState?(): Promise<GitSetupState>;
+  initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
+  setGitSetupDontAsk?(value: boolean): Promise<void>;
+  onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  getFileMtimes?(): Promise<Record<string, number>>;
   /** Open the file in a new spec browser tab (optionally at a heading). */
   openInNewTab?(relativePath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Promise<UserSettings>;
@@ -138,7 +149,17 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     listTree: () => host.listTree(),
     listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     readText: (path) => host.readFile(path),
-    open: (path, headingSlug) => host.open(path, headingSlug),
+    open: (path, headingSlug, opts) => host.open(path, headingSlug, opts),
+    openNativeDiff: host.openNativeDiff ? (path) => host.openNativeDiff!(path) : undefined,
+    getGitStatus: host.getGitStatus ? () => host.getGitStatus!() : undefined,
+    getGitSetupState: host.getGitSetupState ? () => host.getGitSetupState!() : undefined,
+    initGitFolders: host.initGitFolders ? (paths, dontAsk) => host.initGitFolders!(paths, dontAsk) : undefined,
+    setGitSetupDontAsk: host.setGitSetupDontAsk ? (v) => host.setGitSetupDontAsk!(v) : undefined,
+    onGitStatusChanged: host.onGitStatusChanged ? (cb) => host.onGitStatusChanged!(cb) : undefined,
+    commitAndPush: host.commitAndPush ? (opts) => host.commitAndPush!(opts) : undefined,
+    getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,
+    saveFileSort: (fileSort) => updateSettings({ fileSort }),
+    showNotice: host.showNotice ? (msg) => host.showNotice!(msg) : undefined,
     openInNewTab: host.openInNewTab ? (path, headingSlug) => void host.openInNewTab!(path, headingSlug) : undefined,
     saveExpandedDirs: (dirs) => {
       settings = { ...settings, expandedDirs: dirs };
@@ -262,6 +283,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     settings = { ...next, ideTheme };
     applyTheme();
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
+    if (next.fileSort) browser.setFileSort?.(next.fileSort);
     syncBookmarks();
     syncBookmarksState();
   });
@@ -273,6 +295,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     applyTheme();
     browser.setExpandedDirs(settings.expandedDirs);
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
+    if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     syncBookmarks();
     syncBookmarksState();
     if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());

@@ -158,6 +158,10 @@
         "title": "Search in This Folder"
       },
       {
+        "command": "baSpecBrowser.ctx.initGit",
+        "title": "Turn on Version History"
+      },
+      {
         "command": "baSpecBrowser.ctx.rename",
         "title": "Rename…"
       },
@@ -237,6 +241,11 @@
           "group": "4_reveal@3"
         },
         {
+          "command": "baSpecBrowser.ctx.initGit",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !isGitTracked && !multiSelect",
+          "group": "4_reveal@4"
+        },
+        {
           "command": "baSpecBrowser.ctx.rename",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "5_modify@1"
@@ -302,6 +311,10 @@
         },
         {
           "command": "baSpecBrowser.ctx.searchFolder",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.initGit",
           "when": "false"
         },
         {
