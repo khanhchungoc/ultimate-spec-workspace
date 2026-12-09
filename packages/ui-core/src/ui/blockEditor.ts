@@ -1,5 +1,5 @@
 import type { SpecBlock } from '../markdown/parser.ts';
-import { escapeHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
+import { escapeHtml, renderInlineMarkdown, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import type { HistoryPushOptions } from './documentHistory.ts';
@@ -59,6 +59,8 @@ export interface BlockEditorCallbacks {
   ) => boolean;
   /** Paragraph blocks only: live Markdown trigger (`# `, `- `, `1. `, `- [ ] `, `> `, `---`, ```` ``` ````). */
   onLiveBlockConvert?: (markdown: string, trigger: LiveMarkdownTrigger) => boolean;
+  /** Rich-text blocks: paste multi-line or block-level Markdown into the document. */
+  onPasteMarkdown?: (beforeMd: string, pastedMd: string, afterMd: string) => boolean;
   /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
   initialPoint?: { x: number; y: number };
   /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
@@ -1057,7 +1059,79 @@ export function mountVisualBlockEditor(
     }
   };
 
+  const onPaste = (e: ClipboardEvent) => {
+    const rawPasted = e.clipboardData?.getData('text/plain') ?? '';
+    if (!rawPasted) return;
+    const pastedMd = rawPasted.replace(/\r\n/g, '\n');
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (!sel || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    if (!targetEl.contains(range.commonAncestorContainer)) return;
+
+    const hasNewline = pastedMd.includes('\n');
+    const startsWithBlockMarker = /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|---+\s*$|\|.*\|)/.test(pastedMd);
+
+    if ((hasNewline || startsWithBlockMarker) && callbacks.onPasteMarkdown) {
+      const marker = '\uE000SB_PASTE\uE000';
+      const workingRange = range.cloneRange();
+      workingRange.deleteContents();
+      const markerNode = document.createTextNode(marker);
+      workingRange.insertNode(markerNode);
+      const serialized = htmlToMarkdown(blockEl, block.type);
+      const markerIdx = serialized.indexOf(marker);
+      if (markerIdx !== -1) {
+        const beforeMd = serialized.slice(0, markerIdx);
+        const afterMd = serialized.slice(markerIdx + marker.length);
+        // Only treat single-line block markers as block paste when at the start of the block.
+        if (hasNewline || !beforeMd.trim()) {
+          if (callbacks.onPasteMarkdown(beforeMd, pastedMd, afterMd)) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+      markerNode.remove();
+    }
+
+    if (!hasNewline) {
+      e.preventDefault();
+      range.deleteContents();
+      const hasInlineMd = /(\*\*|__|~~|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*|_[^_]+_)/.test(pastedMd);
+      let lastInserted: Node | null = null;
+      if (hasInlineMd) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderInlineMarkdown(pastedMd, false);
+        const frag = document.createDocumentFragment();
+        while (tmp.firstChild) {
+          lastInserted = tmp.firstChild;
+          frag.appendChild(tmp.firstChild);
+        }
+        if (lastInserted) {
+          range.insertNode(frag);
+        } else {
+          const txt = document.createTextNode(pastedMd);
+          lastInserted = txt;
+          range.insertNode(txt);
+        }
+      } else {
+        const txt = document.createTextNode(pastedMd);
+        lastInserted = txt;
+        range.insertNode(txt);
+      }
+      if (lastInserted) {
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(lastInserted);
+        afterRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(afterRange);
+      }
+      checkVisualDirty({ coalesce: false, kind: 'discrete' });
+    }
+  };
+
   targetEl.addEventListener('input', (e) => onVisualInput(e));
+  targetEl.addEventListener('paste', onPaste);
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -1066,6 +1140,7 @@ export function mountVisualBlockEditor(
     targetEl.removeEventListener('mouseup', updatePos);
     targetEl.removeEventListener('click', onClickCaret);
     targetEl.removeEventListener('input', onVisualInput);
+    targetEl.removeEventListener('paste', onPaste);
     targetEl.removeEventListener('keydown', onKeyDown);
     cleanupToolbar(toolbar, callbacks.toolbarHost);
     targetEl.style.display = '';
