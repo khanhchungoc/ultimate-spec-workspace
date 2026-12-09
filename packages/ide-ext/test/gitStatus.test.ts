@@ -10,6 +10,7 @@ import {
   getGitWorkingChanges,
   hasGitRemote,
   initGitRepo,
+  mapRepoChangesToWorkspaceRoot,
   parseGitStatusPorcelain,
   resolveGitRepoRoot,
   setGitIdentity,
@@ -201,4 +202,60 @@ test('suggestCommitMessage builds concise prefilled messages from working change
     'Update a.md, b.md (+1 more)'
   );
 });
+
+test('mapRepoChangesToWorkspaceRoot rebases ancestor repo changes and filters outside files', () => {
+  const repoRoot = '/tmp/monorepo';
+  const workspaceRoot = '/tmp/monorepo/apps/docs';
+  const changes = [
+    { path: 'apps/docs/guide.md', status: 'modified' as const, staged: false },
+    { path: 'apps/docs/nested/api.md', status: 'untracked' as const, staged: false },
+    { path: 'apps/web/index.ts', status: 'modified' as const, staged: true },
+    { path: 'README.md', status: 'modified' as const, staged: false },
+  ];
+
+  // Single-root workspace (no prefix)
+  assert.deepEqual(mapRepoChangesToWorkspaceRoot(changes, repoRoot, workspaceRoot), [
+    { path: 'guide.md', status: 'modified', staged: false },
+    { path: 'nested/api.md', status: 'untracked', staged: false },
+  ]);
+
+  // Multi-root workspace (with folder prefix)
+  assert.deepEqual(mapRepoChangesToWorkspaceRoot(changes, repoRoot, workspaceRoot, 'docs'), [
+    { path: 'docs/guide.md', status: 'modified', staged: false },
+    { path: 'docs/nested/api.md', status: 'untracked', staged: false },
+  ]);
+
+  // Same root (repoRoot === workspaceRoot)
+  assert.deepEqual(mapRepoChangesToWorkspaceRoot(changes, repoRoot, repoRoot, 'mono'), [
+    { path: 'mono/apps/docs/guide.md', status: 'modified', staged: false },
+    { path: 'mono/apps/docs/nested/api.md', status: 'untracked', staged: false },
+    { path: 'mono/apps/web/index.ts', status: 'modified', staged: true },
+    { path: 'mono/README.md', status: 'modified', staged: false },
+  ]);
+
+  // Disjoint workspace outside repoRoot
+  assert.deepEqual(mapRepoChangesToWorkspaceRoot(changes, repoRoot, '/tmp/other-repo'), []);
+});
+
+test('mapRepoChangesToWorkspaceRoot handles symlinked workspaceRoot inside repoRoot', async () => {
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitmap-'));
+  try {
+    const repoRoot = path.join(tmp, 'repo');
+    const subDir = path.join(repoRoot, 'sub');
+    const linkDir = path.join(tmp, 'link-sub');
+    await fs.promises.mkdir(subDir, { recursive: true });
+    await fs.promises.symlink(subDir, linkDir);
+
+    const changes = [
+      { path: 'sub/a.md', status: 'modified' as const, staged: false },
+      { path: 'other/b.md', status: 'modified' as const, staged: false },
+    ];
+    assert.deepEqual(mapRepoChangesToWorkspaceRoot(changes, repoRoot, linkDir), [
+      { path: 'a.md', status: 'modified', staged: false },
+    ]);
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+});
+
 

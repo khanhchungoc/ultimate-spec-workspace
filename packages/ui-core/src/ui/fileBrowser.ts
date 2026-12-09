@@ -1290,7 +1290,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : cachedTreeMaxDepth;
     renderNow = Date.now();
     renderedMtimes = new Map<string, number>();
-    let viewTree = mergeDeletedFiles(cachedTree, deleted);
+    const deletedSet = new Set(deleted);
+    if (changesOnly) {
+      for (const [p, c] of gitChangesMap) {
+        if (c.status === 'deleted') deletedSet.add(p);
+      }
+    }
+    let viewTree = mergeDeletedFiles(cachedTree, [...deletedSet]);
     let conflictsHtml = '';
     let hasNonConflictChanges = false;
     if (changesOnly) {

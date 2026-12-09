@@ -21,6 +21,7 @@ import {
   getGitWorkingChanges,
   hasGitRemote,
   initGitRepo,
+  mapRepoChangesToWorkspaceRoot,
   resolveGitRepoRoot,
   setGitIdentity,
   stageCommitAndPush,
@@ -2608,28 +2609,61 @@ async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorki
   const gitPath = await resolveGitPath();
   if (!gitPath) return [];
   const roots = getWorkspaceRootDescriptors(fallbackRootDir);
-  const resolvedRoots = await Promise.all(
-    roots.map(async (r) => ({
-      prefix: roots.length > 1 ? r.prefix : '',
-      repoRoot: await resolveCachedGitRepoRoot(gitPath, r.rootPath),
-    }))
+  const targets: Array<{ repoRoot: string; workspaceRoot: string; prefix: string }> = [];
+  const seenTargets = new Set<string>();
+  const addTarget = (repoRoot: string, workspaceRoot: string, prefix: string) => {
+    const key = `${repoRoot}\0${workspaceRoot}\0${prefix}`;
+    if (seenTargets.has(key)) return;
+    seenTargets.add(key);
+    targets.push({ repoRoot, workspaceRoot, prefix });
+  };
+
+  await Promise.all(
+    roots.map(async (r) => {
+      const folderPrefix = roots.length > 1 ? r.prefix : '';
+      const repoRoot = await resolveCachedGitRepoRoot(gitPath, r.rootPath);
+      if (repoRoot) {
+        addTarget(repoRoot, r.rootPath, folderPrefix);
+        return;
+      }
+      let childDirs: fs.Dirent[] = [];
+      try {
+        const entries = await fs.promises.readdir(r.rootPath, { withFileTypes: true });
+        childDirs = entries.filter(
+          (e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)
+        );
+      } catch {
+        childDirs = [];
+      }
+      const CONCURRENCY = 8;
+      for (let i = 0; i < childDirs.length; i += CONCURRENCY) {
+        const batch = childDirs.slice(i, i + CONCURRENCY);
+        await Promise.all(
+          batch.map(async (d) => {
+            const childAbs = path.join(r.rootPath, d.name);
+            const childRepo = await resolveCachedGitRepoRoot(gitPath, childAbs);
+            if (!childRepo) return;
+            const childPrefix = folderPrefix ? `${folderPrefix}/${d.name}` : d.name;
+            addTarget(childRepo, childAbs, childPrefix);
+          })
+        );
+      }
+    })
   );
-  const seenRepos = new Set<string>();
-  const targets: Array<{ repoRoot: string; prefix: string }> = [];
-  for (const item of resolvedRoots) {
-    if (!item.repoRoot) continue;
-    const key = `${item.repoRoot}\0${item.prefix}`;
-    if (seenRepos.has(key)) continue;
-    seenRepos.add(key);
-    targets.push({ repoRoot: item.repoRoot, prefix: item.prefix });
-  }
+
   if (targets.length === 0) return [];
-  const batches = await Promise.all(
-    targets.map((t) => getGitWorkingChanges(gitPath, t.repoRoot, t.prefix))
+  const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
+  const rawByRepo = new Map<string, GitWorkingChange[]>();
+  await Promise.all(
+    uniqueRepos.map(async (repoRoot) => {
+      rawByRepo.set(repoRoot, await getGitWorkingChanges(gitPath, repoRoot));
+    })
   );
+
   const byPath = new Map<string, GitWorkingChange>();
-  for (const changes of batches) {
-    for (const c of changes) {
+  for (const t of targets) {
+    const raw = rawByRepo.get(t.repoRoot) ?? [];
+    for (const c of mapRepoChangesToWorkspaceRoot(raw, t.repoRoot, t.workspaceRoot, t.prefix)) {
       if (!byPath.has(c.path)) byPath.set(c.path, c);
     }
   }
