@@ -2084,6 +2084,8 @@ body::-webkit-scrollbar-button,
 .sb-tree-file-icon[data-tone="diagram"] { color: var(--sb-ft-diagram); }
 .sb-tree-file-icon[data-tone="code"] { color: var(--sb-ft-code); }
 .sb-tree-file-icon[data-tone="image"] { color: var(--sb-ft-image); }
+.sb-tree-file-icon[data-tone="pdf"] { color: var(--sb-danger); }
+.sb-tree-file-icon[data-tone="ppt"] { color: var(--sb-warn); }
 
 .sb-tree-children {
   position: relative;
