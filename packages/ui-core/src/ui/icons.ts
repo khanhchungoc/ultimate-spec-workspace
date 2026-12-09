@@ -45,6 +45,9 @@ export type IconName =
   | 'folder-open'
   | 'file'
   | 'file-code'
+  | 'file-pdf'
+  | 'file-word'
+  | 'file-ppt'
   | 'mail'
   | 'fit-width'
   | 'reply'
@@ -160,6 +163,12 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   'file-code':
     '<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>',
+  'file-pdf':
+    '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 17v-5h2a1.5 1.5 0 0 1 0 3H8"/><path d="M14 12v5"/><path d="M14 12h2.5"/><path d="M14 14.5h2"/>',
+  'file-word':
+    '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 12h8"/><path d="M8 15.5h8"/><path d="M8 19h5"/>',
+  'file-ppt':
+    '<path d="M2 4h20"/><rect width="18" height="12" x="3" y="4" rx="2"/><path d="M12 16v4"/><path d="m8 20 4-4 4 4"/>',
   mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   'fit-width':
     '<path d="M2 5v14"/><path d="M22 5v14"/><path d="M6 12h12"/><path d="m9 9-3 3 3 3"/><path d="m15 9 3 3-3 3"/>',
@@ -234,8 +243,19 @@ const FILE_TYPE_ICONS: Record<string, IconName> = {
   ico: 'image',
   xlsx: 'table',
   xls: 'table',
+  xlsm: 'table',
+  xlsb: 'table',
+  ods: 'table',
   csv: 'table',
   tsv: 'table',
+  pdf: 'file-pdf',
+  doc: 'file-word',
+  docx: 'file-word',
+  odt: 'file-word',
+  rtf: 'file-word',
+  ppt: 'file-ppt',
+  pptx: 'file-ppt',
+  odp: 'file-ppt',
   mmd: 'diagram',
   mermaid: 'diagram',
   drawio: 'diagram',
@@ -272,11 +292,14 @@ export function getFileTreeIconName(filePath: string): IconName {
   return FILE_TYPE_ICONS[ext] ?? 'file';
 }
 
-export type FileTreeIconTone = 'doc' | 'data' | 'diagram' | 'code' | 'image' | 'other';
+export type FileTreeIconTone = 'doc' | 'data' | 'diagram' | 'code' | 'image' | 'pdf' | 'ppt' | 'other';
 
 const FILE_TREE_TONES: Record<string, FileTreeIconTone> = {
   md: 'doc', markdown: 'doc', mdx: 'doc', txt: 'doc', eml: 'doc', msg: 'doc',
-  csv: 'data', tsv: 'data', xlsx: 'data', xls: 'data', json: 'data', yaml: 'data', yml: 'data',
+  doc: 'doc', docx: 'doc', odt: 'doc', rtf: 'doc',
+  pdf: 'pdf',
+  ppt: 'ppt', pptx: 'ppt', odp: 'ppt',
+  csv: 'data', tsv: 'data', xlsx: 'data', xls: 'data', xlsm: 'data', xlsb: 'data', ods: 'data', json: 'data', yaml: 'data', yml: 'data',
   bpmn: 'diagram', dmn: 'diagram', drawio: 'diagram', mmd: 'diagram', mermaid: 'diagram',
   puml: 'diagram', excalidraw: 'diagram',
   html: 'code', proto: 'code', ts: 'code', tsx: 'code', js: 'code', jsx: 'code', py: 'code',

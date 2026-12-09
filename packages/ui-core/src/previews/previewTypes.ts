@@ -93,8 +93,10 @@ export function isPlainTextFile(relativePath: string): boolean {
  * Links and embeds inside a spec are not affected.
  */
 export function isSpecBrowserFile(relativePath: string): boolean {
+  const kind = classifyPreviewFile(relativePath);
+  if (kind === 'spreadsheet' || kind === 'delimited') return false;
   return (
-    classifyPreviewFile(relativePath) !== 'markdown' ||
+    kind !== 'markdown' ||
     (SPEC_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(relativePath))
   );
 }

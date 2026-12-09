@@ -14,6 +14,9 @@ test('getFileTreeIconName maps folders and file types to crisp icons', () => {
   assert.equal(getFileTreeIconName('docs/spec.md'), 'files');
   assert.equal(getFileTreeIconName('assets/hero.png'), 'image');
   assert.equal(getFileTreeIconName('data/budget.xlsx'), 'table');
+  assert.equal(getFileTreeIconName('docs/manual.pdf'), 'file-pdf');
+  assert.equal(getFileTreeIconName('docs/brief.docx'), 'file-word');
+  assert.equal(getFileTreeIconName('decks/roadmap.pptx'), 'file-ppt');
   assert.equal(getFileTreeIconName('diagrams/flow.mmd'), 'diagram');
   assert.equal(getFileTreeIconName('mail/thread.eml'), 'mail');
   assert.equal(getFileTreeIconName('src/app.ts'), 'file-code');
