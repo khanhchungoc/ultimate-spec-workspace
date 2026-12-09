@@ -6,6 +6,7 @@ import { iconSvg } from './icons.ts';
 export interface DocumentStats {
   lines: number;
   words: number;
+  tokens: number;
 }
 
 export interface FileMetadataEntry {
@@ -32,14 +33,15 @@ export interface CreateFileMetadataSectionOptions {
 }
 
 /**
- * Computes line and word counts for a text document.
+ * Computes line, word, and estimated AI token counts (~4 chars/token) for a text document.
  */
 export function computeDocumentStats(text: string): DocumentStats {
-  if (!text) return { lines: 0, words: 0 };
+  if (!text) return { lines: 0, words: 0, tokens: 0 };
   const lines = text.split(/\r?\n/).length;
   const trimmed = text.trim();
   const words = trimmed ? trimmed.split(/\s+/).length : 0;
-  return { lines, words };
+  const tokens = Math.max(1, Math.ceil(text.length / 4));
+  return { lines, words, tokens };
 }
 
 /**
@@ -78,13 +80,16 @@ export function buildFileMetadataEntries(input: BuildFileMetadataInput): FileMet
     modifiedMuted = true;
   }
 
+  const tokenValue = stats.tokens === 0 ? '0' : `~${stats.tokens.toLocaleString()}`;
+  const tokenTitle = `Estimated ~${stats.tokens.toLocaleString()} tokens (~4 chars/token, ${input.text.length.toLocaleString()} chars)`;
+
   return [
     { key: 'name', label: 'Name', value: name, title: name },
-    { key: 'path', label: 'Path', value: input.relativePath, title: input.relativePath },
     { key: 'size', label: 'Size', value: sizeValue, title: sizeTitle, muted: sizeMuted },
     { key: 'modified', label: 'Modified', value: modifiedValue, title: modifiedTitle, muted: modifiedMuted },
     { key: 'lines', label: 'Lines', value: stats.lines.toLocaleString() },
     { key: 'words', label: 'Words', value: stats.words.toLocaleString() },
+    { key: 'tokens', label: 'Token size (est.)', value: tokenValue, title: tokenTitle },
   ];
 }
 
@@ -96,7 +101,7 @@ export function renderFileMetadataRowsHtml(entries: FileMetadataEntry[]): string
     .map((entry) => {
       const valClass = entry.muted ? 'sb-file-meta-val sb-file-meta-val-muted' : 'sb-file-meta-val';
       const titleAttr = entry.title ? ` title="${escapeHtml(entry.title)}"` : '';
-      if (entry.key === 'name' || entry.key === 'path') {
+      if (entry.key === 'name') {
         const copyLabel = `Copy ${entry.label}`;
         return `<dt class="sb-file-meta-key">${escapeHtml(entry.label)}</dt><dd class="${valClass} sb-file-meta-val-copyable"${titleAttr}><span class="sb-file-meta-val-text">${escapeHtml(entry.value)}</span><button type="button" class="sb-file-meta-copy-btn" data-copy-value="${escapeHtml(entry.value)}" aria-label="${escapeHtml(copyLabel)}" title="${escapeHtml(copyLabel)}">${iconSvg('copy', 12)}</button></dd>`;
       }

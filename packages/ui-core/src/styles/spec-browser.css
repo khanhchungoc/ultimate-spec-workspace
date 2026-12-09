@@ -3011,8 +3011,8 @@ body::-webkit-scrollbar-button,
 .sb-file-meta-grid {
   margin: 0;
   display: grid;
-  grid-template-columns: minmax(76px, auto) 1fr;
-  gap: var(--space-8) var(--space-12);
+  grid-template-columns: 72px 1fr;
+  gap: var(--space-8) var(--space-8);
   align-items: baseline;
 }
 
