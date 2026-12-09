@@ -1569,3 +1569,65 @@ test('mountVisualBlockEditor places code textarea caret at clicked character off
   });
 });
 
+test('mountVisualBlockEditor pastes inline Markdown as formatted HTML and delegates multi-line Markdown', () => {
+  withMockDom((doc, sel) => {
+    const blockEl = doc.createElement('div');
+    blockEl.className = 'sb-block';
+    const p = doc.createElement('p');
+    const txt = doc.createTextNode('Hello ');
+    p.appendChild(txt);
+    blockEl.appendChild(p);
+    doc.body.appendChild(blockEl);
+
+    const pastedBlocks: Array<{ before: string; pasted: string; after: string }> = [];
+    const handle = mountVisualBlockEditor(
+      blockEl as any,
+      { id: 'p1', type: 'paragraph', startLine: 1, endLine: 1, raw: 'Hello ' },
+      {
+        onSave: () => {},
+        onCancel: () => {},
+        onPasteMarkdown: (before, pasted, after) => {
+          pastedBlocks.push({ before, pasted, after });
+          return true;
+        },
+      }
+    );
+
+    const range = doc.createRange();
+    range.setStart(txt, 6);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const inlinePasteEvent: any = {
+      type: 'paste',
+      target: p,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      clipboardData: {
+        getData: (t: string) => (t === 'text/plain' ? '**world**' : ''),
+      },
+    };
+    p.dispatchEvent(inlinePasteEvent);
+    assert.equal(inlinePasteEvent.defaultPrevented, true);
+
+    p.dispatchEvent({
+      type: 'paste',
+      target: p,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      clipboardData: {
+        getData: (t: string) => (t === 'text/plain' ? '# Heading\n\n- item 1' : ''),
+      },
+    } as any);
+    assert.equal(pastedBlocks.length, 1);
+    assert.equal(pastedBlocks[0].pasted, '# Heading\n\n- item 1');
+
+    handle.cancel();
+  });
+});
+
