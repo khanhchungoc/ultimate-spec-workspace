@@ -126,6 +126,43 @@ export function isInsideRoot(targetPath: string, rootDir: string): boolean {
   return isPathWithin(realTarget, realRoot);
 }
 
+/** Stable slash-normalized token representing an explicitly opened external file. */
+export function externalFileToken(fsPath: string): string {
+  return normalizeSlashes(path.resolve(fsPath));
+}
+
+/**
+ * Resolves `relPath` ONLY when it matches the explicitly opened `externalFilePath`.
+ * Prevents arbitrary absolute-path reads while letting an external custom-editor tab read/save its own file.
+ */
+export function resolveExternalFilePath(
+  relPath: string,
+  externalFilePath: string
+): { rootDir: string; resolved: string } | null {
+  if (!relPath || !externalFilePath) return null;
+  const resolved = path.resolve(externalFilePath);
+  if (normalizeSlashes(relPath) !== normalizeSlashes(resolved)) return null;
+  return { rootDir: path.dirname(resolved), resolved };
+}
+
+/**
+ * Resolves a relative asset/link (`relPath`) referenced from an explicitly opened external document,
+ * staying inside that external document's parent folder.
+ */
+export function resolveExternalAssetPath(
+  relPath: string,
+  docRelativePath: string | undefined,
+  externalFilePath: string
+): { rootDir: string; resolved: string } | null {
+  if (!relPath || path.isAbsolute(relPath) || !externalFilePath) return null;
+  const resolvedExternal = path.resolve(externalFilePath);
+  const externalTok = normalizeSlashes(resolvedExternal);
+  if (docRelativePath && normalizeSlashes(docRelativePath) !== externalTok) return null;
+  const rootDir = path.dirname(resolvedExternal);
+  const resolved = path.resolve(rootDir, relPath);
+  return isInsideRoot(resolved, rootDir) ? { rootDir, resolved } : null;
+}
+
 /** Return filesystem metadata without a separate existence probe. */
 export async function statAsync(fsPath: string): Promise<fs.Stats | undefined> {
   try {

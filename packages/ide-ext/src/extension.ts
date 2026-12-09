@@ -9,7 +9,7 @@ import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
-import { isInsideRoot, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
+import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
@@ -1259,10 +1259,20 @@ function bindSpecBrowserWebview(
   fallbackRootDir: string,
   initialRelPath: string,
   retainsContext: boolean,
-  onDispose?: () => void
+  onDispose?: () => void,
+  externalFilePath?: string
 ): void {
   startWorkspaceServices?.();
   let currentRelPath = initialRelPath;
+  const resolvePanelPath = (rel: string): ResolvedWorkspacePath | null =>
+    (externalFilePath ? resolveExternalFilePath(rel, externalFilePath) : null) ??
+    resolveWorkspacePath(rel, fallbackRootDir);
+  const resolvePanelReadablePath = async (
+    rel: string,
+    docRel: string | undefined
+  ): Promise<ResolvedWorkspacePath | null> =>
+    (externalFilePath ? resolveExternalAssetPath(rel, docRel ?? currentRelPath, externalFilePath) : null) ??
+    resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
   // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
   const panelWebview = webviewPanel.webview;
   let searchAbort: AbortController | null = null;
@@ -1288,6 +1298,9 @@ function bindSpecBrowserWebview(
   if (localResourceRoots.length === 1) {
     localResourceRoots.push(vscode.Uri.file(fallbackRootDir));
   }
+  if (externalFilePath) {
+    localResourceRoots.push(vscode.Uri.file(path.dirname(path.resolve(externalFilePath))));
+  }
 
   // Required by Cursor & VS Code
   webviewPanel.webview.options = {
@@ -1298,7 +1311,7 @@ function bindSpecBrowserWebview(
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
   specBrowserWebviews.add(webviewPanel.webview);
   aliveSpecPanels.add(webviewPanel);
-  const initialTarget = initialRelPath ? resolveWorkspacePath(initialRelPath, fallbackRootDir) : null;
+  const initialTarget = initialRelPath ? resolvePanelPath(initialRelPath) : null;
   const tabUndoKeys = new Map<string, string>();
   if (initialRelPath && initialTarget) {
     tabUndoKeys.set(initialRelPath, normalizeFsKey(initialTarget.resolved));
@@ -1449,7 +1462,7 @@ function bindSpecBrowserWebview(
               }
             }
           }
-          const target = activePath ? resolveWorkspacePath(activePath, fallbackRootDir) : null;
+          const target = activePath ? resolvePanelPath(activePath) : null;
           const fsKey = target ? normalizeFsKey(target.resolved) : '';
           const initialHeading = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
           if (fsKey) pendingHeadingByPath.delete(fsKey);
@@ -1525,7 +1538,7 @@ function bindSpecBrowserWebview(
           break;
         case 'readFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
-          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          const target = resolvePanelPath(rel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1536,7 +1549,7 @@ function bindSpecBrowserWebview(
         case 'readTextFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1547,7 +1560,7 @@ function bindSpecBrowserWebview(
         case 'readBinary': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1558,7 +1571,7 @@ function bindSpecBrowserWebview(
         case 'getAssetUrl': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1569,7 +1582,7 @@ function bindSpecBrowserWebview(
         case 'getFileInfo': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           const stat = target ? await statAsync(target.resolved) : undefined;
           if (!stat?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -1585,7 +1598,7 @@ function bindSpecBrowserWebview(
         case 'openExternal': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           const stat = target ? await statAsync(target.resolved) : undefined;
           if (!target || !stat?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
@@ -1616,7 +1629,7 @@ function bindSpecBrowserWebview(
         }
         case 'saveFile': {
           const rel = String(msg.relativePath ?? msg.path ?? currentRelPath);
-          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          const target = resolvePanelPath(rel);
           if (!target || isProtectedConfigPath(target.resolved, target.rootDir)) {
             reply(false, undefined, `Blocked save to protected or outside-workspace path: ${rel}`);
             break;
@@ -1637,7 +1650,7 @@ function bindSpecBrowserWebview(
             reply(true);
             break;
           }
-          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          const target = resolvePanelPath(rel);
           if (!target) {
             reply(false, undefined, 'Path outside workspace');
             break;
@@ -1655,7 +1668,7 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
           const headingSlug = msg.headingSlug ? String(msg.headingSlug) : null;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1667,7 +1680,7 @@ function bindSpecBrowserWebview(
         case 'consumeInitialHeading': {
           const rel = String(msg.relativePath ?? currentRelPath ?? '');
           const target = rel
-            ? await resolveReadablePath(rel, undefined, fallbackRootDir, currentRelPath)
+            ? await resolvePanelReadablePath(rel, undefined)
             : null;
           const fsKey = target ? normalizeFsKey(target.resolved) : '';
           const slug = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
@@ -1678,7 +1691,7 @@ function bindSpecBrowserWebview(
         case 'openSourceFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
-          const target = await resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
+          const target = await resolvePanelReadablePath(rel, docRel);
           if (!target || !(await statAsync(target.resolved))) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -1695,7 +1708,7 @@ function bindSpecBrowserWebview(
         }
         case 'readHtmlDiagrams': {
           const docRel = String(msg.docRelativePath ?? currentRelPath);
-          const docTarget = resolveWorkspacePath(docRel, fallbackRootDir);
+          const docTarget = resolvePanelPath(docRel);
           if (!docTarget) {
             reply(true, {});
             break;
@@ -1708,7 +1721,7 @@ function bindSpecBrowserWebview(
         }
         case 'saveHtmlDiagram': {
           const docRel = String(msg.docRelativePath ?? currentRelPath);
-          const docTarget = resolveWorkspacePath(docRel, fallbackRootDir);
+          const docTarget = resolvePanelPath(docRel);
           const rel = String(msg.relativePath ?? '');
           if (!docTarget || !rel) {
             vscode.window.showErrorMessage(`Blocked save outside workspace: ${rel}`);
@@ -1807,7 +1820,7 @@ function bindSpecBrowserWebview(
         }
         case 'openMergeEditor': {
           const rel = String(msg.relativePath ?? currentRelPath);
-          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          const target = resolvePanelPath(rel);
           if (target && (await statAsync(target.resolved))) {
             await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target.resolved), 'default');
           }
@@ -1900,7 +1913,7 @@ function bindSpecBrowserWebview(
           }
           const files: string[] = [];
           for (const rel of flattenTreeFiles(tree)) {
-            const target = resolveWorkspacePath(rel, fallbackRootDir);
+            const target = resolvePanelPath(rel);
             if (target) files.push(target.resolved);
           }
           const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
@@ -1950,7 +1963,7 @@ function bindSpecBrowserWebview(
         case 'getReviewedCopy':
         case 'saveReviewedCopy': {
           const rel = String(msg.relativePath ?? '');
-          if (!reviewedCopies || !rel || !resolveWorkspacePath(rel, fallbackRootDir)) {
+          if (!reviewedCopies || !rel || !resolvePanelPath(rel)) {
             reply(true, null);
             break;
           }
@@ -1970,7 +1983,7 @@ function bindSpecBrowserWebview(
         }
         case 'deleteReviewedCopy': {
           const rel = String(msg.relativePath ?? '');
-          if (reviewedCopies && rel && resolveWorkspacePath(rel, fallbackRootDir)) {
+          if (reviewedCopies && rel && resolvePanelPath(rel)) {
             await reviewedCopies.delete(rel);
             void undoHistoryStore?.delete(rel).catch(() => undefined);
             void updateReviewedScanPath(rel, false, false);
@@ -1992,7 +2005,7 @@ function bindSpecBrowserWebview(
         case 'gitGetFileAtCommit':
         case 'gitGetCommentOrigin': {
           const rel = String(msg.relativePath ?? '');
-          const target = resolveWorkspacePath(rel, fallbackRootDir);
+          const target = resolvePanelPath(rel);
           if (!target || !(await statAsync(target.resolved))?.isFile()) {
             reply(false, undefined, `File not found: ${rel}`);
             break;
@@ -2216,7 +2229,7 @@ async function promptUnsavedOnDispose(
       "Don't Save"
     );
     if (choice === 'Save') {
-      const target = resolveWorkspacePath(unsaved.path, fallbackRootDir);
+      const target = resolvePanelPath(unsaved.path);
       if (target) {
         await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
       }
@@ -3163,13 +3176,18 @@ export function activate(context: vscode.ExtensionContext) {
   const specEditorProvider: vscode.CustomTextEditorProvider = {
     resolveCustomTextEditor(document, webviewPanel) {
       const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+      const isExternal = !workspaceFolder && (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
       const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
-      const relPath = toWorkspaceRelPath(document.uri, fallbackRoot);
+      const externalFilePath = isExternal ? document.uri.fsPath : undefined;
+      const relPath = isExternal
+        ? externalFileToken(document.uri.fsPath)
+        : toWorkspaceRelPath(document.uri, fallbackRoot);
       const fsKey = normalizeFsKey(document.uri.fsPath);
       const forcedNew = forceNewTabPaths.delete(fsKey);
 
       // Redirect into active review session, an already-open tab for this file, or the reusable spec tab.
-      const owner = reviewOwner;
+      // External files are scoped to their own panel, so only redirect to an already-open tab for the same file.
+      const owner = isExternal ? undefined : reviewOwner;
       let redirectTarget: vscode.WebviewPanel | undefined;
       if (owner && owner !== webviewPanel) {
         redirectTarget = owner;
@@ -3185,7 +3203,7 @@ export function activate(context: vscode.ExtensionContext) {
           setTimeout(() => webviewPanel.dispose(), 0);
           return;
         }
-        if (!forcedNew && isReuseSingleTabEnabled()) {
+        if (!isExternal && !forcedNew && isReuseSingleTabEnabled()) {
           const existing = getReusableSpecPanel();
           if (existing && existing !== webviewPanel) {
             redirectTarget = existing;
@@ -3206,11 +3224,19 @@ export function activate(context: vscode.ExtensionContext) {
       }
 
       openCustomEditorPanels.set(fsKey, webviewPanel);
-      bindSpecBrowserWebview(context, webviewPanel, fallbackRoot, relPath, true, () => {
-        if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
-          openCustomEditorPanels.delete(fsKey);
-        }
-      });
+      bindSpecBrowserWebview(
+        context,
+        webviewPanel,
+        fallbackRoot,
+        relPath,
+        true,
+        () => {
+          if (openCustomEditorPanels.get(fsKey) === webviewPanel) {
+            openCustomEditorPanels.delete(fsKey);
+          }
+        },
+        externalFilePath
+      );
     },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
