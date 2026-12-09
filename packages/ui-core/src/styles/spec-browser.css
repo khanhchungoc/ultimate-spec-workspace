@@ -5424,6 +5424,18 @@ tr.sb-diff-row-modified > :first-child {
   background: color-mix(in srgb, var(--sb-remove) 10%, transparent);
 }
 
+/* New files (no prior version): keep only the green bar on the left, without highlighting every line or row green. */
+.sb-diff-new-file .sb-diff-add {
+  background: transparent;
+  padding: 0;
+}
+
+.sb-diff-new-file .spec-code .sb-diff-line.is-add,
+.sb-diff-new-file .sb-diff-row-added,
+.sb-diff-new-file .sb-diff-col-added {
+  background: transparent;
+}
+
 .sb-diff-actions {
   display: inline-flex;
   align-items: center;

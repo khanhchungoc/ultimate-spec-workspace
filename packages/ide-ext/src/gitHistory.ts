@@ -369,7 +369,7 @@ export function createGitHistory(getGitPath: () => Promise<string>, opts?: GitHi
     const pathAtCommit = getCachedPath(`${fileAbs}\0${hash}`);
     if (!pathAtCommit) throw new Error('This version is not in the loaded history. Reload the History tab.');
     const gitPath = await getGitPath();
-    const res = await run(gitPath, ['show', `${hash}:${pathAtCommit}`], path.dirname(fileAbs));
+    const res = await run(gitPath, ['--no-optional-locks', 'show', `${hash}:${pathAtCommit}`], path.dirname(fileAbs));
     if (res.code !== 0) throw new Error('Could not read this version of the file.');
     return res.stdout;
   }

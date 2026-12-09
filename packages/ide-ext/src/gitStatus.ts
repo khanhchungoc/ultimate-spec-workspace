@@ -86,21 +86,21 @@ async function runGit(gitPath: string, args: string[], cwd: string): Promise<{ c
 }
 
 export async function resolveGitRepoRoot(gitPath: string, cwd: string): Promise<string | null> {
-  const res = await runGit(gitPath, ['rev-parse', '--show-toplevel'], cwd);
+  const res = await runGit(gitPath, ['--no-optional-locks', 'rev-parse', '--show-toplevel'], cwd);
   if (res.code !== 0) return null;
   const top = res.stdout.trim();
   return top || null;
 }
 
 export async function hasGitRemote(gitPath: string, repoRoot: string): Promise<boolean> {
-  const res = await runGit(gitPath, ['remote'], repoRoot);
+  const res = await runGit(gitPath, ['--no-optional-locks', 'remote'], repoRoot);
   return res.code === 0 && res.stdout.trim().length > 0;
 }
 
 export async function getGitIdentity(gitPath: string, cwd: string): Promise<{ name: string; email: string }> {
   const [nameRes, emailRes] = await Promise.all([
-    runGit(gitPath, ['config', 'user.name'], cwd),
-    runGit(gitPath, ['config', 'user.email'], cwd),
+    runGit(gitPath, ['--no-optional-locks', 'config', 'user.name'], cwd),
+    runGit(gitPath, ['--no-optional-locks', 'config', 'user.email'], cwd),
   ]);
   return {
     name: nameRes.code === 0 ? nameRes.stdout.trim() : '',
@@ -153,7 +153,7 @@ export async function getGitWorkingChanges(
   repoRoot: string,
   pathPrefix = ''
 ): Promise<GitWorkingChange[]> {
-  const res = await runGit(gitPath, ['status', '--porcelain=v1', '-z', '-uall'], repoRoot);
+  const res = await runGit(gitPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall'], repoRoot);
   if (res.code !== 0) return [];
   return parseGitStatusPorcelain(res.stdout, pathPrefix);
 }
