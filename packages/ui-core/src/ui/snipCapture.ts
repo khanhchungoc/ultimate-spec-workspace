@@ -243,8 +243,16 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function looksLikeSvg(bytes: Uint8Array): boolean {
-  const head = new TextDecoder().decode(bytes.subarray(0, 1024)).toLowerCase();
+export function looksLikeSvg(bytes: Uint8Array): boolean {
+  const sample = bytes.subarray(0, 1024);
+  const nulEnd = Math.min(sample.length, 256);
+  for (let i = 0; i < nulEnd; i++) {
+    if (sample[i] === 0) return false;
+  }
+  const head = new TextDecoder().decode(sample).trimStart().toLowerCase();
+  if (!head.startsWith('<svg') && !head.startsWith('<?xml') && !head.startsWith('<!--') && !head.startsWith('<!doctype svg')) {
+    return false;
+  }
   return head.includes('<svg');
 }
 
@@ -261,21 +269,40 @@ async function captureImg(
   region: SnipRegion,
   imageBytes?: Uint8Array
 ): Promise<{ blob: Blob; region: SnipRegion }> {
-  let source: CanvasImageSource;
-  let natural: { width: number; height: number };
+  let source: CanvasImageSource | null = null;
+  let natural: { width: number; height: number } | null = null;
   let revoke: string | null = null;
   if (imageBytes && imageBytes.length > 0) {
     if (looksLikeSvg(imageBytes)) {
-      revoke = URL.createObjectURL(new Blob([imageBytes as BlobPart], { type: 'image/svg+xml' }));
-      const el = await loadImage(revoke);
-      source = el;
-      natural = { width: el.naturalWidth || img.naturalWidth, height: el.naturalHeight || img.naturalHeight };
-    } else {
-      const bmp = await createImageBitmap(new Blob([imageBytes as BlobPart]));
-      source = bmp;
-      natural = { width: bmp.width, height: bmp.height };
+      let svgText = new TextDecoder().decode(imageBytes);
+      if (!/xmlns\s*=/.test(svgText)) {
+        svgText = svgText.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      try {
+        const el = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`);
+        source = el;
+        natural = { width: el.naturalWidth || img.naturalWidth, height: el.naturalHeight || img.naturalHeight };
+      } catch {
+        revoke = URL.createObjectURL(new Blob([imageBytes as BlobPart], { type: 'image/svg+xml' }));
+        try {
+          const el = await loadImage(revoke);
+          source = el;
+          natural = { width: el.naturalWidth || img.naturalWidth, height: el.naturalHeight || img.naturalHeight };
+        } catch {
+          // Fall back to the already-rendered <img> element below if available.
+        }
+      }
+    } else if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(new Blob([imageBytes as BlobPart]));
+        source = bmp;
+        natural = { width: bmp.width, height: bmp.height };
+      } catch {
+        // Fall back to the already-rendered <img> element below if available.
+      }
     }
-  } else {
+  }
+  if (!source || !natural) {
     if (!img.complete || !img.naturalWidth) throw new Error('The image has not loaded yet');
     source = img;
     natural = { width: img.naturalWidth, height: img.naturalHeight };

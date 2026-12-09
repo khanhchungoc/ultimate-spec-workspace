@@ -5833,10 +5833,18 @@ tr.sb-diff-row-modified > :first-child {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: repeating-conic-gradient(var(--sb-hover) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+  background-color: #ffffff;
+  background-image: repeating-conic-gradient(#e6e6e6 0% 25%, transparent 0% 50%);
+  background-size: 16px 16px;
+  background-position: 50%;
   cursor: grab;
   user-select: none;
   touch-action: none;
+}
+
+.sb-root[data-theme="dark"] .sb-image-stage {
+  background-color: #181818;
+  background-image: repeating-conic-gradient(#242424 0% 25%, transparent 0% 50%);
 }
 
 .sb-image-stage.is-dragging {
