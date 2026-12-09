@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
+  discardGitChanges,
   ensureGitIgnoreEntry,
   getGitWorkingChanges,
   hasGitRemote,
@@ -13,6 +14,7 @@ import {
   resolveGitRepoRoot,
   setGitIdentity,
   stageCommitAndPush,
+  suggestCommitMessage,
 } from '../src/gitStatus.ts';
 
 test('parseGitStatusPorcelain parses modified, added, deleted, untracked, renamed, and conflicted entries', () => {
@@ -119,3 +121,84 @@ test('resolveGitRepoRoot and getGitWorkingChanges read status without optional l
     await fs.promises.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('discardGitChanges reverts modified/deleted/staged files, removes untracked files, and supports folder/all scope', async () => {
+  let hasGit = true;
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+  } catch {
+    hasGit = false;
+  }
+  if (!hasGit) return;
+
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitdiscard-'));
+  try {
+    execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+    await setGitIdentity('git', tmp, 'Test BA', 'ba@local.spec', false);
+    await fs.promises.mkdir(path.join(tmp, 'specs'), { recursive: true });
+    await fs.promises.mkdir(path.join(tmp, 'docs'), { recursive: true });
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'a.md'), '# A\n', 'utf8');
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'del.md'), '# Del\n', 'utf8');
+    await fs.promises.writeFile(path.join(tmp, 'docs', 'd.md'), '# D\n', 'utf8');
+    execFileSync('git', ['add', '-A'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: tmp, stdio: 'ignore' });
+
+    // Create modified, deleted, staged-new, and untracked changes.
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'a.md'), '# A edited\n', 'utf8');
+    await fs.promises.unlink(path.join(tmp, 'specs', 'del.md'));
+    await fs.promises.writeFile(path.join(tmp, 'specs', 'new-staged.md'), '# Staged\n', 'utf8');
+    execFileSync('git', ['add', 'specs/new-staged.md'], { cwd: tmp, stdio: 'ignore' });
+    await fs.promises.writeFile(path.join(tmp, 'docs', 'd.md'), '# D edited\n', 'utf8');
+    await fs.promises.writeFile(path.join(tmp, 'docs', 'untracked.md'), '# Untracked\n', 'utf8');
+
+    // Discard single staged new file.
+    assert.deepEqual(await discardGitChanges('git', tmp, 'specs/new-staged.md'), { discarded: true });
+    assert.equal(fs.existsSync(path.join(tmp, 'specs', 'new-staged.md')), false);
+
+    // Discard entire specs folder (reverts specs/a.md and restores specs/del.md, leaves docs/ untouched).
+    assert.deepEqual(await discardGitChanges('git', tmp, 'specs'), { discarded: true });
+    assert.equal(await fs.promises.readFile(path.join(tmp, 'specs', 'a.md'), 'utf8'), '# A\n');
+    assert.equal(await fs.promises.readFile(path.join(tmp, 'specs', 'del.md'), 'utf8'), '# Del\n');
+    assert.equal((await getGitWorkingChanges('git', tmp)).length, 2);
+
+    // Discard all remaining changes.
+    assert.deepEqual(await discardGitChanges('git', tmp), { discarded: true });
+    assert.equal(await fs.promises.readFile(path.join(tmp, 'docs', 'd.md'), 'utf8'), '# D\n');
+    assert.equal(fs.existsSync(path.join(tmp, 'docs', 'untracked.md')), false);
+    assert.deepEqual(await getGitWorkingChanges('git', tmp), []);
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('suggestCommitMessage builds concise prefilled messages from working changes', () => {
+  assert.equal(suggestCommitMessage([]), 'Update specs');
+  assert.equal(
+    suggestCommitMessage([{ path: 'specs/auth.md', status: 'modified', staged: false }]),
+    'Update auth.md'
+  );
+  assert.equal(
+    suggestCommitMessage([{ path: 'specs/new.md', status: 'untracked', staged: false }]),
+    'Add new.md'
+  );
+  assert.equal(
+    suggestCommitMessage([{ path: 'specs/old.md', status: 'deleted', staged: true }]),
+    'Remove old.md'
+  );
+  assert.equal(
+    suggestCommitMessage([
+      { path: 'specs/a.md', status: 'added', staged: true },
+      { path: 'specs/b.md', status: 'untracked', staged: false },
+    ]),
+    'Add a.md and b.md'
+  );
+  assert.equal(
+    suggestCommitMessage([
+      { path: 'specs/a.md', status: 'modified', staged: false },
+      { path: 'specs/b.md', status: 'added', staged: true },
+      { path: 'specs/c.md', status: 'deleted', staged: false },
+    ]),
+    'Update a.md, b.md (+1 more)'
+  );
+});
+

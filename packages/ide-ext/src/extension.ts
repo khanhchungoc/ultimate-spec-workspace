@@ -16,6 +16,7 @@ import { safePostMessage } from './webviewPost';
 import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import {
+  discardGitChanges,
   getGitIdentity,
   getGitWorkingChanges,
   hasGitRemote,
@@ -23,6 +24,7 @@ import {
   resolveGitRepoRoot,
   setGitIdentity,
   stageCommitAndPush,
+  suggestCommitMessage,
   type GitWorkingChange,
 } from './gitStatus';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
@@ -1846,6 +1848,15 @@ function bindSpecBrowserWebview(
             )
           );
           break;
+        case 'gitDiscardChanges':
+          reply(
+            true,
+            await discardChangesWorkspace(
+              fallbackRootDir,
+              typeof msg.path === 'string' ? msg.path : undefined
+            )
+          );
+          break;
         case 'getFileMtimes':
           reply(true, await collectFileMtimes(fallbackRootDir));
           break;
@@ -2653,6 +2664,9 @@ async function commitAndPushWorkspace(
   if (!repoRoot) return { committed: false, pushed: false, error: 'Workspace is not a Git repository' };
 
   const currentChanges = await getGitWorkingChanges(gitPath, repoRoot);
+  if (currentChanges.length === 0) {
+    return { committed: false, pushed: false, error: 'No changes to commit' };
+  }
   if (currentChanges.some((c) => c.status === 'conflicted')) {
     return { committed: false, pushed: false, error: 'Resolve merge conflicts before committing' };
   }
@@ -2666,27 +2680,32 @@ async function commitAndPushWorkspace(
   );
 
   if (!message && opts?.generateMessage) {
+    let suggested = '';
     if (repoObj) {
       try {
         repoObj.inputBox.value = '';
         await vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri);
-        message = repoObj.inputBox.value.trim();
+        suggested = repoObj.inputBox.value.trim();
       } catch {
         // Ignore if no commit-message generator (e.g. Copilot) is installed.
       }
     }
-    if (!message) {
-      const entered = await vscode.window.showInputBox({
-        title: 'Commit & Push',
-        prompt: 'Enter a commit message',
-        placeHolder: 'docs: update specs',
-        ignoreFocusOut: true,
-      });
-      if (!entered?.trim()) {
-        return { committed: false, pushed: false, error: 'Commit canceled' };
-      }
-      message = entered.trim();
+    if (!suggested) {
+      suggested = suggestCommitMessage(currentChanges);
     }
+    const entered = await vscode.window.showInputBox({
+      title: 'Commit & Push',
+      prompt: 'Enter a commit message',
+      value: suggested,
+      valueSelection: [0, suggested.length],
+      placeHolder: 'Update specs',
+      ignoreFocusOut: true,
+      validateInput: (val) => (val.trim() ? null : 'Commit message is required'),
+    });
+    if (!entered?.trim()) {
+      return { committed: false, pushed: false, error: 'Commit canceled' };
+    }
+    message = entered.trim();
   }
 
   if (!message) return { committed: false, pushed: false, error: 'Commit message is required' };
@@ -2709,6 +2728,95 @@ async function commitAndPushWorkspace(
   if (result.committed && repoObj) repoObj.inputBox.value = '';
   scheduleGitStatusBroadcast(fallbackRootDir);
   return { ...result, message };
+}
+
+async function discardChangesWorkspace(
+  fallbackRootDir: string,
+  relPath?: string
+): Promise<{ discarded: boolean; canceled?: boolean; error?: string }> {
+  const gitPath = await resolveGitPath();
+  if (!gitPath) return { discarded: false, error: 'Git is not available' };
+
+  const cleanRel = typeof relPath === 'string' ? relPath.trim() : '';
+  const roots = getWorkspaceRootDescriptors(fallbackRootDir);
+
+  if (cleanRel) {
+    const target = resolveWorkspacePath(cleanRel, fallbackRootDir);
+    const dirAbs = target?.resolved ?? resolveWorkspaceDirOrPath(cleanRel, fallbackRootDir);
+    if (!dirAbs) return { discarded: false, error: 'Path not found in workspace' };
+
+    const matchingRoot =
+      target?.rootDir ??
+      roots.find((r) => {
+        const key = path.resolve(r.rootPath);
+        const dirKey = path.resolve(dirAbs);
+        return dirKey === key || dirKey.startsWith(key + path.sep);
+      })?.rootPath ??
+      fallbackRootDir;
+
+    const repoRoot = await resolveCachedGitRepoRoot(gitPath, matchingRoot);
+    if (!repoRoot) return { discarded: false, error: 'Folder is not in a Git repository' };
+
+    const repoRel = normalizeSlashes(path.relative(repoRoot, dirAbs));
+    if (repoRel.startsWith('..')) {
+      return { discarded: false, error: 'Path is outside the Git repository' };
+    }
+
+    const st = await statAsync(dirAbs);
+    const isDir = Boolean(st?.isDirectory());
+    const name = path.basename(cleanRel) || cleanRel;
+    const detail = isDir
+      ? 'This will revert modified files and delete untracked files in this folder. This cannot be undone.'
+      : 'This will revert any uncommitted edits or remove this untracked file. This cannot be undone.';
+    const picked = await vscode.window.showWarningMessage(
+      `Discard all changes ${isDir ? 'in folder ' : 'to '}"${name}"?`,
+      { modal: true, detail },
+      'Discard Changes'
+    );
+    if (picked !== 'Discard Changes') {
+      return { discarded: false, canceled: true };
+    }
+
+    const res = await discardGitChanges(gitPath, repoRoot, repoRel);
+    if (!res.discarded) return res;
+  } else {
+    const seenRepos = new Set<string>();
+    const repoRoots: string[] = [];
+    for (const r of roots) {
+      const repoRoot = await resolveCachedGitRepoRoot(gitPath, r.rootPath);
+      if (repoRoot && !seenRepos.has(repoRoot)) {
+        seenRepos.add(repoRoot);
+        repoRoots.push(repoRoot);
+      }
+    }
+    if (repoRoots.length === 0) {
+      return { discarded: false, error: 'Workspace is not a Git repository' };
+    }
+
+    const picked = await vscode.window.showWarningMessage(
+      'Discard all uncommitted changes?',
+      {
+        modal: true,
+        detail: 'This will revert all modified files and delete all untracked files. This cannot be undone.',
+      },
+      'Discard All Changes'
+    );
+    if (picked !== 'Discard All Changes') {
+      return { discarded: false, canceled: true };
+    }
+
+    for (const repoRoot of repoRoots) {
+      const res = await discardGitChanges(gitPath, repoRoot);
+      if (!res.discarded) return res;
+    }
+  }
+
+  invalidateWorkspaceTree();
+  reviewedScanCache.invalidate();
+  for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
+  specFilesView?.treeChanged();
+  scheduleGitStatusBroadcast(fallbackRootDir);
+  return { discarded: true };
 }
 
 const GIT_SETUP_DONT_ASK_KEY = 'baSpecBrowser.gitSetupDontAsk';
@@ -3157,6 +3265,7 @@ export function activate(context: vscode.ExtensionContext) {
     setGitSetupDontAsk: (value) =>
       Promise.resolve(extensionContextRef?.globalState.update(GIT_SETUP_DONT_ASK_KEY, value)).then(() => undefined),
     commitAndPush: (opts) => commitAndPushWorkspace(sidebarRoot(), opts),
+    discardChanges: (relPath) => discardChangesWorkspace(sidebarRoot(), relPath),
     getFileMtimes: () => collectFileMtimes(sidebarRoot()),
     openInNewTab: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
@@ -3395,6 +3504,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           return () => gitStatusListeners.delete(cb);
         },
         commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
+        discardChanges: (path) => callHost('gitDiscardChanges', { path }),
       },
       gitComments: {
         getOrigin: (relativePath, commentId) => callHost('gitGetCommentOrigin', { relativePath, commentId }),

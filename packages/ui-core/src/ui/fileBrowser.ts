@@ -1,4 +1,4 @@
-import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
+import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
 import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
@@ -84,6 +84,7 @@ export interface FileBrowserHost {
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
   saveFileSort?(sort: 'name' | 'updated'): void;
   showNotice?(message: string): void;
@@ -233,7 +234,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     </div>
     <div class="sb-tree-wrap">
       <div class="sb-fb-changes-bar" hidden>
-        <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
+        <div class="sb-fb-changes-bar-actions">
+          <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
+          <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}<span>Discard</span></button>
+        </div>
         <div class="sb-fb-conflict-notice" role="status" hidden>${iconSvg('git-conflict', 13)}<span></span></div>
       </div>
       <div class="sb-fb-busy sb-fb-search-busy" role="progressbar" aria-label="Filtering files" hidden><div class="sb-fb-busy-bar"></div></div>
@@ -269,6 +273,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const sortBtnEl = el.querySelector('.sb-fb-sort-btn') as HTMLButtonElement;
   const changesBarEl = el.querySelector('.sb-fb-changes-bar') as HTMLElement;
   const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
+  const discardAllBtnEl = el.querySelector('.sb-fb-discard-all-btn') as HTMLButtonElement;
   const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const moreWrapEl = el.querySelector('.sb-fb-more-wrap') as HTMLElement;
@@ -394,6 +399,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let changesOnly = false;
   let sortMode: 'name' | 'updated' = 'name';
   let commitInFlight = false;
+  let discardInFlight = false;
   const gitChangesMap = new Map<string, GitWorkingChange>();
   const gitDirSet = new Set<string>();
   const fileMtimes = new Map<string, number>();
@@ -471,9 +477,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     changesBtnEl.title = changesOnly
       ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'}`
       : `Show only uncommitted changes (${count})`;
-    changesBarEl.hidden = !changesOnly || count === 0 || (!host.commitAndPush && conflicts === 0);
+    changesBarEl.hidden =
+      !changesOnly || count === 0 || (!host.commitAndPush && !host.discardChanges && conflicts === 0);
     commitPushBtnEl.hidden = conflicts > 0 || !host.commitAndPush;
-    commitPushBtnEl.disabled = commitInFlight || conflicts > 0;
+    commitPushBtnEl.disabled = commitInFlight || discardInFlight || conflicts > 0;
+    discardAllBtnEl.hidden = !host.discardChanges;
+    discardAllBtnEl.disabled = commitInFlight || discardInFlight;
     conflictNoticeEl.hidden = conflicts === 0;
     if (conflicts > 0) {
       const span = conflictNoticeEl.querySelector('span');
@@ -656,10 +665,39 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       })
       .finally(() => {
         commitInFlight = false;
-        commitPushBtnEl.disabled = false;
+        syncChangesUi();
         if (labelEl) labelEl.textContent = 'Commit & Push';
       });
   });
+
+  function runDiscardChanges(targetPath?: string) {
+    if (!host.discardChanges || discardInFlight || commitInFlight) return;
+    discardInFlight = true;
+    syncChangesUi();
+    const labelEl = discardAllBtnEl.querySelector('span');
+    if (!targetPath && labelEl) labelEl.textContent = 'Discarding…';
+    void host
+      .discardChanges(targetPath)
+      .then((res) => {
+        if (res.discarded) {
+          host.showNotice?.(targetPath ? `Discarded changes in ${targetPath}` : 'Discarded all uncommitted changes');
+          if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
+          void reload();
+        } else if (res.error) {
+          host.showNotice?.(res.error);
+        }
+      })
+      .catch((err) => {
+        host.showNotice?.(`Discard failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        discardInFlight = false;
+        syncChangesUi();
+        if (labelEl) labelEl.textContent = 'Discard';
+      });
+  }
+
+  discardAllBtnEl.addEventListener('click', () => runDiscardChanges());
 
   if (host.getGitSetupState) void refreshGitSetupState();
   if (host.getGitStatus) {
@@ -966,6 +1004,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite for Chat: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
   }
 
+  function discardBtnHtml(path: string, isDir = false): string {
+    if (!changesOnly || !host.discardChanges) return '';
+    const hasChange = isDir ? gitDirSet.has(path) : gitChangesMap.has(path);
+    if (!hasChange) return '';
+    const target = isDir ? 'folder' : 'file';
+    return `<button class="sb-tree-discard-btn" type="button" tabindex="-1" aria-hidden="true" data-discard-path="${escapeHtml(path)}" title="Discard changes in this ${target}" aria-label="Discard changes in this ${target}">${iconSvg('undo', 12)}</button>`;
+  }
+
   /** Selection and drag attributes for a file or folder row (file management only). */
   function manageAttrs(path: string): { cls: string; attrs: string } {
     if (!host.fileOp) return { cls: '', attrs: '' };
@@ -1008,6 +1054,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
       const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
       const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
+      const symlinkCls = n.symlink ? ' is-symlink' : '';
+      const symlinkIcon = n.symlink
+        ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
+        : '';
       const dirMarker = fileActivityMarker(n.path, true);
       const timeMeta = rowTimeMeta(n);
       const childrenWrap = isCollapsed
@@ -1015,10 +1065,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
       const dirManage = manageAttrs(n.path);
       const dirTitle = rowTitleAttr([
+        n.symlink ? 'Symbolic link folder' : '',
         timeMeta.titleText,
         review.active && host.onAddFileNote ? 'Press N to add a note on this folder' : '',
       ]);
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(timeMeta.badgeHtml + copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, true) + copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
@@ -1039,7 +1090,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       review.active && host.onAddFileNote ? 'Press N to add a note on this whole file' : '',
     ]);
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(timeMeta.badgeHtml + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, false) + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
@@ -1577,7 +1628,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return true;
   }
 
+  function handleDiscardClick(e: Event): boolean {
+    const discardBtn = (e.target as HTMLElement).closest('[data-discard-path]') as HTMLElement | null;
+    if (!discardBtn?.dataset.discardPath) return false;
+    e.stopPropagation();
+    runDiscardChanges(discardBtn.dataset.discardPath);
+    return true;
+  }
+
   treeEl.addEventListener('click', (e) => {
+    if (handleDiscardClick(e)) return;
     if (handleCopyMdClick(e)) return;
     const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
     if (noteBtn?.dataset.addFileNote) {

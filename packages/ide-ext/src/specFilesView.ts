@@ -70,6 +70,7 @@ export interface SpecFilesViewDeps {
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<unknown>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<unknown>;
+  discardChanges?(path?: string): Promise<unknown>;
   getFileMtimes?(): Promise<Record<string, number>>;
   openInNewTab(relPath: string, headingSlug: string | null): Promise<void>;
   getSettings(): Record<string, unknown>;
@@ -286,6 +287,13 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
                   ? await deps.commitAndPush(msg as { generateMessage?: boolean; message?: string })
                   : { committed: false, pushed: false, error: 'Git commit not supported' }
               );
+            case 'gitDiscardChanges':
+              return reply(
+                true,
+                deps.discardChanges
+                  ? await deps.discardChanges(typeof msg.path === 'string' ? msg.path : undefined)
+                  : { discarded: false, error: 'Discard changes not supported' }
+              );
             case 'getFileMtimes':
               return reply(true, deps.getFileMtimes ? await deps.getFileMtimes() : {});
             case 'openInNewTab':
@@ -468,6 +476,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       setGitSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
       onGitStatusChanged: on('gitStatusChanged'),
       commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
+      discardChanges: (path) => callHost('gitDiscardChanges', { path }),
       getFileMtimes: () => callHost('getFileMtimes'),
       openInNewTab: (relativePath, headingSlug) => callHost('openInNewTab', { relativePath, headingSlug }),
       getSettings: () => callHost('getSettings'),
