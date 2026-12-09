@@ -59,3 +59,13 @@ test('findSnipTarget returns the plain HTML page iframe', async () => {
   const t = findSnipTarget(from as unknown as Element);
   assert.deepEqual(t, { kind: 'iframe', el: frame });
 });
+
+test('looksLikeSvg ignores binary images with embedded svg metadata and detects real SVG text', async () => {
+  const { looksLikeSvg } = await import('../src/ui/snipCapture.ts');
+  const jpegWithXmpSvg = new TextEncoder().encode('\xff\xd8\xff\xe1<x:xmpmeta><svg/></x:xmpmeta>');
+  assert.equal(looksLikeSvg(jpegWithXmpSvg), false);
+  const pngWithNul = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x3c, 0x73, 0x76, 0x67, 0x3e]);
+  assert.equal(looksLikeSvg(pngWithNul), false);
+  assert.equal(looksLikeSvg(new TextEncoder().encode('  <?xml version="1.0"?><svg viewBox="0 0 10 10"></svg>')), true);
+  assert.equal(looksLikeSvg(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), true);
+});
