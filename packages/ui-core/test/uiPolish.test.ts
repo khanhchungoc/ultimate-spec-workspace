@@ -437,6 +437,8 @@ test('sidebar hides folder change dot when expanded and shows mtime on hover', (
   assert.match(css, /\.sb-tree-item:hover \.sb-tree-discard-btn[\s\S]*?display:\s*inline-flex;/);
   assert.match(css, /\.sb-tree-dir\.is-symlink\s*\{[^}]*color:\s*var\(--sb-muted\);/);
   assert.match(css, /\.sb-tree-symlink-icon\s*\{/);
+  assert.match(css, /\.sb-fb-menu-sub\s*\{/);
 });
+
 
 

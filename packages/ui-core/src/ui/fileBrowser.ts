@@ -87,6 +87,7 @@ export interface FileBrowserHost {
   discardChanges?(path?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
   saveFileSort?(sort: 'name' | 'updated'): void;
+  saveHiddenPaths?(paths: string[]): void;
   showNotice?(message: string): void;
   /** Open a file in a new tab, optionally at a heading. */
   openInNewTab?(path: string, headingSlug: string | null): void | Promise<void>;
@@ -145,6 +146,7 @@ export interface FileBrowserController {
   revealFolder(relPath: string): void;
   setExpandedDirs(dirs: readonly string[] | undefined): void;
   setFileSort?(sort: 'name' | 'updated'): void;
+  setHiddenPaths?(paths: readonly string[] | undefined): void;
   setGitChanges?(changes: readonly GitWorkingChange[]): void;
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
@@ -354,6 +356,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let activePath = '';
   const expandedDirs = new Set<string>();
   const shownHiddenDirs = new Set<string>();
+  let userHiddenPaths = new Set<string>();
+  const isNodeHidden = (node: Pick<FileTreeNode, 'name' | 'path' | 'hidden'>): boolean =>
+    isHiddenTreeNode(node) || userHiddenPaths.has(node.path);
+  function toggleHidePath(targetPath: string) {
+    const clean = normalizePath(targetPath).replace(/\/+$/, '');
+    if (!clean) return;
+    const label = clean.split('/').pop() || clean;
+    if (userHiddenPaths.has(clean)) {
+      userHiddenPaths.delete(clean);
+      host.showNotice?.(`Shown ${label} in view`);
+    } else {
+      userHiddenPaths.add(clean);
+      host.showNotice?.(`Hidden ${label} from view`);
+    }
+    host.saveHiddenPaths?.(Array.from(userHiddenPaths));
+    render();
+  }
   const fileHeadingsCache = new LruCache<string, Heading[]>(50);
   const fileActivity = createFileActivityTracker();
   const fileActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1101,7 +1120,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const visible: FileTreeNode[] = [];
     const hidden: FileTreeNode[] = [];
     for (const n of nodes) {
-      if (isHiddenTreeNode(n)) hidden.push(n);
+      if (isNodeHidden(n)) hidden.push(n);
       else visible.push(n);
     }
     const visibleHtml = visible.map((n) => renderTreeNode(n, filter, depth)).join('');
@@ -1709,6 +1728,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           : undefined,
         nativeContextMenu: host.nativeContextMenu,
         canReveal: host.canReveal,
+        isPathHidden: (p) => userHiddenPaths.has(p),
+        onToggleHide: toggleHidePath,
       })
     : null;
 
@@ -1719,7 +1740,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     for (let i = 0; i < parts.length && nodes; i++) {
       const node: FileTreeNode | undefined = nodes.find((n) => n.name === parts[i]);
       if (!node) break;
-      if (isHiddenTreeNode(node)) {
+      if (isNodeHidden(node)) {
         shownHiddenDirs.add(parts.slice(0, i).join('/'));
       }
       nodes = node.children;
@@ -1732,6 +1753,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     searchEl,
     reload,
     render: () => render(),
+    setHiddenPaths(paths) {
+      const next = new Set(
+        (paths ?? [])
+          .filter((p): p is string => typeof p === 'string' && p.length > 0)
+          .map((p) => normalizePath(p).replace(/\/+$/, ''))
+      );
+      if (next.size === userHiddenPaths.size && Array.from(next).every((p) => userHiddenPaths.has(p))) {
+        return;
+      }
+      userHiddenPaths = next;
+      if (cachedTree.length > 0) render();
+    },
     setFileSort(next) {
       const nextMode = next === 'updated' ? 'updated' : 'name';
       if (nextMode === sortMode) return;

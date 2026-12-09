@@ -162,6 +162,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     discardChanges: host.discardChanges ? (path) => host.discardChanges!(path) : undefined,
     getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,
     saveFileSort: (fileSort) => updateSettings({ fileSort }),
+    saveHiddenPaths: (hiddenPaths) => updateSettings({ hiddenPaths }),
     showNotice: host.showNotice ? (msg) => host.showNotice!(msg) : undefined,
     openInNewTab: host.openInNewTab ? (path, headingSlug) => void host.openInNewTab!(path, headingSlug) : undefined,
     saveExpandedDirs: (dirs) => {
@@ -287,6 +288,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     applyTheme();
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
     if (next.fileSort) browser.setFileSort?.(next.fileSort);
+    browser.setHiddenPaths?.(next.hiddenPaths);
     syncBookmarks();
     syncBookmarksState();
   });
@@ -299,6 +301,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     browser.setExpandedDirs(settings.expandedDirs);
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
+    browser.setHiddenPaths?.(settings.hiddenPaths);
     syncBookmarks();
     syncBookmarksState();
     if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());
