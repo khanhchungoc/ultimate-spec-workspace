@@ -21,6 +21,46 @@ function normalizeSlashes(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
+function realpathOrResolve(dirPath: string): string {
+  const resolved = path.resolve(dirPath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+/**
+ * Rebase changes returned by `git status` (which are relative to `repoRoot`) so they are
+ * relative to `workspaceRoot`, dropping entries outside `workspaceRoot` and prepending
+ * `pathPrefix` (for multi-root workspaces or child repos).
+ */
+export function mapRepoChangesToWorkspaceRoot(
+  changes: readonly GitWorkingChange[],
+  repoRoot: string,
+  workspaceRoot: string,
+  pathPrefix = ''
+): GitWorkingChange[] {
+  if (changes.length === 0) return [];
+  const realRepo = realpathOrResolve(repoRoot);
+  const realWorkspace = realpathOrResolve(workspaceRoot);
+  const subPath = normalizeSlashes(path.relative(realRepo, realWorkspace)).replace(/\/+$/, '');
+  if (subPath === '..' || subPath.startsWith('../')) return [];
+
+  const prefix = pathPrefix ? `${normalizeSlashes(pathPrefix).replace(/\/+$/, '')}/` : '';
+  const out: GitWorkingChange[] = [];
+  for (const c of changes) {
+    let rel = normalizeSlashes(c.path);
+    if (subPath) {
+      if (rel !== subPath && !rel.startsWith(`${subPath}/`)) continue;
+      rel = rel === subPath ? '' : rel.slice(subPath.length + 1);
+      if (!rel) continue;
+    }
+    out.push({ ...c, path: prefix + rel });
+  }
+  return out;
+}
+
 /**
  * Parses `git status --porcelain=v1 -z -uall` output into workspace-relative change records.
  */
