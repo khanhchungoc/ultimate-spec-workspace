@@ -1471,10 +1471,36 @@ body::-webkit-scrollbar-button,
   color: var(--sb-accent);
 }
 
+@keyframes sbTreeRevealPulse {
+  0% {
+    background: color-mix(in srgb, var(--sb-accent) 34%, transparent);
+    box-shadow: inset 0 0 0 2px var(--sb-accent);
+  }
+  30% {
+    background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
+  }
+  55% {
+    background: color-mix(in srgb, var(--sb-accent) 30%, transparent);
+    box-shadow: inset 0 0 0 2px var(--sb-accent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 65%, transparent);
+  }
+}
+
 .sb-tree-dir.is-revealed {
   background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   color: var(--sb-fg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 65%, transparent);
+  animation: sbTreeRevealPulse 1.4s var(--curve-out) 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tree-dir.is-revealed {
+    animation: none;
+  }
 }
 
 /* Row frames are drawn on a layer above the sticky icon and badge strips, so those never clip them. */
