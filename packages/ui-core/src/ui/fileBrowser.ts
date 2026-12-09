@@ -209,13 +209,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   el.innerHTML = `
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
+      <div class="sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
+        <button class="sb-fb-view-tab sb-fb-all-btn" type="button" aria-pressed="true">All</button>
+        <button class="sb-fb-view-tab sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
+      </div>
       <div class="sb-drawer-header-actions">
         <button class="sb-btn sb-btn-compact sb-fb-search-toggle" type="button" aria-label="Filter files" aria-pressed="false" title="Filter files">${iconSvg('search', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-changes-btn" type="button" aria-label="Show only uncommitted changes" aria-pressed="false" title="Show only uncommitted changes" hidden>${iconSvg('git-branch', 14)}<span class="sb-fb-changes-count" data-zero="true">0</span></button>
         <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-add-workspace-folder" type="button" aria-label="Add folder to workspace" title="Add folder to workspace">${iconSvg('folder-plus', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-remove-workspace-folder" type="button" aria-label="Remove folder from workspace" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
+        <div class="sb-fb-more-wrap" hidden>
+          <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
+          <div class="sb-fb-more-menu" role="menu" hidden>
+            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem">${iconSvg('folder-plus', 14)}<span>Add folder to workspace</span></button>
+            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem">${iconSvg('folder-minus', 14)}<span>Remove folder from workspace</span></button>
+          </div>
+        </div>
       </div>
     </div>
     <div class="sb-fb-filter" hidden>
@@ -226,6 +234,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-tree-wrap">
       <div class="sb-fb-changes-bar" hidden>
         <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
+        <div class="sb-fb-conflict-notice" role="status" hidden>${iconSvg('git-conflict', 13)}<span></span></div>
       </div>
       <div class="sb-fb-busy sb-fb-search-busy" role="progressbar" aria-label="Filtering files" hidden><div class="sb-fb-busy-bar"></div></div>
       <span class="sb-sr-only sb-fb-index-status" role="status" aria-live="polite"></span>
@@ -251,6 +260,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
+  const viewTabsEl = el.querySelector('.sb-fb-view-tabs') as HTMLElement;
+  const allBtnEl = el.querySelector('.sb-fb-all-btn') as HTMLButtonElement;
   const searchToggleBtnEl = el.querySelector('.sb-fb-search-toggle') as HTMLButtonElement;
   const filterRowEl = el.querySelector('.sb-fb-filter') as HTMLElement;
   const changesBtnEl = el.querySelector('.sb-fb-changes-btn') as HTMLButtonElement;
@@ -258,7 +269,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const sortBtnEl = el.querySelector('.sb-fb-sort-btn') as HTMLButtonElement;
   const changesBarEl = el.querySelector('.sb-fb-changes-bar') as HTMLElement;
   const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
+  const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
+  const moreWrapEl = el.querySelector('.sb-fb-more-wrap') as HTMLElement;
+  const moreBtnEl = el.querySelector('.sb-fb-more-btn') as HTMLButtonElement;
+  const moreMenuEl = el.querySelector('.sb-fb-more-menu') as HTMLElement;
   const addWorkspaceFolderBtnEl = el.querySelector('.sb-fb-add-workspace-folder') as HTMLButtonElement;
   const removeWorkspaceFolderBtnEl = el.querySelector('.sb-fb-remove-workspace-folder') as HTMLButtonElement;
   const searchEl = el.querySelector('.sb-drawer-search') as HTMLInputElement;
@@ -283,12 +298,33 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   });
 
-  changesBtnEl.hidden = !host.getGitStatus;
+  viewTabsEl.hidden = !host.getGitStatus;
   sortBtnEl.hidden = !host.getFileMtimes;
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
   removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
-  addWorkspaceFolderBtnEl.addEventListener('click', () => void host.addWorkspaceFolder?.().then(() => reload()));
-  removeWorkspaceFolderBtnEl.addEventListener('click', () => void host.removeWorkspaceFolder?.().then(() => reload()));
+  moreWrapEl.hidden = !host.addWorkspaceFolder && !host.removeWorkspaceFolder;
+  moreBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const opening = moreMenuEl.hidden;
+    moreMenuEl.hidden = !opening;
+    moreBtnEl.setAttribute('aria-expanded', String(opening));
+  });
+  doc.addEventListener('click', (e) => {
+    if (!moreMenuEl.hidden && !moreWrapEl.contains(e.target as Node)) {
+      moreMenuEl.hidden = true;
+      moreBtnEl.setAttribute('aria-expanded', 'false');
+    }
+  });
+  addWorkspaceFolderBtnEl.addEventListener('click', () => {
+    moreMenuEl.hidden = true;
+    moreBtnEl.setAttribute('aria-expanded', 'false');
+    void host.addWorkspaceFolder?.().then(() => reload());
+  });
+  removeWorkspaceFolderBtnEl.addEventListener('click', () => {
+    moreMenuEl.hidden = true;
+    moreBtnEl.setAttribute('aria-expanded', 'false');
+    void host.removeWorkspaceFolder?.().then(() => reload());
+  });
 
   let cachedTree: FileTreeNode[] = [];
   let revealTimer: ReturnType<typeof setTimeout> | null = null;
@@ -386,30 +422,31 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return trackedGitRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
   }
 
-  function hasMergeConflicts(): boolean {
+  function conflictCount(): number {
+    let n = 0;
     for (const c of gitChangesMap.values()) {
-      if (c.status === 'conflicted') return true;
+      if (c.status === 'conflicted') n++;
     }
-    return false;
+    return n;
   }
 
   function syncChangesUi() {
     const count = gitChangesMap.size;
-    const conflicts = hasMergeConflicts();
+    const conflicts = conflictCount();
     changesCountEl.textContent = String(count);
     changesCountEl.dataset.zero = String(count === 0);
+    allBtnEl.setAttribute('aria-pressed', String(!changesOnly));
     changesBtnEl.setAttribute('aria-pressed', String(changesOnly));
     changesBtnEl.title = changesOnly
-      ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'} (click to show all)`
+      ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'}`
       : `Show only uncommitted changes (${count})`;
-    changesBarEl.hidden = !changesOnly || count === 0 || !host.commitAndPush;
-    commitPushBtnEl.disabled = commitInFlight || conflicts;
-    commitPushBtnEl.title = conflicts
-      ? 'Resolve merge conflicts before committing'
-      : 'Auto-generate commit message (via Source Control), stage all, commit & push';
-    const labelEl = commitPushBtnEl.querySelector('span');
-    if (labelEl && !commitInFlight) {
-      labelEl.textContent = conflicts ? 'Resolve Conflicts to Commit' : 'Commit & Push';
+    changesBarEl.hidden = !changesOnly || count === 0 || (!host.commitAndPush && conflicts === 0);
+    commitPushBtnEl.hidden = conflicts > 0 || !host.commitAndPush;
+    commitPushBtnEl.disabled = commitInFlight || conflicts > 0;
+    conflictNoticeEl.hidden = conflicts === 0;
+    if (conflicts > 0) {
+      const span = conflictNoticeEl.querySelector('span');
+      if (span) span.textContent = `Resolve ${conflicts} ${conflicts === 1 ? 'conflict' : 'conflicts'} to commit`;
     }
   }
 
@@ -448,13 +485,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       .catch(() => render());
   }
 
+  allBtnEl.addEventListener('click', () => {
+    if (!changesOnly) return;
+    changesOnly = false;
+    syncChangesUi();
+    render();
+  });
+
   changesBtnEl.addEventListener('click', () => {
-    if (changesOnly) {
-      changesOnly = false;
-      syncChangesUi();
-      render();
-      return;
-    }
+    if (changesOnly) return;
     void (async () => {
       if (host.getGitSetupState) {
         const state = await refreshGitSetupState();
