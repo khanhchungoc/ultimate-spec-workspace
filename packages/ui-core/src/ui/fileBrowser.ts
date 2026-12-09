@@ -991,15 +991,24 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       focusKeys.map((k) => (node.dataset[k] !== undefined ? `1:${node.dataset[k]}` : '0')).join('\u0000');
     const focusKey = focused ? focusKeyOf(focused) : null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
-    renderedMaxDepth = searchEl.value.trim() ? 0 : maxTreeDepth(cachedTree);
-    const treeHtml = renderTree(mergeDeletedFiles(cachedTree, deleted), searchEl.value);
+    renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : maxTreeDepth(cachedTree);
+    let viewTree = mergeDeletedFiles(cachedTree, deleted);
+    if (changesOnly) {
+      viewTree = filterTreeByGitChanges(viewTree, new Set(gitChangesMap.keys()));
+    }
+    if (sortMode === 'updated') {
+      viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+    }
+    const treeHtml = renderTree(viewTree, searchEl.value);
     const body = statusText
       ? statusText === 'Loading files…'
         ? `<div class="sb-tree-empty sb-tree-loading" role="status"><span class="sb-search-spinner" aria-hidden="true"></span><span>${escapeHtml(statusText)}</span></div>`
         : `<div class="sb-tree-empty" role="status">${escapeHtml(statusText)}</div>`
-      : !treeHtml && searchEl.value.trim()
-        ? noMatchHtml(searchEl.value)
-        : treeHtml;
+      : !treeHtml && changesOnly && !searchEl.value.trim()
+        ? `<div class="sb-tree-empty" role="status">No uncommitted changes</div>`
+        : !treeHtml && searchEl.value.trim()
+          ? noMatchHtml(searchEl.value)
+          : treeHtml;
     clearHover();
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     applyIndent();
