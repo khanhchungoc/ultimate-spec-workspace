@@ -342,6 +342,33 @@ export function formatQuoteForChat(
   return `${loc}\n${quoted}`;
 }
 
+export function parseTableAstNode(
+  node: any,
+  lines: string[]
+): { headers: string[]; alignments: Array<'left' | 'center' | 'right' | null>; rows: string[][] } {
+  const align = (node.align ?? []) as Array<'left' | 'center' | 'right' | null>;
+  const colCount = Math.max(
+    align.length,
+    (node.children?.[0]?.children ?? []).length
+  );
+  const allRows: string[][] = (node.children ?? []).map((row: any) => {
+    const rowLineIdx = row.position?.start?.line ? row.position.start.line - 1 : -1;
+    if (rowLineIdx >= 0 && rowLineIdx < lines.length) {
+      const rawCells = extractRawTableRowCells(lines[rowLineIdx]);
+      if (colCount > 0) {
+        return Array.from({ length: colCount }, (_, idx) => rawCells[idx] ?? '');
+      }
+      return rawCells;
+    }
+    return (row.children ?? []).map((cell: any) => toString(cell));
+  });
+  return {
+    headers: allRows[0] ?? [],
+    alignments: align,
+    rows: allRows.slice(1),
+  };
+}
+
 export function extractRawTableRowCells(line: string): string[] {
   let s = line.trim();
   if (s.startsWith('|')) s = s.slice(1);
@@ -635,24 +662,7 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
     }
 
     if (node.type === 'table') {
-      const align = (node.align ?? []) as Array<'left' | 'center' | 'right' | null>;
-      const colCount = Math.max(
-        align.length,
-        (node.children?.[0]?.children ?? []).length
-      );
-      const allRows: string[][] = (node.children ?? []).map((row: any) => {
-        const rowLineIdx = row.position?.start?.line ? row.position.start.line - 1 : -1;
-        if (rowLineIdx >= 0 && rowLineIdx < lines.length) {
-          const rawCells = extractRawTableRowCells(lines[rowLineIdx]);
-          if (colCount > 0) {
-            return Array.from({ length: colCount }, (_, idx) => rawCells[idx] ?? '');
-          }
-          return rawCells;
-        }
-        return (row.children ?? []).map((cell: any) => toString(cell));
-      });
-      const headers = allRows[0] ?? [];
-      const rows = allRows.slice(1);
+      const { headers, alignments: align, rows } = parseTableAstNode(node, lines);
       const freezeCols = pendingFreezeCols ?? 1;
       const freezeRows = pendingFreezeRows ?? undefined;
       const colWidths = pendingColWidths ?? undefined;
