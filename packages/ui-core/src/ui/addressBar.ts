@@ -688,6 +688,16 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     prev.blur();
   }
 
+  const onDropdownWheel = (e: WheelEvent) => {
+    if (!isOpen || e.ctrlKey || e.metaKey || !e.deltaY) return;
+    if (dropdownEl.scrollHeight <= dropdownEl.clientHeight) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? dropdownEl.clientHeight : 1;
+    const step = e.deltaY * unit * 0.35;
+    e.preventDefault();
+    dropdownEl.scrollTop += step;
+  };
+
+  dropdownEl.addEventListener('wheel', onDropdownWheel, { passive: false });
   doc.addEventListener('pointerdown', onDocPointerDown);
   doc.addEventListener('keydown', onDocKeydown);
 
@@ -728,6 +738,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     destroy() {
       clearPendingSearch();
       fieldResizeObserver?.disconnect();
+      dropdownEl.removeEventListener?.('wheel', onDropdownWheel);
       doc.removeEventListener('pointerdown', onDocPointerDown);
       doc.removeEventListener('keydown', onDocKeydown);
     },

@@ -312,7 +312,7 @@ export interface SuggestItem {
 }
 
 /** Results shown per group before "Show more". */
-export const SUGGEST_COLLAPSED_LIMIT = 8;
+export const SUGGEST_COLLAPSED_LIMIT = 5;
 /** Most results kept per group; shown once the group is expanded. */
 export const SUGGEST_EXPANDED_LIMIT = 30;
 
