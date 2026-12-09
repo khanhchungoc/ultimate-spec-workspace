@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
-import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
+import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
@@ -408,11 +408,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let changesSwitchSeq = 0;
   let cachedTreeMaxDepth = 0;
   let cachedDirPaths: string[] = [];
+  let renderedMtimes = new Map<string, number>();
+  let renderNow = Date.now();
   let sortedAllCache: {
     tree: FileTreeNode[];
     deletedKey: string;
     mtimesVersion: number;
     result: FileTreeNode[];
+    resolvedMtimes: Map<string, number>;
   } | null = null;
 
   function updateTreeDerivedCaches() {
@@ -973,6 +976,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Depth of the deepest row drawn by the last `renderTree` (sets the indent step). */
   let renderedMaxDepth = 0;
 
+  function rowTimeMeta(n: FileTreeNode): { badgeHtml: string; titleText: string } {
+    if (sortMode !== 'updated') return { badgeHtml: '', titleText: '' };
+    const mtime = renderedMtimes.get(n.path) ?? fileMtimes.get(n.path) ?? n.mtimeMs ?? 0;
+    if (!Number.isFinite(mtime) || mtime <= 0) return { badgeHtml: '', titleText: '' };
+    const compact = formatCompactMtime(mtime, renderNow);
+    const full = new Date(mtime).toLocaleString();
+    return {
+      badgeHtml: compact ? `<span class="sb-tree-mtime" aria-hidden="true">${escapeHtml(compact)}</span>` : '',
+      titleText: `Updated ${full}`,
+    };
+  }
+
+  function rowTitleAttr(parts: string[]): string {
+    const joined = parts.filter(Boolean).join(' · ');
+    return joined ? ` title="${escapeHtml(joined)}"` : '';
+  }
+
   function renderTreeNode(n: FileTreeNode, filter: string, depth: number): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
@@ -989,12 +1009,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
       const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
       const dirMarker = fileActivityMarker(n.path, true);
+      const timeMeta = rowTimeMeta(n);
       const childrenWrap = isCollapsed
         ? ''
         : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
       const dirManage = manageAttrs(n.path);
-      const dirReviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this folder"' : '';
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirReviewTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      const dirTitle = rowTitleAttr([
+        timeMeta.titleText,
+        review.active && host.onAddFileNote ? 'Press N to add a note on this folder' : '',
+      ]);
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${badgesHtml(timeMeta.badgeHtml + copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
@@ -1009,9 +1033,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
     const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
-    const reviewTitle = review.active && host.onAddFileNote ? ' title="Press N to add a note on this whole file"' : '';
+    const timeMeta = rowTimeMeta(n);
+    const fileTitle = rowTitleAttr([
+      timeMeta.titleText,
+      review.active && host.onAddFileNote ? 'Press N to add a note on this whole file' : '',
+    ]);
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${reviewTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(timeMeta.badgeHtml + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
@@ -1190,6 +1218,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const focusKey = focused ? focusKeyOf(focused) : null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
     renderedMaxDepth = searchEl.value.trim() || changesOnly ? 0 : cachedTreeMaxDepth;
+    renderNow = Date.now();
+    renderedMtimes = new Map<string, number>();
     let viewTree = mergeDeletedFiles(cachedTree, deleted);
     let conflictsHtml = '';
     let hasNonConflictChanges = false;
@@ -1206,7 +1236,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           const name = p.split('/').pop() || p;
           conflictNodes.push({ name, path: p, kind: 'file' });
         }
-        const sortedConflicts = sortMode === 'updated' ? sortTreeNodes(conflictNodes, 'updated', fileMtimes) : conflictNodes;
+        const sortedConflicts =
+          sortMode === 'updated'
+            ? sortTreeNodes(conflictNodes, 'updated', fileMtimes, renderedMtimes)
+            : conflictNodes;
         const rowsHtml = renderTree(sortedConflicts, searchEl.value);
         if (rowsHtml) {
           conflictsHtml = `<div class="sb-fb-conflicts-group"><div class="sb-fb-section-header is-conflict">Merge Conflicts (${conflictPaths.size})</div>${rowsHtml}</div>`;
@@ -1215,7 +1248,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       viewTree = filterTreeByGitChanges(viewTree, normalPaths);
       hasNonConflictChanges = normalPaths.size > 0;
       if (sortMode === 'updated') {
-        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes, renderedMtimes);
       }
     } else if (sortMode === 'updated') {
       if (
@@ -1225,13 +1258,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         sortedAllCache.mtimesVersion === mtimesVersion
       ) {
         viewTree = sortedAllCache.result;
+        renderedMtimes = sortedAllCache.resolvedMtimes;
       } else {
-        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes);
+        const resolvedMtimes = new Map<string, number>();
+        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes, resolvedMtimes);
+        renderedMtimes = resolvedMtimes;
         sortedAllCache = {
           tree: cachedTree,
           deletedKey: renderedDeletedKey,
           mtimesVersion,
           result: viewTree,
+          resolvedMtimes,
         };
       }
     }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../src/adapter.ts';
-import { filterTreeByGitChanges, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
+import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
 import { isLikelyMediaFolder } from '../src/ui/gitSetupDialog.ts';
 
 test('gitStatusToMarkerKind maps all GitChangeStatus values', () => {
@@ -129,4 +129,16 @@ test('filterTreeByGitChanges prunes deep unrelated branches and handles empty in
       ],
     },
   ]);
+});
+
+test('formatCompactMtime formats recent, relative, and older dates', () => {
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
+  assert.equal(formatCompactMtime(0, now), '');
+  assert.equal(formatCompactMtime(now - 20_000, now), 'just now');
+  assert.equal(formatCompactMtime(now - 15 * 60_000, now), '15m ago');
+  assert.equal(formatCompactMtime(now - 3 * 3600_000, now), '3h ago');
+  assert.equal(formatCompactMtime(now - 26 * 3600_000, now), 'yesterday');
+  assert.equal(formatCompactMtime(now - 4 * 86_400_000, now), '4d ago');
+  assert.equal(formatCompactMtime(Date.UTC(2026, 10, 2, 12, 0, 0), now), 'Nov 2');
+  assert.equal(formatCompactMtime(Date.UTC(2025, 10, 2, 12, 0, 0), now), 'Nov 2, 2025');
 });

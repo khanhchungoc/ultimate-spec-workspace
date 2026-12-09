@@ -387,3 +387,38 @@ test('setFileSort is a no-op when mode is unchanged and avoids redundant getFile
   assert.equal(mtimeCalls, 1);
   assert.equal(treeEl.innerHtmlSetCount, rendersBefore);
 });
+
+test('when ordered by time, rows include compact hover time and updated title, and omit them in name order', async () => {
+  const now = Date.now();
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    getFileMtimes: async () => ({
+      'specs/changed.md': now - 5 * 60_000,
+      'specs/clean.md': now - 2 * 3600_000,
+      'README.md': now - 10_000,
+    }),
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  assert.equal(treeEl.querySelectorAll('.sb-tree-mtime').length, 0);
+
+  browser.setFileSort?.('updated');
+  await new Promise((r) => setTimeout(r, 0));
+
+  const dirRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
+  const dirMtime = dirRow.querySelector('.sb-tree-mtime')!;
+  assert.equal(dirMtime.textContent, '5m ago');
+  assert.match(dirRow.getAttribute('title') ?? '', /^Updated /);
+
+  const readmeRow = treeEl.querySelector('.sb-tree-item[data-open-path="README.md"]')!;
+  assert.equal(readmeRow.querySelector('.sb-tree-mtime')?.textContent, 'just now');
+  assert.match(readmeRow.getAttribute('title') ?? '', /^Updated /);
+
+  browser.setFileSort?.('name');
+  assert.equal(treeEl.querySelectorAll('.sb-tree-mtime').length, 0);
+});
