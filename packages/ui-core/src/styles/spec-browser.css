@@ -2495,12 +2495,12 @@ body::-webkit-scrollbar-button,
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: var(--space-24);
+  gap: 0;
   max-width: 1420px;
   min-width: 0;
   box-sizing: border-box;
   margin: 0 auto;
-  padding-right: 8px;
+  padding-right: 0;
 }
 
 .sb-main-layout > .sb-doc {
@@ -2508,7 +2508,7 @@ body::-webkit-scrollbar-button,
   min-width: 0;
   max-width: 1100px;
   margin: 0;
-  padding: var(--space-20) 11px 64px 25px;
+  padding: var(--space-20) 25px 64px 25px;
 }
 
 .sb-right-panel {
@@ -2518,7 +2518,7 @@ body::-webkit-scrollbar-button,
   top: 60px;
   height: calc(100vh - 76px);
   overflow: hidden;
-  padding: var(--space-20) 0 var(--space-16);
+  padding: var(--space-20) 8px var(--space-16) 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -3107,7 +3107,7 @@ body::-webkit-scrollbar-button,
 .sb-doc {
   max-width: 1100px;
   margin: 0 auto;
-  padding: var(--space-20) 11px 64px 25px;
+  padding: var(--space-20) 25px 64px 25px;
   /* Like Word: the text cursor shows anywhere over the page, not only over letters. */
   cursor: text;
 }
