@@ -2211,14 +2211,15 @@ function bindSpecBrowserWebview(
     msgSub.dispose();
     onDispose?.();
     if (pendingUnsaved) {
-      void promptUnsavedOnDispose(pendingUnsaved, fallbackRootDir);
+      void promptUnsavedOnDispose(pendingUnsaved, fallbackRootDir, externalFilePath);
     }
   });
 }
 
 async function promptUnsavedOnDispose(
   unsaved: { path: string; content: string | null },
-  fallbackRootDir: string
+  fallbackRootDir: string,
+  externalFilePath?: string
 ): Promise<void> {
   const fileName = path.basename(unsaved.path) || unsaved.path;
   if (unsaved.content !== null) {
@@ -2229,7 +2230,9 @@ async function promptUnsavedOnDispose(
       "Don't Save"
     );
     if (choice === 'Save') {
-      const target = resolvePanelPath(unsaved.path);
+      const target =
+        (externalFilePath ? resolveExternalFilePath(unsaved.path, externalFilePath) : null) ??
+        resolveWorkspacePath(unsaved.path, fallbackRootDir);
       if (target) {
         await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
       }
