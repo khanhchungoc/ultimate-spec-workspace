@@ -1,6 +1,7 @@
 import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
 import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
+import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
@@ -83,6 +84,7 @@ export interface FileBrowserHost {
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
   discardChanges?(path?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
@@ -237,7 +239,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-tree-wrap">
       <div class="sb-fb-changes-bar" hidden>
         <div class="sb-fb-changes-bar-actions">
-          <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
+          <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push" aria-label="Commit & Push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
           <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}<span>Discard</span></button>
         </div>
         <div class="sb-fb-conflict-notice" role="status" hidden>${iconSvg('git-conflict', 13)}<span></span></div>
@@ -658,15 +660,42 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   });
 
+  function fallbackCommitMessage(): string {
+    const paths = Array.from(gitChangesMap.keys());
+    if (paths.length === 0) return 'Update specs';
+    if (paths.length === 1) {
+      const name = paths[0].split('/').pop() || paths[0];
+      return `Update ${name}`;
+    }
+    return `Update ${paths.length} files`;
+  }
+
   commitPushBtnEl.addEventListener('click', () => {
     if (!host.commitAndPush || commitInFlight) return;
     commitInFlight = true;
     commitPushBtnEl.disabled = true;
     const labelEl = commitPushBtnEl.querySelector('span');
-    if (labelEl) labelEl.textContent = 'Committing…';
-    void host
-      .commitAndPush({ generateMessage: true })
-      .then((res) => {
+    if (labelEl) labelEl.textContent = 'Preparing…';
+    void (async () => {
+      try {
+        let initialMessage = fallbackCommitMessage();
+        if (host.suggestCommitMessage) {
+          const suggested = await host.suggestCommitMessage().catch(() => null);
+          if (suggested?.error) {
+            host.showNotice?.(suggested.error);
+            return;
+          }
+          if (suggested?.message?.trim()) {
+            initialMessage = suggested.message.trim();
+          }
+        }
+        const message = await showCommitDialog(el, {
+          initialMessage,
+          changeCount: gitChangesMap.size,
+        });
+        if (!message) return;
+        if (labelEl) labelEl.textContent = 'Committing…';
+        const res = await host.commitAndPush!({ message });
         if (res.committed && res.pushed) {
           host.showNotice?.(`Committed & pushed${res.message ? `: ${res.message}` : ''}`);
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
@@ -679,15 +708,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         } else if (res.error) {
           host.showNotice?.(res.error);
         }
-      })
-      .catch((err) => {
+      } catch (err) {
         host.showNotice?.(`Commit & Push failed: ${err instanceof Error ? err.message : String(err)}`);
-      })
-      .finally(() => {
+      } finally {
         commitInFlight = false;
         syncChangesUi();
         if (labelEl) labelEl.textContent = 'Commit & Push';
-      });
+      }
+    })();
   });
 
   function runDiscardChanges(targetPath?: string) {

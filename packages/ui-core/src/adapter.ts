@@ -163,6 +163,7 @@ export interface GitHistoryAccess {
   ): Promise<GitSelectionLogResult>;
   getStatus?(): Promise<GitWorkingChange[]>;
   onStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
   discardChanges?(path?: string): Promise<GitDiscardResult>;
   getSetupState?(): Promise<GitSetupState>;
