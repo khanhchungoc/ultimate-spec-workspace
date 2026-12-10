@@ -38,6 +38,12 @@ import {
   type UndoHistoryStore,
   type UndoHistoryWindow,
 } from './undoHistoryStore';
+import {
+  createLocalHistoryStore,
+  isLocalHistorySpecFile,
+  isLocalSnapshotId,
+  type LocalHistoryStore,
+} from './localHistoryStore';
 import { rebaselineAfterGitMove } from './gitSync';
 import type { ReviewedScanResult, ScanFile } from './reviewedScan';
 import { createReviewedScanCache } from './reviewedScanCache';
@@ -833,6 +839,7 @@ let reviewedCopies: ReviewedCopyStore | undefined;
 let reviewSnipStore: ReviewSnipStore | undefined;
 /** Disk-backed undo history per file (extension storage, outside the workspace); unset without a workspace. */
 let undoHistoryStore: UndoHistoryStore | undefined;
+let localHistoryStore: LocalHistoryStore | undefined;
 /** Starts deferred background services (Git move watcher, skill install prompt) on first use or idle. */
 let startWorkspaceServices: (() => void) | undefined;
 
@@ -1673,7 +1680,9 @@ function bindSpecBrowserWebview(
             break;
           }
           markRecentlySaved(target.resolved);
-          await fs.promises.writeFile(target.resolved, String(msg.content ?? ''), 'utf8');
+          const content = String(msg.content ?? '');
+          await fs.promises.writeFile(target.resolved, content, 'utf8');
+          void localHistoryStore?.record(rel, content, 'save').catch(() => undefined);
           reply(true);
           break;
         }
@@ -2103,7 +2112,19 @@ function bindSpecBrowserWebview(
             break;
           }
           if (msg.type === 'gitGetLog') {
-            reply(true, await gitHistory.getLog(target.resolved, Number(msg.skip) || 0, Number(msg.limit) || undefined));
+            const skip = Number(msg.skip) || 0;
+            const logRes = await gitHistory.getLog(target.resolved, skip, Number(msg.limit) || undefined);
+            if (logRes.status === 'ok' && skip === 0) {
+              if (!logRes.changedSinceHead && logRes.commits.length > 0) {
+                void localHistoryStore?.clear(rel).catch(() => undefined);
+                reply(true, { ...logRes, localSnapshots: [] });
+              } else {
+                const localSnapshots = localHistoryStore ? await localHistoryStore.list(rel) : [];
+                reply(true, { ...logRes, localSnapshots });
+              }
+            } else {
+              reply(true, logRes);
+            }
           } else if (msg.type === 'gitGetSelectionLog') {
             reply(
               true,
@@ -2116,6 +2137,16 @@ function bindSpecBrowserWebview(
               )
             );
           } else if (msg.type === 'gitGetFileAtCommit') {
+            const hashStr = String(msg.hash ?? '');
+            if (isLocalSnapshotId(hashStr)) {
+              const content = await localHistoryStore?.getContent(rel, hashStr);
+              if (content === null || content === undefined) {
+                reply(false, undefined, 'Local snapshot not found.');
+              } else {
+                reply(true, content);
+              }
+              break;
+            }
             if (!isValidHash(msg.hash)) {
               reply(false, undefined, 'Not a valid commit id.');
               break;
@@ -2394,6 +2425,7 @@ async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void
   await Promise.all([
     reviewedCopies?.clearAll().catch(() => undefined),
     undoHistoryStore?.clearAll().catch(() => undefined),
+    localHistoryStore?.clearAll().catch(() => undefined),
     clearPersistedWorkspaceIndex(workspaceIndexPath),
   ]);
   invalidateWorkspaceTree();
@@ -3256,6 +3288,7 @@ export function activate(context: vscode.ExtensionContext) {
     workspaceIndexPath = path.join(context.storageUri.fsPath, 'workspace-tree-cache.json');
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
     undoHistoryStore = createUndoHistoryStore(path.join(context.storageUri.fsPath, 'undo-history'));
+    localHistoryStore = createLocalHistoryStore(path.join(context.storageUri.fsPath, 'local-history'));
   }
 
   let workspaceServicesStarted = false;
@@ -3330,6 +3363,17 @@ export function activate(context: vscode.ExtensionContext) {
       for (const ev of batch.events) {
         if (ev.path.toLowerCase().endsWith('.md')) {
           void updateReviewedScanPath(ev.path, ev.kind === 'deleted', false);
+        }
+        if (ev.kind === 'deleted') {
+          void localHistoryStore?.clear(ev.path).catch(() => undefined);
+        } else if (localHistoryStore && isLocalHistorySpecFile(ev.path)) {
+          const resolved = resolveWorkspacePath(ev.path, primaryRoot());
+          if (resolved) {
+            void fs.promises
+              .readFile(resolved.resolved, 'utf8')
+              .then((text) => localHistoryStore?.record(ev.path, text, 'external'))
+              .catch(() => undefined);
+          }
         }
       }
       specFilesView?.onWatchBatch(batch);
@@ -3664,7 +3708,7 @@ export function activate(context: vscode.ExtensionContext) {
 
 export function deactivate(): Promise<void> {
   cachedCanSendToChatPromise = null;
-  return Promise.all([reviewedCopies?.flush(), undoHistoryStore?.flush()]).then(() => undefined);
+  return Promise.all([reviewedCopies?.flush(), undoHistoryStore?.flush(), localHistoryStore?.flush()]).then(() => undefined);
 }
 
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
