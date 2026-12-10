@@ -1,5 +1,8 @@
 import './styles/fonts.css';
-import './styles/ultimate-tokens.css';
+import './styles/tokens/primitives.css';
+import './styles/tokens/layout.css';
+import './styles/tokens/vscode-bridge.css';
+import './styles/tokens/semantic.css';
 import './styles/spec-browser.css';
 import './styles/review-mode.css';
 import './styles/snip-capture.css';
