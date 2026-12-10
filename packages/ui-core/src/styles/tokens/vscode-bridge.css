@@ -7,7 +7,7 @@
  */
 :root,
 .sb-root {
-  /* VS Code UI & editor fonts (active when Settings -> Font -> "VS Code") */
+  /* VS Code UI & editor fonts (active when Settings -> Font or Code font -> "VS Code") */
   --sb-font-vscode: var(--vscode-font-family, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
   --sb-font-mono-vscode: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 
