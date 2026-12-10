@@ -358,13 +358,18 @@ test('identical setGitChanges payloads skip redundant DOM rebuilds and activity 
   assert.equal(treeEl.innerHtmlSetCount, rendersAfterSwitch + 1);
 });
 
-test('setFileSort is a no-op when mode is unchanged and avoids redundant getFileMtimes calls', async () => {
+test('setFileSort only scans mtimes in Changes tab and ignores repeated unchanged broadcasts', async () => {
   let mtimeCalls = 0;
+  const changes: GitWorkingChange[] = [
+    { path: 'specs/changed.md', status: 'modified', staged: false },
+    { path: 'README.md', status: 'untracked', staged: false },
+  ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
     readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
+    getGitStatus: async () => changes,
     getFileMtimes: async () => {
       mtimeCalls++;
       return { 'specs/changed.md': 200, 'specs/clean.md': 100, 'README.md': 300 };
@@ -374,9 +379,15 @@ test('setFileSort is a no-op when mode is unchanged and avoids redundant getFile
   browser.setFileSort?.('updated');
   await browser.reload();
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(mtimeCalls, 1);
+  // All tab stays in name order and skips mtime scan.
+  assert.equal(mtimeCalls, 0);
 
   const root = browser.el as unknown as DomStub;
+  const changesBtn = root.querySelector('.sb-fb-changes-btn')!;
+  changesBtn.fire('click');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(mtimeCalls, 1);
+
   const treeEl = root.querySelector('.sb-tree')!;
   const rendersBefore = treeEl.innerHtmlSetCount;
 
@@ -388,13 +399,18 @@ test('setFileSort is a no-op when mode is unchanged and avoids redundant getFile
   assert.equal(treeEl.innerHtmlSetCount, rendersBefore);
 });
 
-test('when ordered by time, rows include compact hover time and updated title, and omit them in name order', async () => {
+test('Order by updated time lives under Changes tab, sorts chronologically, and shows time pills on files only', async () => {
   const now = Date.now();
+  const changes: GitWorkingChange[] = [
+    { path: 'specs/changed.md', status: 'modified', staged: false },
+    { path: 'README.md', status: 'untracked', staged: false },
+  ];
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
     readText: async () => '',
     open: () => {},
     saveExpandedDirs: () => {},
+    getGitStatus: async () => changes,
     getFileMtimes: async () => ({
       'specs/changed.md': now - 5 * 60_000,
       'specs/clean.md': now - 2 * 3600_000,
@@ -403,24 +419,111 @@ test('when ordered by time, rows include compact hover time and updated title, a
   });
 
   await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
   const root = browser.el as unknown as DomStub;
+  const changesBar = root.querySelector('.sb-fb-changes-bar')!;
+  const headerActions = root.querySelector('.sb-drawer-header-actions')!;
+  assert.ok(changesBar.querySelector('.sb-fb-sort-btn'), 'sort button should be inside Changes bar');
+  assert.equal(headerActions.querySelector('.sb-fb-sort-btn'), null, 'sort button should not be in top header');
+
   const treeEl = root.querySelector('.sb-tree')!;
+  // Even if fileSort is 'updated', All tab omits time pills.
+  browser.setFileSort?.('updated');
+  await new Promise((r) => setTimeout(r, 0));
   assert.equal(treeEl.querySelectorAll('.sb-tree-mtime').length, 0);
 
-  browser.setFileSort?.('updated');
+  // Switch to Changes tab: files show updated time pills and folders do not.
+  root.querySelector('.sb-fb-changes-btn')!.fire('click');
   await new Promise((r) => setTimeout(r, 0));
 
   const dirRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
-  const dirMtime = dirRow.querySelector('.sb-tree-mtime')!;
-  assert.equal(dirMtime.textContent, '5m ago');
+  assert.equal(dirRow.querySelector('.sb-tree-mtime'), null);
   assert.match(dirRow.getAttribute('title') ?? '', /^Updated /);
+
+  const changedFileRow = treeEl.querySelector('.sb-tree-item[data-open-path="specs/changed.md"]')!;
+  assert.equal(changedFileRow.querySelector('.sb-tree-mtime')?.textContent, '5m ago');
+  assert.match(changedFileRow.getAttribute('title') ?? '', /^Updated /);
 
   const readmeRow = treeEl.querySelector('.sb-tree-item[data-open-path="README.md"]')!;
   assert.equal(readmeRow.querySelector('.sb-tree-mtime')?.textContent, 'just now');
   assert.match(readmeRow.getAttribute('title') ?? '', /^Updated /);
 
-  browser.setFileSort?.('name');
+  // Toggling back to name order hides the time pills.
+  changesBar.querySelector('.sb-fb-sort-btn')!.fire('click');
   assert.equal(treeEl.querySelectorAll('.sb-tree-mtime').length, 0);
+});
+
+test('Focus on current folder collapses all folders except the active file ancestors', async () => {
+  const savedDirs: string[][] = [];
+  const multiFolderTree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [
+        {
+          name: 'auth',
+          path: 'specs/auth',
+          kind: 'dir',
+          children: [{ name: 'login.md', path: 'specs/auth/login.md', kind: 'file' }],
+        },
+        {
+          name: 'billing',
+          path: 'specs/billing',
+          kind: 'dir',
+          children: [{ name: 'invoice.md', path: 'specs/billing/invoice.md', kind: 'file' }],
+        },
+      ],
+    },
+    {
+      name: 'guides',
+      path: 'guides',
+      kind: 'dir',
+      children: [{ name: 'start.md', path: 'guides/start.md', kind: 'file' }],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => multiFolderTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: (dirs) => savedDirs.push([...dirs].sort()),
+    getGitStatus: async () => [{ path: 'guides/start.md', status: 'modified', staged: false }],
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const focusBtn = root.querySelector('.sb-fb-focus-current')!;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Disabled before any active file is open.
+  assert.equal(focusBtn.disabled, true);
+
+  // Expand multiple folders and set an active nested file.
+  browser.setExpandedDirs(['specs', 'specs/auth', 'specs/billing', 'guides']);
+  browser.setActivePath('specs/auth/login.md', '# Login');
+  assert.equal(focusBtn.disabled, false);
+
+  focusBtn.fire('click');
+  assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/auth']);
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/auth"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')?.getAttribute('aria-expanded'), 'false');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'false');
+
+  // Focusing from Changes tab returns to All tab with only the current folder expanded.
+  root.querySelector('.sb-fb-changes-btn')!.fire('click');
+  assert.equal(root.querySelector('.sb-fb-changes-btn')!.getAttribute('aria-pressed'), 'true');
+  focusBtn.fire('click');
+  assert.equal(root.querySelector('.sb-fb-all-btn')!.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/auth']);
+
+  // Root-level active file collapses all folders.
+  browser.setExpandedDirs(['specs', 'guides']);
+  browser.setActivePath('README.md', '# Readme');
+  focusBtn.fire('click');
+  assert.deepEqual(savedDirs.at(-1), []);
 });
 
 test('Changes tab renders Discard All button and per-file/folder hover discard buttons', async () => {
