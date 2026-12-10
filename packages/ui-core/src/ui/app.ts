@@ -57,6 +57,7 @@ import {
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar } from './addressBar.ts';
+import { findDirNode } from './treeScroll.ts';
 import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
 import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
 import { LruCache } from './lruCache.ts';
@@ -480,6 +481,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let workspaceRoot = '';
   let knownFiles: string[] = [];
   let knownFolders: string[] = [];
+  let workspaceTree: FileTreeNode[] = [];
+  const lazyDirCache = new Map<string, FileTreeNode[]>();
   let knownPaths = new Set<string>(['']);
   let knownLazyDirs: string[] = [];
   let searchWithinPath = '';
@@ -818,6 +821,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function updateTreePaths(nodes: FileTreeNode[]) {
     const before = knownFiles;
+    workspaceTree = nodes;
+    lazyDirCache.clear();
     knownFiles = collectFilePaths(nodes);
     const folders: string[] = [];
     const lazyDirs: string[] = [];
@@ -1282,6 +1287,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onSearchWithinChange: (path) => {
       searchWithinPath = path;
     },
+    getFolderChildren: (dirPath) => {
+      const norm = normalizePath(dirPath).replace(/^\//, '');
+      const cached = lazyDirCache.get(norm);
+      if (cached) return cached;
+      const node = findDirNode(workspaceTree, norm);
+      if (!node) return [];
+      if (node.lazy && !node.children?.length) return undefined;
+      return node.children ?? [];
+    },
+    loadFolderChildren: adapter.listDir
+      ? async (dirPath) => {
+          const norm = normalizePath(dirPath).replace(/^\//, '');
+          const children = await adapter.listDir!(norm);
+          lazyDirCache.set(norm, children);
+          const node = findDirNode(workspaceTree, norm);
+          if (node) {
+            node.children = children;
+            node.lazy = false;
+          }
+          return children;
+        }
+      : undefined,
     searchText: adapter.searchText
       ? async (query) => {
           const textHits = await adapter.searchText!(query, {
