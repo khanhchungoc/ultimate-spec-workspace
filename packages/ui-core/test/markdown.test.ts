@@ -13,6 +13,7 @@ import {
   moveTableRowLines,
   extractMarkdownHeadings,
   parseSpecBlocks,
+  replaceFencedBlockContent,
   serializeTableMarkdown,
   spliceBlockLines,
 } from '../src/markdown/parser.ts';
@@ -466,3 +467,71 @@ test('renderMarkdownDocument renders headings and hides comments/definitions ins
   assert.ok(!html.includes('hidden comment'));
   assert.ok(!html.includes('[ref-link]:'));
 });
+
+test('replaceFencedBlockContent preserves fences and handles YAML frontmatter without duplicating lines', () => {
+  const md = [
+    '# Architecture',
+    '',
+    '```mermaid',
+    '---',
+    'title: "Mermaid Diagram"',
+    '---',
+    'flowchart TB',
+    '  A --> B',
+    '```',
+    '',
+    'After paragraph.',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  const diagramBlock = blocks.find((b) => b.type === 'diagram' && b.diagram?.source === 'fence');
+  assert.ok(diagramBlock, 'expected fenced mermaid diagram block');
+
+  const nextMermaid = [
+    '---',
+    'title: "Mermaid Diagram"',
+    '---',
+    'flowchart TB',
+    '  A --> B',
+    '  B --> C',
+  ].join('\n');
+
+  const first = replaceFencedBlockContent(md, diagramBlock.startLine, diagramBlock.endLine, nextMermaid);
+  assert.equal(
+    first.text,
+    [
+      '# Architecture',
+      '',
+      '```mermaid',
+      '---',
+      'title: "Mermaid Diagram"',
+      '---',
+      'flowchart TB',
+      '  A --> B',
+      '  B --> C',
+      '```',
+      '',
+      'After paragraph.',
+    ].join('\n')
+  );
+  assert.equal(first.endLine, 10);
+
+  // Consecutive save with updated endLine (shrinking line count) must keep fences intact.
+  const secondMermaid = ['flowchart LR', '  X --> Y'].join('\n');
+  const second = replaceFencedBlockContent(first.text, diagramBlock.startLine, first.endLine, secondMermaid);
+  assert.equal(
+    second.text,
+    [
+      '# Architecture',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  X --> Y',
+      '```',
+      '',
+      'After paragraph.',
+    ].join('\n')
+  );
+  assert.equal(second.endLine, 6);
+});
+
