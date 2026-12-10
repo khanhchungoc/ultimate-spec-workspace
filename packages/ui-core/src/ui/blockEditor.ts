@@ -4,6 +4,13 @@ import { iconSvg } from './icons.ts';
 import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import type { HistoryPushOptions } from './documentHistory.ts';
 import { htmlToMarkdown } from '../markdown/richSerializer.ts';
+import {
+  convertClipboardToMarkdown,
+  extractClipboardImages,
+  type ClipboardConvertResult,
+  type ClipboardImagePayload,
+} from '../markdown/clipboardToMarkdown.ts';
+import { extractRangeMarkdownInBlock } from '../markdown/selectionToMarkdown.ts';
 import { createGherkinEditor, isGherkinBlock } from '../markdown/gherkin.ts';
 import { highlightCode } from '../markdown/codeHighlight.ts';
 import { wrapHighlighted } from './highlightedTextarea.ts';
@@ -61,6 +68,10 @@ export interface BlockEditorCallbacks {
   onLiveBlockConvert?: (markdown: string, trigger: LiveMarkdownTrigger) => boolean;
   /** Rich-text blocks: paste multi-line or block-level Markdown into the document. */
   onPasteMarkdown?: (beforeMd: string, pastedMd: string, afterMd: string) => boolean;
+  /** Rich-text blocks: save a pasted image asset and return its Markdown image syntax (e.g. `![alt](assets/...)`). */
+  onPasteImage?: (image: ClipboardImagePayload, alt: string) => Promise<string | null>;
+  /** Rich-text blocks: surface non-fatal paste warnings (e.g. unreachable `file://` images). */
+  onPasteWarning?: (message: string) => void;
   /** Rich-text blocks only: screen point of the opening click; the caret goes to the nearest text position. */
   initialPoint?: { x: number; y: number };
   /** Rich-text blocks only: slash command menu callbacks triggered when typing `/`. */
@@ -1059,20 +1070,105 @@ export function mountVisualBlockEditor(
     }
   };
 
-  const onPaste = (e: ClipboardEvent) => {
-    const rawPasted = e.clipboardData?.getData('text/plain') ?? '';
-    if (!rawPasted) return;
-    const pastedMd = rawPasted.replace(/\r\n/g, '\n');
-    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
-    if (!sel || sel.rangeCount === 0) return;
+  let plainTextPasteUntil = 0;
 
-    const range = sel.getRangeAt(0);
-    if (!targetEl.contains(range.commonAncestorContainer)) return;
+  const hasClipboardImages = (dt: DataTransfer | null | undefined): boolean => {
+    if (!dt) return false;
+    if (dt.items) {
+      for (let i = 0; i < dt.items.length; i++) {
+        const item = dt.items[i];
+        if (item && item.kind === 'file' && item.type.startsWith('image/')) return true;
+      }
+    }
+    if (dt.files) {
+      for (let i = 0; i < dt.files.length; i++) {
+        const file = dt.files[i];
+        if (file && file.type.startsWith('image/')) return true;
+      }
+    }
+    return false;
+  };
 
+  const insertInlineResult = (range: Range, sel: Selection, md: string, renderMd: boolean) => {
+    range.deleteContents();
+    const hasInlineMd = renderMd && /(\*\*|__|~~|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*|_[^_]+_)/.test(md);
+    let lastInserted: Node | null = null;
+    if (hasInlineMd) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderInlineMarkdown(md, false);
+      const frag = document.createDocumentFragment();
+      while (tmp.firstChild) {
+        lastInserted = tmp.firstChild;
+        frag.appendChild(tmp.firstChild);
+      }
+      if (lastInserted) {
+        range.insertNode(frag);
+      } else {
+        const txt = document.createTextNode(md);
+        lastInserted = txt;
+        range.insertNode(txt);
+      }
+    } else {
+      const txt = document.createTextNode(md);
+      lastInserted = txt;
+      range.insertNode(txt);
+    }
+    if (lastInserted) {
+      const afterRange = document.createRange();
+      afterRange.setStartAfter(lastInserted);
+      afterRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(afterRange);
+    }
+    checkVisualDirty({ coalesce: false, kind: 'discrete' });
+  };
+
+  const splitBlockAtRange = (range: Range): { beforeMd: string; afterMd: string } | null => {
+    const marker = '\uE000SB_PASTE\uE000';
+    const workingRange = range.cloneRange();
+    workingRange.deleteContents();
+    const markerNode = document.createTextNode(marker);
+    workingRange.insertNode(markerNode);
+    const serialized = htmlToMarkdown(blockEl, block.type);
+    const markerIdx = serialized.indexOf(marker);
+    markerNode.remove();
+    if (markerIdx === -1) return null;
+    return {
+      beforeMd: serialized.slice(0, markerIdx),
+      afterMd: serialized.slice(markerIdx + marker.length),
+    };
+  };
+
+  const applyConvertResult = (result: ClipboardConvertResult, range: Range, sel: Selection): boolean => {
+    if (result.kind === 'empty') return false;
+    if (result.kind === 'markdownWithWarnings') {
+      for (const w of result.warnings) callbacks.onPasteWarning?.(w);
+    }
+    if (result.kind === 'image') {
+      if (!callbacks.onPasteImage) {
+        callbacks.onPasteWarning?.('Image paste is not supported in this host.');
+        return true;
+      }
+      const split = splitBlockAtRange(range);
+      void callbacks.onPasteImage(result.image, result.alt).then((imgMd) => {
+        if (!imgMd || cleanedUp) return;
+        if (split && callbacks.onPasteMarkdown) {
+          callbacks.onPasteMarkdown(split.beforeMd, imgMd, split.afterMd);
+        }
+      });
+      return true;
+    }
+
+    const pastedMd = result.markdown.replace(/\r\n/g, '\n');
+    if (!pastedMd) return false;
+    const isPlain = result.kind === 'plain';
+    const isTable = result.kind === 'table';
     const hasNewline = pastedMd.includes('\n');
-    const startsWithBlockMarker = /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|---+\s*$|\|.*\|)/.test(pastedMd);
+    const startsWithBlockMarker =
+      !isPlain && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|---+\s*$|\|.*\|)/.test(pastedMd);
+    const treatAsBlock = isTable || (!isPlain && !result.inlineOnly) || hasNewline || startsWithBlockMarker;
 
-    if ((hasNewline || startsWithBlockMarker) && callbacks.onPasteMarkdown) {
+    if (treatAsBlock && callbacks.onPasteMarkdown) {
       const marker = '\uE000SB_PASTE\uE000';
       const workingRange = range.cloneRange();
       workingRange.deleteContents();
@@ -1083,54 +1179,81 @@ export function mountVisualBlockEditor(
       if (markerIdx !== -1) {
         const beforeMd = serialized.slice(0, markerIdx);
         const afterMd = serialized.slice(markerIdx + marker.length);
-        // Only treat single-line block markers as block paste when at the start of the block.
-        if (hasNewline || !beforeMd.trim()) {
+        if (isTable || hasNewline || (!isPlain && !result.inlineOnly) || !beforeMd.trim()) {
           if (callbacks.onPasteMarkdown(beforeMd, pastedMd, afterMd)) {
-            e.preventDefault();
-            return;
+            return true;
           }
         }
       }
       markerNode.remove();
     }
 
-    if (!hasNewline) {
+    insertInlineResult(range, sel, pastedMd, !isPlain);
+    return true;
+  };
+
+  const onCopy = (e: ClipboardEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    if (!targetEl.contains(range.commonAncestorContainer)) return;
+    const md = extractRangeMarkdownInBlock(blockEl, block, range);
+    if (!md) return;
+    e.preventDefault();
+    e.clipboardData?.setData('text/plain', md);
+  };
+
+  const onCut = (e: ClipboardEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    if (!targetEl.contains(range.commonAncestorContainer)) return;
+    const md = extractRangeMarkdownInBlock(blockEl, block, range);
+    if (!md) return;
+    e.preventDefault();
+    e.clipboardData?.setData('text/plain', md);
+    range.deleteContents();
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    checkVisualDirty({ coalesce: false, kind: 'discrete' });
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!targetEl.contains(range.commonAncestorContainer)) return;
+
+    const plainTextOnly = Date.now() <= plainTextPasteUntil;
+    plainTextPasteUntil = 0;
+
+    const dt = e.clipboardData;
+    const html = dt?.getData('text/html') ?? '';
+    const text = dt?.getData('text/plain') ?? '';
+    const selectedText = range.collapsed ? '' : range.toString();
+
+    if (!plainTextOnly && hasClipboardImages(dt)) {
       e.preventDefault();
-      range.deleteContents();
-      const hasInlineMd = /(\*\*|__|~~|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*|_[^_]+_)/.test(pastedMd);
-      let lastInserted: Node | null = null;
-      if (hasInlineMd) {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = renderInlineMarkdown(pastedMd, false);
-        const frag = document.createDocumentFragment();
-        while (tmp.firstChild) {
-          lastInserted = tmp.firstChild;
-          frag.appendChild(tmp.firstChild);
-        }
-        if (lastInserted) {
-          range.insertNode(frag);
-        } else {
-          const txt = document.createTextNode(pastedMd);
-          lastInserted = txt;
-          range.insertNode(txt);
-        }
-      } else {
-        const txt = document.createTextNode(pastedMd);
-        lastInserted = txt;
-        range.insertNode(txt);
-      }
-      if (lastInserted) {
-        const afterRange = document.createRange();
-        afterRange.setStartAfter(lastInserted);
-        afterRange.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(afterRange);
-      }
-      checkVisualDirty({ coalesce: false, kind: 'discrete' });
+      const savedRange = range.cloneRange();
+      void extractClipboardImages(dt).then((images) => {
+        if (cleanedUp) return;
+        const result = convertClipboardToMarkdown({ html, text, images, plainTextOnly, selectedText });
+        applyConvertResult(result, savedRange, sel);
+      });
+      return;
     }
+
+    if (!html && !text) return;
+    const result = convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
+    if (result.kind === 'empty') return;
+    e.preventDefault();
+    applyConvertResult(result, range, sel);
   };
 
   targetEl.addEventListener('input', (e) => onVisualInput(e));
+  targetEl.addEventListener('copy', onCopy);
+  targetEl.addEventListener('cut', onCut);
   targetEl.addEventListener('paste', onPaste);
   const cleanup = () => {
     if (cleanedUp) return;
@@ -1140,6 +1263,8 @@ export function mountVisualBlockEditor(
     targetEl.removeEventListener('mouseup', updatePos);
     targetEl.removeEventListener('click', onClickCaret);
     targetEl.removeEventListener('input', onVisualInput);
+    targetEl.removeEventListener('copy', onCopy);
+    targetEl.removeEventListener('cut', onCut);
     targetEl.removeEventListener('paste', onPaste);
     targetEl.removeEventListener('keydown', onKeyDown);
     cleanupToolbar(toolbar, callbacks.toolbarHost);
@@ -1165,6 +1290,9 @@ export function mountVisualBlockEditor(
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+      plainTextPasteUntil = Date.now() + 500;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       commit();

@@ -259,3 +259,31 @@ test('spliceMultipleBlocks applies multiple non-overlapping replacements without
 
   assert.equal(next, ['# **Title**', '', '**First** para', '', '**Second para**'].join('\n'));
 });
+
+test('replaceCrossBlockSelection splits surrounding block cleanly when insertAsBlocks is true', () => {
+  const md = 'Hello world there';
+  const blocks = parseSpecBlocks(md);
+
+  const res = replaceCrossBlockSelection(
+    md,
+    blocks,
+    {
+      blockIdx: 0,
+      hasSurvivingContent: true,
+      survivingMarkdown: 'Hello ',
+      survivingInline: 'Hello ',
+      survivingPrefixTextLen: 6,
+    },
+    {
+      blockIdx: 0,
+      hasSurvivingContent: true,
+      survivingMarkdown: 'there',
+      survivingInline: ' there',
+    },
+    '## Inserted\n\n- item 1',
+    false,
+    true
+  );
+
+  assert.equal(res.text, 'Hello\n\n## Inserted\n\n- item 1\n\nthere');
+});

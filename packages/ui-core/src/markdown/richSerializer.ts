@@ -291,12 +291,69 @@ export function htmlToMarkdown(containerEl: HTMLElement, blockType: SpecBlockTyp
 
 /**
  * Parses a TSV clipboard string (e.g., from Excel) into a 2D array of cells.
+ * Handles RFC-style quoted fields containing embedded newlines (mapped to `<br>`)
+ * and escaped double-quotes (`""` -> `"`).
  */
 export function parseTsvClipboard(tsv: string): string[][] {
   if (!tsv) return [];
   const normalized = tsv.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const lines = normalized.endsWith('\n') ? normalized.slice(0, -1).split('\n') : normalized.split('\n');
-  return lines.map((line) => line.split('\t'));
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  let atCellStart = true;
+
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (normalized[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else if (ch === '\n') {
+        cell += '<br>';
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (atCellStart && ch === '"') {
+      inQuotes = true;
+      atCellStart = false;
+      continue;
+    }
+
+    if (ch === '\t') {
+      row.push(cell);
+      cell = '';
+      atCellStart = true;
+      continue;
+    }
+
+    if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      atCellStart = true;
+      continue;
+    }
+
+    cell += ch;
+    atCellStart = false;
+  }
+
+  if (row.length > 0 || cell.length > 0 || !atCellStart) {
+    row.push(cell);
+    rows.push(row);
+  }
+
+  return rows;
 }
 
 /**

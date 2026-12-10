@@ -334,6 +334,11 @@ export interface StorageAdapter {
    * `fileName` is a plain `name.png`; returns its relative path.
    */
   saveReviewSnip?(fileName: string, pngBase64: string): Promise<string>;
+  /**
+   * Save a pasted image asset into `<docDir>/assets/` relative to the active Markdown file.
+   * Returns the relative Markdown link path (e.g. `assets/pasted-20261209-221500.png`).
+   */
+  savePastedAsset?(docRelativePath: string, fileName: string, base64: string): Promise<string>;
   /** Delete all temporary review snips (called when review mode starts). */
   clearReviewSnips?(): Promise<void>;
   /** The host opened a file the spec browser cannot show while review mode is on. */

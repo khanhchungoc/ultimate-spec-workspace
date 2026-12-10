@@ -1,6 +1,6 @@
 # Plan: Paste as Markdown (Rich Text, Word, Excel, PowerPoint, Images)
 
-Status: **Approved** (2026-12-06, branch `feat/paste-as-markdown-plan`).
+Status: **Implemented** (2026-12-09, branch `feat/copy-paste-as-markdown`, along with Copy/Cut-as-Markdown, URL-over-text auto-linking, and whole-table Copy as Markdown).
 Packages: `packages/ui-core`, `packages/ide-ext`, `packages/web`.
 
 ## 1. Goal

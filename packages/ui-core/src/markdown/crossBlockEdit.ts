@@ -70,7 +70,8 @@ export function replaceCrossBlockSelection(
   start: CrossBlockBoundaryEdit,
   end: CrossBlockBoundaryEdit,
   insertText = '',
-  splitAtInsert = false
+  splitAtInsert = false,
+  insertAsBlocks = false
 ): CrossBlockReplaceResult {
   const eol = originalText.includes('\r\n') ? '\r\n' : '\n';
   const ordered = start.blockIdx <= end.blockIdx ? { s: start, e: end } : { s: end, e: start };
@@ -165,6 +166,16 @@ export function replaceCrossBlockSelection(
       return finalize(cleaned.split('\n'), { blockStartLine: startLine, charOffset });
     }
 
+    if (insertAsBlocks) {
+      const startPartLines = s.survivingMarkdown.trimEnd().split('\n');
+      const insertLines = normalizedInsert.trim().split('\n');
+      const repLines = [...startPartLines, '', ...insertLines];
+      return finalize(repLines, {
+        blockStartLine: startLine + repLines.length - 1,
+        charOffset: insertLines[insertLines.length - 1]?.length ?? 0,
+      });
+    }
+
     if (!normalizedInsert.includes('\n')) {
       const combined = `${s.survivingMarkdown}${normalizedInsert}`;
       const baseOffset =
@@ -196,6 +207,7 @@ export function replaceCrossBlockSelection(
 
     if (
       !splitAtInsert &&
+      !insertAsBlocks &&
       !normalizedInsert.includes('\n') &&
       endBlock.type !== 'code' &&
       e.survivingInline !== undefined
@@ -210,7 +222,7 @@ export function replaceCrossBlockSelection(
       });
     }
 
-    const insertLines = splitAtInsert ? [] : normalizedInsert.split('\n');
+    const insertLines = splitAtInsert ? [] : (insertAsBlocks ? normalizedInsert.trim() : normalizedInsert).split('\n');
     const endLines = e.survivingMarkdown.split('\n');
     if (insertLines.length === 0) {
       return finalize(endLines, { blockStartLine: startLine, charOffset: 0 });
@@ -227,6 +239,7 @@ export function replaceCrossBlockSelection(
     isMergeableType(startBlock, s) &&
     isMergeableType(endBlock, e) &&
     !splitAtInsert &&
+    !insertAsBlocks &&
     !normalizedInsert.includes('\n');
 
   if (canMerge) {
@@ -274,8 +287,16 @@ export function replaceCrossBlockSelection(
   }
 
   if (normalizedInsert && startBlock.type !== 'code') {
-    const insertLines = normalizedInsert.split('\n');
     const endLines = e.survivingMarkdown.split('\n');
+    if (insertAsBlocks) {
+      const insertLines = normalizedInsert.trim().split('\n');
+      const repLines = [...startPartLines, '', ...insertLines, '', ...endLines];
+      return finalize(repLines, {
+        blockStartLine: startLine + startPartLines.length + insertLines.length,
+        charOffset: insertLines[insertLines.length - 1]?.length ?? 0,
+      });
+    }
+    const insertLines = normalizedInsert.split('\n');
     const firstCombined = `${startPart}${insertLines[0]}`;
     const middleLines = [firstCombined, ...insertLines.slice(1)];
     const repLines = [...middleLines, '', ...endLines];
