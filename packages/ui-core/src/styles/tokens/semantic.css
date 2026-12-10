@@ -1,0 +1,307 @@
+/*
+ * Semantic colour, elevation, and high-contrast tokens.
+ * Clean 2-tier lookup: VS Code bridge (--sb-ide-*) -> Spec Browser Light/Dark/HC defaults.
+ * Defined on both :root and .sb-root so body-level popovers and modals match the active theme.
+ */
+:root,
+.sb-root {
+  color-scheme: light;
+
+  /* Core surfaces & text */
+  --sb-bg: var(--sb-ide-bg, #ffffff);
+  --sb-surface: var(--sb-ide-surface, #f8fafc);
+  --sb-surface-fg: var(--sb-ide-surface-fg, var(--sb-ide-fg, #0f172a));
+  --sb-raised: var(--sb-ide-raised, #f1f5f9);
+  --sb-fg: var(--sb-ide-fg, #0f172a);
+  --sb-secondary: var(--sb-ide-muted, #475569);
+  --sb-muted: var(--sb-ide-muted, #59677b);
+  --sb-border: var(--sb-ide-border, rgba(15, 23, 42, 0.12));
+  --sb-contrast-border: var(--sb-ide-contrast-border, transparent);
+  --sb-contrast-active-border: var(--sb-ide-contrast-active-border, transparent);
+  --sb-hover: var(--sb-ide-hover, rgba(15, 23, 42, 0.04));
+  --sb-action-hover: var(--sb-ide-action-hover, rgba(15, 23, 42, 0.07));
+  --sb-breadcrumb-bg: var(--sb-ide-breadcrumb-bg, var(--sb-bg));
+
+  /* Buttons, links, toggles, inputs, focus */
+  --sb-accent: var(--sb-ide-accent, #2563eb);
+  --sb-accent-hover: var(--sb-ide-accent-hover, #1d4ed8);
+  --sb-accent-fg: var(--sb-ide-accent-fg, #ffffff);
+  --sb-accent-border: var(--sb-ide-accent-border, var(--sb-border));
+  --sb-secondary-bg: var(--sb-ide-secondary-bg, #f1f5f9);
+  --sb-secondary-hover: var(--sb-ide-secondary-hover, var(--sb-hover));
+  --sb-secondary-fg: var(--sb-ide-secondary-fg, #0f172a);
+  --sb-link: var(--sb-ide-link, #1d4ed8);
+  --sb-danger: var(--sb-ide-error, #dc2626);
+  --sb-danger-fg: #ffffff;
+  --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(37, 99, 235, 0.14));
+  --sb-toggle-border: var(--sb-ide-toggle-border, rgba(37, 99, 235, 0.55));
+  --sb-toggle-fg: var(--sb-ide-toggle-fg, var(--sb-fg));
+  --sb-focus: var(--sb-ide-focus, var(--sb-accent));
+
+  /* Code & quotes */
+  --sb-code-bg: var(--sb-ide-code-bg, rgba(15, 23, 42, 0.07));
+  --sb-code-fg: var(--sb-ide-code-fg, color-mix(in oklab, var(--sb-fg) 70%, #a38a68));
+  --sb-quote-border: var(--sb-ide-quote-border, rgba(15, 23, 42, 0.22));
+
+  /* Popovers, menus, inputs, badges, selection, find, tabs, progress */
+  --sb-popover-bg: var(--sb-ide-widget-bg, var(--sb-bg));
+  --sb-popover-fg: var(--sb-ide-widget-fg, var(--sb-fg));
+  --sb-popover-border: var(--sb-ide-widget-border, var(--sb-border));
+  --sb-menu-bg: var(--sb-ide-menu-bg, var(--sb-popover-bg));
+  --sb-menu-fg: var(--sb-ide-menu-fg, var(--sb-popover-fg));
+  --sb-input-bg: var(--sb-ide-input-bg, var(--sb-bg));
+  --sb-input-fg: var(--sb-ide-input-fg, var(--sb-fg));
+  --sb-input-border: var(--sb-ide-input-border, var(--sb-border));
+  --sb-input-error-border: var(--sb-ide-input-error-border, var(--sb-danger));
+  --sb-badge-bg: var(--sb-ide-badge-bg, rgba(15, 23, 42, 0.08));
+  --sb-badge-fg: var(--sb-ide-badge-fg, var(--sb-fg));
+  --sb-tab-active-border: var(--sb-ide-tab-active-border, var(--sb-accent));
+  --sb-selection: var(--sb-ide-selection, rgba(37, 99, 235, 0.18));
+  --sb-find-match: var(--sb-ide-find-match, rgba(234, 92, 0, 0.38));
+  --sb-find-highlight: var(--sb-ide-find-highlight, rgba(234, 92, 0, 0.2));
+  --sb-progress: var(--sb-ide-progress, var(--sb-accent));
+
+  /* Alerts & semantic status */
+  --sb-alert-note: var(--sb-ide-info, #2563eb);
+  --sb-alert-tip: var(--sb-ide-tip, #16a34a);
+  --sb-alert-important: var(--sb-ide-important, #7c3aed);
+  --sb-alert-warning: var(--sb-ide-warning, #b45309);
+  --sb-alert-caution: var(--sb-ide-caution, #dc2626);
+  --sb-task-check: var(--sb-accent);
+  --sb-status-saved-bg: #eef5e6;
+  --sb-status-saved-fg: #2d4a32;
+  --sb-status-unsaved-bg: #fff1dc;
+  --sb-status-unsaved-fg: #9a2e10;
+
+  /* Syntax highlighting */
+  --sb-syn-keyword: var(--sb-ide-syn-keyword, #0000ff);
+  --sb-syn-string: var(--sb-ide-syn-string, #a31515);
+  --sb-syn-number: var(--sb-ide-syn-number, #098658);
+  --sb-syn-name: var(--sb-ide-syn-name, #af00db);
+  --sb-syn-type: var(--sb-ide-syn-type, #267f99);
+  --sb-syn-attr: var(--sb-ide-syn-attr, #0451a5);
+  --sb-syn-func: var(--sb-ide-syn-func, #795e26);
+  --sb-syn-comment: var(--sb-ide-syn-comment, var(--sb-muted));
+  --sb-syn-literal: var(--sb-ide-syn-literal, var(--sb-syn-keyword));
+  --sb-syn-prop: var(--sb-ide-syn-prop, var(--sb-syn-attr));
+  --sb-syn-heading: var(--sb-ide-syn-heading, #800000);
+  --sb-syn-bold: var(--sb-ide-syn-bold, var(--sb-syn-keyword));
+  --sb-syn-link: var(--sb-ide-syn-link, #0451a5);
+  --sb-syn-code: var(--sb-ide-syn-code, var(--sb-syn-string));
+  --sb-syn-added: var(--sb-ide-syn-added, #16a34a);
+  --sb-syn-deleted: var(--sb-ide-syn-deleted, #dc2626);
+
+  /* Headings: anchored to --sb-fg so every heading level stays above 4.5:1 contrast. */
+  --sb-heading-hue: var(--sb-alert-note);
+  --sb-h1: color-mix(in oklab, var(--sb-heading-hue) 50%, var(--sb-fg));
+  --sb-h2: color-mix(in oklab, var(--sb-heading-hue) 62%, var(--sb-fg));
+  --sb-h3: color-mix(in oklab, var(--sb-heading-hue) 70%, var(--sb-fg));
+  --sb-h4: color-mix(in oklab, var(--sb-heading-hue) 58%, var(--sb-fg));
+  --sb-h5: color-mix(in oklab, var(--sb-heading-hue) 44%, var(--sb-fg));
+  --sb-h6: color-mix(in oklab, var(--sb-heading-hue) 30%, var(--sb-fg));
+
+  /* Tag colours (front matter pills): six theme-aware hues */
+  --sb-tone-0: var(--sb-alert-note);
+  --sb-tone-1: var(--sb-alert-tip);
+  --sb-tone-2: var(--sb-alert-important);
+  --sb-tone-3: var(--sb-alert-warning);
+  --sb-tone-4: var(--sb-syn-type);
+  --sb-tone-5: var(--sb-alert-caution);
+
+  --sb-guide-highlight: #475569;
+
+  /* Gherkin step phases and tags (domain-owned) */
+  --sb-gh-given: #2f7a5b;
+  --sb-gh-when: #2d62a6;
+  --sb-gh-then: #8a4a87;
+  --sb-gh-tag: #8a6a3c;
+
+  /* File-tree icon tints */
+  --sb-ft-folder: var(--sb-ide-ft-folder, #c28a1e);
+  --sb-ft-doc: var(--sb-ide-ft-doc, #3b82f6);
+  --sb-ft-data: var(--sb-ide-ft-data, #16a34a);
+  --sb-ft-diagram: var(--sb-ide-ft-diagram, #ea7a1a);
+  --sb-ft-code: var(--sb-ide-ft-code, #8b5cf6);
+  --sb-ft-image: var(--sb-ide-ft-image, #0d9488);
+
+  /* Review comments, diff add/remove, overlays */
+  --sb-comment: #d97706;
+  --sb-comment-hi: #f59e0b;
+  --sb-comment-text: #b45309;
+  --sb-comment-badge-bg: rgba(254, 243, 199, 0.9);
+  --sb-comment-badge-fg: #92400e;
+  --sb-comment-badge-bg-hover: #fde68a;
+  --sb-comment-badge-border: color-mix(in srgb, var(--sb-comment) 45%, transparent);
+  --sb-add: #16a34a;
+  --sb-remove: #dc2626;
+  --sb-error-bg: #7f1d1d;
+  --sb-error-fg: #fef2f2;
+  --sb-overlay: rgba(0, 0, 0, 0.5);
+  --sb-overlay-strong: rgba(15, 23, 42, 0.88);
+  --sb-checker-bg: #ffffff;
+  --sb-checker-cell: #e6e6e6;
+
+  /* Shadows */
+  --sb-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --sb-shadow-md: 0 2px 8px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.24));
+  --sb-shadow-lg: 0 4px 16px var(--sb-ide-widget-shadow, rgba(0, 0, 0, 0.22));
+  --sb-shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --sb-shadow-drawer: 4px 0 16px rgba(0, 0, 0, 0.18);
+  --sb-shadow-col: 2px 0 6px rgba(0, 0, 0, 0.08);
+
+  /* Raised chrome & floating glass */
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
+  --sb-bar-edge: var(--sb-ide-contrast-border, var(--sb-border));
+  --sb-pop-bg: var(--sb-bg);
+  --sb-pop-edge: var(--sb-ide-contrast-border, transparent);
+  --sb-pop-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+  --sb-glass-blur: 14px;
+  --sb-glass-top: rgba(255, 255, 255, 0.52);
+  --sb-glass-bottom: rgba(255, 255, 255, 0.34);
+  --sb-glass-border: rgba(255, 255, 255, 0.85);
+  --sb-shadow-glass-lg: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 6px rgba(15, 23, 42, 0.05), 0 12px 28px -6px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(15, 23, 42, 0.10);
+
+  /* Quiet icon accents */
+  --sb-tone-comment: var(--sb-comment-hi);
+  --sb-tone-cite: var(--sb-accent);
+}
+
+:root[data-theme="dark"],
+.sb-root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --sb-bg: var(--sb-ide-bg, #141415);
+  --sb-surface: var(--sb-ide-surface, #19191b);
+  --sb-surface-fg: var(--sb-ide-surface-fg, var(--sb-ide-fg, #ededed));
+  --sb-raised: var(--sb-ide-raised, #232325);
+  --sb-fg: var(--sb-ide-fg, #ededed);
+  --sb-secondary: var(--sb-ide-muted, #a1a1a6);
+  --sb-muted: var(--sb-ide-muted, #94949c);
+  --sb-border: var(--sb-ide-border, rgba(237, 237, 237, 0.12));
+  --sb-hover: var(--sb-ide-hover, rgba(237, 237, 237, 0.06));
+  --sb-action-hover: var(--sb-ide-action-hover, rgba(237, 237, 237, 0.09));
+  --sb-accent: var(--sb-ide-accent, #3b82f6);
+  --sb-accent-hover: var(--sb-ide-accent-hover, #60a5fa);
+  --sb-accent-fg: var(--sb-ide-accent-fg, #ffffff);
+  --sb-secondary-bg: var(--sb-ide-secondary-bg, #232325);
+  --sb-secondary-fg: var(--sb-ide-secondary-fg, #ededed);
+  --sb-link: var(--sb-ide-link, #60a5fa);
+  --sb-danger: var(--sb-ide-error, #f87171);
+  --sb-danger-fg: #1a1a1a;
+  --sb-code-bg: var(--sb-ide-code-bg, rgba(237, 237, 237, 0.1));
+  --sb-quote-border: var(--sb-ide-quote-border, rgba(237, 237, 237, 0.28));
+  --sb-toggle-bg: var(--sb-ide-toggle-bg, rgba(96, 165, 250, 0.18));
+  --sb-toggle-border: var(--sb-ide-toggle-border, rgba(96, 165, 250, 0.6));
+  --sb-badge-bg: var(--sb-ide-badge-bg, rgba(237, 237, 237, 0.12));
+  --sb-selection: var(--sb-ide-selection, rgba(96, 165, 250, 0.3));
+
+  --sb-alert-note: var(--sb-ide-info, #60a5fa);
+  --sb-alert-tip: var(--sb-ide-tip, #4ade80);
+  --sb-alert-important: var(--sb-ide-important, #c084fc);
+  --sb-alert-warning: var(--sb-ide-warning, #fbbf24);
+  --sb-alert-caution: var(--sb-ide-caution, #f87171);
+  --sb-status-saved-bg: #24422a;
+  --sb-status-saved-fg: #eef5e6;
+  --sb-status-unsaved-bg: #5e220f;
+  --sb-status-unsaved-fg: #fff1dc;
+
+  --sb-syn-keyword: var(--sb-ide-syn-keyword, #569cd6);
+  --sb-syn-string: var(--sb-ide-syn-string, #ce9178);
+  --sb-syn-number: var(--sb-ide-syn-number, #b5cea8);
+  --sb-syn-name: var(--sb-ide-syn-name, #c586c0);
+  --sb-syn-type: var(--sb-ide-syn-type, #4ec9b0);
+  --sb-syn-attr: var(--sb-ide-syn-attr, #9cdcfe);
+  --sb-syn-func: var(--sb-ide-syn-func, #dcdcaa);
+  --sb-syn-heading: var(--sb-ide-syn-heading, #569cd6);
+  --sb-syn-link: var(--sb-ide-syn-link, #3794ff);
+  --sb-syn-added: var(--sb-ide-syn-added, #81b88b);
+  --sb-syn-deleted: var(--sb-ide-syn-deleted, #c74e39);
+
+  --sb-guide-highlight: #71717a;
+  --sb-gh-given: #7cc5a1;
+  --sb-gh-when: #82aee6;
+  --sb-gh-then: #d29ccf;
+  --sb-gh-tag: #c8a776;
+  --sb-ft-folder: var(--sb-ide-ft-folder, #e0b45a);
+  --sb-ft-doc: var(--sb-ide-ft-doc, #5aa2ff);
+  --sb-ft-data: var(--sb-ide-ft-data, #4ec27a);
+  --sb-ft-diagram: var(--sb-ide-ft-diagram, #f0933a);
+  --sb-ft-code: var(--sb-ide-ft-code, #a78bfa);
+  --sb-ft-image: var(--sb-ide-ft-image, #2dd4bf);
+
+  --sb-comment-text: #fbbf24;
+  --sb-comment-badge-bg: rgba(120, 53, 15, 0.85);
+  --sb-comment-badge-fg: #fde68a;
+  --sb-comment-badge-bg-hover: rgba(146, 64, 14, 0.95);
+  --sb-comment-badge-border: rgba(251, 191, 36, 0.45);
+
+  --sb-bar-bg: color-mix(in srgb, var(--sb-bg) 97%, var(--sb-fg));
+  --sb-bar-edge: var(--sb-ide-contrast-border, color-mix(in srgb, var(--sb-bg) 78%, var(--sb-fg)));
+  --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 93%, var(--sb-fg));
+  --sb-pop-edge: var(--sb-ide-contrast-border, color-mix(in srgb, var(--sb-bg) 76%, var(--sb-fg)));
+  --sb-pop-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.55);
+  --sb-glass-top: rgba(44, 49, 61, 0.76);
+  --sb-glass-bottom: rgba(31, 35, 44, 0.64);
+  --sb-glass-border: rgba(148, 163, 184, 0.30);
+  --sb-shadow-glass-lg: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 28px -6px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(0, 0, 0, 0.36);
+}
+
+/*
+ * High-contrast VS Code themes (High Contrast Dark / High Contrast Light)
+ * and OS Forced Colors Mode: reinforce borders, focus rings, and text contrast,
+ * and drop subtle translucency or saturation dimming.
+ */
+:root[data-contrast="high"],
+.sb-root[data-contrast="high"],
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --sb-border: var(--sb-ide-contrast-border, currentColor);
+  --sb-bar-edge: var(--sb-ide-contrast-border, currentColor);
+  --sb-pop-edge: var(--sb-ide-contrast-border, currentColor);
+  --sb-popover-border: var(--sb-ide-contrast-border, currentColor);
+  --sb-input-border: var(--sb-ide-contrast-border, currentColor);
+  --sb-accent-border: var(--sb-ide-contrast-border, currentColor);
+  --sb-focus: var(--sb-ide-contrast-active-border, var(--sb-ide-focus, var(--sb-accent)));
+  --sb-muted: var(--sb-fg);
+  --sb-secondary: var(--sb-fg);
+  --sb-h1: var(--sb-fg);
+  --sb-h2: var(--sb-fg);
+  --sb-h3: var(--sb-fg);
+  --sb-h4: var(--sb-fg);
+  --sb-h5: var(--sb-fg);
+  --sb-h6: var(--sb-fg);
+}
+
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-toolbar,
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-drawer,
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-popover,
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-menu,
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) .sb-modal {
+  border: 1px solid var(--sb-border);
+}
+
+:is(:root[data-contrast="high"], body.vscode-high-contrast, body.vscode-high-contrast-light) :is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img) {
+  filter: none;
+}
+
+@media (forced-colors: active) {
+  :root,
+  .sb-root {
+    --sb-border: CanvasText;
+    --sb-bar-edge: CanvasText;
+    --sb-pop-edge: CanvasText;
+    --sb-focus: Highlight;
+    --sb-accent: Highlight;
+    --sb-accent-fg: HighlightText;
+  }
+
+  /* In Forced Colors Mode, box-shadow disappears: use outline/border for citation frame. */
+  .sb-root.sb-review-mode::after {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img) {
+    filter: none;
+  }
+}

@@ -2,7 +2,7 @@
   position: fixed;
   width: 8px;
   z-index: calc(var(--sb-z-sticky, 30) + 1);
-  background: color-mix(in srgb, var(--sb-muted, #888) 8%, transparent);
+  background: color-mix(in srgb, var(--sb-muted) 8%, transparent);
   pointer-events: none;
 }
 .sb-diff-overview[hidden] { display: none; }

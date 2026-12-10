@@ -86,7 +86,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json packages/web/package.json packages/ui-core/src/diagrams/ultimateDiagram packages/ui-core/src/styles/ultimate-tokens.css
+          git add -A -- package.json package-lock.json packages/ide-ext/package.json packages/ui-core/package.json packages/web/package.json packages/ui-core/src/diagrams/ultimateDiagram
           if ! git diff --cached --quiet; then
             git commit -m "chore: bump version to v${NEW_VER} [skip ci]"
             # main may have moved during the build; replay the bump on top of it.
