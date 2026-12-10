@@ -675,6 +675,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.committed && !res.pushed) {
           host.showNotice?.(`Committed locally, push failed: ${res.error ?? 'unknown error'}`);
+          if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.error) {
           host.showNotice?.(res.error);
         }
@@ -1103,13 +1104,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
     const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+    const symlinkCls = n.symlink ? ' is-symlink' : '';
+    const symlinkIcon = n.symlink
+      ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
+      : '';
     const timeMeta = rowTimeMeta(n);
     const fileTitle = rowTitleAttr([
+      n.symlink ? 'Symbolic link file' : '',
       timeMeta.titleText,
       review.active && host.onAddFileNote ? 'Press N to add a note on this whole file' : '',
     ]);
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, false) + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    return `<div class="sb-tree-item${activeCls}${symlinkCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, false) + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {

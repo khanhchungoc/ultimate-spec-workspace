@@ -369,7 +369,13 @@ export async function walkSpecTree(
         const nextVisited = realDirKey ? new Set([...visited, realDirKey]) : visited;
         pendingChildDirs.push({ name: entry.name, fullPath, nodePath, hidden, symlink: isSymlink, nextVisited });
       } else if (isFile) {
-        files.push({ name: entry.name, path: nodePath, kind: 'file', ...(hidden ? { hidden: true } : {}) });
+        files.push({
+          name: entry.name,
+          path: nodePath,
+          kind: 'file',
+          ...(hidden ? { hidden: true } : {}),
+          ...(isSymlink ? { symlink: true } : {}),
+        });
       }
     }
   } finally {
