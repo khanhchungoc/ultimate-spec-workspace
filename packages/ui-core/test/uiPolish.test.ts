@@ -313,7 +313,7 @@ test('front matter tags get a stable colour and status values a lozenge tone', (
   assert.ok(html.includes('<span class="spec-frontmatter-status" data-status="active">In Review</span>'));
 });
 
-test('applyRootTheme sets the reading font on the root and <html> (Inter by default)', () => {
+test('applyRootTheme sets the reading and code fonts on the root and <html> (Inter and OpenMono by default)', () => {
   const attrs = (): { map: Record<string, string>; setAttribute(k: string, v: string): void } => ({
     map: {},
     setAttribute(k, v) {
@@ -325,9 +325,19 @@ test('applyRootTheme sets the reading font on the root and <html> (Inter by defa
   applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium' }, 'light');
   assert.equal(root.map['data-font'], 'inter');
   assert.equal(html.map['data-font'], 'inter');
-  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', fontFamily: 'vscode' }, 'dark');
+  assert.equal(root.map['data-code-font'], 'open-mono');
+  assert.equal(html.map['data-code-font'], 'open-mono');
+
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', fontFamily: 'vscode', codeFontFamily: 'jetbrains' }, 'dark');
   assert.equal(root.map['data-font'], 'vscode');
   assert.equal(html.map['data-font'], 'vscode');
+  assert.equal(root.map['data-code-font'], 'jetbrains');
+  assert.equal(html.map['data-code-font'], 'jetbrains');
+
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', codeFontFamily: 'vscode' }, 'light');
+  assert.equal(root.map['data-font'], 'inter');
+  assert.equal(root.map['data-code-font'], 'vscode');
+  assert.equal(html.map['data-code-font'], 'vscode');
 });
 
 test('review and diff focus modes mute markdown decoration tokens while keeping diff and citation highlights vivid', () => {

@@ -150,3 +150,15 @@ test('semantic.css includes High Contrast and Forced Colors accessibility rules 
   assert.match(semanticCss, /@media\s*\(forced-colors:\s*active\)/);
   assert.doesNotMatch(semanticCss, /--sb-surface-fg:[^;]*var\(--sb-fg\)/);
 });
+
+test('primitives.css and fonts.css default --sb-font-mono to OpenMono and decouple data-code-font options', () => {
+  const primitivesCss = readFileSync(join(STYLES_DIR, 'tokens/primitives.css'), 'utf8');
+  const fontsCss = readFileSync(join(STYLES_DIR, 'fonts.css'), 'utf8');
+
+  assert.match(fontsCss, /font-family:\s*'OpenMono'/);
+  assert.match(primitivesCss, /--sb-font-mono:\s*"OpenMono",/);
+  assert.match(primitivesCss, /:root\[data-code-font="open-mono"\][\s\S]*--sb-font-mono:\s*"OpenMono",/);
+  assert.match(primitivesCss, /:root\[data-code-font="jetbrains"\][\s\S]*--sb-font-mono:\s*"JetBrains Mono Variable",/);
+  assert.match(primitivesCss, /:root\[data-code-font="vscode"\][\s\S]*--sb-font-mono:\s*var\(--sb-font-mono-vscode/);
+  assert.doesNotMatch(primitivesCss, /:root\[data-font="vscode"\][^{]*\{[^}]*--sb-font-mono:/);
+});

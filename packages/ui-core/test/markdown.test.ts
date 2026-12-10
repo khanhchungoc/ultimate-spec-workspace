@@ -13,6 +13,7 @@ import {
   moveTableRowLines,
   extractMarkdownHeadings,
   parseSpecBlocks,
+  replaceFencedBlockContent,
   serializeTableMarkdown,
   spliceBlockLines,
 } from '../src/markdown/parser.ts';
@@ -480,4 +481,71 @@ test('renderInlineMarkdown preserves local file:/// document links instead of re
     'file:///C:/Users/KhanhChuNgoc/OneDrive%20-%20NASHTECH/Shortcuts/Project-Engagement-UK%20-%20OPTIMISING%20PROPERTY%20LENDING%20-%20Implementation/Development/1%20Development%20plans/Baselined%20Documents/Dec2026%20copy%20of%20UTB_LightWeight_SRS%20For%20Optimize%20Property%20Lending_2026Aug.docx';
   const html = renderInlineMarkdown(`[Lightweight SRS (v0.1)](${fileHref})`);
   assert.equal(html, `<a href="${fileHref}" data-spec-link="true">Lightweight SRS (v0.1)</a>`);
+});
+
+test('replaceFencedBlockContent preserves fences and handles YAML frontmatter without duplicating lines', () => {
+  const md = [
+    '# Architecture',
+    '',
+    '```mermaid',
+    '---',
+    'title: "Mermaid Diagram"',
+    '---',
+    'flowchart TB',
+    '  A --> B',
+    '```',
+    '',
+    'After paragraph.',
+  ].join('\n');
+
+  const blocks = parseSpecBlocks(md);
+  const diagramBlock = blocks.find((b) => b.type === 'diagram' && b.diagram?.source === 'fence');
+  assert.ok(diagramBlock, 'expected fenced mermaid diagram block');
+
+  const nextMermaid = [
+    '---',
+    'title: "Mermaid Diagram"',
+    '---',
+    'flowchart TB',
+    '  A --> B',
+    '  B --> C',
+  ].join('\n');
+
+  const first = replaceFencedBlockContent(md, diagramBlock.startLine, diagramBlock.endLine, nextMermaid);
+  assert.equal(
+    first.text,
+    [
+      '# Architecture',
+      '',
+      '```mermaid',
+      '---',
+      'title: "Mermaid Diagram"',
+      '---',
+      'flowchart TB',
+      '  A --> B',
+      '  B --> C',
+      '```',
+      '',
+      'After paragraph.',
+    ].join('\n')
+  );
+  assert.equal(first.endLine, 10);
+
+  // Consecutive save with updated endLine (shrinking line count) must keep fences intact.
+  const secondMermaid = ['flowchart LR', '  X --> Y'].join('\n');
+  const second = replaceFencedBlockContent(first.text, diagramBlock.startLine, first.endLine, secondMermaid);
+  assert.equal(
+    second.text,
+    [
+      '# Architecture',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  X --> Y',
+      '```',
+      '',
+      'After paragraph.',
+    ].join('\n')
+  );
+  assert.equal(second.endLine, 6);
 });

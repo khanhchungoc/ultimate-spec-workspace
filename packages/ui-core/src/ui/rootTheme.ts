@@ -23,14 +23,18 @@ export function resolveEffectiveContrast(
   return 'standard';
 }
 
-/** Theme, contrast, font and font-size attributes on `.sb-root` and `<html>` (shared by the app and the sidebar view). */
+/** Theme, contrast, font, code-font, and font-size attributes on `.sb-root` and `<html>` (shared by the app and the sidebar view). */
 export function applyRootTheme(
   rootEl: HTMLElement,
-  settings: Pick<UserSettings, 'theme' | 'ideTheme' | 'ideContrast' | 'fontSize' | 'fontFamily'>,
+  settings: Pick<UserSettings, 'theme' | 'ideTheme' | 'ideContrast' | 'fontSize' | 'fontFamily' | 'codeFontFamily'>,
   ideTheme: 'light' | 'dark'
 ): void {
   const fontSize = settings.fontSize ?? 'medium';
   const font = settings.fontFamily === 'vscode' ? 'vscode' : 'inter';
+  const codeFont =
+    settings.codeFontFamily === 'jetbrains' || settings.codeFontFamily === 'vscode'
+      ? settings.codeFontFamily
+      : 'open-mono';
   const effectiveTheme = resolveEffectiveTheme(settings, ideTheme);
   const themeSource = settings.theme === 'light' || settings.theme === 'dark' ? 'user' : 'auto';
   const contrast = resolveEffectiveContrast(settings, rootEl.ownerDocument);
@@ -41,6 +45,7 @@ export function applyRootTheme(
   for (const el of targets) {
     el.setAttribute('data-font-size', fontSize);
     el.setAttribute('data-font', font);
+    el.setAttribute('data-code-font', codeFont);
     el.setAttribute('data-theme', effectiveTheme);
     el.setAttribute('data-theme-source', themeSource);
     el.setAttribute('data-contrast', contrast);

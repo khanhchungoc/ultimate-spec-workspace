@@ -27,6 +27,8 @@ export interface UserSettings {
   fontSize: 'small' | 'medium' | 'large';
   /** Reading font: bundled Inter (default) or the VS Code UI font. */
   fontFamily?: 'inter' | 'vscode';
+  /** Code block & monospace font: bundled OpenMono (default), bundled JetBrains Mono, or the VS Code editor font. */
+  codeFontFamily?: 'open-mono' | 'jetbrains' | 'vscode';
   theme?: 'auto' | 'light' | 'dark';
   diffMode?: 'sticky' | 'flash';
   /** Experimental: track and highlight outside changes since last review (default off). */
