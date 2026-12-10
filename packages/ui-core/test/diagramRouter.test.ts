@@ -1029,3 +1029,34 @@ test('buildUltimateDiagramHtml preserves distinct titles and themes across layou
   assert.ok(second.html.includes('Flow Two'));
   assert.ok(!second.html.includes('Flow One'));
 });
+
+test('standalone HTML diagrams skip hideUntilReady while embedded HTML diagrams hide iframe on mount and updateContent', () => {
+  const doc = new MockDocument();
+
+  const standaloneHost = doc.createElement('div') as unknown as HTMLElement;
+  const standaloneHandle = mountDiagramCard(
+    standaloneHost,
+    { kind: 'html', source: 'embed', title: 'Standalone', path: './standalone.html' },
+    '<html><body>Init</body></html>',
+    { standalone: true }
+  );
+  const standaloneIframe = standaloneHandle.getIframe() as unknown as MockElement;
+  assert.notEqual(standaloneIframe.style.visibility, 'hidden');
+  standaloneHandle.updateContent('<html><body>Updated</body></html>');
+  assert.notEqual(standaloneIframe.style.visibility, 'hidden');
+  standaloneHandle.destroy();
+
+  const embeddedHost = doc.createElement('div') as unknown as HTMLElement;
+  const embeddedHandle = mountDiagramCard(
+    embeddedHost,
+    { kind: 'html', source: 'embed', title: 'Embedded', path: './embedded.html' },
+    '<html><body>Init</body></html>',
+    { standalone: false }
+  );
+  const embeddedIframe = embeddedHandle.getIframe() as unknown as MockElement;
+  assert.equal(embeddedIframe.style.visibility, 'hidden');
+  embeddedIframe.style.visibility = '';
+  embeddedHandle.updateContent('<html><body>Updated</body></html>');
+  assert.equal(embeddedIframe.style.visibility, 'hidden');
+  embeddedHandle.destroy();
+});
