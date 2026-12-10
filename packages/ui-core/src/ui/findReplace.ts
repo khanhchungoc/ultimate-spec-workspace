@@ -108,11 +108,18 @@ export function formatMatchCount(current: number, total: number, query: string):
 
 // ── DOM controller ──────────────────────────────────────────────────────────
 
+export interface RawCodeViewTarget {
+  getText(): string;
+  selectRange(from: number, to: number): void;
+}
+
 export interface FindHost {
   /** The document area that is searched. */
   docEl: HTMLElement;
   /** Raw Markdown textarea when the raw view is on. */
   rawTextarea(): HTMLTextAreaElement | null;
+  /** CodeMirror-backed raw Markdown editor when active. */
+  rawCodeView?: () => RawCodeViewTarget | null;
   /** True when the open file's Markdown source can be rewritten. */
   canReplace(): boolean;
   /** Finishes any open block editor and returns the current Markdown source. */
@@ -254,7 +261,28 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   let observer: MutationObserver | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const total = () => (host.rawTextarea() ? rawMatches.length : domMatches.length);
+  const activeRawText = (): { text: string; select(from: number, to: number): void } | null => {
+    const cm = host.rawCodeView?.();
+    if (cm) {
+      return { text: cm.getText(), select: (from, to) => cm.selectRange(from, to) };
+    }
+    const raw = host.rawTextarea();
+    if (!raw) return null;
+    return {
+      text: raw.value,
+      select(from, to) {
+        raw.setSelectionRange(from, to);
+        const lineIdx = raw.value.slice(0, from).split('\n').length - 1;
+        const lineHeight = parseFloat(getComputedStyle(raw).lineHeight) || 20;
+        const scroller = scrollParent(raw);
+        const y = raw.getBoundingClientRect().top + lineIdx * lineHeight;
+        const viewTop = scroller === doc.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+        scroller.scrollBy({ top: y - viewTop - scroller.clientHeight / 2 });
+      },
+    };
+  };
+
+  const total = () => (activeRawText() ? rawMatches.length : domMatches.length);
 
   function setNote(text: string) {
     noteEl.textContent = text;
@@ -287,10 +315,10 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
 
   function refresh() {
     const query = findInput.value;
-    const raw = host.rawTextarea();
+    const raw = activeRawText();
     if (raw) {
       domMatches = [];
-      rawMatches = findTextMatches(raw.value, query, opts);
+      rawMatches = findTextMatches(raw.text, query, opts);
     } else {
       rawMatches = [];
       domMatches = collectDomMatches(host.docEl, query, opts);
@@ -301,17 +329,11 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
   }
 
   function reveal() {
-    const raw = host.rawTextarea();
+    const raw = activeRawText();
     if (raw) {
       const m = rawMatches[current];
       if (!m) return;
-      raw.setSelectionRange(m.start, m.end);
-      const lineIdx = raw.value.slice(0, m.start).split('\n').length - 1;
-      const lineHeight = parseFloat(getComputedStyle(raw).lineHeight) || 20;
-      const scroller = scrollParent(raw);
-      const y = raw.getBoundingClientRect().top + lineIdx * lineHeight;
-      const viewTop = scroller === doc.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
-      scroller.scrollBy({ top: y - viewTop - scroller.clientHeight / 2 });
+      raw.select(m.start, m.end);
       return;
     }
     const m = domMatches[current];
@@ -343,12 +365,12 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     if (!host.canReplace()) return;
     const query = findInput.value;
     const replacement = replaceInput.value;
-    const raw = host.rawTextarea();
+    const raw = activeRawText();
     if (raw) {
       refresh();
       const m = rawMatches[current];
       if (!m) return;
-      host.applySource(raw.value.slice(0, m.start) + replacement + raw.value.slice(m.end));
+      host.applySource(raw.text.slice(0, m.start) + replacement + raw.text.slice(m.end));
       refresh();
       reveal();
       return;
@@ -385,9 +407,9 @@ export function createFindBar(doc: Document, host: FindHost): FindController {
     if (!host.canReplace()) return;
     const query = findInput.value;
     const replacement = replaceInput.value;
-    const raw = host.rawTextarea();
+    const raw = activeRawText();
     if (raw) {
-      const res = replaceAllInText(raw.value, query, opts, replacement);
+      const res = replaceAllInText(raw.text, query, opts, replacement);
       if (res.count > 0) host.applySource(res.text);
       refresh();
       setNote(`Replaced ${res.count}.`);

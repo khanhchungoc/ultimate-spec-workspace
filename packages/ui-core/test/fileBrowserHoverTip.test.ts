@@ -223,6 +223,8 @@ class DomStub {
       searchToggle.classList.add('sb-fb-search-toggle');
       const sortBtn = new DomStub('button');
       sortBtn.classList.add('sb-fb-sort-btn');
+      const focusCurrentBtn = new DomStub('button');
+      focusCurrentBtn.classList.add('sb-fb-focus-current');
       const collapseBtn = new DomStub('button');
       collapseBtn.classList.add('sb-fb-collapse-all');
       const allBtn = new DomStub('button');
@@ -247,6 +249,7 @@ class DomStub {
       conflictNotice.appendChild(new DomStub('span'));
       changesBar.appendChild(commitBtn);
       changesBar.appendChild(discardAllBtn);
+      changesBar.appendChild(sortBtn);
       changesBar.appendChild(conflictNotice);
       const filterWrap = new DomStub('div');
       filterWrap.classList.add('sb-fb-filter');
@@ -277,7 +280,7 @@ class DomStub {
       wrap.appendChild(sticky);
       wrap.appendChild(tree);
       this.appendChild(searchToggle);
-      this.appendChild(sortBtn);
+      this.appendChild(focusCurrentBtn);
       this.appendChild(collapseBtn);
       this.appendChild(moreWrap);
       this.appendChild(viewTabs);
