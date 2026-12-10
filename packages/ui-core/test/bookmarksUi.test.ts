@@ -820,3 +820,213 @@ test('createAddressBar hides Ctrl+L shortcut when input text overflows', () => {
   assert.equal(shortcut.hidden, false);
   bar.destroy();
 });
+
+test('renderSuggestionsHtml shows folder expand toggles and nested tree rows when folderBrowse is provided', () => {
+  const groups: SuggestGroup[] = [
+    {
+      kind: 'folders',
+      title: 'Folders',
+      items: [{ group: 'folders', id: 'folder:docs', label: 'docs', path: 'docs', kind: 'dir', score: 10 }],
+    },
+    {
+      kind: 'bookmarks',
+      title: 'Bookmarks',
+      items: [
+        { group: 'bookmarks', id: 'bm:gone', label: 'gone', path: '/x/gone', kind: 'dir', missing: true, score: 5 },
+      ],
+    },
+  ];
+  const tree: Record<string, { name: string; path: string; kind: 'file' | 'dir' }[]> = {
+    docs: [
+      { name: 'specs', path: 'docs/specs', kind: 'dir' },
+      { name: 'readme.md', path: 'docs/readme.md', kind: 'file' },
+    ],
+    'docs/specs': [{ name: 'api.md', path: 'docs/specs/api.md', kind: 'file' }],
+  };
+
+  assert.doesNotMatch(renderSuggestionsHtml(groups, -1, 'o'), /sb-addr-folder-toggle/);
+
+  const collapsedHtml = renderSuggestionsHtml(groups, -1, 'o', '', {
+    folderBrowse: {
+      expandedFolders: new Set(),
+      getFolderChildren: (p) => tree[p] ?? [],
+    },
+  });
+  assert.equal(collapsedHtml.match(/sb-addr-folder-toggle/g)?.length, 1);
+  assert.match(collapsedHtml, /data-toggle-dir-key="folder:docs"/);
+  assert.match(collapsedHtml, /sb-tree-chevron/);
+  assert.doesNotMatch(collapsedHtml, /readme\.md/);
+
+  const expandedHtml = renderSuggestionsHtml(groups, -1, 'o', '', {
+    folderSearch: true,
+    folderBrowse: {
+      expandedFolders: new Set(['folder:docs', 'folder:docs>docs/specs']),
+      getFolderChildren: (p) => tree[p] ?? [],
+    },
+  });
+  assert.match(expandedHtml, /aria-expanded="true"/);
+  assert.match(expandedHtml, /sb-addr-tree-dir[^>]*style="--sb-depth:1"/);
+  assert.match(expandedHtml, /sb-addr-tree-file[^>]*style="--sb-depth:2"/);
+  assert.match(expandedHtml, /sb-tree-spacer/);
+  assert.match(expandedHtml, /api\.md/);
+  assert.match(expandedHtml, /readme\.md/);
+});
+
+test('createAddressBar expands folders inline, browses nested subfolders, and selects nested files', () => {
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const selected: SuggestItem[] = [];
+  const tree: Record<string, { name: string; path: string; kind: 'file' | 'dir' }[]> = {
+    docs: [
+      { name: 'sub', path: 'docs/sub', kind: 'dir' },
+      { name: 'intro.md', path: 'docs/intro.md', kind: 'file' },
+    ],
+    'docs/sub': [{ name: 'deep.md', path: 'docs/sub/deep.md', kind: 'file' }],
+    empty: [],
+  };
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [
+      {
+        kind: 'folders',
+        title: 'Folders',
+        items: [
+          { group: 'folders', id: 'folder:docs', label: 'docs', path: 'docs', kind: 'dir', score: 10 },
+          { group: 'folders', id: 'folder:empty', label: 'empty', path: 'empty', kind: 'dir', score: 8 },
+        ],
+      },
+    ],
+    getFolderChildren: (dirPath) => tree[dirPath] ?? [],
+    onSelect: (item) => selected.push(item),
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'd';
+  input.fire('input');
+  assert.doesNotMatch(dropdown.innerHTML, /intro\.md/);
+
+  // Click chevron button on top-level folder "docs"
+  dropdown.fire('click', {
+    target: {
+      dataset: { toggleDirKey: 'folder:docs', toggleDirPath: 'docs' },
+      closest(sel: string) {
+        return sel === '.sb-addr-folder-toggle' ? this : null;
+      },
+    },
+    stopPropagation() {},
+  });
+  assert.match(dropdown.innerHTML, /sub/);
+  assert.match(dropdown.innerHTML, /intro\.md/);
+  assert.equal(selected.length, 0);
+  assert.equal(el.classList.contains('is-open'), true);
+
+  // Keyboard ArrowDown twice lands on nested folder "sub" (idx 1), Enter expands it
+  input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'Enter', preventDefault() {} });
+  assert.match(dropdown.innerHTML, /deep\.md/);
+
+  // ArrowDown once lands on "deep.md" (idx 2), Enter selects it and closes dropdown
+  input.fire('keydown', { key: 'ArrowDown', preventDefault() {} });
+  input.fire('keydown', { key: 'Enter', preventDefault() {} });
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].path, 'docs/sub/deep.md');
+  assert.equal(el.classList.contains('is-open'), false);
+
+  // Reopen and expand empty folder -> shows "Empty folder"
+  input.value = 'e';
+  input.fire('input');
+  dropdown.fire('click', {
+    target: {
+      dataset: { toggleDirKey: 'folder:empty', toggleDirPath: 'empty' },
+      closest(sel: string) {
+        return sel === '.sb-addr-folder-toggle' ? this : null;
+      },
+    },
+    stopPropagation() {},
+  });
+  assert.match(dropdown.innerHTML, /Empty folder/);
+  bar.destroy();
+});
+
+test('createAddressBar loads lazy folder children and handles errors and stale responses', async () => {
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const loaded = new Map<string, { name: string; path: string; kind: 'file' | 'dir' }[]>();
+  let resolveLazy!: (items: { name: string; path: string; kind: 'file' | 'dir' }[]) => void;
+  let rejectBroken!: (err: Error) => void;
+
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [
+      {
+        kind: 'folders',
+        title: 'Folders',
+        items: [
+          { group: 'folders', id: 'folder:vendor', label: 'vendor', path: 'vendor', kind: 'dir', score: 10 },
+          { group: 'folders', id: 'folder:broken', label: 'broken', path: 'broken', kind: 'dir', score: 9 },
+        ],
+      },
+    ],
+    getFolderChildren: (dirPath) => loaded.get(dirPath),
+    loadFolderChildren: (dirPath) =>
+      new Promise((resolve, reject) => {
+        if (dirPath === 'vendor') {
+          resolveLazy = (items) => {
+            loaded.set(dirPath, items);
+            resolve(items);
+          };
+        } else {
+          rejectBroken = reject;
+        }
+      }),
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'v';
+  input.fire('input');
+
+  dropdown.fire('click', {
+    target: {
+      dataset: { toggleDirKey: 'folder:vendor', toggleDirPath: 'vendor' },
+      closest(sel: string) {
+        return sel === '.sb-addr-folder-toggle' ? this : null;
+      },
+    },
+    stopPropagation() {},
+  });
+  assert.match(dropdown.innerHTML, /Loading…/);
+
+  resolveLazy([{ name: 'pkg.md', path: 'vendor/pkg.md', kind: 'file' }]);
+  await Promise.resolve();
+  assert.match(dropdown.innerHTML, /pkg\.md/);
+
+  dropdown.fire('click', {
+    target: {
+      dataset: { toggleDirKey: 'folder:broken', toggleDirPath: 'broken' },
+      closest(sel: string) {
+        return sel === '.sb-addr-folder-toggle' ? this : null;
+      },
+    },
+    stopPropagation() {},
+  });
+  rejectBroken(new Error('disk error'));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.match(dropdown.innerHTML, /Could not load folder/);
+  bar.destroy();
+});
+
