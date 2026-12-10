@@ -155,11 +155,6 @@
   --sb-pop-bg: var(--sb-bg);
   --sb-pop-edge: var(--sb-ide-contrast-border, transparent);
   --sb-pop-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
-  --sb-glass-blur: 14px;
-  --sb-glass-top: rgba(255, 255, 255, 0.52);
-  --sb-glass-bottom: rgba(255, 255, 255, 0.34);
-  --sb-glass-border: rgba(255, 255, 255, 0.85);
-  --sb-shadow-glass-lg: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 6px rgba(15, 23, 42, 0.05), 0 12px 28px -6px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(15, 23, 42, 0.10);
 
   /* Quiet icon accents */
   --sb-tone-comment: var(--sb-comment-hi);
@@ -240,10 +235,6 @@
   --sb-pop-bg: color-mix(in srgb, var(--sb-bg) 93%, var(--sb-fg));
   --sb-pop-edge: var(--sb-ide-contrast-border, color-mix(in srgb, var(--sb-bg) 76%, var(--sb-fg)));
   --sb-pop-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.55);
-  --sb-glass-top: rgba(44, 49, 61, 0.76);
-  --sb-glass-bottom: rgba(31, 35, 44, 0.64);
-  --sb-glass-border: rgba(148, 163, 184, 0.30);
-  --sb-shadow-glass-lg: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 28px -6px rgba(0, 0, 0, 0.50), 0 0 0 1px rgba(0, 0, 0, 0.36);
 }
 
 /*
