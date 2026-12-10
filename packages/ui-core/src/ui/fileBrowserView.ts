@@ -149,6 +149,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   }
 
   const browser = createFileBrowser(document, {
+    getWorkspaceRoot: () => workspaceRoot,
     listTree: () => host.listTree(),
     listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     readText: (path) => host.readFile(path),
