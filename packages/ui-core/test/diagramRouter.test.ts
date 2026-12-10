@@ -1060,3 +1060,34 @@ test('standalone HTML diagrams skip hideUntilReady while embedded HTML diagrams 
   assert.equal(embeddedIframe.style.visibility, 'hidden');
   embeddedHandle.destroy();
 });
+
+test('embedded HTML Ultimate Diagrams use ultimate iframe class and fit portrait containers on sb-diagram-size', () => {
+  const s = setupHosted('html', { standalone: false });
+  try {
+    const m = mounted(s);
+    const iframe = m.iframe as unknown as MockElement;
+    const card = s.handle.getCard() as unknown as MockElement;
+    assert.ok(iframe.className.includes('sb-diagram-ultimate-iframe'));
+
+    (s.host as unknown as Record<string, unknown>).clientWidth = 900;
+    (card as unknown as Record<string, unknown>).parentElement = s.host;
+    (s.doc.defaultView as Record<string, unknown>).innerHeight = 900;
+
+    m.send({ type: 'sb-diagram-size', contentW: 400, contentH: 1000, chrome: 0 });
+    assert.equal(card.classList.contains('sb-diagram-portrait'), true);
+    assert.equal(card.classList.contains('sb-diagram-fitted'), true);
+    assert.ok(parseInt(card.style.maxWidth, 10) < 900);
+    assert.ok(parseInt(iframe.style.height, 10) <= 720);
+    assert.ok(parseInt(iframe.style.height, 10) < 900);
+    assert.equal(m.posted.some((msg) => msg.type === 'sb-diagram-refit'), true);
+
+    s.handle.updateContent('<html><body>Plain HTML</body></html>');
+    assert.equal(card.style.maxWidth, '');
+    assert.equal(iframe.style.height, '');
+    assert.equal(card.classList.contains('sb-diagram-portrait'), false);
+    assert.equal(card.classList.contains('sb-diagram-fitted'), false);
+  } finally {
+    restore(s);
+  }
+});
+

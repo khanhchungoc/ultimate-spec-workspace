@@ -4790,9 +4790,19 @@ th:focus-within .sb-col-handle-btn,
   display: block;
 }
 
+.sb-diagram-card.sb-diagram-fitted {
+  margin-inline: auto;
+}
+
 .sb-diagram-card iframe.sb-diagram-ultimate-iframe {
   height: 540px;
-  max-height: 540px;
+  max-height: min(540px, 80vh, calc(100vh - 80px));
+  max-height: min(540px, 80dvh, calc(100dvh - 80px));
+}
+
+.sb-diagram-card.sb-diagram-portrait iframe.sb-diagram-ultimate-iframe {
+  max-height: min(720px, 80vh, calc(100vh - 80px));
+  max-height: min(720px, 80dvh, calc(100dvh - 80px));
 }
 
 .sb-standalone-diagram-host {
@@ -4985,9 +4995,10 @@ th:focus-within .sb-col-handle-btn,
   position: fixed;
   inset: 0;
   z-index: calc(var(--sb-z-modal) + 100);
-  width: auto;
+  width: auto !important;
+  max-width: none !important;
   height: auto;
-  margin: 0;
+  margin: 0 !important;
   border: 0;
   border-radius: 0;
   background: var(--sb-bg);
@@ -4999,7 +5010,7 @@ th:focus-within .sb-col-handle-btn,
 .sb-diagram-fullscreen iframe {
   flex: 1;
   height: auto !important;
-  max-height: none;
+  max-height: none !important;
   min-height: 0;
 }
 
