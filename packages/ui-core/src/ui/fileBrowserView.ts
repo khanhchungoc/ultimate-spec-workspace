@@ -292,6 +292,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
     if (next.fileSort) browser.setFileSort?.(next.fileSort);
     browser.setHiddenPaths?.(next.hiddenPaths);
+    browser.setPinnedBookmarksMode?.(Boolean(next.pinnedBookmarks));
     syncBookmarks();
     syncBookmarksState();
   });
@@ -305,6 +306,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     browser.setHiddenPaths?.(settings.hiddenPaths);
+    browser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
     syncBookmarks();
     syncBookmarksState();
     if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());

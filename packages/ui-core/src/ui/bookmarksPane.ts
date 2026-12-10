@@ -1,3 +1,4 @@
+import type { FileTreeNode } from '../adapter.ts';
 import {
   buildBookmarkTree,
   resolveBookmark,
@@ -8,7 +9,7 @@ import {
   type DeleteFolderMode,
 } from '../bookmarks.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import { iconSvg } from './icons.ts';
+import { getFileTreeIconName, iconSvg } from './icons.ts';
 
 export interface BookmarksPaneState {
   open: boolean;
@@ -21,6 +22,10 @@ export interface BookmarksPaneData {
   folders: readonly BookmarkFolder[];
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
+  /** Experimental: browse bookmarked workspace folders in place and drop files onto them. */
+  pinnedMode?: boolean;
+  fileTree?: readonly FileTreeNode[];
+  activePath?: string;
 }
 
 export interface BookmarksPaneHost {
@@ -34,6 +39,10 @@ export interface BookmarksPaneHost {
   moveFolder(id: string, targetFolderId?: string): void;
   saveState?(state: BookmarksPaneState): void;
   confirmDeleteFolder?(folder: BookmarkFolder, hasChildren: boolean): Promise<DeleteFolderMode | null>;
+  openFile?(relPath: string): void;
+  loadLazyDir?(dirPath: string): void;
+  moveTreePaths?(paths: string[], targetDir: string, copy?: boolean): void;
+  pinTreePaths?(paths: string[], targetFolderId?: string): void;
 }
 
 export interface BookmarksPaneController {
@@ -48,6 +57,7 @@ export const BOOKMARKS_TREE_MIN = 140;
 export const BOOKMARKS_INDENT = 14;
 const BOOKMARKS_KEY_STEP = 16;
 const DRAG_MIME = 'application/x-sb-bookmark';
+const TREE_DRAG_MIME = 'application/x-spec-browser-paths';
 
 export function defaultBookmarksHeight(available: number, viewport: number = available): number {
   return clampBookmarksHeight(Math.round(viewport / 4), available);
@@ -65,6 +75,86 @@ export interface RenderBookmarkTreeOptions {
   editing?: { kind: 'bookmark' | 'folder'; id: string; value: string } | null;
   newFolderParentId?: string | null;
   depth?: number;
+  pinnedMode?: boolean;
+  fileTree?: readonly FileTreeNode[];
+  activePath?: string;
+  expandedPinnedDirs?: ReadonlySet<string>;
+}
+
+function findTreeNode(nodes: readonly FileTreeNode[] | undefined, relPath: string): FileTreeNode | null {
+  if (!nodes || !relPath) return null;
+  for (const n of nodes) {
+    if (n.path === relPath) return n;
+    if (n.kind === 'dir' && n.children && relPath.startsWith(`${n.path}/`)) {
+      const hit = findTreeNode(n.children, relPath);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function canDropTreePathsInto(targetDir: string, paths: readonly string[], copy = false): boolean {
+  if (!paths.length) return false;
+  return paths.every((p) => {
+    if (!p || p === targetDir || targetDir.startsWith(`${p}/`)) return false;
+    if (!copy) {
+      const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+      if (parent === targetDir) return false;
+    }
+    return true;
+  });
+}
+
+function renderWorkspaceChildren(
+  nodes: readonly FileTreeNode[],
+  opts: RenderBookmarkTreeOptions,
+  bmId: string,
+  depth: number
+): string {
+  const parts: string[] = [];
+  const pad = 8 + depth * BOOKMARKS_INDENT;
+  const visible = nodes.filter((n) => !n.hidden);
+  if (visible.length === 0) {
+    return `<li class="sb-bm-li"><div class="sb-bm-ws-empty" style="padding-left:${pad + 18}px">Empty folder</div></li>`;
+  }
+  for (const child of visible) {
+    if (child.kind === 'dir') {
+      const key = `${bmId}:${child.path}`;
+      const isExpanded = opts.expandedPinnedDirs?.has(key) ?? false;
+      const chevron = iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 14);
+      const folderIcon = iconSvg(isExpanded ? 'folder-open' : 'folder', 14);
+      const childrenHtml = isExpanded
+        ? `<ul class="sb-bm-list sb-bm-ws-list" role="group">${renderWorkspaceChildren(child.children ?? [], opts, bmId, depth + 1)}</ul>`
+        : '';
+      parts.push(
+        `<li class="sb-bm-li" role="treeitem" aria-expanded="${isExpanded}">` +
+          `<div class="sb-bm-row sb-bm-ws-dir" data-bm-kind="ws-dir" data-ws-dir-path="${escapeHtml(child.path)}" data-pinned-key="${escapeHtml(key)}" draggable="true" title="${escapeHtml(child.path)}" style="padding-left:${pad}px">` +
+          `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(key)}" data-ws-dir-path="${escapeHtml(child.path)}" aria-label="${isExpanded ? 'Collapse' : 'Expand'} ${escapeHtml(child.name)}">` +
+          `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span>` +
+          `<span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` +
+          `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
+          `</button>` +
+          `</div>` +
+          `${childrenHtml}` +
+          `</li>`
+      );
+    } else {
+      const isActive = Boolean(opts.activePath) && child.path === opts.activePath;
+      const fileIcon = iconSvg(getFileTreeIconName(child.path), 13);
+      parts.push(
+        `<li class="sb-bm-li" role="treeitem">` +
+          `<div class="sb-bm-row sb-bm-ws-file${isActive ? ' is-active' : ''}" data-bm-kind="ws-file" data-ws-file-path="${escapeHtml(child.path)}" draggable="true" title="${escapeHtml(child.path)}" style="padding-left:${pad}px">` +
+          `<span class="sb-bm-spacer" aria-hidden="true"></span>` +
+          `<button type="button" class="sb-bm-open" data-bm-action="open-ws-file" data-ws-file-path="${escapeHtml(child.path)}"${isActive ? ' aria-current="page"' : ''}>` +
+          `<span class="sb-bm-icon" aria-hidden="true">${fileIcon}</span>` +
+          `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
+          `</button>` +
+          `</div>` +
+          `</li>`
+      );
+    }
+  }
+  return parts.join('');
 }
 
 function renderInlineNewFolderRow(parentId: string | undefined, depth: number): string {
@@ -143,10 +233,45 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
       const res = resolveBookmark(bm, opts.workspaceRoot, opts.knownPaths);
       const missing = res.status === 'missing';
       const isEditing = opts.editing?.kind === 'bookmark' && opts.editing.id === bm.id;
+
+      if (opts.pinnedMode && bm.kind === 'dir' && res.status === 'ok') {
+        const pinnedKey = `${bm.id}:${res.relPath}`;
+        const isExpanded = opts.expandedPinnedDirs?.has(pinnedKey) ?? false;
+        const chevron = iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 14);
+        const folderIcon = iconSvg(isExpanded ? 'folder-open' : 'folder', 14);
+        const titleAttr = ` title="${escapeHtml(res.relPath)}"`;
+        const dirNode = findTreeNode(opts.fileTree, res.relPath);
+        const childrenHtml = isExpanded
+          ? `<ul class="sb-bm-list sb-bm-ws-list" role="group">${renderWorkspaceChildren(dirNode?.children ?? [], opts, bm.id, depth + 1)}</ul>`
+          : '';
+        const labelHtml = isEditing
+          ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="bookmark" data-bm-edit-id="${escapeHtml(bm.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename bookmark" />`
+          : `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(pinnedKey)}" data-ws-dir-path="${escapeHtml(res.relPath)}"${titleAttr}>` +
+            `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span>` +
+            `<span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` +
+            `<span class="sb-bm-label">${escapeHtml(bm.label)}</span>` +
+            `</button>`;
+        const actionsHtml = isEditing
+          ? ''
+          : `<span class="sb-bm-actions">` +
+            `<button type="button" class="sb-bm-action-btn" data-bm-action="rename-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Rename bookmark" aria-label="Rename bookmark">${iconSvg('edit', 12)}</button>` +
+            `<button type="button" class="sb-bm-action-btn" data-bm-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
+            `</span>`;
+        parts.push(
+          `<li class="sb-bm-li" role="treeitem" aria-expanded="${isExpanded}">` +
+            `<div class="sb-bm-row sb-bm-item sb-bm-pinned-dir${isEditing ? ' is-editing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" data-ws-dir-path="${escapeHtml(res.relPath)}" data-pinned-key="${escapeHtml(pinnedKey)}" draggable="${isEditing ? 'false' : 'true'}"${titleAttr} style="padding-left:${pad}px">` +
+            `${isEditing ? `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span><span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` : ''}${labelHtml}${actionsHtml}` +
+            `</div>` +
+            `${childrenHtml}` +
+            `</li>`
+        );
+        continue;
+      }
+
       const iconHtml =
         bm.kind === 'dir'
           ? `<span class="sb-bm-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>`
-          : `<span class="sb-bm-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', 14)}</span>`;
+          : `<span class="sb-bm-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(res.status === 'ok' ? res.relPath : bm.absPath), 14)}</span>`;
 
       const titleAttr = missing
         ? ' title="Not in this workspace"'
@@ -218,6 +343,7 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
   let height: number | undefined;
   let available = 0;
   let collapsedFolderIds = new Set<string>();
+  const expandedPinnedDirs = new Set<string>();
   let data: BookmarksPaneData = {
     bookmarks: [],
     folders: [],
@@ -274,6 +400,10 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
       collapsedFolderIds,
       editing,
       newFolderParentId,
+      pinnedMode: data.pinnedMode,
+      fileTree: data.fileTree,
+      activePath: data.activePath,
+      expandedPinnedDirs,
     });
     const input = bodyEl.querySelector('.sb-bm-inline-input') as HTMLInputElement | null;
     if (input) {
@@ -385,6 +515,27 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
       return;
     }
 
+    if (action === 'toggle-pinned-dir') {
+      const key = actionEl.dataset.pinnedKey;
+      const dirPath = actionEl.dataset.wsDirPath;
+      if (!key || !dirPath) return;
+      if (expandedPinnedDirs.has(key)) {
+        expandedPinnedDirs.delete(key);
+      } else {
+        expandedPinnedDirs.add(key);
+        const dirNode = findTreeNode(data.fileTree, dirPath);
+        if (dirNode?.lazy) host.loadLazyDir?.(dirPath);
+      }
+      renderTree();
+      return;
+    }
+
+    if (action === 'open-ws-file') {
+      const filePath = actionEl.dataset.wsFilePath;
+      if (filePath) host.openFile?.(filePath);
+      return;
+    }
+
     if (action === 'open-bookmark') {
       const id = actionEl.dataset.bookmarkId;
       const bm = data.bookmarks.find((b) => b.id === id);
@@ -465,6 +616,8 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
   });
 
   // HTML5 Drag and Drop
+  let wsDragPaths: string[] | null = null;
+
   function clearDragHighlights() {
     bodyEl.classList.remove('is-drag-over');
     bodyEl.querySelectorAll('.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
@@ -485,11 +638,41 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
     return null;
   }
 
+  function hasTreeDrag(ev: DragEvent): boolean {
+    if (wsDragPaths) return true;
+    const types = ev.dataTransfer?.types;
+    return Boolean(types && Array.from(types).includes(TREE_DRAG_MIME));
+  }
+
+  function readTreeDragPaths(ev: DragEvent): string[] | null {
+    if (wsDragPaths) return wsDragPaths;
+    const raw = ev.dataTransfer?.getData(TREE_DRAG_MIME);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+    } catch {
+      // ignore malformed drag data
+    }
+    return null;
+  }
+
   bodyEl.addEventListener('dragstart', (e) => {
     const ev = e as DragEvent;
     const row = (ev.target as HTMLElement).closest('.sb-bm-row[draggable="true"]') as HTMLElement | null;
     if (!row) return;
-    const kind = row.dataset.bmKind as 'bookmark' | 'folder' | undefined;
+    const kind = row.dataset.bmKind as 'bookmark' | 'folder' | 'ws-file' | 'ws-dir' | undefined;
+    if (kind === 'ws-file' || kind === 'ws-dir') {
+      const path = kind === 'ws-file' ? row.dataset.wsFilePath : row.dataset.wsDirPath;
+      if (!path) return;
+      wsDragPaths = [path];
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = 'copyMove';
+        ev.dataTransfer.setData(TREE_DRAG_MIME, JSON.stringify(wsDragPaths));
+        ev.dataTransfer.setData('text/plain', path);
+      }
+      return;
+    }
     const id = kind === 'folder' ? row.dataset.folderId : row.dataset.bookmarkId;
     if (!kind || !id) return;
     dragPayload = { kind, id };
@@ -503,13 +686,30 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
   bodyEl.addEventListener('dragover', (e) => {
     const ev = e as DragEvent;
     const payload = readDragPayload(ev);
-    if (!payload) return;
+    if (payload) {
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+      clearDragHighlights();
+      const folderRow = (ev.target as HTMLElement).closest('.sb-bm-folder') as HTMLElement | null;
+      if (folderRow) {
+        if (payload.kind === 'folder' && folderRow.dataset.folderId === payload.id) return;
+        folderRow.classList.add('is-drag-over');
+      } else {
+        bodyEl.classList.add('is-drag-over');
+      }
+      return;
+    }
+    if (!data.pinnedMode || !hasTreeDrag(ev)) return;
     ev.preventDefault();
-    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = ev.altKey ? 'copy' : 'move';
     clearDragHighlights();
+    const wsDirRow = (ev.target as HTMLElement).closest('[data-ws-dir-path]') as HTMLElement | null;
+    if (wsDirRow) {
+      wsDirRow.classList.add('is-drag-over');
+      return;
+    }
     const folderRow = (ev.target as HTMLElement).closest('.sb-bm-folder') as HTMLElement | null;
     if (folderRow) {
-      if (payload.kind === 'folder' && folderRow.dataset.folderId === payload.id) return;
       folderRow.classList.add('is-drag-over');
     } else {
       bodyEl.classList.add('is-drag-over');
@@ -518,27 +718,47 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
 
   bodyEl.addEventListener('dragleave', (e) => {
     const ev = e as DragEvent;
-    const folderRow = (ev.target as HTMLElement).closest('.sb-bm-folder') as HTMLElement | null;
-    if (folderRow) folderRow.classList.remove('is-drag-over');
+    const row = (ev.target as HTMLElement).closest('.sb-bm-row') as HTMLElement | null;
+    if (row) row.classList.remove('is-drag-over');
   });
 
   bodyEl.addEventListener('drop', (e) => {
     const ev = e as DragEvent;
     const payload = readDragPayload(ev);
+    if (payload) {
+      clearDragHighlights();
+      dragPayload = null;
+      ev.preventDefault();
+      const folderRow = (ev.target as HTMLElement).closest('.sb-bm-folder') as HTMLElement | null;
+      const targetFolderId = folderRow?.dataset.folderId || undefined;
+      if (payload.kind === 'folder' && targetFolderId === payload.id) return;
+      if (payload.kind === 'bookmark') host.moveBookmark(payload.id, targetFolderId);
+      else host.moveFolder(payload.id, targetFolderId);
+      return;
+    }
+    if (!data.pinnedMode) return;
+    const paths = readTreeDragPaths(ev);
     clearDragHighlights();
-    dragPayload = null;
-    if (!payload) return;
+    wsDragPaths = null;
+    if (!paths || paths.length === 0) return;
     ev.preventDefault();
+    const wsDirRow = (ev.target as HTMLElement).closest('[data-ws-dir-path]') as HTMLElement | null;
+    if (wsDirRow && wsDirRow.dataset.wsDirPath) {
+      const targetDir = wsDirRow.dataset.wsDirPath;
+      const copying = ev.altKey;
+      if (canDropTreePathsInto(targetDir, paths, copying)) {
+        host.moveTreePaths?.(paths, targetDir, copying);
+      }
+      return;
+    }
     const folderRow = (ev.target as HTMLElement).closest('.sb-bm-folder') as HTMLElement | null;
-    const targetFolderId = folderRow?.dataset.folderId || undefined;
-    if (payload.kind === 'folder' && targetFolderId === payload.id) return;
-    if (payload.kind === 'bookmark') host.moveBookmark(payload.id, targetFolderId);
-    else host.moveFolder(payload.id, targetFolderId);
+    host.pinTreePaths?.(paths, folderRow?.dataset.folderId || undefined);
   });
 
   bodyEl.addEventListener('dragend', () => {
     clearDragHighlights();
     dragPayload = null;
+    wsDragPaths = null;
   });
 
   // Resize handle (matches outlinePane.ts)

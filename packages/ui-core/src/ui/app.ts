@@ -734,6 +734,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                   <button class="sb-btn" data-diff-opt="flash" type="button" title="Fade highlights after 5 seconds">Fade</button>
                 </div>
               </div>
+              <div style="font-weight:600;margin:10px 0 6px;font-size:12px;">Pinned bookmarks <span style="font-weight:400;color:var(--sb-muted);">(Beta)</span></div>
+              <div style="display:flex;gap:6px;">
+                <button class="sb-btn" data-pinned-bm-flag="off" type="button" title="Keep standard bookmarks behavior">Off</button>
+                <button class="sb-btn" data-pinned-bm-flag="on" type="button" title="Browse bookmarked folders in place and drag files onto them to move">On</button>
+              </div>
               ${
                 adapter.capabilities.hostShowsFilePath
                   ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
@@ -1894,6 +1899,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
+      pinnedBookmarks: s.pinnedBookmarks ?? settings.pinnedBookmarks ?? false,
       fileSort: s.fileSort ?? settings.fileSort,
       hiddenPaths: s.hiddenPaths ?? settings.hiddenPaths,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
@@ -1927,6 +1933,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       height: settings.bookmarksHeight,
       collapsedFolderIds: settings.collapsedBookmarkFolders,
     });
+    fileBrowser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
     refreshBookmarksUi();
     if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
@@ -1979,6 +1986,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (diffModeRowEl) diffModeRowEl.hidden = !diffEnabled;
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
+    );
+    const pinnedBmEnabled = Boolean(settings.pinnedBookmarks);
+    settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === pinnedBmEnabled))
     );
     changes?.setEnabled(diffEnabled);
     settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
@@ -11092,6 +11103,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
     });
   });
+  settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const enabled = (btn as HTMLElement).dataset.pinnedBmFlag === 'on';
+      applySettings({ ...settings, pinnedBookmarks: enabled });
+      void adapter.saveSettings(settings);
+      setSettingsOpen(false);
+    });
+  });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
@@ -12025,6 +12044,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       theme: next.theme ?? settings.theme,
       diffMode: next.diffMode ?? settings.diffMode,
       outsideChangeHighlights: next.outsideChangeHighlights ?? settings.outsideChangeHighlights,
+      pinnedBookmarks: next.pinnedBookmarks ?? settings.pinnedBookmarks,
       bookmarks: next.bookmarks ?? settings.bookmarks,
       bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
@@ -12063,6 +12083,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.diffOpt === diffMode))
     );
+    const nextPinnedBmEnabled = Boolean(settings.pinnedBookmarks);
+    settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === nextPinnedBmEnabled))
+    );
     changes?.setEnabled(nextDiffEnabled);
     if (prevDiffEnabled && !nextDiffEnabled) {
       clearFlashTimer();
@@ -12091,6 +12115,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       height: settings.bookmarksHeight,
       collapsedFolderIds: settings.collapsedBookmarkFolders,
     });
+    fileBrowser.setPinnedBookmarksMode?.(nextPinnedBmEnabled);
     refreshBookmarksUi();
     // Another tab opened or closed the side panel: this one follows.
     if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
