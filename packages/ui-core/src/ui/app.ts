@@ -246,11 +246,24 @@ import {
   computeInsertLayout,
   computeTableMenuPosition,
   createInsertHoverStrips,
+  deleteTableCols,
+  deleteTableRows,
+  duplicateTableCols,
+  duplicateTableRows,
   makeInsertLineClickable,
+  moveTableCols,
+  moveTableRows,
   computeRowHandlePosition,
+  rangeIndices,
   setColumnEdgeHot,
+  setTableColumnAlignment,
+  shiftTableCols,
+  shiftTableRows,
   selectionToCsv,
   selectionToMarkdown,
+  toggleIndex,
+  type TableAlignment,
+  type TableData,
 } from './tableSelection.ts';
 import {
   captureScrollAnchor,
@@ -3958,7 +3971,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     blocks: SpecBlock[],
     blockIdx: number,
     md: string,
-    freezeConfig?: { freezeCols: number; freezeRows: number }
+    freezeConfig?: { freezeCols: number; freezeRows: number },
+    nextColWidths?: number[]
   ) {
     const block = blocks[blockIdx];
     const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
@@ -3989,6 +4003,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     editingBlockId = null;
     activeEditor = null;
     applyDocumentMutation(nextText);
+    if (nextColWidths && nextColWidths.length > 0 && activePath) {
+      const tableOrdinal = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
+      const nextBlocks = parseSpecBlocks(currentText);
+      let seen = 0;
+      const nextBlockIdx = nextBlocks.findIndex((b) => {
+        if (b.type !== 'table') return false;
+        if (seen === tableOrdinal) return true;
+        seen += 1;
+        return false;
+      });
+      if (nextBlockIdx >= 0) {
+        saveTableColumnWidths(nextBlocks, nextBlockIdx, nextColWidths);
+      }
+    }
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
@@ -4685,9 +4713,35 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     let activeRowIdx: number | null = null;
     let activeColIdx: number | null = null;
-    let menuState: { kind: 'row' | 'col'; idx: number } | null = null;
+    let menuState: { kind: 'row' | 'col'; sel: number[] } | null = null;
+    let handleAnchor: { kind: 'row' | 'col'; idx: number } | null = null;
     let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
     let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
+    let draggingReorder = false;
+    let suppressRowHandleClick = false;
+    let suppressColHandleClick = false;
+
+    const ALIGN_ICONS: Record<'left' | 'center' | 'right', string> = {
+      left: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M2.5 8h7"/><path d="M2.5 12h9"/></svg>',
+      center: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M4.5 8h7"/><path d="M3.5 12h9"/></svg>',
+      right: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M6.5 8h7"/><path d="M4.5 12h9"/></svg>',
+    };
+
+    const currentTableData = (): TableData => ({
+      headers: [...headers],
+      alignments: [...alignments],
+      rows: rows.map((r) => [...r]),
+    });
+
+    const getEffectiveWidths = (): number[] | undefined => {
+      const saved = getPersonalTableWidths(blocks, blockIdx);
+      const base = saved?.length ? saved : colWidths.length ? colWidths : undefined;
+      if (!base || base.length === 0) return undefined;
+      return Array.from({ length: headers.length }, (_, i) => (base[i] && base[i] > 0 ? Math.round(base[i]) : 140));
+    };
+
+    const headersChanged = (nextHeaders: string[]) =>
+      nextHeaders.length !== headers.length || nextHeaders.some((h, i) => h !== headers[i]);
 
     /** Expand sits right beside the table's top-right corner (or inside its top-right corner when full-width). */
     const placeSpotlightButton = (btn: HTMLElement) => {
@@ -4724,8 +4778,79 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         .forEach((el) => el.classList.remove('sb-table-col-selected', 'sb-table-row-selected'));
     };
 
+    const performRowDelete = (sel: number[]) => {
+      const next = deleteTableRows(currentTableData(), sel);
+      closeMenu();
+      if (!next) {
+        const range = getTableLineRange(blocks, blockIdx);
+        void deleteRange(range.startLine, range.endLine);
+        return;
+      }
+      const clampedFreezeRows = Math.max(1, Math.min(freezeRows, next.rows.length + 1));
+      const nextWidths = headersChanged(next.headers) ? getEffectiveWidths() : undefined;
+      saveTableReplacement(
+        blocks,
+        blockIdx,
+        serializeTableMarkdown(next.headers, next.alignments, next.rows),
+        { freezeCols, freezeRows: clampedFreezeRows },
+        nextWidths
+      );
+    };
+
+    const performColDelete = (sel: number[]) => {
+      const baseWidths = getEffectiveWidths();
+      const next = deleteTableCols(
+        { ...currentTableData(), ...(baseWidths ? { colWidths: baseWidths } : {}) },
+        sel
+      );
+      closeMenu();
+      if (!next) {
+        const range = getTableLineRange(blocks, blockIdx);
+        void deleteRange(range.startLine, range.endLine);
+        return;
+      }
+      const clampedFreezeCols = Math.max(1, Math.min(freezeCols, next.headers.length));
+      saveTableReplacement(
+        blocks,
+        blockIdx,
+        serializeTableMarkdown(next.headers, next.alignments, next.rows),
+        { freezeCols: clampedFreezeCols, freezeRows },
+        next.colWidths
+      );
+    };
+
+    const onMenuKeyDown = (e: KeyboardEvent) => {
+      if (!menuState || !wrapper.isConnected) {
+        closeMenu();
+        return;
+      }
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        const returnTo = menuState.kind === 'row' ? rowHandleBtn : colHandleBtn;
+        const shouldRefocus = ctxMenu.contains(document.activeElement);
+        closeMenu();
+        if (shouldRefocus && returnTo.isConnected) returnTo.focus();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        const { kind, sel } = menuState;
+        if (kind === 'row') {
+          performRowDelete(sel);
+        } else if (headers.length - sel.length >= 1) {
+          performColDelete(sel);
+        }
+      }
+    };
+
     const closeMenu = () => {
       menuState = null;
+      document.removeEventListener('keydown', onMenuKeyDown, true);
       ctxMenu.style.display = 'none';
       ctxMenu.innerHTML = '';
       rowHandleBtn.setAttribute('aria-expanded', 'false');
@@ -4739,7 +4864,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const hideHandles = () => {
       cancelHideHandles();
       hideInsertMarker();
-      if (menuState) return;
+      if (menuState || draggingReorder) return;
       rowHandleBtn.classList.remove('visible');
       colHandleBtn.classList.remove('visible');
       rowHandleBtn.style.display = 'none';
@@ -4747,7 +4872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
 
     const scheduleHideHandles = () => {
-      if (menuState) return;
+      if (menuState || draggingReorder) return;
       cancelHideHandles();
       hideHandlesTimer = setTimeout(() => {
         hideHandlesTimer = null;
@@ -4783,7 +4908,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
 
     const positionRowHandle = (rowIdx: number) => {
-      const tr = tableEl.querySelectorAll('tbody tr')[rowIdx] as HTMLElement | undefined;
+      const tr = (
+        rowIdx === -1
+          ? tableEl.querySelector('thead tr')
+          : tableEl.querySelectorAll('tbody tr')[rowIdx]
+      ) as HTMLElement | undefined | null;
       if (!tr) return;
       const wrapperRect = wrapper.getBoundingClientRect();
       const trRect = tr.getBoundingClientRect();
@@ -4801,24 +4930,45 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rowHandleBtn.style.left = `${pos.left}px`;
     };
 
-    const openMenu = (kind: 'row' | 'col', idx: number, anchorBtn: HTMLElement) => {
-      if (menuState && menuState.kind === kind && menuState.idx === idx) {
+    const openMenu = (kind: 'row' | 'col', sel: number[], anchorBtn: HTMLElement, forceReopen = false) => {
+      const sortedSel = [...sel].sort((a, b) => a - b);
+      if (sortedSel.length === 0) {
+        closeMenu();
+        return;
+      }
+      if (
+        !forceReopen &&
+        menuState &&
+        menuState.kind === kind &&
+        menuState.sel.length === 1 &&
+        sortedSel.length === 1 &&
+        menuState.sel[0] === sortedSel[0]
+      ) {
         closeMenu();
         return;
       }
       closeActiveTableViewMenu?.();
       clearHighlights();
-      menuState = { kind, idx };
+      menuState = { kind, sel: sortedSel };
       closeActiveTableViewMenu = closeMenu;
+      document.addEventListener('keydown', onMenuKeyDown, true);
+      const lo = sortedSel[0];
+      const hi = sortedSel[sortedSel.length - 1];
+      const n = sortedSel.length;
 
       if (kind === 'row') {
         rowHandleBtn.setAttribute('aria-expanded', 'true');
-        const tr = tableEl.querySelectorAll('tbody tr')[idx];
-        tr?.classList.add('sb-table-row-selected');
-        const targetFreezeRows = idx + 2;
+        colHandleBtn.setAttribute('aria-expanded', 'false');
+        const bodyRows = tableEl.querySelectorAll('tbody tr');
+        const headTr = tableEl.querySelector('thead tr');
+        sortedSel.forEach((i) => {
+          if (i === -1) headTr?.classList.add('sb-table-row-selected');
+          else bodyRows[i]?.classList.add('sb-table-row-selected');
+        });
+        const targetFreezeRows = Math.max(1, hi + 2);
         const freezeHtml =
-          freezeRows !== targetFreezeRows
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${idx + 1}</span></button>`
+          hi >= 0 && freezeRows !== targetFreezeRows
+            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${hi + 1}</span></button>`
             : '';
         const unfreezeHtml =
           freezeRows > 1
@@ -4828,18 +4978,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="row-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
           <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del" ${rows.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Row</span></button>
+          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
         `;
       } else {
         colHandleBtn.setAttribute('aria-expanded', 'true');
+        rowHandleBtn.setAttribute('aria-expanded', 'false');
         tableEl.querySelectorAll('thead tr, tbody tr').forEach((tr) => {
-          (tr.children[idx] as HTMLElement | undefined)?.classList.add('sb-table-col-selected');
+          sortedSel.forEach((i) => {
+            (tr.children[i] as HTMLElement | undefined)?.classList.add('sb-table-col-selected');
+          });
         });
-        const targetFreezeCols = idx + 1;
+        const alignOf = (i: number): 'left' | 'center' | 'right' =>
+          alignments[i] === 'center' || alignments[i] === 'right' ? alignments[i] : 'left';
+        const alignButtonsHtml = (['left', 'center', 'right'] as const)
+          .map((align) => {
+            const active = sortedSel.every((i) => alignOf(i) === align);
+            const label = align === 'left' ? 'Left' : align === 'center' ? 'Center' : 'Right';
+            return `<button type="button" class="sb-table-ctx-align-btn${active ? ' is-active' : ''}" data-menu-act="col-align" data-align="${align}" aria-pressed="${active ? 'true' : 'false'}" title="Align ${label}">${ALIGN_ICONS[align]}<span>${label}</span></button>`;
+          })
+          .join('');
+        const targetFreezeCols = hi + 1;
         const freezeHtml =
           freezeCols !== targetFreezeCols
             ? `<button type="button" class="sb-ctx-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
@@ -4851,13 +5016,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ctxMenu.innerHTML = `
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="col-move-left" ${lo <= 0 ? 'disabled' : ''}>${iconSvg('arrow-left', 14)}<span>Move Left</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="col-move-right" ${hi >= headers.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-right', 14)}<span>Move Right</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
+          <div class="sb-table-ctx-align-row" role="group" aria-label="Column alignment">${alignButtonsHtml}</div>
           ${freezeHtml}
           ${unfreezeHtml}
           <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length <= 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>Delete Col</span></button>
+          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
           <div class="sb-ctx-sep" role="separator"></div>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
         `;
@@ -4868,7 +5037,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const btnRect = anchorBtn.getBoundingClientRect();
       const pos = computeTableMenuPosition(
         btnRect,
-        { top: wrapperRect.top, left: wrapperRect.left, width: wrapper.clientWidth },
+        { top: wrapperRect.top, left: wrapperRect.left, width: wrapEl.clientWidth || wrapper.clientWidth },
         { width: ctxMenu.offsetWidth || 180, height: ctxMenu.offsetHeight || 200 },
         window.innerHeight || 720
       );
@@ -4881,7 +5050,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     colHandleBtn.addEventListener('mouseenter', cancelHideHandles);
 
     wrapper.addEventListener('mousemove', (e) => {
-      if (activeEditor?.el === wrapper || menuState) {
+      if (activeEditor?.el === wrapper || draggingReorder) {
         hideInsertMarker();
         return;
       }
@@ -4899,25 +5068,46 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         hideInsertMarker();
         return;
       }
-      const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
+      const bodyTr = target.closest('tbody tr') as HTMLTableRowElement | null;
+      const headTr = target.closest('thead tr') as HTMLTableRowElement | null;
       const cellEl = target.closest('thead th') as HTMLTableCellElement | null;
-      if (tr && tableEl.contains(tr)) {
+      if (bodyTr && tableEl.contains(bodyTr)) {
         cancelHideHandles();
-        const rIdx = Array.from(tr.parentElement?.children ?? []).indexOf(tr);
+        const rIdx = Array.from(bodyTr.parentElement?.children ?? []).indexOf(bodyTr);
         if (rIdx >= 0) {
           activeRowIdx = rIdx;
           positionRowHandle(rIdx);
         }
-        colHandleBtn.classList.remove('visible');
-        colHandleBtn.style.display = 'none';
+        if (menuState?.kind !== 'col') {
+          colHandleBtn.classList.remove('visible');
+          colHandleBtn.style.display = 'none';
+        }
+      } else if (headTr && tableEl.contains(headTr)) {
+        cancelHideHandles();
+        activeRowIdx = -1;
+        positionRowHandle(-1);
+        if (cellEl && tableEl.contains(cellEl)) {
+          activeColIdx = cellEl.cellIndex;
+          positionColHandle(activeColIdx);
+        } else if (menuState?.kind !== 'col') {
+          colHandleBtn.classList.remove('visible');
+          colHandleBtn.style.display = 'none';
+        }
       } else if (cellEl && tableEl.contains(cellEl)) {
         cancelHideHandles();
         activeColIdx = cellEl.cellIndex;
         positionColHandle(activeColIdx);
-        rowHandleBtn.classList.remove('visible');
-        rowHandleBtn.style.display = 'none';
-      } else {
+        if (!menuState) {
+          rowHandleBtn.classList.remove('visible');
+          rowHandleBtn.style.display = 'none';
+        }
+      } else if (!menuState) {
         scheduleHideHandles();
+      }
+
+      if (menuState) {
+        hideInsertMarker();
+        return;
       }
 
       const spotlightBtnEl = wrapper.querySelector('.sb-table-spotlight-btn') as HTMLElement | null;
@@ -4997,36 +5187,252 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const nextAlignments = [...alignments];
       const nextRows = rows.map((r) => [...r]);
       hideInsertMarker();
+      let nextWidths: number[] | undefined;
       if (axis === 'row') {
         nextRows.splice(index, 0, nextHeaders.map(() => ''));
       } else {
         nextHeaders.splice(index, 0, `Col ${nextHeaders.length + 1}`);
         nextAlignments.splice(index, 0, 'left');
         nextRows.forEach((r) => r.splice(index, 0, ''));
+        nextWidths = getEffectiveWidths();
+        if (nextWidths) nextWidths.splice(index, 0, 140);
       }
-      saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      saveTableReplacement(
+        blocks,
+        blockIdx,
+        serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
+        undefined,
+        nextWidths
+      );
     });
 
-    colHandleBtn.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    const attachHandleDrag = (
+      kind: 'row' | 'col',
+      btn: HTMLElement,
+      getActiveIdx: () => number | null,
+      setSuppressClick: (suppress: boolean) => void
+    ) => {
+      btn.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = getActiveIdx();
+        const valid =
+          idx !== null &&
+          (kind === 'row' ? idx >= -1 && idx < rows.length : idx >= 0 && idx < headers.length);
+        if (!valid) return;
+
+        const dragSel =
+          menuState?.kind === kind && menuState.sel.includes(idx) ? [...menuState.sel] : [idx];
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let dragging = false;
+        let dropTarget: number | null = null;
+        let dropLineEl: HTMLElement | null = null;
+
+        const setDraggingClasses = (on: boolean) => {
+          if (kind === 'row') {
+            const bodyTrs = tableEl.querySelectorAll('tbody tr');
+            const headTr = tableEl.querySelector('thead tr');
+            dragSel.forEach((i) => {
+              const rowEl = i === -1 ? headTr : bodyTrs[i];
+              rowEl?.classList.toggle('sb-table-row-dragging', on);
+            });
+          } else {
+            tableEl.querySelectorAll('thead tr, tbody tr').forEach((tr) => {
+              dragSel.forEach((i) => {
+                (tr.children[i] as HTMLElement | undefined)?.classList.toggle('sb-table-col-dragging', on);
+              });
+            });
+          }
+        };
+
+        const cleanupDrag = () => {
+          document.removeEventListener('mousemove', onMouseMove);
+          document.removeEventListener('mouseup', onMouseUp);
+          document.removeEventListener('keydown', onDragKeyDown, true);
+          draggingReorder = false;
+          setDraggingClasses(false);
+          dropLineEl?.remove();
+          dropLineEl = null;
+        };
+
+        const updateDropPosition = (clientX: number, clientY: number) => {
+          if (!dropLineEl) {
+            dropLineEl = document.createElement('div');
+            dropLineEl.className = 'sb-table-drop-line';
+            dropLineEl.dataset.axis = kind;
+            dropLineEl.setAttribute('aria-hidden', 'true');
+            wrapper.appendChild(dropLineEl);
+          }
+          const wrapperRect = wrapper.getBoundingClientRect();
+          const tableRect = tableEl.getBoundingClientRect();
+          const wrapRect = wrapEl.getBoundingClientRect();
+
+          if (kind === 'row') {
+            const rowEntries: Array<{ idx: number; rect: DOMRect }> = [];
+            const headTr = tableEl.querySelector('thead tr') as HTMLElement | null;
+            if (headTr) rowEntries.push({ idx: -1, rect: headTr.getBoundingClientRect() });
+            tableEl.querySelectorAll('tbody tr').forEach((el, i) => {
+              rowEntries.push({ idx: i, rect: el.getBoundingClientRect() });
+            });
+            if (rowEntries.length === 0) return;
+
+            let targetBefore = rows.length;
+            let lineY = rowEntries[rowEntries.length - 1].rect.bottom;
+            for (const entry of rowEntries) {
+              const midY = entry.rect.top + entry.rect.height / 2;
+              if (clientY < midY) {
+                targetBefore = entry.idx;
+                lineY = entry.rect.top;
+                break;
+              }
+            }
+            dropTarget = targetBefore;
+            const lineLeft = Math.max(wrapRect.left, tableRect.left) - wrapperRect.left;
+            const lineRight = Math.min(wrapRect.right, tableRect.right) - wrapperRect.left;
+            dropLineEl.style.left = `${Math.round(lineLeft)}px`;
+            dropLineEl.style.width = `${Math.max(20, Math.round(lineRight - lineLeft))}px`;
+            dropLineEl.style.top = `${Math.round(lineY - wrapperRect.top - 1.5)}px`;
+          } else {
+            const colEntries = Array.from(tableEl.querySelectorAll('thead th')).map((el, i) => ({
+              idx: i,
+              rect: el.getBoundingClientRect(),
+            }));
+            if (colEntries.length === 0) return;
+
+            let targetBefore = headers.length;
+            let lineX = colEntries[colEntries.length - 1].rect.right;
+            for (const entry of colEntries) {
+              const midX = entry.rect.left + entry.rect.width / 2;
+              if (clientX < midX) {
+                targetBefore = entry.idx;
+                lineX = entry.rect.left;
+                break;
+              }
+            }
+            dropTarget = targetBefore;
+            const clampedX = Math.max(wrapRect.left, Math.min(wrapRect.right, lineX));
+            dropLineEl.style.left = `${Math.round(clampedX - wrapperRect.left - 1.5)}px`;
+            dropLineEl.style.top = `${Math.round(tableRect.top - wrapperRect.top)}px`;
+            dropLineEl.style.height = `${Math.max(20, Math.round(tableRect.height))}px`;
+          }
+        };
+
+        const clearDragClickSuppression = () => {
+          setTimeout(() => {
+            setSuppressClick(false);
+            if (suppressNextClickBlockId === block.id) suppressNextClickBlockId = null;
+          }, 0);
+        };
+
+        const onDragKeyDown = (keyEv: KeyboardEvent) => {
+          if (keyEv.key === 'Escape') {
+            keyEv.preventDefault();
+            keyEv.stopPropagation();
+            cleanupDrag();
+            clearDragClickSuppression();
+          }
+        };
+
+        const onMouseMove = (moveEv: MouseEvent) => {
+          if (!wrapper.isConnected || !tableEl.isConnected) {
+            cleanupDrag();
+            return;
+          }
+          if (!dragging) {
+            if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) <= 5) return;
+            dragging = true;
+            draggingReorder = true;
+            setSuppressClick(true);
+            suppressNextClickBlockId = block.id;
+            closeMenu();
+            hideInsertMarker();
+            setDraggingClasses(true);
+          }
+          updateDropPosition(moveEv.clientX, moveEv.clientY);
+        };
+
+        const onMouseUp = () => {
+          const didDrag = dragging;
+          const target = dropTarget;
+          cleanupDrag();
+          if (didDrag) {
+            clearDragClickSuppression();
+          }
+          if (!didDrag || target === null || !wrapper.isConnected) return;
+
+          const prevMd = serializeTableMarkdown(headers, alignments, rows);
+          if (kind === 'row') {
+            const moved = moveTableRows(currentTableData(), dragSel, target);
+            const nextMd = serializeTableMarkdown(moved.data.headers, moved.data.alignments, moved.data.rows);
+            if (nextMd !== prevMd) {
+              const nextWidths = headersChanged(moved.data.headers) ? getEffectiveWidths() : undefined;
+              saveTableReplacement(blocks, blockIdx, nextMd, undefined, nextWidths);
+            }
+          } else {
+            const baseWidths = getEffectiveWidths();
+            const moved = moveTableCols(
+              { ...currentTableData(), ...(baseWidths ? { colWidths: baseWidths } : {}) },
+              dragSel,
+              target
+            );
+            const nextMd = serializeTableMarkdown(moved.data.headers, moved.data.alignments, moved.data.rows);
+            if (nextMd !== prevMd) {
+              saveTableReplacement(blocks, blockIdx, nextMd, undefined, moved.data.colWidths);
+            }
+          }
+        };
+
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+        document.addEventListener('keydown', onDragKeyDown, true);
+      });
+    };
+
+    attachHandleDrag('col', colHandleBtn, () => activeColIdx, (v) => {
+      suppressColHandleClick = v;
     });
-    rowHandleBtn.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    attachHandleDrag('row', rowHandleBtn, () => activeRowIdx, (v) => {
+      suppressRowHandleClick = v;
     });
     ctxMenu.addEventListener('mousedown', (e) => e.stopPropagation());
 
+    const onHandleClick = (kind: 'row' | 'col', idx: number, btn: HTMLElement, e: MouseEvent) => {
+      const prev = menuState?.kind === kind ? menuState.sel : [];
+      if (e.shiftKey) {
+        const from = handleAnchor?.kind === kind ? handleAnchor.idx : (prev[0] ?? idx);
+        handleAnchor = { kind, idx: from };
+        openMenu(kind, rangeIndices(from, idx), btn, true);
+      } else if (e.ctrlKey || e.metaKey) {
+        const next = toggleIndex(prev, idx);
+        handleAnchor = { kind, idx };
+        if (next.length === 0) closeMenu();
+        else openMenu(kind, next, btn, true);
+      } else {
+        handleAnchor = { kind, idx };
+        openMenu(kind, [idx], btn);
+      }
+    };
+
     colHandleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (suppressColHandleClick) {
+        suppressColHandleClick = false;
+        return;
+      }
       if (activeColIdx !== null && activeColIdx >= 0 && activeColIdx < headers.length) {
-        openMenu('col', activeColIdx, colHandleBtn);
+        onHandleClick('col', activeColIdx, colHandleBtn, e);
       }
     });
     rowHandleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (activeRowIdx !== null && activeRowIdx >= 0 && activeRowIdx < rows.length) {
-        openMenu('row', activeRowIdx, rowHandleBtn);
+      if (suppressRowHandleClick) {
+        suppressRowHandleClick = false;
+        return;
+      }
+      if (activeRowIdx !== null && activeRowIdx >= -1 && activeRowIdx < rows.length) {
+        onHandleClick('row', activeRowIdx, rowHandleBtn, e);
       }
     });
 
@@ -5035,15 +5441,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const btn = (e.target as HTMLElement).closest('button[data-menu-act]') as HTMLButtonElement | null;
       if (!btn || btn.disabled || !menuState) return;
       const act = btn.dataset.menuAct;
-      const idx = menuState.idx;
+      const sel = menuState.sel;
+      const lo = sel[0];
+      const hi = sel[sel.length - 1];
+      const n = sel.length;
       const nextHeaders = [...headers];
       const nextAlignments = [...alignments];
       const nextRows = rows.map((r) => [...r]);
 
       if (act === 'row-comment') {
-        const rowLine = block.startLine + 2 + idx;
-        const rowSummary = (nextRows[idx] ?? []).filter(Boolean).join(' · ').slice(0, 120);
-        const trEl = (tableEl.querySelectorAll('tbody tr')[idx] as HTMLElement | undefined) ?? rowHandleBtn;
+        const isHeaderRow = lo === -1;
+        const rowLine = isHeaderRow ? block.startLine : block.startLine + 2 + lo;
+        const rowSummary = (isHeaderRow ? nextHeaders : (nextRows[lo] ?? [])).filter(Boolean).join(' · ').slice(0, 120);
+        const trEl = (
+          isHeaderRow
+            ? tableEl.querySelector('thead tr')
+            : tableEl.querySelectorAll('tbody tr')[lo]
+        ) as HTMLElement | undefined | null;
         closeMenu();
         actionBarAnchor = {
           blockId: block.id,
@@ -5051,59 +5465,154 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           target: {
             kind: 'tableRow',
             line: rowLine,
-            row: idx,
+            row: lo,
             ...(rowSummary ? { quote: rowSummary } : {}),
           },
         };
-        actionBar.openCommentAtElement(trEl, buildBlockActionContext(block, 'block'));
+        actionBar.openCommentAtElement(trEl ?? rowHandleBtn, buildBlockActionContext(block, 'block'));
       } else if (act === 'copy-csv' || act === 'copy-md') {
         const kind = menuState.kind;
         const text =
           act === 'copy-csv'
-            ? selectionToCsv(kind, [idx], nextHeaders, nextRows)
-            : selectionToMarkdown(kind, [idx], nextHeaders, nextAlignments, nextRows);
-        const what = kind === 'row' ? `Row ${idx + 1}` : `Column ${nextHeaders[idx] || idx + 1}`;
+            ? selectionToCsv(kind, sel, nextHeaders, nextRows)
+            : selectionToMarkdown(kind, sel, nextHeaders, nextAlignments, nextRows);
+        const what =
+          kind === 'row'
+            ? n > 1
+              ? `${n} rows`
+              : lo === -1
+                ? 'Header row'
+                : `Row ${lo + 1}`
+            : n > 1
+              ? `${n} columns`
+              : `Column ${nextHeaders[lo] || lo + 1}`;
         void adapter.copyToClipboard(text, `${what} as ${act === 'copy-csv' ? 'CSV' : 'Markdown'}`);
         closeMenu();
       } else if (act === 'row-insert-above') {
-        nextRows.splice(idx, 0, nextHeaders.map(() => ''));
         closeMenu();
-        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+        if (lo === -1) {
+          const blankHeaders = nextHeaders.map(() => '');
+          const shiftedRows = [nextHeaders, ...nextRows];
+          saveTableReplacement(
+            blocks,
+            blockIdx,
+            serializeTableMarkdown(blankHeaders, nextAlignments, shiftedRows),
+            undefined,
+            getEffectiveWidths()
+          );
+        } else {
+          nextRows.splice(lo, 0, nextHeaders.map(() => ''));
+          saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+        }
       } else if (act === 'row-insert-below') {
-        nextRows.splice(idx + 1, 0, nextHeaders.map(() => ''));
+        nextRows.splice(hi + 1, 0, nextHeaders.map(() => ''));
         closeMenu();
         saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+      } else if (act === 'row-move-up' || act === 'row-move-down') {
+        const shifted = shiftTableRows(currentTableData(), sel, act === 'row-move-up' ? -1 : 1);
+        closeMenu();
+        if (shifted) {
+          const nextWidths = headersChanged(shifted.data.headers) ? getEffectiveWidths() : undefined;
+          saveTableReplacement(
+            blocks,
+            blockIdx,
+            serializeTableMarkdown(shifted.data.headers, shifted.data.alignments, shifted.data.rows),
+            undefined,
+            nextWidths
+          );
+        }
+      } else if (act === 'row-dup') {
+        const duped = duplicateTableRows(currentTableData(), sel);
+        closeMenu();
+        const nextWidths = headersChanged(duped.data.headers) ? getEffectiveWidths() : undefined;
+        saveTableReplacement(
+          blocks,
+          blockIdx,
+          serializeTableMarkdown(duped.data.headers, duped.data.alignments, duped.data.rows),
+          undefined,
+          nextWidths
+        );
       } else if (act === 'row-freeze') {
         closeMenu();
-        freezeTableById(block.id, freezeCols, idx + 2);
+        freezeTableById(block.id, freezeCols, Math.max(1, hi + 2));
       } else if (act === 'row-unfreeze') {
         closeMenu();
         freezeTableById(block.id, freezeCols, 1);
-      } else if (act === 'row-del' && nextRows.length > 1) {
-        nextRows.splice(idx, 1);
-        const clampedFreezeRows = Math.max(1, Math.min(freezeRows, nextRows.length + 1));
+      } else if (act === 'row-del') {
+        performRowDelete(sel);
+      } else if (act === 'col-insert-left') {
+        nextHeaders.splice(lo, 0, `Col ${nextHeaders.length + 1}`);
+        nextAlignments.splice(lo, 0, 'left');
+        nextRows.forEach((r) => r.splice(lo, 0, ''));
+        const nextWidths = getEffectiveWidths();
+        if (nextWidths) nextWidths.splice(lo, 0, 140);
         closeMenu();
         saveTableReplacement(
           blocks,
           blockIdx,
           serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
-          { freezeCols, freezeRows: clampedFreezeRows }
+          undefined,
+          nextWidths
         );
-      } else if (act === 'col-insert-left') {
-        nextHeaders.splice(idx, 0, `Col ${nextHeaders.length + 1}`);
-        nextAlignments.splice(idx, 0, 'left');
-        nextRows.forEach((r) => r.splice(idx, 0, ''));
-        closeMenu();
-        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
       } else if (act === 'col-insert-right') {
-        nextHeaders.splice(idx + 1, 0, `Col ${nextHeaders.length + 1}`);
-        nextAlignments.splice(idx + 1, 0, 'left');
-        nextRows.forEach((r) => r.splice(idx + 1, 0, ''));
+        nextHeaders.splice(hi + 1, 0, `Col ${nextHeaders.length + 1}`);
+        nextAlignments.splice(hi + 1, 0, 'left');
+        nextRows.forEach((r) => r.splice(hi + 1, 0, ''));
+        const nextWidths = getEffectiveWidths();
+        if (nextWidths) nextWidths.splice(hi + 1, 0, 140);
         closeMenu();
-        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+        saveTableReplacement(
+          blocks,
+          blockIdx,
+          serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
+          undefined,
+          nextWidths
+        );
+      } else if (act === 'col-move-left' || act === 'col-move-right') {
+        const baseWidths = getEffectiveWidths();
+        const shifted = shiftTableCols(
+          { ...currentTableData(), ...(baseWidths ? { colWidths: baseWidths } : {}) },
+          sel,
+          act === 'col-move-left' ? -1 : 1
+        );
+        closeMenu();
+        if (shifted) {
+          saveTableReplacement(
+            blocks,
+            blockIdx,
+            serializeTableMarkdown(shifted.data.headers, shifted.data.alignments, shifted.data.rows),
+            undefined,
+            shifted.data.colWidths
+          );
+        }
+      } else if (act === 'col-dup') {
+        const baseWidths = getEffectiveWidths();
+        const duped = duplicateTableCols(
+          { ...currentTableData(), ...(baseWidths ? { colWidths: baseWidths } : {}) },
+          sel
+        );
+        closeMenu();
+        saveTableReplacement(
+          blocks,
+          blockIdx,
+          serializeTableMarkdown(duped.data.headers, duped.data.alignments, duped.data.rows),
+          undefined,
+          duped.data.colWidths
+        );
+      } else if (act === 'col-align') {
+        const align = btn.dataset.align as TableAlignment | undefined;
+        if (align === 'left' || align === 'center' || align === 'right') {
+          const aligned = setTableColumnAlignment(currentTableData(), sel, align);
+          closeMenu();
+          saveTableReplacement(
+            blocks,
+            blockIdx,
+            serializeTableMarkdown(aligned.headers, aligned.alignments, aligned.rows)
+          );
+        }
       } else if (act === 'col-freeze') {
         closeMenu();
-        freezeTableById(block.id, idx + 1, freezeRows);
+        freezeTableById(block.id, hi + 1, freezeRows);
       } else if (act === 'col-unfreeze') {
         closeMenu();
         freezeTableById(block.id, 1, freezeRows);
@@ -5117,18 +5626,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         closeMenu();
         const range = getTableLineRange(blocks, blockIdx);
         void deleteRange(range.startLine, range.endLine);
-      } else if (act === 'col-del' && nextHeaders.length > 1) {
-        nextHeaders.splice(idx, 1);
-        nextAlignments.splice(idx, 1);
-        nextRows.forEach((r) => r.splice(idx, 1));
-        const clampedFreezeCols = Math.max(1, Math.min(freezeCols, nextHeaders.length));
-        closeMenu();
-        saveTableReplacement(
-          blocks,
-          blockIdx,
-          serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
-          { freezeCols: clampedFreezeCols, freezeRows }
-        );
+      } else if (act === 'col-del' && nextHeaders.length - n >= 1) {
+        performColDelete(sel);
       }
     });
   }
@@ -5963,10 +6462,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             activeEditorDirty = dirty;
             updateSaveUi();
           },
-          onSave: (md, _colWidths, freezeConfig) => {
+          onSave: (md, colWidths, freezeConfig) => {
             activeEditorDirty = false;
             setEditingToolbar(false);
-            saveTableReplacement(blocks, blockIdx, md, freezeConfig);
+            saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths);
           },
           onCancel: () => {
             editingBlockId = null;
@@ -5978,9 +6477,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
           onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
           onDelete: () => {
+            editingBlockId = null;
+            activeEditor = null;
             activeEditorDirty = false;
             setEditingToolbar(false);
-            const r = tableRange ?? { startLine: block.startLine, endLine: block.endLine };
+            const r = tableRange ?? getTableLineRange(blocks, blockIdx);
             void deleteRange(r.startLine, r.endLine);
           },
           onWidthsChange: (nextWidths) => {

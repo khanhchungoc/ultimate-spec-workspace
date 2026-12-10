@@ -9,7 +9,9 @@ import {
   serializeTableCellHtml,
 } from '../src/markdown/tableCells.ts';
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
-import { findNearestTableBorder, pruneBlankTableRows, resolveInsertTarget } from '../src/ui/tableEditor.ts';
+import { parseSpecBlocks } from '../src/markdown/parser.ts';
+import { inlineNodeToMarkdown } from '../src/markdown/richSerializer.ts';
+import { findNearestTableBorder, mountTableEditor, pruneBlankTableRows, resolveInsertTarget } from '../src/ui/tableEditor.ts';
 import { openTableSpotlightDialog } from '../src/ui/tableSpotlight.ts';
 
 interface MockNode {
@@ -516,4 +518,1213 @@ test('pruneBlankTableRows removes completely blank rows on commit while keeping 
     [['', '']]
   );
   assert.deepEqual(pruneBlankTableRows([['', '']]), [['', '']]);
+});
+
+class MiniNode {
+  nodeType: number;
+  tagName: string;
+  textContentValue = '';
+  parentNode: MiniNode | null = null;
+  childNodes: MiniNode[] = [];
+  attrs: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  style: Record<string, string> = {};
+  hidden = false;
+  disabled = false;
+  tabIndex = 0;
+  type = '';
+  title = '';
+  checked = false;
+  value = '';
+  clientWidth = 800;
+  offsetWidth = 140;
+  offsetHeight = 24;
+  contentEditable = 'inherit';
+  listeners = new Map<string, Array<{ fn: (e: any) => void; capture: boolean }>>();
+  ownerDocument: MiniDoc;
+  private classes = new Set<string>();
+
+  constructor(nodeType: number, tagName: string, ownerDocument: MiniDoc) {
+    this.nodeType = nodeType;
+    this.tagName = tagName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  get data(): string {
+    return this.textContentValue;
+  }
+
+  set data(v: string) {
+    this.textContentValue = v;
+  }
+
+  get parentElement(): MiniNode | null {
+    return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+  }
+
+  get children(): MiniNode[] {
+    return this.childNodes.filter((c) => c.nodeType === 1);
+  }
+
+  get childElementCount(): number {
+    return this.children.length;
+  }
+
+  get firstChild(): MiniNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get firstElementChild(): MiniNode | null {
+    return this.children[0] ?? null;
+  }
+
+  get lastElementChild(): MiniNode | null {
+    const ch = this.children;
+    return ch[ch.length - 1] ?? null;
+  }
+
+  get previousSibling(): MiniNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+  }
+
+  get nextSibling(): MiniNode | null {
+    if (!this.parentNode) return null;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    return idx >= 0 && idx < this.parentNode.childNodes.length - 1
+      ? this.parentNode.childNodes[idx + 1]
+      : null;
+  }
+
+  get isConnected(): boolean {
+    let cur: MiniNode | null = this;
+    while (cur) {
+      if (cur === this.ownerDocument.body || cur === this.ownerDocument.documentElement) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  get className(): string {
+    return Array.from(this.classes).join(' ');
+  }
+
+  set className(v: string) {
+    this.classes = new Set(v.split(/\s+/).filter(Boolean));
+  }
+
+  classList = {
+    add: (...names: string[]) => names.forEach((n) => this.classes.add(n)),
+    remove: (...names: string[]) => names.forEach((n) => this.classes.delete(n)),
+    toggle: (name: string, force?: boolean) => {
+      const next = force ?? !this.classes.has(name);
+      if (next) this.classes.add(name);
+      else this.classes.delete(name);
+      return next;
+    },
+    contains: (name: string) => this.classes.has(name),
+  };
+
+  get textContent(): string {
+    if (this.nodeType === 3) return this.textContentValue;
+    return this.childNodes.map((c) => c.textContent).join('');
+  }
+
+  set textContent(v: string) {
+    if (this.nodeType === 3) {
+      this.textContentValue = String(v ?? '');
+      return;
+    }
+    this.childNodes = [];
+    if (v) {
+      this.appendChild(this.ownerDocument.createTextNode(v));
+    }
+  }
+
+  get innerHTML(): string {
+    if (this.nodeType === 3) return this.textContentValue;
+    const voidTags = new Set(['br', 'img', 'hr', 'input', 'col']);
+    return this.childNodes
+      .map((c) => {
+        if (c.nodeType === 3) return c.textContentValue;
+        const tag = c.tagName.toLowerCase();
+        if (voidTags.has(tag)) return `<${tag}>`;
+        return `<${tag}>${c.innerHTML}</${tag}>`;
+      })
+      .join('');
+  }
+
+  set innerHTML(html: string) {
+    this.childNodes = [];
+    if (!html) return;
+    const stack: MiniNode[] = [this];
+    const tokenRe = /(<\/?[a-zA-Z0-9-]+(?:\s+[^>]*)?>)|([^<]+)/g;
+    const voidTags = new Set(['br', 'img', 'hr', 'input', 'circle', 'path', 'rect']);
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(html)) !== null) {
+      const [, tagToken, textToken] = m;
+      const top = stack[stack.length - 1];
+      if (textToken !== undefined) {
+        const decoded = textToken
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, '&');
+        top.appendChild(this.ownerDocument.createTextNode(decoded));
+        continue;
+      }
+      if (tagToken.startsWith('</')) {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      const selfClosing = tagToken.endsWith('/>');
+      const inner = tagToken.slice(1, selfClosing ? -2 : -1).trim();
+      const spaceIdx = inner.search(/\s/);
+      const tagName = (spaceIdx === -1 ? inner : inner.slice(0, spaceIdx)).toLowerCase();
+      const attrPart = spaceIdx === -1 ? '' : inner.slice(spaceIdx + 1);
+      const el = this.ownerDocument.createElement(tagName);
+      const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)"|='([^']*)')?/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(attrPart)) !== null) {
+        const key = am[1];
+        const val = am[2] ?? am[3] ?? '';
+        el.setAttribute(key, val);
+      }
+      top.appendChild(el);
+      if (!selfClosing && !voidTags.has(tagName)) {
+        stack.push(el);
+      }
+    }
+  }
+
+  getAttribute(name: string): string | null {
+    if (name === 'class') return this.className || null;
+    if (name === 'type' && this.type) return this.type;
+    if (name.startsWith('data-')) {
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      if (camel in this.dataset) return this.dataset[camel];
+    }
+    return name in this.attrs ? this.attrs[name] : null;
+  }
+
+  setAttribute(name: string, val: string): void {
+    this.attrs[name] = val;
+    if (name === 'class') this.className = val;
+    if (name === 'type') this.type = val;
+    if (name === 'disabled') this.disabled = true;
+    if (name === 'contenteditable') this.contentEditable = val;
+    if (name.startsWith('data-')) {
+      const camel = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = val;
+    }
+  }
+
+  removeAttribute(name: string): void {
+    delete this.attrs[name];
+    if (name === 'disabled') this.disabled = false;
+    if (name === 'contenteditable') this.contentEditable = 'inherit';
+  }
+
+  append(...nodes: Array<MiniNode | string>): void {
+    for (const n of nodes) {
+      this.appendChild(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n);
+    }
+  }
+
+  prepend(...nodes: Array<MiniNode | string>): void {
+    const first = this.childNodes[0] ?? null;
+    for (const n of nodes) {
+      this.insertBefore(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n, first);
+    }
+  }
+
+  appendChild(child: MiniNode): MiniNode {
+    if (child.nodeType === 11) {
+      for (const k of [...child.childNodes]) this.appendChild(k);
+      return child;
+    }
+    child.parentNode?.removeChild(child);
+    child.parentNode = this;
+    this.childNodes.push(child);
+    return child;
+  }
+
+  insertBefore(child: MiniNode, ref: MiniNode | null): MiniNode {
+    if (!ref) return this.appendChild(child);
+    if (child.nodeType === 11) {
+      for (const k of [...child.childNodes]) this.insertBefore(k, ref);
+      return child;
+    }
+    child.parentNode?.removeChild(child);
+    const idx = this.childNodes.indexOf(ref);
+    child.parentNode = this;
+    if (idx === -1) this.childNodes.push(child);
+    else this.childNodes.splice(idx, 0, child);
+    return child;
+  }
+
+  removeChild(child: MiniNode): MiniNode {
+    const idx = this.childNodes.indexOf(child);
+    if (idx >= 0) {
+      this.childNodes.splice(idx, 1);
+      child.parentNode = null;
+    }
+    return child;
+  }
+
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
+
+  contains(other: MiniNode | null): boolean {
+    let cur = other;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  matches(selector: string): boolean {
+    return selector.split(',').some((part) => {
+      const s = part.trim();
+      if (!s) return false;
+      if (s.includes(' ')) {
+        const parts = s.trim().split(/\s+/);
+        if (!this.matches(parts[parts.length - 1])) return false;
+        let cur: MiniNode | null = this.parentElement;
+        for (let i = parts.length - 2; i >= 0; i--) {
+          while (cur && !cur.matches(parts[i])) {
+            cur = cur.parentElement;
+          }
+          if (!cur) return false;
+          cur = cur.parentElement;
+        }
+        return true;
+      }
+      if (s === 'button:not([type="submit"])') return this.tagName === 'BUTTON' && this.type !== 'submit';
+      let rest = s;
+      const tagMatch = rest.match(/^([a-zA-Z0-9-]+)/);
+      if (tagMatch) {
+        if (this.tagName.toLowerCase() !== tagMatch[1].toLowerCase()) return false;
+        rest = rest.slice(tagMatch[1].length);
+      }
+      const tokenRe = /(\.[a-zA-Z0-9_-]+|#[a-zA-Z0-9_-]+|\[[a-zA-Z0-9_-]+(?:="[^"]*")?\])/g;
+      let tm: RegExpExecArray | null;
+      while ((tm = tokenRe.exec(rest)) !== null) {
+        const tok = tm[1];
+        if (tok.startsWith('.')) {
+          if (!this.classes.has(tok.slice(1))) return false;
+        } else if (tok.startsWith('#')) {
+          if (this.attrs.id !== tok.slice(1)) return false;
+        } else {
+          const am = tok.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+          if (!am) return false;
+          const actual = this.getAttribute(am[1]);
+          if (am[2] === undefined ? actual === null : actual !== am[2]) return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  closest(selector: string): MiniNode | null {
+    let cur: MiniNode | null = this;
+    while (cur) {
+      if (cur.nodeType === 1 && cur.matches(selector)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): MiniNode[] {
+    const out: MiniNode[] = [];
+    const walk = (n: MiniNode) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 1) {
+          if (c.matches(selector)) out.push(c);
+          walk(c);
+        }
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  querySelector(selector: string): MiniNode | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  addEventListener(type: string, fn: (e: any) => void, capture = false): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push({ fn, capture: Boolean(capture) });
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, fn: (e: any) => void, capture = false): void {
+    const list = this.listeners.get(type) ?? [];
+    this.listeners.set(
+      type,
+      list.filter((item) => item.fn !== fn || item.capture !== Boolean(capture))
+    );
+  }
+
+  dispatchEvent(ev: any): boolean {
+    ev.target ??= this;
+    const path: MiniNode[] = [];
+    let cur: MiniNode | null = this;
+    while (cur) {
+      path.push(cur);
+      cur = cur.parentNode;
+    }
+    for (const node of [...path].reverse()) {
+      for (const l of node.listeners.get(ev.type) ?? []) {
+        if (l.capture && !ev._stopped) {
+          ev.currentTarget = node;
+          l.fn(ev);
+        }
+      }
+    }
+    for (const node of path) {
+      for (const l of node.listeners.get(ev.type) ?? []) {
+        if (!l.capture && !ev._stopped) {
+          ev.currentTarget = node;
+          l.fn(ev);
+        }
+      }
+      if (ev._stopped) break;
+    }
+    return !ev.defaultPrevented;
+  }
+
+  click(): void {
+    this.dispatchEvent(makeEvent('click', { button: 0 }));
+  }
+
+  focus(): void {
+    this.ownerDocument.activeElement = this;
+  }
+
+  getBoundingClientRect() {
+    if (this.tagName === 'THEAD') {
+      return { top: 100, bottom: 130, left: 100, right: 520, width: 420, height: 30 };
+    }
+    if (this.tagName === 'TR') {
+      if (this.parentElement?.tagName === 'THEAD') {
+        return { top: 100, bottom: 130, left: 100, right: 520, width: 420, height: 30 };
+      }
+      const r = Number(this.dataset.rowIdx ?? 0);
+      const top = 130 + r * 30;
+      return { top, bottom: top + 30, left: 100, right: 520, width: 420, height: 30 };
+    }
+    if (this.tagName === 'TH') {
+      const c = Number(this.dataset.colIdx ?? 0);
+      const left = 100 + c * 140;
+      return { top: 100, bottom: 130, left, right: left + 140, width: 140, height: 30 };
+    }
+    if (this.tagName === 'TD') {
+      const c = Number(this.dataset.colIdx ?? 0);
+      const r = Number(this.parentElement?.dataset.rowIdx ?? 0);
+      const left = 100 + c * 140;
+      const top = 130 + r * 30;
+      return { top, bottom: top + 30, left, right: left + 140, width: 140, height: 30 };
+    }
+    if (this.tagName === 'TABLE') {
+      const rows = this.querySelectorAll('tbody tr').length;
+      const cols = Math.max(1, this.querySelectorAll('thead th').length);
+      const height = 30 + rows * 30;
+      const width = cols * 140;
+      return { top: 100, bottom: 100 + height, left: 100, right: 100 + width, width, height };
+    }
+    return { top: 100, bottom: 250, left: 100, right: 520, width: 420, height: 150 };
+  }
+
+  scrollIntoView(): void {}
+}
+
+class MiniRange {
+  startContainer: MiniNode;
+  startOffset: number;
+  endContainer: MiniNode;
+  endOffset: number;
+
+  constructor(doc: MiniDoc) {
+    this.startContainer = doc.body;
+    this.startOffset = 0;
+    this.endContainer = doc.body;
+    this.endOffset = 0;
+  }
+
+  get collapsed(): boolean {
+    return this.startContainer === this.endContainer && this.startOffset === this.endOffset;
+  }
+
+  get commonAncestorContainer(): MiniNode {
+    let cur: MiniNode | null = this.startContainer;
+    while (cur) {
+      if (cur.contains(this.endContainer)) return cur;
+      cur = cur.parentNode;
+    }
+    return this.startContainer;
+  }
+
+  setStart(node: MiniNode, offset: number): void {
+    this.startContainer = node;
+    this.startOffset = offset;
+  }
+
+  setEnd(node: MiniNode, offset: number): void {
+    this.endContainer = node;
+    this.endOffset = offset;
+  }
+
+  setStartAfter(node: MiniNode): void {
+    const p = node.parentNode!;
+    this.setStart(p, p.childNodes.indexOf(node) + 1);
+  }
+
+  selectNodeContents(node: MiniNode): void {
+    this.startContainer = node;
+    this.startOffset = 0;
+    this.endContainer = node;
+    this.endOffset = node.nodeType === 3 ? node.textContent.length : node.childNodes.length;
+  }
+
+  collapse(toStart = false): void {
+    if (toStart) {
+      this.endContainer = this.startContainer;
+      this.endOffset = this.startOffset;
+    } else {
+      this.startContainer = this.endContainer;
+      this.startOffset = this.endOffset;
+    }
+  }
+
+  cloneRange(): MiniRange {
+    const r = new MiniRange(this.startContainer.ownerDocument);
+    r.startContainer = this.startContainer;
+    r.startOffset = this.startOffset;
+    r.endContainer = this.endContainer;
+    r.endOffset = this.endOffset;
+    return r;
+  }
+
+  deleteContents(): void {
+    if (this.collapsed) return;
+    if (this.startContainer === this.endContainer && this.startContainer.nodeType === 3) {
+      const full = this.startContainer.textContent;
+      this.startContainer.textContent = full.slice(0, this.startOffset) + full.slice(this.endOffset);
+      this.endOffset = this.startOffset;
+    } else if (this.startContainer === this.endContainer && this.startContainer.nodeType === 1) {
+      const removed = this.startContainer.childNodes.splice(this.startOffset, this.endOffset - this.startOffset);
+      for (const n of removed) n.parentNode = null;
+      this.endOffset = this.startOffset;
+    }
+  }
+
+  insertNode(node: MiniNode): void {
+    if (this.startContainer.nodeType === 3) {
+      const parent = this.startContainer.parentNode!;
+      const text = this.startContainer.textContent;
+      const before = this.startContainer.ownerDocument.createTextNode(text.slice(0, this.startOffset));
+      const after = this.startContainer.ownerDocument.createTextNode(text.slice(this.startOffset));
+      parent.insertBefore(before, this.startContainer);
+      parent.insertBefore(node, this.startContainer);
+      parent.insertBefore(after, this.startContainer);
+      parent.removeChild(this.startContainer);
+    } else {
+      this.startContainer.insertBefore(node, this.startContainer.childNodes[this.startOffset] ?? null);
+    }
+  }
+
+  toString(): string {
+    if (this.collapsed) return '';
+    if (this.startContainer === this.endContainer && this.startContainer.nodeType === 3) {
+      return this.startContainer.textContent.slice(this.startOffset, this.endOffset);
+    }
+    return '';
+  }
+
+  getBoundingClientRect() {
+    return { top: 100, bottom: 120, left: 100, right: 160, width: 60, height: 20 };
+  }
+}
+
+class MiniDoc {
+  documentElement: MiniNode;
+  body: MiniNode;
+  activeElement: MiniNode | null = null;
+
+  constructor() {
+    this.documentElement = new MiniNode(1, 'HTML', this);
+    this.body = new MiniNode(1, 'BODY', this);
+    this.documentElement.appendChild(this.body);
+  }
+
+  createElement(tag: string): MiniNode {
+    return new MiniNode(1, tag.toUpperCase(), this);
+  }
+
+  createTextNode(text: string): MiniNode {
+    const n = new MiniNode(3, '#text', this);
+    n.textContentValue = text;
+    return n;
+  }
+
+  createDocumentFragment(): MiniNode {
+    return new MiniNode(11, '#fragment', this);
+  }
+
+  createRange(): MiniRange {
+    return new MiniRange(this);
+  }
+
+  createTreeWalker(root: MiniNode, whatToShow = 4) {
+    const nodes: MiniNode[] = [];
+    const walk = (n: MiniNode) => {
+      for (const c of n.childNodes) {
+        if ((whatToShow === 4 && c.nodeType === 3) || (whatToShow === 1 && c.nodeType === 1)) {
+          nodes.push(c);
+        }
+        walk(c);
+      }
+    };
+    walk(root);
+    let idx = 0;
+    return {
+      nextNode: () => (idx < nodes.length ? nodes[idx++] : null),
+    };
+  }
+
+  querySelectorAll(sel: string): MiniNode[] {
+    return this.body.querySelectorAll(sel);
+  }
+
+  querySelector(sel: string): MiniNode | null {
+    return this.body.querySelector(sel);
+  }
+
+  addEventListener(type: string, fn: (e: any) => void, capture = false): void {
+    this.documentElement.addEventListener(type, fn, capture);
+  }
+
+  removeEventListener(type: string, fn: (e: any) => void, capture = false): void {
+    this.documentElement.removeEventListener(type, fn, capture);
+  }
+
+  dispatchEvent(ev: any): boolean {
+    return this.documentElement.dispatchEvent(ev);
+  }
+}
+
+function makeEvent(type: string, props: Record<string, any> = {}) {
+  const ev: any = {
+    type,
+    defaultPrevented: false,
+    _stopped: false,
+    preventDefault() {
+      ev.defaultPrevented = true;
+    },
+    stopPropagation() {
+      ev._stopped = true;
+    },
+    ...props,
+  };
+  return ev;
+}
+
+function withMiniDom<T>(fn: (doc: MiniDoc, sel: any) => T): T {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevElement = (globalThis as any).Element;
+  const prevNode = (globalThis as any).Node;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+  const prevGetComputedStyle = (globalThis as any).getComputedStyle;
+
+  const doc = new MiniDoc();
+  const selState: any = {
+    range: null as MiniRange | null,
+    get rangeCount() {
+      return selState.range ? 1 : 0;
+    },
+    get isCollapsed() {
+      return !selState.range || selState.range.collapsed;
+    },
+    get anchorNode() {
+      return selState.range?.startContainer ?? null;
+    },
+    get anchorOffset() {
+      return selState.range?.startOffset ?? 0;
+    },
+    removeAllRanges() {
+      selState.range = null;
+    },
+    addRange(r: MiniRange) {
+      selState.range = r;
+    },
+    getRangeAt() {
+      return selState.range;
+    },
+  };
+
+  (globalThis as any).document = doc;
+  (globalThis as any).Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+  (globalThis as any).Element = MiniNode;
+  (globalThis as any).window = {
+    innerWidth: 1024,
+    innerHeight: 768,
+    getSelection: () => selState,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  (globalThis as any).requestAnimationFrame = () => 1;
+  (globalThis as any).cancelAnimationFrame = () => {};
+  (globalThis as any).getComputedStyle = () => ({ direction: 'ltr' });
+
+  try {
+    return fn(doc, selState);
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).Element = prevElement;
+    (globalThis as any).Node = prevNode;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+    (globalThis as any).cancelAnimationFrame = prevCancelRaf;
+    (globalThis as any).getComputedStyle = prevGetComputedStyle;
+  }
+}
+
+function mountTestTable(
+  doc: MiniDoc,
+  md: string,
+  options: {
+    initialCell?: { row: number; col: number };
+    onSave?: (savedMd: string) => void;
+    onCancel?: () => void;
+    onCopyTsv?: (tsv: string, label: string) => void;
+    onDelete?: () => void;
+  } = {}
+) {
+  const blockEl = doc.createElement('div');
+  doc.body.appendChild(blockEl);
+  const block = parseSpecBlocks(md)[0];
+  const handle = mountTableEditor(
+    blockEl as any,
+    block,
+    {
+      onSave: options.onSave ?? (() => {}),
+      onCancel: options.onCancel ?? (() => {}),
+      onCopyTsv: options.onCopyTsv ?? (() => {}),
+      ...(options.onDelete ? { onDelete: options.onDelete } : {}),
+    },
+    options.initialCell
+  );
+  const gridWrap = blockEl.querySelector('.sb-table-grid-wrap')!;
+  const rowHandleBtn = blockEl.querySelector('.sb-row-handle-btn')!;
+  const colHandleBtn = blockEl.querySelector('.sb-col-handle-btn')!;
+  const ctxMenu = blockEl.querySelector('.sb-table-ctx-menu')!;
+  const cellAt = (row: number, col: number) =>
+    blockEl.querySelector(`.sb-cell-editable[data-row="${row - 1}"][data-col="${col}"]`)!;
+  const readGrid = () => {
+    const heads = blockEl
+      .querySelectorAll('thead th .sb-cell-editable')
+      .map((el) => serializeTableCellHtml(el as any, inlineNodeToMarkdown));
+    const body = blockEl.querySelectorAll('tbody tr').map((tr) =>
+      tr
+        .querySelectorAll('td .sb-cell-editable')
+        .map((el) => serializeTableCellHtml(el as any, inlineNodeToMarkdown))
+    );
+    return { headers: heads, rows: body };
+  };
+  return { blockEl, gridWrap, rowHandleBtn, colHandleBtn, ctxMenu, cellAt, readGrid, handle };
+}
+
+function clickCellToEdit(doc: MiniDoc, cell: MiniNode) {
+  cell.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 170, clientY: 145 }));
+  doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 170, clientY: 145 }));
+}
+
+function dragSelectCells(doc: MiniDoc, fromCell: MiniNode, toCell: MiniNode) {
+  fromCell.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 170, clientY: 145 }));
+  doc.dispatchEvent(makeEvent('mousemove', { target: toCell, clientX: 310, clientY: 175 }));
+  doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 310, clientY: 175 }));
+}
+
+function hoverCell(cell: MiniNode, row: number, col: number) {
+  cell.dispatchEvent(
+    makeEvent('mousemove', {
+      clientX: 170 + col * 140,
+      clientY: 115 + row * 30,
+    })
+  );
+}
+
+function keyEv(key: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }> = {}) {
+  return makeEvent('keydown', {
+    key,
+    ctrlKey: Boolean(mods.ctrlKey),
+    shiftKey: Boolean(mods.shiftKey),
+    altKey: Boolean(mods.altKey),
+    metaKey: Boolean(mods.metaKey),
+  });
+}
+
+test('table controls: header row handle enables at -1, deleting header promotes body row 0, and Insert Above shifts header down', () => {
+  withMiniDom((doc) => {
+    const saved: string[] = [];
+    const t = mountTestTable(doc, '| H1 | H2 |\n| :--- | :--- |\n| R0A | R0B |\n| R1A | R1B |', {
+      onSave: (md) => saved.push(md),
+    });
+
+    // Hovering header row enables row handle at -1
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    assert.equal(t.rowHandleBtn.style.display, 'inline-flex');
+    assert.equal(t.rowHandleBtn.classList.contains('visible'), true);
+
+    // Clicking row handle selects thead tr and opens menu
+    t.rowHandleBtn.click();
+    assert.equal(t.blockEl.querySelector('thead tr')!.classList.contains('sb-table-row-selected'), true);
+
+    // Insert Above on header row inserts a blank header and shifts previous header to body row 0
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-above"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['', ''],
+      rows: [
+        ['H1', 'H2'],
+        ['R0A', 'R0B'],
+        ['R1A', 'R1B'],
+      ],
+    });
+
+    // Undo restores original table, then delete header row via row handle
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['R0A', 'R0B'],
+        ['R1A', 'R1B'],
+      ],
+    });
+
+    // Selecting header cell (row = 0) also enables row handle at -1
+    hoverCell(t.cellAt(0, 1), 0, 1);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-del"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['R0A', 'R0B'],
+      rows: [['R1A', 'R1B']],
+    });
+
+    t.handle.commit();
+    assert.equal(saved[0], '| R0A | R0B |\n| :--- | :--- |\n| R1A | R1B |');
+  });
+});
+
+test('table controls: deleting all rows (including header) calls callbacks.onDelete()', () => {
+  withMiniDom((doc) => {
+    let deleted = false;
+    let saved = false;
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |', {
+      onDelete: () => {
+        deleted = true;
+      },
+      onSave: () => {
+        saved = true;
+      },
+    });
+
+    // Select header row (-1), then Shift+click body row 0 to cover all rows [-1, 0]
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.rowHandleBtn.click();
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.dispatchEvent(makeEvent('click', { button: 0, shiftKey: true }));
+    assert.equal(t.blockEl.querySelector('thead tr')!.classList.contains('sb-table-row-selected'), true);
+    assert.equal(t.blockEl.querySelector('tbody tr[data-row-idx="0"]')!.classList.contains('sb-table-row-selected'), true);
+
+    t.ctxMenu.querySelector('[data-menu-act="row-del"]')!.click();
+    assert.equal(deleted, true);
+    assert.equal(saved, false);
+  });
+});
+
+test('table controls: dragging or Shift+clicking from an active editing cell exits edit mode and selects rectangle', () => {
+  withMiniDom((doc) => {
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |');
+
+    // 1. Click cell (row=1, col=0) to enter edit mode, then mousedown inside it + mousemove into (row=2, col=1)
+    const c10 = t.cellAt(1, 0);
+    const c21 = t.cellAt(2, 1);
+    clickCellToEdit(doc, c10);
+    assert.equal(c10.contentEditable, 'true');
+
+    c10.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 170, clientY: 145 }));
+    doc.dispatchEvent(makeEvent('mousemove', { target: c21, clientX: 310, clientY: 175 }));
+    doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 310, clientY: 175 }));
+
+    assert.equal(c10.contentEditable, 'false');
+    assert.equal(c21.contentEditable, 'false');
+    assert.equal(t.cellAt(1, 0).parentElement!.classList.contains('sb-cell-active'), true);
+    for (const [r, c] of [
+      [1, 0],
+      [1, 1],
+      [2, 0],
+      [2, 1],
+    ]) {
+      assert.equal(
+        t.cellAt(r, c).parentElement!.classList.contains('sb-table-cell-selected'),
+        true,
+        `expected cell (${r},${c}) to be selected`
+      );
+    }
+
+    // 2. Click cell (row=1, col=0) to enter edit mode again, then Shift+click (row=2, col=1)
+    clickCellToEdit(doc, t.cellAt(1, 0));
+    assert.equal(t.cellAt(1, 0).contentEditable, 'true');
+
+    t.cellAt(2, 1).dispatchEvent(makeEvent('mousedown', { button: 0, shiftKey: true, clientX: 310, clientY: 175 }));
+    doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 310, clientY: 175 }));
+
+    assert.equal(t.cellAt(1, 0).contentEditable, 'false');
+    assert.equal(t.blockEl.querySelectorAll('.sb-table-cell-selected').length, 4);
+
+    t.handle.cancel();
+  });
+});
+
+test('table controls: paste tiles single value across 2x2 selection, expands columns for wider TSV, and keeps multiline plain text in editing cell', () => {
+  withMiniDom((doc) => {
+    // 1. Tile single value "Yes" across 2x2 selection and keep selection active
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |');
+    dragSelectCells(doc, t.cellAt(1, 0), t.cellAt(2, 1));
+    const singlePaste = makeEvent('paste', {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? 'Yes' : ''),
+      },
+    });
+    t.gridWrap.dispatchEvent(singlePaste);
+    assert.equal(singlePaste.defaultPrevented, true);
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['Yes', 'Yes'],
+        ['Yes', 'Yes'],
+      ],
+    });
+    assert.equal(t.blockEl.querySelectorAll('.sb-table-cell-selected').length, 4);
+
+    // 2. Wider TSV matrix expands columns instead of dropping extra columns
+    clickCellToEdit(doc, t.cellAt(1, 1));
+    t.gridWrap.dispatchEvent(keyEv('Escape')); // keep cell (1,1) selected without edit mode
+    const widePaste = makeEvent('paste', {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? 'X\tY\tZ\n1\t2\t3' : ''),
+      },
+    });
+    t.gridWrap.dispatchEvent(widePaste);
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2', '', ''],
+      rows: [
+        ['Yes', 'X', 'Y', 'Z'],
+        ['Yes', '1', '2', '3'],
+      ],
+    });
+    t.handle.cancel();
+  });
+
+  // 3. Plain multi-line text while editing a single cell stays inside that cell (<br>) without overwriting row below
+  withMiniDom((doc) => {
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n|  | B1 |\n| A2 | B2 |', {
+      initialCell: { row: 0, col: 0 },
+    });
+    const editing = t.cellAt(1, 0);
+    assert.equal(editing.contentEditable, 'true');
+    const multilinePaste = makeEvent('paste', {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? 'line 1\nline 2' : ''),
+      },
+    });
+    editing.dispatchEvent(multilinePaste);
+    assert.equal(multilinePaste.defaultPrevented, true);
+    assert.ok(editing.querySelector('br'));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['line 1<br>line 2', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+    t.handle.cancel();
+  });
+});
+
+test('table controls: cut on selected cell range copies TSV, clears cells, and calls onCopyTsv', () => {
+  withMiniDom((doc) => {
+    const copied: Array<{ tsv: string; label: string }> = [];
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |', {
+      onCopyTsv: (tsv, label) => copied.push({ tsv, label }),
+    });
+
+    dragSelectCells(doc, t.cellAt(1, 0), t.cellAt(2, 1));
+    const clipboardWritten: Record<string, string> = {};
+    const cutEv = makeEvent('cut', {
+      clipboardData: {
+        setData: (type: string, val: string) => {
+          clipboardWritten[type] = val;
+        },
+      },
+    });
+    t.gridWrap.dispatchEvent(cutEv);
+
+    assert.equal(cutEv.defaultPrevented, true);
+    assert.equal(clipboardWritten['text/plain'], 'A1\tB1\nA2\tB2');
+    assert.deepEqual(copied, [{ tsv: 'A1\tB1\nA2\tB2', label: 'Cut 4 cells' }]);
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['', ''],
+        ['', ''],
+      ],
+    });
+    t.handle.cancel();
+  });
+});
+
+test('table controls: Ctrl+Z undoes and Ctrl+Y / Ctrl+Shift+Z redoes structural table edits', () => {
+  withMiniDom((doc) => {
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |');
+
+    // Structural edit 1: delete body row 0 via row menu
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-del"]')!.click();
+    assert.deepEqual(t.readGrid().rows, [['A2', 'B2']]);
+
+    // Ctrl+Z restores deleted row
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['A1', 'B1'],
+      ['A2', 'B2'],
+    ]);
+
+    // Ctrl+Y re-applies deletion
+    t.gridWrap.dispatchEvent(keyEv('y', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid().rows, [['A2', 'B2']]);
+
+    // Ctrl+Z again, then Ctrl+Shift+Z re-applies
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['A1', 'B1'],
+      ['A2', 'B2'],
+    ]);
+    t.gridWrap.dispatchEvent(keyEv('Z', { ctrlKey: true, shiftKey: true }));
+    assert.deepEqual(t.readGrid().rows, [['A2', 'B2']]);
+
+    // Structural edit 2: paste across 2x1 selection, then undo/redo
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    dragSelectCells(doc, t.cellAt(1, 0), t.cellAt(2, 0));
+    t.gridWrap.dispatchEvent(
+      makeEvent('paste', {
+        clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'Pasted' : '') },
+      })
+    );
+    assert.deepEqual(t.readGrid().rows, [
+      ['Pasted', 'B1'],
+      ['Pasted', 'B2'],
+    ]);
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['A1', 'B1'],
+      ['A2', 'B2'],
+    ]);
+    t.gridWrap.dispatchEvent(keyEv('Z', { ctrlKey: true, shiftKey: true }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['Pasted', 'B1'],
+      ['Pasted', 'B2'],
+    ]);
+
+    t.handle.cancel();
+  });
+});
+
+test('table controls: row and column Move, Duplicate, Alignment, and Delete key on selected rows', () => {
+  withMiniDom((doc) => {
+    const saved: string[] = [];
+    const t = mountTestTable(doc, '| H1 | H2 |\n| :--- | :--- |\n| A1 | B1 |\n| A2 | B2 |', {
+      onSave: (md) => saved.push(md),
+    });
+
+    // 1. Row Move Down (menu) moves header into body row 0; Row Move Up moves body row 0 back to header
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-move-down"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['A1', 'B1'],
+      rows: [
+        ['H1', 'H2'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-move-up"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    // 2. Alt+ArrowDown / Alt+ArrowUp reorder rows (including header <-> body row 0)
+    clickCellToEdit(doc, t.cellAt(0, 0));
+    t.gridWrap.dispatchEvent(keyEv('Escape')); // exit edit mode, keep header cell selected
+    t.gridWrap.dispatchEvent(keyEv('ArrowDown', { altKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['A1', 'B1'],
+      rows: [
+        ['H1', 'H2'],
+        ['A2', 'B2'],
+      ],
+    });
+    t.gridWrap.dispatchEvent(keyEv('ArrowUp', { altKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    // 3. Column Move Right / Move Left via menu and Alt+ArrowRight / Alt+ArrowLeft
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-move-right"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H2', 'H1'],
+      rows: [
+        ['B1', 'A1'],
+        ['B2', 'A2'],
+      ],
+    });
+
+    hoverCell(t.cellAt(0, 1), 0, 1);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-move-left"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    clickCellToEdit(doc, t.cellAt(0, 0));
+    t.gridWrap.dispatchEvent(keyEv('Escape'));
+    t.gridWrap.dispatchEvent(keyEv('ArrowRight', { altKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H2', 'H1'],
+      rows: [
+        ['B1', 'A1'],
+        ['B2', 'A2'],
+      ],
+    });
+    t.gridWrap.dispatchEvent(keyEv('ArrowLeft', { altKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    // 4. Duplicate Row(s) and Duplicate Col(s) insert copies right after selection
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    hoverCell(t.cellAt(2, 0), 2, 0);
+    t.rowHandleBtn.dispatchEvent(makeEvent('click', { button: 0, shiftKey: true }));
+    t.ctxMenu.querySelector('[data-menu-act="row-dup"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.colHandleBtn.click();
+    hoverCell(t.cellAt(0, 1), 0, 1);
+    t.colHandleBtn.dispatchEvent(makeEvent('click', { button: 0, shiftKey: true }));
+    t.ctxMenu.querySelector('[data-menu-act="col-dup"]')!.click();
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2', 'H1', 'H2'],
+      rows: [
+        ['A1', 'B1', 'A1', 'B1'],
+        ['A2', 'B2', 'A2', 'B2'],
+        ['A1', 'B1', 'A1', 'B1'],
+        ['A2', 'B2', 'A2', 'B2'],
+      ],
+    });
+
+    // 5. Pressing Delete when rows are selected via row handle deletes those selected rows
+    hoverCell(t.cellAt(2, 0), 2, 0);
+    t.rowHandleBtn.click();
+    hoverCell(t.cellAt(3, 0), 3, 0);
+    t.rowHandleBtn.dispatchEvent(makeEvent('click', { button: 0, shiftKey: true }));
+    t.gridWrap.dispatchEvent(keyEv('Delete'));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2', 'H1', 'H2'],
+      rows: [
+        ['A1', 'B1', 'A1', 'B1'],
+        ['A2', 'B2', 'A2', 'B2'],
+      ],
+    });
+
+    // Undo back to 2 columns, duplicate single col, then align left/center/right
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    assert.deepEqual(t.readGrid(), {
+      headers: ['H1', 'H2'],
+      rows: [
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+        ['A1', 'B1'],
+        ['A2', 'B2'],
+      ],
+    });
+
+    // Delete duplicated rows (rows 2..3 -> indices 2,3 in body = grid rows 3,4)
+    hoverCell(t.cellAt(3, 0), 3, 0);
+    t.rowHandleBtn.click();
+    hoverCell(t.cellAt(4, 0), 4, 0);
+    t.rowHandleBtn.dispatchEvent(makeEvent('click', { button: 0, shiftKey: true }));
+    t.gridWrap.dispatchEvent(keyEv('Delete'));
+
+    // Single col duplicate
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-dup"]')!.click();
+
+    // 6. Column alignment buttons update alignment in saved Markdown
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-align-center"]')!.click();
+
+    hoverCell(t.cellAt(0, 1), 0, 1);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-align-right"]')!.click();
+
+    hoverCell(t.cellAt(0, 2), 0, 2);
+    t.colHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="col-align-left"]')!.click();
+
+    t.handle.commit();
+    assert.equal(saved[0], '| H1 | H1 | H2 |\n| :---: | ---: | :--- |\n| A1 | A1 | B1 |\n| A2 | A2 | B2 |');
+  });
 });
