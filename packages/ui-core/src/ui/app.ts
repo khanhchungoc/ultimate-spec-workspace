@@ -3490,7 +3490,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (dirty || lastReportedDirty) {
         lastReportedDirty = dirty;
         const content =
-          dirty && isDirty && !activeEditorDirty && dirtyDiagramHandles().length === 0
+          dirty && (isDirty || activeEditorDirty) && dirtyDiagramHandles().length === 0
             ? currentText
             : null;
         adapter.dirtyStateChanged({ dirty, path: activePath, content });
