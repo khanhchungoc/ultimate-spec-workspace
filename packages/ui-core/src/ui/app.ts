@@ -1391,6 +1391,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   } else {
     // Drawer-only extras: pin and close buttons, the resizer, hover/overlay behaviour.
     const mountedBrowser = createFileBrowser(document, {
+      getWorkspaceRoot: () => workspaceRoot,
       searchFolder: searchInFolder,
       listTree: refreshWorkspaceTree,
       listDir: adapter.listDir ? (path) => adapter.listDir!(path) : undefined,

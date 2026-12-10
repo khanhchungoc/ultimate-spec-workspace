@@ -58,6 +58,54 @@ export function workspaceMarkdownLink(target: string): string {
   return `[${baseName(target)}](${encodeURI(target)})`;
 }
 
+/**
+ * Convert a workspace root and workspace-relative path into a `file://` URI
+ * for IDE drop targets (VS Code, Cursor, Kiro, Antigravity). Returns null when
+ * `workspaceRoot` is not an absolute filesystem path (for example, in the web app).
+ */
+export function toFileUri(workspaceRoot: string, relPath: string): string | null {
+  if (!workspaceRoot) return null;
+  const root = workspaceRoot.replace(/\\/g, '/');
+  const rel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const encodeSegments = (pathStr: string) =>
+    pathStr
+      .split('/')
+      .filter((s) => s.length > 0)
+      .map((s) => encodeURIComponent(s))
+      .join('/');
+
+  // Windows UNC path: //server/share/...
+  if (root.startsWith('//')) {
+    const rest = root.slice(2).replace(/\/+$/, '');
+    const slashIdx = rest.indexOf('/');
+    const host = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+    if (!host) return null;
+    const sharePart = slashIdx === -1 ? '' : rest.slice(slashIdx + 1);
+    const combined = [sharePart, rel].filter(Boolean).join('/');
+    const encoded = encodeSegments(combined);
+    return encoded ? `file://${host}/${encoded}` : `file://${host}`;
+  }
+
+  // Windows drive path: C:/... or C:
+  if (/^[A-Za-z]:(?:\/|$)/.test(root)) {
+    const drive = root.slice(0, 2);
+    const rest = root.slice(2).replace(/^\/+|\/+$/g, '');
+    const combined = [rest, rel].filter(Boolean).join('/');
+    const encoded = encodeSegments(combined);
+    return encoded ? `file:///${drive}/${encoded}` : `file:///${drive}/`;
+  }
+
+  // POSIX absolute path: /...
+  if (root.startsWith('/')) {
+    const rest = root.replace(/^\/+|\/+$/g, '');
+    const combined = [rest, rel].filter(Boolean).join('/');
+    const encoded = encodeSegments(combined);
+    return encoded ? `file:///${encoded}` : 'file:///';
+  }
+
+  return null;
+}
+
 /** Checks a typed file or folder name; returns a problem to show, or null. */
 export function nameProblem(name: string): string | null {
   const n = name.trim();
@@ -145,6 +193,8 @@ export interface FileManageContext {
   nativeContextMenu?: boolean;
   /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
   canReveal?: boolean;
+  /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
+  getWorkspaceRoot?: () => string;
 }
 
 export interface FileManageController {
@@ -774,6 +824,16 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     dragPaths = pathsFor(row);
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragPaths));
     e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    const root = ctx.getWorkspaceRoot?.() ?? '';
+    const fileUris = root
+      ? dragPaths.map((p) => toFileUri(root, p)).filter((u): u is string => Boolean(u))
+      : [];
+    if (fileUris.length > 0) {
+      const uriList = fileUris.join('\r\n');
+      e.dataTransfer.setData('text/uri-list', uriList);
+      e.dataTransfer.setData('application/vnd.code.uri-list', uriList);
+      e.dataTransfer.setData('ResourceURLs', JSON.stringify(fileUris));
+    }
     e.dataTransfer.effectAllowed = 'copyMove';
     treeEl.classList.add('is-dragging');
   });
