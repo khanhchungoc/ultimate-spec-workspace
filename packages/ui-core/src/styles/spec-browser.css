@@ -1844,6 +1844,106 @@ body::-webkit-scrollbar-button,
   color: var(--sb-fg);
 }
 
+/* Experimental Folder browser (Beta): single-folder drill-down breadcrumb bar. */
+.sb-fb-drill-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+  min-height: 28px;
+}
+
+.sb-fb-drill-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-fg);
+  cursor: pointer;
+}
+
+.sb-fb-drill-back:hover:not(:disabled) {
+  background: var(--sb-hover);
+}
+
+.sb-fb-drill-back:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sb-fb-drill-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+}
+
+.sb-fb-drill-crumb {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  padding: 2px 5px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-fb-drill-crumb:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.sb-fb-drill-crumb.is-current {
+  color: var(--sb-fg);
+  font-weight: 600;
+  cursor: default;
+}
+
+.sb-fb-drill-crumb.is-drag-over {
+  background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+  color: var(--sb-fg);
+  outline: 1px dashed var(--sb-accent);
+  outline-offset: -1px;
+}
+
+.sb-fb-drill-sep {
+  opacity: 0.5;
+  user-select: none;
+}
+
+.sb-tree-drill-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  color: var(--sb-muted);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.sb-tree-item:hover .sb-tree-drill-chevron {
+  opacity: 1;
+  color: var(--sb-fg);
+}
+
 /* Outline pane under the file tree: headings of the open file. */
 .sb-fb-outline {
   position: relative;

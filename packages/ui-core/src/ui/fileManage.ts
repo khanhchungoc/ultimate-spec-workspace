@@ -826,6 +826,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   /** Folder a drop lands in, and the row to highlight for it. */
   function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
+    const crumb = (target as HTMLElement | null)?.closest?.('[data-drill-drop-dir]') as HTMLElement | null;
+    if (crumb && crumb.dataset.drillDropDir !== undefined) {
+      return { dir: crumb.dataset.drillDropDir, el: crumb };
+    }
     const row = rowOf(target);
     if (!row) return { dir: '', el: null };
     if (row.isDir) return { dir: row.path, el: row.el };
