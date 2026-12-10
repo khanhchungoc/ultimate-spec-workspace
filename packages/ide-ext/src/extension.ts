@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
-import { createFileOps, type ConfirmFn, type FileOp } from './fileOps';
+import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
@@ -231,6 +231,24 @@ function isProtectedConfigPath(targetPath: string, rootDir: string): boolean {
   const rel = normalizeSlashes(path.relative(path.resolve(rootDir), path.resolve(targetPath)));
   const segments = rel.split('/').filter(Boolean);
   return segments.some((seg) => PROTECTED_CONFIG_DIRS.has(seg.toLowerCase()));
+}
+
+const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.avif', '.ico',
+]);
+
+function sanitizePastedAssetFileName(rawName: string): string {
+  const base = path.basename(rawName.replace(/\\/g, '/')).trim();
+  if (!base || base === '.' || base === '..') return 'pasted.png';
+  const dotIdx = base.lastIndexOf('.');
+  const rawStem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+  const rawExt = dotIdx > 0 ? base.slice(dotIdx).toLowerCase() : '';
+  const stem = rawStem
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  const ext = SAFE_PASTED_ASSET_EXTENSIONS.has(rawExt) ? rawExt : '.png';
+  return `${stem || 'pasted'}${ext}`;
 }
 
 const workspaceTreeCache = createTreeCache<FileTreeNode[]>();
@@ -1786,6 +1804,51 @@ function bindSpecBrowserWebview(
           markRecentlySaved(filePath);
           await fs.promises.writeFile(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
           reply(true, `${snipDirRel}/${name}`);
+          break;
+        }
+        case 'savePastedAsset': {
+          const docRel = String(msg.docRelativePath ?? currentRelPath);
+          const docTarget = resolvePanelPath(docRel);
+          if (!docTarget) {
+            reply(false, undefined, 'Blocked save outside workspace');
+            break;
+          }
+          const safeName = sanitizePastedAssetFileName(String(msg.fileName ?? ''));
+          const b64 = typeof msg.base64 === 'string' ? msg.base64 : '';
+          const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+          const estimated = Math.floor((b64.length * 3) / 4) - padding;
+          if (estimated > MAX_IMPORT_BYTES) {
+            reply(false, undefined, `Pasted image "${safeName}" exceeds the 50 MB size limit`);
+            break;
+          }
+          const bytes = Buffer.from(b64, 'base64');
+          if (bytes.byteLength > MAX_IMPORT_BYTES) {
+            reply(false, undefined, `Pasted image "${safeName}" exceeds the 50 MB size limit`);
+            break;
+          }
+          const docDir = path.dirname(docTarget.resolved);
+          const assetsDir = path.resolve(docDir, 'assets');
+          if (!isInsideRoot(assetsDir, docTarget.rootDir) || isProtectedConfigPath(assetsDir, docTarget.rootDir)) {
+            reply(false, undefined, 'Blocked save to protected or outside-workspace path');
+            break;
+          }
+          await fs.promises.mkdir(assetsDir, { recursive: true });
+          const dotIdx = safeName.lastIndexOf('.');
+          const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
+          const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
+          let finalName = safeName;
+          let targetPath = path.resolve(assetsDir, finalName);
+          for (let i = 2; await statAsync(targetPath); i++) {
+            finalName = `${stem}-${i}${ext}`;
+            targetPath = path.resolve(assetsDir, finalName);
+          }
+          if (!isInsideRoot(targetPath, docTarget.rootDir) || isProtectedConfigPath(targetPath, docTarget.rootDir)) {
+            reply(false, undefined, 'Blocked save to protected or outside-workspace path');
+            break;
+          }
+          markRecentlySaved(targetPath);
+          await fs.promises.writeFile(targetPath, bytes);
+          reply(true, `assets/${finalName}`);
           break;
         }
         case 'clearReviewSnips': {
@@ -3806,6 +3869,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       dirtyStateChanged: (state) => vscode.postMessage({ type: 'dirtyStateChanged', ...state }),
       viewReady: () => vscode.postMessage({ type: 'viewReady' }),
       saveReviewSnip: (fileName, pngBase64) => callHost('saveReviewSnip', { fileName, pngBase64 }),
+      savePastedAsset: (docRelativePath, fileName, base64) =>
+        callHost('savePastedAsset', { docRelativePath, fileName, base64 }),
       clearReviewSnips: () => callHost('clearReviewSnips'),
       onAddFileNoteRequest: (cb) => {
         addFileNoteListeners.add(cb);

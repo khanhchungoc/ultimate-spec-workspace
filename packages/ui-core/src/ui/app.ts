@@ -57,6 +57,12 @@ import {
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar } from './addressBar.ts';
+import {
+  convertClipboardToMarkdown,
+  extractClipboardImages,
+  type ClipboardImagePayload,
+} from '../markdown/clipboardToMarkdown.ts';
+import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
 import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
 import { renderMissingFilePrompt } from './missingFilePrompt.ts';
@@ -5065,6 +5071,87 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (actionBar.getMode() === 'insert') actionBar.close();
   }
 
+  const MAX_PASTED_IMAGE_BYTES = 50 * 1024 * 1024;
+  const WARN_PASTED_IMAGE_BYTES = 10 * 1024 * 1024;
+
+  function uint8ToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function formatPastedImageFileName(image: ClipboardImagePayload): string {
+    const extByMime: Record<string, string> = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+      'image/svg+xml': 'svg',
+      'image/bmp': 'png',
+    };
+    const ext = extByMime[image.mime.toLowerCase()] ?? 'png';
+    if (image.suggestedName) {
+      const cleaned = image.suggestedName
+        .replace(/^.*[/\\]/, '')
+        .replace(/[^a-zA-Z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (cleaned && cleaned !== '.' && cleaned !== '..') {
+        return /\.[a-zA-Z0-9]+$/.test(cleaned) ? cleaned : `${cleaned}.${ext}`;
+      }
+    }
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    return `pasted-${stamp}.${ext}`;
+  }
+
+  async function savePastedImageToMarkdown(
+    image: ClipboardImagePayload,
+    alt: string
+  ): Promise<string | null> {
+    if (!activePath) return null;
+    if (!adapter.savePastedAsset) {
+      flashStatus('Image paste is not supported in this host.');
+      return null;
+    }
+    if (image.bytes.byteLength > MAX_PASTED_IMAGE_BYTES) {
+      flashStatus('Pasted image is too large (max 50 MB).');
+      return null;
+    }
+    if (image.bytes.byteLength > WARN_PASTED_IMAGE_BYTES) {
+      flashStatus('Large image (>10 MB) saved to assets/.');
+    }
+    const fileName = formatPastedImageFileName(image);
+    try {
+      const relPath = await adapter.savePastedAsset(activePath, fileName, uint8ToBase64(image.bytes));
+      const safeAlt = (alt || 'image').replace(/[\[\]]/g, '').trim() || 'image';
+      return `![${safeAlt}](${relPath})`;
+    } catch (err) {
+      flashStatus(`Could not save pasted image: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  }
+
+  function hasClipboardImages(dt: DataTransfer | null | undefined): boolean {
+    if (!dt) return false;
+    if (dt.items) {
+      for (let i = 0; i < dt.items.length; i++) {
+        const it = dt.items[i];
+        if (it && it.kind === 'file' && it.type.startsWith('image/')) return true;
+      }
+    }
+    if (dt.files) {
+      for (let i = 0; i < dt.files.length; i++) {
+        const f = dt.files[i];
+        if (f && f.type.startsWith('image/')) return true;
+      }
+    }
+    return false;
+  }
+
   function openInsertDraft(
     afterLine: number,
     afterEl: HTMLElement | null,
@@ -5112,6 +5199,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (emptyWrap) emptyWrap.hidden = true;
     insertDraft = { el, input, afterLine, hiddenEl: emptyWrap };
 
+    let draftPlainPasteUntil = 0;
+
     const commitText = (text: string) => {
       discardInsertDraft();
       insertMarkdownBelow(afterLine, text, 'end');
@@ -5137,8 +5226,48 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!(e as InputEvent).isComposing) sync();
     });
     input.addEventListener('compositionend', sync);
+    input.addEventListener('paste', (e) => {
+      const plainTextOnly = Date.now() <= draftPlainPasteUntil;
+      draftPlainPasteUntil = 0;
+      const dt = e.clipboardData;
+      const html = dt?.getData('text/html') ?? '';
+      const text = dt?.getData('text/plain') ?? '';
+      const applyDraftResult = (result: ReturnType<typeof convertClipboardToMarkdown>) => {
+        if (result.kind === 'empty') return;
+        if (result.kind === 'markdownWithWarnings') {
+          for (const w of result.warnings) flashStatus(w);
+        }
+        if (result.kind === 'image') {
+          void savePastedImageToMarkdown(result.image, result.alt).then((imgMd) => {
+            if (!imgMd) return;
+            discardInsertDraft();
+            insertMarkdownBelow(afterLine, imgMd);
+          });
+          return;
+        }
+        if (result.markdown) {
+          discardInsertDraft();
+          insertMarkdownBelow(afterLine, result.markdown);
+        }
+      };
+      if (!plainTextOnly && hasClipboardImages(dt)) {
+        e.preventDefault();
+        void extractClipboardImages(dt).then((images) => {
+          applyDraftResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly }));
+        });
+        return;
+      }
+      if (!html && !text) return;
+      const result = convertClipboardToMarkdown({ html, text, plainTextOnly });
+      if (result.kind === 'empty') return;
+      e.preventDefault();
+      applyDraftResult(result);
+    });
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+        draftPlainPasteUntil = Date.now() + 500;
+      }
       const text = input.textContent ?? '';
       if (e.key === 'Escape' || (e.key === 'Backspace' && text === '')) {
         e.preventDefault();
@@ -5301,6 +5430,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const headers = [...block.table.headers];
     const alignments = [...block.table.alignments];
     const rows = block.table.rows.map((r) => [...r]);
+    if (action === 'copy-markdown') {
+      const md = block.raw.trim() || serializeTableMarkdown(headers, alignments, rows);
+      if (activePath) {
+        void adapter.copyToClipboard(md, activePath);
+      } else {
+        void navigator.clipboard?.writeText(md);
+      }
+      flashStatus('Copied table as Markdown');
+      return;
+    }
     if (action === 'add-row-below') {
       rows.push(headers.map(() => ''));
     } else if (action === 'add-col-right') {
@@ -5689,6 +5828,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onWidthsChange: (nextWidths) => {
             saveTableColumnWidths(blocks, blockIdx, nextWidths);
           },
+          onPasteImage: savePastedImageToMarkdown,
+          onPasteWarning: (msg) => flashStatus(msg),
         },
         initialCell,
         initialWidths
@@ -5897,6 +6038,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         renderDocument();
         return true;
       },
+      onPasteImage: savePastedImageToMarkdown,
+      onPasteWarning: (msg) => flashStatus(msg),
       onEnterAtEnd: () => {
         if (block.type === 'blockquote') {
           if (!isCalloutTrailingLineEmpty(blockEl)) return false;
@@ -9255,7 +9398,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return false;
   }
 
-  function applyCrossBlockReplace(insertText: string, splitAtInsert = false): boolean {
+  function applyCrossBlockReplace(insertText: string, splitAtInsert = false, insertAsBlocks = false): boolean {
     const info = getActiveDocSelection();
     if (!info) return false;
     const { range, blocks, slices } = info;
@@ -9287,7 +9430,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       startBoundary,
       endBoundary,
       insertText,
-      splitAtInsert
+      splitAtInsert,
+      insertAsBlocks
     );
 
     hideSelectionBar();
@@ -10443,6 +10587,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let docAllSelected = false;
   let selectingWholeDoc = false;
+  let docPlainTextPasteUntil = 0;
   document.addEventListener('selectionchange', () => {
     if (!selectingWholeDoc) docAllSelected = false;
   });
@@ -10450,45 +10595,120 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   document.addEventListener('copy', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
-    if (!docAllSelected || !docEl.classList.contains('sb-doc-markdown') || isRawDocMode) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode) return;
+    let md = '';
+    if (docAllSelected) {
+      md = currentText;
+    } else {
+      const info = getActiveDocSelection();
+      if (!info) return;
+      md = extractSelectionMarkdown(currentText, info.slices, info.range);
+    }
+    if (!md) return;
     e.preventDefault();
     if (e.clipboardData) {
-      e.clipboardData.setData('text/plain', currentText);
+      e.clipboardData.setData('text/plain', md);
     } else if (activePath) {
-      void adapter.copyToClipboard(currentText, activePath);
+      void adapter.copyToClipboard(md, activePath);
     }
   });
 
   document.addEventListener('cut', (e) => {
     const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor')) return;
+    if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode || compareSession) return;
     const info = getActiveDocSelection();
     if (!info) return;
     if (info.slices.length === 1 && !isRichTextBlockType(info.slices[0].block.type)) return;
-    const selectedText = info.sel.toString();
-    if (!selectedText) return;
+    const selectedMd = extractSelectionMarkdown(currentText, info.slices, info.range);
+    if (!selectedMd) return;
     e.preventDefault();
     if (e.clipboardData) {
-      e.clipboardData.setData('text/plain', selectedText);
+      e.clipboardData.setData('text/plain', selectedMd);
     } else if (activePath) {
-      void adapter.copyToClipboard(selectedText, activePath);
+      void adapter.copyToClipboard(selectedMd, activePath);
     }
     applyCrossBlockReplace('');
   });
 
   document.addEventListener('paste', (e) => {
     const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor')) return;
+    if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
+    if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode || compareSession || !activePath) return;
+
     const info = getActiveDocSelection();
-    if (!info) return;
-    if (info.slices.length === 1 && !isRichTextBlockType(info.slices[0].block.type)) return;
-    const pasted = e.clipboardData?.getData('text/plain') ?? '';
-    if (!pasted) return;
+    const canReplaceSelection = Boolean(
+      info && (info.slices.length > 1 || isRichTextBlockType(info.slices[0].block.type))
+    );
+    const isEmptyDoc = !currentText.trim();
+    if (!docAllSelected && !canReplaceSelection && !isEmptyDoc) return;
+
+    const plainTextOnly = Date.now() <= docPlainTextPasteUntil;
+    docPlainTextPasteUntil = 0;
+
+    const dt = e.clipboardData;
+    const html = dt?.getData('text/html') ?? '';
+    const text = dt?.getData('text/plain') ?? '';
+    const selectedText = canReplaceSelection && info ? info.sel.toString() : '';
+
+    const applyDocPasteResult = (result: ReturnType<typeof convertClipboardToMarkdown>) => {
+      if (result.kind === 'empty') return;
+      if (result.kind === 'markdownWithWarnings') {
+        for (const w of result.warnings) flashStatus(w);
+      }
+      const applyMarkdown = (md: string, insertAsBlocks: boolean) => {
+        if (!md) return;
+        if (docAllSelected) {
+          docAllSelected = false;
+          hideSelectionBar();
+          applyDocumentMutation(md);
+          recomputeDiffs();
+          updateSaveUi();
+          renderDocument();
+          return;
+        }
+        if (canReplaceSelection) {
+          applyCrossBlockReplace(md, false, insertAsBlocks);
+          return;
+        }
+        if (isEmptyDoc) {
+          insertMarkdownBelow(0, md);
+        }
+      };
+
+      if (result.kind === 'image') {
+        void savePastedImageToMarkdown(result.image, result.alt).then((imgMd) => {
+          if (imgMd) applyMarkdown(imgMd, true);
+        });
+        return;
+      }
+      const isPlain = result.kind === 'plain';
+      const insertAsBlocks =
+        result.kind === 'table' ||
+        (!isPlain && !result.inlineOnly) ||
+        (!isPlain && /^(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s?|```|~~~|---+\s*$|\|.*\|)/.test(result.markdown));
+      applyMarkdown(result.markdown, insertAsBlocks);
+    };
+
+    if (!plainTextOnly && hasClipboardImages(dt)) {
+      e.preventDefault();
+      void extractClipboardImages(dt).then((images) => {
+        applyDocPasteResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly, selectedText }));
+      });
+      return;
+    }
+
+    if (!html && !text) return;
+    const result = convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
+    if (result.kind === 'empty') return;
     e.preventDefault();
-    applyCrossBlockReplace(pasted);
+    applyDocPasteResult(result);
   });
 
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+      docPlainTextPasteUntil = Date.now() + 500;
+    }
     if (armedDeleteBlock) {
       if (
         e.key === 'Delete' &&

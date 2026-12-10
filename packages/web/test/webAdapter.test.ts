@@ -812,3 +812,64 @@ test('fileOp: import, pickImport, and read-only enforcement', async () => {
   const ro = setup({}, { readOnly: true }).adapter;
   await assert.rejects(ro.fileOp!({ op: 'newFile', dir: '', name: 'x.md' }), /read-only/i);
 });
+
+test('savePastedAsset: saves into <docDir>/assets/ for root and nested docs with collision dedup', async () => {
+  const { adapter, store } = setup({
+    'doc.md': '# Root',
+    'specs/a/doc.md': '# Nested',
+  });
+  let treeReloads = 0;
+  adapter.onTreeChanged!(() => treeReloads++);
+
+  // Root-level doc -> writes assets/<name> and returns assets/<name>
+  const p1 = await adapter.savePastedAsset('doc.md', 'pasted-20261209-221500.png', btoa('img-1'));
+  assert.equal(p1, 'assets/pasted-20261209-221500.png');
+  assert.equal(new TextDecoder().decode(await store.readBytes('assets/pasted-20261209-221500.png')), 'img-1');
+
+  // Collision deduplication: -2, -3
+  const p2 = await adapter.savePastedAsset('doc.md', 'pasted-20261209-221500.png', btoa('img-2'));
+  assert.equal(p2, 'assets/pasted-20261209-221500-2.png');
+  assert.equal(new TextDecoder().decode(await store.readBytes('assets/pasted-20261209-221500-2.png')), 'img-2');
+
+  const p3 = await adapter.savePastedAsset('doc.md', 'pasted-20261209-221500.png', btoa('img-3'));
+  assert.equal(p3, 'assets/pasted-20261209-221500-3.png');
+
+  // Nested doc -> writes specs/a/assets/<name> and returns relative assets/<name>
+  const nested = await adapter.savePastedAsset('specs/a/doc.md', 'diagram.webp', btoa('webp-bytes'));
+  assert.equal(nested, 'assets/diagram.webp');
+  assert.equal(new TextDecoder().decode(await store.readBytes('specs/a/assets/diagram.webp')), 'webp-bytes');
+  assert.equal(treeReloads, 4);
+});
+
+test('savePastedAsset: sanitizes filenames, blocks traversal, enforces 50 MB limit and read-only', async () => {
+  const { adapter, store } = setup({ 'specs/a/doc.md': '# Nested' });
+
+  // Path components stripped from fileName so ../evil.png cannot escape assets/
+  const evil = await adapter.savePastedAsset('specs/a/doc.md', '../evil.png', btoa('safe'));
+  assert.equal(evil, 'assets/evil.png');
+  assert.equal(await store.info('specs/a/evil.png'), null);
+  assert.equal(await store.info('evil.png'), null);
+  assert.ok(await store.info('specs/a/assets/evil.png'));
+
+  // Empty/dot names fall back to pasted.png; unsafe chars & extensions sanitized
+  assert.equal(await adapter.savePastedAsset('specs/a/doc.md', '..', btoa('a')), 'assets/pasted.png');
+  assert.equal(await adapter.savePastedAsset('specs/a/doc.md', '', btoa('b')), 'assets/pasted-2.png');
+  assert.equal(
+    await adapter.savePastedAsset('specs/a/doc.md', 'My Shot (1).HTML', btoa('c')),
+    'assets/My-Shot-1.png'
+  );
+
+  // Path traversal in docRelativePath is rejected
+  await assert.rejects(adapter.savePastedAsset('../outside.md', 'img.png', btoa('x')), /outside/i);
+  await assert.rejects(adapter.savePastedAsset('', 'img.png', btoa('x')), /outside/i);
+
+  // >50 MB payload rejected before write
+  const oversizeB64 = 'A'.repeat(Math.ceil(((50 * 1024 * 1024 + 3) * 4) / 3));
+  await assert.rejects(adapter.savePastedAsset('specs/a/doc.md', 'huge.png', oversizeB64), /50 MB/);
+  assert.equal(await store.info('specs/a/assets/huge.png'), null);
+
+  // Read-only mode rejected
+  const ro = setup({ 'doc.md': '' }, { readOnly: true }).adapter;
+  await assert.rejects(ro.savePastedAsset('doc.md', 'img.png', btoa('x')), /read-only/i);
+});
+
