@@ -1,5 +1,5 @@
 import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
-import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
+import { compactSingleChildDirs, filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
@@ -1454,6 +1454,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (sortMode === 'updated') {
         viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes, renderedMtimes);
       }
+      viewTree = compactSingleChildDirs(viewTree);
     }
     let treeHtml = renderTree(viewTree, searchEl.value);
     if (conflictsHtml) {
