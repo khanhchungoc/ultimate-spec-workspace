@@ -1616,6 +1616,14 @@ body::-webkit-scrollbar-button,
   border-color: color-mix(in srgb, var(--sb-remove) 40%, transparent);
 }
 
+.sb-fb-changes-bar-actions .sb-fb-sort-btn {
+  flex: 0 0 auto;
+}
+
+.sb-fb-changes-bar-actions .sb-fb-sort-btn[hidden] {
+  display: none;
+}
+
 @container (max-width: 220px) {
   .sb-fb-commit-push-btn > span,
   .sb-fb-discard-all-btn > span {
@@ -1686,17 +1694,22 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-tree-mtime {
-  display: none;
+  display: inline-flex;
   align-items: center;
-  padding: 0 var(--space-4);
+  padding: 1px var(--space-6);
+  margin-right: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--sb-muted) 14%, transparent);
   font-size: var(--text-xs);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
   color: var(--sb-muted);
   white-space: nowrap;
 }
 
 .sb-tree-item:hover .sb-tree-mtime,
 .sb-tree-item:focus-within .sb-tree-mtime {
-  display: inline-flex;
+  display: none;
 }
 
 .sb-tree-item.is-updating .sb-tree-change {

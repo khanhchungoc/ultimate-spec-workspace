@@ -438,11 +438,11 @@ test('new-file diffs drop full green highlights while keeping left margin bars',
   assert.match(css, /\.sb-diff-new-file \.spec-code \.sb-diff-line\.is-add[\s\S]*?background:\s*transparent;/);
 });
 
-test('sidebar hides folder change dot when expanded and shows mtime on hover', () => {
+test('sidebar hides folder change dot when expanded and shows mtime pill at rest, swapping out on hover', () => {
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
   assert.match(css, /\.sb-tree-dir\[aria-expanded="true"\] \.sb-tree-change\[data-kind="folder"\]\s*\{[^}]*display:\s*none;/);
-  assert.match(css, /\.sb-tree-mtime\s*\{[^}]*display:\s*none;/);
-  assert.match(css, /\.sb-tree-item:hover \.sb-tree-mtime[\s\S]*?display:\s*inline-flex;/);
+  assert.match(css, /\.sb-tree-mtime\s*\{[^}]*display:\s*inline-flex;[^}]*border-radius:\s*var\(--radius-pill\);/);
+  assert.match(css, /\.sb-tree-item:hover \.sb-tree-mtime[\s\S]*?display:\s*none;/);
   assert.match(css, /\.sb-tree-discard-btn\s*\{[^}]*display:\s*none;/);
   assert.match(css, /\.sb-tree-item:hover \.sb-tree-discard-btn[\s\S]*?display:\s*inline-flex;/);
   assert.match(css, /\.sb-tree-item\.is-symlink:not\(\.active\)\s*\{[^}]*color:\s*var\(--sb-muted\);/);
