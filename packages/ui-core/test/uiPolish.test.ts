@@ -459,6 +459,13 @@ test('narrow sidebar hides commit and discard button labels while preserving acc
   assert.match(fbTs, /sb-fb-commit-push-btn"[^>]*aria-label="Commit & Push"/);
 });
 
+test('hovering a file or folder highlights its owning vertical guide line', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sb-tree-dir:hover \+ \.sb-tree-children::before,\s*\.sb-tree-children:has\(> \.sb-tree-item:not\(\.sb-tree-dir\):hover\)::before\s*\{[^}]*width:\s*2px;[^}]*background:\s*var\(--sb-accent\);/);
+  assert.match(css, /\.sb-tree-children:has\(> \.sb-tree-dir:hover\)::before\s*\{[^}]*width:\s*2px;/);
+  assert.match(css, /\.sb-tree-dir:has\(\+ \.sb-tree-children > \.sb-tree-item:hover\) \.sb-tree-folder-icon/);
+});
+
 
 
 

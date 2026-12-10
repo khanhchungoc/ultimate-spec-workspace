@@ -524,6 +524,17 @@ test('Focus on current folder collapses all folders except the active file ances
   browser.setActivePath('README.md', '# Readme');
   focusBtn.fire('click');
   assert.deepEqual(savedDirs.at(-1), []);
+
+  // Double-clicking a folder in All mode focuses that folder and its ancestors.
+  browser.setExpandedDirs(['specs', 'specs/auth', 'specs/billing', 'guides']);
+  browser.render();
+  const billingRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')!;
+  treeEl.fire('dblclick', { target: billingRow });
+  assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/billing']);
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/auth"]')?.getAttribute('aria-expanded'), 'false');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'false');
 });
 
 test('Changes tab renders Discard All button and per-file/folder hover discard buttons', async () => {
