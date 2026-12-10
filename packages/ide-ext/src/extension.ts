@@ -2618,11 +2618,14 @@ function scheduleGitStatusBroadcast(fallbackRootDir: string): void {
   }, 300);
 }
 
-async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorkingChange[]> {
-  const gitPath = await resolveGitPath();
-  if (!gitPath) return [];
+type WorkspaceGitTarget = { repoRoot: string; workspaceRoot: string; prefix: string };
+
+async function collectWorkspaceGitTargets(
+  gitPath: string,
+  fallbackRootDir: string
+): Promise<WorkspaceGitTarget[]> {
   const roots = getWorkspaceRootDescriptors(fallbackRootDir);
-  const targets: Array<{ repoRoot: string; workspaceRoot: string; prefix: string }> = [];
+  const targets: WorkspaceGitTarget[] = [];
   const seenTargets = new Set<string>();
   const addTarget = (repoRoot: string, workspaceRoot: string, prefix: string) => {
     const key = `${repoRoot}\0${workspaceRoot}\0${prefix}`;
@@ -2664,6 +2667,14 @@ async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorki
     })
   );
 
+  return targets;
+}
+
+async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorkingChange[]> {
+  const gitPath = await resolveGitPath();
+  if (!gitPath) return [];
+  const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
+
   if (targets.length === 0) return [];
   const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
   const rawByRepo = new Map<string, GitWorkingChange[]>();
@@ -2699,31 +2710,62 @@ async function openNativeDiffForPath(relPath: string, fallbackRootDir: string): 
 async function commitAndPushWorkspace(
   fallbackRootDir: string,
   opts?: { generateMessage?: boolean; message?: string }
-): Promise<{ committed: boolean; pushed: boolean; message?: string; error?: string }> {
+): Promise<{ committed: boolean; pushed: boolean; noRemote?: boolean; message?: string; error?: string }> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return { committed: false, pushed: false, error: 'Git is not available' };
-  const roots = getWorkspaceRootDescriptors(fallbackRootDir);
-  let repoRoot: string | null = null;
-  for (const r of roots) {
-    repoRoot = await resolveGitRepoRoot(gitPath, r.rootPath).catch(() => null);
-    if (repoRoot) break;
+  const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
+  const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
+  if (uniqueRepos.length === 0) {
+    return { committed: false, pushed: false, error: 'Workspace is not a Git repository' };
   }
-  if (!repoRoot) return { committed: false, pushed: false, error: 'Workspace is not a Git repository' };
 
-  const currentChanges = await getGitWorkingChanges(gitPath, repoRoot);
-  if (currentChanges.length === 0) {
+  const repoEntries = await Promise.all(
+    uniqueRepos.map(async (repoRoot) => ({
+      repoRoot,
+      changes: await getGitWorkingChanges(gitPath, repoRoot),
+    }))
+  );
+  const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
+  if (dirtyRepos.length === 0) {
     return { committed: false, pushed: false, error: 'No changes to commit' };
   }
-  if (currentChanges.some((c) => c.status === 'conflicted')) {
+  if (dirtyRepos.some((r) => r.changes.some((c) => c.status === 'conflicted'))) {
     return { committed: false, pushed: false, error: 'Resolve merge conflicts before committing' };
+  }
+
+  const primaryRepoRoot = dirtyRepos[0].repoRoot;
+  const allChanges = dirtyRepos.flatMap((r) => r.changes);
+
+  const id = await getGitIdentity(gitPath, primaryRepoRoot);
+  if (!id.name || !id.email) {
+    const enteredName = await vscode.window.showInputBox({
+      title: 'Commit & Push',
+      prompt: 'Enter your name (required by Git for commits)',
+      placeHolder: 'Alex Morgan',
+      ignoreFocusOut: true,
+    });
+    if (!enteredName?.trim()) {
+      return { committed: false, pushed: false, error: 'Commit canceled' };
+    }
+    const cleanName = enteredName.trim();
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '.') || 'user';
+    const enteredEmail = await vscode.window.showInputBox({
+      title: 'Commit & Push',
+      prompt: 'Enter your email (optional — press Enter for a local-only placeholder)',
+      value: `${slug}@local.spec`,
+      ignoreFocusOut: true,
+    });
+    const cleanEmail = enteredEmail?.trim() || `${slug}@local.spec`;
+    await setGitIdentity(gitPath, primaryRepoRoot, cleanName, cleanEmail, true);
   }
 
   let message = typeof opts?.message === 'string' ? opts.message.trim() : '';
   const gitExt = vscode.extensions.getExtension('vscode.git') as
     | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }
     | undefined;
-  const repoObj = gitExt?.exports?.getAPI?.(1)?.repositories?.find(
-    (r) => path.resolve(r.rootUri.fsPath) === path.resolve(repoRoot!)
+  const vscodeRepos = gitExt?.exports?.getAPI?.(1)?.repositories ?? [];
+  const repoObj = vscodeRepos.find(
+    (r) => path.resolve(r.rootUri.fsPath) === path.resolve(primaryRepoRoot)
   );
 
   if (!message && opts?.generateMessage) {
@@ -2731,14 +2773,17 @@ async function commitAndPushWorkspace(
     if (repoObj) {
       try {
         repoObj.inputBox.value = '';
-        await vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri);
+        await Promise.race([
+          vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri),
+          new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+        ]);
         suggested = repoObj.inputBox.value.trim();
       } catch {
         // Ignore if no commit-message generator (e.g. Copilot) is installed.
       }
     }
     if (!suggested) {
-      suggested = suggestCommitMessage(currentChanges);
+      suggested = suggestCommitMessage(allChanges);
     }
     const entered = await vscode.window.showInputBox({
       title: 'Commit & Push',
@@ -2756,8 +2801,9 @@ async function commitAndPushWorkspace(
   }
 
   if (!message) return { committed: false, pushed: false, error: 'Commit message is required' };
-  const remoteExists = await hasGitRemote(gitPath, repoRoot);
-  if (remoteExists && extensionContextRef) {
+  const remotes = await Promise.all(dirtyRepos.map((r) => hasGitRemote(gitPath, r.repoRoot)));
+  const anyRemote = remotes.some(Boolean);
+  if (anyRemote && extensionContextRef) {
     const warned = extensionContextRef.globalState.get<boolean>('baSpecBrowser.pushWarningShown', false);
     if (!warned) {
       const picked = await vscode.window.showWarningMessage(
@@ -2771,10 +2817,39 @@ async function commitAndPushWorkspace(
       await extensionContextRef.globalState.update('baSpecBrowser.pushWarningShown', true);
     }
   }
-  const result = await stageCommitAndPush(gitPath, repoRoot, message, { push: remoteExists });
-  if (result.committed && repoObj) repoObj.inputBox.value = '';
+
+  let anyCommitted = false;
+  let allPushed = true;
+  let allNoRemote = true;
+  const errors: string[] = [];
+
+  for (let i = 0; i < dirtyRepos.length; i++) {
+    const repo = dirtyRepos[i].repoRoot;
+    const remoteExists = remotes[i];
+    const result = await stageCommitAndPush(gitPath, repo, message, { push: remoteExists });
+    if (result.committed) {
+      anyCommitted = true;
+      const obj = vscodeRepos.find((r) => path.resolve(r.rootUri.fsPath) === path.resolve(repo));
+      if (obj) obj.inputBox.value = '';
+    }
+    if (!result.noRemote) allNoRemote = false;
+    if (!result.pushed && !result.noRemote) allPushed = false;
+    if (result.error) errors.push(result.error);
+  }
+
   scheduleGitStatusBroadcast(fallbackRootDir);
-  return { ...result, message };
+  if (!anyCommitted) {
+    return { committed: false, pushed: false, message, error: errors[0] ?? 'git commit failed' };
+  }
+  if (allNoRemote) {
+    return { committed: true, pushed: false, noRemote: true, message };
+  }
+  return {
+    committed: true,
+    pushed: allPushed,
+    message,
+    ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
+  };
 }
 
 async function discardChangesWorkspace(

@@ -512,7 +512,17 @@ test('symlink folders render is-symlink class and small link icon while normal f
       name: 'regular',
       path: 'regular',
       kind: 'dir',
-      children: [{ name: 'b.md', path: 'regular/b.md', kind: 'file' }],
+      children: [
+        {
+          name: 'child-linked',
+          path: 'regular/child-linked',
+          kind: 'dir',
+          symlink: true,
+          children: [{ name: 'c.md', path: 'regular/child-linked/c.md', kind: 'file' }],
+        },
+        { name: 'b.md', path: 'regular/b.md', kind: 'file' },
+        { name: 'alias.md', path: 'regular/alias.md', kind: 'file', symlink: true },
+      ],
     },
   ];
   const browser = createFileBrowser(makeDoc(), {
@@ -532,6 +542,19 @@ test('symlink folders render is-symlink class and small link icon while normal f
   assert.ok(linkedRow.querySelector('.sb-tree-symlink-icon'));
   assert.equal(regularRow.classList.contains('is-symlink'), false);
   assert.equal(regularRow.querySelector('.sb-tree-symlink-icon'), null);
+
+  // Expand 'regular' to verify child symlinked folder and symlinked file.
+  treeEl.fire('click', { target: regularRow });
+  const childLinkedRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="regular/child-linked"]')!;
+  const aliasFileRow = treeEl.querySelector('.sb-tree-item[data-open-path="regular/alias.md"]')!;
+  const regularFileRow = treeEl.querySelector('.sb-tree-item[data-open-path="regular/b.md"]')!;
+
+  assert.equal(childLinkedRow.classList.contains('is-symlink'), true);
+  assert.ok(childLinkedRow.querySelector('.sb-tree-symlink-icon'));
+  assert.equal(aliasFileRow.classList.contains('is-symlink'), true);
+  assert.ok(aliasFileRow.querySelector('.sb-tree-symlink-icon'));
+  assert.equal(regularFileRow.classList.contains('is-symlink'), false);
+  assert.equal(regularFileRow.querySelector('.sb-tree-symlink-icon'), null);
 });
 
 test('hideFromView and unhideFromView toggle file and folder visibility into (show hidden)', async () => {

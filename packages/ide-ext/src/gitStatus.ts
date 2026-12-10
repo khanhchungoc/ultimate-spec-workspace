@@ -225,7 +225,27 @@ export async function stageCommitAndPush(
     return { committed: true, pushed: false, noRemote: true };
   }
 
-  const pushRes = await runGit(gitPath, ['push'], repoRoot);
+  let pushArgs = ['push'];
+  const upstreamRes = await runGit(
+    gitPath,
+    ['--no-optional-locks', 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'],
+    repoRoot
+  );
+  if (upstreamRes.code !== 0) {
+    const branchRes = await runGit(gitPath, ['--no-optional-locks', 'symbolic-ref', '--short', 'HEAD'], repoRoot);
+    if (branchRes.code === 0 && branchRes.stdout.trim()) {
+      const remotesRes = await runGit(gitPath, ['--no-optional-locks', 'remote'], repoRoot);
+      const remotes = remotesRes.code === 0
+        ? remotesRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+        : [];
+      const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+      if (remote) {
+        pushArgs = ['push', '-u', remote, 'HEAD'];
+      }
+    }
+  }
+
+  const pushRes = await runGit(gitPath, pushArgs, repoRoot);
   if (pushRes.code !== 0) {
     return {
       committed: true,

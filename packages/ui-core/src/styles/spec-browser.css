@@ -2060,12 +2060,13 @@ body::-webkit-scrollbar-button,
   color: var(--sb-ft-folder);
 }
 
-.sb-tree-dir.is-symlink {
+.sb-tree-item.is-symlink:not(.active) {
   color: var(--sb-muted);
 }
 
-.sb-tree-dir.is-symlink .sb-tree-folder-icon,
-.sb-tree-dir.is-symlink .sb-tree-chevron {
+.sb-tree-item.is-symlink .sb-tree-folder-icon,
+.sb-tree-item.is-symlink .sb-tree-chevron,
+.sb-tree-item.is-symlink .sb-tree-file-icon {
   color: var(--sb-muted);
   opacity: 0.75;
 }
