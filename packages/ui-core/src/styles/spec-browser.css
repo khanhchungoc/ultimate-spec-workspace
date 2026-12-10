@@ -738,7 +738,6 @@ body::-webkit-scrollbar-button,
 /* VS Code sidebar view: the same component, filling the view. */
 .sb-root.sb-file-browser-view {
   --sb-fg: var(--sb-surface-fg);
-  --sb-font-ui: var(--sb-font-vscode);
   font-feature-settings: normal;
   -webkit-font-smoothing: auto;
   height: 100vh;
