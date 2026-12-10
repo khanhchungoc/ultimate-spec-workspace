@@ -55,6 +55,23 @@ const BINARY_EXTENSIONS = new Set([
   '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mov', '.exe', '.dll',
   '.vsix', '.ico', '.bmp', '.avif', '.eml', '.msg',
 ]);
+const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.avif', '.ico',
+]);
+
+function sanitizePastedAssetFileName(rawName: string): string {
+  const base = rawName.replace(/\\/g, '/').split('/').pop()?.trim() ?? '';
+  if (!base || base === '.' || base === '..') return 'pasted.png';
+  const dotIdx = base.lastIndexOf('.');
+  const rawStem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+  const rawExt = dotIdx > 0 ? base.slice(dotIdx).toLowerCase() : '';
+  const stem = rawStem
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  const ext = SAFE_PASTED_ASSET_EXTENSIONS.has(rawExt) ? rawExt : '.png';
+  return `${stem || 'pasted'}${ext}`;
+}
 
 export interface AccessHistoryEntry {
   id: string;
@@ -126,6 +143,7 @@ export interface WebAdapter extends StorageAdapter {
   getAccessHistory(): Promise<AccessHistoryEntry[]>;
   saveAccessHistory(entries: AccessHistoryEntry[]): Promise<void>;
   onAccessHistoryChanged(callback: (entries: AccessHistoryEntry[]) => void): () => void;
+  savePastedAsset(docRelativePath: string, fileName: string, base64: string): Promise<string>;
 }
 
 type Listener<A extends unknown[]> = (...args: A) => void;
@@ -686,6 +704,41 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     async clearReviewSnips() {
       assertWritable();
       await store.remove(SNIP_DIR);
+    },
+    async savePastedAsset(docRel, fileName, base64) {
+      assertWritable();
+      const doc = normalizePath(docRel);
+      if (!doc) throw new Error(`Blocked save outside the opened folder: ${docRel}`);
+      const safeName = sanitizePastedAssetFileName(fileName);
+      const b64 = typeof base64 === 'string' ? base64 : '';
+      const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+      const estimated = Math.floor((b64.length * 3) / 4) - padding;
+      if (estimated > MAX_IMPORT_BYTES) {
+        throw new Error(`Pasted image "${safeName}" exceeds the 50 MB size limit`);
+      }
+      const bin = atob(b64);
+      if (bin.length > MAX_IMPORT_BYTES) {
+        throw new Error(`Pasted image "${safeName}" exceeds the 50 MB size limit`);
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const assetsDir = joinPath(parentDir(doc), 'assets');
+      if (!assetsDir) throw new Error(`Blocked save outside the opened folder: ${docRel}`);
+      const dotIdx = safeName.lastIndexOf('.');
+      const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
+      const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
+      let finalName = safeName;
+      let targetPath = joinPath(assetsDir, finalName);
+      for (let i = 2; targetPath && (await store.info(targetPath)); i++) {
+        finalName = `${stem}-${i}${ext}`;
+        targetPath = joinPath(assetsDir, finalName);
+      }
+      if (!targetPath) throw new Error(`Blocked save outside the opened folder: ${fileName}`);
+      await store.writeBytes(targetPath, bytes);
+      await remember(targetPath);
+      lastTree?.add(targetPath);
+      treeChanged.emit();
+      return `assets/${finalName}`;
     },
 
     async fileOp(op: FileOp): Promise<FileOpResult> {

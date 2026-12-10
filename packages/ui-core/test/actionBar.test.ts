@@ -95,6 +95,15 @@ test('getActionBarGroups hides block dropdown, freeze, and add/remove col/row in
   const textGroup = groups.find((g) => g.id === 'text-style');
   assert.ok(textGroup);
   assert.ok(textGroup.items.every((item) => item.iconOnly === true));
+  assert.ok(!ids.includes('table:copy-markdown'));
+});
+
+test('getActionBarGroups includes Copy table as Markdown on whole-table block toolbar', () => {
+  const groups = getActionBarGroups({ mode: 'block', target: 'table' });
+  const ids = collectIds(groups);
+  assert.ok(ids.includes('table:copy-markdown'));
+  assert.ok(ids.includes('table:add-row-below'));
+  assert.ok(ids.includes('table:add-col-right'));
 });
 
 test('getActionBarGroups consolidates block conversions into one dropdown and renames Quote to Cite', () => {

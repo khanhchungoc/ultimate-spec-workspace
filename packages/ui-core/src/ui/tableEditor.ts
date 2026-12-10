@@ -3,6 +3,11 @@ import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
 import {
+  convertClipboardToMarkdown,
+  extractClipboardImages,
+  type ClipboardImagePayload,
+} from '../markdown/clipboardToMarkdown.ts';
+import {
   renderTableCellHtml,
   serializeTableCellHtml,
 } from '../markdown/tableCells.ts';
@@ -53,6 +58,8 @@ export interface TableEditorCallbacks {
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
   onWidthsChange?: (colWidths: number[]) => void;
+  onPasteImage?: (image: ClipboardImagePayload, alt: string) => Promise<string | null>;
+  onPasteWarning?: (message: string) => void;
 }
 
 const SVG_ATTRS =
@@ -1160,24 +1167,133 @@ export function mountTableEditor(
 
   gridWrap.addEventListener('paste', (e) => {
     const inCell = (e.target as HTMLElement).closest('.sb-cell-editable') as HTMLElement | null;
-    const text = e.clipboardData?.getData('text/plain') ?? '';
+    const dt = e.clipboardData;
+    const html = dt?.getData('text/html') ?? '';
+    const text = dt?.getData('text/plain') ?? '';
+    const isEditingThisCell = Boolean(editingCell && inCell === editingCell);
+
     let start: CellPos | null;
-    if (editingCell && inCell === editingCell) {
-      // Plain text pastes natively into the cell being edited; only tabular data spreads out.
-      if (!text.includes('\t') && !text.includes('\n')) return;
+    if (isEditingThisCell && inCell) {
       start = cellPosOf(inCell);
     } else {
       const rect = currentRect();
       start = rect ? { row: rect.r1, col: rect.c1 } : null;
     }
-    if (!start || !text) return;
+    if (!start) return;
 
-    e.preventDefault();
-    syncStateFromDom();
-    applyTsvMatrix(headers, rows, parseTsvClipboard(text), start.row - 1, start.col);
-    stopEdit();
-    renderGrid({ row: start.row - 1, col: start.col });
-    checkDirty();
+    const hasImages = Boolean(
+      (dt?.items && Array.from(dt.items).some((it) => it.kind === 'file' && it.type.startsWith('image/'))) ||
+      (dt?.files && Array.from(dt.files).some((f) => f.type.startsWith('image/')))
+    );
+    if (!html && !text && !hasImages) return;
+
+    const sel = isEditingThisCell && typeof window !== 'undefined' ? window.getSelection() : null;
+    const activeRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    const selectedText = activeRange && !activeRange.collapsed ? activeRange.toString() : '';
+
+    const applyMatrix = (matrix: string[][], targetStart: CellPos) => {
+      if (matrix.length === 0) return;
+      syncStateFromDom();
+      applyTsvMatrix(headers, rows, matrix, targetStart.row - 1, targetStart.col);
+      stopEdit();
+      renderGrid({ row: targetStart.row - 1, col: targetStart.col });
+      checkDirty();
+    };
+
+    const insertInlineInCell = (md: string, range: Range | null, selection: Selection | null) => {
+      if (!inCell || !range || !selection || !inCell.contains(range.commonAncestorContainer)) return false;
+      range.deleteContents();
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderInlineMarkdown(md, false);
+      const frag = document.createDocumentFragment();
+      let lastInserted: Node | null = null;
+      while (tmp.firstChild) {
+        lastInserted = tmp.firstChild;
+        frag.appendChild(tmp.firstChild);
+      }
+      if (lastInserted) {
+        range.insertNode(frag);
+      } else {
+        const txt = document.createTextNode(md);
+        lastInserted = txt;
+        range.insertNode(txt);
+      }
+      const afterRange = document.createRange();
+      afterRange.setStartAfter(lastInserted);
+      afterRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(afterRange);
+      syncStateFromDom();
+      checkDirty();
+      return true;
+    };
+
+    const applyResult = (
+      result: ReturnType<typeof convertClipboardToMarkdown>,
+      targetStart: CellPos,
+      savedRange: Range | null
+    ): boolean => {
+      if (result.kind === 'empty') return false;
+      if (result.kind === 'markdownWithWarnings') {
+        for (const w of result.warnings) callbacks.onPasteWarning?.(w);
+      }
+      if (result.kind === 'table') {
+        applyMatrix(result.grid, targetStart);
+        return true;
+      }
+      if (result.kind === 'image') {
+        if (!callbacks.onPasteImage) {
+          callbacks.onPasteWarning?.('Image paste is not supported in this host.');
+          return true;
+        }
+        void callbacks.onPasteImage(result.image, result.alt).then((imgMd) => {
+          if (!imgMd || cleanedUp) return;
+          if (isEditingThisCell && savedRange && insertInlineInCell(imgMd, savedRange, sel)) {
+            return;
+          }
+          applyMatrix([[imgMd]], targetStart);
+        });
+        return true;
+      }
+      const md = result.markdown.replace(/\r\n/g, '\n');
+      if (!md) return false;
+      if (isEditingThisCell) {
+        if (text.includes('\t') || text.includes('\n')) {
+          applyMatrix(parseTsvClipboard(text), targetStart);
+          return true;
+        }
+        if (result.kind === 'markdown' || result.kind === 'markdownWithWarnings') {
+          return insertInlineInCell(md.replace(/\n+/g, '<br>'), savedRange, sel);
+        }
+        // Plain single-line text inside editing cell: let native paste handle it cleanly.
+        return false;
+      }
+      const matrix = text.includes('\t') || text.includes('\n')
+        ? parseTsvClipboard(text)
+        : [[md.replace(/\n+/g, '<br>')]];
+      applyMatrix(matrix, targetStart);
+      return true;
+    };
+
+    if (hasImages) {
+      e.preventDefault();
+      const targetStart = start;
+      const savedRange = activeRange ? activeRange.cloneRange() : null;
+      void extractClipboardImages(dt).then((images) => {
+        if (cleanedUp) return;
+        const result = convertClipboardToMarkdown({ html, text, images, selectedText });
+        applyResult(result, targetStart, savedRange);
+      });
+      return;
+    }
+
+    const result = convertClipboardToMarkdown({ html, text, selectedText });
+    if (isEditingThisCell && result.kind === 'plain' && !text.includes('\t') && !text.includes('\n')) {
+      return;
+    }
+    if (applyResult(result, start, activeRange)) {
+      e.preventDefault();
+    }
   });
 
   const cleanup = () => {
