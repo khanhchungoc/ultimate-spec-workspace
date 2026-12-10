@@ -35,6 +35,8 @@ export interface UserSettings {
   outsideChangeHighlights?: boolean;
   /** Experimental: make bookmarked folders browseable in place and act as drag-to-move targets (default off). */
   pinnedBookmarks?: boolean;
+  /** Experimental: browse one folder at a time with breadcrumbs and hide dot-plumbing files (default off). */
+  folderDrillDown?: boolean;
   /** File tree sort order: alphabetical by name (default) or most recently updated first. */
   fileSort?: 'name' | 'updated';
   /** Workspace-relative file or folder paths hidden from the sidebar view by the user. */

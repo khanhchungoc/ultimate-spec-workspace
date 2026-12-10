@@ -711,4 +711,93 @@ test('hideFromView and unhideFromView toggle file and folder visibility into (sh
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
 });
 
+test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing files, and supports breadcrumb drops', async () => {
+  const ops: unknown[] = [];
+  const tree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [
+        {
+          name: 'auth',
+          path: 'specs/auth',
+          kind: 'dir',
+          children: [
+            { name: '.gitkeep', path: 'specs/auth/.gitkeep', kind: 'file' },
+            { name: 'login.md', path: 'specs/auth/login.md', kind: 'file' },
+          ],
+        },
+        { name: 'overview.md', path: 'specs/overview.md', kind: 'file' },
+      ],
+    },
+    { name: '.ai-sdlc-manifest.json', path: '.ai-sdlc-manifest.json', kind: 'file' },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    fileOp: async (op) => {
+      ops.push(op);
+      return { paths: [] };
+    },
+  });
+
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const collapseBtn = root.querySelector('.sb-fb-collapse-all')!;
+
+  // Flag OFF (default): no drill-down bar, collapse-all visible, dotfile visible.
+  assert.equal(treeEl.querySelector('.sb-fb-drill-bar'), null);
+  assert.equal(collapseBtn.hidden, false);
+  assert.ok(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'));
+
+  // Turn flag ON: shows drill-down bar, hides collapse-all, tucks dot-plumbing file under hidden toggle.
+  browser.setFolderDrillDownMode?.(true);
+  assert.ok(treeEl.querySelector('.sb-fb-drill-bar'));
+  assert.equal(collapseBtn.hidden, true);
+  assert.equal(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'), null);
+  assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+
+  // Click specs -> drills into specs.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
+
+  // Click auth -> drills into specs/auth, hides .gitkeep under hidden toggle.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')! });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="specs/auth/.gitkeep"]'), null);
+  assert.ok(treeEl.querySelector('[data-toggle-hidden="specs/auth"]'));
+
+  // Drop login.md onto parent breadcrumb "specs" -> moves file up to specs.
+  const specsCrumb = treeEl.querySelector('[data-drill-drop-dir="specs"]')!;
+  treeEl.fire('drop', {
+    altKey: false,
+    preventDefault() {},
+    stopPropagation() {},
+    target: specsCrumb,
+    dataTransfer: {
+      types: ['application/x-spec-browser-paths'],
+      getData(mime: string) {
+        return mime === 'application/x-spec-browser-paths' ? JSON.stringify(['specs/auth/login.md']) : '';
+      },
+    },
+  });
+  assert.deepEqual(ops, [{ op: 'move', paths: ['specs/auth/login.md'], targetDir: 'specs' }]);
+
+  // Back button steps back to specs.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-drill-back]')! });
+  assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs/auth"]'), null);
+});
+
+
 
