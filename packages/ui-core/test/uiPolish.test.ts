@@ -362,7 +362,7 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
 
   assert.match(reviewCss, /\.sb-review-tray\s*\{[\s\S]*overflow:\s*hidden;/);
   assert.match(reviewCss, /\.sb-review-copied-text\s*\{[\s\S]*min-height:\s*0;[\s\S]*overflow-y:\s*auto;/);
-  assert.match(reviewCss, /\.sb-root\.sb-review-mode:not\(\.sb-file-browser-view\)::after\s*\{[\s\S]*position:\s*fixed;[\s\S]*top:\s*44px;/);
+  assert.match(reviewCss, /\.sb-root\.sb-review-mode:not\(\.sb-file-browser-view\)::after\s*\{[\s\S]*position:\s*fixed;[\s\S]*top:\s*var\(--sb-toolbar-height,\s*44px\);/);
   assert.match(reviewCss, /\.sb-root\.sb-file-browser-view\.sb-review-mode::after\s*\{[\s\S]*position:\s*fixed;/);
   assert.match(reviewCss, /\.sb-review-composer\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);

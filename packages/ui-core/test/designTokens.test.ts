@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { applyRootTheme, resolveEffectiveContrast } from '../src/ui/rootTheme.ts';
+
+const STYLES_DIR = new URL('../src/styles/', import.meta.url).pathname;
+
+function listCssFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listCssFiles(full));
+    else if (entry.name.endsWith('.css')) out.push(full);
+  }
+  return out.sort();
+}
+
+function stripComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+const RUNTIME_ONLY_SB_VARS = new Set([
+  '--sb-breadcrumb-height',
+  '--sb-changes-left-offset',
+  '--sb-depth',
+  '--sb-details-depth',
+  '--sb-drawer-width',
+  '--sb-indent',
+  '--sb-right-panel-width',
+  '--sb-slide',
+  // Dynamically injected by packages/ide-ext/src/syntaxTheme.ts
+  '--sb-ide-syn-bold',
+  '--sb-ide-syn-code',
+  '--sb-ide-syn-comment',
+  '--sb-ide-syn-heading',
+  '--sb-ide-syn-link',
+  '--sb-ide-syn-literal',
+  '--sb-ide-syn-prop',
+]);
+
+test('ultimate-tokens.css is removed and not imported by ui-core', () => {
+  assert.equal(existsSync(join(STYLES_DIR, 'ultimate-tokens.css')), false);
+  const indexTs = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(indexTs, /ultimate-tokens\.css/);
+  assert.match(indexTs, /\.\/styles\/tokens\/primitives\.css/);
+  assert.match(indexTs, /\.\/styles\/tokens\/layout\.css/);
+  assert.match(indexTs, /\.\/styles\/tokens\/vscode-bridge\.css/);
+  assert.match(indexTs, /\.\/styles\/tokens\/semantic\.css/);
+});
+
+test('only tokens/vscode-bridge.css references --vscode-* CSS variables', () => {
+  const leaks: string[] = [];
+  for (const file of listCssFiles(STYLES_DIR)) {
+    const rel = relative(STYLES_DIR, file);
+    if (rel === 'tokens/vscode-bridge.css') continue;
+    const css = stripComments(readFileSync(file, 'utf8'));
+    const matches = css.match(/--vscode-[a-zA-Z0-9_-]+/g);
+    if (matches) leaks.push(`${rel}: ${[...new Set(matches)].join(', ')}`);
+  }
+  assert.deepEqual(leaks, [], `Direct --vscode-* references found outside tokens/vscode-bridge.css:\n${leaks.join('\n')}`);
+});
+
+test('every --sb-ide-* token in vscode-bridge.css is reset under [data-theme-source="user"]', () => {
+  const bridge = stripComments(readFileSync(join(STYLES_DIR, 'tokens/vscode-bridge.css'), 'utf8'));
+  const defined = new Set<string>();
+  const reset = new Set<string>();
+  for (const m of bridge.matchAll(/(--sb-ide-[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
+    const [, name, val] = m;
+    if (val.trim() === 'initial') reset.add(name);
+    else defined.add(name);
+  }
+  const missingReset = [...defined].filter((n) => !reset.has(n)).sort();
+  const extraReset = [...reset].filter((n) => !defined.has(n)).sort();
+  assert.deepEqual(missingReset, [], `Missing user-theme reset for: ${missingReset.join(', ')}`);
+  assert.deepEqual(extraReset, [], `Resetting undefined --sb-ide-* token(s): ${extraReset.join(', ')}`);
+});
+
+test('every --sb-* variable referenced in CSS is defined and no removed ultimate-tokens remain', () => {
+  const defined = new Set<string>();
+  const used = new Set<string>();
+  const forbidden: string[] = [];
+  const removedPattern = /var\(\s*--(font-ui|font-mono|bg-page|bg-panel|bg-soft|text-main|text-muted|text-soft|focus-ring|success|status-saved-text|status-unsaved-text|sw-\d+-[a-z-]+)\b/g;
+
+  for (const file of listCssFiles(STYLES_DIR)) {
+    const rel = relative(STYLES_DIR, file);
+    const css = stripComments(readFileSync(file, 'utf8'));
+    for (const m of css.matchAll(/(--sb-[a-zA-Z0-9_-]+)\s*:/g)) defined.add(m[1]);
+    for (const m of css.matchAll(/var\(\s*(--sb-[a-zA-Z0-9_-]+)/g)) used.add(m[1]);
+    for (const m of css.matchAll(removedPattern)) forbidden.push(`${rel}: --${m[1]}`);
+  }
+
+  const undefinedVars = [...used].filter((v) => !defined.has(v) && !RUNTIME_ONLY_SB_VARS.has(v)).sort();
+  assert.deepEqual(undefinedVars, [], `Undefined --sb-* variables referenced: ${undefinedVars.join(', ')}`);
+  assert.deepEqual(forbidden, [], `Removed ultimate-tokens.css variables still referenced:\n${forbidden.join('\n')}`);
+});
+
+test('Markdown viewer uses compact horizontal side padding tokens and unified block gutter width', () => {
+  const layoutCss = readFileSync(join(STYLES_DIR, 'tokens/layout.css'), 'utf8');
+  const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');
+
+  assert.match(layoutCss, /--sb-gutter-width:\s*20px;/);
+  assert.match(layoutCss, /--sb-doc-pad-right:\s*var\(--space-12\);/);
+  assert.match(layoutCss, /--sb-doc-pad-left:\s*var\(--sb-gutter-width\);/);
+  assert.match(specCss, /\.sb-doc\s*\{[\s\S]*padding:\s*var\(--sb-doc-pad-top\)\s+var\(--sb-doc-pad-right\)\s+var\(--sb-doc-pad-bottom\)\s+var\(--sb-doc-pad-left\);/);
+  assert.match(specCss, /\.sb-block-gutter\s*\{[\s\S]*left:\s*calc\(-1 \* var\(--sb-gutter-width\)\);[\s\S]*width:\s*var\(--sb-gutter-width\);/);
+});
+
+test('applyRootTheme propagates theme, theme-source, contrast, and font attributes to root and <html>', () => {
+  const makeAttrs = () => ({
+    map: {} as Record<string, string>,
+    setAttribute(k: string, v: string) {
+      this.map[k] = v;
+    },
+  });
+  const html = makeAttrs();
+  const bodyClasses = new Set<string>(['vscode-high-contrast']);
+  const root = {
+    ...makeAttrs(),
+    ownerDocument: {
+      documentElement: html,
+      body: { classList: { contains: (c: string) => bodyClasses.has(c) } },
+    },
+  };
+
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'large', theme: 'auto' }, 'dark');
+  assert.equal(root.map['data-theme'], 'dark');
+  assert.equal(html.map['data-theme'], 'dark');
+  assert.equal(root.map['data-theme-source'], 'auto');
+  assert.equal(html.map['data-theme-source'], 'auto');
+  assert.equal(root.map['data-contrast'], 'high');
+  assert.equal(html.map['data-contrast'], 'high');
+  assert.equal(html.map['data-font-size'], 'large');
+
+  // Explicit user override drops IDE high-contrast mode and updates both targets
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', theme: 'light', ideContrast: 'high' }, 'dark');
+  assert.equal(root.map['data-theme'], 'light');
+  assert.equal(html.map['data-theme'], 'light');
+  assert.equal(root.map['data-theme-source'], 'user');
+  assert.equal(html.map['data-theme-source'], 'user');
+  assert.equal(root.map['data-contrast'], 'standard');
+  assert.equal(html.map['data-contrast'], 'standard');
+  assert.equal(resolveEffectiveContrast({ theme: 'auto', ideContrast: 'high' }), 'high');
+});
+
+test('semantic.css includes High Contrast and Forced Colors accessibility rules and avoids --sb-surface-fg cycles', () => {
+  const semanticCss = readFileSync(join(STYLES_DIR, 'tokens/semantic.css'), 'utf8');
+  assert.match(semanticCss, /:root\[data-contrast="high"\]/);
+  assert.match(semanticCss, /body\.vscode-high-contrast/);
+  assert.match(semanticCss, /@media\s*\(forced-colors:\s*active\)/);
+  assert.doesNotMatch(semanticCss, /--sb-surface-fg:[^;]*var\(--sb-fg\)/);
+});
