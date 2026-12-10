@@ -45,6 +45,7 @@ export interface FileBrowserViewHost {
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
+  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
   discardChanges?(path?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
@@ -158,6 +159,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     initGitFolders: host.initGitFolders ? (paths, dontAsk) => host.initGitFolders!(paths, dontAsk) : undefined,
     setGitSetupDontAsk: host.setGitSetupDontAsk ? (v) => host.setGitSetupDontAsk!(v) : undefined,
     onGitStatusChanged: host.onGitStatusChanged ? (cb) => host.onGitStatusChanged!(cb) : undefined,
+    suggestCommitMessage: host.suggestCommitMessage ? () => host.suggestCommitMessage!() : undefined,
     commitAndPush: host.commitAndPush ? (opts) => host.commitAndPush!(opts) : undefined,
     discardChanges: host.discardChanges ? (path) => host.discardChanges!(path) : undefined,
     getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,

@@ -71,6 +71,7 @@ export interface SpecFilesViewDeps {
   getGitSetupState?(): Promise<unknown>;
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<unknown>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
+  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
   commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<unknown>;
   discardChanges?(path?: string): Promise<unknown>;
   getFileMtimes?(): Promise<Record<string, number>>;
@@ -282,6 +283,13 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
             case 'gitSetSetupDontAsk':
               await deps.setGitSetupDontAsk?.(Boolean(msg.value));
               return reply(true);
+            case 'gitSuggestCommitMessage':
+              return reply(
+                true,
+                deps.suggestCommitMessage
+                  ? await deps.suggestCommitMessage()
+                  : { message: 'Update specs' }
+              );
             case 'gitCommitAndPush':
               return reply(
                 true,
@@ -477,6 +485,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       initGitFolders: (paths, dontAskAgain) => callHost('gitInitFolders', { paths, dontAskAgain }),
       setGitSetupDontAsk: (value) => callHost('gitSetSetupDontAsk', { value }),
       onGitStatusChanged: on('gitStatusChanged'),
+      suggestCommitMessage: () => callHost('gitSuggestCommitMessage'),
       commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
       discardChanges: (path) => callHost('gitDiscardChanges', { path }),
       getFileMtimes: () => callHost('getFileMtimes'),
