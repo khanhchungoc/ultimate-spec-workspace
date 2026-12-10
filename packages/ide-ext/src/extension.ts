@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
@@ -29,6 +30,7 @@ import {
   type GitWorkingChange,
 } from './gitStatus';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
+import { createReviewSnipStore, MAX_SNIP_BYTES, type ReviewSnipStore } from './reviewSnips';
 import {
   createUndoHistoryStore,
   type UndoHistorySnapshot,
@@ -71,13 +73,6 @@ import {
 
 /** Dependency, build and cache folders left out of the link scan (hidden "." folders are too, except .github). */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'out', 'bin', 'obj', '__pycache__', '.vscode-test', '.spec-review']);
-/** Temporary review-mode snips (PNG crops) live here; the folder ignores itself in git. */
-const REVIEW_SNIP_DIR = '.spec-review/snips';
-/** Snip folder as a workspace-relative path (multi-root: under the first folder, prefixed like other paths). */
-function reviewSnipDirRel(): string {
-  const folders = vscode.workspace.workspaceFolders ?? [];
-  return folders.length > 1 ? `${folders[0].name}/${REVIEW_SNIP_DIR}` : REVIEW_SNIP_DIR;
-}
 /** The `git` program VS Code itself uses (its Git extension's setting), else `git` from PATH. */
 async function resolveGitPath(): Promise<string> {
   try {
@@ -862,6 +857,7 @@ const moveFollowers = new Set<(moves: { from: string; to: string }[]) => void>()
 
 /** Each spec's "last reviewed" copy (extension storage, outside the workspace); unset without a workspace. */
 let reviewedCopies: ReviewedCopyStore | undefined;
+let reviewSnipStore: ReviewSnipStore | undefined;
 /** Disk-backed undo history per file (extension storage, outside the workspace); unset without a workspace. */
 let undoHistoryStore: UndoHistoryStore | undefined;
 /** Starts deferred background services (Git move watcher, skill install prompt) on first use or idle. */
@@ -1324,11 +1320,10 @@ function bindSpecBrowserWebview(
   specOutboxes.set(panelWebview, outbox);
   let disposed = false;
   let readyFallback: ReturnType<typeof setTimeout> | undefined;
-  // Each panel saves review snips in its own folder so sessions never clear each other's images.
-  const snipDirRel = `${reviewSnipDirRel()}/s${++snipSessionCounter}`;
+  // Each panel saves review snips in its own app-data session folder so sessions never clear each other's images.
+  const snipSessionId = `s-${process.pid}-${++snipSessionCounter}`;
   const removeSnipFolder = () => {
-    const dir = resolveWorkspacePath(snipDirRel, fallbackRootDir);
-    if (dir) void fs.promises.rm(dir.resolved, { recursive: true, force: true }).catch(() => undefined);
+    void reviewSnipStore?.removeSession(snipSessionId).catch(() => undefined);
   };
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
@@ -1801,8 +1796,10 @@ function bindSpecBrowserWebview(
               getCommands: () => vscode.commands.getCommands(true),
               executeCommand: (cmd, ...args) => vscode.commands.executeCommand(cmd, ...args),
               writeClipboard: (text) => vscode.env.clipboard.writeText(text),
-              resolveFileUri: (relPath) => {
-                const resolvedTarget = resolveWorkspacePath(relPath, fallbackRootDir);
+              resolveFileUri: (filePath) => {
+                const snipPath = reviewSnipStore?.resolveSnipPath(filePath);
+                if (snipPath) return vscode.Uri.file(snipPath);
+                const resolvedTarget = resolveWorkspacePath(filePath, fallbackRootDir);
                 return resolvedTarget ? vscode.Uri.file(resolvedTarget.resolved) : null;
               },
             },
@@ -1817,19 +1814,23 @@ function bindSpecBrowserWebview(
         }
         case 'saveReviewSnip': {
           const name = String(msg.fileName ?? '');
-          const dirTarget = resolveWorkspacePath(snipDirRel, fallbackRootDir);
-          if (!/^[\w.-]+\.png$/.test(name) || !dirTarget) {
-            reply(false, undefined, 'Invalid snip name');
+          if (!reviewSnipStore) {
+            reply(false, undefined, 'Snip storage unavailable');
             break;
           }
-          await fs.promises.mkdir(dirTarget.resolved, { recursive: true });
-          // .gitignore sits in .spec-review/ (two levels above this session's folder).
-          const ignoreFile = path.join(path.dirname(path.dirname(dirTarget.resolved)), '.gitignore');
-          if (!(await statAsync(ignoreFile))) await fs.promises.writeFile(ignoreFile, '*\n', 'utf8');
-          const filePath = path.join(dirTarget.resolved, name);
-          markRecentlySaved(filePath);
-          await fs.promises.writeFile(filePath, Buffer.from(String(msg.pngBase64 ?? ''), 'base64'));
-          reply(true, `${snipDirRel}/${name}`);
+          const b64 = typeof msg.pngBase64 === 'string' ? msg.pngBase64 : '';
+          const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+          const estimated = Math.floor((b64.length * 3) / 4) - padding;
+          if (estimated > MAX_SNIP_BYTES) {
+            reply(false, undefined, 'Snip image exceeds the 10 MB size limit');
+            break;
+          }
+          try {
+            const savedPath = await reviewSnipStore.save(snipSessionId, name, Buffer.from(b64, 'base64'));
+            reply(true, savedPath);
+          } catch (err) {
+            reply(false, undefined, err instanceof Error ? err.message : 'Invalid snip name');
+          }
           break;
         }
         case 'savePastedAsset': {
@@ -3243,6 +3244,12 @@ export function activate(context: vscode.ExtensionContext) {
       lazyDirInFlight.clear();
     }
   });
+  const snipRootBase =
+    context.globalStorageUri?.fsPath ??
+    context.storageUri?.fsPath ??
+    path.join(os.tmpdir(), `ultimate-spec-explorer-${process.getuid?.() ?? 'user'}`);
+  reviewSnipStore = createReviewSnipStore(path.join(snipRootBase, 'review-snips'));
+  void reviewSnipStore.pruneExpired().catch(() => undefined);
   if (context.storageUri) {
     workspaceIndexPath = path.join(context.storageUri.fsPath, 'workspace-tree-cache.json');
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
