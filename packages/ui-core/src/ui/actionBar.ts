@@ -53,7 +53,7 @@ export type InlineFormatCommand =
   | 'ul'
   | 'ol';
 
-export type TableQuickAction = 'add-row-below' | 'add-col-right';
+export type TableQuickAction = 'add-row-below' | 'add-col-right' | 'copy-markdown';
 
 export interface ActionBarItem {
   id: string;
@@ -596,6 +596,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
       items: [
         { id: 'table:add-row-below', label: 'Add row', ariaLabel: 'Add table row', icon: 'row-add', iconOnly: true },
         { id: 'table:add-col-right', label: 'Add column', ariaLabel: 'Add table column', icon: 'col-add', iconOnly: true },
+        { id: 'table:copy-markdown', label: 'Copy table', ariaLabel: 'Copy table as Markdown', icon: 'copy', iconOnly: true },
         {
           id: 'submenu:freeze',
           label: 'Freeze',
