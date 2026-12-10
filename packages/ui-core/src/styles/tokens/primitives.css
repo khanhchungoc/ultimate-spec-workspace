@@ -4,10 +4,10 @@
  */
 :root,
 .sb-root {
-  /* Fonts: Inter Variable by default (`cv05`/`cv08` distinguish l and I);
-     Settings -> Font -> "VS Code" switches to the editor's own UI/code fonts. */
+  /* Fonts: Inter Variable by default for prose (`cv05`/`cv08` distinguish l and I) and OpenMono by default for code.
+     Settings -> Font and Code font override prose and code fonts independently. */
   --sb-font-ui: "Inter Variable", var(--sb-font-vscode, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
-  --sb-font-mono: "JetBrains Mono Variable", var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --sb-font-mono: "OpenMono", var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 
   /* Typography scale */
   --text-2xs: 10px;
@@ -88,10 +88,25 @@
   font-feature-settings: "cv05", "cv08";
 }
 
-:root[data-font="vscode"] {
+:root[data-font="vscode"],
+.sb-root[data-font="vscode"] {
   --sb-font-ui: var(--sb-font-vscode);
-  --sb-font-mono: var(--sb-font-mono-vscode);
   font-feature-settings: normal;
+}
+
+:root[data-code-font="open-mono"],
+.sb-root[data-code-font="open-mono"] {
+  --sb-font-mono: "OpenMono", var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+
+:root[data-code-font="jetbrains"],
+.sb-root[data-code-font="jetbrains"] {
+  --sb-font-mono: "JetBrains Mono Variable", var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+
+:root[data-code-font="vscode"],
+.sb-root[data-code-font="vscode"] {
+  --sb-font-mono: var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 }
 
 :root[data-font-size="small"],

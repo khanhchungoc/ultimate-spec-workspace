@@ -223,6 +223,25 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await page.locator('#sb-settings-btn').click();
     const settingsPop = page.locator('#sb-settings-pop');
     await assertWithinHostBounds(page, settingsPop, 'Settings popover');
+    await page.locator('#sb-settings-submenu-btn').hover();
+    const settingsSubmenu = page.locator('#sb-settings-submenu');
+    await assertWithinHostBounds(page, settingsSubmenu, 'Settings submenu');
+
+    const openMonoBtn = settingsSubmenu.locator('[data-code-font-opt="open-mono"]');
+    const jetBrainsBtn = settingsSubmenu.locator('[data-code-font-opt="jetbrains"]');
+    const vscodeCodeBtn = settingsSubmenu.locator('[data-code-font-opt="vscode"]');
+    const sbRoot = page.locator(`${HOST_SELECTOR} .sb-root`);
+    await expect(openMonoBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(sbRoot).toHaveAttribute('data-code-font', 'open-mono');
+
+    await jetBrainsBtn.click();
+    await expect(sbRoot).toHaveAttribute('data-code-font', 'jetbrains');
+
+    await page.locator('#sb-settings-btn').click();
+    await page.locator('#sb-settings-submenu-btn').hover();
+    await expect(jetBrainsBtn).toHaveAttribute('aria-pressed', 'true');
+    await vscodeCodeBtn.click();
+    await expect(sbRoot).toHaveAttribute('data-code-font', 'vscode');
   });
 
   test('h. @viewer @tables @comments cite for chat on a table row and resolving a comment in password-rules.md', async ({
