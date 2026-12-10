@@ -89,6 +89,32 @@ export function spliceBlockLines(
   return next.join(eol);
 }
 
+export function replaceFencedBlockContent(
+  originalText: string,
+  startLine: number,
+  endLine: number,
+  nextContent: string
+): { text: string; endLine: number } {
+  const eol = originalText.includes('\r\n') ? '\r\n' : '\n';
+  const lines = originalText.split(/\r?\n/);
+  const startIdx = Math.max(0, startLine - 1);
+  const endIdx = Math.max(startIdx, endLine - 1);
+  const openLine = lines[startIdx] ?? '```mermaid';
+  const closeLine = lines[endIdx] ?? '```';
+  const codeLines = nextContent.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+  const next = [
+    ...lines.slice(0, startIdx),
+    openLine,
+    ...codeLines,
+    closeLine,
+    ...lines.slice(endIdx + 1),
+  ];
+  return {
+    text: next.join(eol),
+    endLine: startIdx + 1 + codeLines.length + 1,
+  };
+}
+
 export function deleteBlockLines(originalText: string, startLine: number, endLine: number): string {
   const eol = originalText.includes('\r\n') ? '\r\n' : '\n';
   const lines = originalText.split(/\r?\n/);
