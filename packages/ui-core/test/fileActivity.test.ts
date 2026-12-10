@@ -198,3 +198,34 @@ test('doesChangeAffectVisibleTree checks root, expanded folders, and active filt
   assert.equal(doesChangeAffectVisibleTree(['collapsed/sub'], expanded, '   '), false);
   assert.equal(doesChangeAffectVisibleTree([], expanded, ''), false);
 });
+
+test('external rename or move suppresses deleted ghost row in both event orders', () => {
+  let t = 10_000;
+  const tracker = createFileActivityTracker(() => t);
+
+  // Delete then create in same folder (e.g. AI adds numeric prefix)
+  tracker.record('specs/in-life-advances.md', 'active.md', 'deleted');
+  t += 50;
+  tracker.record('specs/8.0-in-life-advances.md', 'active.md', 'created');
+  assert.deepEqual(tracker.deletedPaths(), []);
+  assert.equal(tracker.stateOf('specs/in-life-advances.md'), null);
+  assert.deepEqual(tracker.stateOf('specs/8.0-in-life-advances.md'), { kind: 'created', updating: true });
+
+  // Create then delete across folders (file moved to another folder)
+  t += 3000;
+  tracker.record('archive/repayments.md', 'active.md', 'created');
+  t += 80;
+  tracker.record('specs/repayments.md', 'active.md', 'deleted');
+  assert.deepEqual(tracker.deletedPaths(), []);
+  assert.equal(tracker.stateOf('specs/repayments.md'), null);
+  assert.deepEqual(tracker.stateOf('archive/repayments.md'), { kind: 'created', updating: true });
+
+  // Genuine delete with no matching create within the rename window still shows as deleted
+  t += 3000;
+  tracker.record('specs/removed.md', 'active.md', 'deleted');
+  t += 2500;
+  tracker.record('specs/unrelated.md', 'active.md', 'created');
+  assert.deepEqual(tracker.deletedPaths(), ['specs/removed.md']);
+  assert.deepEqual(tracker.stateOf('specs/removed.md'), { kind: 'deleted', updating: true });
+});
+

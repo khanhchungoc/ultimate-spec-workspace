@@ -6,6 +6,7 @@
  * deleted files, dismissed).
  */
 export const UPDATING_WINDOW_MS = 5000;
+export const RENAME_WINDOW_MS = 2000;
 export const DEFAULT_MAX_TRACKED_PATHS = 1000;
 
 export type FileActivityKind = 'created' | 'changed' | 'deleted';
@@ -58,6 +59,35 @@ function mergeKind(prev: FileActivityKind | undefined, next: FileActivityKind): 
   return prev === 'created' ? null : 'deleted';
 }
 
+function splitPathParts(p: string): { dir: string; base: string; stem: string; ext: string } {
+  const slash = p.lastIndexOf('/');
+  const dir = slash === -1 ? '' : p.slice(0, slash);
+  const base = slash === -1 ? p : p.slice(slash + 1);
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 ? base.slice(dot).toLowerCase() : '';
+  const stem = (dot > 0 ? base.slice(0, dot) : base).toLowerCase();
+  return { dir, base, stem, ext };
+}
+
+/**
+ * Scores how likely `deletedPath` was renamed or moved to `createdPath`.
+ * Returns 0 when the two paths do not look like a rename or move.
+ */
+function renameMatchScore(deletedPath: string, createdPath: string): number {
+  if (deletedPath === createdPath) return 0;
+  const a = splitPathParts(deletedPath);
+  const b = splitPathParts(createdPath);
+  if (a.base.toLowerCase() === b.base.toLowerCase()) return 4;
+  if (a.ext !== b.ext) return 0;
+  const stemOverlap =
+    a.stem.length >= 3 &&
+    b.stem.length >= 3 &&
+    (a.stem.includes(b.stem) || b.stem.includes(a.stem));
+  if (a.dir === b.dir && stemOverlap) return 3;
+  if (stemOverlap) return 1;
+  return 0;
+}
+
 export function createFileActivityTracker(
   now: () => number = Date.now,
   maxPaths: number = DEFAULT_MAX_TRACKED_PATHS,
@@ -65,6 +95,7 @@ export function createFileActivityTracker(
   const lastEvent = new Map<string, number>();
   const kinds = new Map<string, FileActivityKind>();
   const unseen = new Set<string>();
+  const pairedCreated = new Set<string>();
   const isUpdating = (path: string) => {
     const t = lastEvent.get(path);
     return t !== undefined && now() - t < UPDATING_WINDOW_MS;
@@ -74,6 +105,27 @@ export function createFileActivityTracker(
     if (!kind) return null;
     const updating = isUpdating(path);
     return updating || unseen.has(path) ? { kind, updating } : null;
+  };
+  const findBestCounterpart = (path: string, targetKind: 'deleted' | 'created', at: number): string | null => {
+    let bestPath: string | null = null;
+    let bestScore = 0;
+    let bestDelta = Infinity;
+    for (const [candidate, candidateKind] of kinds.entries()) {
+      if (candidateKind !== targetKind) continue;
+      if (targetKind === 'created' && pairedCreated.has(candidate)) continue;
+      const ts = lastEvent.get(candidate);
+      if (ts === undefined) continue;
+      const delta = Math.abs(at - ts);
+      if (delta > RENAME_WINDOW_MS) continue;
+      const score =
+        targetKind === 'deleted' ? renameMatchScore(candidate, path) : renameMatchScore(path, candidate);
+      if (score > bestScore || (score > 0 && score === bestScore && delta < bestDelta)) {
+        bestPath = candidate;
+        bestScore = score;
+        bestDelta = delta;
+      }
+    }
+    return bestPath;
   };
   const evictIfNeeded = () => {
     if (maxPaths <= 0) return;
@@ -91,6 +143,7 @@ export function createFileActivityTracker(
       kinds.delete(oldestPath);
       lastEvent.delete(oldestPath);
       unseen.delete(oldestPath);
+      pairedCreated.delete(oldestPath);
     }
   };
   return {
@@ -100,7 +153,26 @@ export function createFileActivityTracker(
         kinds.delete(path);
         lastEvent.delete(path);
         unseen.delete(path);
+        pairedCreated.delete(path);
         return;
+      }
+      if (merged === 'deleted') {
+        const createdMatch = findBestCounterpart(path, 'created', at);
+        if (createdMatch) {
+          pairedCreated.add(createdMatch);
+          kinds.delete(path);
+          lastEvent.delete(path);
+          unseen.delete(path);
+          return;
+        }
+      } else if (merged === 'created') {
+        const deletedMatch = findBestCounterpart(path, 'deleted', at);
+        if (deletedMatch) {
+          kinds.delete(deletedMatch);
+          lastEvent.delete(deletedMatch);
+          unseen.delete(deletedMatch);
+          pairedCreated.add(path);
+        }
       }
       kinds.set(path, merged);
       lastEvent.set(path, Math.max(at, lastEvent.get(path) ?? at));
@@ -124,6 +196,7 @@ export function createFileActivityTracker(
       if (!isUpdating(path)) {
         kinds.delete(path);
         lastEvent.delete(path);
+        pairedCreated.delete(path);
       }
     },
     deletedPaths() {
@@ -141,12 +214,14 @@ export function createFileActivityTracker(
           kinds.delete(path);
           lastEvent.delete(path);
           unseen.delete(path);
+          pairedCreated.delete(path);
           removed = true;
         }
       }
       for (const path of [...lastEvent.keys()]) {
         if (!kinds.has(path)) {
           lastEvent.delete(path);
+          pairedCreated.delete(path);
         }
       }
       return removed;
