@@ -178,22 +178,45 @@ test('walkSpecTree shallow mode reads only root and expandedDirs (plus ancestors
   assert.equal(fullByName.get('archive')?.children?.[0]?.name, '2025');
 });
 
-test('walkSpecTree marks symlinked directories with symlink: true', async () => {
+test('walkSpecTree marks symlinked directories, child directories, and files with symlink: true', async () => {
   const root = makeTempDir('spec-tree-symlink-root-');
   const targetDir = makeTempDir('spec-tree-symlink-target-');
+  const childTargetDir = makeTempDir('spec-tree-symlink-child-');
   try {
     await fs.promises.writeFile(path.join(targetDir, 'linked.md'), '# Linked\n', 'utf8');
+    await fs.promises.writeFile(path.join(childTargetDir, 'child.md'), '# Child\n', 'utf8');
     await fs.promises.mkdir(path.join(root, 'regular'), { recursive: true });
     await fs.promises.writeFile(path.join(root, 'regular', 'doc.md'), '# Regular\n', 'utf8');
     if (!trySymlink(targetDir, path.join(root, 'linked-folder'), 'dir')) return;
+    if (!trySymlink(childTargetDir, path.join(root, 'regular', 'child-linked-folder'), 'dir')) return;
+    const hasFileSymlink = trySymlink(
+      path.join(targetDir, 'linked.md'),
+      path.join(root, 'regular', 'linked-file.md'),
+      'file'
+    );
 
     const tree = await walkSpecTree(root, root);
     const byName = new Map(tree.map((n) => [n.name, n]));
     assert.equal(byName.get('linked-folder')?.symlink, true);
     assert.equal(byName.get('regular')?.symlink, undefined);
+    const regularChildren = new Map((byName.get('regular')?.children ?? []).map((n) => [n.name, n]));
+    assert.equal(regularChildren.get('child-linked-folder')?.symlink, true);
+    if (hasFileSymlink) {
+      assert.equal(regularChildren.get('linked-file.md')?.symlink, true);
+      assert.equal(regularChildren.get('doc.md')?.symlink, undefined);
+    }
+
+    // Also verify depth=1 (lazy dir expansion) preserves symlink on child dirs and files.
+    const lazyChildren = await walkSpecTree(path.join(root, 'regular'), root, '', () => false, 1);
+    const lazyByName = new Map(lazyChildren.map((n) => [n.name, n]));
+    assert.equal(lazyByName.get('child-linked-folder')?.symlink, true);
+    if (hasFileSymlink) {
+      assert.equal(lazyByName.get('linked-file.md')?.symlink, true);
+    }
   } finally {
     await fs.promises.rm(root, { recursive: true, force: true });
     await fs.promises.rm(targetDir, { recursive: true, force: true });
+    await fs.promises.rm(childTargetDir, { recursive: true, force: true });
   }
 });
 

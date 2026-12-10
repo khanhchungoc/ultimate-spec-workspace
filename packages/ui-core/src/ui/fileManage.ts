@@ -254,6 +254,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       select([]);
       return false;
     }
+    if (doc.activeElement !== row.el && !row.el.contains(doc.activeElement)) {
+      row.el.focus?.({ preventScroll: true });
+    }
     if (e.metaKey || e.ctrlKey) {
       if (selection.has(row.path)) selection.delete(row.path);
       else selection.add(row.path);
@@ -702,15 +705,16 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   treeEl.addEventListener('keydown', (e) => {
     if (editing || e.isComposing) return;
-    const row = rowOf(e.target);
+    const row = rowOf(e.target) ?? (selection.size > 0 ? findRowByPath([...selection][0]) : null);
     const mod = isMac ? e.metaKey : e.ctrlKey;
     const key = e.key.toLowerCase();
     let handled = true;
     if (e.key === 'Escape' && selection.size > 0) select([]);
     else if (!row) handled = false;
     else if (e.key === 'F2') actions.rename(row);
-    else if (e.key === 'Delete' || (isMac && e.metaKey && e.key === 'Backspace')) actions.delete(row);
-    else if (mod && !e.shiftKey && !e.altKey && key === 'c') actions.copy(row);
+    else if (e.key === 'Delete' || (isMac && e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey)) {
+      actions.delete(row);
+    } else if (mod && !e.shiftKey && !e.altKey && key === 'c') actions.copy(row);
     else if (mod && !e.shiftKey && !e.altKey && key === 'x') actions.cut(row);
     else if (mod && !e.shiftKey && !e.altKey && key === 'v') actions.paste(row);
     else if (mod && !e.shiftKey && !e.altKey && key === 'd') actions.duplicate(row);
