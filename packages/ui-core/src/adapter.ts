@@ -110,6 +110,15 @@ export type GitSelectionLogResult =
   | { status: 'not-repo' }
   | { status: 'no-git' };
 
+export type LocalSnapshotSource = 'save' | 'external';
+
+export interface LocalSnapshotInfo {
+  id: string;
+  /** ISO 8601 timestamp when the snapshot was captured. */
+  savedAt: string;
+  source: LocalSnapshotSource;
+}
+
 /** History of one file. `not-repo`: not in a Git repository; `no-git`: Git is not available. */
 export type GitLogResult =
   | {
@@ -119,6 +128,8 @@ export type GitLogResult =
       /** The file on disk differs from the last commit. */
       changedSinceHead: boolean;
       hasMore: boolean;
+      /** Uncommitted local snapshots (newest first), cleared once committed. */
+      localSnapshots?: LocalSnapshotInfo[];
     }
   | { status: 'not-repo' }
   | { status: 'no-git' };

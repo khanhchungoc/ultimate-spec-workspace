@@ -2,7 +2,7 @@
  * Version History tab (right panel): lists the commits that changed the open file.
  * Knows nothing about diffs: it reports the picked commit through `onSelect`.
  */
-import type { GitCommitInfo, GitLogResult, GitSelectionLogResult } from '../adapter.ts';
+import type { GitCommitInfo, GitLogResult, GitSelectionLogResult, LocalSnapshotInfo } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { iconSvg } from './icons.ts';
 
@@ -16,11 +16,23 @@ export type HistoryState =
   | {
       kind: 'ready';
       commits: GitCommitInfo[];
+      localSnapshots?: LocalSnapshotInfo[];
       changedSinceHead: boolean;
       hasMore: boolean;
       loadingMore: boolean;
       moreError?: string;
     };
+
+function snapshotToCommit(snap: LocalSnapshotInfo): GitCommitInfo {
+  const isSave = snap.source === 'save';
+  return {
+    hash: snap.id,
+    shortHash: 'draft',
+    subject: isSave ? 'Saved in Spec Browser' : 'External edit',
+    authorName: isSave ? 'Local save' : 'External',
+    authorDate: snap.savedAt,
+  };
+}
 
 /** "just now", "5 minutes ago", "3 days ago", "2 months ago", "1 year ago". */
 export function formatRelativeDate(iso: string, now: number): string {
@@ -96,7 +108,8 @@ export function renderHistoryHtml(
     case 'ready':
       break;
   }
-  if (state.commits.length === 0) {
+  const localSnapshots = scope ? [] : (state.localSnapshots ?? []);
+  if (state.commits.length === 0 && localSnapshots.length === 0) {
     return (
       scopeBar +
       messageHtml(
@@ -107,8 +120,8 @@ export function renderHistoryHtml(
     );
   }
   const rows: string[] = [];
-  const headHash = state.commits[0].hash;
-  if (state.changedSinceHead) {
+  if (state.changedSinceHead && state.commits.length > 0) {
+    const headHash = state.commits[0].hash;
     const selected = selectedHash === '__since_head__';
     rows.push(
       `<li class="sb-history-item sb-history-item-uncommitted${selected ? ' is-selected' : ''}">` +
@@ -120,6 +133,27 @@ export function renderHistoryHtml(
           : `<span class="sb-history-badge sb-history-badge-uncommitted">Uncommitted</span>`) +
         `</span>` +
         `<span class="sb-history-meta">Compare working copy with latest commit</span>` +
+        `</button></li>`
+    );
+  }
+  for (const snap of localSnapshots) {
+    const isSel = selectedHash === snap.id;
+    const label = snap.source === 'save' ? 'Saved in Spec Browser' : 'External edit';
+    const fullDate = formatFullDate(snap.savedAt);
+    const badgeHtml = isSel
+      ? `<span class="sb-history-exit-hint" title="Click again to exit compare">Exit ${iconSvg('close', 11)}</span>`
+      : `<span class="sb-history-badge sb-history-badge-uncommitted">Uncommitted</span>`;
+    rows.push(
+      `<li class="sb-history-item sb-history-item-uncommitted${isSel ? ' is-selected' : ''}">` +
+        `<button type="button" class="sb-history-row sb-history-local-snapshot${isSel ? ' is-selected' : ''}" data-history-hash="${escapeHtml(snap.id)}" data-history-local="true" aria-pressed="${isSel}" title="${escapeHtml(label)}">` +
+        `<span class="sb-history-row-head">` +
+        `<span class="sb-history-subject">${escapeHtml(label)}</span>` +
+        badgeHtml +
+        `</span>` +
+        `<span class="sb-history-meta">` +
+        `<span class="sb-history-meta-author">${escapeHtml(snap.source === 'save' ? 'Local save' : 'External')} · ` +
+        `<time datetime="${escapeHtml(snap.savedAt)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(snap.savedAt, now))}</time></span>` +
+        `</span>` +
         `</button></li>`
     );
   }
@@ -230,7 +264,14 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
         if (destroyed || mySeq !== seq) return;
         state =
           res.status === 'ok'
-            ? { kind: 'ready', commits: res.commits, changedSinceHead: res.changedSinceHead, hasMore: res.hasMore, loadingMore: false }
+            ? {
+                kind: 'ready',
+                commits: res.commits,
+                localSnapshots: 'localSnapshots' in res && Array.isArray(res.localSnapshots) ? res.localSnapshots : [],
+                changedSinceHead: res.changedSinceHead,
+                hasMore: res.hasMore,
+                loadingMore: false,
+              }
             : { kind: res.status };
         render();
         if (res.status === 'not-repo') opts.onNotRepo?.();
@@ -282,6 +323,21 @@ export function createHistoryPanel(doc: Document, opts: HistoryPanelOptions): Hi
     const btn = target.closest<HTMLElement>('[data-history-hash]');
     const hash = btn?.dataset.historyHash;
     if (!hash || state.kind !== 'ready') return;
+    if (btn?.dataset.historyLocal === 'true') {
+      const snaps = state.localSnapshots ?? [];
+      const snapIdx = snaps.findIndex((s) => s.id === hash);
+      if (selected === hash || snapIdx < 0) {
+        opts.onSelect(null);
+        return;
+      }
+      const commit = snapshotToCommit(snaps[snapIdx]);
+      const prevCommit =
+        snapIdx + 1 < snaps.length
+          ? snapshotToCommit(snaps[snapIdx + 1])
+          : state.commits[0] ?? null;
+      opts.onSelect(commit, { prevCommit, isSinceHead: false });
+      return;
+    }
     const isSinceHead = btn?.dataset.historySinceHead === 'true';
     const selKey = isSinceHead ? '__since_head__' : hash;
     const idx = state.commits.findIndex((c) => c.hash === hash);

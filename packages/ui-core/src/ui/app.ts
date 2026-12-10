@@ -8098,12 +8098,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         } else {
           targetText = await git.getFileAtCommit(path, commit.hash);
-          const prevRef = meta?.prevCommit ? meta.prevCommit.hash : `${commit.hash}~1`;
-          try {
-            baseText = await git.getFileAtCommit(path, prevRef);
-          } catch {
-            // Root commit or file added in this commit: no previous version, show all as added.
+          const prevRef = meta?.prevCommit
+            ? meta.prevCommit.hash
+            : commit.hash.startsWith('local:')
+              ? null
+              : `${commit.hash}~1`;
+          if (!prevRef) {
             baseText = '';
+          } else {
+            try {
+              baseText = await git.getFileAtCommit(path, prevRef);
+            } catch {
+              // Root commit or file added in this commit: no previous version, show all as added.
+              baseText = '';
+            }
           }
         }
       } catch (err) {
