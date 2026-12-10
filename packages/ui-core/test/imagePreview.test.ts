@@ -236,17 +236,39 @@ test('mountImagePreview renders .svg and .png via native <img> (never <svg> or <
     stage.dispatchEvent('pointerup', {});
     assert.equal(imgs[0].style.transform, 'translate(30px, 15px) scale(1)');
 
-    // Wheel zoom
-    stage.dispatchEvent('wheel', { deltaY: -100 });
+    // Plain scrollwheel pans vertically and horizontally (including Shift+wheel)
+    stage.dispatchEvent('wheel', { deltaX: 20, deltaY: 10 });
+    assert.equal(imgs[0].style.transform, 'translate(10px, 5px) scale(1)');
+    stage.dispatchEvent('wheel', { deltaX: 0, deltaY: 15, shiftKey: true });
+    assert.equal(imgs[0].style.transform, 'translate(-5px, 5px) scale(1)');
+
+    // Ctrl+wheel zooms
+    stage.dispatchEvent('wheel', { ctrlKey: true, deltaY: -100 });
     assert.equal(zoomLabel.textContent, '125%');
 
-    // Review mode disables pointer panning so citation snip-box works cleanly
+    // Review (citation) mode: plain left-drag does not pan (preserves snip-box)
     handle.setReviewMode?.(true);
     const transformBeforeReviewDrag = imgs[0].style.transform;
     stage.dispatchEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 });
     stage.dispatchEvent('pointermove', { clientX: 50, clientY: 50 });
     stage.dispatchEvent('pointerup', {});
     assert.equal(imgs[0].style.transform, transformBeforeReviewDrag);
+
+    // Review mode: scrollwheel pan & Ctrl+wheel zoom still work
+    stage.dispatchEvent('wheel', { deltaX: -10, deltaY: -5 });
+    assert.equal(imgs[0].style.transform, 'translate(5px, 10px) scale(1.25)');
+    stage.dispatchEvent('wheel', { ctrlKey: true, deltaY: -100 });
+    assert.equal(zoomLabel.textContent, '156%');
+
+    // Review mode: Spacebar + mouse drag pans
+    doc.dispatchEvent('keydown', { code: 'Space', key: ' ' });
+    assert.equal(stage.classList.contains('is-space-panning'), true);
+    stage.dispatchEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 });
+    stage.dispatchEvent('pointermove', { clientX: 35, clientY: 25 });
+    stage.dispatchEvent('pointerup', {});
+    doc.dispatchEvent('keyup', { code: 'Space', key: ' ' });
+    assert.equal(stage.classList.contains('is-space-panning'), false);
+    assert.equal(imgs[0].style.transform, 'translate(30px, 25px) scale(1.56)');
 
     // Reset restores zoom=1 and pan=(0,0)
     resetBtn.click();
@@ -395,8 +417,10 @@ test('openImageLightbox supports zoom/pan/reset, Escape cleanup, and external op
   stage.dispatchEvent('pointerup', {});
   assert.equal(lightboxImg.style.transform, 'translate(40px, 25px) scale(0.75)');
 
-  // Wheel zoom in
-  stage.dispatchEvent('wheel', { deltaY: -100 });
+  // Wheel pan (horizontal & vertical) and Ctrl+wheel zoom in
+  stage.dispatchEvent('wheel', { deltaX: 10, deltaY: 5 });
+  assert.equal(lightboxImg.style.transform, 'translate(30px, 20px) scale(0.75)');
+  stage.dispatchEvent('wheel', { ctrlKey: true, deltaY: -100 });
   assert.equal(zoomLabel.textContent, '94%');
 
   // Reset restores zoom=1 and pan=(0,0)
