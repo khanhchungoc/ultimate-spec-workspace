@@ -1107,11 +1107,6 @@ body::-webkit-scrollbar-button,
   border-radius: var(--radius-sm);
 }
 
-.sb-tree-dir:hover + .sb-tree-children::before,
-.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover)::before {
-  background: color-mix(in srgb, var(--sb-accent) 46%, var(--sb-tree-guide));
-}
-
 .sb-tree-item.active {
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   background: var(--sb-row-tint);
@@ -1818,6 +1813,27 @@ body::-webkit-scrollbar-button,
 
 .sb-tree-dir.is-active-parent + .sb-tree-children::before {
   background: var(--sb-guide-highlight);
+}
+
+/* Hovering a file or folder highlights its owning folder's vertical guide line
+   clearly (2px accent) and tints the parent folder's icon/chevron so the user
+   can trace ownership at a glance. */
+.sb-tree-dir:hover + .sb-tree-children::before,
+.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover)::before {
+  width: 2px;
+  background: var(--sb-accent);
+  opacity: 1;
+}
+
+.sb-tree-children:has(> .sb-tree-dir:hover)::before {
+  width: 2px;
+  background: color-mix(in srgb, var(--sb-accent) 65%, var(--sb-tree-guide));
+  opacity: 1;
+}
+
+.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:hover) .sb-tree-folder-icon,
+.sb-tree-dir:has(+ .sb-tree-children > .sb-tree-item:hover) .sb-tree-chevron {
+  color: var(--sb-accent);
 }
 
 .sb-tree-hidden-toggle {

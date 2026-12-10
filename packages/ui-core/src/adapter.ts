@@ -33,6 +33,8 @@ export interface UserSettings {
   diffMode?: 'sticky' | 'flash';
   /** Experimental: track and highlight outside changes since last review (default off). */
   outsideChangeHighlights?: boolean;
+  /** Experimental: make bookmarked folders browseable in place and act as drag-to-move targets (default off). */
+  pinnedBookmarks?: boolean;
   /** File tree sort order: alphabetical by name (default) or most recently updated first. */
   fileSort?: 'name' | 'updated';
   /** Workspace-relative file or folder paths hidden from the sidebar view by the user. */

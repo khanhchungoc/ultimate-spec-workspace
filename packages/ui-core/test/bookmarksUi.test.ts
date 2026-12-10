@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BOOKMARKS_MIN_HEIGHT,
   clampBookmarksHeight,
+  createBookmarksPane,
   defaultBookmarksHeight,
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
@@ -16,7 +17,7 @@ import {
   renderSuggestionsHtml,
   renderWithinBannerHtml,
 } from '../src/ui/addressBar.ts';
-import type { Bookmark, BookmarkFolder, BookmarkTreeNode } from '../src/bookmarks.ts';
+import { buildBookmarkTree, type Bookmark, type BookmarkFolder, type BookmarkTreeNode } from '../src/bookmarks.ts';
 import type { SuggestGroup, SuggestItem } from '../src/search.ts';
 
 const ROOT = '/workspace';
@@ -258,6 +259,7 @@ test('looksLikePath distinguishes paths from free-text queries', () => {
 type Handler = (e: unknown) => void;
 class StubEl {
   children = new Map<string, StubEl>();
+  style: Record<string, string> = {};
   listeners = new Map<string, Handler[]>();
   attrs = new Map<string, string>();
   classes = new Set<string>();
@@ -1029,4 +1031,174 @@ test('createAddressBar loads lazy folder children and handles errors and stale r
   assert.match(dropdown.innerHTML, /Could not load folder/);
   bar.destroy();
 });
+
+test('renderBookmarkTreeHtml renders browseable pinned folders only when pinnedMode is enabled', () => {
+  const dirBm = makeBookmark({ id: 'b-dir', absPath: '/workspace/specs', label: 'Specs', kind: 'dir' });
+  const fileBm = makeBookmark({ id: 'b-file', absPath: '/workspace/README.md', label: 'README', kind: 'file' });
+  const tree = buildBookmarkTree([], [dirBm, fileBm]);
+  const fileTree = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir' as const,
+      children: [
+        {
+          name: 'auth',
+          path: 'specs/auth',
+          kind: 'dir' as const,
+          children: [{ name: 'login.md', path: 'specs/auth/login.md', kind: 'file' as const }],
+        },
+        { name: 'overview.md', path: 'specs/overview.md', kind: 'file' as const },
+      ],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' as const },
+  ];
+  const knownPaths = new Set(['specs', 'specs/auth', 'specs/auth/login.md', 'specs/overview.md', 'README.md']);
+
+  // Flag OFF: standard flat bookmark button, no toggle-pinned-dir, regular file icon for files.
+  const offHtml = renderBookmarkTreeHtml(tree, {
+    workspaceRoot: ROOT,
+    knownPaths,
+    pinnedMode: false,
+    fileTree,
+  });
+  assert.doesNotMatch(offHtml, /toggle-pinned-dir/);
+  assert.match(offHtml, /data-bm-action="open-bookmark" data-bookmark-id="b-dir"/);
+  assert.match(offHtml, /sb-bm-icon[\s\S]*?M15 2H6/);
+
+  // Flag ON (collapsed): folder shows toggle-pinned-dir and data-ws-dir-path.
+  const onCollapsed = renderBookmarkTreeHtml(tree, {
+    workspaceRoot: ROOT,
+    knownPaths,
+    pinnedMode: true,
+    fileTree,
+    expandedPinnedDirs: new Set(),
+  });
+  assert.match(onCollapsed, /data-bm-action="toggle-pinned-dir"/);
+  assert.match(onCollapsed, /data-ws-dir-path="specs"/);
+  assert.doesNotMatch(onCollapsed, /overview\.md/);
+
+  // Flag ON (expanded): renders child folders and files in place, highlighting activePath.
+  const onExpanded = renderBookmarkTreeHtml(tree, {
+    workspaceRoot: ROOT,
+    knownPaths,
+    pinnedMode: true,
+    fileTree,
+    activePath: 'specs/overview.md',
+    expandedPinnedDirs: new Set(['b-dir:specs', 'b-dir:specs/auth']),
+  });
+  assert.match(onExpanded, /data-ws-file-path="specs\/overview\.md"/);
+  assert.match(onExpanded, /sb-bm-ws-file is-active/);
+  assert.match(onExpanded, /data-ws-file-path="specs\/auth\/login\.md"/);
+});
+
+test('createBookmarksPane in pinnedMode expands folders, opens files, moves on folder drop, and pins on body drop', () => {
+  const openedFiles: string[] = [];
+  const moved: Array<{ paths: string[]; targetDir: string; copy?: boolean }> = [];
+  const pinned: Array<{ paths: string[]; targetFolderId?: string }> = [];
+
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+
+  const pane = createBookmarksPane(doc, {
+    openBookmark: () => {},
+    createFolder: () => {},
+    renameBookmark: () => {},
+    removeBookmark: () => {},
+    renameFolder: () => {},
+    deleteFolder: () => {},
+    moveBookmark: () => {},
+    moveFolder: () => {},
+    openFile: (p) => openedFiles.push(p),
+    moveTreePaths: (paths, targetDir, copy) => moved.push({ paths, targetDir, copy }),
+    pinTreePaths: (paths, targetFolderId) => pinned.push({ paths, targetFolderId }),
+  });
+
+  const dirBm = makeBookmark({ id: 'b-dir', absPath: '/workspace/specs', label: 'Specs', kind: 'dir' });
+  const fileTree = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir' as const,
+      children: [{ name: 'overview.md', path: 'specs/overview.md', kind: 'file' as const }],
+    },
+    { name: 'draft.md', path: 'draft.md', kind: 'file' as const },
+  ];
+  pane.setState({ open: true });
+  pane.setData({
+    bookmarks: [dirBm],
+    folders: [],
+    workspaceRoot: ROOT,
+    knownPaths: new Set(['specs', 'specs/overview.md', 'draft.md']),
+    pinnedMode: true,
+    fileTree,
+    activePath: '',
+  });
+
+  const body = (pane.el as unknown as StubEl).querySelector('.sb-fb-bookmarks-body');
+  // Toggle pinned folder open.
+  body.fire('click', {
+    target: {
+      dataset: { bmAction: 'toggle-pinned-dir', pinnedKey: 'b-dir:specs', wsDirPath: 'specs' },
+      closest(sel: string) {
+        return sel === '[data-bm-action]' ? this : null;
+      },
+    },
+  });
+  assert.match(body.innerHTML, /overview\.md/);
+
+  // Click child file opens it.
+  body.fire('click', {
+    target: {
+      dataset: { bmAction: 'open-ws-file', wsFilePath: 'specs/overview.md' },
+      closest(sel: string) {
+        return sel === '[data-bm-action]' ? this : null;
+      },
+    },
+  });
+  assert.deepEqual(openedFiles, ['specs/overview.md']);
+
+  // Dropping a workspace file onto a pinned folder moves it there.
+  body.fire('drop', {
+    altKey: false,
+    preventDefault() {},
+    dataTransfer: {
+      types: ['application/x-spec-browser-paths'],
+      getData(mime: string) {
+        return mime === 'application/x-spec-browser-paths' ? JSON.stringify(['draft.md']) : '';
+      },
+    },
+    target: {
+      dataset: { wsDirPath: 'specs' },
+      closest(sel: string) {
+        return sel === '[data-ws-dir-path]' ? this : null;
+      },
+    },
+  });
+  assert.deepEqual(moved, [{ paths: ['draft.md'], targetDir: 'specs', copy: false }]);
+
+  // Dropping a workspace file onto the bookmarks background pins it.
+  body.fire('drop', {
+    altKey: false,
+    preventDefault() {},
+    dataTransfer: {
+      types: ['application/x-spec-browser-paths'],
+      getData(mime: string) {
+        return mime === 'application/x-spec-browser-paths' ? JSON.stringify(['draft.md']) : '';
+      },
+    },
+    target: {
+      dataset: {},
+      closest() {
+        return null;
+      },
+    },
+  });
+  assert.deepEqual(pinned, [{ paths: ['draft.md'], targetFolderId: undefined }]);
+});
+
 
