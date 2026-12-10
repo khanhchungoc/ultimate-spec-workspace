@@ -11,6 +11,7 @@ import { createSpecTabRegistry } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
+import { OFFICE_EXTERNAL_EXTENSIONS, SAFE_EXTERNAL_EXTENSIONS, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { safePostMessage } from './webviewPost';
@@ -135,34 +136,6 @@ const PREVIEWABLE_EXTENSIONS = new Set([
 ]);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
-/**
- * Office documents the spec browser cannot show: they open in their own app
- * (Word, PowerPoint...), unless VS Code has a viewer for them (see opensInVsCodeViewer).
- */
-const OFFICE_EXTERNAL_EXTENSIONS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsm', '.pdf', '.vsd', '.vsdx']);
-/**
- * Explicit allowlist of safe document/media extensions that the webview may ask the OS to open.
- * Blocks executables, scripts, shortcuts, and installers (.exe, .bat, .cmd, .ps1, .sh, .vbs, .js, .msi, .lnk, .url, etc.).
- */
-const SAFE_EXTERNAL_EXTENSIONS = new Set([
-  ...OFFICE_EXTERNAL_EXTENSIONS,
-  '.xlsx',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.webp',
-  '.svg',
-  '.bmp',
-  '.ico',
-  '.avif',
-  '.csv',
-  '.tsv',
-  '.eml',
-  '.msg',
-  '.txt',
-  '.md',
-]);
 const PROTECTED_CONFIG_DIRS = new Set(['.git', '.vscode']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
@@ -1655,11 +1628,40 @@ function bindSpecBrowserWebview(
         }
         case 'openExternalUrl': {
           const rawUrl = msg.url;
-          if (typeof rawUrl !== 'string' || !/^(https?:|mailto:)/i.test(rawUrl.trim())) {
+          if (typeof rawUrl !== 'string') {
             reply(false, undefined, 'Blocked external URL with disallowed scheme');
             break;
           }
-          await vscode.env.openExternal(vscode.Uri.parse(rawUrl.trim()));
+          const trimmed = rawUrl.trim();
+          if (/^file:/i.test(trimmed)) {
+            const resolved = resolveSafeLocalFileUrl(trimmed);
+            if (!resolved.ok) {
+              void vscode.window.showWarningMessage(resolved.error);
+              reply(false, undefined, resolved.error);
+              break;
+            }
+            const stat = await statAsync(resolved.fsPath);
+            if (!stat?.isFile()) {
+              const errMsg = `File not found: ${resolved.fsPath}`;
+              void vscode.window.showWarningMessage(errMsg);
+              reply(false, undefined, errMsg);
+              break;
+            }
+            const opened = await vscode.env.openExternal(vscode.Uri.file(resolved.fsPath));
+            if (!opened) {
+              const errMsg = `Could not open file: ${resolved.fsPath}`;
+              void vscode.window.showWarningMessage(errMsg);
+              reply(false, undefined, errMsg);
+              break;
+            }
+            reply(true);
+            break;
+          }
+          if (!/^(https?:|mailto:)/i.test(trimmed)) {
+            reply(false, undefined, 'Blocked external URL with disallowed scheme');
+            break;
+          }
+          await vscode.env.openExternal(vscode.Uri.parse(trimmed));
           reply(true);
           break;
         }
