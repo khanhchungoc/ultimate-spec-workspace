@@ -1,0 +1,27 @@
+/*
+ * Layout, gutter, and Markdown viewer geometry tokens.
+ * Compact side paddings maximize horizontal reading width on split VS Code panes.
+ */
+:root,
+.sb-root {
+  --sb-toolbar-height: 44px;
+  --sb-scroll-offset: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts */
+  --sb-gutter-width: 20px;
+  --sb-doc-pad-top: var(--space-16);
+  --sb-doc-pad-right: var(--space-12);
+  --sb-doc-pad-bottom: var(--space-48);
+  --sb-doc-pad-left: var(--sb-gutter-width);
+  --sb-doc-max-width: 1100px;
+  --sb-layout-max-width: 1420px;
+  --sb-drawer-width-default: 280px;
+  --sb-right-panel-width-default: 280px;
+}
+
+/* Review mode hides the left block gutter, reclaiming extra horizontal space. */
+.sb-root.sb-review-mode {
+  --sb-doc-pad-left: var(--space-12);
+}
+
+:root {
+  scroll-padding-top: var(--sb-scroll-offset);
+}

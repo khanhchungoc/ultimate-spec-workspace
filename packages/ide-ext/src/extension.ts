@@ -204,6 +204,7 @@ function readSettings(context: vscode.ExtensionContext): Record<string, unknown>
     ...DEFAULT_SETTINGS,
     ...(stored && typeof stored === 'object' ? stored : {}),
     ideTheme: getIdeThemeKind(),
+    ideContrast: getIdeContrastKind(),
   };
 }
 
@@ -279,6 +280,13 @@ function getIdeThemeKind(): 'light' | 'dark' {
   return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight
     ? 'light'
     : 'dark';
+}
+
+function getIdeContrastKind(): 'standard' | 'high' {
+  const kind = vscode.window.activeColorTheme.kind;
+  return kind === vscode.ColorThemeKind.HighContrast || kind === vscode.ColorThemeKind.HighContrastLight
+    ? 'high'
+    : 'standard';
 }
 
 /** VS Code's `files.exclude` for a folder: the file lists hide what its Explorer hides. */
