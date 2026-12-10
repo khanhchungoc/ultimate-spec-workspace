@@ -172,6 +172,38 @@ test('discardGitChanges reverts modified/deleted/staged files, removes untracked
   }
 });
 
+test('stageCommitAndPush commits and sets upstream when pushing a branch with no upstream tracking', async () => {
+  let hasGit = true;
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+  } catch {
+    hasGit = false;
+  }
+  if (!hasGit) return;
+
+  const remoteDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitremote-'));
+  const workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitwork-'));
+  try {
+    execFileSync('git', ['init', '--bare'], { cwd: remoteDir, stdio: 'ignore' });
+    execFileSync('git', ['init'], { cwd: workDir, stdio: 'ignore' });
+    await setGitIdentity('git', workDir, 'Test BA', 'ba@local.spec', false);
+    execFileSync('git', ['remote', 'add', 'origin', remoteDir], { cwd: workDir, stdio: 'ignore' });
+    await fs.promises.writeFile(path.join(workDir, 'spec.md'), '# Spec\n', 'utf8');
+
+    const res = await stageCommitAndPush('git', workDir, 'Initial spec', { push: true });
+    assert.deepEqual(res, { committed: true, pushed: true });
+
+    const remoteLog = execFileSync('git', ['log', '--oneline', '-1'], {
+      cwd: remoteDir,
+      encoding: 'utf8',
+    }).trim();
+    assert.match(remoteLog, /Initial spec/);
+  } finally {
+    await fs.promises.rm(remoteDir, { recursive: true, force: true });
+    await fs.promises.rm(workDir, { recursive: true, force: true });
+  }
+});
+
 test('suggestCommitMessage builds concise prefilled messages from working changes', () => {
   assert.equal(suggestCommitMessage([]), 'Update specs');
   assert.equal(

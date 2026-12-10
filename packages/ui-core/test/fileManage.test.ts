@@ -472,3 +472,32 @@ test('canReveal: false omits OS Reveal menu item in browser host', async () => {
   const labels = h.menuEl.children.map((c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? '');
   assert.equal(labels.some((l) => l.startsWith('Reveal in ')), false);
 });
+
+test('Delete key deletes focused row and falls back to selection when treeEl has focus', async () => {
+  const h = await createTreeHarness(true);
+  let prevented = 0;
+  let stopped = 0;
+  h.fileA.dispatch('keydown', {
+    key: 'Delete',
+    preventDefault: () => { prevented++; },
+    stopPropagation: () => { stopped++; },
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(h.ops, [{ op: 'delete', paths: ['docs/a.md'] }]);
+  assert.equal(prevented, 1);
+  assert.equal(stopped, 1);
+
+  // Select docs/a.md via click, then dispatch Delete on treeEl itself.
+  h.ctrl.handleClick({ target: h.fileA, metaKey: false, ctrlKey: false, shiftKey: false } as unknown as MouseEvent);
+  h.treeEl.dispatch('keydown', {
+    key: 'Delete',
+    preventDefault: () => { prevented++; },
+    stopPropagation: () => { stopped++; },
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(h.ops, [
+    { op: 'delete', paths: ['docs/a.md'] },
+    { op: 'delete', paths: ['docs/a.md'] },
+  ]);
+});
+

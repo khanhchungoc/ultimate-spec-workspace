@@ -103,7 +103,8 @@ export function areFileTreesEqual(a: readonly FileTreeNode[], b: readonly FileTr
       na.path !== nb.path ||
       na.kind !== nb.kind ||
       Boolean(na.lazy) !== Boolean(nb.lazy) ||
-      Boolean(na.hidden) !== Boolean(nb.hidden)
+      Boolean(na.hidden) !== Boolean(nb.hidden) ||
+      Boolean(na.symlink) !== Boolean(nb.symlink)
     ) {
       return false;
     }
