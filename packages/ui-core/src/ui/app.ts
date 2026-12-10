@@ -114,6 +114,7 @@ import {
   isRenderableHtmlBlock,
   moveBlockLines,
   parseSpecBlocks,
+  replaceFencedBlockContent,
   serializeTableMarkdown,
   spliceBlockLines,
   type SpecBlock,
@@ -7108,18 +7109,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               return adapter.saveHtmlDiagram(activePath, block.diagramPath, nextMermaid);
             }
             if (block.diagram?.source === 'fence') {
-              const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-              const lines = currentText.split(/\r?\n/);
-              const openLine = lines[block.startLine] ?? '```mermaid';
-              const closeLine = lines[block.endLine] ?? '```';
-              const codeLines = nextMermaid.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
-              const updated = [
-                ...lines.slice(0, block.startLine),
-                openLine,
-                ...codeLines,
-                closeLine,
-                ...lines.slice(block.endLine + 1),
-              ].join(eol);
+              const { text: updated, endLine: nextEndLine } = replaceFencedBlockContent(
+                currentText,
+                block.startLine,
+                block.endLine,
+                nextMermaid
+              );
+              block.endLine = nextEndLine;
               applyDocumentMutation(updated);
               updateSaveUi();
               updateRightPanelMetadata();
