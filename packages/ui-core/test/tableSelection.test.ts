@@ -9,11 +9,14 @@ import {
   computeInsertLayout,
   computeRowHandlePosition,
   computeTableMenuPosition,
+  findNearestRowBorderFast,
+  findRowCrossingY,
   normalizeRect,
   rangeIndices,
   rectCellCount,
   rectToTsv,
   removeIndices,
+  resolveInsertTargetFast,
   selectionToCsv,
   selectionToMarkdown,
   toggleIndex,
@@ -196,4 +199,64 @@ test('computeTableMenuPosition opens downward with space and flips upward near v
     750
   );
   assert.deepEqual(up, { top: 76, left: 20, flipped: true });
+});
+
+test('findRowCrossingY locates the single crossing row in O(log N) reads on 1700 rows', () => {
+  const rowCount = 1700;
+  const rowHeight = 32;
+  let reads = 0;
+  const getRect = (idx: number) => {
+    reads++;
+    return { top: 100 + idx * rowHeight, bottom: 100 + (idx + 1) * rowHeight };
+  };
+
+  const hit = findRowCrossingY(rowCount, getRect, 100 + 1234 * rowHeight + 10);
+  assert.deepEqual(hit, {
+    index: 1234,
+    rect: { top: 100 + 1234 * rowHeight, bottom: 100 + 1235 * rowHeight },
+  });
+  assert.ok(reads <= 15, `expected O(log N) reads (<=15), got ${reads}`);
+
+  reads = 0;
+  assert.equal(findRowCrossingY(rowCount, getRect, 50), null);
+  assert.ok(reads <= 15);
+});
+
+test('findNearestRowBorderFast and resolveInsertTargetFast avoid scanning all 1700 rows', () => {
+  const rowCount = 1700;
+  const rowHeight = 32;
+  let reads = 0;
+  const getRect = (idx: number) => {
+    reads++;
+    return { top: 100 + idx * rowHeight, bottom: 100 + (idx + 1) * rowHeight };
+  };
+
+  // Known hovered row: O(1) reads (at most 5 neighbor rects).
+  const borderY = 100 + 850 * rowHeight;
+  const direct = findNearestRowBorderFast(rowCount, getRect, borderY + 2, 850, 10);
+  assert.equal(direct?.index, 850);
+  assert.equal(direct?.pos, borderY);
+  assert.ok(reads <= 5, `expected O(1) reads when hovered row is known, got ${reads}`);
+
+  // Unknown hovered row (left insert strip): O(log N) reads.
+  reads = 0;
+  let colReads = 0;
+  const hit = resolveInsertTargetFast(
+    { x: 10, y: borderY - 1 },
+    { left: 20, right: 500, top: 60, bottom: 100 + rowCount * rowHeight, headerBottom: 100 },
+    rowCount,
+    getRect,
+    null,
+    () => {
+      colReads++;
+      return [
+        { left: 20, right: 200 },
+        { left: 200, right: 500 },
+      ];
+    },
+    10
+  );
+  assert.deepEqual(hit, { axis: 'row', index: 850, pos: borderY });
+  assert.ok(reads <= 20, `expected O(log N) reads without hovered row, got ${reads}`);
+  assert.equal(colReads, 0, 'should skip column header measurement when pointer is below header');
 });
