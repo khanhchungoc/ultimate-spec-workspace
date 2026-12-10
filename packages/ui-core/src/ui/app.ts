@@ -674,6 +674,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes for long reading">Inter</button>
                 <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
               </div>
+              <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Code font</div>
+              <div style="display:flex;gap:6px;margin-bottom:10px;">
+                <button class="sb-btn" data-code-font-opt="open-mono" type="button" title="OpenMono: OpenCode monospace font">OpenMono</button>
+                <button class="sb-btn" data-code-font-opt="jetbrains" type="button" title="JetBrains Mono: open-source coding font">JetBrains</button>
+                <button class="sb-btn" data-code-font-opt="vscode" type="button" title="Use the VS Code editor monospace font">VS Code</button>
+              </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Theme</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
                 <button class="sb-btn" data-theme-opt="auto" type="button">Auto</button>
@@ -1827,6 +1833,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = {
       fontSize: s.fontSize ?? 'medium',
       fontFamily: s.fontFamily ?? settings.fontFamily ?? 'inter',
+      codeFontFamily: s.codeFontFamily ?? settings.codeFontFamily ?? 'open-mono',
       theme: s.theme ?? 'auto',
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
@@ -1897,6 +1904,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
     settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (settings.fontFamily ?? 'inter')))
+    );
+    settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((b) =>
+      b.setAttribute(
+        'aria-pressed',
+        String((b as HTMLElement).dataset.codeFontOpt === (settings.codeFontFamily ?? 'open-mono'))
+      )
     );
     settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
@@ -10275,6 +10288,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
     });
   });
+  settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const raw = (btn as HTMLElement).dataset.codeFontOpt;
+      const codeFontFamily: UserSettings['codeFontFamily'] =
+        raw === 'jetbrains' || raw === 'vscode' ? raw : 'open-mono';
+      applySettings({ ...settings, codeFontFamily });
+      void adapter.saveSettings(settings);
+      setSettingsOpen(false);
+    });
+  });
   settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const theme = (btn as HTMLElement).dataset.themeOpt as UserSettings['theme'];
@@ -10349,7 +10372,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       if (choice !== 'clear') return;
       await adapter.clearAllLocalData?.();
-      applySettings({ fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false, ideTheme });
+      applySettings({
+        fontSize: 'medium',
+        fontFamily: 'inter',
+        codeFontFamily: 'open-mono',
+        theme: 'auto',
+        diffMode: 'sticky',
+        outsideChangeHighlights: false,
+        ideTheme,
+      });
       flashStatus('Local data cleared');
       renderDocument();
     })();
@@ -11244,6 +11275,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
     settings = {
       ...settings,
+      fontSize: next.fontSize ?? settings.fontSize,
+      fontFamily: next.fontFamily ?? settings.fontFamily,
+      codeFontFamily: next.codeFontFamily ?? settings.codeFontFamily,
+      theme: next.theme ?? settings.theme,
       diffMode: next.diffMode ?? settings.diffMode,
       outsideChangeHighlights: next.outsideChangeHighlights ?? settings.outsideChangeHighlights,
       bookmarks: next.bookmarks ?? settings.bookmarks,
@@ -11258,6 +11293,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
     };
+    applyRootTheme(rootEl, settings, ideTheme);
+    settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
+    );
+    settingsPopEl.querySelectorAll('[data-font-opt]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fontOpt === (settings.fontFamily ?? 'inter')))
+    );
+    settingsPopEl.querySelectorAll('[data-code-font-opt]').forEach((b) =>
+      b.setAttribute(
+        'aria-pressed',
+        String((b as HTMLElement).dataset.codeFontOpt === (settings.codeFontFamily ?? 'open-mono'))
+      )
+    );
+    settingsPopEl.querySelectorAll('[data-theme-opt]').forEach((b) =>
+      b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.themeOpt === (settings.theme ?? 'auto')))
+    );
     diffMode = settings.diffMode ?? 'sticky';
     const nextDiffEnabled = isOutsideChangeHighlightsEnabled();
     settingsPopEl.querySelectorAll('[data-diff-flag]').forEach((b) =>
