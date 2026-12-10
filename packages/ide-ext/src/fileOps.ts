@@ -23,6 +23,7 @@ export type FileOp =
   | { op: 'newFile'; dir: string; name: string }
   | { op: 'newFolder'; dir: string; name: string }
   | { op: 'import'; targetDir: string; files: { name: string; base64: string }[] }
+  | { op: 'importUris'; targetDir: string; uris: string[] }
   | { op: 'pickImport'; targetDir: string }
   | { op: 'copyPath'; paths: string[] }
   | { op: 'copyText'; text: string }
@@ -421,6 +422,21 @@ export function createFileOps(deps: FileOpsDeps) {
         return {
           paths: await writeNew(mustResolve(op.targetDir), decoded),
         };
+      }
+      case 'importUris': {
+        const target = mustResolve(op.targetDir);
+        const fsPaths: string[] = [];
+        for (const raw of op.uris) {
+          if (typeof raw !== 'string') continue;
+          try {
+            const parsed = vscode.Uri.parse(raw.trim());
+            if (parsed.scheme === 'file' && parsed.fsPath) fsPaths.push(parsed.fsPath);
+          } catch {
+            // Skip malformed URIs.
+          }
+        }
+        if (!fsPaths.length) return { paths: [] };
+        return { paths: await copyAll(fsPaths, target, false) };
       }
       case 'pickImport': {
         const target = mustResolve(op.targetDir);

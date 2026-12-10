@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownLinkFor, nameProblem, parentDir, relativePath, toFileUri, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
+import { markdownLinkFor, nameProblem, parentDir, parseFileUriList, relativePath, toFileUri, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
 
 test('relative path between folders', () => {
   assert.equal(relativePath('', 'docs/a.md'), './docs/a.md');
@@ -552,5 +552,51 @@ test('dragstart omits file:// URI MIME types when workspaceRoot is non-absolute'
   assert.equal(data.has('ResourceURLs'), false);
   assert.equal(data.get('text/plain'), 'docs/a.md');
 });
+
+test('parseFileUriList extracts file:// URIs and ignores comments and non-file schemes', () => {
+  const raw = '# comment\r\nfile:///Users/alice/a.md\r\n\r\nhttps://example.com\nfile:///C:/repo/b.md\n';
+  assert.deepEqual(parseFileUriList(raw), ['file:///Users/alice/a.md', 'file:///C:/repo/b.md']);
+  assert.deepEqual(parseFileUriList(''), []);
+});
+
+test('drop from OS falls back to dt.files when dt.items is empty', async () => {
+  const h = await createTreeHarness(true);
+  const file = new File(['hello'], 'notes.md', { type: 'text/markdown' });
+  const dt = {
+    types: ['Files'],
+    items: [],
+    files: [file],
+    getData: () => '',
+  };
+  const enterRes = h.dirRow.dispatch('dragenter', { dataTransfer: dt });
+  assert.equal(enterRes.prevented, true);
+
+  const dropRes = h.dirRow.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropRes.prevented, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.ops, [
+    { op: 'import', targetDir: 'docs', files: [{ name: 'notes.md', base64: Buffer.from('hello').toString('base64') }] },
+  ]);
+});
+
+test('drop from OS via text/uri-list dispatches importUris into target folder', async () => {
+  const h = await createTreeHarness(true);
+  const dt = {
+    types: ['text/uri-list'],
+    items: [],
+    files: [],
+    getData: (type: string) => (type === 'text/uri-list' ? 'file:///Users/alice/notes.md\r\nfile:///C:/tmp/pic.png' : ''),
+  };
+  const enterRes = h.dirRow.dispatch('dragenter', { dataTransfer: dt });
+  assert.equal(enterRes.prevented, true);
+
+  const dropRes = h.dirRow.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropRes.prevented, true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(h.ops, [
+    { op: 'importUris', targetDir: 'docs', uris: ['file:///Users/alice/notes.md', 'file:///C:/tmp/pic.png'] },
+  ]);
+});
+
 
 
