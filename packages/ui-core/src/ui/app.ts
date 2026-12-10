@@ -2146,6 +2146,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onOpenExternalUrl: adapter.openExternalUrl
       ? (url) => adapter.openExternalUrl!(url)
       : undefined,
+    onExternalLinkError: (message) => flashStatus(message),
     onOpenUnsupported: (relPath) => {
       if (adapter.openSourceFile) void adapter.openSourceFile(relPath, activePath);
       else openLinkedPath(relPath, null);
@@ -2600,7 +2601,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       // The page gives links as written; resolve them against the page's own folder.
       onOpenLocalLink: (href, hash) => {
         const parsed = parseLocalMarkdownLink(hash ? `${href}#${hash}` : href, relPath);
-        if (parsed.targetPath) openLinkedPath(parsed.targetPath, parsed.headingSlug);
+        if (!parsed.isExternal && parsed.targetPath) openLinkedPath(parsed.targetPath, parsed.headingSlug);
       },
       onOpenExternalLink: (url) => {
         const trimmed = url.trim();
@@ -6532,6 +6533,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (
       target?.closest('.sb-collapse-btn') ||
+      target?.closest('.sb-heading-copy-btn') ||
       target?.closest('.sb-left-tab') ||
       target?.closest('.sb-comment-body-badge') ||
       target?.closest('.spec-frontmatter-summary') ||
@@ -6735,16 +6737,87 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelEl.innerHTML = '';
       applyRightPanelLayout();
       docEl.innerHTML = '';
+      const rawShell = document.createElement('div');
+      rawShell.className = 'sb-raw-doc-shell';
+
+      const rawMeta = document.createElement('div');
+      rawMeta.className = 'sb-raw-doc-meta';
+
+      const rawRow = document.createElement('div');
+      rawRow.className = 'sb-raw-doc-editor-row';
+
+      const rawGutter = document.createElement('div');
+      rawGutter.className = 'sb-raw-doc-gutter';
+      rawGutter.setAttribute('aria-hidden', 'true');
+
       const rawEditor = document.createElement('textarea');
       rawEditor.className = 'sb-raw-doc-textarea';
       rawEditor.setAttribute('aria-label', 'Raw Markdown editor');
       rawEditor.value = currentText;
+
+      const syncRawLineMetrics = (text: string) => {
+        const lineCount = text.length === 0 ? 1 : text.split('\n').length;
+        rawMeta.textContent = `${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`;
+        let nums = '';
+        for (let ln = 1; ln <= lineCount; ln++) {
+          nums += ln === lineCount ? String(ln) : `${ln}\n`;
+        }
+        rawGutter.textContent = nums;
+      };
+      syncRawLineMetrics(currentText);
+
       rawEditor.addEventListener('input', () => {
+        syncRawLineMetrics(rawEditor.value);
         applyDocumentMutation(rawEditor.value);
         recomputeDiffs();
         updateSaveUi();
       });
-      docEl.appendChild(wrapHighlighted(rawEditor, (code) => highlightMarkdownSource(code), 'sb-hl-md sb-hl-doc'));
+
+      const citeRawSelection = (anchorRect: AnchorRect, allowSingleLine: boolean) => {
+        if (!reviewMode || !activePath) return;
+        const val = rawEditor.value;
+        let start = rawEditor.selectionStart ?? 0;
+        let end = rawEditor.selectionEnd ?? 0;
+        if (start > end) [start, end] = [end, start];
+        let snippet = val.slice(start, end);
+        let startLine = val.slice(0, start).split('\n').length;
+        let endLine = val.slice(0, end).split('\n').length;
+        if (start === end) {
+          if (!allowSingleLine) return;
+          const lines = val.split('\n');
+          const lineText = lines[startLine - 1] ?? '';
+          if (!lineText.trim()) return;
+          snippet = lineText;
+          endLine = startLine;
+        } else if (!snippet.trim()) {
+          return;
+        }
+        openReviewComposerFor(
+          { path: activePath, kind: 'text', startLine, endLine, snippet },
+          anchorRect
+        );
+      };
+
+      rawEditor.addEventListener('mouseup', (e) => {
+        if (!reviewMode || e.button !== 0) return;
+        const rect: AnchorRect = {
+          top: e.clientY,
+          left: e.clientX,
+          bottom: e.clientY + 18,
+          right: e.clientX + 18,
+        };
+        requestAnimationFrame(() => citeRawSelection(rect, true));
+      });
+      rawEditor.addEventListener('keyup', (e) => {
+        if (!reviewMode) return;
+        if (!e.shiftKey && !e.key.startsWith('Arrow')) return;
+        const r = rawEditor.getBoundingClientRect();
+        citeRawSelection({ top: r.top + 24, left: r.left + 24, bottom: r.top + 42, right: r.left + 42 }, false);
+      });
+
+      rawRow.append(rawGutter, wrapHighlighted(rawEditor, (code) => highlightMarkdownSource(code), 'sb-hl-md sb-hl-doc'));
+      rawShell.append(rawMeta, rawRow);
+      docEl.appendChild(rawShell);
       if (sameFile) {
         if (prevScrollY > 0) window.scrollTo(0, prevScrollY);
         if (prevDocScrollTop > 0) docEl.scrollTop = prevDocScrollTop;
@@ -8491,7 +8564,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function setReviewMode(on: boolean, restored?: { notes: ReviewNote[]; snipSeq: number }) {
     if (on === reviewMode) return;
-    if (on) exitCompare();
+    if (on) {
+      exitCompare();
+      if (activeEditor) closeOrCommitActiveEditor();
+    }
     reviewMode = on;
     reviewComposer?.close();
     reviewComposer = null;
@@ -8738,8 +8814,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       );
       return true;
     }
-    const block = parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId);
-    if (!block) return false;
+    const block =
+      parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId) ??
+      (blockEl.dataset.blockIdx !== undefined ? renderedBlocks[Number(blockEl.dataset.blockIdx)] : undefined);
+    if (!block) {
+      const startLine = Number(blockEl.dataset.startLine);
+      const endLine = Number(blockEl.dataset.endLine ?? startLine);
+      const snippet = (blockEl.textContent ?? '').trim();
+      if (!Number.isFinite(startLine) || !snippet) return false;
+      const r = blockEl.getBoundingClientRect();
+      openReviewComposerFor(
+        { path: activePath, kind: 'block', startLine, endLine: Number.isFinite(endLine) ? endLine : startLine, snippet },
+        { top: r.top, left: r.left, bottom: r.bottom, right: r.right }
+      );
+      return true;
+    }
     const liEl = target.closest('li');
     if (liEl && blockEl.contains(liEl)) {
       const lis = Array.from(blockEl.querySelectorAll('li'));
@@ -9118,7 +9207,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
@@ -9183,6 +9272,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   docEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
+    const headingCopyBtn = target?.closest('.sb-heading-copy-btn') as HTMLButtonElement | null;
+    if (headingCopyBtn && docEl.contains(headingCopyBtn) && activePath) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = headingCopyBtn.closest('.sb-heading-row');
+      const headingEl = row?.querySelector('h1, h2, h3, h4, h5, h6') as HTMLElement | null;
+      let headingText = '';
+      if (headingEl) {
+        const clone = headingEl.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('.sb-collapse-btn, .sb-heading-copy-btn').forEach((b) => b.remove());
+        headingText = (clone.textContent ?? '').trim();
+      }
+      const slug = slugifyHeading(headingText) || headingCopyBtn.getAttribute('data-heading-slug') || '';
+      if (slug) {
+        const label = headingText || slug;
+        const mdLink = `[${label}](${encodeURI(activePath)}#${slug})`;
+        void adapter.copyToClipboard(mdLink, `${activePath}#${slug}`);
+        headingCopyBtn.classList.add('is-copied');
+        flashStatus('Copied link to section');
+        window.setTimeout(() => headingCopyBtn.classList.remove('is-copied'), 1500);
+      }
+      return;
+    }
     if (activePath && target && !target.closest('.sb-home')) {
       const headingEl = target.closest('h1, h2, h3, h4, h5, h6, [data-heading-slug]') as HTMLElement | null;
       const blockEl = target.closest('[data-block-index], .sb-block[data-block-idx]') as HTMLElement | null;
@@ -10603,7 +10715,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const clickedLink = target.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
       const isInteractiveSkip = Boolean(
         clickedLink ||
-          target.closest('.sb-collapse-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, .sb-diagram-bar')
+          target.closest('.sb-collapse-btn, .sb-heading-copy-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, .sb-diagram-bar')
       );
 
       // Shift+Click from an active editor into another block extends selection across blocks.

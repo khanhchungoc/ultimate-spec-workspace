@@ -23,9 +23,28 @@ const ALLOWED_LINK_SCHEMES = new Set(['https', 'http', 'mailto', 'tel']);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)(?:;[^,]*)?,/i;
 
 /**
- * Sanitizes a link href: allows only `https:`, `http:`, `mailto:`, `tel:`,
- * or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
- * Rejects dangerous schemes (`javascript:`, `vbscript:`, `data:`, etc.) with `#`.
+ * True for local `file:///` (or `file://localhost/`) URIs with a non-empty file path.
+ * Rejects remote UNC hosts (`file://server/share/...`, `file:////server/share/...`).
+ */
+export function isSafeLocalFileUrl(url: string): boolean {
+  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
+  if (!/^file:\/\//i.test(cleaned)) return false;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'file:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== '' && host !== 'localhost') return false;
+    if (parsed.pathname.startsWith('//') || parsed.pathname.length <= 1) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitizes a link href: allows `https:`, `http:`, `mailto:`, `tel:`, safe local
+ * `file:///` paths, or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
+ * Rejects dangerous schemes (`javascript:`, `vbscript:`, `data:`, remote `file://host/...`) with `#`.
  */
 export function sanitizeLinkHref(url: string): string {
   const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
@@ -34,6 +53,9 @@ export function sanitizeLinkHref(url: string): string {
   const colonIdx = beforeSep.indexOf(':');
   if (colonIdx !== -1) {
     const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
+    if (scheme === 'file') {
+      return isSafeLocalFileUrl(cleaned) ? cleaned : '#';
+    }
     if (!ALLOWED_LINK_SCHEMES.has(scheme)) {
       return '#';
     }

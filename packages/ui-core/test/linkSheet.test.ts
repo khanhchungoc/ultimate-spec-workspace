@@ -207,3 +207,12 @@ test('link toolbar: local link gets all four actions, web link only Edit Link', 
   assert.equal(byAct(webPop, 'open-tab'), null);
   assert.equal(byAct(webPop, 'quick-popup'), null);
 });
+
+test('bare # link does not open the current file in a modal or new tab', async () => {
+  const { root, anchor, controller, opened } = setupLink('#', 'spec.md');
+  assert.equal(await controller.handleLinkClick(anchor, fakeEvent()), true);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+  assert.deepEqual(opened, []);
+  assert.equal(controller.handleLinkAuxClick(anchor, fakeEvent(1)), false);
+  assert.deepEqual(opened, []);
+});

@@ -321,12 +321,20 @@ test('sanitizeLinkHref allows safe schemes and relative paths and blocks dangero
   assert.equal(sanitizeLinkHref('../parent/file:v2.md'), '../parent/file:v2.md');
   assert.equal(sanitizeLinkHref('#heading-anchor'), '#heading-anchor');
 
+  assert.equal(
+    sanitizeLinkHref('file:///C:/Users/demo/Spec%20Doc.docx'),
+    'file:///C:/Users/demo/Spec%20Doc.docx'
+  );
+  assert.equal(sanitizeLinkHref('file://localhost/Users/demo/spec.md'), 'file://localhost/Users/demo/spec.md');
+
   assert.equal(sanitizeLinkHref('javascript:alert(1)'), '#');
   assert.equal(sanitizeLinkHref('  JaVaScRiPt:alert(1)'), '#');
   assert.equal(sanitizeLinkHref('java\tscript:alert(1)'), '#');
   assert.equal(sanitizeLinkHref('vbscript:msgbox(1)'), '#');
   assert.equal(sanitizeLinkHref('data:text/html,<script>alert(1)</script>'), '#');
-  assert.equal(sanitizeLinkHref('file:///etc/passwd'), '#');
+  assert.equal(sanitizeLinkHref('file://server/share/doc.docx'), '#');
+  assert.equal(sanitizeLinkHref('file:////server/share/doc.docx'), '#');
+  assert.equal(sanitizeLinkHref('file:///'), '#');
   assert.equal(sanitizeLinkHref(''), '#');
 });
 
@@ -465,4 +473,11 @@ test('renderMarkdownDocument renders headings and hides comments/definitions ins
   assert.ok(!html.includes('### Nested Heading'));
   assert.ok(!html.includes('hidden comment'));
   assert.ok(!html.includes('[ref-link]:'));
+});
+
+test('renderInlineMarkdown preserves local file:/// document links instead of rewriting to #', () => {
+  const fileHref =
+    'file:///C:/Users/demo/Shared%20Files/Sample%20Docs/Sample%20Requirements%20v1.docx';
+  const html = renderInlineMarkdown(`[Lightweight SRS (v0.1)](${fileHref})`);
+  assert.equal(html, `<a href="${fileHref}" data-spec-link="true">Lightweight SRS (v0.1)</a>`);
 });

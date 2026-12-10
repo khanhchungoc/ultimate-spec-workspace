@@ -57,7 +57,7 @@ export function slugifyHeading(text: string): string {
  */
 export function parseLocalMarkdownLink(href: string, currentFilePath: string): ParsedLocalLink {
   const trimmed = href.trim();
-  if (/^(https?:\/\/|mailto:|tel:)/i.test(trimmed)) {
+  if (/^(https?:\/\/|mailto:|tel:|file:\/\/)/i.test(trimmed)) {
     return {
       rawHref: href,
       targetPath: href,
