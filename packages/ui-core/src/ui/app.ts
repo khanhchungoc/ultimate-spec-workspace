@@ -8766,7 +8766,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(

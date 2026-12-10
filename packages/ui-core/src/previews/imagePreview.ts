@@ -60,11 +60,28 @@ function attachPanZoom(
   let zoom = 1;
   let tx = 0;
   let ty = 0;
+  let spacePressed = false;
   let isDragging = false;
   let dragStartX = 0;
   let dragStartY = 0;
   let originTx = 0;
   let originTy = 0;
+
+  const isSpaceKey = (ev: KeyboardEvent) => ev.code === 'Space' || ev.key === ' ';
+  const isEditableOrControlTarget = (target: EventTarget | null): { editable: boolean; interactive: boolean } => {
+    const el = target as HTMLElement | null;
+    if (!el || typeof el.closest !== 'function') return { editable: false, interactive: false };
+    const editable = Boolean(el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+    const interactive = Boolean(el.closest('button, a[href]'));
+    return { editable, interactive };
+  };
+
+  const setSpacePressed = (next: boolean) => {
+    if (spacePressed === next) return;
+    spacePressed = next;
+    if (next) stage.classList.add('is-space-panning');
+    else stage.classList.remove('is-space-panning');
+  };
 
   const applyTransform = () => {
     img.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
@@ -100,8 +117,10 @@ function attachPanZoom(
   };
 
   const startDrag = (ev: MouseEvent | PointerEvent) => {
-    if (isPanDisabled?.()) return;
-    if (typeof ev.button === 'number' && ev.button !== 0) return;
+    const btn = typeof ev.button === 'number' ? ev.button : 0;
+    const isMiddle = btn === 1;
+    if (!isMiddle && btn !== 0) return;
+    if (!isMiddle && !spacePressed && isPanDisabled?.()) return;
     if (isDragging) return;
     ev.preventDefault?.();
     isDragging = true;
@@ -127,12 +146,44 @@ function attachPanZoom(
 
   const onWheel = (ev: WheelEvent) => {
     ev.preventDefault?.();
-    const factor = ev.deltaY < 0 ? 1.25 : 0.8;
-    setZoom(zoom * factor, { clientX: ev.clientX, clientY: ev.clientY });
+    if (ev.ctrlKey || ev.metaKey) {
+      if (!ev.deltaY) return;
+      const factor = ev.deltaY < 0 ? 1.25 : 0.8;
+      setZoom(zoom * factor, { clientX: ev.clientX, clientY: ev.clientY });
+      return;
+    }
+    const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
+    let dx = (ev.deltaX || 0) * unit;
+    let dy = (ev.deltaY || 0) * unit;
+    if (ev.shiftKey && dx === 0 && dy !== 0) {
+      dx = dy;
+      dy = 0;
+    }
+    tx = Math.round((tx - dx) * 100) / 100;
+    ty = Math.round((ty - dy) * 100) / 100;
+    applyTransform();
+  };
+
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (!isSpaceKey(ev)) return;
+    const { editable, interactive } = isEditableOrControlTarget(ev.target);
+    if (editable || interactive) return;
+    ev.preventDefault?.();
+    setSpacePressed(true);
+  };
+
+  const onKeyUp = (ev: KeyboardEvent) => {
+    if (!isSpaceKey(ev)) return;
+    setSpacePressed(false);
+  };
+
+  const onBlur = () => {
+    setSpacePressed(false);
+    endDrag();
   };
 
   const onDblClick = (ev: MouseEvent) => {
-    if (isPanDisabled?.()) return;
+    if (isPanDisabled?.() && !spacePressed) return;
     if (zoom === 1 && tx === 0 && ty === 0) {
       setZoom(2, { clientX: ev.clientX, clientY: ev.clientY });
     } else {
@@ -142,6 +193,7 @@ function attachPanZoom(
 
   applyTransform();
 
+  const win = doc.defaultView;
   stage.addEventListener('wheel', onWheel, { passive: false });
   stage.addEventListener('dblclick', onDblClick);
   stage.addEventListener('pointerdown', startDrag);
@@ -151,11 +203,14 @@ function attachPanZoom(
   stage.addEventListener('pointerup', endDrag);
   stage.addEventListener('mouseup', endDrag);
   stage.addEventListener('pointercancel', endDrag);
+  doc.addEventListener('keydown', onKeyDown);
+  doc.addEventListener('keyup', onKeyUp);
   doc.addEventListener('pointermove', moveDrag);
   doc.addEventListener('mousemove', moveDrag);
   doc.addEventListener('pointerup', endDrag);
   doc.addEventListener('mouseup', endDrag);
   doc.addEventListener('pointercancel', endDrag);
+  win?.addEventListener?.('blur', onBlur);
 
   return {
     setZoom,
@@ -163,6 +218,11 @@ function attachPanZoom(
     zoomIn: () => setZoom(zoom + ZOOM_STEP),
     zoomOut: () => setZoom(zoom - ZOOM_STEP),
     destroy: () => {
+      setSpacePressed(false);
+      endDrag();
+      win?.removeEventListener?.('blur', onBlur);
+      doc.removeEventListener('keydown', onKeyDown);
+      doc.removeEventListener('keyup', onKeyUp);
       doc.removeEventListener('pointermove', moveDrag);
       doc.removeEventListener('mousemove', moveDrag);
       doc.removeEventListener('pointerup', endDrag);

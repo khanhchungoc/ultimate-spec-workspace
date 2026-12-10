@@ -565,7 +565,8 @@ function mountHtmlDiagram(
   const iframe = doc.createElement('iframe');
   iframe.className = 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
-  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
+  iframe.setAttribute('allow', 'clipboard-write');
   iframe.srcdoc = prepareDiagramSrcdoc(
     initialContent ?? '',
     doc,
@@ -1054,7 +1055,8 @@ function mountMermaidDiagram(
       ultimateIframe = doc.createElement('iframe');
       ultimateIframe.className = 'sb-diagram-iframe sb-diagram-ultimate-iframe';
       // Enforce opaque origin sandbox; never include allow-same-origin.
-      ultimateIframe.setAttribute('sandbox', 'allow-scripts');
+      ultimateIframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
+      ultimateIframe.setAttribute('allow', 'clipboard-write');
       ultimateIframe.addEventListener('load', bridge.onLoad);
       card.appendChild(ultimateIframe);
     }
