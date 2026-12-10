@@ -38,6 +38,8 @@ export interface UserSettings {
   /** VS Code host: hide its file-path breadcrumb bar while a viewer tab is active (default on). */
   autoHideBreadcrumbs?: boolean;
   ideTheme?: 'light' | 'dark';
+  /** Active host contrast level (VS Code High Contrast Light/Dark -> 'high'). */
+  ideContrast?: 'standard' | 'high';
   tableColWidths?: Record<string, number[]>;
   drawerPinned?: boolean;
   drawerWidth?: number;
