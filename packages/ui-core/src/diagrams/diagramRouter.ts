@@ -578,7 +578,7 @@ function mountHtmlDiagram(
     !callbacks.standalone,
     isUltimateDiagramHtml(initialContent ?? '')
   );
-  hideUntilReady(iframe);
+  if (!callbacks.standalone) hideUntilReady(iframe);
 
   const fsCtrl = callbacks.standalone ? null : mountFullscreenControl(doc, card, false);
 
@@ -650,7 +650,7 @@ function mountHtmlDiagram(
     pickItemAt: bridge.pickItemAt,
     updateContent(nextContent: string) {
       source = nextContent;
-      hideUntilReady(iframe);
+      if (!callbacks.standalone) hideUntilReady(iframe);
       iframe.srcdoc = prepareDiagramSrcdoc(
         nextContent,
         doc,

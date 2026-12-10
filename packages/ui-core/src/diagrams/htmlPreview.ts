@@ -480,28 +480,133 @@ export function injectSandboxCsp(html: string): string {
 
 const SAFE_NONCE = /^[A-Za-z0-9+/=_-]{1,128}$/;
 
+const RAW_CLOSE_RE: Record<string, RegExp> = {
+  script: /<\/script(?=[\s/>])/gi,
+  style: /<\/style(?=[\s/>])/gi,
+  textarea: /<\/textarea(?=[\s/>])/gi,
+  title: /<\/title(?=[\s/>])/gi,
+};
+
+const isAsciiAlphaCode = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const isWsCode = (c: number) => c === 32 || c === 10 || c === 9 || c === 13 || c === 12;
+
+function skipTagEnd(html: string, i: number): number {
+  const n = html.length;
+  let afterEq = false;
+  while (i < n) {
+    const ch = html.charCodeAt(i);
+    if (ch === 62) return i + 1;
+    if (ch === 61) {
+      afterEq = true;
+      i++;
+      continue;
+    }
+    if (afterEq) {
+      if (ch === 34 || ch === 39) {
+        const close = html.indexOf(ch === 34 ? '"' : "'", i + 1);
+        if (close < 0) return n;
+        i = close + 1;
+        afterEq = false;
+        continue;
+      }
+      if (!isWsCode(ch)) afterEq = false;
+    }
+    i++;
+  }
+  return n;
+}
+
+function skipRawBody(html: string, start: number, tagName: string): number {
+  const re = RAW_CLOSE_RE[tagName];
+  re.lastIndex = start;
+  const m = re.exec(html);
+  return m ? m.index : html.length;
+}
+
 /** Stamps a CSP `nonce` onto `<script>` tags in verified diagram HTML (skipping tags that already have a non-empty nonce). */
 export function stampScriptNonce(html: string, nonce: string | undefined): string {
   if (!nonce || !SAFE_NONCE.test(nonce)) return html;
   const edits: Array<{ start: number; end: number; text: string }> = [];
-  for (const tok of tokenize(html)) {
-    if (tok.type !== 'tag' || tok.closing || tok.name !== 'script') continue;
-    const existing = tok.attrs.find((a) => a.name === 'nonce');
-    if (existing) {
-      if (existing.value.length === 0) {
-        edits.push({ start: existing.valueStart, end: existing.valueEnd, text: nonce });
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) break;
+    i = lt;
+    const c1 = html.charCodeAt(i + 1);
+    if (c1 === 33) {
+      if (html.startsWith('<!--', i)) {
+        const e = html.indexOf('-->', i + 4);
+        i = e < 0 ? n : e + 3;
+      } else if (html.startsWith('<![CDATA[', i)) {
+        const e = html.indexOf(']]>', i + 9);
+        i = e < 0 ? n : e + 3;
+      } else {
+        const e = html.indexOf('>', i + 2);
+        i = e < 0 ? n : e + 1;
       }
       continue;
     }
-    edits.push({ start: tok.nameEnd, end: tok.nameEnd, text: ` nonce="${nonce}"` });
+    if (c1 === 63) {
+      const e = html.indexOf('>', i + 2);
+      i = e < 0 ? n : e + 1;
+      continue;
+    }
+    if (c1 === 47) {
+      if (isAsciiAlphaCode(html.charCodeAt(i + 2))) {
+        let nameEnd = i + 3;
+        while (nameEnd < n) {
+          const ch = html.charCodeAt(nameEnd);
+          if (isWsCode(ch) || ch === 62 || ch === 47) break;
+          nameEnd++;
+        }
+        i = skipTagEnd(html, nameEnd);
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (!isAsciiAlphaCode(c1)) {
+      i++;
+      continue;
+    }
+    let nameEnd = i + 2;
+    while (nameEnd < n) {
+      const ch = html.charCodeAt(nameEnd);
+      if (isWsCode(ch) || ch === 62 || ch === 47) break;
+      nameEnd++;
+    }
+    const nameLen = nameEnd - (i + 1);
+    if ((nameLen === 5 || nameLen === 6 || nameLen === 8) && (c1 === 83 || c1 === 115 || c1 === 84 || c1 === 116)) {
+      const tagName = html.slice(i + 1, nameEnd).toLowerCase();
+      if (tagName === 'script') {
+        const tok = parseTag(html, i);
+        const existing = tok.attrs.find((a) => a.name === 'nonce');
+        if (existing) {
+          if (existing.value.length === 0) {
+            edits.push({ start: existing.valueStart, end: existing.valueEnd, text: nonce });
+          }
+        } else {
+          edits.push({ start: tok.nameEnd, end: tok.nameEnd, text: ` nonce="${nonce}"` });
+        }
+        i = skipRawBody(html, tok.end, 'script');
+        continue;
+      }
+      if (tagName === 'style' || tagName === 'textarea' || tagName === 'title') {
+        i = skipRawBody(html, skipTagEnd(html, nameEnd), tagName);
+        continue;
+      }
+    }
+    i = skipTagEnd(html, nameEnd);
   }
   if (edits.length === 0) return html;
-  let out = html;
-  for (let i = edits.length - 1; i >= 0; i--) {
-    const e = edits[i];
-    out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  let out = '';
+  let last = 0;
+  for (const e of edits) {
+    out += html.slice(last, e.start) + e.text;
+    last = e.end;
   }
-  return out;
+  return out + html.slice(last);
 }
 
 function injectPageScript(html: string, nonce?: string): string {
