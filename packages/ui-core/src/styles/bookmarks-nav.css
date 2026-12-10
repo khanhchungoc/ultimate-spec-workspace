@@ -211,7 +211,8 @@
   left: 0;
   right: 0;
   z-index: var(--sb-z-popover);
-  max-height: min(420px, 60vh);
+  max-height: 75vh;
+  max-height: 75dvh;
   overflow-y: auto;
   background: var(--sb-popover-bg);
   border: 1px solid var(--sb-popover-border);
@@ -347,9 +348,11 @@
 .sb-addr-item {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
-  padding: var(--space-6) var(--space-12);
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-12);
+  min-height: 26px;
   font-size: var(--text-sm);
+  line-height: 20px;
   color: var(--sb-fg);
   cursor: pointer;
 }
@@ -429,13 +432,95 @@
   color: inherit;
 }
 
+.sb-addr-folder-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -3px;
+  margin-right: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.sb-addr-folder-toggle:hover,
+.sb-addr-folder-toggle:focus-visible {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-addr-folder-toggle:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-addr-tree-row {
+  position: relative;
+  gap: var(--space-4);
+  min-height: 24px;
+  padding: 2px var(--space-12) 2px calc(var(--space-12) + var(--sb-depth, 0) * 16px);
+}
+
+.sb-addr-tree-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--space-12) + (var(--sb-depth, 1) - 1) * 16px + 6px);
+  width: 1px;
+  pointer-events: none;
+  background: var(--sb-tree-guide);
+}
+
+.sb-addr-tree-row.is-hidden {
+  opacity: 0.65;
+}
+
+.sb-addr-tree-row .sb-tree-spacer {
+  margin-left: -3px;
+  margin-right: -2px;
+  width: 18px;
+}
+
+.sb-addr-tree-row .sb-addr-item-label {
+  font-weight: var(--weight-normal, 400);
+}
+
+.sb-addr-tree-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: 2px var(--space-12) 2px calc(var(--space-12) + var(--sb-depth, 1) * 16px + 18px);
+  font-size: var(--text-xs);
+  line-height: 20px;
+  color: var(--sb-muted);
+}
+
+.sb-addr-tree-status::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--space-12) + (var(--sb-depth, 1) - 1) * 16px + 6px);
+  width: 1px;
+  pointer-events: none;
+  background: var(--sb-tree-guide);
+}
+
 .sb-addr-folder-search {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -474,6 +559,7 @@
 .sb-addr-footer {
   position: sticky;
   bottom: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--space-8);
