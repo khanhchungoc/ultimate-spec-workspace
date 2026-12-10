@@ -1,0 +1,166 @@
+/*
+ * Single bridge to VS Code's default theming engine (--vscode-*).
+ * No other stylesheet should reference --vscode-* colour tokens directly.
+ * When the user selects an explicit Light or Dark theme in Settings
+ * (data-theme-source="user"), every --sb-ide-* token resets to initial so
+ * Spec Browser's own semantic palette takes over cleanly without leaks.
+ */
+:root,
+.sb-root {
+  /* VS Code UI & editor fonts (active when Settings -> Font -> "VS Code") */
+  --sb-font-vscode: var(--vscode-font-family, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+  --sb-font-mono-vscode: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+  /* Core surfaces & text */
+  --sb-ide-bg: var(--vscode-editor-background);
+  --sb-ide-fg: var(--vscode-editor-foreground);
+  --sb-ide-surface: var(--vscode-sideBar-background);
+  --sb-ide-surface-fg: var(--vscode-sideBar-foreground);
+  --sb-ide-muted: var(--vscode-descriptionForeground);
+  --sb-ide-border: var(--vscode-panel-border);
+  --sb-ide-contrast-border: var(--vscode-contrastBorder);
+  --sb-ide-contrast-active-border: var(--vscode-contrastActiveBorder);
+
+  /* Code, quotes, breadcrumbs, and hover surfaces */
+  --sb-ide-raised: var(--vscode-textCodeBlock-background);
+  --sb-ide-code-bg: var(--vscode-textPreformat-background);
+  --sb-ide-code-fg: var(--vscode-textPreformat-foreground);
+  --sb-ide-quote-border: var(--vscode-textBlockQuote-border);
+  --sb-ide-breadcrumb-bg: var(--vscode-breadcrumb-background);
+  --sb-ide-hover: var(--vscode-list-hoverBackground);
+  --sb-ide-action-hover: var(--vscode-toolbar-hoverBackground);
+
+  /* Interactive controls (buttons, toggles, links, inputs, focus) */
+  --sb-ide-accent: var(--vscode-button-background);
+  --sb-ide-accent-hover: var(--vscode-button-hoverBackground);
+  --sb-ide-accent-fg: var(--vscode-button-foreground);
+  --sb-ide-accent-border: var(--vscode-button-border);
+  --sb-ide-secondary-bg: var(--vscode-button-secondaryBackground);
+  --sb-ide-secondary-hover: var(--vscode-button-secondaryHoverBackground);
+  --sb-ide-secondary-fg: var(--vscode-button-secondaryForeground);
+  --sb-ide-link: var(--vscode-textLink-foreground);
+  --sb-ide-toggle-bg: var(--vscode-inputOption-activeBackground);
+  --sb-ide-toggle-border: var(--vscode-inputOption-activeBorder);
+  --sb-ide-toggle-fg: var(--vscode-inputOption-activeForeground);
+  --sb-ide-focus: var(--vscode-focusBorder);
+  --sb-ide-input-bg: var(--vscode-input-background);
+  --sb-ide-input-fg: var(--vscode-input-foreground);
+  --sb-ide-input-border: var(--vscode-input-border);
+  --sb-ide-input-error-border: var(--vscode-inputValidation-errorBorder);
+
+  /* Widgets, menus, badges, selection, find, tabs, progress */
+  --sb-ide-widget-bg: var(--vscode-editorWidget-background);
+  --sb-ide-widget-fg: var(--vscode-editorWidget-foreground);
+  --sb-ide-widget-border: var(--vscode-editorWidget-border, var(--vscode-widget-border));
+  --sb-ide-widget-shadow: var(--vscode-widget-shadow);
+  --sb-ide-menu-bg: var(--vscode-menu-background);
+  --sb-ide-menu-fg: var(--vscode-menu-foreground);
+  --sb-ide-badge-bg: var(--vscode-badge-background);
+  --sb-ide-badge-fg: var(--vscode-badge-foreground);
+  --sb-ide-tab-active-border: var(--vscode-panelTitle-activeBorder);
+  --sb-ide-selection: var(--vscode-editor-selectionBackground);
+  --sb-ide-find-match: var(--vscode-editor-findMatchBackground);
+  --sb-ide-find-highlight: var(--vscode-editor-findMatchHighlightBackground);
+  --sb-ide-progress: var(--vscode-progressBar-background);
+
+  /* Semantic alerts & errors */
+  --sb-ide-error: var(--vscode-errorForeground);
+  --sb-ide-info: var(--vscode-editorInfo-foreground);
+  --sb-ide-tip: var(--vscode-charts-green);
+  --sb-ide-important: var(--vscode-charts-purple);
+  --sb-ide-warning: var(--vscode-editorWarning-foreground);
+  --sb-ide-caution: var(--vscode-editorError-foreground);
+
+  /* Syntax fallbacks (overridden by live TextMate rules from syntaxTheme.ts) */
+  --sb-ide-syn-keyword: var(--vscode-debugTokenExpression-boolean);
+  --sb-ide-syn-string: var(--vscode-debugTokenExpression-string);
+  --sb-ide-syn-number: var(--vscode-debugTokenExpression-number);
+  --sb-ide-syn-name: var(--vscode-debugTokenExpression-name);
+  --sb-ide-syn-type: var(--vscode-symbolIcon-classForeground);
+  --sb-ide-syn-attr: var(--vscode-symbolIcon-variableForeground);
+  --sb-ide-syn-func: var(--vscode-symbolIcon-functionForeground);
+
+  /* Git & diff status */
+  --sb-ide-syn-added: var(--vscode-gitDecoration-addedResourceForeground);
+  --sb-ide-syn-deleted: var(--vscode-gitDecoration-deletedResourceForeground);
+  --sb-ide-git-modified: var(--vscode-gitDecoration-modifiedResourceForeground);
+
+  /* File-tree icon tones */
+  --sb-ide-ft-folder: var(--vscode-charts-yellow);
+  --sb-ide-ft-doc: var(--vscode-charts-blue);
+  --sb-ide-ft-data: var(--vscode-charts-green);
+  --sb-ide-ft-diagram: var(--vscode-charts-orange);
+  --sb-ide-ft-code: var(--vscode-charts-purple);
+  --sb-ide-ft-image: var(--vscode-terminal-ansiCyan);
+}
+
+/* Explicit Settings override: drop all VS Code colours so the chosen app theme wins. */
+:root[data-theme-source="user"],
+.sb-root[data-theme-source="user"] {
+  --sb-ide-bg: initial;
+  --sb-ide-fg: initial;
+  --sb-ide-surface: initial;
+  --sb-ide-surface-fg: initial;
+  --sb-ide-muted: initial;
+  --sb-ide-border: initial;
+  --sb-ide-contrast-border: initial;
+  --sb-ide-contrast-active-border: initial;
+  --sb-ide-raised: initial;
+  --sb-ide-code-bg: initial;
+  --sb-ide-code-fg: initial;
+  --sb-ide-quote-border: initial;
+  --sb-ide-breadcrumb-bg: initial;
+  --sb-ide-hover: initial;
+  --sb-ide-action-hover: initial;
+  --sb-ide-accent: initial;
+  --sb-ide-accent-hover: initial;
+  --sb-ide-accent-fg: initial;
+  --sb-ide-accent-border: initial;
+  --sb-ide-secondary-bg: initial;
+  --sb-ide-secondary-hover: initial;
+  --sb-ide-secondary-fg: initial;
+  --sb-ide-link: initial;
+  --sb-ide-toggle-bg: initial;
+  --sb-ide-toggle-border: initial;
+  --sb-ide-toggle-fg: initial;
+  --sb-ide-focus: initial;
+  --sb-ide-input-bg: initial;
+  --sb-ide-input-fg: initial;
+  --sb-ide-input-border: initial;
+  --sb-ide-input-error-border: initial;
+  --sb-ide-widget-bg: initial;
+  --sb-ide-widget-fg: initial;
+  --sb-ide-widget-border: initial;
+  --sb-ide-widget-shadow: initial;
+  --sb-ide-menu-bg: initial;
+  --sb-ide-menu-fg: initial;
+  --sb-ide-badge-bg: initial;
+  --sb-ide-badge-fg: initial;
+  --sb-ide-tab-active-border: initial;
+  --sb-ide-selection: initial;
+  --sb-ide-find-match: initial;
+  --sb-ide-find-highlight: initial;
+  --sb-ide-progress: initial;
+  --sb-ide-error: initial;
+  --sb-ide-info: initial;
+  --sb-ide-tip: initial;
+  --sb-ide-important: initial;
+  --sb-ide-warning: initial;
+  --sb-ide-caution: initial;
+  --sb-ide-syn-keyword: initial;
+  --sb-ide-syn-string: initial;
+  --sb-ide-syn-number: initial;
+  --sb-ide-syn-name: initial;
+  --sb-ide-syn-type: initial;
+  --sb-ide-syn-attr: initial;
+  --sb-ide-syn-func: initial;
+  --sb-ide-syn-added: initial;
+  --sb-ide-syn-deleted: initial;
+  --sb-ide-git-modified: initial;
+  --sb-ide-ft-folder: initial;
+  --sb-ide-ft-doc: initial;
+  --sb-ide-ft-data: initial;
+  --sb-ide-ft-diagram: initial;
+  --sb-ide-ft-code: initial;
+  --sb-ide-ft-image: initial;
+}

@@ -9,20 +9,40 @@ export function resolveEffectiveTheme(
   return settings.ideTheme ?? ideTheme;
 }
 
-/** Theme, font and font-size attributes on `.sb-root` (shared by the app and the sidebar view). */
+/** High-contrast mode: active when following a VS Code High Contrast theme. */
+export function resolveEffectiveContrast(
+  settings: Pick<UserSettings, 'theme' | 'ideContrast'>,
+  doc?: Document | null
+): 'standard' | 'high' {
+  if (settings.theme === 'light' || settings.theme === 'dark') return 'standard';
+  if (settings.ideContrast === 'high') return 'high';
+  const bodyClasses = doc?.body?.classList;
+  if (bodyClasses?.contains('vscode-high-contrast') || bodyClasses?.contains('vscode-high-contrast-light')) {
+    return 'high';
+  }
+  return 'standard';
+}
+
+/** Theme, contrast, font and font-size attributes on `.sb-root` and `<html>` (shared by the app and the sidebar view). */
 export function applyRootTheme(
   rootEl: HTMLElement,
-  settings: Pick<UserSettings, 'theme' | 'ideTheme' | 'fontSize' | 'fontFamily'>,
+  settings: Pick<UserSettings, 'theme' | 'ideTheme' | 'ideContrast' | 'fontSize' | 'fontFamily'>,
   ideTheme: 'light' | 'dark'
 ): void {
-  rootEl.setAttribute('data-font-size', settings.fontSize ?? 'medium');
-  // On <html> too, so menus and popovers appended to <body> use the same font.
+  const fontSize = settings.fontSize ?? 'medium';
   const font = settings.fontFamily === 'vscode' ? 'vscode' : 'inter';
-  rootEl.setAttribute('data-font', font);
-  rootEl.ownerDocument?.documentElement?.setAttribute('data-font', font);
-  rootEl.setAttribute('data-theme', resolveEffectiveTheme(settings, ideTheme));
-  rootEl.setAttribute(
-    'data-theme-source',
-    settings.theme === 'light' || settings.theme === 'dark' ? 'user' : 'auto'
+  const effectiveTheme = resolveEffectiveTheme(settings, ideTheme);
+  const themeSource = settings.theme === 'light' || settings.theme === 'dark' ? 'user' : 'auto';
+  const contrast = resolveEffectiveContrast(settings, rootEl.ownerDocument);
+
+  const targets = [rootEl, rootEl.ownerDocument?.documentElement].filter(
+    (el): el is HTMLElement => Boolean(el)
   );
+  for (const el of targets) {
+    el.setAttribute('data-font-size', fontSize);
+    el.setAttribute('data-font', font);
+    el.setAttribute('data-theme', effectiveTheme);
+    el.setAttribute('data-theme-source', themeSource);
+    el.setAttribute('data-contrast', contrast);
+  }
 }
