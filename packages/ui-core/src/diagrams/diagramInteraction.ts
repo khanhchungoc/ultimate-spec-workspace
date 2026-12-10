@@ -124,7 +124,7 @@ function size(){try{var st=document.getElementById('stage'),k=st&&st.firstElemen
 if(!k||!v||!/scale\\(/.test(st.style.transform||''))return;
 var vr=v.getBoundingClientRect(),d=document.querySelector('.dock-area'),band=0;
 if(d&&getComputedStyle(d).display!=='none')band=Math.max(0,vr.bottom-d.getBoundingClientRect().top);
-if(k.offsetHeight>0)p.postMessage({type:'sb-diagram-size',contentH:k.offsetHeight,chrome:Math.max(0,innerHeight-vr.height)+band},'*');}catch(e){}}
+if(k.offsetHeight>0)p.postMessage({type:'sb-diagram-size',contentW:k.offsetWidth,contentH:k.offsetHeight,chrome:Math.max(0,innerHeight-vr.height)+band},'*');}catch(e){}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-refit'||e.source!==p)return;
 document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles:true}));});
 function start(){requestAnimationFrame(function(){requestAnimationFrame(function(){go();size();});});}
@@ -192,9 +192,90 @@ export function centerOffset(containerWidth: number, naturalWidth: number, scale
 /** Room the Ultimate Diagram app keeps around the diagram when it fits it to the frame. */
 const FIT_PADDING = 80;
 
+/** Default height caps for inline Ultimate Diagram previews (always further clamped below viewport height). */
+export const MAX_LANDSCAPE_FRAME_HEIGHT = 540;
+export const MAX_PORTRAIT_FRAME_HEIGHT = 720;
+export const MIN_FRAME_WIDTH = 360;
+export const MIN_FRAME_HEIGHT = 240;
+const VIEWPORT_HEIGHT_RATIO = 0.8;
+const VIEWPORT_HEIGHT_MARGIN = 80;
+
+export interface DiagramFitBounds {
+  maxWidth?: number;
+  viewportHeight?: number;
+  zoom?: number;
+}
+
+export interface DiagramFitResult {
+  width?: number;
+  height: number;
+  isPortrait: boolean;
+}
+
 /** Frame height that makes the app show a diagram of `contentH` at about `zoom` with no spare space. */
 export function iframeFitHeight(contentH: number, chrome: number, zoom = DEFAULT_DIAGRAM_ZOOM): number {
   return Math.ceil(contentH * zoom + FIT_PADDING + chrome);
+}
+
+/** Max iframe height for the diagram orientation, always strictly below the viewport height. */
+export function maxDiagramFrameHeight(isPortrait: boolean, viewportHeight?: number): number {
+  const cap = isPortrait ? MAX_PORTRAIT_FRAME_HEIGHT : MAX_LANDSCAPE_FRAME_HEIGHT;
+  if (typeof viewportHeight === 'number' && Number.isFinite(viewportHeight) && viewportHeight > 0) {
+    const vpCap = Math.max(
+      1,
+      Math.min(
+        Math.floor(viewportHeight * VIEWPORT_HEIGHT_RATIO),
+        Math.max(1, Math.floor(viewportHeight - VIEWPORT_HEIGHT_MARGIN))
+      )
+    );
+    return Math.min(cap, vpCap);
+  }
+  return cap;
+}
+
+/**
+ * Computes fitted container dimensions for a diagram canvas `(contentW, contentH)`
+ * while preserving orientation (vertical container for portrait diagrams) and
+ * staying within column width and viewport height limits.
+ */
+export function iframeFitSize(
+  contentW: number | undefined,
+  contentH: number,
+  chrome: number,
+  bounds?: DiagramFitBounds
+): DiagramFitResult {
+  const zoom = bounds?.zoom ?? DEFAULT_DIAGRAM_ZOOM;
+  const hasWidth = typeof contentW === 'number' && Number.isFinite(contentW) && contentW > 0;
+  const isPortrait = hasWidth ? contentH > contentW : false;
+  const maxH = maxDiagramFrameHeight(isPortrait, bounds?.viewportHeight);
+  const minH = Math.min(MIN_FRAME_HEIGHT, maxH);
+
+  if (!hasWidth) {
+    const rawH = iframeFitHeight(contentH, chrome, zoom);
+    return {
+      height: Math.max(minH, Math.min(maxH, rawH)),
+      isPortrait: false,
+    };
+  }
+
+  const maxW =
+    typeof bounds?.maxWidth === 'number' && Number.isFinite(bounds.maxWidth) && bounds.maxWidth > 0
+      ? Math.floor(bounds.maxWidth)
+      : undefined;
+  const minW = maxW !== undefined ? Math.min(MIN_FRAME_WIDTH, maxW) : MIN_FRAME_WIDTH;
+
+  const availH = Math.max(1, maxH - FIT_PADDING - chrome);
+  const scaleH = availH / contentH;
+  const scaleW = maxW !== undefined ? Math.max(1, maxW - FIT_PADDING) / contentW : Infinity;
+  const effectiveScale = Math.min(zoom, scaleH, scaleW);
+
+  const rawW = Math.ceil(contentW * effectiveScale + FIT_PADDING);
+  const rawH = Math.ceil(contentH * effectiveScale + FIT_PADDING + chrome);
+
+  const width = maxW !== undefined ? Math.max(minW, Math.min(maxW, rawW)) : Math.max(minW, rawW);
+  const height = Math.max(minH, Math.min(maxH, rawH));
+
+  return { width, height, isPortrait };
 }
 
 export interface DiagramInteraction {
@@ -314,6 +395,36 @@ export function attachDiagramInteraction(
     if (card.contains(e.target as Node)) apply('focus-in');
     else if (state.active) apply('focus-out');
   };
+  let lastSize: { contentW?: number; contentH: number; chrome: number } | null = null;
+
+  const postRefit = (target: HTMLIFrameElement | null) => {
+    try {
+      target?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
+    } catch {
+      // Frame gone; nothing to refit.
+    }
+  };
+
+  const applyFit = (
+    size: { contentW?: number; contentH: number; chrome: number },
+    target: HTMLIFrameElement
+  ): boolean => {
+    if (card.classList.contains('sb-diagram-fullscreen')) return false;
+    const parentWidth = card.parentElement?.clientWidth ?? 0;
+    const maxWidth = (parentWidth > 0 ? parentWidth : card.clientWidth) || undefined;
+    const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || undefined;
+    const fit = iframeFitSize(size.contentW, size.contentH, size.chrome, { maxWidth, viewportHeight });
+    const nextHeight = `${fit.height}px`;
+    const nextMaxWidth =
+      fit.width !== undefined && (maxWidth === undefined || fit.width < maxWidth) ? `${fit.width}px` : '';
+    const changed = target.style.height !== nextHeight || card.style.maxWidth !== nextMaxWidth;
+    target.style.height = nextHeight;
+    card.style.maxWidth = nextMaxWidth;
+    card.classList.toggle('sb-diagram-fitted', nextMaxWidth !== '');
+    card.classList.toggle('sb-diagram-portrait', fit.isPortrait);
+    return changed;
+  };
+
   const onMessage = (e: MessageEvent) => {
     const target = getTarget() as HTMLIFrameElement | null;
     if (!target || e.source !== target.contentWindow) return;
@@ -324,19 +435,28 @@ export function attachDiagramInteraction(
     }
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
     else if (type === 'sb-diagram-size' && options?.fitFrame) {
-      const { contentH, chrome } = e.data as { contentH?: unknown; chrome?: unknown };
+      const { contentW, contentH, chrome } = e.data as {
+        contentW?: unknown;
+        contentH?: unknown;
+        chrome?: unknown;
+      };
       if (typeof contentH !== 'number' || typeof chrome !== 'number') return;
       if (!(contentH > 0) || !(chrome >= 0) || !isFinite(contentH + chrome)) return;
-      if (!card.classList.contains('sb-diagram-fullscreen')) {
-        target.style.height = `${iframeFitHeight(contentH, chrome)}px`;
-      }
-      try {
-        target.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
-      } catch {
-        // Frame gone; nothing to refit.
-      }
+      const validW = typeof contentW === 'number' && Number.isFinite(contentW) && contentW > 0 ? contentW : undefined;
+      lastSize = { contentW: validW, contentH, chrome };
+      applyFit(lastSize, target);
+      postRefit(target);
       sync();
     }
+  };
+  const onResize = () => {
+    if (options?.fitFrame && lastSize) {
+      const target = getTarget() as HTMLIFrameElement | null;
+      if (target && applyFit(lastSize, target)) {
+        postRefit(target);
+      }
+    }
+    sync();
   };
   const onPointerEnter = () => apply('pointer-enter');
   const onPointerLeave = () => apply('pointer-leave');
@@ -347,13 +467,12 @@ export function attachDiagramInteraction(
     if (isFs === wasFullscreen) return;
     wasFullscreen = isFs;
     const run = () => {
-      sync();
       const target = getTarget() as HTMLIFrameElement | null;
-      try {
-        target?.contentWindow?.postMessage({ type: 'sb-diagram-refit' }, '*');
-      } catch {
-        // Frame gone; nothing to refit.
+      if (!isFs && options?.fitFrame && lastSize && target) {
+        applyFit(lastSize, target);
       }
+      sync();
+      postRefit(target);
     };
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => requestAnimationFrame(run));
@@ -382,7 +501,7 @@ export function attachDiagramInteraction(
   doc.addEventListener('focusin', onFocusIn);
   doc.addEventListener('fullscreenchange', refitAfterFullscreenChange);
   win?.addEventListener('message', onMessage);
-  win?.addEventListener('resize', sync);
+  win?.addEventListener('resize', onResize);
   if (options?.alwaysInteractive) apply('activate', false);
   sync();
 
@@ -403,7 +522,7 @@ export function attachDiagramInteraction(
       doc.removeEventListener('focusin', onFocusIn);
       doc.removeEventListener('fullscreenchange', refitAfterFullscreenChange);
       win?.removeEventListener('message', onMessage);
-      win?.removeEventListener('resize', sync);
+      win?.removeEventListener('resize', onResize);
     },
   };
 }

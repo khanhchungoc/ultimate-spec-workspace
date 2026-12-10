@@ -566,8 +566,9 @@ function mountHtmlDiagram(
 ): DiagramMountHandle {
   let currentCallbacks = callbacks;
   let source = initialContent ?? '';
+  const isUltimate = isUltimateDiagramHtml(source);
   const iframe = doc.createElement('iframe');
-  iframe.className = 'sb-diagram-iframe';
+  iframe.className = isUltimate ? 'sb-diagram-iframe sb-diagram-ultimate-iframe' : 'sb-diagram-iframe';
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
   iframe.setAttribute('allow', 'clipboard-write');
@@ -576,7 +577,7 @@ function mountHtmlDiagram(
     doc,
     null,
     !callbacks.standalone,
-    isUltimateDiagramHtml(initialContent ?? '')
+    isUltimate
   );
   if (!callbacks.standalone) hideUntilReady(iframe);
 
@@ -600,6 +601,7 @@ function mountHtmlDiagram(
   card.appendChild(iframe);
   const interaction = attachDiagramInteraction(doc, card, () => iframe, {
     toolbar: actionsEl,
+    fitFrame: !callbacks.standalone,
     alwaysInteractive: callbacks.standalone,
     onFrameEscape: () => {
       if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
@@ -650,13 +652,20 @@ function mountHtmlDiagram(
     pickItemAt: bridge.pickItemAt,
     updateContent(nextContent: string) {
       source = nextContent;
+      const nextUltimate = isUltimateDiagramHtml(nextContent);
+      iframe.classList?.toggle?.('sb-diagram-ultimate-iframe', nextUltimate);
+      if (!nextUltimate) {
+        card.style.maxWidth = '';
+        card.classList?.remove?.('sb-diagram-fitted', 'sb-diagram-portrait');
+        iframe.style.height = '';
+      }
       if (!callbacks.standalone) hideUntilReady(iframe);
       iframe.srcdoc = prepareDiagramSrcdoc(
         nextContent,
         doc,
         null,
         !callbacks.standalone,
-        isUltimateDiagramHtml(nextContent)
+        nextUltimate
       );
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {

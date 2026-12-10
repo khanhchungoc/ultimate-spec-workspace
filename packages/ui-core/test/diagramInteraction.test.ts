@@ -9,7 +9,9 @@ import {
   scaledContentHeight,
   INITIAL_FOCUS_STATE,
   iframeFitHeight,
+  iframeFitSize,
   injectDiagramHostScript,
+  maxDiagramFrameHeight,
   nextFocusState,
   type DiagramFocusEvent,
 } from '../src/diagrams/diagramInteraction.ts';
@@ -287,3 +289,178 @@ test('getDocumentNonce and injectDiagramHostScript propagate valid host nonces',
   const out = injectDiagramHostScript('<body></body>', null, true, 'abc+123=');
   assert.match(out, /<script data-sb-host-script nonce="abc\+123=">/);
 });
+
+test('maxDiagramFrameHeight stays below viewport height across screen sizes', () => {
+  assert.equal(maxDiagramFrameHeight(false, 1080), 540);
+  assert.equal(maxDiagramFrameHeight(true, 1080), 720);
+  assert.equal(maxDiagramFrameHeight(true, 700), 560);
+  assert.equal(maxDiagramFrameHeight(true, 500), 400);
+  assert.equal(maxDiagramFrameHeight(true, 300), 220);
+  for (const vp of [60, 120, 250, 400, 600, 900, 1440]) {
+    assert.ok(maxDiagramFrameHeight(true, vp) < vp);
+    assert.ok(maxDiagramFrameHeight(false, vp) < vp);
+  }
+});
+
+test('iframeFitSize sizes portrait diagrams into vertical containers and scales wide diagrams to column width', () => {
+  // Tall narrow vertical diagram in a wide 900px column on a 900px tall viewport
+  const tall = iframeFitSize(400, 1200, 0, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(tall.isPortrait, true);
+  assert.equal(tall.height, 720);
+  assert.equal(tall.width, 360);
+  assert.ok(tall.width! < tall.height);
+
+  // Medium vertical diagram fits at default 80% zoom
+  const mediumPortrait = iframeFitSize(500, 800, 0, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(mediumPortrait.isPortrait, true);
+  assert.equal(mediumPortrait.width, 480);
+  assert.equal(mediumPortrait.height, 720);
+
+  // Wide horizontal diagram scales down to column width and trims unused height
+  const wide = iframeFitSize(1400, 600, 0, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(wide.isPortrait, false);
+  assert.equal(wide.width, 900);
+  assert.equal(wide.height, 432);
+
+  // Small viewport clamps vertical diagram strictly below viewport height
+  const smallVp = iframeFitSize(400, 1000, 0, { maxWidth: 600, viewportHeight: 450 });
+  assert.equal(smallVp.isPortrait, true);
+  assert.ok(smallVp.height < 450);
+  assert.equal(smallVp.height, 360);
+
+  // Missing width falls back cleanly to height-only fitting
+  const legacy = iframeFitSize(undefined, 124, 54, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(legacy.width, undefined);
+  assert.equal(legacy.isPortrait, false);
+  assert.equal(legacy.height, 240);
+});
+
+test('hostScript reports both contentW and contentH in sb-diagram-size', () => {
+  const messages: Array<Record<string, unknown>> = [];
+  const output = injectDiagramHostScript('<body></body>', null, false);
+  const script = output.match(/<script data-sb-host-script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  runInNewContext(script, {
+    innerHeight: 600,
+    document: {
+      readyState: 'complete',
+      body: { classList: { contains: () => false } },
+      getElementById: (id: string) => {
+        if (id === 'stage') {
+          return {
+            style: { transform: 'translate(0px, 0px) scale(0.8)' },
+            firstElementChild: { offsetWidth: 420, offsetHeight: 980 },
+          };
+        }
+        if (id === 'viewport') {
+          return { getBoundingClientRect: () => ({ top: 0, bottom: 600, height: 600 }) };
+        }
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    window: { parent: { postMessage: (msg: Record<string, unknown>) => messages.push(msg) } },
+    addEventListener: () => {},
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout: (cb: () => void) => cb(),
+  });
+  const sizeMsg = messages.find((m) => m.type === 'sb-diagram-size');
+  assert.deepEqual({ ...sizeMsg }, { type: 'sb-diagram-size', contentW: 420, contentH: 980, chrome: 0 });
+});
+
+test('attachDiagramInteraction fits portrait frame and clamps again on window resize', () => {
+  const posted: unknown[] = [];
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const classSet = new Set<string>();
+  const mockWin = {
+    innerHeight: 900,
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    removeEventListener: (type: string, fn: (e: unknown) => void) => {
+      winListeners.set(type, (winListeners.get(type) ?? []).filter((f) => f !== fn));
+    },
+  };
+  const card = {
+    parentElement: { clientWidth: 900 },
+    clientWidth: 900,
+    style: {} as Record<string, string>,
+    classList: {
+      add: (c: string) => classSet.add(c),
+      remove: (c: string) => classSet.delete(c),
+      toggle: (c: string, f?: boolean) => (f ? classSet.add(c) : classSet.delete(c)),
+      contains: (c: string) => classSet.has(c),
+    },
+    appendChild: () => {},
+    contains: () => false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const frameWin = { postMessage: (msg: unknown) => posted.push(msg) };
+  const iframe = {
+    parentNode: card,
+    offsetTop: 0,
+    offsetLeft: 0,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    style: {} as Record<string, string>,
+    contentWindow: frameWin,
+  };
+  const mockDoc = {
+    defaultView: mockWin,
+    documentElement: { clientHeight: 900 },
+    fullscreenElement: null as unknown,
+    createElement: () => ({
+      className: '',
+      tabIndex: 0,
+      style: {} as Record<string, string>,
+      hidden: false,
+      textContent: '',
+      classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+      setAttribute: () => {},
+      appendChild: () => {},
+      addEventListener: () => {},
+    }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  const interaction = attachDiagramInteraction(
+    mockDoc as unknown as Document,
+    card as unknown as HTMLElement,
+    () => iframe as unknown as HTMLElement,
+    { fitFrame: true }
+  );
+
+  for (const fn of winListeners.get('message') ?? []) {
+    fn({ source: frameWin, data: { type: 'sb-diagram-size', contentW: 400, contentH: 1200, chrome: 0 } });
+  }
+  assert.equal(card.style.maxWidth, '360px');
+  assert.equal(iframe.style.height, '720px');
+  assert.equal(classSet.has('sb-diagram-fitted'), true);
+  assert.equal(classSet.has('sb-diagram-portrait'), true);
+  assert.equal(posted.some((m) => (m as { type?: string }).type === 'sb-diagram-refit'), true);
+
+  // Shrink viewport height and trigger resize: iframe height must stay below new viewport height
+  posted.length = 0;
+  mockWin.innerHeight = 500;
+  for (const fn of winListeners.get('resize') ?? []) fn({});
+  assert.equal(iframe.style.height, '400px');
+  assert.ok(parseInt(iframe.style.height, 10) < 500);
+  assert.equal(posted.some((m) => (m as { type?: string }).type === 'sb-diagram-refit'), true);
+
+  // Wide diagram on a normal viewport fills column width, clearing inline maxWidth
+  mockWin.innerHeight = 900;
+  for (const fn of winListeners.get('message') ?? []) {
+    fn({ source: frameWin, data: { type: 'sb-diagram-size', contentW: 1400, contentH: 600, chrome: 0 } });
+  }
+  assert.equal(card.style.maxWidth, '');
+  assert.equal(classSet.has('sb-diagram-fitted'), false);
+  assert.equal(classSet.has('sb-diagram-portrait'), false);
+
+  interaction.destroy();
+});
+

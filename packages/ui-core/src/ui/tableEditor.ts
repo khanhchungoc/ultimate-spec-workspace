@@ -47,6 +47,8 @@ import {
   rangeIndices,
   rectCellCount,
   rectToTsv,
+  removeIndices,
+  resolveInsertTargetFast,
   selectionToCsv,
   selectionToMarkdown,
   toggleIndex,
@@ -323,6 +325,23 @@ export function mountTableEditor(
     }
   };
 
+  const syncCellToState = (cell: HTMLElement | null) => {
+    if (!cell) return;
+    const rowIdx = Number(cell.dataset.row);
+    const colIdx = Number(cell.dataset.col);
+    if (!Number.isInteger(rowIdx) || !Number.isInteger(colIdx) || colIdx < 0) return;
+    const serialized = serializeTableCellHtml(cell, inlineNodeToMarkdown);
+    if (rowIdx === -1) {
+      if (colIdx < headers.length) headers[colIdx] = serialized;
+    } else if (rowIdx >= 0 && rowIdx < rows.length && colIdx < rows[rowIdx].length) {
+      rows[rowIdx][colIdx] = serialized;
+    }
+  };
+
+  const syncEditingCell = () => {
+    syncCellToState(editingCell);
+  };
+
   const syncStateFromDom = () => {
     const table = gridWrap.querySelector('table');
     if (!table) return;
@@ -338,8 +357,9 @@ export function mountTableEditor(
     );
   };
 
-  const checkDirty = () => {
-    syncStateFromDom();
+  const checkDirty = (fullDomSync = false) => {
+    if (fullDomSync) syncStateFromDom();
+    else syncEditingCell();
     const md = serializeTableMarkdown(headers, alignments, rows);
     notifyDirty(md !== initialSerializedMd || haveFreezeChanged());
   };
@@ -381,6 +401,8 @@ export function mountTableEditor(
     freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
   };
 
+  let freezeColOffsets: number[] = [];
+
   const applyEditStickyOffsets = () => {
     gridWrap.setAttribute('data-freeze-cols', String(freezeCols));
     gridWrap.setAttribute('data-freeze-rows', String(freezeRows));
@@ -394,6 +416,7 @@ export function mountTableEditor(
       const w = headerCells[i].getBoundingClientRect().width || colWidths[i] || headerCells[i].offsetWidth || 0;
       acc += w;
     }
+    freezeColOffsets = offsets;
     table.querySelectorAll('tr').forEach((tr) => {
       for (let i = 0; i < tr.children.length; i++) {
         const cell = tr.children[i] as HTMLElement;
@@ -401,7 +424,7 @@ export function mountTableEditor(
           cell.classList.add('freeze-col');
           cell.dataset.freezeIdx = String(i);
           cell.style.left = `${offsets[i] ?? 0}px`;
-        } else {
+        } else if (cell.classList.contains('freeze-col')) {
           cell.classList.remove('freeze-col');
           delete cell.dataset.freezeIdx;
           cell.style.left = '';
@@ -442,6 +465,7 @@ export function mountTableEditor(
     if (!editingCell) return;
     const cell = editingCell;
     const afterVal = serializeTableCellHtml(cell, inlineNodeToMarkdown);
+    syncCellToState(cell);
     const snap = editStartSnapshot;
     const prevVal = editStartCellVal;
     editStartSnapshot = null;
@@ -550,7 +574,7 @@ export function mountTableEditor(
       ? rowIdx === -1
         ? (table.querySelector('thead tr') as HTMLElement | null)
         : rowIdx >= 0
-          ? ((table.querySelectorAll('tbody tr')[rowIdx] as HTMLElement | undefined) ?? null)
+          ? ((table.querySelector('tbody')?.children[rowIdx] as HTMLElement | undefined) ?? null)
           : null
       : null;
     if (!tr) {
@@ -623,6 +647,46 @@ export function mountTableEditor(
     positionRowHandle(activeRowIdx);
   };
 
+  const buildBodyRow = (row: string[], rowIdx: number): HTMLTableRowElement => {
+    const tr = document.createElement('tr');
+    tr.dataset.rowIdx = String(rowIdx);
+
+    headers.forEach((_, colIdx) => {
+      const td = document.createElement('td');
+      td.dataset.colIdx = String(colIdx);
+      const align = alignments[colIdx];
+      if (align) td.style.textAlign = align;
+      if (colIdx < freezeCols) {
+        td.classList.add('freeze-col');
+        td.dataset.freezeIdx = String(colIdx);
+        td.style.left = `${freezeColOffsets[colIdx] ?? 0}px`;
+      }
+      const cell = document.createElement('div');
+      cell.className = 'sb-cell-editable';
+      cell.contentEditable = 'false';
+      cell.dataset.row = String(rowIdx);
+      cell.dataset.col = String(colIdx);
+      cell.innerHTML = renderTableCellHtml(row[colIdx] ?? '', renderInlineMarkdown);
+      td.appendChild(cell);
+      tr.appendChild(td);
+    });
+
+    return tr;
+  };
+
+  const reindexBodyRows = (tbody: Element, fromIdx: number) => {
+    const rowEls = tbody.children;
+    for (let r = Math.max(0, fromIdx); r < rowEls.length; r++) {
+      const tr = rowEls[r] as HTMLElement;
+      tr.dataset.rowIdx = String(r);
+      const cells = tr.children;
+      for (let c = 0; c < cells.length; c++) {
+        const editable = cells[c].firstElementChild as HTMLElement | null;
+        if (editable) editable.dataset.row = String(r);
+      }
+    }
+  };
+
   const renderGrid = (focusTarget?: { row: number; col: number }) => {
     closeCtxMenu();
     hideInsertMarker();
@@ -659,93 +723,95 @@ export function mountTableEditor(
 
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
+    let resizingColIdx: number | null = null;
+
+    const startColumnResize = (colIdx: number, th: HTMLElement, startX: number) => {
+      resizingColIdx = colIdx;
+      syncEditingCell();
+      const resizeStartSnap = captureSnapshot();
+      const startWidth =
+        th.getBoundingClientRect().width || th.offsetWidth || colWidths[colIdx] || 140;
+      const thEls = Array.from(table.querySelectorAll('thead th')) as HTMLElement[];
+      if (colWidths.length < headers.length) {
+        colWidths = headers.map(
+          (_, i) =>
+            colWidths[i] ||
+            Math.max(
+              72,
+              Math.round(thEls[i]?.getBoundingClientRect().width || thEls[i]?.offsetWidth || 140)
+            )
+        );
+      }
+      if (!hasColWidths) {
+        hasColWidths = true;
+        table.style.tableLayout = 'fixed';
+        if (!colgroup) {
+          colgroup = document.createElement('colgroup');
+          colWidths.forEach((w) => {
+            const col = document.createElement('col');
+            col.style.width = `${w}px`;
+            col.style.minWidth = `${w}px`;
+            colgroup!.appendChild(col);
+          });
+          table.prepend(colgroup);
+        }
+      }
+
+      const onMouseMove = (moveEv: MouseEvent) => {
+        const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
+        colWidths[colIdx] = nextWidth;
+        th.style.width = `${nextWidth}px`;
+        th.style.minWidth = `${nextWidth}px`;
+        const colEl = colgroup?.children[colIdx] as HTMLElement | undefined;
+        if (colEl) {
+          colEl.style.width = `${nextWidth}px`;
+          colEl.style.minWidth = `${nextWidth}px`;
+        }
+        const totalWidth = colWidths.reduce((sum, w) => sum + (w > 0 ? w : 140), 0);
+        table.style.width = `${totalWidth}px`;
+        if (colIdx < freezeCols - 1) applyEditStickyOffsets();
+        setColumnEdgeHot(table, colIdx, true);
+        if (activeColIdx === colIdx) positionColHandle(colIdx);
+      };
+
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        activeResizeCleanup = null;
+        resizingColIdx = null;
+        setColumnEdgeHot(table, colIdx, false);
+        const widthsChanged =
+          resizeStartSnap.colWidths.length !== colWidths.length ||
+          colWidths.some((w, i) => w !== resizeStartSnap.colWidths[i]);
+        if (widthsChanged) {
+          pushUndo(resizeStartSnap);
+        }
+        if (hasColWidths && colWidths.length > 0) {
+          callbacks.onWidthsChange?.([...colWidths]);
+        }
+        checkDirty();
+      };
+
+      activeResizeCleanup?.();
+      activeResizeCleanup = onMouseUp;
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    };
 
     const buildResizeHandle = (colIdx: number, th: HTMLElement): HTMLElement => {
       const resizeHandle = document.createElement('span');
       resizeHandle.className = 'sb-col-resize-handle';
       resizeHandle.dataset.col = String(colIdx);
       resizeHandle.title = 'Drag to resize column';
-      let dragging = false;
       resizeHandle.addEventListener('mouseenter', () => setColumnEdgeHot(table, colIdx, true));
       resizeHandle.addEventListener('mouseleave', () => {
-        if (!dragging) setColumnEdgeHot(table, colIdx, false);
+        if (resizingColIdx !== colIdx) setColumnEdgeHot(table, colIdx, false);
       });
       resizeHandle.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        dragging = true;
-        syncStateFromDom();
-        const resizeStartSnap = captureSnapshot();
-        const startX = e.clientX;
-        const startWidth =
-          th.getBoundingClientRect().width || th.offsetWidth || colWidths[colIdx] || 140;
-        const thEls = Array.from(table.querySelectorAll('thead th')) as HTMLElement[];
-        if (colWidths.length < headers.length) {
-          colWidths = headers.map(
-            (_, i) =>
-              colWidths[i] ||
-              Math.max(
-                72,
-                Math.round(thEls[i]?.getBoundingClientRect().width || thEls[i]?.offsetWidth || 140)
-              )
-          );
-        }
-        if (!hasColWidths) {
-          hasColWidths = true;
-          table.style.tableLayout = 'fixed';
-          if (!colgroup) {
-            colgroup = document.createElement('colgroup');
-            colWidths.forEach((w) => {
-              const col = document.createElement('col');
-              col.style.width = `${w}px`;
-              col.style.minWidth = `${w}px`;
-              colgroup!.appendChild(col);
-            });
-            table.prepend(colgroup);
-          }
-        }
-
-        const onMouseMove = (moveEv: MouseEvent) => {
-          const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
-          colWidths[colIdx] = nextWidth;
-          th.style.width = `${nextWidth}px`;
-          th.style.minWidth = `${nextWidth}px`;
-          const colEl = colgroup?.children[colIdx] as HTMLElement | undefined;
-          if (colEl) {
-            colEl.style.width = `${nextWidth}px`;
-            colEl.style.minWidth = `${nextWidth}px`;
-          }
-          const totalWidth = colWidths.reduce((sum, w) => sum + (w > 0 ? w : 140), 0);
-          table.style.width = `${totalWidth}px`;
-          applyEditStickyOffsets();
-          if (activeColIdx === colIdx) positionColHandle(colIdx);
-          checkDirty();
-        };
-
-        const onMouseUp = () => {
-          document.removeEventListener('mousemove', onMouseMove);
-          document.removeEventListener('mouseup', onMouseUp);
-          activeResizeCleanup = null;
-          dragging = false;
-          setColumnEdgeHot(table, colIdx, false);
-          const widthsChanged =
-            resizeStartSnap.colWidths.length !== colWidths.length ||
-            colWidths.some((w, i) => w !== resizeStartSnap.colWidths[i]);
-          if (widthsChanged) {
-            pushUndo(resizeStartSnap);
-          }
-          if (hasColWidths && colWidths.length > 0) {
-            callbacks.onWidthsChange?.([...colWidths]);
-          }
-          checkDirty();
-        };
-
-        activeResizeCleanup?.();
-        activeResizeCleanup = onMouseUp;
-        document.addEventListener('mousemove', onMouseMove);
-        document.addEventListener('mouseup', onMouseUp);
+        startColumnResize(colIdx, th, e.clientX);
       });
-
       return resizeHandle;
     };
 
@@ -781,34 +847,53 @@ export function mountTableEditor(
     table.appendChild(thead);
 
     const tbody = document.createElement('tbody');
-    const thEls = Array.from(headRow.children) as HTMLElement[];
+    const frag = document.createDocumentFragment();
     rows.forEach((row, rowIdx) => {
-      const tr = document.createElement('tr');
-      tr.dataset.rowIdx = String(rowIdx);
+      frag.appendChild(buildBodyRow(row, rowIdx));
+    });
+    tbody.appendChild(frag);
+    table.appendChild(tbody);
 
-      headers.forEach((_, colIdx) => {
-        const td = document.createElement('td');
-        td.dataset.colIdx = String(colIdx);
-        const align = alignments[colIdx];
-        if (align) td.style.textAlign = align;
-        if (colIdx < freezeCols) {
-          td.classList.add('freeze-col');
-          td.dataset.freezeIdx = String(colIdx);
+    // Delegated right-edge column resize on body cells without per-cell handle nodes.
+    let hoveredBodyEdgeCol: number | null = null;
+    const findBodyEdgeCol = (e: MouseEvent): number | null => {
+      const td = (e.target as HTMLElement).closest('tbody td') as HTMLTableCellElement | null;
+      if (!td || !table.contains(td)) return null;
+      const rect = td.getBoundingClientRect();
+      return Math.abs(e.clientX - rect.right) <= 5 ? td.cellIndex : null;
+    };
+    table.addEventListener('mousemove', (e) => {
+      if (resizingColIdx !== null) return;
+      const col = findBodyEdgeCol(e);
+      if (col !== hoveredBodyEdgeCol) {
+        if (hoveredBodyEdgeCol !== null) setColumnEdgeHot(table, hoveredBodyEdgeCol, false);
+        hoveredBodyEdgeCol = col;
+        if (col !== null) {
+          setColumnEdgeHot(table, col, true);
+          table.style.cursor = 'col-resize';
+        } else {
+          table.style.cursor = '';
         }
-        const cell = document.createElement('div');
-        cell.className = 'sb-cell-editable';
-        cell.contentEditable = 'false';
-        cell.dataset.row = String(rowIdx);
-        cell.dataset.col = String(colIdx);
-        cell.innerHTML = renderTableCellHtml(row[colIdx] ?? '', renderInlineMarkdown);
-        td.append(cell, buildResizeHandle(colIdx, thEls[colIdx]));
-        tr.appendChild(td);
-      });
-
-      tbody.appendChild(tr);
+      }
+    });
+    table.addEventListener('mouseleave', () => {
+      if (hoveredBodyEdgeCol !== null && resizingColIdx === null) {
+        setColumnEdgeHot(table, hoveredBodyEdgeCol, false);
+        hoveredBodyEdgeCol = null;
+        table.style.cursor = '';
+      }
+    });
+    table.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const col = findBodyEdgeCol(e);
+      if (col === null) return;
+      const th = headRow.children[col] as HTMLElement | undefined;
+      if (!th) return;
+      e.preventDefault();
+      e.stopPropagation();
+      startColumnResize(col, th, e.clientX);
     });
 
-    table.appendChild(tbody);
     gridWrap.insertBefore(table, statusEl);
     applyEditStickyOffsets();
     requestAnimationFrame(() => applyEditStickyOffsets());
@@ -1206,8 +1291,60 @@ export function mountTableEditor(
     syncStateFromDom();
     pushUndo();
     const idx = Math.max(0, Math.min(rows.length, insertIdx));
-    rows.splice(idx, 0, headers.map(() => ''));
-    renderGrid({ row: idx, col: focusCol });
+    const blankRow = headers.map(() => '');
+    rows.splice(idx, 0, blankRow);
+    const tbody = gridWrap.querySelector('tbody');
+    if (!tbody) {
+      renderGrid({ row: idx, col: focusCol });
+      checkDirty();
+      return;
+    }
+    closeCtxMenu();
+    hideInsertMarker();
+    if (editingCell) {
+      syncCellToState(editingCell);
+      editingCell.contentEditable = 'false';
+      editingCell.parentElement?.classList.remove('sb-cell-editing');
+      editingCell = null;
+    }
+    const newTr = buildBodyRow(blankRow, idx);
+    tbody.insertBefore(newTr, tbody.children[idx] ?? null);
+    reindexBodyRows(tbody, idx + 1);
+    selectCell({ row: idx + 1, col: focusCol });
+    gridWrap.focus({ preventScroll: true });
+    checkDirty();
+  };
+
+  const deleteRowsAt = (indices: number[], focusRow: number, focusCol: number) => {
+    rows = removeIndices(rows, indices);
+    freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
+    const tbody = gridWrap.querySelector('tbody');
+    if (!tbody) {
+      renderGrid({ row: focusRow, col: focusCol });
+      checkDirty();
+      return;
+    }
+    closeCtxMenu();
+    hideInsertMarker();
+    if (editingCell) {
+      syncCellToState(editingCell);
+      editingCell.contentEditable = 'false';
+      editingCell.parentElement?.classList.remove('sb-cell-editing');
+      editingCell = null;
+    }
+    const sortedDesc = [...new Set(indices)].sort((a, b) => b - a);
+    let minRemoved = tbody.children.length;
+    for (const rIdx of sortedDesc) {
+      const tr = tbody.children[rIdx];
+      if (tr) {
+        tr.remove();
+        if (rIdx < minRemoved) minRemoved = rIdx;
+      }
+    }
+    reindexBodyRows(tbody, minRemoved);
+    gridWrap.setAttribute('data-freeze-rows', String(freezeRows));
+    selectCell({ row: focusRow + 1, col: focusCol });
+    gridWrap.focus({ preventScroll: true });
     checkDirty();
   };
 
@@ -1235,6 +1372,7 @@ export function mountTableEditor(
     e.stopPropagation();
     if (!activeInsertMarker) return;
     const hit = activeInsertMarker;
+    syncEditingCell();
     if (hit.axis === 'row') {
       const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
       insertRowAt(hit.index, activeCol);
@@ -1286,7 +1424,7 @@ export function mountTableEditor(
     const { lo, n } = selSummary(sel);
     const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
     stopEdit();
-    syncStateFromDom();
+    syncEditingCell();
     const res = deleteTableRows(currentTableData(), sel);
     if (!res) {
       if (callbacks.onDelete) {
@@ -1305,9 +1443,13 @@ export function mountTableEditor(
       return;
     }
     pushUndo();
-    applyTableData(res);
-    renderGrid({ row: Math.min(lo, rows.length - 1), col: activeCol });
-    checkDirty();
+    if (!sel.includes(-1) && res.rows.length >= 1 && gridWrap.querySelector('tbody')) {
+      deleteRowsAt(sel, Math.max(0, Math.min(lo, res.rows.length - 1)), activeCol);
+    } else {
+      applyTableData(res);
+      renderGrid({ row: Math.min(lo, rows.length - 1), col: activeCol });
+      checkDirty();
+    }
     announce(n > 1 ? `Deleted ${n} rows` : 'Deleted row');
   };
 
@@ -1392,6 +1534,7 @@ export function mountTableEditor(
     const sel = menuState.sel;
     const { lo, hi, n } = selSummary(sel);
     const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
+    syncEditingCell();
 
     if (act === 'copy-csv' || act === 'copy-md') {
       const kind = menuState.kind;
@@ -1529,12 +1672,14 @@ export function mountTableEditor(
       hideInsertMarker();
       return;
     }
-    const tr = target.closest('tbody tr') as HTMLElement | null;
+    const tr = target.closest('tbody tr') as HTMLTableRowElement | null;
     const headTr = target.closest('thead tr') as HTMLElement | null;
     const headCell = target.closest('thead th') as HTMLElement | null;
+    let hoveredRowIdx: number | null = null;
     if (tr && tr.dataset.rowIdx !== undefined) {
       cancelHideHandles();
-      activeRowIdx = Number(tr.dataset.rowIdx);
+      hoveredRowIdx = Number(tr.dataset.rowIdx);
+      activeRowIdx = hoveredRowIdx;
       positionRowHandle(activeRowIdx);
       if (menuState?.kind !== 'col') hideColHandle();
     } else if (headTr) {
@@ -1555,27 +1700,33 @@ export function mountTableEditor(
       hideInsertMarker();
       return;
     }
-    const table = gridWrap.querySelector('table');
+    const table = gridWrap.querySelector('table') as HTMLTableElement | null;
     if (!table) {
       hideInsertMarker();
       return;
     }
+    const tbody = table.querySelector('tbody');
+    const thead = table.querySelector('thead');
     const tableRect = table.getBoundingClientRect();
     const gridRect = gridWrap.getBoundingClientRect();
-    const rowRects = Array.from(table.querySelectorAll('tbody tr')).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom };
-    });
-    const colRects = Array.from(table.querySelectorAll('thead th')).map((el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, right: r.right };
-    });
-    const headerBottom = table.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
-    const hit = resolveInsertTarget(
+    const headerBottom = thead?.getBoundingClientRect().bottom ?? tableRect.top;
+    const bodyRows = tbody?.children;
+    const hit = resolveInsertTargetFast(
       { x: e.clientX, y: e.clientY },
       { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
-      rowRects,
-      colRects
+      bodyRows ? bodyRows.length : 0,
+      (idx) => {
+        const rowEl = bodyRows?.[idx] as HTMLElement | undefined;
+        if (!rowEl) return null;
+        const r = rowEl.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      },
+      hoveredRowIdx,
+      () =>
+        Array.from(thead?.querySelectorAll('th') ?? []).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        })
     );
     if (!hit || (hit.axis === 'col' && (hit.pos < gridRect.left - 4 || hit.pos > gridRect.right + 4))) {
       hideInsertMarker();
@@ -1635,11 +1786,11 @@ export function mountTableEditor(
   wrap.addEventListener('mouseleave', onWrapMouseLeave);
 
   gridWrap.addEventListener('input', () => {
-    if (editingCell && convertTypedListMarker(editingCell)) {
-      checkDirty();
-      return;
+    if (editingCell) {
+      convertTypedListMarker(editingCell);
+      syncCellToState(editingCell);
     }
-    checkDirty();
+    if (!isCurrentlyDirty) checkDirty();
   });
 
   // Mouse: single-click edits a cell; Shift+click or dragging across cells selects a range.

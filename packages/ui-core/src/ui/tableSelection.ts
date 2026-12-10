@@ -624,11 +624,189 @@ export function computeInsertLayout(a: {
   };
 }
 
-/** Lights up one column's right edge (every cell) while its resize line is hovered or dragged. */
+export interface RowVerticalRect {
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Binary-searches a sorted list of table rows to find the row containing `y`
+ * (or the closest row if `y` lies in a gap or outside the list). O(log N).
+ */
+export function findNearestRowIndexByY(
+  rowCount: number,
+  getRect: (idx: number) => RowVerticalRect | null,
+  y: number
+): number {
+  if (rowCount <= 0) return -1;
+  let lo = 0;
+  let hi = rowCount - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const r = getRect(mid);
+    if (!r) return lo;
+    if (y < r.top) {
+      hi = mid;
+    } else if (y > r.bottom) {
+      lo = mid + 1;
+    } else {
+      return mid;
+    }
+  }
+  return lo;
+}
+
+/**
+ * Finds the single row whose vertical span crosses `y` (`top < y && bottom > y`)
+ * in O(log N) layout reads instead of scanning every row in the table.
+ */
+export function findRowCrossingY(
+  rowCount: number,
+  getRect: (idx: number) => RowVerticalRect | null,
+  y: number
+): { index: number; rect: RowVerticalRect } | null {
+  if (rowCount <= 0) return null;
+  let lo = 0;
+  let hi = rowCount - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const r = getRect(mid);
+    if (!r) return null;
+    if (y <= r.top) {
+      hi = mid - 1;
+    } else if (y >= r.bottom) {
+      lo = mid + 1;
+    } else {
+      return { index: mid, rect: r };
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the nearest row border to `pointerY` within `thresholdPx` in O(1) when
+ * `hoveredRowIdx` is known or O(log N) via binary search otherwise.
+ * Matches `findNearestTableBorder`'s row border indices (`0..rowCount`) and positions.
+ */
+export function findNearestRowBorderFast(
+  rowCount: number,
+  getRect: (idx: number) => RowVerticalRect | null,
+  pointerY: number,
+  hoveredRowIdx: number | null,
+  thresholdPx = 10
+): { axis: 'row'; index: number; pos: number; dist: number } | null {
+  if (rowCount <= 0) return null;
+  const centerIdx =
+    hoveredRowIdx !== null && hoveredRowIdx >= 0 && hoveredRowIdx < rowCount
+      ? hoveredRowIdx
+      : findNearestRowIndexByY(rowCount, getRect, pointerY);
+  if (centerIdx < 0) return null;
+
+  const rectCache = new Map<number, RowVerticalRect | null>();
+  const readRect = (idx: number): RowVerticalRect | null => {
+    if (idx < 0 || idx >= rowCount) return null;
+    if (!rectCache.has(idx)) rectCache.set(idx, getRect(idx));
+    return rectCache.get(idx) ?? null;
+  };
+
+  let best: { axis: 'row'; index: number; pos: number; dist: number } | null = null;
+  const check = (index: number, pos: number) => {
+    const dist = Math.abs(pointerY - pos);
+    if (dist <= thresholdPx && (!best || dist < best.dist)) {
+      best = { axis: 'row', index, pos, dist };
+    }
+  };
+
+  const lo = Math.max(0, centerIdx - 1);
+  const hi = Math.min(rowCount - 1, centerIdx + 1);
+  for (let i = lo; i <= hi; i++) {
+    const cur = readRect(i);
+    if (!cur) continue;
+    if (i === 0) {
+      check(0, cur.top);
+    } else {
+      const prev = readRect(i - 1);
+      if (prev) check(i, (prev.bottom + cur.top) / 2);
+    }
+    if (i === rowCount - 1) {
+      check(rowCount, cur.bottom);
+    } else {
+      const next = readRect(i + 1);
+      if (next) check(i + 1, (cur.bottom + next.top) / 2);
+    }
+  }
+  return best;
+}
+
+/**
+ * O(1)/O(log N) equivalent of `resolveInsertTarget` that avoids reading
+ * `getBoundingClientRect()` on every row of a large table.
+ */
+export function resolveInsertTargetFast(
+  pointer: { x: number; y: number },
+  table: { left: number; right: number; top: number; bottom: number; headerBottom: number },
+  rowCount: number,
+  getRowRect: (idx: number) => RowVerticalRect | null,
+  hoveredRowIdx: number | null,
+  getColRects: () => Array<{ left: number; right: number }>,
+  thresholdPx = 10
+): { axis: 'row' | 'col'; index: number; pos: number } | null {
+  if (
+    pointer.x < table.left - 32 ||
+    pointer.x > table.right + 12 ||
+    pointer.y < table.top - 28 ||
+    pointer.y > table.bottom + 12
+  ) {
+    return null;
+  }
+
+  let best: { axis: 'row' | 'col'; index: number; pos: number; dist: number } | null =
+    findNearestRowBorderFast(rowCount, getRowRect, pointer.y, hoveredRowIdx, thresholdPx);
+
+  // Columns can only be inserted when the pointer is in/above the header row.
+  if (pointer.y <= table.headerBottom) {
+    const colRects = getColRects();
+    const checkCol = (index: number, pos: number) => {
+      const dist = Math.abs(pointer.x - pos);
+      if (dist <= thresholdPx && (!best || dist < best.dist)) {
+        best = { axis: 'col', index, pos, dist };
+      }
+    };
+    if (colRects.length > 0) {
+      checkCol(0, colRects[0].left);
+      for (let i = 1; i < colRects.length; i++) {
+        checkCol(i, (colRects[i - 1].right + colRects[i].left) / 2);
+      }
+      checkCol(colRects.length, colRects[colRects.length - 1].right);
+    }
+  }
+
+  return best ? { axis: best.axis, index: best.index, pos: best.pos } : null;
+}
+
+/** Lights up one column's right edge while its resize line is hovered or dragged (O(1) on large tables). */
 export function setColumnEdgeHot(table: HTMLElement, colIdx: number, hot: boolean): void {
-  table.querySelectorAll('tr').forEach((tr) => {
-    (tr.children[colIdx] as HTMLElement | undefined)?.classList.toggle('sb-col-edge-hot', hot);
-  });
+  const th = table.querySelector(`thead tr`)?.children[colIdx] as HTMLElement | undefined;
+  if (th) th.classList.toggle('sb-col-edge-hot', hot);
+  const wrap = table.parentElement;
+  if (!wrap) return;
+  let guide = wrap.querySelector(':scope > .sb-col-edge-guide') as HTMLElement | null;
+  if (!hot || !th) {
+    if (guide) guide.style.display = 'none';
+    return;
+  }
+  if (!guide) {
+    guide = document.createElement('div');
+    guide.className = 'sb-col-edge-guide';
+    guide.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(guide);
+  }
+  const wrapRect = wrap.getBoundingClientRect();
+  const thRect = th.getBoundingClientRect();
+  const left = Math.round(thRect.right - wrapRect.left + wrap.scrollLeft - 2);
+  guide.style.display = 'block';
+  guide.style.left = `${left}px`;
+  guide.style.height = `${table.offsetHeight}px`;
 }
 
 export interface TableMenuPosition {
