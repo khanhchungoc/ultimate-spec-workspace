@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownLinkFor, nameProblem, parentDir, relativePath, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
+import { markdownLinkFor, nameProblem, parentDir, relativePath, toFileUri, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
 
 test('relative path between folders', () => {
   assert.equal(relativePath('', 'docs/a.md'), './docs/a.md');
@@ -257,7 +257,12 @@ class StubElement {
   }
 }
 
-function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false, canReveal?: boolean) {
+function createTreeHarness(
+  nativeContextMenu: boolean,
+  withOpenInNewTab = false,
+  canReveal?: boolean,
+  workspaceRoot?: string
+) {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
   }
@@ -324,6 +329,7 @@ function createTreeHarness(nativeContextMenu: boolean, withOpenInNewTab = false,
       onSearchFolder: (p) => { searched.push(p); },
       nativeContextMenu,
       canReveal,
+      getWorkspaceRoot: workspaceRoot !== undefined ? () => workspaceRoot : undefined,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
     return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
@@ -500,4 +506,51 @@ test('Delete key deletes focused row and falls back to selection when treeEl has
     { op: 'delete', paths: ['docs/a.md'] },
   ]);
 });
+
+test('toFileUri converts POSIX, Windows, and UNC paths and rejects non-absolute roots', () => {
+  assert.equal(toFileUri('/Users/alice/my repo', 'docs/spec #1.md'), 'file:///Users/alice/my%20repo/docs/spec%20%231.md');
+  assert.equal(toFileUri('/repo/', '/a/b?c%20.md'), 'file:///repo/a/b%3Fc%2520.md');
+  assert.equal(toFileUri('C:\\Users\\alice\\repo', 'docs/a.md'), 'file:///C:/Users/alice/repo/docs/a.md');
+  assert.equal(toFileUri('\\\\server\\share\\repo', 'docs/a.md'), 'file://server/share/repo/docs/a.md');
+  assert.equal(toFileUri('web-folder-name', 'docs/a.md'), null);
+  assert.equal(toFileUri('', 'docs/a.md'), null);
+});
+
+test('dragstart populates IDE URI MIME types when workspaceRoot is absolute', async () => {
+  const h = await createTreeHarness(true, false, true, '/Users/alice/my repo');
+  h.selection.add('docs/a.md');
+  h.selection.add('docs/b.md');
+  const data = new Map<string, string>();
+  const dt = {
+    effectAllowed: '',
+    setData: (type: string, value: string) => { data.set(type, value); },
+  };
+  h.fileA.dispatch('dragstart', { dataTransfer: dt });
+
+  const expectedUris = [
+    'file:///Users/alice/my%20repo/docs/a.md',
+    'file:///Users/alice/my%20repo/docs/b.md',
+  ];
+  assert.equal(data.get('text/uri-list'), expectedUris.join('\r\n'));
+  assert.equal(data.get('application/vnd.code.uri-list'), expectedUris.join('\r\n'));
+  assert.deepEqual(JSON.parse(data.get('ResourceURLs') ?? '[]'), expectedUris);
+  assert.equal(data.get('text/plain'), 'docs/a.md\ndocs/b.md');
+  assert.equal(dt.effectAllowed, 'copyMove');
+});
+
+test('dragstart omits file:// URI MIME types when workspaceRoot is non-absolute', async () => {
+  const h = await createTreeHarness(false, false, false, 'browser-folder');
+  const data = new Map<string, string>();
+  const dt = {
+    effectAllowed: '',
+    setData: (type: string, value: string) => { data.set(type, value); },
+  };
+  h.fileA.dispatch('dragstart', { dataTransfer: dt });
+
+  assert.equal(data.has('text/uri-list'), false);
+  assert.equal(data.has('application/vnd.code.uri-list'), false);
+  assert.equal(data.has('ResourceURLs'), false);
+  assert.equal(data.get('text/plain'), 'docs/a.md');
+});
+
 

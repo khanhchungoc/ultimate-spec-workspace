@@ -113,6 +113,8 @@ export interface FileBrowserHost {
   canReveal?: boolean;
   addWorkspaceFolder?(): Promise<void>;
   removeWorkspaceFolder?(): Promise<void>;
+  /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
+  getWorkspaceRoot?(): string;
 }
 
 /** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
@@ -1857,6 +1859,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           : undefined,
         nativeContextMenu: host.nativeContextMenu,
         canReveal: host.canReveal,
+        getWorkspaceRoot: () => host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '',
         isPathHidden: (p) => userHiddenPaths.has(p),
         onToggleHide: toggleHidePath,
       })
