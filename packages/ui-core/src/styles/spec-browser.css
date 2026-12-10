@@ -5863,7 +5863,13 @@ tr.sb-diff-row-modified > :first-child {
   background-image: repeating-conic-gradient(#242424 0% 25%, transparent 0% 50%);
 }
 
-.sb-image-stage.is-dragging {
+.sb-image-stage.is-space-panning,
+.sb-image-stage.is-space-panning .sb-image-preview-img {
+  cursor: grab;
+}
+
+.sb-image-stage.is-dragging,
+.sb-image-stage.is-dragging .sb-image-preview-img {
   cursor: grabbing;
 }
 

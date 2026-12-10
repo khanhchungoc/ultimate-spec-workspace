@@ -263,7 +263,8 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
 
   const iframe = handle.getIframe() as unknown as MockElement | null;
   assert.ok(iframe);
-  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts allow-downloads');
+  assert.equal(iframe.getAttribute('allow'), 'clipboard-write');
   assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
   assert.ok(iframe.srcdoc.includes(SANDBOX_CSP_META));
   assert.equal(iframe.srcdoc, injectDiagramHostScript(injectSandboxCsp('<html><body>Init</body></html>')));
@@ -477,7 +478,9 @@ test('mountDiagramCard mounts supported mermaid diagrams in sandboxed Ultimate D
 
   const iframe = handle.getIframe() as unknown as MockElement | null;
   assert.ok(iframe, 'expected Ultimate Diagram iframe to be mounted');
-  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts allow-downloads');
+  assert.equal(iframe.getAttribute('allow'), 'clipboard-write');
+  assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
   assert.equal(iframe.getAttribute('data-ultimate-kind'), 'flowchart');
   assert.ok(String(iframe.srcdoc).includes(SANDBOX_CSP_META));
   assert.ok(String(iframe.srcdoc).includes('name="sb-mermaid-host"'));
