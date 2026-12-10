@@ -4,7 +4,7 @@ import {
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
 import { iconSvg } from './icons.ts';
-import { escapeHtml, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
+import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
 import { classifyDiagramEmbed } from '../diagrams/diagramRouter.ts';
 
@@ -12,8 +12,10 @@ export interface LinkPreviewCallbacks {
   readFile: (relPath: string) => Promise<string>;
   renderMarkdown: (md: string) => string;
   onOpenInTab: (relPath: string, headingSlug: string | null) => void;
-  /** Opens external http(s)/mailto links via the host's native handler when available. */
+  /** Opens external http(s)/mailto/local file links via the host's native handler when available. */
   onOpenExternalUrl?: (url: string) => Promise<void> | void;
+  /** Surfaces an error when opening an external or file:// link fails. */
+  onExternalLinkError?: (message: string) => void;
   /** Opens unsupported local file types in a new tab using the host's default IDE viewer. */
   onOpenUnsupported?: (relPath: string) => Promise<void> | void;
   /** Optional hook to resolve workspace-root links pasted into nested files. */
@@ -414,6 +416,7 @@ export function createLinkActionController(
         }
         if (!nestedParsed.targetPath) return;
         e.preventDefault();
+        if (nestedParsed.isSameFile && !nestedParsed.headingSlug) return;
         void openModal(nestedParsed);
       });
     } else {
@@ -650,11 +653,23 @@ export function createLinkActionController(
 
   function openExternalLink(rawHref: string): boolean {
     const safeUrl = rawHref.trim();
-    if (!/^(?:https?:\/\/|mailto:)/i.test(safeUrl)) return false;
+    const isHttpOrMailto = /^(?:https?:\/\/|mailto:)/i.test(safeUrl);
+    const isLocalFile = isSafeLocalFileUrl(safeUrl);
+    if (!isHttpOrMailto && !isLocalFile) {
+      if (/^file:/i.test(safeUrl)) {
+        callbacks.onExternalLinkError?.('Blocked remote or invalid file:// link.');
+      }
+      return false;
+    }
     if (callbacks.onOpenExternalUrl) {
-      void callbacks.onOpenExternalUrl(safeUrl);
-    } else {
+      void Promise.resolve(callbacks.onOpenExternalUrl(safeUrl)).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        callbacks.onExternalLinkError?.(msg || 'Could not open external link.');
+      });
+    } else if (isHttpOrMailto) {
       doc.defaultView?.open(safeUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      callbacks.onExternalLinkError?.('Local file:// links can only be opened in the desktop IDE.');
     }
     return true;
   }
@@ -685,6 +700,10 @@ export function createLinkActionController(
     event.preventDefault();
     event.stopPropagation();
 
+    if (parsed.isSameFile && !parsed.headingSlug) {
+      return true;
+    }
+
     const insideAccordion = Boolean(anchor.closest('.sb-link-accordion'));
     // `#heading` (or this file + `#heading`): jump straight to the section, no popup.
     if (isHeadingJumpLink(parsed) && !insideAccordion) {
@@ -706,7 +725,7 @@ export function createLinkActionController(
   function handleLinkAuxClick(anchor: HTMLAnchorElement, event: MouseEvent): boolean {
     if (event.button !== 1) return false;
     const parsed = parseLocalMarkdownLink(anchor.getAttribute('href') ?? '', getCurrentPath());
-    if (parsed.isExternal || !parsed.targetPath) return false;
+    if (parsed.isExternal || !parsed.targetPath || (parsed.isSameFile && !parsed.headingSlug)) return false;
     event.preventDefault();
     event.stopPropagation();
     closePopover(false);

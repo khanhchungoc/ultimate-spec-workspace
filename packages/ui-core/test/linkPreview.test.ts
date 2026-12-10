@@ -664,6 +664,82 @@ test('resolveWorkspaceFallbackPath resolves sidebar workspace-root links pasted 
     ),
     null
   );
+  assert.equal(
+    findBrokenLocalLinkTarget('file:///C:/Users/demo/Spec%20Doc.docx', 'docs/spec.md', known),
+    null
+  );
 });
+
+test('createLinkActionController routes local file:/// links to onOpenExternalUrl and never opens the current file', async () => {
+  const doc = new MockDoc();
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const fileHref =
+    'file:///C:/Users/KhanhChuNgoc/OneDrive%20-%20NASHTECH/Shortcuts/Dec2026%20copy%20of%20UTB_LightWeight_SRS.docx';
+  const anchor = new MockEl('a', doc);
+  anchor.setAttribute('href', fileHref);
+  docEl.appendChild(anchor);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  const openedViaHost: string[] = [];
+  const openedTabs: string[] = [];
+  const errors: string[] = [];
+
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'docs/spec.md',
+    {
+      readFile: async () => '# Current Spec',
+      renderMarkdown: (md) => md,
+      onOpenInTab: (relPath) => {
+        openedTabs.push(relPath);
+      },
+      onOpenExternalUrl: async (url) => {
+        openedViaHost.push(url);
+      },
+      onExternalLinkError: (msg) => {
+        errors.push(msg);
+      },
+    }
+  );
+
+  const handled = await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  assert.equal(handled, true);
+  assert.deepEqual(openedViaHost, [fileHref]);
+  assert.deepEqual(openedTabs, []);
+  assert.deepEqual(errors, []);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+
+  // When host rejects (e.g. web adapter blocking file://), surface the error via onExternalLinkError.
+  const webErrors: string[] = [];
+  const webController = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'docs/spec.md',
+    {
+      readFile: async () => '# Current Spec',
+      renderMarkdown: (md) => md,
+      onOpenInTab: () => {},
+      onOpenExternalUrl: async () => {
+        throw new Error('Blocked external URL with unsupported scheme');
+      },
+      onExternalLinkError: (msg) => {
+        webErrors.push(msg);
+      },
+    }
+  );
+  await webController.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(webErrors, ['Blocked external URL with unsupported scheme']);
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+});
+
 
 

@@ -22,6 +22,7 @@ test('parseLocalMarkdownLink handles external URLs, same-file fragments, and non
     'http://localhost:3000/spec',
     'mailto:team@example.com',
     'tel:+15551234',
+    'file:///C:/Users/demo/Spec%20Doc.docx',
   ]) {
     const parsed = parseLocalMarkdownLink(url, 'docs/spec.md');
     assert.deepEqual(parsed, {
