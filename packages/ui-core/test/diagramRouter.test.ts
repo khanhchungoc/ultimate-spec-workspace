@@ -556,14 +556,13 @@ test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-
   }
 });
 
-test('standalone HTML and Mermaid diagrams open fullscreen and interactive without stealing focus', async () => {
+test('standalone HTML and Mermaid diagrams open interactive without fullscreen or in-card Open Source', async () => {
   const doc = new MockDocument();
   for (const [descriptor, content] of [
     [{ kind: 'html', source: 'embed', title: 'Flow', path: './flow.html' }, '<html><body></body></html>'],
     [{ kind: 'mermaid', source: 'embed', title: 'Gantt', path: './gantt.mmd' }, 'gantt\ntitle Roadmap\nsection S\nTask :t1, 2026-01-01, 3d'],
   ] as const) {
     const host = doc.createElement('div');
-    const opened: string[] = [];
     let focusCount = 0;
     const originalCreateElement = doc.createElement.bind(doc);
     doc.createElement = (tag: string) => {
@@ -573,40 +572,29 @@ test('standalone HTML and Mermaid diagrams open fullscreen and interactive witho
     };
     const handle = mountDiagramCard(host as unknown as HTMLElement, descriptor, content, {
       standalone: true,
-      onOpenSource: (path) => opened.push(path),
+      onOpenSource: () => {},
     });
     doc.createElement = originalCreateElement;
 
     const card = host.children[0];
-    const fullscreen = card.findAll((el) => el.classList.contains('sb-diagram-fullscreen-btn'))[0];
     const shield = card.findAll((el) => el.classList.contains('sb-diagram-shield'))[0];
-    assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
-    assert.equal(fullscreen.getAttribute('aria-label'), 'Exit Fullscreen');
+    assert.equal(card.classList.contains('sb-diagram-standalone'), true);
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
+    assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-fullscreen-btn')).length, 0);
+    assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-open-btn')).length, 0);
     assert.equal(card.classList.contains('is-diagram-active'), true);
     assert.equal(shield.classList.contains('is-off'), true);
     assert.equal(focusCount, 0);
 
-    const source = card.findAll((el) => el.classList.contains('sb-diagram-open-btn'))[0];
-    assert.equal(source.parentNode, card);
-    source.click();
-    assert.deepEqual(opened, [descriptor.path]);
-
-    fullscreen.click();
-    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
-    assert.equal(fullscreen.getAttribute('aria-label'), 'Full screen');
-    assert.equal(card.classList.contains('is-diagram-active'), true);
     doc.dispatchEvent('pointerdown', { target: doc.body });
-    assert.equal(shield.classList.contains('is-off'), true);
-    fullscreen.click();
-    doc.dispatchEvent('keydown', { key: 'Escape' });
-    assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
     assert.equal(shield.classList.contains('is-off'), true);
 
     if (descriptor.kind === 'mermaid') {
       await new Promise((resolve) => setTimeout(resolve, 50));
       handle.updateContent(content);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-open-btn')).length, 1);
+      assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-open-btn')).length, 0);
+      assert.equal(card.findAll((el) => el.classList.contains('sb-diagram-fullscreen-btn')).length, 0);
     }
     handle.destroy();
     assert.equal(host.children.length, 0);
@@ -677,15 +665,17 @@ function restore(setup: ReturnType<typeof setupHosted>) {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test('Escape from the diagram frame exits fullscreen, but foreign frames cannot', () => {
-  const s = setupHosted('html');
+  const s = setupHosted('html', { standalone: false });
   try {
     const m = mounted(s);
     const card = s.handle.getCard() as unknown as MockElement;
+    const fullscreen = card.findAll((el) => el.classList.contains('sb-diagram-fullscreen-btn'))[0];
+    fullscreen.click();
+    assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
     m.send({ type: 'sb-diagram-escape' }, { foreign: true });
     assert.equal(card.classList.contains('sb-diagram-fullscreen'), true);
     m.send({ type: 'sb-diagram-escape' });
     assert.equal(card.classList.contains('sb-diagram-fullscreen'), false);
-    assert.equal(card.classList.contains('is-diagram-active'), true);
   } finally {
     restore(s);
   }
@@ -794,6 +784,48 @@ test('html card: blocks unsolicited save-html-diagram without user interaction, 
     await tick();
     assert.equal(saved.length, 2);
     assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
+    assert.equal(s.handle.isDirty(), false);
+  } finally {
+    restore(s);
+  }
+});
+
+test('html card: diagram-initiated save and host requestSave both clear dirty state and confirm', async () => {
+  const saved: string[] = [];
+  const dirties: boolean[] = [];
+  const s = setupHosted('html', {
+    onSaveHtmlDiagram: (_p, html) => {
+      saved.push(html);
+    },
+    onDirtyChange: (d) => dirties.push(d),
+  });
+  try {
+    const m = mounted(s);
+    m.load();
+    m.send({ type: 'diagram-host-ready', version: 1, mode: 'html' });
+    m.iframe.dispatchEvent('pointerdown');
+
+    // 1. Diagram-initiated save (clicking Save inside the diagram)
+    m.send({ type: 'diagram-dirty', dirty: true });
+    assert.equal(s.handle.isDirty(), true);
+    m.send({ type: 'save-html-diagram', html: VALID_HTML + '<!-- a -->' });
+    await tick();
+    assert.equal(saved.length, 1);
+    assert.equal(s.handle.isDirty(), false);
+    assert.deepEqual(dirties, [true, false]);
+    assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
+
+    // 2. Host-initiated save (clicking Save in the navbar / Ctrl+S)
+    m.send({ type: 'diagram-dirty', dirty: true });
+    assert.equal(s.handle.isDirty(), true);
+    const pending = s.handle.requestSave();
+    assert.deepEqual(m.posted.at(-1), { type: 'diagram-save-request' });
+    m.send({ type: 'save-html-diagram', html: VALID_HTML + '<!-- b -->' });
+    assert.equal(await pending, true);
+    assert.equal(saved.length, 2);
+    assert.equal(s.handle.isDirty(), false);
+    assert.deepEqual(dirties, [true, false, true, false]);
+    assert.deepEqual(m.posted.at(-1), { type: 'save-confirmed' });
   } finally {
     restore(s);
   }
@@ -821,6 +853,7 @@ test('requestSave resolves true on confirm, false on failure/timeout, !dirty whe
     assert.equal(await p, true);
 
     fail = true;
+    m.send({ type: 'diagram-dirty', dirty: true });
     p = s.handle.requestSave();
     m.send({ type: 'save-html-diagram', html: VALID_HTML });
     assert.equal(await p, false);

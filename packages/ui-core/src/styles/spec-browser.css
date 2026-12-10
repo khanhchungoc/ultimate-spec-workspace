@@ -4770,16 +4770,17 @@ th:focus-within .sb-col-handle-btn,
 .sb-standalone-diagram-host {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 110px);
-  min-height: 520px;
+  height: calc(100vh - 44px);
+  height: calc(100dvh - 44px);
+  min-height: 320px;
 }
 
-.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-image-preview)) {
+.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview)) {
   max-width: none;
   padding-right: 0;
 }
 
-.sb-doc:has(> :is(.sb-standalone-html-host, .sb-image-preview)) {
+.sb-doc:has(> :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview)) {
   max-width: none;
   width: 100%;
   margin: 0;
@@ -4790,6 +4791,7 @@ th:focus-within .sb-col-handle-btn,
   display: flex;
   flex-direction: column;
   height: calc(100vh - 44px);
+  height: calc(100dvh - 44px);
   min-height: 320px;
 }
 
@@ -4813,53 +4815,31 @@ th:focus-within .sb-col-handle-btn,
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding-top: var(--space-40);
+  border: 0;
+  border-radius: 0;
   height: 100%;
 }
 
-.sb-diagram-standalone > .sb-diagram-open-btn {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  z-index: 7;
-  transform: translateX(-50%);
-  background: var(--sb-surface);
-  border: 1px solid var(--sb-border);
-  box-shadow: var(--sb-shadow-md);
+.sb-diagram-card.sb-diagram-standalone.is-diagram-active {
+  outline: none;
+}
+
+.sb-diagram-card.sb-diagram-standalone.sb-diagram-no-header iframe,
+.sb-diagram-card.sb-diagram-standalone.sb-diagram-no-header .sb-diagram-viewport {
+  border-radius: 0;
 }
 
 .sb-diagram-standalone > .sb-diagram-floating-toolbar {
-  top: 44px;
   max-width: calc(100% - 16px);
   flex-wrap: wrap;
 }
 
-.sb-diagram-standalone > .sb-diagram-fullscreen-btn {
-  top: 8px;
-  bottom: auto;
-  color: var(--sb-fg);
-  opacity: 1;
-}
-
-@media (max-width: 360px) {
-  .sb-diagram-card.sb-diagram-standalone {
-    padding-top: 76px;
-  }
-
-  .sb-diagram-standalone > .sb-diagram-fullscreen-btn {
-    top: 40px;
-  }
-
-  .sb-diagram-standalone > .sb-diagram-floating-toolbar {
-    top: 80px;
-  }
-}
-
-.sb-diagram-card.sb-diagram-standalone iframe {
-  flex: 1;
+.sb-diagram-card.sb-diagram-standalone iframe,
+.sb-diagram-card.sb-diagram-standalone .sb-diagram-viewport {
+  flex: 1 1 auto;
   height: 100%;
   max-height: none;
-  min-height: 460px;
+  min-height: 0;
 }
 
 .sb-diagram-viewport {
