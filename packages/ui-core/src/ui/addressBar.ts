@@ -1,3 +1,4 @@
+import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
   matchRanges,
@@ -8,7 +9,7 @@ import {
   type SuggestGroupKind,
   type SuggestItem,
 } from '../search.ts';
-import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { getFileTreeIconName, getFileTreeIconTone, iconSvg, TREE_SPACER_HTML, treeChevronHtml } from './icons.ts';
 
 /** Progress of the host-side text search for the current query. */
 export type SearchStatus = 'idle' | 'searching' | 'complete' | 'error';
@@ -16,6 +17,10 @@ export type SearchStatus = 'idle' | 'searching' | 'complete' | 'error';
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
   searchText?(query: string): Promise<SuggestGroup[]>;
+  /** Direct children of a folder for inline browsing in search results (omit to disable folder expansion). */
+  getFolderChildren?(dirPath: string): readonly FileTreeNode[] | undefined;
+  /** Load direct children for a lazy folder when expanded in search results. */
+  loadFolderChildren?(dirPath: string): Promise<readonly FileTreeNode[]>;
   /** Search scope switch shown under the results (omit both to hide it). */
   getSearchScope?(): SearchScope;
   onSearchScopeChange?(scope: SearchScope): void;
@@ -41,6 +46,7 @@ export interface AddressBarController {
 }
 
 const SEARCH_DEBOUNCE_MS = 150;
+const MAX_TREE_BROWSE_DEPTH = 20;
 let nextInstanceId = 1;
 
 function homeSvg(): string {
@@ -57,10 +63,10 @@ function highlightHtml(value: string, query: string): string {
   return html + escapeHtml(value.slice(cursor));
 }
 
-function itemIconHtml(item: SuggestItem): string {
+function itemIconHtml(item: SuggestItem, expanded = false): string {
   if (item.group === 'bookmarks') {
     if (item.kind === 'dir') {
-      return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>`;
+      return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', 14)}</span>`;
     }
     return `<span class="sb-addr-item-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', 14)}</span>`;
   }
@@ -71,15 +77,30 @@ function itemIconHtml(item: SuggestItem): string {
     return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('search', 14)}</span>`;
   }
   if (item.kind === 'dir') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>`;
+    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', 14)}</span>`;
   }
   return `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(item.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(item.path), 14)}</span>`;
 }
 
-/** One keyboard-navigable row of the dropdown: a result, or the "Show more" row of a group. */
+function folderToggleBtnHtml(expandKey: string, dirPath: string, label: string, expanded: boolean): string {
+  const action = expanded ? 'Collapse' : 'Expand';
+  return `<button type="button" class="sb-addr-folder-toggle" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
+}
+
+/** Options enabling inline folder expansion inside search results. */
+export interface FolderBrowseOptions {
+  expandedFolders: ReadonlySet<string>;
+  getFolderChildren: (dirPath: string) => readonly FileTreeNode[] | undefined;
+  loadingFolders?: ReadonlySet<string>;
+  failedFolders?: ReadonlySet<string>;
+}
+
+/** One keyboard-navigable row of the dropdown: a result, an expanded folder child, or "Show more". */
 export type SuggestRow =
   | { type: 'item'; item: SuggestItem }
-  | { type: 'more'; group: SuggestGroupKind; label: string };
+  | { type: 'more'; group: SuggestGroupKind; label: string }
+  | { type: 'tree-dir'; path: string; label: string; depth: number; expandKey: string; expanded: boolean; hidden?: boolean }
+  | { type: 'tree-file'; path: string; label: string; depth: number; hidden?: boolean };
 
 export interface SuggestSection {
   group: SuggestGroup;
@@ -88,17 +109,62 @@ export interface SuggestSection {
   note?: string;
 }
 
+function appendExpandedFolderRows(
+  rows: SuggestRow[],
+  parentExpandKey: string,
+  dirPath: string,
+  depth: number,
+  browse: FolderBrowseOptions
+): void {
+  if (depth > MAX_TREE_BROWSE_DEPTH) return;
+  const children = browse.getFolderChildren(dirPath);
+  if (!children?.length) return;
+  for (const child of children) {
+    if (child.kind === 'dir') {
+      const childKey = `${parentExpandKey}>${child.path}`;
+      const childExpanded = browse.expandedFolders.has(childKey);
+      rows.push({
+        type: 'tree-dir',
+        path: child.path,
+        label: child.name,
+        depth,
+        expandKey: childKey,
+        expanded: childExpanded,
+        ...(child.hidden ? { hidden: true } : {}),
+      });
+      if (childExpanded) {
+        appendExpandedFolderRows(rows, childKey, child.path, depth + 1, browse);
+      }
+    } else {
+      rows.push({
+        type: 'tree-file',
+        path: child.path,
+        label: child.name,
+        depth,
+        ...(child.hidden ? { hidden: true } : {}),
+      });
+    }
+  }
+}
+
 /** Decide which rows are visible: first few per group until the group is expanded. */
 export function buildSuggestSections(
   groups: readonly SuggestGroup[],
-  expanded: ReadonlySet<SuggestGroupKind> = new Set()
+  expanded: ReadonlySet<SuggestGroupKind> = new Set(),
+  folderBrowse?: FolderBrowseOptions
 ): SuggestSection[] {
   return groups
     .filter((group) => group.items.length > 0)
     .map((group) => {
       const isExpanded = expanded.has(group.kind);
       const visible = isExpanded ? group.items : group.items.slice(0, SUGGEST_COLLAPSED_LIMIT);
-      const rows: SuggestRow[] = visible.map((item) => ({ type: 'item', item }));
+      const rows: SuggestRow[] = [];
+      for (const item of visible) {
+        rows.push({ type: 'item', item });
+        if (folderBrowse && item.kind === 'dir' && !item.missing && folderBrowse.expandedFolders.has(item.id)) {
+          appendExpandedFolderRows(rows, item.id, item.path, 1, folderBrowse);
+        }
+      }
       const hidden = group.items.length - visible.length;
       if (hidden > 0) {
         rows.push({ type: 'more', group: group.kind, label: `Show ${hidden} more ${group.title.toLowerCase()}` });
@@ -110,6 +176,21 @@ export function buildSuggestSections(
         ...(cutOff ? { note: 'Showing the first results. Refine your search to narrow it down.' } : {}),
       };
     });
+}
+
+function renderFolderStatusHtml(dirPath: string, depth: number, browse: FolderBrowseOptions): string {
+  const style = ` style="--sb-depth:${depth}"`;
+  if (browse.loadingFolders?.has(dirPath)) {
+    return `<div class="sb-addr-tree-status" role="status"${style}><span class="sb-search-spinner" aria-hidden="true"></span>Loading…</div>`;
+  }
+  if (browse.failedFolders?.has(dirPath)) {
+    return `<div class="sb-addr-tree-status" role="status"${style}>Could not load folder</div>`;
+  }
+  const children = browse.getFolderChildren(dirPath);
+  if (children && children.length === 0) {
+    return `<div class="sb-addr-tree-status"${style}>Empty folder</div>`;
+  }
+  return '';
 }
 
 /** Pure HTML renderer for recent search chips. */
@@ -127,10 +208,15 @@ export function renderSuggestionsHtml(
   activeIndex: number,
   optionIdPrefix: string,
   query = '',
-  opts: { status?: SearchStatus; folderSearch?: boolean; expanded?: ReadonlySet<SuggestGroupKind> } = {}
+  opts: {
+    status?: SearchStatus;
+    folderSearch?: boolean;
+    expanded?: ReadonlySet<SuggestGroupKind>;
+    folderBrowse?: FolderBrowseOptions;
+  } = {}
 ): string {
   const status = opts.status ?? 'idle';
-  const sections = buildSuggestSections(groups, opts.expanded);
+  const sections = buildSuggestSections(groups, opts.expanded, opts.folderBrowse);
   if (sections.length === 0 && status !== 'searching') {
     return !query.trim()
       ? '<div class="sb-addr-empty" role="status">Type to search files, headings, or bookmarks, or enter a path…</div>'
@@ -156,8 +242,38 @@ export function renderSuggestionsHtml(
           if (row.type === 'more') {
             return `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-more${activeCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}">${escapeHtml(row.label)}</div>`;
           }
+          if (row.type === 'tree-dir') {
+            const hiddenCls = row.hidden ? ' is-hidden' : '';
+            const toggleHtml = folderToggleBtnHtml(row.expandKey, row.path, row.label, row.expanded);
+            const iconHtml = `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
+            const searchBtn = opts.folderSearch
+              ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(row.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(row.label)}">${iconSvg('search', 12)}</button>`
+              : '';
+            const emptyHtml = row.expanded && opts.folderBrowse
+              ? renderFolderStatusHtml(row.path, row.depth + 1, opts.folderBrowse)
+              : '';
+            return (
+              `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-tree-row sb-addr-tree-dir${activeCls}${hiddenCls}" role="option" aria-selected="${active}" aria-expanded="${row.expanded}" data-addr-idx="${idx}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
+              `${toggleHtml}${iconHtml}` +
+              `<span class="sb-addr-item-label">${escapeHtml(row.label)}</span>` +
+              `${searchBtn}` +
+              `</div>${emptyHtml}`
+            );
+          }
+          if (row.type === 'tree-file') {
+            const hiddenCls = row.hidden ? ' is-hidden' : '';
+            const iconHtml = `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(row.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(row.path), 14)}</span>`;
+            return (
+              `<div id="${escapeHtml(optId)}" class="sb-addr-item sb-addr-tree-row sb-addr-tree-file${activeCls}${hiddenCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}" style="--sb-depth:${row.depth}" title="${escapeHtml(row.path)}">` +
+              `${TREE_SPACER_HTML}${iconHtml}` +
+              `<span class="sb-addr-item-label">${escapeHtml(row.label)}</span>` +
+              `</div>`
+            );
+          }
           const item = row.item;
           const missingCls = item.missing ? ' is-missing' : '';
+          const canExpand = Boolean(opts.folderBrowse && item.kind === 'dir' && !item.missing);
+          const isExpanded = canExpand && opts.folderBrowse!.expandedFolders.has(item.id);
           const detail = item.missing
             ? 'Not in this workspace'
             : item.detail ?? (item.line !== undefined ? `${item.path}:${item.line}` : item.path);
@@ -167,15 +283,20 @@ export function renderSuggestionsHtml(
               ? `${item.path}:${item.line}`
               : item.path;
           const titleAttr = fullTooltip ? ` title="${escapeHtml(fullTooltip)}"` : '';
+          const expandedAttr = canExpand ? ` aria-expanded="${isExpanded}"` : '';
+          const toggleHtml = canExpand ? folderToggleBtnHtml(item.id, item.path, item.label, isExpanded) : '';
+          const emptyHtml = isExpanded && opts.folderBrowse
+            ? renderFolderStatusHtml(item.path, 1, opts.folderBrowse)
+            : '';
           return (
-            `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}" data-addr-idx="${idx}"${titleAttr}>` +
-            `${itemIconHtml(item)}` +
+            `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}"${expandedAttr} data-addr-idx="${idx}"${titleAttr}>` +
+            `${toggleHtml}${itemIconHtml(item, isExpanded)}` +
             `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
             (detail ? `<span class="sb-addr-item-detail">${highlightHtml(detail, query)}</span>` : '') +
             (opts.folderSearch && item.kind === 'dir' && !item.missing
               ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
               : '') +
-            `</div>`
+            `</div>${emptyHtml}`
           );
         })
         .join('');
@@ -261,6 +382,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let asyncGroups: SuggestGroup[] = [];
   let flatRows: SuggestRow[] = [];
   const expandedGroups = new Set<SuggestGroupKind>();
+  const expandedFolders = new Set<string>();
+  const loadingFolders = new Set<string>();
+  const failedFolders = new Set<string>();
+  let folderLoadSeq = 0;
   let activeIndex = -1;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
@@ -304,9 +429,27 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     searchSeq++;
   }
 
+  function clearExpandedFolders() {
+    expandedFolders.clear();
+    loadingFolders.clear();
+    failedFolders.clear();
+    folderLoadSeq++;
+  }
+
+  function getFolderBrowseOptions(): FolderBrowseOptions | undefined {
+    if (!host.getFolderChildren) return undefined;
+    return {
+      expandedFolders,
+      getFolderChildren: host.getFolderChildren,
+      loadingFolders,
+      failedFolders,
+    };
+  }
+
   function renderDropdown() {
     const merged = mergeGroups(syncGroups, asyncGroups);
-    flatRows = buildSuggestSections(merged, expandedGroups).flatMap((section) => section.rows);
+    const folderBrowse = getFolderBrowseOptions();
+    flatRows = buildSuggestSections(merged, expandedGroups, folderBrowse).flatMap((section) => section.rows);
     if (activeIndex >= flatRows.length) activeIndex = flatRows.length - 1;
 
     const activeQuery = queryOf(activeInput);
@@ -322,6 +465,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         status,
         folderSearch: Boolean(host.onSearchWithinChange),
         expanded: expandedGroups,
+        folderBrowse,
       }) +
       (host.getSearchScope && host.onSearchScopeChange
         ? renderSearchFooterHtml(host.getSearchScope(), within)
@@ -331,6 +475,36 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function expandGroup(kind: SuggestGroupKind) {
     expandedGroups.add(kind);
+    renderDropdown();
+  }
+
+  function toggleFolder(expandKey: string, dirPath: string) {
+    if (!host.getFolderChildren) return;
+    if (expandedFolders.has(expandKey)) {
+      expandedFolders.delete(expandKey);
+      renderDropdown();
+      return;
+    }
+    expandedFolders.add(expandKey);
+    const children = host.getFolderChildren(dirPath);
+    if (children === undefined && host.loadFolderChildren && !loadingFolders.has(dirPath)) {
+      loadingFolders.add(dirPath);
+      failedFolders.delete(dirPath);
+      const seq = folderLoadSeq;
+      host.loadFolderChildren(dirPath).then(
+        () => {
+          loadingFolders.delete(dirPath);
+          if (!isOpen || seq !== folderLoadSeq) return;
+          renderDropdown();
+        },
+        () => {
+          loadingFolders.delete(dirPath);
+          if (!isOpen || seq !== folderLoadSeq) return;
+          failedFolders.add(dirPath);
+          renderDropdown();
+        }
+      );
+    }
     renderDropdown();
   }
 
@@ -381,6 +555,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   function refreshSuggestions(query: string) {
     clearPendingSearch();
     expandedGroups.clear();
+    clearExpandedFolders();
     syncGroups = host.getSuggestions(query);
     asyncGroups = [];
     activeIndex = -1;
@@ -433,6 +608,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function close() {
     clearPendingSearch();
+    clearExpandedFolders();
     withinBackStack.length = 0;
     // A folder limit only lasts for one search session.
     if (host.getSearchWithin?.()) host.onSearchWithinChange?.('');
@@ -523,6 +699,21 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       const activeRow = activeIndex >= 0 ? flatRows[activeIndex] : undefined;
       if (activeRow?.type === 'more') {
         expandGroup(activeRow.group);
+        return;
+      }
+      if (activeRow?.type === 'tree-dir') {
+        toggleFolder(activeRow.expandKey, activeRow.path);
+        return;
+      }
+      if (activeRow?.type === 'tree-file') {
+        selectItem({
+          group: 'files',
+          id: `file:${activeRow.path}`,
+          label: activeRow.label,
+          path: activeRow.path,
+          kind: 'file',
+          score: 0,
+        });
         return;
       }
       if (activeRow) {
@@ -623,6 +814,14 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   dropdownEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const rerun = () => refreshSuggestions(queryOf(activeInput));
+    const toggleButton = target.closest('.sb-addr-folder-toggle') as HTMLButtonElement | null;
+    if (toggleButton) {
+      e.stopPropagation();
+      const key = toggleButton.dataset.toggleDirKey ?? '';
+      const dirPath = toggleButton.dataset.toggleDirPath ?? '';
+      if (key) toggleFolder(key, dirPath);
+      return;
+    }
     const folderButton = target.closest('.sb-addr-folder-search') as HTMLButtonElement | null;
     if (folderButton) {
       e.stopPropagation();
@@ -661,6 +860,17 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     const row = Number.isInteger(idx) ? flatRows[idx] : undefined;
     if (row?.type === 'more') {
       expandGroup(row.group);
+    } else if (row?.type === 'tree-dir') {
+      toggleFolder(row.expandKey, row.path);
+    } else if (row?.type === 'tree-file') {
+      selectItem({
+        group: 'files',
+        id: `file:${row.path}`,
+        label: row.label,
+        path: row.path,
+        kind: 'file',
+        score: 0,
+      });
     } else if (row) {
       selectItem(row.item);
     }
