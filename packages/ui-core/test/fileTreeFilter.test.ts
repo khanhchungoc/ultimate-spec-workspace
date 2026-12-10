@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../src/adapter.ts';
-import { filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
+import { compactSingleChildDirs, filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
 import { isLikelyMediaFolder } from '../src/ui/gitSetupDialog.ts';
 
 test('gitStatusToMarkerKind maps all GitChangeStatus values', () => {
@@ -141,4 +141,93 @@ test('formatCompactMtime formats recent, relative, and older dates', () => {
   assert.equal(formatCompactMtime(now - 4 * 86_400_000, now), '4d ago');
   assert.equal(formatCompactMtime(Date.UTC(2026, 10, 2, 12, 0, 0), now), 'Nov 2');
   assert.equal(formatCompactMtime(Date.UTC(2025, 10, 2, 12, 0, 0), now), 'Nov 2, 2025');
+});
+
+test('compactSingleChildDirs collapses single-child folder chains into one row', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: '.workspace',
+      path: '.workspace',
+      kind: 'dir',
+      children: [
+        {
+          name: 'main-work-stream',
+          path: '.workspace/main-work-stream',
+          kind: 'dir',
+          children: [
+            {
+              name: 'wbs',
+              path: '.workspace/main-work-stream/wbs',
+              kind: 'dir',
+              children: [
+                { name: '1.0.md', path: '.workspace/main-work-stream/wbs/1.0.md', kind: 'file' },
+                { name: '2.0.md', path: '.workspace/main-work-stream/wbs/2.0.md', kind: 'file' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  assert.deepEqual(compactSingleChildDirs(tree), [
+    {
+      name: '.workspace/main-work-stream/wbs',
+      path: '.workspace/main-work-stream/wbs',
+      kind: 'dir',
+      children: [
+        { name: '1.0.md', path: '.workspace/main-work-stream/wbs/1.0.md', kind: 'file' },
+        { name: '2.0.md', path: '.workspace/main-work-stream/wbs/2.0.md', kind: 'file' },
+      ],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ]);
+});
+
+test('compactSingleChildDirs stops at branches and symlinks but compacts nested single chains', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'a',
+      path: 'a',
+      kind: 'dir',
+      children: [
+        { name: 'root.md', path: 'a/root.md', kind: 'file' },
+        {
+          name: 'b',
+          path: 'a/b',
+          kind: 'dir',
+          children: [
+            {
+              name: 'c',
+              path: 'a/b/c',
+              kind: 'dir',
+              children: [{ name: 'leaf.md', path: 'a/b/c/leaf.md', kind: 'file' }],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'link-dir',
+      path: 'link-dir',
+      kind: 'dir',
+      symlink: true,
+      children: [
+        {
+          name: 'inner',
+          path: 'link-dir/inner',
+          kind: 'dir',
+          children: [{ name: 'x.md', path: 'link-dir/inner/x.md', kind: 'file' }],
+        },
+      ],
+    },
+  ];
+
+  const compacted = compactSingleChildDirs(tree);
+  assert.equal(compacted[0].name, 'a');
+  assert.equal(compacted[0].children?.[1].name, 'b/c');
+  assert.equal(compacted[0].children?.[1].path, 'a/b/c');
+  assert.equal(compacted[1].name, 'link-dir');
+  assert.equal(compacted[1].children?.[0].name, 'inner');
 });

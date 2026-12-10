@@ -41,6 +41,30 @@ export function filterTreeByGitChanges(
   return filterLevel(nodes);
 }
 
+/**
+ * Collapses chains of single-child folders into one folder node (`a/b/c`),
+ * matching VS Code's compact folders behavior.
+ */
+export function compactSingleChildDirs(nodes: FileTreeNode[]): FileTreeNode[] {
+  return nodes.map((node) => {
+    if (node.kind !== 'dir') return node;
+    let current: FileTreeNode = { ...node, children: compactSingleChildDirs(node.children ?? []) };
+    while (
+      !current.symlink &&
+      current.children?.length === 1 &&
+      current.children[0].kind === 'dir' &&
+      !current.children[0].symlink
+    ) {
+      const only = current.children[0];
+      current = {
+        ...only,
+        name: `${current.name}/${only.name}`,
+      };
+    }
+    return current;
+  });
+}
+
 function maxSubtreeMtime(
   node: FileTreeNode,
   mtimes: ReadonlyMap<string, number>,
