@@ -57,11 +57,7 @@ import {
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar } from './addressBar.ts';
-import {
-  convertClipboardToMarkdown,
-  extractClipboardImages,
-  type ClipboardImagePayload,
-} from '../markdown/clipboardToMarkdown.ts';
+import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
 import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
 import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
@@ -106,7 +102,7 @@ import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
-import { createHistoryPanel, describeCommit, HISTORY_PAGE_SIZE, type HistoryPanel } from './historyPanel.ts';
+import type { HistoryPanel } from './historyPanel.ts';
 import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   deleteBlockLines,
@@ -166,14 +162,7 @@ import {
   isPlainTextFile,
   type PreviewMountHandle,
 } from '../previews/previewTypes.ts';
-import {
-  applyInlineFormat,
-  isCalloutTrailingLineEmpty,
-  mountVisualBlockEditor,
-  openLinkPopover,
-  stripSlashQueryAtCaret,
-  type EditorHandle,
-} from './blockEditor.ts';
+import type { EditorHandle } from './blockEditor.ts';
 import {
   buildFileMetadataEntries,
   createFileMetadataSection,
@@ -248,7 +237,6 @@ import {
   resolveSavedTableWidths,
   type TableWidthKeys,
 } from '../markdown/tableWidthKeys.ts';
-import { mountTableEditor, resolveInsertTarget } from './tableEditor.ts';
 import { createFrontmatterTable } from './frontmatterTable.ts';
 import { frontmatterCandidatePaths, resolveFrontmatterLink } from '../markdown/frontmatterLinks.ts';
 import { relativePath as relativeFilePath } from './fileManage.ts';
@@ -269,7 +257,7 @@ import {
   findRestoreTarget,
   type BlockRect,
 } from './scrollAnchor.ts';
-import { openTableSpotlightDialog, type TableSpotlightHandle } from './tableSpotlight.ts';
+import type { TableSpotlightHandle } from './tableSpotlight.ts';
 import {
   buildViewState,
   decideDirtyRestore,
@@ -300,6 +288,121 @@ import {
   UI_CHROME_SELECTOR,
   type SelectedBlockSlice,
 } from './crossBlockSelection.ts';
+
+type ClipboardToMarkdownModule = typeof import('../markdown/clipboardToMarkdown.ts');
+type BlockEditorModule = typeof import('./blockEditor.ts');
+type TableEditorModule = typeof import('./tableEditor.ts');
+type TableSpotlightModule = typeof import('./tableSpotlight.ts');
+type HistoryPanelModule = typeof import('./historyPanel.ts');
+
+let clipboardToMarkdownPromise: Promise<ClipboardToMarkdownModule> | null = null;
+let clipboardToMarkdownMod: ClipboardToMarkdownModule | null = null;
+function loadClipboardToMarkdown(): Promise<ClipboardToMarkdownModule> {
+  if (!clipboardToMarkdownPromise) {
+    clipboardToMarkdownPromise = import('../markdown/clipboardToMarkdown.ts')
+      .then((mod) => {
+        clipboardToMarkdownMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        clipboardToMarkdownPromise = null;
+        throw err;
+      });
+  }
+  return clipboardToMarkdownPromise;
+}
+
+let blockEditorPromise: Promise<BlockEditorModule> | null = null;
+let blockEditorMod: BlockEditorModule | null = null;
+function loadBlockEditor(): Promise<BlockEditorModule> {
+  if (!blockEditorPromise) {
+    blockEditorPromise = import('./blockEditor.ts')
+      .then((mod) => {
+        blockEditorMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        blockEditorPromise = null;
+        throw err;
+      });
+  }
+  return blockEditorPromise;
+}
+
+let tableEditorPromise: Promise<TableEditorModule> | null = null;
+let tableEditorMod: TableEditorModule | null = null;
+function loadTableEditor(): Promise<TableEditorModule> {
+  if (!tableEditorPromise) {
+    tableEditorPromise = import('./tableEditor.ts')
+      .then((mod) => {
+        tableEditorMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        tableEditorPromise = null;
+        throw err;
+      });
+  }
+  return tableEditorPromise;
+}
+
+let tableSpotlightPromise: Promise<TableSpotlightModule> | null = null;
+let tableSpotlightMod: TableSpotlightModule | null = null;
+function loadTableSpotlight(): Promise<TableSpotlightModule> {
+  if (!tableSpotlightPromise) {
+    tableSpotlightPromise = import('./tableSpotlight.ts')
+      .then((mod) => {
+        tableSpotlightMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        tableSpotlightPromise = null;
+        throw err;
+      });
+  }
+  return tableSpotlightPromise;
+}
+
+let historyPanelPromise: Promise<HistoryPanelModule> | null = null;
+let historyPanelMod: HistoryPanelModule | null = null;
+function loadHistoryPanel(): Promise<HistoryPanelModule> {
+  if (!historyPanelPromise) {
+    historyPanelPromise = import('./historyPanel.ts')
+      .then((mod) => {
+        historyPanelMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        historyPanelPromise = null;
+        throw err;
+      });
+  }
+  return historyPanelPromise;
+}
+
+/** Captures clipboard image File objects synchronously before an async module load clears DataTransfer. */
+function snapshotClipboardImageFiles(dt: DataTransfer | null | undefined): File[] {
+  if (!dt) return [];
+  const files: File[] = [];
+  if (dt.items && dt.items.length > 0) {
+    for (let i = 0; i < dt.items.length; i++) {
+      const item = dt.items[i];
+      if (item.kind === 'file' && item.type && item.type.toLowerCase().startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+  }
+  if (files.length === 0 && dt.files && dt.files.length > 0) {
+    for (let i = 0; i < dt.files.length; i++) {
+      const file = dt.files[i];
+      if (file && file.type && file.type.toLowerCase().startsWith('image/')) {
+        files.push(file);
+      }
+    }
+  }
+  return files;
+}
 
 export interface ToolbarSaveUiState {
   canSave: boolean;
@@ -455,6 +558,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
   let historyPanelPath = '';
+  let historyPanelHostEl: HTMLElement | null = null;
   /** The file whose folder is not in a Git repository: it gets no History section. */
   let notRepoPath = '';
   /** File whose text `lastReviewedText` currently holds ('' while loading or for non-Markdown). */
@@ -1603,8 +1707,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeOutlineHostEl && tab !== rightPanelTab) {
       activeOutlineHostEl.hidden = false;
     }
-    if (visible && tab === 'outline' && panelHistoryOpen) {
-      historyPanel?.ensureLoaded();
+    if (visible && tab === 'outline' && panelHistoryOpen && historyAvailable()) {
+      void ensureHistoryPanelForActiveFile(true);
     }
     rightPanelEl.querySelectorAll<HTMLElement>('[data-rp-tab]').forEach((tabBtn) => {
       const isSelected = tabBtn.dataset.rpTab === tab;
@@ -4269,9 +4373,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
-  function openTableSpotlight(blocks: SpecBlock[], blockIdx: number) {
+  async function openTableSpotlight(blocks: SpecBlock[], blockIdx: number) {
     const block = blocks[blockIdx];
     if (!block?.table) return;
+    const loadSeq = activeLoadSeq;
+    const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
+    if (loadSeq !== activeLoadSeq) return;
     if (activeEditor) {
       activeEditor.handle.commit();
     }
@@ -4319,6 +4426,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
   ) {
     if (!block.table) return;
+    void loadTableEditor();
     const pageWidths = resolveTableDisplayWidths(
       blocks,
       blockIdx,
@@ -4809,6 +4917,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return { left: r.left, right: r.right };
       });
       const headerBottom = tableEl.querySelector('thead')?.getBoundingClientRect().bottom ?? tableRect.top;
+      const resolveInsertTarget = tableEditorMod?.resolveInsertTarget;
+      if (!resolveInsertTarget) {
+        void loadTableEditor();
+        return;
+      }
       const hit = resolveInsertTarget(
         { x: e.clientX, y: e.clientY },
         { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
@@ -5245,7 +5358,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const dt = e.clipboardData;
       const html = dt?.getData('text/html') ?? '';
       const text = dt?.getData('text/plain') ?? '';
-      const applyDraftResult = (result: ReturnType<typeof convertClipboardToMarkdown>) => {
+      const applyDraftResult = (result: ReturnType<ClipboardToMarkdownModule['convertClipboardToMarkdown']>) => {
         if (result.kind === 'empty') return;
         if (result.kind === 'markdownWithWarnings') {
           for (const w of result.warnings) flashStatus(w);
@@ -5265,16 +5378,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       };
       if (!plainTextOnly && hasClipboardImages(dt)) {
         e.preventDefault();
-        void extractClipboardImages(dt).then((images) => {
+        const imageFiles = snapshotClipboardImageFiles(dt);
+        void loadClipboardToMarkdown().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
+          const images = await extractClipboardImages({ files: imageFiles } as unknown as DataTransfer);
           applyDraftResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly }));
         });
         return;
       }
       if (!html && !text) return;
-      const result = convertClipboardToMarkdown({ html, text, plainTextOnly });
-      if (result.kind === 'empty') return;
+      if (clipboardToMarkdownMod) {
+        const result = clipboardToMarkdownMod.convertClipboardToMarkdown({ html, text, plainTextOnly });
+        if (result.kind === 'empty') return;
+        e.preventDefault();
+        applyDraftResult(result);
+        return;
+      }
       e.preventDefault();
-      applyDraftResult(result);
+      void loadClipboardToMarkdown().then(({ convertClipboardToMarkdown }) => {
+        const result = convertClipboardToMarkdown({ html, text, plainTextOnly });
+        if (result.kind === 'empty') return;
+        applyDraftResult(result);
+      });
     });
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
@@ -5771,7 +5895,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return true;
   }
 
-  function openBlockEditor(
+  async function openBlockEditor(
     blockEl: HTMLElement,
     blocks: SpecBlock[],
     blockIdx: number,
@@ -5785,15 +5909,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const block = blocks[blockIdx];
     if (compareSession?.isCommitCompare) return;
     if (activeEditor?.el === blockEl) return;
-    clearArmedDelete();
-    closeActiveTableViewMenu?.();
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
-    editingBlockId = block.id;
-    activeEditorDirty = false;
-    setEditingToolbar(true);
+    const loadSeq = activeLoadSeq;
     if (block.type === 'table') {
+      const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+      if (loadSeq !== activeLoadSeq || !blockEl.isConnected || compareSession?.isCommitCompare || activeEditor?.el === blockEl) {
+        return;
+      }
+      clearArmedDelete();
+      closeActiveTableViewMenu?.();
+      if (activeEditor) {
+        activeEditor.handle.commit();
+      }
+      editingBlockId = block.id;
+      activeEditorDirty = false;
+      setEditingToolbar(true);
       const spotlightWidth = isSpotlight
         ? Math.max(320, Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - 48))
         : undefined;
@@ -5852,6 +5981,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       return;
     }
+
+    const { mountVisualBlockEditor, stripSlashQueryAtCaret, isCalloutTrailingLineEmpty } =
+      blockEditorMod ?? (await loadBlockEditor());
+    if (loadSeq !== activeLoadSeq || !blockEl.isConnected || compareSession?.isCommitCompare || activeEditor?.el === blockEl) {
+      return;
+    }
+    clearArmedDelete();
+    closeActiveTableViewMenu?.();
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    editingBlockId = block.id;
+    activeEditorDirty = false;
+    setEditingToolbar(true);
 
     const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
     let liveStartLine = block.startLine;
@@ -7088,9 +7231,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
           };
 
-          const openNestedSpotlight = (nestedId: string) => {
+          const openNestedSpotlight = async (nestedId: string) => {
             const nested = parsedGh.nestedById.get(nestedId);
             if (!nested) return;
+            const loadSeq = activeLoadSeq;
+            const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
+            if (loadSeq !== activeLoadSeq) return;
             if (activeEditor) activeEditor.handle.commit();
             if (activeSpotlight?.handle.isOpen()) activeSpotlight.handle.close();
 
@@ -7143,46 +7289,51 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 const isHeader = Boolean(trEl?.closest('thead'));
                 const rowIdx = trEl ? (isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl)) : 0;
                 const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: ev.clientX, y: ev.clientY } : undefined;
-                editingBlockId = curBlock.id;
-                activeEditorDirty = false;
-                setEditingToolbar(true);
-                const edHandle = mountTableEditor(
-                  tableHost,
-                  curBlock,
-                  {
-                    toolbarHost: handle.bodyEl,
-                    onDirtyChange: (dirty) => {
-                      activeEditorDirty = dirty;
-                      updateSaveUi();
+                const clickLoadSeq = activeLoadSeq;
+                void (async () => {
+                  const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+                  if (clickLoadSeq !== activeLoadSeq || !tableHost.isConnected || activeEditor?.el === tableHost) return;
+                  editingBlockId = curBlock.id;
+                  activeEditorDirty = false;
+                  setEditingToolbar(true);
+                  const edHandle = mountTableEditor(
+                    tableHost,
+                    curBlock,
+                    {
+                      toolbarHost: handle.bodyEl,
+                      onDirtyChange: (dirty) => {
+                        activeEditorDirty = dirty;
+                        updateSaveUi();
+                      },
+                      onSave: (md) => {
+                        activeEditorDirty = false;
+                        editingBlockId = null;
+                        activeEditor = null;
+                        setEditingToolbar(false);
+                        const savedTable = parseSpecBlocks(md)[0]?.table;
+                        if (savedTable) {
+                          const nextGherkin = serializeTableToGherkin(
+                            parsedGh,
+                            parsedGh.table,
+                            new Map([[nested.id, savedTable]])
+                          );
+                          saveGherkinCode(nextGherkin);
+                          mountNestedView(savedTable);
+                        }
+                      },
+                      onCancel: () => {
+                        editingBlockId = null;
+                        activeEditor = null;
+                        activeEditorDirty = false;
+                        setEditingToolbar(false);
+                        mountNestedView(curTable);
+                      },
+                      onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
                     },
-                    onSave: (md) => {
-                      activeEditorDirty = false;
-                      editingBlockId = null;
-                      activeEditor = null;
-                      setEditingToolbar(false);
-                      const savedTable = parseSpecBlocks(md)[0]?.table;
-                      if (savedTable) {
-                        const nextGherkin = serializeTableToGherkin(
-                          parsedGh,
-                          parsedGh.table,
-                          new Map([[nested.id, savedTable]])
-                        );
-                        saveGherkinCode(nextGherkin);
-                        mountNestedView(savedTable);
-                      }
-                    },
-                    onCancel: () => {
-                      editingBlockId = null;
-                      activeEditor = null;
-                      activeEditorDirty = false;
-                      setEditingToolbar(false);
-                      mountNestedView(curTable);
-                    },
-                    onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
-                  },
-                  initialCell
-                );
-                activeEditor = { el: tableHost, handle: edHandle };
+                    initialCell
+                  );
+                  activeEditor = { el: tableHost, handle: edHandle };
+                })();
               });
               handle.bodyEl.appendChild(tableHost);
             };
@@ -7260,44 +7411,49 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               const isHeader = Boolean(trEl?.closest('thead'));
               const rowIdx = trEl ? (isHeader ? -1 : Array.from(trEl.parentElement?.children ?? []).indexOf(trEl)) : 0;
               const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY } : undefined;
-              editingBlockId = block.id;
-              activeEditorDirty = false;
-              setEditingToolbar(true);
-              const handle = mountTableEditor(
-                wrapper,
-                tableBlock,
-                {
-                  toolbarHost: editHostEl,
-                  onDirtyChange: (dirty) => {
-                    activeEditorDirty = dirty;
-                    updateSaveUi();
-                  },
-                  onSave: (md) => {
-                    activeEditorDirty = false;
-                    editingBlockId = null;
-                    activeEditor = null;
-                    setEditingToolbar(false);
-                    const updatedTable = parseSpecBlocks(md)[0]?.table;
-                    if (updatedTable) {
-                      saveGherkinCode(serializeTableToGherkin(parsedGh, updatedTable));
-                    } else {
+              const clickLoadSeq = activeLoadSeq;
+              void (async () => {
+                const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+                if (clickLoadSeq !== activeLoadSeq || !wrapper.isConnected || activeEditor?.el === wrapper) return;
+                editingBlockId = block.id;
+                activeEditorDirty = false;
+                setEditingToolbar(true);
+                const handle = mountTableEditor(
+                  wrapper,
+                  tableBlock,
+                  {
+                    toolbarHost: editHostEl,
+                    onDirtyChange: (dirty) => {
+                      activeEditorDirty = dirty;
+                      updateSaveUi();
+                    },
+                    onSave: (md) => {
+                      activeEditorDirty = false;
+                      editingBlockId = null;
+                      activeEditor = null;
+                      setEditingToolbar(false);
+                      const updatedTable = parseSpecBlocks(md)[0]?.table;
+                      if (updatedTable) {
+                        saveGherkinCode(serializeTableToGherkin(parsedGh, updatedTable));
+                      } else {
+                        renderDocument();
+                      }
+                    },
+                    onCancel: () => {
+                      editingBlockId = null;
+                      activeEditor = null;
+                      activeEditorDirty = false;
+                      setEditingToolbar(false);
+                      updateSaveUi();
                       renderDocument();
-                    }
+                    },
+                    onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
                   },
-                  onCancel: () => {
-                    editingBlockId = null;
-                    activeEditor = null;
-                    activeEditorDirty = false;
-                    setEditingToolbar(false);
-                    updateSaveUi();
-                    renderDocument();
-                  },
-                  onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
-                },
-                initialCell
-              );
-              activeEditor = { el: wrapper, handle };
-              updateSaveUi();
+                  initialCell
+                );
+                activeEditor = { el: wrapper, handle };
+                updateSaveUi();
+              })();
             });
           } else {
             wrapper.innerHTML = renderBlockHtml(block);
@@ -7739,13 +7895,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   /** One History list per open file, kept across re-renders of the right panel. */
-  function historyPanelForActiveFile(): HistoryPanel {
-    if (historyPanel && historyPanelPath === activePath) return historyPanel;
-    historyPanel?.destroy();
+  async function ensureHistoryPanelForActiveFile(shouldLoad = false): Promise<HistoryPanel | null> {
     const path = activePath;
+    if (!path || !adapter.git) return null;
+    if (historyPanel && historyPanelPath === path) {
+      if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
+        historyPanelHostEl.appendChild(historyPanel.el);
+      }
+      if (shouldLoad) historyPanel.ensureLoaded();
+      return historyPanel;
+    }
+    const mod = historyPanelMod ?? (await loadHistoryPanel());
+    if (path !== activePath || !adapter.git) return null;
+    if (historyPanel && historyPanelPath === path) {
+      if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
+        historyPanelHostEl.appendChild(historyPanel.el);
+      }
+      if (shouldLoad) historyPanel.ensureLoaded();
+      return historyPanel;
+    }
+    historyPanel?.destroy();
     historyPanelPath = path;
-    historyPanel = createHistoryPanel(document, {
-      load: (skip) => adapter.git!.getLog(path, { skip, limit: HISTORY_PAGE_SIZE }),
+    historyPanel = mod.createHistoryPanel(document, {
+      load: (skip) => adapter.git!.getLog(path, { skip, limit: mod.HISTORY_PAGE_SIZE }),
       onSelect: (commit, meta) => {
         if (!commit) exitCompare();
         else void enterCompare(commit, meta);
@@ -7755,6 +7927,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (path === activePath) historyPanel?.el.closest('details')?.setAttribute('hidden', '');
       },
     });
+    if (historyPanelHostEl && historyPanelHostEl.isConnected) {
+      historyPanelHostEl.appendChild(historyPanel.el);
+    }
+    if (shouldLoad) historyPanel.ensureLoaded();
     return historyPanel;
   }
 
@@ -7769,11 +7945,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     summary.innerHTML = '<span class="sb-file-meta-title">History</span>';
     const body = document.createElement('div');
     body.className = 'sb-file-meta-body sb-history-body';
-    body.appendChild(historyPanelForActiveFile().el);
+    historyPanelHostEl = body;
+    if (historyPanel && historyPanelPath === activePath) {
+      body.appendChild(historyPanel.el);
+    }
     details.append(summary, body);
     details.addEventListener('toggle', () => {
       panelHistoryOpen = details.open;
-      if (details.open) historyPanel?.ensureLoaded();
+      if (details.open) void ensureHistoryPanelForActiveFile(true);
     });
     return details;
   }
@@ -7852,6 +8031,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
     }
+    if (seq !== compareSeq || path !== activePath) return;
+    const { describeCommit } = historyPanelMod ?? (await loadHistoryPanel());
     if (seq !== compareSeq || path !== activePath) return;
     settleActiveEditor();
     clearFlashTimer();
@@ -7942,6 +8123,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.innerHTML = '';
     activeOutlineHostEl = null;
     activeCommentsHostEl = null;
+    historyPanelHostEl = null;
     hasRightPanelContent = Boolean(activePath);
     if (!hasRightPanelContent) {
       applyRightPanelLayout();
@@ -8022,7 +8204,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
     infoCard.appendChild(fileMetaSection);
     if (showHistory) infoCard.appendChild(historyAccordion());
-    if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') historyPanel?.ensureLoaded();
+    if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') {
+      void ensureHistoryPanelForActiveFile(true);
+    }
 
     setActiveOutlineItem(activeOutlineId, true);
   }
@@ -9102,7 +9286,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
 
-  function editLinkInPlace(anchor: HTMLAnchorElement) {
+  async function editLinkInPlace(anchor: HTMLAnchorElement) {
     const href = anchor.getAttribute('href');
     const text = anchor.textContent;
     const sel = window.getSelection();
@@ -9111,7 +9295,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     range.selectNodeContents(anchor);
     sel.removeAllRanges();
     sel.addRange(range);
-    let editableEl = ensureSelectionEditableEl();
+    let editableEl = await ensureSelectionEditableEl();
     if (!editableEl && activeEditor) {
       const cellEditable = anchor.closest('.sb-cell-editable') as HTMLElement | null;
       if (cellEditable && activeEditor.el.contains(cellEditable)) {
@@ -9233,7 +9417,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
   }
 
-  function ensureSelectionEditableEl(): HTMLElement | null {
+  async function ensureSelectionEditableEl(): Promise<HTMLElement | null> {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return null;
     const range = sel.getRangeAt(0);
@@ -9288,7 +9472,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               ? getTextOffsetInElement(preRoot, range.endContainer, range.endOffset)
               : -1;
           const rangeLines = block.type === 'table' ? getTableLineRange(blocks, idx) : undefined;
-          openBlockEditor(blockEl, blocks, idx, rangeLines, initialCell);
+          await openBlockEditor(blockEl, blocks, idx, rangeLines, initialCell);
           editableEl =
             (blockEl.querySelector('[contenteditable="true"]:focus') as HTMLElement | null) ??
             (blockEl.querySelector('[contenteditable="true"]') as HTMLElement | null);
@@ -9553,15 +9737,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return true;
   }
 
-  function applySelectionInlineFormat(fmt: InlineFormatCommand, triggerBtn: HTMLElement) {
+  async function applySelectionInlineFormat(fmt: InlineFormatCommand, triggerBtn: HTMLElement) {
     const info = getActiveDocSelection();
     if (info && info.slices.length >= 2) {
       applyCrossBlockFormat(fmt);
       return;
     }
-    const editableEl = ensureSelectionEditableEl();
+    const editableEl = await ensureSelectionEditableEl();
     if (!editableEl) return;
     if (fmt === 'link') {
+      const { openLinkPopover } = blockEditorMod ?? (await loadBlockEditor());
+      if (!editableEl.isConnected) return;
       openLinkPopover(triggerBtn, editableEl, actionBar.element, () => {
         editableEl?.dispatchEvent(new Event('input', { bubbles: true }));
         actionBar.close();
@@ -9577,18 +9763,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       document.execCommand(fmt === 'ul' ? 'insertUnorderedList' : 'insertOrderedList', false);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
+      const { applyInlineFormat } = blockEditorMod ?? (await loadBlockEditor());
+      if (!editableEl.isConnected) return;
       applyInlineFormat(editableEl, fmt);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
 
-  function applySelectionClearFormatting() {
+  async function applySelectionClearFormatting() {
     const info = getActiveDocSelection();
     if (info && info.slices.length >= 2) {
       applyCrossBlockFormat('clear');
       return;
     }
-    const editableEl = ensureSelectionEditableEl();
+    const editableEl = await ensureSelectionEditableEl();
     if (!editableEl) return;
     if (clearSelectionFormatting(editableEl)) {
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -9708,19 +9896,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (rightPanelCollapsed) setRightPanelCollapsed(false);
       panelHistoryOpen = true;
       setRightPanelTab('outline');
-      const panel = historyPanelForActiveFile();
-      panel.loadSelection(
-        (skip) => getSelectionLog(path, { startLine, endLine, skip, limit: HISTORY_PAGE_SIZE }),
-        {
-          label,
-          onShowWholeFile: () => {
-            activeSelectionHistory = null;
-            exitCompare();
-            panel.setScope(null);
-            panel.reload();
-          },
-        }
-      );
+      void (async () => {
+        const mod = historyPanelMod ?? (await loadHistoryPanel());
+        const panel = await ensureHistoryPanelForActiveFile(false);
+        if (!panel || path !== activePath) return;
+        panel.loadSelection(
+          (skip) => getSelectionLog(path, { startLine, endLine, skip, limit: mod.HISTORY_PAGE_SIZE }),
+          {
+            label,
+            onShowWholeFile: () => {
+              activeSelectionHistory = null;
+              exitCompare();
+              panel.setScope(null);
+              panel.reload();
+            },
+          }
+        );
+      })();
       actionBar.close();
     },
     onBookmark: () => {
@@ -10676,7 +10868,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const text = dt?.getData('text/plain') ?? '';
     const selectedText = canReplaceSelection && info ? info.sel.toString() : '';
 
-    const applyDocPasteResult = (result: ReturnType<typeof convertClipboardToMarkdown>) => {
+    const applyDocPasteResult = (result: ReturnType<ClipboardToMarkdownModule['convertClipboardToMarkdown']>) => {
       if (result.kind === 'empty') return;
       if (result.kind === 'markdownWithWarnings') {
         for (const w of result.warnings) flashStatus(w);
@@ -10717,17 +10909,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     if (!plainTextOnly && hasClipboardImages(dt)) {
       e.preventDefault();
-      void extractClipboardImages(dt).then((images) => {
+      const imageFiles = snapshotClipboardImageFiles(dt);
+      void loadClipboardToMarkdown().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
+        const images = await extractClipboardImages({ files: imageFiles } as unknown as DataTransfer);
         applyDocPasteResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly, selectedText }));
       });
       return;
     }
 
     if (!html && !text) return;
-    const result = convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
-    if (result.kind === 'empty') return;
+    if (clipboardToMarkdownMod) {
+      const result = clipboardToMarkdownMod.convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
+      if (result.kind === 'empty') return;
+      e.preventDefault();
+      applyDocPasteResult(result);
+      return;
+    }
     e.preventDefault();
-    applyDocPasteResult(result);
+    void loadClipboardToMarkdown().then(({ convertClipboardToMarkdown }) => {
+      const result = convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
+      if (result.kind === 'empty') return;
+      applyDocPasteResult(result);
+    });
   });
 
   document.addEventListener('keydown', (e) => {
@@ -11499,13 +11702,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     changes?.layout();
     changesStartRequested = true;
     scheduleChangesStart();
+    return initialFileText === undefined;
   })().then(
-    () => {
+    (needsStartupResync) => {
       startupSettled = true;
       viewStateReady = true;
       scheduleViewStateSave();
       adapter.viewReady?.();
-      void resyncActiveFileFromDisk();
+      if (needsStartupResync) {
+        void resyncActiveFileFromDisk();
+      }
     },
     (err) => {
       // The saved state stays untouched until the user opens something; queued host messages still go out.

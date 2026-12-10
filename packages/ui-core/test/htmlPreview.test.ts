@@ -319,3 +319,35 @@ test('stampScriptNonce: stamps nonce on real script tags only and ignores unsafe
   assert.equal(stampScriptNonce(html, 'bad"nonce'), html);
   assert.equal(stampScriptNonce(html, undefined), html);
 });
+
+test('stampScriptNonce: skips raw-text bodies, CDATA, and quoted > attributes while handling mixed case', () => {
+  const html = [
+    '<!DOCTYPE html>',
+    '<head>',
+    '<title><script>inTitle()</script></title>',
+    '<STYLE>/* <script>inStyle()</script> */ .a > .b {}</STYLE>',
+    '</head>',
+    '<body>',
+    '<!-- <SCRIPT>inComment()</SCRIPT> -->',
+    '<![CDATA[ <script>inCdata()</script> ]]>',
+    '<textarea><script>inTextarea()</script></textarea>',
+    '<div title="a > <script>inAttr()</script>" data-x=\'1 > 2\'></div>',
+    '<SCRIPT data-expr="a > b">one()</SCRIPT>',
+    '<Script TYPE="module" NONCE="">two()</Script>',
+    '<script nonce=\'keep-single\'>three()</script>',
+    '</body>',
+  ].join('\n');
+  const stamped = stampScriptNonce(html, 'tok_99');
+  assert.ok(stamped.includes('<title><script>inTitle()</script></title>'));
+  assert.ok(stamped.includes('<STYLE>/* <script>inStyle()</script> */ .a > .b {}</STYLE>'));
+  assert.ok(stamped.includes('<!-- <SCRIPT>inComment()</SCRIPT> -->'));
+  assert.ok(stamped.includes('<![CDATA[ <script>inCdata()</script> ]]>'));
+  assert.ok(stamped.includes('<textarea><script>inTextarea()</script></textarea>'));
+  assert.ok(stamped.includes('<div title="a > <script>inAttr()</script>" data-x=\'1 > 2\'></div>'));
+  assert.ok(stamped.includes('<SCRIPT nonce="tok_99" data-expr="a > b">one()</SCRIPT>'));
+  assert.ok(stamped.includes('<Script TYPE="module" NONCE="tok_99">two()</Script>'));
+  assert.ok(stamped.includes('<script nonce=\'keep-single\'>three()</script>'));
+  // Returns original string reference when no edits are needed
+  const alreadyNonced = '<script nonce="abc">ok()</script>';
+  assert.equal(stampScriptNonce(alreadyNonced, 'tok_99'), alreadyNonced);
+});
