@@ -1066,6 +1066,34 @@ body::-webkit-scrollbar-button,
   text-overflow: clip;
 }
 
+.sb-tree-name-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 60;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+  color: var(--sb-fg);
+  box-shadow: var(--sb-shadow-md);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.sb-tree-name-tip[popover]:not(:popover-open) {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .sb-tree-name-tip {
+    border: 1px solid CanvasText;
+  }
+}
+
 .sb-tree-item:hover {
   --sb-row-tint: var(--sb-hover);
   background: var(--sb-hover);
