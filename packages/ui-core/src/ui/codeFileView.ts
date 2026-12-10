@@ -14,12 +14,14 @@ import {
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands';
 import {
+  StreamLanguage,
   bracketMatching,
   foldGutter,
   foldKeymap,
   indentOnInput,
   syntaxHighlighting,
   type LanguageSupport,
+  type StreamParser,
 } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { unifiedMergeView } from '@codemirror/merge';
@@ -52,6 +54,8 @@ export interface CodeFileView {
   getText(): string;
   setText(text: string): void;
   setBaseline(baseline: string | null): void;
+  lineCount(): number;
+  selectRange(from: number, to: number): void;
   /** Re-indents JSON; returns false when the text is not valid JSON. */
   format(): boolean;
   selection(): CodeSelection | null;
@@ -60,10 +64,58 @@ export interface CodeFileView {
   destroy(): void;
 }
 
-function languageFor(ext: string): LanguageSupport | null {
+interface MarkdownStreamState {
+  inFence: boolean;
+  inComment: boolean;
+}
+
+const markdownStreamParser: StreamParser<MarkdownStreamState> = {
+  startState: () => ({ inFence: false, inComment: false }),
+  token(stream, state) {
+    if (state.inComment) {
+      if (stream.match(/.*?-->/)) state.inComment = false;
+      else stream.skipToEnd();
+      return 'comment';
+    }
+    if (stream.sol()) {
+      if (stream.match(/^\s*```.*$/)) {
+        state.inFence = !state.inFence;
+        return 'meta';
+      }
+      if (state.inFence) {
+        stream.skipToEnd();
+        return 'monospace';
+      }
+      if (stream.match(/^\s*#{1,6}\s+.*$/)) return 'heading';
+      if (stream.match(/^\s*>\s?/)) return 'meta';
+      if (stream.match(/^\s*(?:[-*+]|\d+\.)\s+/)) return 'keyword';
+      if (stream.match(/^\s*(?:---+|===+|\*\*\*+)\s*$/)) return 'meta';
+    }
+    if (state.inFence) {
+      stream.skipToEnd();
+      return 'monospace';
+    }
+    if (stream.match(/<!--/)) {
+      if (!stream.match(/.*?-->/)) state.inComment = true;
+      return 'comment';
+    }
+    if (stream.match(/`[^`]+`/)) return 'monospace';
+    if (stream.match(/\[[^\]]+\]\([^)]+\)/)) return 'link';
+    if (stream.match(/\*\*[^*]+\*\*|__[^_]+__/)) return 'strong';
+    if (stream.match(/\*[^*\s][^*]*\*/)) return 'emphasis';
+    if (stream.eat('|')) return 'punctuation';
+    stream.next();
+    return null;
+  },
+};
+
+const markdownStreamLanguage = StreamLanguage.define(markdownStreamParser);
+
+function languageFor(ext: string): Extension | LanguageSupport | null {
   if (ext === '.json') return json();
   if (ext === '.yaml' || ext === '.yml') return yaml();
   if (ext === '.xml') return xml();
+  if (ext === '.md' || ext === '.markdown') return markdownStreamLanguage;
   return null;
 }
 
@@ -146,6 +198,16 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
     },
     setBaseline(baseline) {
       view.dispatch({ effects: diffSlot.reconfigure(diffExt(baseline)) });
+    },
+    lineCount: () => view.state.doc.lines,
+    selectRange(from: number, to: number) {
+      const len = view.state.doc.length;
+      const anchor = Math.max(0, Math.min(len, from));
+      const head = Math.max(anchor, Math.min(len, to));
+      view.dispatch({
+        selection: { anchor, head },
+        effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+      });
     },
     format() {
       try {
