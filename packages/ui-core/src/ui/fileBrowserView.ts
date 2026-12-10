@@ -265,7 +265,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   rootEl.appendChild(browser.el);
 
   // Keep the VS Code sidebar in the IDE's native UI font so it matches the default Explorer crispness.
-  const applyTheme = () => applyRootTheme(rootEl, { ...settings, fontFamily: 'vscode' }, ideTheme);
+  const applyTheme = () => applyRootTheme(rootEl, settings, ideTheme);
 
   if (host.onFileActivityBatch) {
     host.onFileActivityBatch((events, changedDirs) => browser.recordActivityBatch(events, changedDirs));
