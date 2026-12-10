@@ -1226,10 +1226,76 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   // A long name scrolls left after a short pause on hover to show its end, and returns on leave.
   let runningHead: HTMLElement | null = null;
   let hoverRow: HTMLElement | null = null;
+  let tipRow: HTMLElement | null = null;
   let hoverTimer: ReturnType<typeof setTimeout> | null = null;
   let runTimer: ReturnType<typeof setTimeout> | null = null;
 
   let runFrame = 0;
+
+  const nameTipEl = doc.createElement('div');
+  nameTipEl.className = 'sb-tree-name-tip';
+  nameTipEl.setAttribute('aria-hidden', 'true');
+  nameTipEl.hidden = true;
+  const supportsNameTipPopover = typeof nameTipEl.showPopover === 'function';
+  if (supportsNameTipPopover) nameTipEl.setAttribute('popover', 'manual');
+  treeWrapEl.appendChild(nameTipEl);
+
+  function hideNameTip() {
+    tipRow = null;
+    if (supportsNameTipPopover) {
+      try {
+        if (nameTipEl.matches(':popover-open')) nameTipEl.hidePopover();
+      } catch {
+        // Ignore if element is detached or popover state is unavailable.
+      }
+    }
+    nameTipEl.hidden = true;
+  }
+
+  function showNameTip(row: HTMLElement) {
+    if (row.classList.contains('sb-tree-sticky-more') || row.classList.contains('sb-tree-hidden-toggle')) {
+      hideNameTip();
+      return;
+    }
+    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
+    const head = row.querySelector<HTMLElement>('.sb-label-head');
+    if (!label || !head || label.querySelector('input')) {
+      hideNameTip();
+      return;
+    }
+    if (head.scrollWidth <= head.clientWidth + 1) {
+      hideNameTip();
+      return;
+    }
+    const fullName = head.textContent?.trim();
+    if (!fullName) {
+      hideNameTip();
+      return;
+    }
+    tipRow = row;
+    nameTipEl.textContent = fullName;
+    nameTipEl.hidden = false;
+    if (supportsNameTipPopover) {
+      try {
+        if (!nameTipEl.matches(':popover-open')) nameTipEl.showPopover();
+      } catch {
+        // Fallback to fixed positioning without top-layer promotion.
+      }
+    }
+    const win = doc.defaultView ?? window;
+    const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
+    const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
+    const anchorRect = label.getBoundingClientRect();
+    const tipRect = nameTipEl.getBoundingClientRect();
+    const left = Math.max(8, Math.min(anchorRect.left, vw - tipRect.width - 8));
+    const spaceBelow = vh - anchorRect.bottom;
+    const top =
+      spaceBelow >= tipRect.height + 10
+        ? anchorRect.bottom + 4
+        : Math.max(8, anchorRect.top - tipRect.height - 4);
+    nameTipEl.style.left = `${Math.round(left)}px`;
+    nameTipEl.style.top = `${Math.round(top)}px`;
+  }
 
   function stopNameRun() {
     if (runTimer) clearTimeout(runTimer);
@@ -1269,6 +1335,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (hoverTimer) clearTimeout(hoverTimer);
     hoverTimer = null;
     hoverRow = null;
+    hideNameTip();
     stopNameRun();
   }
 
@@ -1282,25 +1349,46 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // A short pause first, so sweeping the pointer across rows does not move anything.
     hoverTimer = setTimeout(() => {
       slideFor(row);
+      showNameTip(row);
       runTimer = setTimeout(() => startNameRun(row), 260);
     }, 120);
   });
   treeEl.addEventListener('mouseout', (e) => {
     const row = rowOf(e.target);
-    if (row && row === hoverRow && !row.contains(e.relatedTarget as Node | null)) clearHover();
+    const related = e.relatedTarget as Node | null;
+    if (row && row === hoverRow && !row.contains(related) && !nameTipEl.contains(related)) clearHover();
+  });
+  nameTipEl.addEventListener('mouseleave', (e) => {
+    const related = e.relatedTarget as Node | null;
+    if (!hoverRow || !hoverRow.contains(related)) {
+      clearHover();
+      if (!treeWrapEl.matches(':hover')) setSlide(0);
+    }
   });
   // Pointer away from the files: scroll back to the start.
-  treeWrapEl.addEventListener('mouseleave', () => {
+  treeWrapEl.addEventListener('mouseleave', (e) => {
+    if (nameTipEl.contains(e.relatedTarget as Node | null)) return;
     clearHover();
     setSlide(0);
   });
   // Keyboard focus (not a click) brings the focused row into view the same way.
   treeEl.addEventListener('focusin', (e) => {
     const row = rowOf(e.target);
-    if (row?.matches(':focus-visible')) slideFor(row);
+    if (row?.matches(':focus-visible')) {
+      slideFor(row);
+      showNameTip(row);
+    } else {
+      hideNameTip();
+    }
   });
   treeEl.addEventListener('focusout', (e) => {
-    if (!treeEl.contains(e.relatedTarget as Node | null) && !treeWrapEl.matches(':hover')) setSlide(0);
+    if (!treeEl.contains(e.relatedTarget as Node | null) && !treeWrapEl.matches(':hover')) {
+      hideNameTip();
+      setSlide(0);
+    }
+  });
+  doc.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && tipRow) hideNameTip();
   });
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
@@ -1657,6 +1745,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     'scroll',
     () => {
       stickyAll = false;
+      hideNameTip();
       stopNameRun();
       updateSticky();
     },
