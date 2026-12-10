@@ -222,7 +222,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       </div>
       <div class="sb-drawer-header-actions">
         <button class="sb-btn sb-btn-compact sb-fb-search-toggle" type="button" aria-label="Filter files" aria-pressed="false" title="Filter files">${iconSvg('search', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
+        <button class="sb-btn sb-btn-compact sb-fb-focus-current" type="button" aria-label="Focus on current folder" title="Focus on current folder" disabled>${iconSvg('locate', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
         <div class="sb-fb-more-wrap" hidden>
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
@@ -243,6 +243,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         <div class="sb-fb-changes-bar-actions">
           <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push" aria-label="Commit & Push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
           <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}<span>Discard</span></button>
+          <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
         </div>
         <div class="sb-fb-conflict-notice" role="status" hidden>${iconSvg('git-conflict', 13)}<span></span></div>
       </div>
@@ -281,6 +282,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
   const discardAllBtnEl = el.querySelector('.sb-fb-discard-all-btn') as HTMLButtonElement;
   const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
+  const focusCurrentBtnEl = el.querySelector('.sb-fb-focus-current') as HTMLButtonElement;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const moreWrapEl = el.querySelector('.sb-fb-more-wrap') as HTMLElement;
   const moreBtnEl = el.querySelector('.sb-fb-more-btn') as HTMLButtonElement;
@@ -432,25 +434,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let gitSetupInFlight: Promise<GitSetupState | null> | null = null;
   let lastGitChangesKey = '';
   let gitChangesVersion = 0;
-  let mtimesVersion = 0;
   let mtimesInFlight: Promise<void> | null = null;
   let changesSwitchSeq = 0;
   let cachedTreeMaxDepth = 0;
   let cachedDirPaths: string[] = [];
   let renderedMtimes = new Map<string, number>();
   let renderNow = Date.now();
-  let sortedAllCache: {
-    tree: FileTreeNode[];
-    deletedKey: string;
-    mtimesVersion: number;
-    result: FileTreeNode[];
-    resolvedMtimes: Map<string, number>;
-  } | null = null;
 
   function updateTreeDerivedCaches() {
     cachedTreeMaxDepth = maxTreeDepth(cachedTree);
     cachedDirPaths = collectDirPaths(cachedTree);
-    sortedAllCache = null;
   }
 
   function applyGitSetupState(state: GitSetupState | null | undefined) {
@@ -501,7 +494,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       ? `Showing ${count} uncommitted ${count === 1 ? 'change' : 'changes'}`
       : `Show only uncommitted changes (${count})`;
     changesBarEl.hidden =
-      !changesOnly || count === 0 || (!host.commitAndPush && !host.discardChanges && conflicts === 0);
+      !changesOnly ||
+      count === 0 ||
+      (!host.commitAndPush && !host.discardChanges && !host.getFileMtimes && conflicts === 0);
     commitPushBtnEl.hidden = conflicts > 0 || !host.commitAndPush;
     commitPushBtnEl.disabled = commitInFlight || discardInFlight || conflicts > 0;
     discardAllBtnEl.hidden = !host.discardChanges;
@@ -538,6 +533,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     syncChangesUi();
     if (changesOnly) {
       render();
+      if (sortMode === 'updated') {
+        refreshMtimesAndRender(false);
+      }
     } else {
       updateActivityUi();
     }
@@ -545,7 +543,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function refreshMtimesAndRender(renderIfUnchanged = true) {
     if (!host.getFileMtimes) {
-      if (renderIfUnchanged) render();
+      if (changesOnly && renderIfUnchanged) render();
       return;
     }
     if (mtimesInFlight) return;
@@ -568,15 +566,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           for (const [path, t] of entries) {
             if (typeof t === 'number' && Number.isFinite(t)) fileMtimes.set(path, t);
           }
-          mtimesVersion++;
-          sortedAllCache = null;
         }
-        if (sortMode === 'updated' && (changed || (renderIfUnchanged && cachedTree.length > 0))) {
+        if (changesOnly && sortMode === 'updated' && (changed || (renderIfUnchanged && cachedTree.length > 0))) {
           render();
         }
       })
       .catch(() => {
-        if (sortMode === 'updated' && renderIfUnchanged && cachedTree.length > 0) render();
+        if (changesOnly && sortMode === 'updated' && renderIfUnchanged && cachedTree.length > 0) render();
       })
       .finally(() => {
         if (mtimesInFlight === p) mtimesInFlight = null;
@@ -596,6 +592,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     changesOnly = true;
     syncChangesUi();
     render();
+    if (sortMode === 'updated') {
+      refreshMtimesAndRender(fileMtimes.size === 0);
+    }
     if (host.getGitStatus) {
       void host.getGitStatus().then(applyGitChanges).catch(() => {});
     }
@@ -890,12 +889,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   // ---- rendering --------------------------------------------------------------
 
+  function updateFocusCurrentButton() {
+    focusCurrentBtnEl.disabled = !activePath || cachedDirPaths.length === 0;
+  }
+
   function updateCollapseAllButton() {
     const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
     collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
     collapseAllBtnEl.disabled = cachedDirPaths.length === 0;
     collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
+    updateFocusCurrentButton();
   }
 
   // ---- frozen folder rows ---------------------------------------------------
@@ -1073,10 +1077,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let renderedMaxDepth = 0;
 
   function rowTimeMeta(n: FileTreeNode): { badgeHtml: string; titleText: string } {
-    if (sortMode !== 'updated') return { badgeHtml: '', titleText: '' };
+    if (!changesOnly || sortMode !== 'updated') return { badgeHtml: '', titleText: '' };
     const mtime = renderedMtimes.get(n.path) ?? fileMtimes.get(n.path) ?? n.mtimeMs ?? 0;
     if (!Number.isFinite(mtime) || mtime <= 0) return { badgeHtml: '', titleText: '' };
-    const compact = formatCompactMtime(mtime, renderNow);
+    const compact = n.kind === 'file' ? formatCompactMtime(mtime, renderNow) : '';
     const full = new Date(mtime).toLocaleString();
     return {
       badgeHtml: compact ? `<span class="sb-tree-mtime" aria-hidden="true">${escapeHtml(compact)}</span>` : '',
@@ -1450,27 +1454,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (sortMode === 'updated') {
         viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes, renderedMtimes);
       }
-    } else if (sortMode === 'updated') {
-      if (
-        sortedAllCache &&
-        sortedAllCache.tree === cachedTree &&
-        sortedAllCache.deletedKey === renderedDeletedKey &&
-        sortedAllCache.mtimesVersion === mtimesVersion
-      ) {
-        viewTree = sortedAllCache.result;
-        renderedMtimes = sortedAllCache.resolvedMtimes;
-      } else {
-        const resolvedMtimes = new Map<string, number>();
-        viewTree = sortTreeNodes(viewTree, 'updated', fileMtimes, resolvedMtimes);
-        renderedMtimes = resolvedMtimes;
-        sortedAllCache = {
-          tree: cachedTree,
-          deletedKey: renderedDeletedKey,
-          mtimesVersion,
-          result: viewTree,
-          resolvedMtimes,
-        };
-      }
     }
     let treeHtml = renderTree(viewTree, searchEl.value);
     if (conflictsHtml) {
@@ -1688,6 +1671,26 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return false;
   }
 
+  focusCurrentBtnEl.addEventListener('click', () => {
+    if (!activePath) return;
+    if (changesOnly) {
+      changesSwitchSeq++;
+      changesOnly = false;
+      syncChangesUi();
+    }
+    const clean = normalizePath(activePath).replace(/^\//, '');
+    const ancestors = parentsOf(clean);
+    expandedDirs.clear();
+    for (const dir of ancestors) expandedDirs.add(dir);
+    revealHiddenAncestors(activePath);
+    persistExpandedDirs();
+    updateCollapseAllButton();
+    render();
+    const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(activePath) : activePath;
+    const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${escaped}"]`);
+    row?.scrollIntoView?.({ block: 'nearest' });
+  });
+
   collapseAllBtnEl.addEventListener('click', () => {
     const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
@@ -1903,6 +1906,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       sortMode = nextMode;
       sortBtnEl.setAttribute('aria-pressed', String(sortMode === 'updated'));
       sortBtnEl.title = sortMode === 'updated' ? 'Ordered by updated time (click for name order)' : 'Order by updated time';
+      if (!changesOnly) return;
       if (sortMode === 'updated') {
         if (cachedTree.length === 0) {
           refreshMtimesAndRender(false);
@@ -1943,9 +1947,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       else if (text === undefined) void loadHeadings(path);
       showOutline();
       updateActivityUi();
+      updateCollapseAllButton();
       render();
       if (path) {
-        const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${CSS.escape(path)}"]`);
+        const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(path) : path;
+        const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${escaped}"]`);
         row?.scrollIntoView?.({ block: 'nearest' });
       }
     },
