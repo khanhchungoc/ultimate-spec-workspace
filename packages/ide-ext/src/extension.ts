@@ -1850,6 +1850,9 @@ function bindSpecBrowserWebview(
           await extensionContextRef?.globalState.update('baSpecBrowser.gitSetupDontAsk', Boolean(msg.value));
           reply(true);
           break;
+        case 'gitSuggestCommitMessage':
+          reply(true, await suggestCommitMessageWorkspace(fallbackRootDir));
+          break;
         case 'gitCommitAndPush':
           reply(
             true,
@@ -2707,6 +2710,60 @@ async function openNativeDiffForPath(relPath: string, fallbackRootDir: string): 
   }
 }
 
+async function suggestCommitMessageWorkspace(
+  fallbackRootDir: string
+): Promise<{ message: string; error?: string }> {
+  const gitPath = await resolveGitPath();
+  if (!gitPath) return { message: '', error: 'Git is not available' };
+  const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
+  const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
+  if (uniqueRepos.length === 0) {
+    return { message: '', error: 'Workspace is not a Git repository' };
+  }
+
+  const repoEntries = await Promise.all(
+    uniqueRepos.map(async (repoRoot) => ({
+      repoRoot,
+      changes: await getGitWorkingChanges(gitPath, repoRoot),
+    }))
+  );
+  const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
+  if (dirtyRepos.length === 0) {
+    return { message: '', error: 'No changes to commit' };
+  }
+  if (dirtyRepos.some((r) => r.changes.some((c) => c.status === 'conflicted'))) {
+    return { message: '', error: 'Resolve merge conflicts before committing' };
+  }
+
+  const primaryRepoRoot = dirtyRepos[0].repoRoot;
+  const allChanges = dirtyRepos.flatMap((r) => r.changes);
+  const gitExt = vscode.extensions.getExtension('vscode.git') as
+    | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }
+    | undefined;
+  const repoObj = gitExt?.exports?.getAPI?.(1)?.repositories?.find(
+    (r) => path.resolve(r.rootUri.fsPath) === path.resolve(primaryRepoRoot)
+  );
+
+  let suggested = '';
+  if (repoObj) {
+    try {
+      repoObj.inputBox.value = '';
+      await Promise.race([
+        vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri),
+        new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+      ]);
+      suggested = repoObj.inputBox.value.trim();
+      repoObj.inputBox.value = '';
+    } catch {
+      // Ignore if no commit-message generator (e.g. Copilot) is installed.
+    }
+  }
+  if (!suggested) {
+    suggested = suggestCommitMessage(allChanges);
+  }
+  return { message: suggested };
+}
+
 async function commitAndPushWorkspace(
   fallbackRootDir: string,
   opts?: { generateMessage?: boolean; message?: string }
@@ -3399,6 +3456,7 @@ export function activate(context: vscode.ExtensionContext) {
     initGitFolders: (paths, dontAskAgain) => initGitFoldersWorkspace(sidebarRoot(), paths, dontAskAgain),
     setGitSetupDontAsk: (value) =>
       Promise.resolve(extensionContextRef?.globalState.update(GIT_SETUP_DONT_ASK_KEY, value)).then(() => undefined),
+    suggestCommitMessage: () => suggestCommitMessageWorkspace(sidebarRoot()),
     commitAndPush: (opts) => commitAndPushWorkspace(sidebarRoot(), opts),
     discardChanges: (relPath) => discardChangesWorkspace(sidebarRoot(), relPath),
     getFileMtimes: () => collectFileMtimes(sidebarRoot()),
@@ -3638,6 +3696,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           gitStatusListeners.add(cb);
           return () => gitStatusListeners.delete(cb);
         },
+        suggestCommitMessage: () => callHost('gitSuggestCommitMessage'),
         commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
         discardChanges: (path) => callHost('gitDiscardChanges', { path }),
       },
