@@ -106,6 +106,21 @@ export function toFileUri(workspaceRoot: string, relPath: string): string | null
   return null;
 }
 
+/**
+ * Parse an RFC 2483 `text/uri-list` payload into `file://` URIs, skipping blank
+ * lines, `#` comments, and non-file schemes.
+ */
+export function parseFileUriList(raw: string): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (/^file:\/\//i.test(trimmed)) out.push(trimmed);
+  }
+  return out;
+}
+
 /** Checks a typed file or folder name; returns a problem to show, or null. */
 export function nameProblem(name: string): string | null {
   const n = name.trim();
@@ -798,8 +813,16 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     expandFor = '';
   }
 
-  const isFileDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types).includes('Files'));
-  const isListDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types).includes(DRAG_TYPE));
+  const isFileDrag = (dt: DataTransfer | null) => {
+    if (!dt) return false;
+    const types = Array.from(dt.types ?? []);
+    return (
+      types.includes('Files') ||
+      types.includes('text/uri-list') ||
+      types.includes('application/vnd.code.uri-list')
+    );
+  };
+  const isListDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types ?? []).includes(DRAG_TYPE));
 
   /** Folder a drop lands in, and the row to highlight for it. */
   function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
@@ -844,6 +867,13 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     clearDrop();
   });
 
+  treeEl.addEventListener('dragenter', (e) => {
+    const dt = e.dataTransfer;
+    if (!isListDrag(dt) && !isFileDrag(dt)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
   treeEl.addEventListener('dragover', (e) => {
     const dt = e.dataTransfer;
     const fromList = isListDrag(dt);
@@ -855,6 +885,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       return;
     }
     e.preventDefault();
+    e.stopPropagation();
     if (dt) dt.dropEffect = copying ? 'copy' : 'move';
     setDropTarget(el, dir);
     // Hovering a closed folder opens it, so files can go deeper.
@@ -882,9 +913,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const { dir } = dropTargetAt(e.target);
     clearDrop();
     treeEl.classList.remove('is-dragging');
-    const listData = dt.getData(DRAG_TYPE);
+    const listData = dt.getData?.(DRAG_TYPE);
     if (listData) {
       e.preventDefault();
+      e.stopPropagation();
       let paths: string[] = [];
       try {
         paths = (JSON.parse(listData) as unknown[]).map(String);
@@ -898,16 +930,27 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
     if (isFileDrag(dt)) {
       e.preventDefault();
-      // Folders from the computer are skipped (they arrive as empty entries).
-      const files = Array.from(dt.items)
-        .filter((item) => item.kind === 'file' && !item.webkitGetAsEntry?.()?.isDirectory)
-        .map((item) => item.getAsFile())
-        .filter((f): f is File => f !== null);
-      if (!files.length) return;
-      void (async () => {
-        const payload = await Promise.all(files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f) })));
-        await run({ op: 'import', targetDir: dir, files: payload });
-      })();
+      e.stopPropagation();
+      // Prefer DataTransferItemList so folders can be skipped; fall back to dt.files when items is empty.
+      const fromItems = dt.items
+        ? Array.from(dt.items)
+            .filter((item) => item.kind === 'file' && !item.webkitGetAsEntry?.()?.isDirectory)
+            .map((item) => item.getAsFile())
+            .filter((f): f is File => f !== null)
+        : [];
+      const files = fromItems.length > 0 ? fromItems : Array.from(dt.files ?? []);
+      if (files.length > 0) {
+        void (async () => {
+          const payload = await Promise.all(files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f) })));
+          await run({ op: 'import', targetDir: dir, files: payload });
+        })();
+        return;
+      }
+      const rawUriList = dt.getData?.('text/uri-list') || dt.getData?.('application/vnd.code.uri-list') || '';
+      const uris = parseFileUriList(rawUriList);
+      if (uris.length > 0) {
+        void run({ op: 'importUris', targetDir: dir, uris });
+      }
     }
   });
 

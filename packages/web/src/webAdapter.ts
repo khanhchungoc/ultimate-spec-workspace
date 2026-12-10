@@ -1124,6 +1124,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             }
             return { paths: await writeNew(target, decoded) };
           }
+          case 'importUris':
+            return { paths: [] };
           case 'pickImport': {
             assertWritable();
             const target = insideDir(op.targetDir);
