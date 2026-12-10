@@ -93,6 +93,25 @@ const gitHistory = createGitHistory(resolveGitPath);
 /** Git program for quick synchronous calls (file lists); set once VS Code's Git path is known. */
 let syncGitPath = 'git';
 
+/** Cached session-level check for whether this host supports VS Code's native chat input. */
+let cachedCanSendToChatPromise: Promise<boolean> | null = null;
+
+function getCanSendToChat(): Promise<boolean> {
+  if (!cachedCanSendToChatPromise) {
+    const pending = Promise.resolve()
+      .then(() => vscode.commands.getCommands(true))
+      .then((cmds) => isSupportedChatHost(vscode.env.appName, cmds))
+      .catch(() => {
+        if (cachedCanSendToChatPromise === pending) {
+          cachedCanSendToChatPromise = null;
+        }
+        return false;
+      });
+    cachedCanSendToChatPromise = pending;
+  }
+  return cachedCanSendToChatPromise;
+}
+
 const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
@@ -1469,6 +1488,7 @@ function bindSpecBrowserWebview(
     try {
       switch (msg.type) {
         case 'getBootstrap': {
+          const canSendToChatPending = getCanSendToChat();
           await settingsMigrationReady;
           const settings = readSettings(context);
           const workspaceRoot = fallbackRootDir;
@@ -1517,9 +1537,7 @@ function bindSpecBrowserWebview(
               initialReviewedCopy = reviewedRes;
             }
           }
-          const canSendToChat = await vscode.commands
-            .getCommands(true)
-            .then((cmds) => isSupportedChatHost(vscode.env.appName, cmds), () => false);
+          const canSendToChat = await canSendToChatPending;
           reply(true, {
             settings,
             workspaceRoot,
@@ -3209,6 +3227,7 @@ async function collectFileMtimes(fallbackRootDir: string): Promise<Record<string
 export function activate(context: vscode.ExtensionContext) {
   extensionContextRef = context;
   coldDiskCacheConsumed = false;
+  cachedCanSendToChatPromise = null;
   settingsMigrationReady = Promise.all([
     migrateFlashDiffModeToSticky(context.globalState),
     migrateOutsideChangeHighlightsOff(context.globalState),
@@ -3635,6 +3654,7 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate(): Promise<void> {
+  cachedCanSendToChatPromise = null;
   return Promise.all([reviewedCopies?.flush(), undoHistoryStore?.flush()]).then(() => undefined);
 }
 
