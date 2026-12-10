@@ -1631,3 +1631,67 @@ test('mountVisualBlockEditor pastes inline Markdown as formatted HTML and delega
   });
 });
 
+test('mountTableEditor omits per-td resize handles and inserts rows incrementally without rebuilding existing tr nodes', () => {
+  withMockDom((doc) => {
+    const blockEl = doc.createElement('div');
+    doc.body.appendChild(blockEl);
+    const saved: string[] = [];
+    const handle = mountTableEditor(
+      blockEl as any,
+      {
+        id: 't-inc',
+        type: 'table',
+        startLine: 1,
+        endLine: 5,
+        raw: '| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |',
+        table: {
+          headers: ['A', 'B'],
+          alignments: ['left', 'left'],
+          rows: [
+            ['1', '2'],
+            ['3', '4'],
+          ],
+          freezeCols: 1,
+        },
+      },
+      {
+        onSave: (md) => saved.push(md),
+        onCancel: () => {},
+        onCopyTsv: () => {},
+      },
+      { row: 0, col: 0 }
+    );
+
+    const headerHandles = blockEl.querySelectorAll('thead th .sb-col-resize-handle');
+    const bodyHandles = blockEl.querySelectorAll('tbody td .sb-col-resize-handle');
+    assert.equal(headerHandles.length, 2, 'only header cells should contain resize handle DOM nodes');
+    assert.equal(bodyHandles.length, 0, 'body cells must not allocate per-cell resize handles');
+
+    const tbody = blockEl.querySelector('tbody')!;
+    const originalRow0 = tbody.children[0];
+    const originalRow1 = tbody.children[1];
+
+    // Open row 0 context menu and click Insert Below.
+    const rowHandleBtn = blockEl.querySelector('.sb-row-handle-btn')!;
+    rowHandleBtn.dispatchEvent({ type: 'click', target: rowHandleBtn, stopPropagation() {} } as any);
+    const insertBelowBtn = blockEl.querySelector('button[data-menu-act="row-insert-below"]')!;
+    assert.ok(insertBelowBtn, 'row context menu should render Insert Below');
+    const ctxMenu = blockEl.querySelector('.sb-table-ctx-menu')!;
+    ctxMenu.dispatchEvent({ type: 'click', target: insertBelowBtn, stopPropagation() {} } as any);
+
+    assert.equal(tbody.children.length, 3);
+    assert.equal(tbody.children[0], originalRow0, 'existing row 0 DOM node must be preserved');
+    assert.equal(tbody.children[2], originalRow1, 'existing row 1 DOM node must be preserved and shifted');
+    assert.equal((tbody.children[2] as any).dataset.rowIdx, '2');
+    assert.equal((tbody.children[2].querySelector('.sb-cell-editable') as any).dataset.row, '2');
+
+    // Fill the newly inserted row so pruneBlankTableRows keeps it on commit.
+    const insertedCell = tbody.children[1].querySelector('.sb-cell-editable')!;
+    insertedCell.textContent = 'mid';
+    handle.commit();
+
+    assert.equal(saved.length, 1);
+    assert.ok(saved[0].includes('| mid |  |') || saved[0].includes('| mid |'));
+  });
+});
+

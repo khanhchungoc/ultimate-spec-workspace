@@ -4428,6 +4428,18 @@ th:focus-within .sb-col-handle-btn,
 .sb-col-edge-hot {
   box-shadow: inset -2px 0 0 var(--sb-accent);
 }
+.spec-table-wrap,
+.sb-table-grid-wrap {
+  position: relative;
+}
+.sb-col-edge-guide {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  background: var(--sb-accent);
+  pointer-events: none;
+  z-index: 6;
+}
 
 /* Drag & Drop and Empty States */
 
@@ -4693,6 +4705,11 @@ th:focus-within .sb-col-handle-btn,
 .sb-cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 220px;
+}
+@supports not (content-visibility: auto) {
+  .sb-cv-auto {
+    contain: layout style paint;
+  }
 }
 
 /* Click-to-interact shield: lets the page scroll until the diagram is clicked. */
@@ -7905,10 +7922,17 @@ tr.sb-comment-hover > th {
   margin-left: var(--space-16);
 }
 
-/* Text files (.txt .log .json .yaml .xml): one editor on the page, no box inside a box. */
-.sb-doc:has(> .sb-code-file) {
+/* Text files (.txt .log .json .yaml .xml) and raw Markdown: one editor on the page, no box inside a box. */
+.sb-doc:has(> .sb-code-file),
+.sb-doc:has(> .sb-raw-doc-shell) {
   max-width: none;
   padding: 0 var(--space-8) var(--space-24) 0;
+}
+.sb-raw-doc-shell .sb-raw-doc-meta {
+  padding: var(--space-4) var(--space-12) 0 var(--space-12);
+}
+.sb-raw-doc-code-file .sb-code-file-cm {
+  min-height: calc(100vh - 140px);
 }
 .sb-code-file .sb-code-file-cm {
   background: transparent;
@@ -7965,6 +7989,12 @@ tr.sb-comment-hover > th {
 .sb-code-file .sb-code-file-cm .tok-punctuation,
 .sb-code-file .sb-code-file-cm .tok-bracket,
 .sb-code-file .sb-code-file-cm .tok-separator { color: var(--sb-muted); }
+.sb-code-file .sb-code-file-cm .tok-heading { color: var(--sb-syn-heading); font-weight: 600; }
+.sb-code-file .sb-code-file-cm .tok-strong { color: var(--sb-syn-bold); font-weight: 600; }
+.sb-code-file .sb-code-file-cm .tok-emphasis { color: var(--sb-syn-bold); font-style: italic; }
+.sb-code-file .sb-code-file-cm .tok-link { color: var(--sb-syn-link); }
+.sb-code-file .sb-code-file-cm .tok-monospace { color: var(--sb-syn-code); }
+.sb-code-file .sb-code-file-cm .tok-meta { color: var(--sb-muted); }
 /* Git diff against the last commit: green added lines, red removed lines. */
 .sb-code-file .sb-code-file-cm .cm-changedLine { background: color-mix(in srgb, var(--sb-syn-added) 12%, transparent); }
 .sb-code-file .sb-code-file-cm .cm-deletedChunk { background: color-mix(in srgb, var(--sb-syn-deleted) 12%, transparent); padding-left: var(--space-4); }
