@@ -2350,14 +2350,19 @@ async function promptUnsavedOnDispose(
       `Do you want to save the changes you made to ${fileName}?`,
       { modal: true },
       'Save',
-      "Don't Save"
+      'Discard'
     );
     if (choice === 'Save') {
       const target =
         (externalFilePath ? resolveExternalFilePath(unsaved.path, externalFilePath) : null) ??
         resolveWorkspacePath(unsaved.path, fallbackRootDir);
       if (target) {
-        await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
+        try {
+          await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          void vscode.window.showErrorMessage(`Could not save ${fileName}: ${message}`);
+        }
       }
     }
     return;
