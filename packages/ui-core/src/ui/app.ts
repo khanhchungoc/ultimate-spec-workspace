@@ -534,6 +534,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
+          <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
@@ -1406,6 +1407,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
   const formatBtnEl = container.querySelector('#sb-format-btn') as HTMLButtonElement;
+  const openSourceBtnEl = container.querySelector('#sb-open-source-btn') as HTMLButtonElement;
 
   function mutateCommentsMarkdown(transform: (md: string) => string) {
     if (!activePath) return;
@@ -2331,6 +2333,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     lastReviewedText = text;
     diagramDiskPending = null;
     renderNotices();
+    markFileAccessEdited(relPath);
+    flashStatus('Saved');
   }
 
   /** Puts a newer disk version into the open standalone diagram or HTML page. */
@@ -2563,6 +2567,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isRawDocMode = false;
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
     formatBtnEl.hidden = true;
+    openSourceBtnEl.hidden = true;
     isDirty = false;
     pendingExternal = null;
     keepMineFor = null;
@@ -2712,6 +2717,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       );
       diagramHandles.push(handle);
+      saveStatusEl.hidden = false;
+      dirtyStatusEl.hidden = false;
+      openSourceBtnEl.hidden = !adapter.openSourceFile;
       scheduleStickyUpdate();
       return;
     }
@@ -2824,6 +2832,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             : {}),
         });
         diagramHandles.push(handle);
+        if (diagramDesc.kind === 'html' || diagramDesc.kind === 'mermaid') {
+          saveStatusEl.hidden = false;
+          dirtyStatusEl.hidden = false;
+          openSourceBtnEl.hidden = !adapter.openSourceFile;
+        }
       } else {
         const ext = getFileExtension(relPath).replace(/^\./, '');
         docEl.innerHTML = renderCodeBlockHtml(currentText, ext);
@@ -8730,10 +8743,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  saveBtnEl.addEventListener('click', () => {
-    if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) void saveDirtyDiagrams();
-    else void saveToDisk();
-  });
+  function saveCurrent() {
+    if (!isDirty && !activeEditorDirty && dirtyDiagramHandles().length > 0) {
+      void saveDirtyDiagrams();
+      return;
+    }
+    if (!isDirty && !activeEditorDirty && activePath && !isMarkdownFile(activePath) && diagramHandles.length > 0) {
+      return;
+    }
+    void saveToDisk();
+  }
+
+  saveBtnEl.addEventListener('click', saveCurrent);
   function hasUnsavedEdits(): boolean {
     return shouldPromptBeforeUnload({
       isDirty,
@@ -8894,6 +8915,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   formatBtnEl.addEventListener('click', () => {
     if (activeCodeView && !activeCodeView.format()) flashStatus('Not valid JSON, nothing changed');
+  });
+
+  openSourceBtnEl.addEventListener('click', () => {
+    if (activePath) void adapter.openSourceFile?.(activePath, activePath);
   });
 
   rawDocBtnEl.addEventListener('click', () => {
@@ -10774,7 +10799,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       e.stopPropagation();
-      void saveToDisk();
+      saveCurrent();
     } else if (changes && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') {
       e.preventDefault();
       changes.toggle();
