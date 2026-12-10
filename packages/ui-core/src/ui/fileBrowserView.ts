@@ -293,6 +293,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (next.fileSort) browser.setFileSort?.(next.fileSort);
     browser.setHiddenPaths?.(next.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(next.pinnedBookmarks));
+    browser.setFolderDrillDownMode?.(Boolean(next.folderDrillDown));
     syncBookmarks();
     syncBookmarksState();
   });
@@ -307,6 +308,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     browser.setHiddenPaths?.(settings.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
+    browser.setFolderDrillDownMode?.(Boolean(settings.folderDrillDown));
     syncBookmarks();
     syncBookmarksState();
     if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());
