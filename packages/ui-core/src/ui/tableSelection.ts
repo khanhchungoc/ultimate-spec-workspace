@@ -2,6 +2,21 @@
 
 import { serializeTableMarkdown } from '../markdown/parser.ts';
 
+export type TableAlignment = 'left' | 'center' | 'right' | null;
+
+export interface TableData {
+  headers: string[];
+  alignments: TableAlignment[];
+  rows: string[][];
+  colWidths?: number[];
+}
+
+export interface ApplyPasteResult {
+  rect: CellRect;
+  addedCols: number;
+  addedRows: number;
+}
+
 export interface CellPos {
   row: number;
   col: number;
@@ -60,11 +75,14 @@ export function selectionToMarkdown(
   kind: 'row' | 'col',
   sel: number[],
   headers: string[],
-  alignments: Array<'left' | 'center' | 'right' | null>,
+  alignments: TableAlignment[],
   rows: string[][]
 ): string {
   if (kind === 'row') {
-    return serializeTableMarkdown(headers, alignments, sel.map((i) => rows[i] ?? []));
+    const bodyRows = sel.includes(-1)
+      ? sel.filter((i) => i >= 0).map((i) => rows[i] ?? [])
+      : sel.map((i) => rows[i] ?? []);
+    return serializeTableMarkdown(headers, alignments, bodyRows);
   }
   return serializeTableMarkdown(
     sel.map((i) => headers[i] ?? ''),
@@ -73,9 +91,9 @@ export function selectionToMarkdown(
   );
 }
 
-/** The chosen rows (cells only) or columns (header first) as CSV. */
+/** The chosen rows (cells only, with -1 selecting the header) or columns (header first) as CSV. */
 export function selectionToCsv(kind: 'row' | 'col', sel: number[], headers: string[], rows: string[][]): string {
-  if (kind === 'row') return gridToCsv(sel.map((i) => rows[i] ?? []));
+  if (kind === 'row') return gridToCsv(sel.map((i) => (i === -1 ? headers : (rows[i] ?? []))));
   return gridToCsv([headers, ...rows].map((r) => sel.map((i) => r[i] ?? '')));
 }
 
@@ -123,6 +141,344 @@ export function applyTsvMatrix(
       if (targetCol < headers.length) rows[targetRow][targetCol] = val;
     });
   });
+}
+
+/**
+ * Pastes a matrix into `data` in place using header-first `targetRect` (`row = 0` is header).
+ * Tiles 1x1, 1xN, Nx1, or divisible sub-matrices across `targetRect` and expands rows/columns on overflow.
+ */
+export function applyPasteMatrix(data: TableData, matrix: string[][], targetRect: CellRect): ApplyPasteResult {
+  if (matrix.length === 0 || (matrix[0]?.length ?? 0) === 0) {
+    return { rect: targetRect, addedCols: 0, addedRows: 0 };
+  }
+  const matRows = matrix.length;
+  const matCols = Math.max(...matrix.map((r) => r.length));
+  if (matCols === 0) {
+    return { rect: targetRect, addedCols: 0, addedRows: 0 };
+  }
+  const normalizedMatrix = matrix.map((r) => Array.from({ length: matCols }, (_, i) => r[i] ?? ''));
+  const selRows = targetRect.r2 - targetRect.r1 + 1;
+  const selCols = targetRect.c2 - targetRect.c1 + 1;
+
+  let writeRows = matRows;
+  let writeCols = matCols;
+  if (matRows === 1 && matCols === 1 && (selRows > 1 || selCols > 1)) {
+    writeRows = selRows;
+    writeCols = selCols;
+  } else if (selRows > 1 && matRows === 1 && (selCols === matCols || (selCols > matCols && selCols % matCols === 0))) {
+    writeRows = selRows;
+    writeCols = selCols;
+  } else if (selCols > 1 && matCols === 1 && (selRows === matRows || (selRows > matRows && selRows % matRows === 0))) {
+    writeRows = selRows;
+    writeCols = selCols;
+  } else if ((selRows > 1 || selCols > 1) && selRows % matRows === 0 && selCols % matCols === 0) {
+    writeRows = selRows;
+    writeCols = selCols;
+  }
+
+  let addedCols = 0;
+  while (targetRect.c1 + writeCols > data.headers.length) {
+    data.headers.push('');
+    while (data.alignments.length < data.headers.length) data.alignments.push(null);
+    for (const row of data.rows) {
+      while (row.length < data.headers.length) row.push('');
+    }
+    if (data.colWidths && data.colWidths.length > 0) {
+      data.colWidths.push(120);
+    }
+    addedCols++;
+  }
+
+  let addedRows = 0;
+  while (targetRect.r1 + writeRows - 1 > data.rows.length) {
+    data.rows.push(data.headers.map(() => ''));
+    addedRows++;
+  }
+
+  for (let rOffset = 0; rOffset < writeRows; rOffset++) {
+    const targetRow = targetRect.r1 + rOffset;
+    if (targetRow < 0) continue;
+    const srcRow = normalizedMatrix[rOffset % matRows];
+    if (targetRow === 0) {
+      for (let cOffset = 0; cOffset < writeCols; cOffset++) {
+        const targetCol = targetRect.c1 + cOffset;
+        if (targetCol >= 0) data.headers[targetCol] = srcRow?.[cOffset % matCols] ?? '';
+      }
+    } else {
+      const bodyRow = data.rows[targetRow - 1];
+      for (let cOffset = 0; cOffset < writeCols; cOffset++) {
+        const targetCol = targetRect.c1 + cOffset;
+        if (targetCol < 0) continue;
+        while (bodyRow.length <= targetCol) bodyRow.push('');
+        bodyRow[targetCol] = srcRow?.[cOffset % matCols] ?? '';
+      }
+    }
+  }
+
+  return {
+    rect: {
+      r1: targetRect.r1,
+      c1: targetRect.c1,
+      r2: targetRect.r1 + writeRows - 1,
+      c2: targetRect.c1 + writeCols - 1,
+    },
+    addedCols,
+    addedRows,
+  };
+}
+
+function cloneTableData(data: TableData): TableData {
+  return {
+    headers: [...data.headers],
+    alignments: [...data.alignments],
+    rows: data.rows.map((r) => [...r]),
+    ...(data.colWidths ? { colWidths: [...data.colWidths] } : {}),
+  };
+}
+
+/** Deletes rows (`-1` for header, `0..rows.length - 1` for body). Returns `null` if 0 rows remain. */
+export function deleteTableRows(data: TableData, rowIndices: number[]): TableData | null {
+  const full = [data.headers, ...data.rows];
+  const remaining = removeIndices(
+    full,
+    rowIndices.map((i) => i + 1)
+  );
+  if (remaining.length === 0) return null;
+  return {
+    headers: [...remaining[0]],
+    alignments: [...data.alignments],
+    rows: remaining.slice(1).map((r) => [...r]),
+    ...(data.colWidths ? { colWidths: [...data.colWidths] } : {}),
+  };
+}
+
+/** Deletes valid columns from the table. Returns `null` if 0 columns remain. */
+export function deleteTableCols(data: TableData, colIndices: number[]): TableData | null {
+  const valid = colIndices.filter((c) => c >= 0 && c < data.headers.length);
+  const headers = removeIndices(data.headers, valid);
+  if (headers.length === 0) return null;
+  const alignments = removeIndices(data.alignments, valid);
+  const rows = data.rows.map((r) => removeIndices(r, valid));
+  const colWidths = data.colWidths
+    ? data.colWidths.length >= data.headers.length
+      ? removeIndices(data.colWidths, valid)
+      : removeIndices(data.colWidths, valid)
+    : undefined;
+  return {
+    headers,
+    alignments,
+    rows,
+    ...(colWidths ? { colWidths } : {}),
+  };
+}
+
+/** Moves selected rows (`-1` for header) as a contiguous block before `targetBeforeIndex`. */
+export function moveTableRows(
+  data: TableData,
+  rowIndices: number[],
+  targetBeforeIndex: number
+): { data: TableData; selected: number[] } {
+  const full = [data.headers, ...data.rows].map((r) => [...r]);
+  const selectedFull = Array.from(
+    new Set(rowIndices.map((i) => i + 1).filter((i) => i >= 0 && i < full.length))
+  ).sort((a, b) => a - b);
+  if (selectedFull.length === 0) {
+    return { data: cloneTableData(data), selected: [] };
+  }
+  const fullTarget = Math.max(0, Math.min(full.length, targetBeforeIndex + 1));
+  const selectedSet = new Set(selectedFull);
+  const moved = selectedFull.map((i) => full[i]);
+  const remaining = full.filter((_, i) => !selectedSet.has(i));
+  const countBefore = selectedFull.filter((i) => i < fullTarget).length;
+  const insertAt = fullTarget - countBefore;
+  const nextFull = [...remaining.slice(0, insertAt), ...moved, ...remaining.slice(insertAt)];
+  return {
+    data: {
+      headers: [...nextFull[0]],
+      alignments: [...data.alignments],
+      rows: nextFull.slice(1).map((r) => [...r]),
+      ...(data.colWidths ? { colWidths: [...data.colWidths] } : {}),
+    },
+    selected: moved.map((_, idx) => insertAt + idx - 1),
+  };
+}
+
+/** Shifts selected rows one step up (`-1`) or down (`1`), or returns `null` at the boundary. */
+export function shiftTableRows(
+  data: TableData,
+  rowIndices: number[],
+  delta: -1 | 1
+): { data: TableData; selected: number[] } | null {
+  const sorted = Array.from(
+    new Set(rowIndices.filter((i) => i >= -1 && i < data.rows.length))
+  ).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  if (delta === -1) {
+    if (sorted[0] <= -1) return null;
+    return moveTableRows(data, sorted, sorted[0] - 1);
+  }
+  if (sorted[sorted.length - 1] >= data.rows.length - 1) return null;
+  return moveTableRows(data, sorted, sorted[sorted.length - 1] + 2);
+}
+
+function reorderByBlock<T>(
+  items: T[],
+  colCount: number,
+  selectedCols: number[],
+  insertAt: number,
+  fallback: T
+): T[] {
+  const padded = Array.from({ length: colCount }, (_, i) => items[i] ?? fallback);
+  const selectedSet = new Set(selectedCols);
+  const moved = selectedCols.map((c) => padded[c]);
+  const remaining = padded.filter((_, i) => !selectedSet.has(i));
+  return [...remaining.slice(0, insertAt), ...moved, ...remaining.slice(insertAt)];
+}
+
+/** Moves selected columns as a contiguous block before `targetBeforeCol`. */
+export function moveTableCols(
+  data: TableData,
+  colIndices: number[],
+  targetBeforeCol: number
+): { data: TableData; selected: number[] } {
+  const colCount = data.headers.length;
+  const selectedCols = Array.from(
+    new Set(colIndices.filter((c) => c >= 0 && c < colCount))
+  ).sort((a, b) => a - b);
+  if (selectedCols.length === 0) {
+    return { data: cloneTableData(data), selected: [] };
+  }
+  const clampedTarget = Math.max(0, Math.min(colCount, targetBeforeCol));
+  const countBefore = selectedCols.filter((c) => c < clampedTarget).length;
+  const insertAt = clampedTarget - countBefore;
+  const headers = reorderByBlock(data.headers, colCount, selectedCols, insertAt, '');
+  const alignments = reorderByBlock(data.alignments, colCount, selectedCols, insertAt, null);
+  const rows = data.rows.map((r) => reorderByBlock(r, colCount, selectedCols, insertAt, ''));
+  const colWidths =
+    data.colWidths && data.colWidths.length > 0
+      ? reorderByBlock(data.colWidths, colCount, selectedCols, insertAt, 120)
+      : data.colWidths
+        ? []
+        : undefined;
+  return {
+    data: {
+      headers,
+      alignments,
+      rows,
+      ...(colWidths !== undefined ? { colWidths } : {}),
+    },
+    selected: selectedCols.map((_, idx) => insertAt + idx),
+  };
+}
+
+/** Shifts selected columns one step left (`-1`) or right (`1`), or returns `null` at the boundary. */
+export function shiftTableCols(
+  data: TableData,
+  colIndices: number[],
+  delta: -1 | 1
+): { data: TableData; selected: number[] } | null {
+  const sorted = Array.from(
+    new Set(colIndices.filter((c) => c >= 0 && c < data.headers.length))
+  ).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  if (delta === -1) {
+    if (sorted[0] <= 0) return null;
+    return moveTableCols(data, sorted, sorted[0] - 1);
+  }
+  if (sorted[sorted.length - 1] >= data.headers.length - 1) return null;
+  return moveTableCols(data, sorted, sorted[sorted.length - 1] + 2);
+}
+
+/** Duplicates selected rows immediately after the last selected row. */
+export function duplicateTableRows(
+  data: TableData,
+  rowIndices: number[]
+): { data: TableData; selected: number[] } {
+  const full = [data.headers, ...data.rows].map((r) => [...r]);
+  const sortedFull = Array.from(
+    new Set(rowIndices.map((i) => i + 1).filter((i) => i >= 0 && i < full.length))
+  ).sort((a, b) => a - b);
+  if (sortedFull.length === 0) {
+    return { data: cloneTableData(data), selected: [] };
+  }
+  const insertAt = sortedFull[sortedFull.length - 1] + 1;
+  const copies = sortedFull.map((i) => [...full[i]]);
+  const nextFull = [...full.slice(0, insertAt), ...copies, ...full.slice(insertAt)];
+  return {
+    data: {
+      headers: [...nextFull[0]],
+      alignments: [...data.alignments],
+      rows: nextFull.slice(1).map((r) => [...r]),
+      ...(data.colWidths ? { colWidths: [...data.colWidths] } : {}),
+    },
+    selected: copies.map((_, idx) => insertAt + idx - 1),
+  };
+}
+
+function duplicateByCols<T>(
+  items: T[],
+  colCount: number,
+  sortedCols: number[],
+  insertAt: number,
+  fallback: T
+): T[] {
+  const padded = Array.from({ length: colCount }, (_, i) => items[i] ?? fallback);
+  const copies = sortedCols.map((c) => padded[c]);
+  return [...padded.slice(0, insertAt), ...copies, ...padded.slice(insertAt)];
+}
+
+/** Duplicates selected columns immediately after the last selected column. */
+export function duplicateTableCols(
+  data: TableData,
+  colIndices: number[]
+): { data: TableData; selected: number[] } {
+  const colCount = data.headers.length;
+  const sorted = Array.from(
+    new Set(colIndices.filter((c) => c >= 0 && c < colCount))
+  ).sort((a, b) => a - b);
+  if (sorted.length === 0) {
+    return { data: cloneTableData(data), selected: [] };
+  }
+  const insertAt = sorted[sorted.length - 1] + 1;
+  const headers = duplicateByCols(data.headers, colCount, sorted, insertAt, '');
+  const alignments = duplicateByCols(data.alignments, colCount, sorted, insertAt, null);
+  const rows = data.rows.map((r) => duplicateByCols(r, colCount, sorted, insertAt, ''));
+  const colWidths =
+    data.colWidths && data.colWidths.length > 0
+      ? duplicateByCols(data.colWidths, colCount, sorted, insertAt, 120)
+      : data.colWidths
+        ? []
+        : undefined;
+  return {
+    data: {
+      headers,
+      alignments,
+      rows,
+      ...(colWidths !== undefined ? { colWidths } : {}),
+    },
+    selected: sorted.map((_, idx) => insertAt + idx),
+  };
+}
+
+/** Returns a cloned TableData with alignments padded to `headers.length` and updated for `colIndices`. */
+export function setTableColumnAlignment(
+  data: TableData,
+  colIndices: number[],
+  alignment: TableAlignment
+): TableData {
+  const alignments: TableAlignment[] = Array.from(
+    { length: data.headers.length },
+    (_, i) => data.alignments[i] ?? null
+  );
+  for (const c of colIndices) {
+    if (c >= 0 && c < data.headers.length) alignments[c] = alignment;
+  }
+  return {
+    headers: [...data.headers],
+    alignments,
+    rows: data.rows.map((r) => [...r]),
+    ...(data.colWidths ? { colWidths: [...data.colWidths] } : {}),
+  };
 }
 
 /** Ascending indices from a to b inclusive (either order). */
@@ -481,4 +837,19 @@ export function computeTableMenuPosition(
   const rawLeft = anchorRect.left - containerRect.left;
   const left = Math.round(Math.max(0, Math.min(Math.max(0, containerRect.width - menuSize.width), rawLeft)));
   return { top, left, flipped };
+}
+
+/** Reorders existing child nodes using atomic `moveBefore` when available, falling back to `append`. */
+export function reorderDomNodes(container: Element, orderedNodes: Element[]): void {
+  const hasMoveBefore = typeof Element !== 'undefined' && Object.hasOwn(Element.prototype, 'moveBefore');
+  const moveBefore = hasMoveBefore
+    ? (container as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore
+    : undefined;
+  for (const node of orderedNodes) {
+    if (typeof moveBefore === 'function') {
+      moveBefore.call(container, node, null);
+    } else {
+      container.append(node);
+    }
+  }
 }
