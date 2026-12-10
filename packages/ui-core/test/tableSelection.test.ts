@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyPasteMatrix,
   applyTsvMatrix,
   cellsInRect,
   clampPos,
@@ -9,17 +10,28 @@ import {
   computeInsertLayout,
   computeRowHandlePosition,
   computeTableMenuPosition,
+  deleteTableCols,
+  deleteTableRows,
+  duplicateTableCols,
+  duplicateTableRows,
   findNearestRowBorderFast,
   findRowCrossingY,
+  moveTableCols,
+  moveTableRows,
   normalizeRect,
   rangeIndices,
   rectCellCount,
   rectToTsv,
   removeIndices,
+  reorderDomNodes,
   resolveInsertTargetFast,
   selectionToCsv,
   selectionToMarkdown,
+  setTableColumnAlignment,
+  shiftTableCols,
+  shiftTableRows,
   toggleIndex,
+  type TableData,
 } from '../src/ui/tableSelection.ts';
 
 const grid = [
@@ -89,6 +101,8 @@ test('selectionToCsv copies rows as cells and columns with their header, quoting
     ['b', 'say "hi"'],
   ];
   assert.equal(selectionToCsv('row', [0, 1], headers, rows), 'a,"x, y"\nb,"say ""hi"""');
+  assert.equal(selectionToCsv('row', [-1, 1], headers, rows), 'Name,Note\nb,"say ""hi"""');
+  assert.equal(selectionToCsv('row', [-1], headers, rows), 'Name,Note');
   assert.equal(selectionToCsv('col', [0], headers, rows), 'Name\na\nb');
 });
 
@@ -103,6 +117,14 @@ test('selectionToMarkdown copies the selection as its own table with a header ro
     '| Name | Note |\n| :--- | ---: |\n| b | z |'
   );
   assert.equal(
+    selectionToMarkdown('row', [-1, 1], headers, ['left', 'right'], rows),
+    '| Name | Note |\n| :--- | ---: |\n| b | z |'
+  );
+  assert.equal(
+    selectionToMarkdown('row', [-1], headers, ['left', 'right'], rows),
+    '| Name | Note |\n| :--- | ---: |'
+  );
+  assert.equal(
     selectionToMarkdown('col', [1], headers, ['left', 'right'], rows),
     '| Note |\n| ---: |\n| x\\|y |\n| z |'
   );
@@ -110,6 +132,325 @@ test('selectionToMarkdown copies the selection as its own table with a header ro
 
 test('removeIndices drops several entries', () => {
   assert.deepEqual(removeIndices(['a', 'b', 'c', 'd'], [0, 2]), ['b', 'd']);
+});
+
+test('applyPasteMatrix handles empty matrices as a no-op', () => {
+  const data: TableData = { headers: ['A', 'B'], alignments: ['left', null], rows: [['1', '2']] };
+  assert.deepEqual(applyPasteMatrix(data, [], { r1: 0, c1: 0, r2: 1, c2: 1 }), {
+    rect: { r1: 0, c1: 0, r2: 1, c2: 1 },
+    addedCols: 0,
+    addedRows: 0,
+  });
+  assert.deepEqual(applyPasteMatrix(data, [[]], { r1: 1, c1: 0, r2: 1, c2: 0 }), {
+    rect: { r1: 1, c1: 0, r2: 1, c2: 0 },
+    addedCols: 0,
+    addedRows: 0,
+  });
+  assert.deepEqual(data.rows, [['1', '2']]);
+});
+
+test('applyPasteMatrix tiles 1x1, 1xN, Nx1, and divisible sub-matrices across targetRect', () => {
+  const d1: TableData = {
+    headers: ['H1', 'H2', 'H3'],
+    alignments: [null, null, null],
+    rows: [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+    ],
+  };
+  const r1 = applyPasteMatrix(d1, [['X']], { r1: 0, c1: 1, r2: 2, c2: 2 });
+  assert.deepEqual(r1, { rect: { r1: 0, c1: 1, r2: 2, c2: 2 }, addedCols: 0, addedRows: 0 });
+  assert.deepEqual(d1.headers, ['H1', 'X', 'X']);
+  assert.deepEqual(d1.rows, [
+    ['1', 'X', 'X'],
+    ['4', 'X', 'X'],
+  ]);
+
+  const d2: TableData = {
+    headers: ['H1', 'H2', 'H3', 'H4'],
+    alignments: [null, null, null, null],
+    rows: [
+      ['a', 'b', 'c', 'd'],
+      ['e', 'f', 'g', 'h'],
+    ],
+  };
+  applyPasteMatrix(d2, [['1', '2']], { r1: 1, c1: 0, r2: 2, c2: 3 });
+  assert.deepEqual(d2.rows, [
+    ['1', '2', '1', '2'],
+    ['1', '2', '1', '2'],
+  ]);
+
+  const d3: TableData = {
+    headers: ['H1', 'H2', 'H3'],
+    alignments: [null, null, null],
+    rows: [
+      ['a', 'b', 'c'],
+      ['d', 'e', 'f'],
+      ['g', 'h', 'i'],
+      ['j', 'k', 'l'],
+    ],
+  };
+  applyPasteMatrix(d3, [['p'], ['q']], { r1: 1, c1: 0, r2: 4, c2: 1 });
+  assert.deepEqual(d3.rows, [
+    ['p', 'p', 'c'],
+    ['q', 'q', 'f'],
+    ['p', 'p', 'i'],
+    ['q', 'q', 'l'],
+  ]);
+
+  const d4: TableData = {
+    headers: ['H1', 'H2', 'H3', 'H4'],
+    alignments: [null, null, null, null],
+    rows: [
+      ['', '', '', ''],
+      ['', '', '', ''],
+      ['', '', '', ''],
+      ['', '', '', ''],
+    ],
+  };
+  applyPasteMatrix(
+    d4,
+    [
+      ['1', '2'],
+      ['3', '4'],
+    ],
+    { r1: 1, c1: 0, r2: 4, c2: 3 }
+  );
+  assert.deepEqual(d4.rows, [
+    ['1', '2', '1', '2'],
+    ['3', '4', '3', '4'],
+    ['1', '2', '1', '2'],
+    ['3', '4', '3', '4'],
+  ]);
+});
+
+test('applyPasteMatrix pastes natural size on non-divisible selection and expands columns/rows', () => {
+  const data: TableData = {
+    headers: ['A', 'B'],
+    alignments: ['left', 'right'],
+    rows: [['1', '2']],
+    colWidths: [100, 140],
+  };
+  const res = applyPasteMatrix(
+    data,
+    [
+      ['h2', 'h3', 'h4'],
+      ['x', 'y'],
+      ['p', 'q', 'r'],
+    ],
+    { r1: 0, c1: 1, r2: 1, c2: 1 }
+  );
+  assert.deepEqual(res, {
+    rect: { r1: 0, c1: 1, r2: 2, c2: 3 },
+    addedCols: 2,
+    addedRows: 1,
+  });
+  assert.deepEqual(data.headers, ['A', 'h2', 'h3', 'h4']);
+  assert.deepEqual(data.alignments, ['left', 'right', null, null]);
+  assert.deepEqual(data.colWidths, [100, 140, 120, 120]);
+  assert.deepEqual(data.rows, [
+    ['1', 'x', 'y', ''],
+    ['', 'p', 'q', 'r'],
+  ]);
+});
+
+test('deleteTableRows promotes row 0 when header is deleted and returns null if all rows deleted', () => {
+  const data: TableData = {
+    headers: ['H1', 'H2'],
+    alignments: ['left', 'center'],
+    rows: [
+      ['r0a', 'r0b'],
+      ['r1a', 'r1b'],
+    ],
+    colWidths: [100, 200],
+  };
+  const promoted = deleteTableRows(data, [-1]);
+  assert.deepEqual(promoted, {
+    headers: ['r0a', 'r0b'],
+    alignments: ['left', 'center'],
+    rows: [['r1a', 'r1b']],
+    colWidths: [100, 200],
+  });
+  assert.equal(deleteTableRows(data, [-1, 0, 1]), null);
+});
+
+test('deleteTableCols deletes columns and returns null if all columns deleted', () => {
+  const data: TableData = {
+    headers: ['A', 'B', 'C'],
+    alignments: ['left', 'center', 'right'],
+    rows: [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+    ],
+    colWidths: [80, 100, 120],
+  };
+  assert.deepEqual(deleteTableCols(data, [1, 99]), {
+    headers: ['A', 'C'],
+    alignments: ['left', 'right'],
+    rows: [
+      ['1', '3'],
+      ['4', '6'],
+    ],
+    colWidths: [80, 120],
+  });
+  assert.equal(deleteTableCols(data, [0, 1, 2]), null);
+});
+
+test('moveTableRows and shiftTableRows support moving header and non-contiguous rows', () => {
+  const data: TableData = {
+    headers: ['H'],
+    alignments: ['left'],
+    rows: [['R0'], ['R1'], ['R2']],
+  };
+  // Move header down before R2 (index 2)
+  const movedHeader = moveTableRows(data, [-1], 2);
+  assert.deepEqual(movedHeader.data.headers, ['R0']);
+  assert.deepEqual(movedHeader.data.rows, [['R1'], ['H'], ['R2']]);
+  assert.deepEqual(movedHeader.selected, [1]);
+
+  // Move body row R1 to header position (-1)
+  const promoted = moveTableRows(data, [1], -1);
+  assert.deepEqual(promoted.data.headers, ['R1']);
+  assert.deepEqual(promoted.data.rows, [['H'], ['R0'], ['R2']]);
+  assert.deepEqual(promoted.selected, [-1]);
+
+  // Non-contiguous rows [0, 2] shifted up
+  const shiftedUp = shiftTableRows(data, [2, 0], -1);
+  assert.ok(shiftedUp);
+  assert.deepEqual(shiftedUp.data.headers, ['R0']);
+  assert.deepEqual(shiftedUp.data.rows, [['R2'], ['H'], ['R1']]);
+  assert.deepEqual(shiftedUp.selected, [-1, 0]);
+
+  // Non-contiguous [-1, 1] shifted down
+  const shiftedDown = shiftTableRows(data, [-1, 1], 1);
+  assert.ok(shiftedDown);
+  assert.deepEqual(shiftedDown.data.headers, ['R0']);
+  assert.deepEqual(shiftedDown.data.rows, [['R2'], ['H'], ['R1']]);
+  assert.deepEqual(shiftedDown.selected, [1, 2]);
+
+  // Boundaries return null
+  assert.equal(shiftTableRows(data, [-1], -1), null);
+  assert.equal(shiftTableRows(data, [2], 1), null);
+  assert.equal(shiftTableRows(data, [], 1), null);
+});
+
+test('moveTableCols and shiftTableCols support non-contiguous blocks and boundary checks', () => {
+  const data: TableData = {
+    headers: ['A', 'B', 'C', 'D'],
+    alignments: ['left', 'center', 'right', null],
+    rows: [['1', '2', '3', '4']],
+    colWidths: [10, 20, 30, 40],
+  };
+  const moved = moveTableCols(data, [0, 2], 4);
+  assert.deepEqual(moved.data.headers, ['B', 'D', 'A', 'C']);
+  assert.deepEqual(moved.data.alignments, ['center', null, 'left', 'right']);
+  assert.deepEqual(moved.data.rows, [['2', '4', '1', '3']]);
+  assert.deepEqual(moved.data.colWidths, [20, 40, 10, 30]);
+  assert.deepEqual(moved.selected, [2, 3]);
+
+  const shiftedLeft = shiftTableCols(data, [1, 3], -1);
+  assert.ok(shiftedLeft);
+  assert.deepEqual(shiftedLeft.data.headers, ['B', 'D', 'A', 'C']);
+  assert.deepEqual(shiftedLeft.selected, [0, 1]);
+
+  const shiftedRight = shiftTableCols(data, [0, 2], 1);
+  assert.ok(shiftedRight);
+  assert.deepEqual(shiftedRight.data.headers, ['B', 'D', 'A', 'C']);
+  assert.deepEqual(shiftedRight.selected, [2, 3]);
+
+  assert.equal(shiftTableCols(data, [0], -1), null);
+  assert.equal(shiftTableCols(data, [3], 1), null);
+  assert.equal(shiftTableCols(data, [], -1), null);
+});
+
+test('duplicateTableRows and duplicateTableCols insert copies after the last selected index', () => {
+  const data: TableData = {
+    headers: ['A', 'B', 'C'],
+    alignments: ['left', 'center', 'right'],
+    rows: [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+    ],
+    colWidths: [80, 100, 120],
+  };
+
+  const dupHeader = duplicateTableRows(data, [-1]);
+  assert.deepEqual(dupHeader.data.headers, ['A', 'B', 'C']);
+  assert.deepEqual(dupHeader.data.rows, [
+    ['A', 'B', 'C'],
+    ['1', '2', '3'],
+    ['4', '5', '6'],
+  ]);
+  assert.deepEqual(dupHeader.selected, [0]);
+
+  const dupRows = duplicateTableRows(data, [-1, 1]);
+  assert.deepEqual(dupRows.data.rows, [
+    ['1', '2', '3'],
+    ['4', '5', '6'],
+    ['A', 'B', 'C'],
+    ['4', '5', '6'],
+  ]);
+  assert.deepEqual(dupRows.selected, [2, 3]);
+
+  const dupCols = duplicateTableCols(data, [0, 2]);
+  assert.deepEqual(dupCols.data.headers, ['A', 'B', 'C', 'A', 'C']);
+  assert.deepEqual(dupCols.data.alignments, ['left', 'center', 'right', 'left', 'right']);
+  assert.deepEqual(dupCols.data.rows, [
+    ['1', '2', '3', '1', '3'],
+    ['4', '5', '6', '4', '6'],
+  ]);
+  assert.deepEqual(dupCols.data.colWidths, [80, 100, 120, 80, 120]);
+  assert.deepEqual(dupCols.selected, [3, 4]);
+});
+
+test('setTableColumnAlignment pads alignments and updates only valid columns', () => {
+  const data: TableData = {
+    headers: ['A', 'B', 'C'],
+    alignments: ['left'],
+    rows: [['1', '2', '3']],
+  };
+  const updated = setTableColumnAlignment(data, [1, 2, 9], 'right');
+  assert.deepEqual(updated.alignments, ['left', 'right', 'right']);
+  assert.deepEqual(data.alignments, ['left']);
+});
+
+test('reorderDomNodes uses moveBefore when supported and falls back to append', () => {
+  const origElement = (globalThis as { Element?: unknown }).Element;
+  try {
+    const calls: string[] = [];
+    const nodeA = { id: 'a' } as unknown as Element;
+    const nodeB = { id: 'b' } as unknown as Element;
+
+    class FakeElementWithMoveBefore {
+      moveBefore(node: Node, child: Node | null): void {
+        calls.push(`moveBefore:${(node as unknown as { id: string }).id}:${String(child)}`);
+      }
+      append(node: Node): void {
+        calls.push(`append:${(node as unknown as { id: string }).id}`);
+      }
+    }
+    (globalThis as { Element?: unknown }).Element = FakeElementWithMoveBefore;
+    const c1 = new FakeElementWithMoveBefore() as unknown as Element;
+    reorderDomNodes(c1, [nodeB, nodeA]);
+    assert.deepEqual(calls, ['moveBefore:b:null', 'moveBefore:a:null']);
+
+    calls.length = 0;
+    class FakeElementWithoutMoveBefore {
+      append(node: Node): void {
+        calls.push(`append:${(node as unknown as { id: string }).id}`);
+      }
+    }
+    (globalThis as { Element?: unknown }).Element = FakeElementWithoutMoveBefore;
+    const c2 = new FakeElementWithoutMoveBefore() as unknown as Element;
+    reorderDomNodes(c2, [nodeB, nodeA]);
+    assert.deepEqual(calls, ['append:b', 'append:a']);
+  } finally {
+    if (origElement === undefined) {
+      delete (globalThis as { Element?: unknown }).Element;
+    } else {
+      (globalThis as { Element?: unknown }).Element = origElement;
+    }
+  }
 });
 
 test('computeColHandlePosition sits inside the header cell at its right end, vertically centred', () => {
