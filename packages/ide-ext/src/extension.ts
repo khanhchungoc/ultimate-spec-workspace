@@ -1789,6 +1789,43 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'exportHtmlFile': {
+          const suggested = String(msg.suggestedFileName ?? 'spec-review.html').replace(/[\\/]+/g, '');
+          const html = String(msg.html ?? '');
+          const baseFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          const defaultUri = baseFolder
+            ? vscode.Uri.file(path.join(baseFolder, suggested || 'spec-review.html'))
+            : undefined;
+          const uri = await vscode.window.showSaveDialog({
+            defaultUri,
+            saveLabel: 'Export HTML',
+            filters: { 'HTML files': ['html', 'htm'] },
+          });
+          if (!uri) {
+            reply(true, false);
+            break;
+          }
+          await vscode.workspace.fs.writeFile(uri, Buffer.from(html, 'utf8'));
+          vscode.window.showInformationMessage(`Exported HTML: ${path.basename(uri.fsPath)}`);
+          reply(true, true);
+          break;
+        }
+        case 'pickHtmlFile': {
+          const uris = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            openLabel: 'Import HTML Comments',
+            filters: { 'HTML files': ['html', 'htm'] },
+          });
+          const uri = uris?.[0];
+          if (!uri) {
+            reply(true, null);
+            break;
+          }
+          const bytes = await vscode.workspace.fs.readFile(uri);
+          const content = Buffer.from(bytes).toString('utf8');
+          reply(true, { name: path.basename(uri.fsPath), content });
+          break;
+        }
         case 'copyToClipboard': {
           await vscode.env.clipboard.writeText(String(msg.text ?? ''));
           if (msg.label) {
@@ -3879,6 +3916,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       openSourceFile: (relativePath, docRelativePath) => callHost('openSourceFile', { relativePath, docRelativePath }),
       readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
       saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
+      exportHtmlFile: (suggestedFileName, html) => callHost('exportHtmlFile', { suggestedFileName, html }),
+      pickHtmlFile: () => callHost('pickHtmlFile', {}),
       copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
       sendToChat: (payload) => callHost('sendToChat', payload),
       openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
