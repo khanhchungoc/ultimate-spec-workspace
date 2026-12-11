@@ -1186,7 +1186,10 @@ function withMiniDom<T>(fn: (doc: MiniDoc, sel: any) => T): T {
     addEventListener: () => {},
     removeEventListener: () => {},
   };
-  (globalThis as any).requestAnimationFrame = () => 1;
+  (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
+    cb(0);
+    return 1;
+  };
   (globalThis as any).cancelAnimationFrame = () => {};
   (globalThis as any).getComputedStyle = () => ({ direction: 'ltr' });
 
@@ -1734,3 +1737,187 @@ test('table controls: row and column Move, Duplicate, Alignment, and Delete key 
     assert.equal(saved[0], '| H1 | H1 | H2 |\n| :---: | ---: | :--- |\n| A1 | A1 | B1 |\n| A2 | A2 | B2 |');
   });
 });
+
+test('tableEditor: cell switches serialize only the edited cell without walking untouched rows', () => {
+  withMiniDom((doc) => {
+    const rows = Array.from({ length: 12 }, (_, i) => `| R${i}A | R${i}B |`).join('\n');
+    const md = `| H1 | H2 |\n| --- | --- |\n${rows}`;
+    const dirtyCalls: boolean[] = [];
+    const saved: string[] = [];
+    const blockEl = doc.createElement('div');
+    doc.body.appendChild(blockEl);
+    const block = parseSpecBlocks(md)[0];
+    const handle = mountTableEditor(
+      blockEl as any,
+      block,
+      {
+        onSave: (nextMd) => saved.push(nextMd),
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onDirtyChange: (d) => dirtyCalls.push(d),
+      },
+      { row: 0, col: 0 }
+    );
+
+    const cellAt = (row: number, col: number) =>
+      blockEl.querySelector(`.sb-cell-editable[data-row="${row - 1}"][data-col="${col}"]`)!;
+
+    // Instrument an untouched cell's text node in row 10 to detect any full-table DOM serialization.
+    const untouchedText = cellAt(11, 1).firstChild!;
+    const rawText = untouchedText.textContentValue;
+    let untouchedReads = 0;
+    Object.defineProperty(untouchedText, 'textContent', {
+      configurable: true,
+      get() {
+        untouchedReads++;
+        return rawText;
+      },
+    });
+
+    const cell00 = cellAt(1, 0);
+    const cell01 = cellAt(1, 1);
+    assert.equal(cell00.contentEditable, 'true');
+
+    // Edit cell (1,0) and Tab to (1,1), then Tab to (2,0).
+    cell00.textContent = 'Edited-0';
+    cell00.dispatchEvent(keyEv('Tab'));
+    assert.equal(cell00.contentEditable, 'false');
+    assert.equal(cell01.contentEditable, 'true');
+    assert.deepEqual(dirtyCalls, [true]);
+
+    cell01.textContent = 'Edited-1';
+    cell01.dispatchEvent(keyEv('Tab'));
+    assert.equal(cell01.contentEditable, 'false');
+    assert.equal(cellAt(2, 0).contentEditable, 'true');
+
+    // Click another cell to trigger stopEdit + startEdit.
+    clickCellToEdit(doc, cellAt(3, 0));
+    assert.equal(untouchedReads, 0, 'cell switches must not walk or serialize untouched cells');
+    assert.deepEqual(dirtyCalls, [true]);
+
+    // Undo reverts Edited-1 while keeping Edited-0.
+    cellAt(3, 0).dispatchEvent(keyEv('Escape'));
+    blockEl.querySelector('.sb-table-grid-wrap')!.dispatchEvent(keyEv('z', { ctrlKey: true }));
+    handle.commit();
+    assert.equal(saved.length, 1);
+    assert.match(saved[0], /\| Edited-0 \| R0B \|/);
+  });
+});
+
+test('tableEditor: mousemove in onWrapMouseMove and startColumnResize coalesces via rAF and cancels pending rAFs', () => {
+  withMiniDom((doc) => {
+    const queue = new Map<number, FrameRequestCallback>();
+    const cancelled: number[] = [];
+    let nextRafId = 10;
+    (globalThis as any).requestAnimationFrame = (cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      queue.set(id, cb);
+      return id;
+    };
+    (globalThis as any).cancelAnimationFrame = (id: number) => {
+      cancelled.push(id);
+      queue.delete(id);
+    };
+    const flushNext = () => {
+      const entries = Array.from(queue.entries());
+      queue.clear();
+      for (const [, cb] of entries) cb(0);
+    };
+
+    const t = mountTestTable(doc, '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |');
+    flushNext();
+
+    // 1. Multiple hover mousemove events schedule at most 1 rAF per handler (table + wrap) and apply the latest cell coordinates.
+    const rafCountBeforeHover = nextRafId;
+    hoverCell(t.cellAt(0, 0), 0, 0);
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    hoverCell(t.cellAt(2, 1), 2, 1);
+    assert.equal(nextRafId - rafCountBeforeHover, 2, 'burst of 3 mousemoves must coalesce to 1 table + 1 wrap rAF');
+    assert.equal(t.rowHandleBtn.style.display, 'none', 'handle positioning waits until animation frame');
+
+    flushNext();
+    assert.equal(t.rowHandleBtn.style.display, 'inline-flex');
+
+    // 2. Column resize mousemove coalesces via rAF and flushes latest width on pointerup.
+    const resizeHandle = t.blockEl.querySelector('.sb-col-resize-handle[data-col="0"]')!;
+    resizeHandle.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 240 }));
+    const th0 = t.blockEl.querySelector('thead th[data-col-idx="0"]')!;
+    const rafCountBeforeResize = nextRafId;
+    doc.dispatchEvent(makeEvent('mousemove', { clientX: 260 }));
+    doc.dispatchEvent(makeEvent('mousemove', { clientX: 300 }));
+    doc.dispatchEvent(makeEvent('mousemove', { clientX: 340 }));
+    assert.equal(nextRafId - rafCountBeforeResize, 1, 'burst of resize mousemoves must schedule only 1 rAF');
+
+    // Releasing via pointerup cancels pending resize rAF and applies the final 340px delta.
+    const pendingResizeRafId = Array.from(queue.keys())[0];
+    doc.dispatchEvent(makeEvent('pointerup', { button: 0 }));
+    assert.equal(cancelled.includes(pendingResizeRafId), true);
+    assert.equal(th0.style.width, '240px');
+
+    // 3. Pending wrap/table hover rAFs are cancelled on detach().
+    hoverCell(t.cellAt(1, 1), 1, 1);
+    const pendingHoverRafIds = Array.from(queue.keys());
+    assert.ok(pendingHoverRafIds.length > 0);
+    t.handle.detach!();
+    for (const id of pendingHoverRafIds) {
+      assert.equal(cancelled.includes(id), true);
+    }
+    assert.equal(queue.size, 0);
+  });
+});
+
+test('tableEditor: detach() tears down editor UI and listeners and restores original blockEl child nodes in place', () => {
+  withMiniDom((doc) => {
+    const blockEl = doc.createElement('div');
+    blockEl.className = 'spec-block spec-table-block';
+    const origWrap = doc.createElement('div');
+    origWrap.className = 'spec-table-wrap';
+    const origBadge = doc.createElement('span');
+    origBadge.textContent = 'existing';
+    blockEl.append(origWrap, origBadge);
+    doc.body.appendChild(blockEl);
+
+    let savedCount = 0;
+    let cancelCount = 0;
+    const block = parseSpecBlocks('| H1 | H2 |\n| --- | --- |\n| A1 | B1 |')[0];
+    const handle = mountTableEditor(
+      blockEl as any,
+      block,
+      {
+        onSave: () => {
+          savedCount++;
+        },
+        onCancel: () => {
+          cancelCount++;
+        },
+        onCopyTsv: () => {},
+      },
+      { row: 0, col: 0 }
+    );
+
+    assert.equal(typeof handle.detach, 'function');
+    assert.equal(blockEl.classList.contains('sb-editing'), true);
+    assert.ok(blockEl.querySelector('.sb-table-editor'));
+    assert.equal(blockEl.contains(origWrap), false);
+
+    handle.detach!();
+
+    assert.equal(blockEl.classList.contains('sb-editing'), false);
+    assert.equal(blockEl.classList.contains('spec-block'), true);
+    assert.equal(blockEl.querySelector('.sb-table-editor'), null);
+    assert.equal(blockEl.children.length, 2);
+    assert.equal(blockEl.children[0] === origWrap, true);
+    assert.equal(blockEl.children[1] === origBadge, true);
+    assert.equal(savedCount, 0);
+    assert.equal(cancelCount, 0);
+
+    // Document listeners are detached: Esc after detach must not trigger onCancel.
+    doc.dispatchEvent(keyEv('Escape'));
+    assert.equal(cancelCount, 0);
+
+    // Calling detach() a second time is a safe no-op.
+    handle.detach!();
+    assert.equal(blockEl.children[0] === origWrap, true);
+  });
+});
+

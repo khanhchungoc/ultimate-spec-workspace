@@ -170,7 +170,10 @@ export function mountTableEditor(
   initialCell?: { row: number; col: number; x?: number; y?: number },
   initialColWidths?: number[]
 ): EditorHandle {
-  blockEl.innerHTML = '';
+  const savedChildren = document.createDocumentFragment();
+  while (blockEl.firstChild) {
+    savedChildren.appendChild(blockEl.firstChild);
+  }
   blockEl.classList.add('sb-editing');
 
   const initialHeaders = [...(block.table?.headers ?? ['Col 1', 'Col 2'])];
@@ -197,6 +200,7 @@ export function mountTableEditor(
   let activeResizeCleanup: (() => void) | null = null;
   let handleDragCleanup: (() => void) | null = null;
   let suppressHandleClick = false;
+  let suppressHandleClickTimer: ReturnType<typeof setTimeout> | null = null;
   let activeRowIdx: number | null = null;
   let activeColIdx: number | null = null;
   // `sel` holds the selected row (or column) indices, ascending; `idx` is the last one clicked.
@@ -211,6 +215,10 @@ export function mountTableEditor(
   let editDragOrigin: CellPos | null = null;
   let pendingClickEdit: { cell: HTMLElement; pos: CellPos; x: number; y: number } | null = null;
   let hideHandlesTimer: ReturnType<typeof setTimeout> | null = null;
+  let toolbarRafId: number | null = null;
+  let stickyRafId: number | null = null;
+  let tableHoverRafId: number | null = null;
+  let wrapMoveRafId: number | null = null;
   let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
   let isCurrentlyDirty = false;
   let cleanedUp = false;
@@ -305,7 +313,15 @@ export function mountTableEditor(
   );
   makeInsertLineClickable(insertLineEl, insertMarkerBtn);
   blockEl.appendChild(wrap);
-  requestAnimationFrame(() => positionFloatingToolbar(toolbar, gridWrap));
+  {
+    let ranSync = false;
+    const id = requestAnimationFrame(() => {
+      ranSync = true;
+      toolbarRafId = null;
+      if (!cleanedUp) positionFloatingToolbar(toolbar, gridWrap);
+    });
+    if (!ranSync) toolbarRafId = id;
+  }
 
   const announce = (msg: string) => {
     statusEl.textContent = msg;
@@ -327,21 +343,37 @@ export function mountTableEditor(
     }
   };
 
-  const syncCellToState = (cell: HTMLElement | null) => {
-    if (!cell) return;
-    const rowIdx = Number(cell.dataset.row);
-    const colIdx = Number(cell.dataset.col);
-    if (!Number.isInteger(rowIdx) || !Number.isInteger(colIdx) || colIdx < 0) return;
-    const serialized = serializeTableCellHtml(cell, inlineNodeToMarkdown);
+  const syncCellFromDom = (cell: HTMLTableCellElement | HTMLElement | null): string => {
+    if (!cell) return '';
+    const editable = cell.classList.contains('sb-cell-editable')
+      ? cell
+      : (cell.querySelector('.sb-cell-editable') as HTMLElement | null);
+    let rowIdx: number;
+    let colIdx: number;
+    let targetEl: HTMLElement;
+    if (editable) {
+      targetEl = editable;
+      rowIdx = Number(editable.dataset.row);
+      colIdx = Number(editable.dataset.col);
+    } else {
+      targetEl = cell;
+      const inHead = Boolean(cell.closest('thead'));
+      rowIdx = inHead ? -1 : Number(cell.parentElement?.dataset.rowIdx);
+      const colAttr = cell.dataset.colIdx ?? cell.dataset.col;
+      colIdx = colAttr !== undefined ? Number(colAttr) : (cell as HTMLTableCellElement).cellIndex;
+    }
+    const serialized = serializeTableCellHtml(targetEl, inlineNodeToMarkdown);
+    if (!Number.isInteger(rowIdx) || !Number.isInteger(colIdx) || colIdx < 0) return serialized;
     if (rowIdx === -1) {
       if (colIdx < headers.length) headers[colIdx] = serialized;
     } else if (rowIdx >= 0 && rowIdx < rows.length && colIdx < rows[rowIdx].length) {
       rows[rowIdx][colIdx] = serialized;
     }
+    return serialized;
   };
 
-  const syncEditingCell = () => {
-    syncCellToState(editingCell);
+  const syncActiveCellFromDom = () => {
+    syncCellFromDom(editingCell);
   };
 
   const syncStateFromDom = () => {
@@ -361,7 +393,7 @@ export function mountTableEditor(
 
   const checkDirty = (fullDomSync = false) => {
     if (fullDomSync) syncStateFromDom();
-    else syncEditingCell();
+    else syncActiveCellFromDom();
     const md = serializeTableMarkdown(headers, alignments, rows);
     notifyDirty(md !== initialSerializedMd || haveFreezeChanged());
   };
@@ -466,8 +498,7 @@ export function mountTableEditor(
   const stopEdit = () => {
     if (!editingCell) return;
     const cell = editingCell;
-    const afterVal = serializeTableCellHtml(cell, inlineNodeToMarkdown);
-    syncCellToState(cell);
+    const afterVal = syncCellFromDom(cell);
     const snap = editStartSnapshot;
     const prevVal = editStartCellVal;
     editStartSnapshot = null;
@@ -476,16 +507,19 @@ export function mountTableEditor(
     cell.contentEditable = 'false';
     cell.parentElement?.classList.remove('sb-cell-editing');
     gridWrap.focus({ preventScroll: true });
-    checkDirty();
-    if (snap && afterVal !== prevVal) {
-      pushUndo(snap);
+    if (afterVal !== prevVal) {
+      if (!isCurrentlyDirty) {
+        notifyDirty(true);
+      }
+      if (snap) {
+        pushUndo(snap);
+      }
     }
   };
 
   const startEdit = (cell: HTMLElement, replace = false, point?: { x: number; y: number }) => {
     if (editingCell === cell) return;
     stopEdit();
-    syncStateFromDom();
     editStartSnapshot = captureSnapshot();
     editStartCellVal = serializeTableCellHtml(cell, inlineNodeToMarkdown);
     editingCell = cell;
@@ -690,6 +724,14 @@ export function mountTableEditor(
   };
 
   const renderGrid = (focusTarget?: { row: number; col: number }) => {
+    if (stickyRafId !== null) {
+      cancelAnimationFrame(stickyRafId);
+      stickyRafId = null;
+    }
+    if (tableHoverRafId !== null) {
+      cancelAnimationFrame(tableHoverRafId);
+      tableHoverRafId = null;
+    }
     closeCtxMenu();
     hideInsertMarker();
     editingCell = null;
@@ -729,7 +771,7 @@ export function mountTableEditor(
 
     const startColumnResize = (colIdx: number, th: HTMLElement, startX: number) => {
       resizingColIdx = colIdx;
-      syncEditingCell();
+      syncActiveCellFromDom();
       const resizeStartSnap = captureSnapshot();
       const startWidth =
         th.getBoundingClientRect().width || th.offsetWidth || colWidths[colIdx] || 140;
@@ -759,8 +801,13 @@ export function mountTableEditor(
         }
       }
 
-      const onMouseMove = (moveEv: MouseEvent) => {
-        const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
+      let resizeRafId: number | null = null;
+      let latestClientX = startX;
+      let hasPendingMove = false;
+
+      const applyResizeWidth = () => {
+        hasPendingMove = false;
+        const nextWidth = Math.max(40, Math.round(startWidth + (latestClientX - startX)));
         colWidths[colIdx] = nextWidth;
         th.style.width = `${nextWidth}px`;
         th.style.minWidth = `${nextWidth}px`;
@@ -776,11 +823,41 @@ export function mountTableEditor(
         if (activeColIdx === colIdx) positionColHandle(colIdx);
       };
 
-      const onMouseUp = () => {
+      const cancelResizeRaf = () => {
+        if (resizeRafId !== null) {
+          cancelAnimationFrame(resizeRafId);
+          resizeRafId = null;
+        }
+      };
+
+      const onMouseMove = (moveEv: MouseEvent) => {
+        latestClientX = moveEv.clientX;
+        hasPendingMove = true;
+        if (resizeRafId !== null) return;
+        let ranSync = false;
+        const id = requestAnimationFrame(() => {
+          ranSync = true;
+          resizeRafId = null;
+          if (cleanedUp || resizingColIdx !== colIdx) return;
+          applyResizeWidth();
+        });
+        if (!ranSync) resizeRafId = id;
+      };
+
+      const teardownResize = () => {
+        cancelResizeRaf();
         document.removeEventListener('mousemove', onMouseMove);
         document.removeEventListener('mouseup', onMouseUp);
+        document.removeEventListener('pointerup', onMouseUp);
         activeResizeCleanup = null;
         resizingColIdx = null;
+        setColumnEdgeHot(table, colIdx, false);
+      };
+
+      const onMouseUp = () => {
+        const shouldFlush = hasPendingMove;
+        teardownResize();
+        if (shouldFlush) applyResizeWidth();
         setColumnEdgeHot(table, colIdx, false);
         const widthsChanged =
           resizeStartSnap.colWidths.length !== colWidths.length ||
@@ -795,9 +872,10 @@ export function mountTableEditor(
       };
 
       activeResizeCleanup?.();
-      activeResizeCleanup = onMouseUp;
+      activeResizeCleanup = teardownResize;
       document.addEventListener('mousemove', onMouseMove);
       document.addEventListener('mouseup', onMouseUp);
+      document.addEventListener('pointerup', onMouseUp);
     };
 
     const buildResizeHandle = (colIdx: number, th: HTMLElement): HTMLElement => {
@@ -858,27 +936,44 @@ export function mountTableEditor(
 
     // Delegated right-edge column resize on body cells without per-cell handle nodes.
     let hoveredBodyEdgeCol: number | null = null;
-    const findBodyEdgeCol = (e: MouseEvent): number | null => {
-      const td = (e.target as HTMLElement).closest('tbody td') as HTMLTableCellElement | null;
+    let pendingTableHover: { target: EventTarget | null; clientX: number } | null = null;
+    const findBodyEdgeCol = (target: EventTarget | null, clientX: number): number | null => {
+      const td = (target as HTMLElement | null)?.closest('tbody td') as HTMLTableCellElement | null;
       if (!td || !table.contains(td)) return null;
       const rect = td.getBoundingClientRect();
-      return Math.abs(e.clientX - rect.right) <= 5 ? td.cellIndex : null;
+      return Math.abs(clientX - rect.right) <= 5 ? td.cellIndex : null;
     };
     table.addEventListener('mousemove', (e) => {
       if (resizingColIdx !== null) return;
-      const col = findBodyEdgeCol(e);
-      if (col !== hoveredBodyEdgeCol) {
-        if (hoveredBodyEdgeCol !== null) setColumnEdgeHot(table, hoveredBodyEdgeCol, false);
-        hoveredBodyEdgeCol = col;
-        if (col !== null) {
-          setColumnEdgeHot(table, col, true);
-          table.style.cursor = 'col-resize';
-        } else {
-          table.style.cursor = '';
+      pendingTableHover = { target: e.target, clientX: e.clientX };
+      if (tableHoverRafId !== null) return;
+      let ranSync = false;
+      const id = requestAnimationFrame(() => {
+        ranSync = true;
+        tableHoverRafId = null;
+        const move = pendingTableHover;
+        pendingTableHover = null;
+        if (!move || cleanedUp || resizingColIdx !== null || !table.isConnected) return;
+        const col = findBodyEdgeCol(move.target, move.clientX);
+        if (col !== hoveredBodyEdgeCol) {
+          if (hoveredBodyEdgeCol !== null) setColumnEdgeHot(table, hoveredBodyEdgeCol, false);
+          hoveredBodyEdgeCol = col;
+          if (col !== null) {
+            setColumnEdgeHot(table, col, true);
+            table.style.cursor = 'col-resize';
+          } else {
+            table.style.cursor = '';
+          }
         }
-      }
+      });
+      if (!ranSync) tableHoverRafId = id;
     });
     table.addEventListener('mouseleave', () => {
+      if (tableHoverRafId !== null) {
+        cancelAnimationFrame(tableHoverRafId);
+        tableHoverRafId = null;
+      }
+      pendingTableHover = null;
       if (hoveredBodyEdgeCol !== null && resizingColIdx === null) {
         setColumnEdgeHot(table, hoveredBodyEdgeCol, false);
         hoveredBodyEdgeCol = null;
@@ -887,7 +982,7 @@ export function mountTableEditor(
     });
     table.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      const col = findBodyEdgeCol(e);
+      const col = findBodyEdgeCol(e.target, e.clientX);
       if (col === null) return;
       const th = headRow.children[col] as HTMLElement | undefined;
       if (!th) return;
@@ -898,7 +993,15 @@ export function mountTableEditor(
 
     gridWrap.insertBefore(table, statusEl);
     applyEditStickyOffsets();
-    requestAnimationFrame(() => applyEditStickyOffsets());
+    {
+      let ranSync = false;
+      const id = requestAnimationFrame(() => {
+        ranSync = true;
+        stickyRafId = null;
+        if (!cleanedUp) applyEditStickyOffsets();
+      });
+      if (!ranSync) stickyRafId = id;
+    }
 
     if (focusTarget) {
       selectCell({ row: focusTarget.row + 1, col: focusTarget.col });
@@ -1102,17 +1205,20 @@ export function mountTableEditor(
       delete dropLineEl.dataset.axis;
     };
 
-    const onMove = (moveEv: MouseEvent) => {
-      const dx = moveEv.clientX - startX;
-      const dy = moveEv.clientY - startY;
-      if (!moved) {
-        if (Math.hypot(dx, dy) <= 5) return;
-        moved = true;
-        stopEdit();
-        closeCtxMenu();
-        updateHighlight();
-      }
+    let dragRafId: number | null = null;
+    let latestDragX = startX;
+    let latestDragY = startY;
+    let hasPendingDragMove = false;
 
+    const cancelDragRaf = () => {
+      if (dragRafId !== null) {
+        cancelAnimationFrame(dragRafId);
+        dragRafId = null;
+      }
+    };
+
+    const updateDropTarget = () => {
+      hasPendingDragMove = false;
       const table = gridWrap.querySelector('table');
       if (!table) return;
       const wrapRect = wrap.getBoundingClientRect();
@@ -1135,9 +1241,9 @@ export function mountTableEditor(
         gaps.push({ idx: rects.length - 1, y: rects[rects.length - 1].bottom });
 
         let best = gaps[0];
-        let bestDist = Math.abs(moveEv.clientY - best.y);
+        let bestDist = Math.abs(latestDragY - best.y);
         for (let i = 1; i < gaps.length; i++) {
-          const d = Math.abs(moveEv.clientY - gaps[i].y);
+          const d = Math.abs(latestDragY - gaps[i].y);
           if (d < bestDist) {
             bestDist = d;
             best = gaps[i];
@@ -1165,9 +1271,9 @@ export function mountTableEditor(
         gaps.push({ idx: rects.length, x: rects[rects.length - 1].right });
 
         let best = gaps[0];
-        let bestDist = Math.abs(moveEv.clientX - best.x);
+        let bestDist = Math.abs(latestDragX - best.x);
         for (let i = 1; i < gaps.length; i++) {
-          const d = Math.abs(moveEv.clientX - gaps[i].x);
+          const d = Math.abs(latestDragX - gaps[i].x);
           if (d < bestDist) {
             bestDist = d;
             best = gaps[i];
@@ -1185,23 +1291,53 @@ export function mountTableEditor(
       }
     };
 
+    const onMove = (moveEv: MouseEvent) => {
+      const dx = moveEv.clientX - startX;
+      const dy = moveEv.clientY - startY;
+      if (!moved) {
+        if (Math.hypot(dx, dy) <= 5) return;
+        moved = true;
+        stopEdit();
+        closeCtxMenu();
+        updateHighlight();
+      }
+      latestDragX = moveEv.clientX;
+      latestDragY = moveEv.clientY;
+      hasPendingDragMove = true;
+      if (dragRafId !== null) return;
+      let ranSync = false;
+      const id = requestAnimationFrame(() => {
+        ranSync = true;
+        dragRafId = null;
+        if (cleanedUp) return;
+        updateDropTarget();
+      });
+      if (!ranSync) dragRafId = id;
+    };
+
     const teardown = () => {
+      cancelDragRaf();
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
+      document.removeEventListener('pointerup', onUp);
       handleDragCleanup = null;
       hideDropLine();
     };
 
     const onUp = () => {
+      const shouldFlush = moved && hasPendingDragMove;
       teardown();
       if (!moved) return;
+      if (shouldFlush) updateDropTarget();
       suppressHandleClick = true;
-      setTimeout(() => {
+      if (suppressHandleClickTimer !== null) clearTimeout(suppressHandleClickTimer);
+      suppressHandleClickTimer = setTimeout(() => {
+        suppressHandleClickTimer = null;
         suppressHandleClick = false;
       }, 0);
       clearTableSelectionHighlight();
       if (targetIndex === null) return;
-      syncStateFromDom();
+      syncActiveCellFromDom();
       const beforeMd = serializeTableMarkdown(headers, alignments, rows);
       const beforeWidths = [...colWidths];
 
@@ -1239,6 +1375,7 @@ export function mountTableEditor(
     handleDragCleanup = teardown;
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
+    document.addEventListener('pointerup', onUp);
   };
 
   rowHandleBtn.addEventListener('mousedown', (e) => beginHandleDrag('row', e));
@@ -1290,7 +1427,7 @@ export function mountTableEditor(
 
   const insertRowAt = (insertIdx: number, focusCol = 0) => {
     stopEdit();
-    syncStateFromDom();
+    syncActiveCellFromDom();
     pushUndo();
     const idx = Math.max(0, Math.min(rows.length, insertIdx));
     const blankRow = headers.map(() => '');
@@ -1304,7 +1441,7 @@ export function mountTableEditor(
     closeCtxMenu();
     hideInsertMarker();
     if (editingCell) {
-      syncCellToState(editingCell);
+      syncCellFromDom(editingCell);
       editingCell.contentEditable = 'false';
       editingCell.parentElement?.classList.remove('sb-cell-editing');
       editingCell = null;
@@ -1329,7 +1466,7 @@ export function mountTableEditor(
     closeCtxMenu();
     hideInsertMarker();
     if (editingCell) {
-      syncCellToState(editingCell);
+      syncCellFromDom(editingCell);
       editingCell.contentEditable = 'false';
       editingCell.parentElement?.classList.remove('sb-cell-editing');
       editingCell = null;
@@ -1352,7 +1489,7 @@ export function mountTableEditor(
 
   const insertColAt = (insertIdx: number, focusRow = -1) => {
     stopEdit();
-    syncStateFromDom();
+    syncActiveCellFromDom();
     pushUndo();
     const idx = Math.max(0, Math.min(headers.length, insertIdx));
     headers.splice(idx, 0, `Col ${headers.length + 1}`);
@@ -1374,7 +1511,7 @@ export function mountTableEditor(
     e.stopPropagation();
     if (!activeInsertMarker) return;
     const hit = activeInsertMarker;
-    syncEditingCell();
+    syncActiveCellFromDom();
     if (hit.axis === 'row') {
       const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
       insertRowAt(hit.index, activeCol);
@@ -1388,21 +1525,54 @@ export function mountTableEditor(
   insertMarkerBtn.addEventListener('mousedown', onInsertMarkerMouseDown);
   insertMarkerBtn.addEventListener('click', onInsertMarkerClick);
 
+  let pendingWrapMove: { target: HTMLElement | null; clientX: number; clientY: number } | null = null;
+  const cancelWrapMoveRaf = () => {
+    if (wrapMoveRafId !== null) {
+      cancelAnimationFrame(wrapMoveRafId);
+      wrapMoveRafId = null;
+    }
+    pendingWrapMove = null;
+  };
+
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
     cancelHideHandles();
+    if (suppressHandleClickTimer !== null) {
+      clearTimeout(suppressHandleClickTimer);
+      suppressHandleClickTimer = null;
+    }
+    if (toolbarRafId !== null) {
+      cancelAnimationFrame(toolbarRafId);
+      toolbarRafId = null;
+    }
+    if (stickyRafId !== null) {
+      cancelAnimationFrame(stickyRafId);
+      stickyRafId = null;
+    }
+    if (tableHoverRafId !== null) {
+      cancelAnimationFrame(tableHoverRafId);
+      tableHoverRafId = null;
+    }
+    cancelWrapMoveRaf();
     activeResizeCleanup?.();
     handleDragCleanup?.();
     editDragOrigin = null;
     dragSelecting = false;
     pendingClickEdit = null;
+    if (editingCell) {
+      editingCell.contentEditable = 'false';
+      editingCell.parentElement?.classList.remove('sb-cell-editing');
+      editingCell = null;
+    }
     closeActiveMoveMenu();
     rowHandleBtn.removeEventListener('mouseenter', cancelHideHandles);
     colHandleBtn.removeEventListener('mouseenter', cancelHideHandles);
     wrap.removeEventListener('mousemove', onWrapMouseMove);
     gridWrap.removeEventListener('scroll', onGridScroll);
     wrap.removeEventListener('mouseleave', onWrapMouseLeave);
+    wrap.removeEventListener('keydown', onEditorKeyDown);
+    toolbar.removeEventListener('keydown', onEditorKeyDown);
     insertMarkerBtn.removeEventListener('mousedown', onInsertMarkerMouseDown);
     insertMarkerBtn.removeEventListener('click', onInsertMarkerClick);
     insertMarkerBtn.remove();
@@ -1431,7 +1601,7 @@ export function mountTableEditor(
     const { lo, n } = selSummary(sel);
     const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
     stopEdit();
-    syncEditingCell();
+    syncActiveCellFromDom();
     const res = deleteTableRows(currentTableData(), sel);
     if (!res) {
       if (callbacks.onDelete) {
@@ -1463,7 +1633,7 @@ export function mountTableEditor(
   const deleteSelectedCols = (sel: number[]) => {
     const { lo, n } = selSummary(sel);
     stopEdit();
-    syncStateFromDom();
+    syncActiveCellFromDom();
     const res = deleteTableCols(currentTableData(), sel);
     if (!res) {
       if (callbacks.onDelete) {
@@ -1482,7 +1652,7 @@ export function mountTableEditor(
 
   const shiftSelectedRows = (delta: -1 | 1, sel: number[], keepMenu = false) => {
     stopEdit();
-    syncStateFromDom();
+    syncActiveCellFromDom();
     const res = shiftTableRows(currentTableData(), sel, delta);
     if (!res) return;
     const prevActive = activeCell ? { ...activeCell } : null;
@@ -1509,7 +1679,7 @@ export function mountTableEditor(
 
   const shiftSelectedCols = (delta: -1 | 1, sel: number[], keepMenu = false) => {
     stopEdit();
-    syncStateFromDom();
+    syncActiveCellFromDom();
     const res = shiftTableCols(currentTableData(), sel, delta);
     if (!res) return;
     const prevActive = activeCell ? { ...activeCell } : null;
@@ -1541,11 +1711,10 @@ export function mountTableEditor(
     const sel = menuState.sel;
     const { lo, hi, n } = selSummary(sel);
     const activeCol = Math.max(0, Math.min(headers.length - 1, activeCell?.col ?? activeColIdx ?? 0));
-    syncEditingCell();
+    syncActiveCellFromDom();
 
     if (act === 'copy-csv' || act === 'copy-md') {
       const kind = menuState.kind;
-      syncStateFromDom();
       const text =
         act === 'copy-csv'
           ? selectionToCsv(kind, sel, headers, rows)
@@ -1559,7 +1728,7 @@ export function mountTableEditor(
     } else if (act === 'row-insert-above') {
       if (lo === -1) {
         stopEdit();
-        syncStateFromDom();
+        syncActiveCellFromDom();
         pushUndo();
         rows.unshift([...headers]);
         headers = headers.map(() => '');
@@ -1579,7 +1748,7 @@ export function mountTableEditor(
       shiftSelectedRows(1, sel, false);
     } else if (act === 'row-dup') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       pushUndo();
       const res = duplicateTableRows(currentTableData(), sel);
       applyTableData(res.data);
@@ -1588,7 +1757,7 @@ export function mountTableEditor(
       announce(n > 1 ? `Duplicated ${n} rows` : 'Duplicated row');
     } else if (act === 'row-freeze') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       if (freezeRows !== hi + 2) {
         pushUndo();
         freezeRows = hi + 2;
@@ -1598,7 +1767,7 @@ export function mountTableEditor(
       closeCtxMenu();
     } else if (act === 'row-unfreeze') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       if (freezeRows !== 1) {
         pushUndo();
         freezeRows = 1;
@@ -1620,7 +1789,7 @@ export function mountTableEditor(
       shiftSelectedCols(1, sel, false);
     } else if (act === 'col-dup') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       pushUndo();
       const res = duplicateTableCols(currentTableData(), sel);
       applyTableData(res.data);
@@ -1631,7 +1800,7 @@ export function mountTableEditor(
       const align: TableAlignment =
         act === 'col-align-left' ? 'left' : act === 'col-align-center' ? 'center' : 'right';
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       pushUndo();
       applyTableData(setTableColumnAlignment(currentTableData(), sel, align));
       renderGrid({ row: -1, col: lo });
@@ -1639,7 +1808,7 @@ export function mountTableEditor(
       announce(`Aligned ${n > 1 ? `${n} columns` : 'column'} ${align}`);
     } else if (act === 'col-freeze') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       if (freezeCols !== hi + 1) {
         pushUndo();
         freezeCols = hi + 1;
@@ -1649,7 +1818,7 @@ export function mountTableEditor(
       closeCtxMenu();
     } else if (act === 'col-unfreeze') {
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       if (freezeCols !== 1) {
         pushUndo();
         freezeCols = 1;
@@ -1666,8 +1835,10 @@ export function mountTableEditor(
     }
   });
 
-  const onWrapMouseMove = (e: MouseEvent) => {
-    const target = e.target as HTMLElement;
+  const processWrapMouseMove = (move: { target: HTMLElement | null; clientX: number; clientY: number }) => {
+    if (cleanedUp) return;
+    const target = move.target;
+    if (!target) return;
     // Keep the insert button in place while the pointer is on it (its hit area reaches past the border band).
     if (target.closest('.sb-table-insert-marker')) return;
     if (target.closest('.sb-col-resize-handle')) {
@@ -1721,7 +1892,7 @@ export function mountTableEditor(
     const headerBottom = thead?.getBoundingClientRect().bottom ?? tableRect.top;
     const bodyRows = tbody?.children;
     const hit = resolveInsertTargetFast(
-      { x: e.clientX, y: e.clientY },
+      { x: move.clientX, y: move.clientY },
       { left: gridLeft, right: gridRight, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
       bodyRows ? bodyRows.length : 0,
       (idx) => {
@@ -1742,7 +1913,7 @@ export function mountTableEditor(
       return;
     }
     const wrapRect = wrap.getBoundingClientRect();
-    const side = hit.axis === 'row' ? (getRowInsertEdgeSide(e.clientX, gridLeft, gridRight) ?? 'left') : undefined;
+    const side = hit.axis === 'row' ? (getRowInsertEdgeSide(move.clientX, gridLeft, gridRight) ?? 'left') : undefined;
     const layout = computeInsertLayout({
       axis: hit.axis,
       pos: hit.pos,
@@ -1775,7 +1946,27 @@ export function mountTableEditor(
     }
   };
 
+  const onWrapMouseMove = (e: MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('.sb-table-insert-marker')) {
+      cancelWrapMoveRaf();
+      return;
+    }
+    pendingWrapMove = { target, clientX: e.clientX, clientY: e.clientY };
+    if (wrapMoveRafId !== null) return;
+    let ranSync = false;
+    const id = requestAnimationFrame(() => {
+      ranSync = true;
+      wrapMoveRafId = null;
+      const move = pendingWrapMove;
+      pendingWrapMove = null;
+      if (move) processWrapMouseMove(move);
+    });
+    if (!ranSync) wrapMoveRafId = id;
+  };
+
   const onGridScroll = () => {
+    cancelWrapMoveRaf();
     if (activeRowIdx !== null && rowHandleBtn.style.display !== 'none') {
       positionRowHandle(activeRowIdx);
     }
@@ -1786,6 +1977,7 @@ export function mountTableEditor(
   };
 
   const onWrapMouseLeave = () => {
+    cancelWrapMoveRaf();
     if (!menuState) scheduleHideHandles();
     hideInsertMarker();
   };
@@ -1799,9 +1991,13 @@ export function mountTableEditor(
   gridWrap.addEventListener('input', () => {
     if (editingCell) {
       convertTypedListMarker(editingCell);
-      syncCellToState(editingCell);
+      const afterVal = syncCellFromDom(editingCell);
+      if (!isCurrentlyDirty && afterVal !== editStartCellVal) {
+        notifyDirty(true);
+      }
+    } else if (!isCurrentlyDirty) {
+      checkDirty();
     }
-    if (!isCurrentlyDirty) checkDirty();
   });
 
   // Mouse: single-click edits a cell; Shift+click or dragging across cells selects a range.
@@ -1896,7 +2092,7 @@ export function mountTableEditor(
   });
 
   const selectedGrid = () => {
-    syncStateFromDom();
+    syncActiveCellFromDom();
     return [headers, ...rows];
   };
 
@@ -1962,7 +2158,7 @@ export function mountTableEditor(
     const applyMatrix = (matrix: string[][], rectForPaste: CellRect) => {
       if (matrix.length === 0) return;
       stopEdit();
-      syncStateFromDom();
+      syncActiveCellFromDom();
       pushUndo();
       const data = currentTableData();
       const pasteRes = applyPasteMatrix(data, matrix, rectForPaste);
@@ -2000,7 +2196,7 @@ export function mountTableEditor(
       afterRange.collapse(true);
       selection.removeAllRanges();
       selection.addRange(afterRange);
-      syncStateFromDom();
+      syncCellFromDom(inCell);
       checkDirty();
       return true;
     };
@@ -2106,6 +2302,16 @@ export function mountTableEditor(
     callbacks.onCancel();
   };
 
+  const detach = () => {
+    if (cleanedUp) return;
+    cleanup();
+    wrap.remove();
+    while (blockEl.firstChild) {
+      blockEl.removeChild(blockEl.firstChild);
+    }
+    blockEl.appendChild(savedChildren);
+  };
+
   const onWindowResize = () => {
     applyEditStickyOffsets();
   };
@@ -2158,7 +2364,7 @@ export function mountTableEditor(
             editingCell.parentElement?.classList.remove('sb-cell-editing');
             editingCell = null;
           }
-          syncStateFromDom();
+          syncActiveCellFromDom();
           redoStack.push(captureSnapshot());
           if (redoStack.length > MAX_UNDO) redoStack.shift();
           const snap = undoStack.pop()!;
@@ -2174,7 +2380,7 @@ export function mountTableEditor(
         e.preventDefault();
         e.stopPropagation();
         if (redoStack.length > 0) {
-          syncStateFromDom();
+          syncActiveCellFromDom();
           undoStack.push(captureSnapshot());
           if (undoStack.length > MAX_UNDO) undoStack.shift();
           const snap = redoStack.pop()!;
@@ -2358,5 +2564,5 @@ export function mountTableEditor(
 
   wrap.addEventListener('keydown', onEditorKeyDown);
   toolbar.addEventListener('keydown', onEditorKeyDown);
-  return { commit, cancel };
+  return { commit, cancel, detach };
 }

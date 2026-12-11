@@ -10,7 +10,8 @@ import {
 
 class FakeNode implements ReconcilableNode {
   readonly id: string;
-  parentNode: FakeContainer | null = null;
+  parentNode: FakeContainer | FakeInPlaceContainer | null = null;
+  nextSibling: FakeNode | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -40,6 +41,64 @@ class FakeContainer implements ReconcilableContainer<FakeNode> {
   }
 }
 
+class FakeInPlaceContainer implements ReconcilableContainer<FakeNode> {
+  readonly childNodes: FakeNode[] = [];
+  insertBeforeCalls = 0;
+  appendChildCalls = 0;
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  private syncSiblings(): void {
+    for (let i = 0; i < this.childNodes.length; i++) {
+      this.childNodes[i].nextSibling = this.childNodes[i + 1] ?? null;
+    }
+  }
+
+  appendChild(node: FakeNode): FakeNode {
+    this.appendChildCalls++;
+    if (node.parentNode) {
+      node.parentNode.removeChild(node);
+    }
+    node.parentNode = this;
+    this.childNodes.push(node);
+    this.syncSiblings();
+    return node;
+  }
+
+  insertBefore(node: FakeNode, ref: FakeNode | null): FakeNode {
+    this.insertBeforeCalls++;
+    if (node.parentNode) {
+      node.parentNode.removeChild(node);
+    }
+    node.parentNode = this;
+    if (!ref) {
+      this.childNodes.push(node);
+    } else {
+      const refIdx = this.childNodes.indexOf(ref);
+      if (refIdx < 0) {
+        throw new Error(`Reference node ${ref.id} is not a child of container`);
+      }
+      this.childNodes.splice(refIdx, 0, node);
+    }
+    this.syncSiblings();
+    return node;
+  }
+
+  removeChild(node: FakeNode): FakeNode {
+    const idx = this.childNodes.indexOf(node);
+    if (idx < 0) {
+      throw new Error(`Node ${node.id} is not a child of container`);
+    }
+    this.childNodes.splice(idx, 1);
+    node.parentNode = null;
+    node.nextSibling = null;
+    this.syncSiblings();
+    return node;
+  }
+}
+
 function baseInput(overrides: Partial<BlockRenderKeyInput> = {}): BlockRenderKeyInput {
   return {
     id: 'block-1',
@@ -65,22 +124,63 @@ describe('computeBlockRenderKey', () => {
     const a = computeBlockRenderKey(baseInput());
     const b = computeBlockRenderKey(
       baseInput({
+        startLine: undefined,
+        endLine: undefined,
         depth: 0,
         details: '',
         startsOpen: false,
         detailsEndLine: 0,
+        extraKey: '',
       }),
     );
     assert.equal(a, b);
   });
 
-  it('changes when any structural or state field changes', () => {
+  it('produces the same key when startLine, endLine, and detailsEndLine shift by the same offset', () => {
+    const plainA = computeBlockRenderKey(baseInput({ startLine: 5, endLine: 7 }));
+    const plainB = computeBlockRenderKey(baseInput({ startLine: 45, endLine: 47 }));
+    assert.equal(plainA, plainB);
+
+    const detailsA = computeBlockRenderKey(
+      baseInput({
+        type: 'paragraph',
+        startLine: 10,
+        endLine: 14,
+        details: 'Summary',
+        startsOpen: true,
+        detailsEndLine: 18,
+      }),
+    );
+    const detailsB = computeBlockRenderKey(
+      baseInput({
+        type: 'paragraph',
+        startLine: 30,
+        endLine: 34,
+        details: 'Summary',
+        startsOpen: true,
+        detailsEndLine: 38,
+      }),
+    );
+    assert.equal(detailsA, detailsB);
+
+    const detailsDifferentSpan = computeBlockRenderKey(
+      baseInput({
+        type: 'paragraph',
+        startLine: 30,
+        endLine: 34,
+        details: 'Summary',
+        startsOpen: true,
+        detailsEndLine: 40,
+      }),
+    );
+    assert.notEqual(detailsA, detailsDifferentSpan);
+  });
+
+  it('changes when any structural, state, or extraKey field changes', () => {
     const base = computeBlockRenderKey(baseInput());
     assert.notEqual(base, computeBlockRenderKey(baseInput({ id: 'block-2' })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ type: 'heading' })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ raw: 'Changed' })));
-    assert.notEqual(base, computeBlockRenderKey(baseInput({ startLine: 2 })));
-    assert.notEqual(base, computeBlockRenderKey(baseInput({ endLine: 2 })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ depth: 2 })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ details: 'summary' })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ startsOpen: true })));
@@ -88,6 +188,7 @@ describe('computeBlockRenderKey', () => {
     assert.notEqual(base, computeBlockRenderKey(baseInput({ isCollapsed: true })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ hasDiff: true })));
     assert.notEqual(base, computeBlockRenderKey(baseInput({ isEditing: true })));
+    assert.notEqual(base, computeBlockRenderKey(baseInput({ extraKey: 'cols=120,freeze=1' })));
   });
 });
 
@@ -165,6 +266,78 @@ describe('reconcileContainerChildren', () => {
     );
 
     assert.equal(hookObservedBothConnected, true);
+    assert.equal(oldDiagram.parentNode, null);
+    assert.equal(reusedBlock.parentNode, container);
+    assert.equal(newDiagram.parentNode, container);
+    assert.deepEqual(
+      container.childNodes.map((n) => n.id),
+      ['block-reused', 'diagram-new'],
+    );
+  });
+
+  it('leaves already-ordered reused nodes untouched (zero moves) when insertBefore is available', () => {
+    const container = new FakeInPlaceContainer();
+    const b1 = new FakeNode('block-1');
+    const b2 = new FakeNode('block-2');
+    const b3 = new FakeNode('block-3');
+
+    reconcileContainerChildren(container, [], [b1, b2, b3]);
+    assert.equal(container.insertBeforeCalls, 3);
+    assert.equal(container.appendChildCalls, 0);
+
+    // Exact same children in same order: zero DOM moves
+    container.insertBeforeCalls = 0;
+    reconcileContainerChildren(container, [...container.childNodes], [b1, b2, b3]);
+    assert.equal(container.insertBeforeCalls, 0);
+    assert.equal(container.appendChildCalls, 0);
+    assert.deepEqual(
+      container.childNodes.map((n) => n.id),
+      ['block-1', 'block-2', 'block-3'],
+    );
+
+    // Insert one node between b1 and b3 while dropping b2: only inserted node is moved
+    const inserted = new FakeNode('block-inserted');
+    container.insertBeforeCalls = 0;
+    reconcileContainerChildren(container, [...container.childNodes], [b1, inserted, b3]);
+    assert.equal(container.insertBeforeCalls, 1);
+    assert.equal(container.appendChildCalls, 0);
+    assert.equal(b2.parentNode, null);
+    assert.deepEqual(
+      container.childNodes.map((n) => n.id),
+      ['block-1', 'block-inserted', 'block-3'],
+    );
+
+    // Reorder b3 before b1: only b3 is moved
+    container.insertBeforeCalls = 0;
+    reconcileContainerChildren(container, [...container.childNodes], [b3, b1, inserted]);
+    assert.equal(container.insertBeforeCalls, 1);
+    assert.deepEqual(
+      container.childNodes.map((n) => n.id),
+      ['block-3', 'block-1', 'block-inserted'],
+    );
+  });
+
+  it('honors beforeRemoveObsolete during in-place insertBefore reconciliation', () => {
+    const container = new FakeInPlaceContainer();
+    const reusedBlock = new FakeNode('block-reused');
+    const oldDiagram = new FakeNode('diagram-old');
+    reconcileContainerChildren(container, [], [reusedBlock, oldDiagram]);
+
+    const newDiagram = new FakeNode('diagram-new');
+    let hookObservedBothConnected = false;
+    container.insertBeforeCalls = 0;
+    reconcileContainerChildren(
+      container,
+      [...container.childNodes],
+      [reusedBlock, newDiagram],
+      () => {
+        hookObservedBothConnected =
+          oldDiagram.parentNode === container && newDiagram.parentNode === container;
+      },
+    );
+
+    assert.equal(hookObservedBothConnected, true);
+    assert.equal(container.insertBeforeCalls, 1);
     assert.equal(oldDiagram.parentNode, null);
     assert.equal(reusedBlock.parentNode, container);
     assert.equal(newDiagram.parentNode, container);
