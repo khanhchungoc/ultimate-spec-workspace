@@ -38,6 +38,7 @@ export function buildExportViewerScript(): string {
   var toggleCommentsBtn = document.getElementById('sb-exp-toggle-comments');
   var saveBtn = document.getElementById('sb-exp-save-btn');
   var selPopBtn = document.getElementById('sb-exp-selection-pop');
+  var tablePopEl = document.getElementById('sb-exp-table-pop');
   var saveDialog = document.getElementById('sb-exp-save-dialog');
   var saveForm = document.getElementById('sb-exp-save-form');
   var nameInput = document.getElementById('sb-exp-reviewer-name');
@@ -107,10 +108,38 @@ export function buildExportViewerScript(): string {
     return null;
   }
 
+  function getTableRowByIndex(blockEl, rowIdx) {
+    if (!blockEl || typeof rowIdx !== 'number') return null;
+    var table = blockEl.querySelector('table');
+    if (!table) return null;
+    if (rowIdx === 0) {
+      return table.querySelector('thead tr');
+    }
+    var bodyRows = table.querySelectorAll('tbody tr');
+    return bodyRows[rowIdx - 1] || null;
+  }
+
+  function findCommentTargetEl(comment) {
+    var blockEl = findBlockEl(comment);
+    if (!blockEl) return null;
+    var t = comment.target;
+    if (t && (t.kind === 'tableCell' || t.kind === 'tableRow') && typeof t.row === 'number') {
+      var tr = getTableRowByIndex(blockEl, t.row);
+      if (tr) {
+        if (t.kind === 'tableCell' && typeof t.col === 'number' && t.col >= 1) {
+          var cells = tr.querySelectorAll('th, td');
+          if (cells[t.col - 1]) return cells[t.col - 1];
+        }
+        return tr;
+      }
+    }
+    return blockEl;
+  }
+
   function jumpToComment(comment) {
-    var el = findBlockEl(comment);
+    var el = findCommentTargetEl(comment);
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     el.classList.add('is-flash');
     setTimeout(function () { el.classList.remove('is-flash'); }, 1200);
   }
@@ -120,11 +149,31 @@ export function buildExportViewerScript(): string {
     for (var i = 0; i < blocks.length; i++) {
       blocks[i].classList.remove('is-commented');
     }
+    var rows = articleEl.querySelectorAll('tr.sb-exp-commented-row');
+    for (var r = 0; r < rows.length; r++) {
+      rows[r].classList.remove('sb-exp-commented-row');
+    }
+    var cells = articleEl.querySelectorAll('.sb-exp-commented-cell');
+    for (var cIdx = 0; cIdx < cells.length; cIdx++) {
+      cells[cIdx].classList.remove('sb-exp-commented-cell');
+    }
     for (var j = 0; j < state.comments.length; j++) {
       var c = state.comments[j];
       if (c.status === 'resolved') continue;
-      var el = findBlockEl(c);
-      if (el) el.classList.add('is-commented');
+      var blockEl = findBlockEl(c);
+      if (blockEl) blockEl.classList.add('is-commented');
+      var t = c.target;
+      if (blockEl && t && (t.kind === 'tableCell' || t.kind === 'tableRow') && typeof t.row === 'number') {
+        var tr = getTableRowByIndex(blockEl, t.row);
+        if (tr) {
+          if (t.kind === 'tableCell' && typeof t.col === 'number' && t.col >= 1) {
+            var trCells = tr.querySelectorAll('th, td');
+            if (trCells[t.col - 1]) trCells[t.col - 1].classList.add('sb-exp-commented-cell');
+          } else {
+            tr.classList.add('sb-exp-commented-row');
+          }
+        }
+      }
     }
   }
 
@@ -213,10 +262,16 @@ export function buildExportViewerScript(): string {
     card.appendChild(meta);
 
     var quoteText = (c.target && c.target.quote) || c.anchorSnippet || c.anchorHeading || '';
-    if (quoteText) {
+    var locPrefix = '';
+    if (c.target && c.target.kind === 'tableCell' && typeof c.target.row === 'number' && typeof c.target.col === 'number') {
+      locPrefix = (c.target.row === 0 ? 'Header' : 'Row ' + c.target.row) + ' · Col ' + c.target.col + ': ';
+    } else if (c.target && c.target.kind === 'tableRow' && typeof c.target.row === 'number') {
+      locPrefix = (c.target.row === 0 ? 'Header row' : 'Row ' + c.target.row) + ': ';
+    }
+    if (quoteText || locPrefix) {
       var quoteBtn = document.createElement('div');
       quoteBtn.className = 'sb-exp-quote';
-      quoteBtn.textContent = quoteText;
+      quoteBtn.textContent = locPrefix + quoteText;
       quoteBtn.title = 'Jump to section';
       quoteBtn.addEventListener('click', function () { jumpToComment(c); });
       card.appendChild(quoteBtn);
@@ -391,6 +446,87 @@ export function buildExportViewerScript(): string {
     if (blockEl) startBlockComment(blockEl, '', null);
   });
 
+  function getCellCoords(cellEl) {
+    if (!cellEl) return null;
+    var tr = cellEl.closest('tr');
+    var table = cellEl.closest('table');
+    if (!tr || !table) return null;
+    var cells = tr.querySelectorAll('th, td');
+    var colIdx = 1;
+    for (var i = 0; i < cells.length; i++) {
+      if (cells[i] === cellEl) { colIdx = i + 1; break; }
+    }
+    var rowIdx = 0;
+    if (!tr.closest('thead')) {
+      var bodyRows = table.querySelectorAll('tbody tr');
+      for (var r = 0; r < bodyRows.length; r++) {
+        if (bodyRows[r] === tr) { rowIdx = r + 1; break; }
+      }
+    }
+    return { row: rowIdx, col: colIdx, tr: tr, cell: cellEl };
+  }
+
+  // Table cell/row click popover
+  var pendingTableTarget = null;
+  function hideTablePop() {
+    if (tablePopEl) tablePopEl.hidden = true;
+    pendingTableTarget = null;
+  }
+
+  articleEl.addEventListener('click', function (e) {
+    var cellEl = e.target && e.target.closest ? e.target.closest('.spec-table-wrap td, .spec-table-wrap th') : null;
+    if (!cellEl || !tablePopEl) {
+      if (tablePopEl && !tablePopEl.contains(e.target)) hideTablePop();
+      return;
+    }
+    var sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) {
+      hideTablePop();
+      return;
+    }
+    var blockEl = cellEl.closest('.sb-exp-block');
+    var coords = getCellCoords(cellEl);
+    if (!blockEl || !coords) return;
+    pendingTableTarget = { blockEl: blockEl, coords: coords };
+    var rect = cellEl.getBoundingClientRect();
+    tablePopEl.style.left = Math.max(12, Math.min(window.innerWidth - 230, rect.left + rect.width / 2 - 105)) + 'px';
+    tablePopEl.style.top = Math.max(56, rect.top - 40) + 'px';
+    tablePopEl.hidden = false;
+  });
+
+  if (tablePopEl) {
+    tablePopEl.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-exp-table-comment]') : null;
+      if (!btn || !pendingTableTarget) return;
+      var mode = btn.getAttribute('data-exp-table-comment');
+      var info = pendingTableTarget;
+      hideTablePop();
+      var cellText = (info.coords.cell.textContent || '').replace(/\\s+/g, ' ').trim();
+      var rowText = (info.coords.tr.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (mode === 'cell') {
+        startBlockComment(info.blockEl, cellText || ('Row ' + info.coords.row + ' Col ' + info.coords.col), {
+          kind: 'tableCell',
+          row: info.coords.row,
+          col: info.coords.col,
+          quote: cellText.slice(0, 220)
+        });
+      } else {
+        startBlockComment(info.blockEl, rowText || ('Row ' + info.coords.row), {
+          kind: 'tableRow',
+          row: info.coords.row,
+          quote: rowText.slice(0, 220)
+        });
+      }
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (!tablePopEl || tablePopEl.hidden) return;
+    if (tablePopEl.contains(e.target)) return;
+    if (e.target && e.target.closest && e.target.closest('.spec-table-wrap td, .spec-table-wrap th')) return;
+    hideTablePop();
+  });
+
   // Text-selection floating "Comment" button
   var pendingSelection = null;
   function hideSelectionPop() {
@@ -423,7 +559,10 @@ export function buildExportViewerScript(): string {
       hideSelectionPop();
       return;
     }
-    pendingSelection = { blockEl: blockEl, text: text };
+    var cellEl = el && el.closest ? el.closest('.spec-table-wrap td, .spec-table-wrap th') : null;
+    var coords = cellEl ? getCellCoords(cellEl) : null;
+    hideTablePop();
+    pendingSelection = { blockEl: blockEl, text: text, coords: coords };
     selPopBtn.style.left = Math.max(12, Math.min(window.innerWidth - 130, rect.left + rect.width / 2 - 48)) + 'px';
     selPopBtn.style.top = Math.max(56, rect.top - 36) + 'px';
     selPopBtn.hidden = false;
@@ -437,7 +576,15 @@ export function buildExportViewerScript(): string {
       hideSelectionPop();
       var sel = window.getSelection();
       if (sel) sel.removeAllRanges();
-      startBlockComment(selCopy.blockEl, selCopy.text, null);
+      var targetOverride = selCopy.coords
+        ? {
+            kind: 'tableCell',
+            row: selCopy.coords.row,
+            col: selCopy.coords.col,
+            quote: selCopy.text.slice(0, 220)
+          }
+        : null;
+      startBlockComment(selCopy.blockEl, selCopy.text, targetOverride);
     });
   }
 
@@ -449,8 +596,161 @@ export function buildExportViewerScript(): string {
     });
   }
 
-  // Interactive diagrams: click-to-focus shield + pan/zoom for SVG diagrams
+  // Tables: horizontal scroll shadow + freeze rows/columns controls
+  function applyTableFreeze(wrap, freezeRows, freezeCols) {
+    var table = wrap.querySelector('table');
+    if (!table) return;
+    wrap.setAttribute('data-freeze-rows', String(freezeRows));
+    wrap.setAttribute('data-freeze-cols', String(freezeCols));
+
+    var allRows = table.querySelectorAll('tr');
+    for (var r = 0; r < allRows.length; r++) {
+      allRows[r].classList.remove('freeze-row');
+      var cells = allRows[r].querySelectorAll('th, td');
+      for (var c = 0; c < cells.length; c++) {
+        cells[c].classList.remove('freeze-col', 'freeze-col-last');
+        cells[c].style.left = '';
+        cells[c].style.top = '';
+      }
+    }
+
+    if (freezeCols > 0 && allRows.length > 0) {
+      var firstCells = allRows[0].querySelectorAll('th, td');
+      var colOffsets = [];
+      var leftAcc = 0;
+      for (var ci = 0; ci < Math.min(freezeCols, firstCells.length); ci++) {
+        colOffsets.push(leftAcc);
+        leftAcc += firstCells[ci].getBoundingClientRect().width;
+      }
+      for (var ri = 0; ri < allRows.length; ri++) {
+        var rowCells = allRows[ri].querySelectorAll('th, td');
+        for (var cj = 0; cj < colOffsets.length && cj < rowCells.length; cj++) {
+          rowCells[cj].classList.add('freeze-col');
+          if (cj === colOffsets.length - 1) rowCells[cj].classList.add('freeze-col-last');
+          rowCells[cj].style.left = colOffsets[cj] + 'px';
+        }
+      }
+    }
+
+    if (freezeRows > 0 && allRows.length > 0) {
+      var topAcc = 0;
+      for (var fr = 0; fr < Math.min(freezeRows, allRows.length); fr++) {
+        var tr = allRows[fr];
+        tr.classList.add('freeze-row');
+        var trCells = tr.querySelectorAll('th, td');
+        for (var tc = 0; tc < trCells.length; tc++) {
+          trCells[tc].style.top = topAcc + 'px';
+        }
+        topAcc += tr.getBoundingClientRect().height;
+      }
+    }
+  }
+
+  function initTables() {
+    var wraps = articleEl.querySelectorAll('.spec-table-wrap');
+    for (var i = 0; i < wraps.length; i++) {
+      (function (wrap) {
+        var table = wrap.querySelector('table');
+        if (!table) return;
+        var allRows = table.querySelectorAll('tr');
+        var firstCells = allRows.length > 0 ? allRows[0].querySelectorAll('th, td') : [];
+        var maxFreezeRows = Math.min(6, allRows.length);
+        var maxFreezeCols = Math.min(6, firstCells.length);
+        var initRows = Math.max(0, Math.min(maxFreezeRows, Number(wrap.getAttribute('data-freeze-rows')) || 0));
+        var initCols = Math.max(0, Math.min(maxFreezeCols, Number(wrap.getAttribute('data-freeze-cols')) || 0));
+
+        var bar = document.createElement('div');
+        bar.className = 'sb-exp-table-bar';
+
+        var rowLabel = document.createElement('label');
+        rowLabel.textContent = 'Freeze rows ';
+        var rowSel = document.createElement('select');
+        rowSel.className = 'sb-exp-table-select';
+        rowSel.setAttribute('aria-label', 'Freeze rows');
+        for (var r = 0; r <= maxFreezeRows; r++) {
+          var ropt = document.createElement('option');
+          ropt.value = String(r);
+          ropt.textContent = String(r);
+          if (r === initRows) ropt.selected = true;
+          rowSel.appendChild(ropt);
+        }
+        rowLabel.appendChild(rowSel);
+        bar.appendChild(rowLabel);
+
+        var colLabel = document.createElement('label');
+        colLabel.textContent = 'Freeze cols ';
+        var colSel = document.createElement('select');
+        colSel.className = 'sb-exp-table-select';
+        colSel.setAttribute('aria-label', 'Freeze columns');
+        for (var c = 0; c <= maxFreezeCols; c++) {
+          var copt = document.createElement('option');
+          copt.value = String(c);
+          copt.textContent = String(c);
+          if (c === initCols) copt.selected = true;
+          colSel.appendChild(copt);
+        }
+        colLabel.appendChild(colSel);
+        bar.appendChild(colLabel);
+
+        var hint = document.createElement('span');
+        hint.className = 'sb-exp-table-hint';
+        hint.textContent = 'Click any cell to comment on cell or row';
+        bar.appendChild(hint);
+
+        wrap.parentNode.insertBefore(bar, wrap);
+
+        function refreshFreeze() {
+          applyTableFreeze(wrap, Number(rowSel.value) || 0, Number(colSel.value) || 0);
+        }
+        rowSel.addEventListener('change', refreshFreeze);
+        colSel.addEventListener('change', refreshFreeze);
+
+        wrap.addEventListener('scroll', function () {
+          wrap.classList.toggle('is-scrolled-x', wrap.scrollLeft > 0);
+        });
+
+        refreshFreeze();
+      })(wraps[i]);
+    }
+  }
+
+  // Interactive diagrams: click-to-focus shield, fullscreen toggle, and pan/zoom for SVG diagrams
+  function postDiagramRefit(card) {
+    var iframe = card ? card.querySelector('.sb-exp-diagram-iframe') : null;
+    if (iframe && iframe.contentWindow) {
+      try {
+        iframe.contentWindow.postMessage({ type: 'sb-diagram-refit' }, '*');
+      } catch (e) {}
+    }
+  }
+
+  function setCardFullscreen(card, next) {
+    if (!card) return;
+    card.classList.toggle('is-fullscreen', next);
+    var fsBtn = card.querySelector('[data-exp-fullscreen="toggle"]');
+    if (fsBtn) {
+      fsBtn.textContent = next ? 'Exit fullscreen' : 'Fullscreen';
+      fsBtn.setAttribute('aria-pressed', String(next));
+    }
+    var vp = card.querySelector('.sb-exp-diagram-viewport');
+    if (vp && next) vp.classList.add('is-interactive');
+    setTimeout(function () { postDiagramRefit(card); }, 60);
+  }
+
   function initDiagrams() {
+    var cards = document.querySelectorAll('.sb-exp-diagram-card');
+    for (var cIdx = 0; cIdx < cards.length; cIdx++) {
+      (function (card) {
+        var fsBtn = card.querySelector('[data-exp-fullscreen="toggle"]');
+        if (fsBtn) {
+          fsBtn.addEventListener('click', function () {
+            var next = !card.classList.contains('is-fullscreen');
+            setCardFullscreen(card, next);
+          });
+        }
+      })(cards[cIdx]);
+    }
+
     var viewports = document.querySelectorAll('.sb-exp-diagram-viewport');
     for (var i = 0; i < viewports.length; i++) {
       (function (vp) {
@@ -530,7 +830,7 @@ export function buildExportViewerScript(): string {
       var active = document.querySelectorAll('.sb-exp-diagram-viewport.is-interactive');
       for (var i = 0; i < active.length; i++) {
         var card = active[i].closest('.sb-exp-diagram-card');
-        if (card && !card.contains(e.target)) {
+        if (card && !card.classList.contains('is-fullscreen') && !card.contains(e.target)) {
           active[i].classList.remove('is-interactive');
         }
       }
@@ -538,6 +838,14 @@ export function buildExportViewerScript(): string {
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      hideTablePop();
+      var fsCards = document.querySelectorAll('.sb-exp-diagram-card.is-fullscreen');
+      if (fsCards.length > 0) {
+        for (var f = 0; f < fsCards.length; f++) {
+          setCardFullscreen(fsCards[f], false);
+        }
+        return;
+      }
       var active = document.querySelectorAll('.sb-exp-diagram-viewport.is-interactive');
       for (var i = 0; i < active.length; i++) {
         active[i].classList.remove('is-interactive');
@@ -593,6 +901,8 @@ export function buildExportViewerScript(): string {
     if (clonedDialog) clonedDialog.removeAttribute('open');
     var clonedPop = docClone.querySelector('#sb-exp-selection-pop');
     if (clonedPop) clonedPop.setAttribute('hidden', '');
+    var clonedTablePop = docClone.querySelector('#sb-exp-table-pop');
+    if (clonedTablePop) clonedTablePop.setAttribute('hidden', '');
     var clonedToast = docClone.querySelector('#sb-exp-toast');
     if (clonedToast) {
       clonedToast.setAttribute('hidden', '');
@@ -600,6 +910,14 @@ export function buildExportViewerScript(): string {
     }
     var clonedSidebar = docClone.querySelector('#sb-exp-sidebar-body');
     if (clonedSidebar) clonedSidebar.textContent = '';
+    var clonedBars = docClone.querySelectorAll('.sb-exp-table-bar');
+    for (var b = 0; b < clonedBars.length; b++) {
+      clonedBars[b].remove();
+    }
+    var clonedFs = docClone.querySelectorAll('.sb-exp-diagram-card.is-fullscreen');
+    for (var f = 0; f < clonedFs.length; f++) {
+      clonedFs[f].classList.remove('is-fullscreen');
+    }
     var clonedInteractive = docClone.querySelectorAll('.sb-exp-diagram-viewport.is-interactive');
     for (var i = 0; i < clonedInteractive.length; i++) {
       clonedInteractive[i].classList.remove('is-interactive');
@@ -661,6 +979,7 @@ export function buildExportViewerScript(): string {
     });
   }
 
+  initTables();
   initDiagrams();
   renderComments();
 })();`;
