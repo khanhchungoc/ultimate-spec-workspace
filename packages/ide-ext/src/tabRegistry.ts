@@ -94,3 +94,36 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
     },
   };
 }
+
+export interface ReusablePanelOptions<TPanel> {
+  standalonePanel?: TPanel;
+  lastActivePanel?: TPanel;
+  customEditorPanels: Iterable<TPanel>;
+  isAlive: (panel: TPanel) => boolean;
+  getViewColumn: (panel: TPanel) => number | undefined;
+  targetViewColumn: number | undefined;
+  excludePanel?: TPanel;
+}
+
+/**
+ * Picks a live spec browser panel to reuse within `targetViewColumn`.
+ * Never reuses a panel in another editor group (such as a floating window or split pane),
+ * and returns `undefined` when `targetViewColumn` is unknown.
+ */
+export function selectReusablePanel<TPanel>(opts: ReusablePanelOptions<TPanel>): TPanel | undefined {
+  if (opts.targetViewColumn === undefined) return undefined;
+
+  const canReuse = (panel: TPanel | undefined): panel is TPanel => {
+    if (!panel || panel === opts.excludePanel) return false;
+    if (!opts.isAlive(panel)) return false;
+    return opts.getViewColumn(panel) === opts.targetViewColumn;
+  };
+
+  if (canReuse(opts.standalonePanel)) return opts.standalonePanel;
+  if (canReuse(opts.lastActivePanel)) return opts.lastActivePanel;
+  for (const panel of opts.customEditorPanels) {
+    if (canReuse(panel)) return panel;
+  }
+  return undefined;
+}
+
