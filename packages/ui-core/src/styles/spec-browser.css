@@ -8460,3 +8460,9 @@ tr.sb-comment-hover > th {
 .sb-author-uncertain:focus-visible {
   color: var(--sb-fg, inherit);
 }
+
+.sb-html-drop-active {
+  outline: 2px dashed var(--sb-accent);
+  outline-offset: -6px;
+  background: color-mix(in srgb, var(--sb-accent) 6%, transparent);
+}
