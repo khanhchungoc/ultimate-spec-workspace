@@ -766,21 +766,21 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
 
-  // Single click specs -> expands specs inline without drilling into it.
-  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
+  // Click chevron on specs -> expands specs inline without drilling into it.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
   assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
 
-  // Double click specs -> drills into specs.
-  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
+  // Single click specs name -> drills into specs.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
 
-  // Double click auth -> drills into specs/auth, hides .gitkeep under hidden toggle.
-  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')! });
+  // Single click auth name -> drills into specs/auth, hides .gitkeep under hidden toggle.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="specs/auth/.gitkeep"]'), null);
@@ -1015,14 +1015,15 @@ test('File Browser mode dives into folder on name click and expands inline on ch
   const treeEl = root.querySelector('.sb-tree')!;
 
   // Click chevron -> expands inline without diving into the folder.
-  const chevron = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"] .sb-tree-chevron')!;
+  const specsRow = treeEl.querySelector('[data-toggle-dir="specs"]')!;
+  const chevron = specsRow.querySelector('.sb-tree-chevron')!;
   treeEl.fire('click', { target: chevron });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
-  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
   assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
 
   // Click folder name -> dives into the folder.
-  const label = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"] .sb-tree-item-label')!;
+  const label = treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-item-label')!;
   treeEl.fire('click', { target: label });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));

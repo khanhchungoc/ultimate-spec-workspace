@@ -60,17 +60,65 @@ const VIEW_ONLY_IFRAME_CSS = `<style>
 .ud-save-btn,
 #editBtn,
 #saveBtn,
+#btn-present,
+#btn-save,
+.toolbar-left,
+.toolbar-right,
+.dock-area,
+#actionbar-layer,
+.edge-bar,
 button[title*="Edit" i],
 button[title*="Save" i] {
   display: none !important;
 }
 </style>`;
 
-function injectViewOnlyDiagramCss(diagramHtml: string): string {
-  if (/<\/head>/i.test(diagramHtml)) {
-    return diagramHtml.replace(/<\/head>/i, `${VIEW_ONLY_IFRAME_CSS}</head>`);
+const VIEW_ONLY_IFRAME_SCRIPT = `<script>
+(function () {
+  function lockPresentation() {
+    var b = document.getElementById('btn-present');
+    if (b && !document.body.classList.contains('presentation')) {
+      try { b.click(); } catch (e) {}
+    }
+    if (document.body && !document.body.classList.contains('presentation')) {
+      document.body.classList.add('presentation');
+    }
+    var toasts = document.querySelectorAll('.toast');
+    for (var i = 0; i < toasts.length; i++) toasts[i].remove();
   }
-  return `${VIEW_ONLY_IFRAME_CSS}${diagramHtml}`;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', lockPresentation);
+  } else {
+    lockPresentation();
+  }
+  window.addEventListener('load', lockPresentation);
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  }, true);
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.type === 'sb-diagram-refit') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '0', ctrlKey: true, bubbles: true }));
+    }
+  });
+})();
+</script>`;
+
+function injectViewOnlyDiagramCss(diagramHtml: string): string {
+  let out = diagramHtml;
+  if (/<\/head>/i.test(out)) {
+    out = out.replace(/<\/head>/i, `${VIEW_ONLY_IFRAME_CSS}</head>`);
+  } else {
+    out = `${VIEW_ONLY_IFRAME_CSS}${out}`;
+  }
+  if (/<\/body>/i.test(out)) {
+    out = out.replace(/<\/body>/i, `${VIEW_ONLY_IFRAME_SCRIPT}</body>`);
+  } else {
+    out = `${out}${VIEW_ONLY_IFRAME_SCRIPT}`;
+  }
+  return out;
 }
 
 function escapeSrcdocAttr(html: string): string {
@@ -100,14 +148,24 @@ function extractDocumentTitle(blocks: readonly SpecBlock[], fallbackBaseName: st
   return fallbackBaseName;
 }
 
-function buildDiagramCardHtml(title: string, innerHtml: string, showSvgControls: boolean): string {
-  const controls = showSvgControls
-    ? `<div class="sb-exp-diagram-controls">
-        <button type="button" class="sb-exp-btn sb-exp-btn-sm" data-exp-zoom="out" aria-label="Zoom out">-</button>
+function buildDiagramCardHtml(
+  title: string,
+  innerHtml: string,
+  showSvgControls: boolean,
+  showFullscreen = true
+): string {
+  const svgControls = showSvgControls
+    ? `<button type="button" class="sb-exp-btn sb-exp-btn-sm" data-exp-zoom="out" aria-label="Zoom out">-</button>
         <button type="button" class="sb-exp-btn sb-exp-btn-sm" data-exp-zoom="reset" aria-label="Reset zoom">Reset</button>
-        <button type="button" class="sb-exp-btn sb-exp-btn-sm" data-exp-zoom="in" aria-label="Zoom in">+</button>
-      </div>`
+        <button type="button" class="sb-exp-btn sb-exp-btn-sm" data-exp-zoom="in" aria-label="Zoom in">+</button>`
     : '';
+  const fsControl = showFullscreen
+    ? `<button type="button" class="sb-exp-btn sb-exp-btn-sm sb-exp-diagram-fs-btn" data-exp-fullscreen="toggle" aria-label="Toggle fullscreen" aria-pressed="false">Fullscreen</button>`
+    : '';
+  const controls =
+    svgControls || fsControl
+      ? `<div class="sb-exp-diagram-controls">${svgControls}${fsControl}</div>`
+      : '';
   return `<div class="sb-exp-diagram-card">
     <div class="sb-exp-diagram-head">
       <span class="sb-exp-diagram-title">${escapeHtml(title)}</span>
@@ -424,6 +482,9 @@ export async function exportMarkdownToHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(docTitle)} — Spec Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
   <style>${safeLoadedCss}\n${safeChromeCss}</style>
 </head>
 <body>
@@ -455,6 +516,11 @@ export async function exportMarkdownToHtml(
   </div>
 
   <button type="button" class="sb-exp-selection-pop" id="sb-exp-selection-pop" hidden>Comment</button>
+
+  <div class="sb-exp-table-pop" id="sb-exp-table-pop" role="toolbar" aria-label="Table comment actions" hidden>
+    <button type="button" data-exp-table-comment="cell">Comment cell</button>
+    <button type="button" data-exp-table-comment="row">Comment row</button>
+  </div>
 
   <dialog class="sb-exp-dialog" id="sb-exp-save-dialog" aria-labelledby="sb-exp-save-title">
     <form method="dialog" class="sb-exp-dialog-body" id="sb-exp-save-form">
