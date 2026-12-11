@@ -7,6 +7,13 @@ import {
   type TableData,
 } from '../markdown/parser.ts';
 import { isGherkinBlock } from '../markdown/gherkin.ts';
+import {
+  deleteFrontmatterField,
+  extractFrontmatterFieldLines,
+  parseFrontmatterLineMeta,
+  upsertFrontmatterFieldLines,
+} from '../markdown/frontmatter.ts';
+import { parseYamlFrontmatter } from '../markdown/renderer.ts';
 import { parseTableConfigComment } from '../markdown/tableCells.ts';
 
 export type DiffDisplayMode = 'sticky' | 'flash';
@@ -612,19 +619,35 @@ function alignBlocks(oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): AlignedSte
   return steps;
 }
 
+function frontmatterToTableData(block: SpecBlock): TableData | null {
+  if (block.type !== 'frontmatter') return null;
+  const { entries } = parseYamlFrontmatter(block.value ?? '');
+  if (entries.length === 0) return null;
+  return {
+    headers: ['Field', 'Value'],
+    alignments: [null, null],
+    freezeCols: 0,
+    rows: entries.map((e) => [
+      e.key,
+      e.items ? e.items.join(', ') : (e.text ?? ''),
+    ]),
+  };
+}
+
 function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks: SpecBlock[]): BlockDiffEntry | null {
   if (step.kind === 'removed') {
     const oldBlock = oldBlocks[step.oldIdx];
     if (isWidthsOnlyTableConfigBlock(oldBlock)) return null;
+    const oldTable = oldBlock.type === 'table' ? oldBlock.table : frontmatterToTableData(oldBlock);
     return {
       id: `diff-rem-${oldBlock.id}`,
       status: 'removed',
       oldBlock,
-      ...(oldBlock.type === 'table' && oldBlock.table
+      ...(oldTable
         ? {
             tableDiff: {
-              headers: [...oldBlock.table.headers],
-              rows: oldBlock.table.rows.map((r, rowIndex) => ({
+              headers: [...oldTable.headers],
+              rows: oldTable.rows.map((r, rowIndex) => ({
                 rowIndex,
                 kind: 'removed' as const,
                 key: (r[0] ?? '').trim(),
@@ -640,15 +663,16 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
   if (step.kind === 'added') {
     const newBlock = newBlocks[step.newIdx];
     if (isWidthsOnlyTableConfigBlock(newBlock)) return null;
+    const newTable = newBlock.type === 'table' ? newBlock.table : frontmatterToTableData(newBlock);
     return {
       id: `diff-add-${newBlock.id}`,
       status: 'added',
       newBlock,
-      ...(newBlock.type === 'table' && newBlock.table
+      ...(newTable
         ? {
             tableDiff: {
-              headers: [...newBlock.table.headers],
-              rows: newBlock.table.rows.map((r, rowIndex) => ({
+              headers: [...newTable.headers],
+              rows: newTable.rows.map((r, rowIndex) => ({
                 rowIndex,
                 kind: 'added' as const,
                 key: (r[0] ?? '').trim(),
@@ -675,6 +699,18 @@ function buildEntryFromStep(step: AlignedStep, oldBlocks: SpecBlock[], newBlocks
       return null;
     }
     return { id, status: 'modified', oldBlock, newBlock, tableDiff };
+  }
+
+  if (oldBlock.type === 'frontmatter' && newBlock.type === 'frontmatter') {
+    const oldTable = frontmatterToTableData(oldBlock);
+    const newTable = frontmatterToTableData(newBlock);
+    if (oldTable && newTable) {
+      const tableDiff = diffTableRows(oldTable, newTable);
+      if (tableDiff.rows.every((r) => r.kind === 'unchanged')) {
+        return null;
+      }
+      return { id, status: 'modified', oldBlock, newBlock, tableDiff };
+    }
   }
 
   if (isDiagramBlock(oldBlock) || isDiagramBlock(newBlock)) {
@@ -904,6 +940,59 @@ function projectAlignedRowToSide(
   return out;
 }
 
+function mutateFrontmatterRow(
+  lastReviewedMd: string,
+  currentMd: string,
+  entry: BlockDiffEntry,
+  targetDiffIdx: number,
+  mode: 'accept' | 'reject'
+): string {
+  const targetMd = mode === 'accept' ? lastReviewedMd : currentMd;
+  const sourceMd = mode === 'accept' ? currentMd : lastReviewedMd;
+  const diffRows = entry.tableDiff?.rows ?? [];
+  const rowDiff = diffRows[targetDiffIdx];
+  if (!rowDiff || rowDiff.kind === 'unchanged') return targetMd;
+
+  const targetBlock = mode === 'accept' ? entry.oldBlock : entry.newBlock;
+  const otherBlock = mode === 'accept' ? entry.newBlock : entry.oldBlock;
+
+  if (rowDiff.kind === 'modified') {
+    const sourceKey = (mode === 'accept' ? rowDiff.newRow?.[0] : rowDiff.oldRow?.[0]) ?? rowDiff.key;
+    const targetKey = (mode === 'accept' ? rowDiff.oldRow?.[0] : rowDiff.newRow?.[0]) ?? rowDiff.key;
+    const rawLines = extractFrontmatterFieldLines(sourceMd, sourceKey);
+    if (!rawLines) return targetMd;
+    return upsertFrontmatterFieldLines(targetMd, targetKey, rawLines);
+  }
+
+  if (
+    (mode === 'accept' && rowDiff.kind === 'removed') ||
+    (mode === 'reject' && rowDiff.kind === 'added')
+  ) {
+    const targetKey = (mode === 'accept' ? rowDiff.oldRow?.[0] : rowDiff.newRow?.[0]) ?? rowDiff.key;
+    const nextMd = deleteFrontmatterField(targetMd, targetKey);
+    if (nextMd === null) return targetMd;
+    if (parseFrontmatterLineMeta(nextMd).length === 0 && !otherBlock && targetBlock) {
+      return deleteBlockLines(targetMd, targetBlock.startLine, targetBlock.endLine);
+    }
+    return nextMd;
+  }
+
+  const sourceKey = (mode === 'accept' ? rowDiff.newRow?.[0] : rowDiff.oldRow?.[0]) ?? rowDiff.key;
+  const rawLines = extractFrontmatterFieldLines(sourceMd, sourceKey);
+  if (!rawLines) return targetMd;
+
+  const targetKeys = new Set(parseFrontmatterLineMeta(targetMd).map((m) => m.key));
+  let beforeKey: string | null = null;
+  for (let i = targetDiffIdx + 1; i < diffRows.length; i++) {
+    const candidate = (mode === 'accept' ? diffRows[i].oldRow?.[0] : diffRows[i].newRow?.[0]) ?? diffRows[i].key;
+    if (candidate && targetKeys.has(candidate)) {
+      beforeKey = candidate;
+      break;
+    }
+  }
+  return upsertFrontmatterFieldLines(targetMd, null, rawLines, beforeKey);
+}
+
 function mutateTableRow(
   lastReviewedMd: string,
   currentMd: string,
@@ -923,6 +1012,10 @@ function mutateTableRow(
 
   const rowDiff = diffRows[targetDiffIdx];
   if (rowDiff.kind === 'unchanged') return targetMd;
+
+  if (entry.oldBlock?.type === 'frontmatter' || entry.newBlock?.type === 'frontmatter') {
+    return mutateFrontmatterRow(lastReviewedMd, currentMd, entry, targetDiffIdx, mode);
+  }
 
   const targetBlock = mode === 'accept' ? entry.oldBlock : entry.newBlock;
   const otherBlock = mode === 'accept' ? entry.newBlock : entry.oldBlock;
