@@ -2,8 +2,8 @@ export interface BlockRenderKeyInput {
   id: string;
   type: string;
   raw: string;
-  startLine: number;
-  endLine: number;
+  startLine?: number;
+  endLine?: number;
   depth?: number;
   details?: string;
   startsOpen?: boolean;
@@ -11,6 +11,7 @@ export interface BlockRenderKeyInput {
   isCollapsed: boolean;
   hasDiff: boolean;
   isEditing: boolean;
+  extraKey?: string;
 }
 
 /**
@@ -18,28 +19,34 @@ export interface BlockRenderKeyInput {
  * can be reused verbatim on same-file re-renders.
  */
 export function computeBlockRenderKey(input: BlockRenderKeyInput): string {
+  const detailsSpan =
+    input.detailsEndLine && input.startLine != null
+      ? input.detailsEndLine - input.startLine
+      : (input.detailsEndLine ?? 0);
   return JSON.stringify([
     input.id,
     input.type,
     input.raw,
-    input.startLine,
-    input.endLine,
     input.depth ?? 0,
     input.details ?? '',
     input.startsOpen ?? false,
-    input.detailsEndLine ?? 0,
+    detailsSpan,
     input.isCollapsed,
     input.hasDiff,
     input.isEditing,
+    input.extraKey ?? '',
   ]);
 }
 
 export interface ReconcilableNode {
   readonly parentNode: unknown;
+  readonly nextSibling?: ReconcilableNode | null;
 }
 
 export interface ReconcilableContainer<TNode extends ReconcilableNode> {
+  readonly firstChild?: TNode | null;
   appendChild(node: TNode): TNode;
+  insertBefore?(node: TNode, ref: TNode | null): TNode;
   removeChild(node: TNode): TNode;
 }
 
@@ -56,11 +63,25 @@ export function reconcileContainerChildren<TNode extends ReconcilableNode>(
   nextChildren: readonly TNode[],
   beforeRemoveObsolete?: () => void,
 ): void {
-  for (const child of nextChildren) {
-    container.appendChild(child);
+  const nextChildrenSet = new Set<ReconcilableNode>(nextChildren);
+  if (typeof container.insertBefore === 'function' && 'firstChild' in container) {
+    let cursor: ReconcilableNode | null = container.firstChild ?? null;
+    for (const child of nextChildren) {
+      while (cursor && !nextChildrenSet.has(cursor)) {
+        cursor = cursor.nextSibling ?? null;
+      }
+      if (cursor === child) {
+        cursor = cursor.nextSibling ?? null;
+      } else {
+        container.insertBefore(child, cursor as TNode | null);
+      }
+    }
+  } else {
+    for (const child of nextChildren) {
+      container.appendChild(child);
+    }
   }
   beforeRemoveObsolete?.();
-  const nextChildrenSet = new Set(nextChildren);
   for (const oldChild of oldChildren) {
     if (!nextChildrenSet.has(oldChild) && oldChild.parentNode === container) {
       container.removeChild(oldChild);
