@@ -29,6 +29,7 @@ import {
   clearRect,
   computeColHandlePosition,
   computeInsertLayout,
+  getRowInsertEdgeSide,
   computeTableMenuPosition,
   createInsertHoverStrips,
   deleteTableCols,
@@ -136,13 +137,14 @@ export function resolveInsertTarget(
 ): { axis: 'row' | 'col'; index: number; pos: number } | null {
   if (
     pointer.x < table.left - 32 ||
-    pointer.x > table.right + 12 ||
+    pointer.x > table.right + 28 ||
     pointer.y < table.top - 28 ||
     pointer.y > table.bottom + 12
   ) {
     return null;
   }
-  const hit = findNearestTableBorder(pointer, rowRects, colRects, 10);
+  const rowEdgeSide = getRowInsertEdgeSide(pointer.x, table.left, table.right);
+  const hit = findNearestTableBorder(pointer, rowEdgeSide ? rowRects : [], colRects, 10);
   if (!hit) return null;
   if (hit.axis === 'col' && pointer.y > table.headerBottom) return null;
   return hit;
@@ -1411,7 +1413,12 @@ export function mountTableEditor(
     document.removeEventListener('keydown', onDocKeyDown, true);
     document.removeEventListener('mousemove', onDocMouseMove);
     document.removeEventListener('mouseup', onDocMouseUp);
-    (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
+    (
+      toolbar.querySelector('.sb-link-popover') ??
+      toolbar.closest('dialog[open]')?.querySelector('.sb-link-popover') ??
+      toolbar.closest('.sb-root')?.querySelector('.sb-link-popover') ??
+      document.querySelector('.sb-link-popover')
+    )?.remove();
     untrackFloatingToolbar(toolbar);
     toolbar.remove();
     if (callbacks.toolbarHost) {
@@ -1709,11 +1716,13 @@ export function mountTableEditor(
     const thead = table.querySelector('thead');
     const tableRect = table.getBoundingClientRect();
     const gridRect = gridWrap.getBoundingClientRect();
+    const gridLeft = gridRect.left;
+    const gridRight = Math.min(tableRect.right, gridRect.right);
     const headerBottom = thead?.getBoundingClientRect().bottom ?? tableRect.top;
     const bodyRows = tbody?.children;
     const hit = resolveInsertTargetFast(
       { x: e.clientX, y: e.clientY },
-      { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+      { left: gridLeft, right: gridRight, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
       bodyRows ? bodyRows.length : 0,
       (idx) => {
         const rowEl = bodyRows?.[idx] as HTMLElement | undefined;
@@ -1733,15 +1742,17 @@ export function mountTableEditor(
       return;
     }
     const wrapRect = wrap.getBoundingClientRect();
+    const side = hit.axis === 'row' ? (getRowInsertEdgeSide(e.clientX, gridLeft, gridRight) ?? 'left') : undefined;
     const layout = computeInsertLayout({
       axis: hit.axis,
       pos: hit.pos,
       tableTop: tableRect.top,
       tableBottom: tableRect.bottom,
-      gridLeft: gridRect.left,
-      gridRight: Math.min(tableRect.right, gridRect.right),
+      gridLeft,
+      gridRight,
       wrapLeft: wrapRect.left,
       wrapTop: wrapRect.top,
+      side,
     });
     activeInsertMarker = hit;
     insertMarkerBtn.dataset.axis = hit.axis;
@@ -2293,14 +2304,20 @@ export function mountTableEditor(
         }
       }
 
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const cols = headers.length;
         const total = gridRowCount() * cols;
         const cur = activeCell ?? (editCell ? cellPosOf(editCell) : null);
         if (!cur || total === 0) return;
         e.preventDefault();
-        const next = (cur.row * cols + cur.col + (e.shiftKey ? -1 : 1) + total) % total;
-        const nextPos = { row: Math.floor(next / cols), col: next % cols };
+        const curIndex = cur.row * cols + cur.col;
+        const nextIndex = curIndex + (e.shiftKey ? -1 : 1);
+        if (nextIndex < 0 || nextIndex >= total) {
+          stopEdit();
+          commit();
+          return;
+        }
+        const nextPos = { row: Math.floor(nextIndex / cols), col: nextIndex % cols };
         stopEdit();
         selectCell(nextPos);
         const nextCell = cellAt(nextPos);

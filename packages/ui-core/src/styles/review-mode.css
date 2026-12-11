@@ -303,8 +303,46 @@ img.sb-review-noted,
 /* Hint that images and diagrams can be boxed in review mode. */
 .sb-review-mode img.spec-inline-img,
 .sb-review-mode .sb-image-preview img,
-.sb-review-mode .sb-diagram-card {
+.sb-review-mode .sb-diagram-card,
+.sb-review-mode .sb-diagram-shield {
   cursor: crosshair;
+}
+
+/* Keep standalone diagram shields active in Citation Mode so clicks/snips are intercepted,
+   while allowing hover/focus access to the floating toolbar and fullscreen button. */
+.sb-root.sb-review-mode .sb-diagram-card:not(.sb-diagram-fullscreen) .sb-diagram-shield.is-off {
+  display: block !important;
+}
+
+.sb-root.sb-review-mode .sb-diagram-shield-hint {
+  display: none;
+}
+
+.sb-root.sb-review-mode .sb-diagram-card:hover .sb-diagram-floating-toolbar:not(:empty),
+.sb-root.sb-review-mode .sb-diagram-card:focus-within .sb-diagram-floating-toolbar:not(:empty) {
+  display: flex;
+}
+
+.sb-root.sb-review-mode .sb-diagram-card:hover .sb-diagram-fullscreen-btn,
+.sb-root.sb-review-mode .sb-diagram-card:focus-within .sb-diagram-fullscreen-btn,
+.sb-root.sb-review-mode .sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 0.85;
+  pointer-events: auto;
+}
+
+.sb-root.sb-review-mode .sb-diagram-fullscreen-btn:hover,
+.sb-root.sb-review-mode .sb-diagram-fullscreen-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-root.sb-review-mode .sb-diagram-floating-toolbar:not(:empty) {
+    display: flex;
+  }
+}
+
+.sb-root.sb-review-mode .sb-diagram-resize-handle {
+  display: none;
 }
 
 .sb-review-textarea {

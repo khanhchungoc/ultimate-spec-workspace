@@ -121,10 +121,37 @@ im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }catch(e){reply(d.id,null,String(e&&e.message||e));}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-snip-capture'||e.source!==p)return;snip(d);});
 function size(){try{var st=document.getElementById('stage'),k=st&&st.firstElementChild,v=document.getElementById('viewport');
-if(!k||!v||!/scale\\(/.test(st.style.transform||''))return;
+if(!k||!v)return;
 var vr=v.getBoundingClientRect(),d=document.querySelector('.dock-area'),band=0;
-if(d&&getComputedStyle(d).display!=='none')band=Math.max(0,vr.bottom-d.getBoundingClientRect().top);
-if(k.offsetHeight>0)p.postMessage({type:'sb-diagram-size',contentW:k.offsetWidth,contentH:k.offsetHeight,chrome:Math.max(0,innerHeight-vr.height)+band},'*');}catch(e){}}
+if(d&&typeof getComputedStyle==='function'&&getComputedStyle(d).display!=='none')band=Math.max(0,vr.bottom-d.getBoundingClientRect().top);
+var vpChrome=Math.max(0,innerHeight-vr.height),w=0,h=0,ch=0,unscaled=false;
+if(/scale\\(/.test(st.style.transform||'')){
+if(!(k.offsetHeight>0))return;
+w=k.offsetWidth;h=k.offsetHeight;ch=vpChrome+band;
+}else{
+unscaled=true;
+var kr=typeof k.getBoundingClientRect==='function'?k.getBoundingClientRect():null;
+var insetChrome=kr&&kr.height>0&&vr.height>0?Math.max(0,kr.top-vr.top)+Math.max(0,vr.bottom-kr.bottom):0;
+ch=vpChrome+Math.max(band,insetChrome);
+var gh=document.getElementById('gantt-header'),gb=document.getElementById('gantt-body'),tl=document.getElementById('gantt-timeline');
+if(gb&&k.getAttribute&&k.getAttribute('data-mode')==='table'){
+var tv=document.getElementById('gantt-table-view');
+h=(tv&&tv.scrollHeight)||k.scrollHeight||k.offsetHeight||st.scrollHeight||0;
+}else if(gb){
+var bh=(gb.style&&parseFloat(gb.style.height))||0;
+if(!(bh>0)){var rows=k.querySelectorAll?k.querySelectorAll('.gantt-tree-row'):[];if(rows&&rows.length)bh=rows.length*44;else bh=gb.scrollHeight||gb.offsetHeight||0;}
+var hh=(gh&&gh.offsetHeight)||58,hs=(tl&&tl.scrollWidth>tl.clientWidth+1)?16:0;
+h=hh+bh+hs;
+}else{
+h=Math.max(k.scrollHeight||0,k.offsetHeight||0,st.scrollHeight||0);
+if(!(h>0)&&kr&&kr.height>0)h=kr.height;
+}
+if(!(h>0))return;
+}
+var msg={type:'sb-diagram-size',contentH:h,chrome:ch};
+if(w>0)msg.contentW=w;
+if(unscaled)msg.unscaled=true;
+p.postMessage(msg,'*');}catch(e){}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-refit'||e.source!==p)return;
 document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles:true}));});
 function start(){requestAnimationFrame(function(){requestAnimationFrame(function(){go();size();});});}
@@ -204,6 +231,7 @@ export interface DiagramFitBounds {
   maxWidth?: number;
   viewportHeight?: number;
   zoom?: number;
+  unscaled?: boolean;
 }
 
 export interface DiagramFitResult {
@@ -251,7 +279,9 @@ export function iframeFitSize(
   const minH = Math.min(MIN_FRAME_HEIGHT, maxH);
 
   if (!hasWidth) {
-    const rawH = iframeFitHeight(contentH, chrome, zoom);
+    const rawH = bounds?.unscaled
+      ? Math.ceil(contentH + chrome)
+      : iframeFitHeight(contentH, chrome, zoom);
     return {
       height: Math.max(minH, Math.min(maxH, rawH)),
       isPortrait: false,
@@ -322,6 +352,20 @@ export function attachDiagramInteraction(
   shield.appendChild(hint);
   card.appendChild(shield);
 
+  const resizeHandle =
+    !options?.alwaysInteractive && options?.fitFrame !== false
+      ? doc.createElement('div')
+      : null;
+  if (resizeHandle) {
+    resizeHandle.className = 'sb-diagram-resize-handle';
+    resizeHandle.setAttribute('role', 'separator');
+    resizeHandle.setAttribute('aria-orientation', 'horizontal');
+    resizeHandle.setAttribute('aria-label', 'Resize diagram height');
+    resizeHandle.setAttribute('title', 'Drag to resize height (double-click to reset)');
+    resizeHandle.tabIndex = 0;
+    card.appendChild(resizeHandle);
+  }
+
   const win = doc.defaultView;
   let ro: ResizeObserver | null = null;
   let observed: HTMLElement | null = null;
@@ -375,7 +419,11 @@ export function attachDiagramInteraction(
 
   const onShieldClick = () => apply('activate');
   const onCardClick = (e: Event) => {
-    if (!state.active && !(toolbar && toolbar.contains(e.target as Node))) {
+    if (
+      !state.active &&
+      !(toolbar && toolbar.contains(e.target as Node)) &&
+      !(resizeHandle && resizeHandle.contains(e.target as Node))
+    ) {
       apply('activate');
     }
   };
@@ -395,7 +443,8 @@ export function attachDiagramInteraction(
     if (card.contains(e.target as Node)) apply('focus-in');
     else if (state.active) apply('focus-out');
   };
-  let lastSize: { contentW?: number; contentH: number; chrome: number } | null = null;
+  let lastSize: { contentW?: number; contentH: number; chrome: number; unscaled?: boolean } | null = null;
+  let userResized = false;
 
   const postRefit = (target: HTMLIFrameElement | null) => {
     try {
@@ -406,23 +455,129 @@ export function attachDiagramInteraction(
   };
 
   const applyFit = (
-    size: { contentW?: number; contentH: number; chrome: number },
+    size: { contentW?: number; contentH: number; chrome: number; unscaled?: boolean },
     target: HTMLIFrameElement
   ): boolean => {
     if (card.classList.contains('sb-diagram-fullscreen')) return false;
     const parentWidth = card.parentElement?.clientWidth ?? 0;
     const maxWidth = (parentWidth > 0 ? parentWidth : card.clientWidth) || undefined;
     const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || undefined;
-    const fit = iframeFitSize(size.contentW, size.contentH, size.chrome, { maxWidth, viewportHeight });
+    const fit = iframeFitSize(size.contentW, size.contentH, size.chrome, {
+      maxWidth,
+      viewportHeight,
+      unscaled: size.unscaled,
+    });
     const nextHeight = `${fit.height}px`;
     const nextMaxWidth =
       fit.width !== undefined && (maxWidth === undefined || fit.width < maxWidth) ? `${fit.width}px` : '';
-    const changed = target.style.height !== nextHeight || card.style.maxWidth !== nextMaxWidth;
-    target.style.height = nextHeight;
+    const heightChanged = !userResized && target.style.height !== nextHeight;
+    const widthChanged = card.style.maxWidth !== nextMaxWidth;
+    if (!userResized) {
+      target.style.height = nextHeight;
+    }
     card.style.maxWidth = nextMaxWidth;
     card.classList.toggle('sb-diagram-fitted', nextMaxWidth !== '');
     card.classList.toggle('sb-diagram-portrait', fit.isPortrait);
-    return changed;
+    return heightChanged || widthChanged;
+  };
+
+  const MIN_MANUAL_HEIGHT = 180;
+  const maxManualHeight = () => {
+    const vpH = win?.innerHeight || doc.documentElement?.clientHeight || 900;
+    return Math.max(1200, Math.floor(vpH * 1.5));
+  };
+  const clampManualHeight = (h: number) =>
+    Math.max(MIN_MANUAL_HEIGHT, Math.min(maxManualHeight(), Math.round(h)));
+  const getCurrentHeight = (target: HTMLElement): number => {
+    const inline = parseFloat(target.style.height || '');
+    if (Number.isFinite(inline) && inline > 0) return inline;
+    const rectH =
+      typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect().height : 0;
+    if (Number.isFinite(rectH) && rectH > 0) return rectH;
+    if (typeof target.offsetHeight === 'number' && target.offsetHeight > 0) return target.offsetHeight;
+    return MIN_FRAME_HEIGHT;
+  };
+  const applyManualHeight = (nextH: number) => {
+    const target = getTarget();
+    if (!target) return;
+    target.style.height = `${clampManualHeight(nextH)}px`;
+    target.style.maxHeight = 'none';
+    userResized = true;
+    card.classList.add('is-user-resized');
+    sync();
+  };
+  const resetManualHeight = () => {
+    userResized = false;
+    card.classList.remove('is-user-resized');
+    const target = getTarget() as HTMLIFrameElement | null;
+    if (!target) return;
+    target.style.maxHeight = '';
+    if (options?.fitFrame && lastSize) {
+      applyFit(lastSize, target);
+      if (!state.active) postRefit(target);
+    } else {
+      target.style.height = '';
+    }
+    sync();
+  };
+
+  let resizeDrag: { pointerId: number; startY: number; startH: number } | null = null;
+  const onResizePointerDown = (e: PointerEvent) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const target = getTarget();
+    if (!target || card.classList.contains('sb-diagram-fullscreen')) return;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    resizeDrag = {
+      pointerId: e.pointerId ?? 0,
+      startY: e.clientY,
+      startH: getCurrentHeight(target),
+    };
+    card.classList.add('is-resizing');
+    try {
+      resizeHandle?.setPointerCapture?.(resizeDrag.pointerId);
+    } catch {
+      // Ignore synthetic pointer events without active pointerId.
+    }
+  };
+  const onResizePointerMove = (e: PointerEvent) => {
+    if (!resizeDrag) return;
+    if (e.pointerId !== undefined && e.pointerId !== resizeDrag.pointerId) return;
+    applyManualHeight(resizeDrag.startH + (e.clientY - resizeDrag.startY));
+  };
+  const onResizePointerUp = (e: PointerEvent) => {
+    if (!resizeDrag) return;
+    if (e.pointerId !== undefined && e.pointerId !== resizeDrag.pointerId) return;
+    const pid = resizeDrag.pointerId;
+    resizeDrag = null;
+    card.classList.remove('is-resizing');
+    try {
+      resizeHandle?.releasePointerCapture?.(pid);
+    } catch {
+      // Ignore if pointer capture is inactive.
+    }
+  };
+  const onResizeDblClick = (e: Event) => {
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    resetManualHeight();
+  };
+  const onResizeKeyDown = (e: KeyboardEvent) => {
+    const target = getTarget();
+    if (!target || card.classList.contains('sb-diagram-fullscreen')) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      applyManualHeight(getCurrentHeight(target) + (e.shiftKey ? 80 : 24));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      applyManualHeight(getCurrentHeight(target) - (e.shiftKey ? 80 : 24));
+    } else if (e.key === 'Enter' || e.key === 'Home') {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      resetManualHeight();
+    }
   };
 
   const onMessage = (e: MessageEvent) => {
@@ -435,24 +590,25 @@ export function attachDiagramInteraction(
     }
     else if (type === 'sb-diagram-ready') target.style.visibility = '';
     else if (type === 'sb-diagram-size' && options?.fitFrame) {
-      const { contentW, contentH, chrome } = e.data as {
+      const { contentW, contentH, chrome, unscaled } = e.data as {
         contentW?: unknown;
         contentH?: unknown;
         chrome?: unknown;
+        unscaled?: unknown;
       };
       if (typeof contentH !== 'number' || typeof chrome !== 'number') return;
       if (!(contentH > 0) || !(chrome >= 0) || !isFinite(contentH + chrome)) return;
       const validW = typeof contentW === 'number' && Number.isFinite(contentW) && contentW > 0 ? contentW : undefined;
-      lastSize = { contentW: validW, contentH, chrome };
+      lastSize = { contentW: validW, contentH, chrome, unscaled: unscaled === true };
       applyFit(lastSize, target);
-      postRefit(target);
+      if (!state.active) postRefit(target);
       sync();
     }
   };
   const onResize = () => {
     if (options?.fitFrame && lastSize) {
       const target = getTarget() as HTMLIFrameElement | null;
-      if (target && applyFit(lastSize, target)) {
+      if (target && applyFit(lastSize, target) && !state.active) {
         postRefit(target);
       }
     }
@@ -493,6 +649,17 @@ export function attachDiagramInteraction(
 
   shield.addEventListener('click', onShieldClick);
   shield.addEventListener('keydown', onShieldKey);
+  if (resizeHandle) {
+    resizeHandle.addEventListener('pointerdown', onResizePointerDown as EventListener);
+    resizeHandle.addEventListener('pointermove', onResizePointerMove as EventListener);
+    resizeHandle.addEventListener('pointerup', onResizePointerUp as EventListener);
+    resizeHandle.addEventListener('pointercancel', onResizePointerUp as EventListener);
+    resizeHandle.addEventListener('dblclick', onResizeDblClick);
+    resizeHandle.addEventListener('keydown', onResizeKeyDown as EventListener);
+    doc.addEventListener('pointermove', onResizePointerMove as EventListener);
+    doc.addEventListener('pointerup', onResizePointerUp as EventListener);
+    doc.addEventListener('pointercancel', onResizePointerUp as EventListener);
+  }
   card.addEventListener('click', onCardClick);
   card.addEventListener('pointerenter', onPointerEnter);
   card.addEventListener('pointerleave', onPointerLeave);
@@ -514,6 +681,19 @@ export function attachDiagramInteraction(
     destroy() {
       ro?.disconnect();
       classObserver?.disconnect();
+      card.classList.remove('is-resizing');
+      if (resizeHandle) {
+        resizeHandle.removeEventListener?.('pointerdown', onResizePointerDown as EventListener);
+        resizeHandle.removeEventListener?.('pointermove', onResizePointerMove as EventListener);
+        resizeHandle.removeEventListener?.('pointerup', onResizePointerUp as EventListener);
+        resizeHandle.removeEventListener?.('pointercancel', onResizePointerUp as EventListener);
+        resizeHandle.removeEventListener?.('dblclick', onResizeDblClick);
+        resizeHandle.removeEventListener?.('keydown', onResizeKeyDown as EventListener);
+        resizeHandle.remove?.();
+        doc.removeEventListener('pointermove', onResizePointerMove as EventListener);
+        doc.removeEventListener('pointerup', onResizePointerUp as EventListener);
+        doc.removeEventListener('pointercancel', onResizePointerUp as EventListener);
+      }
       card.removeEventListener('click', onCardClick);
       card.removeEventListener('pointerenter', onPointerEnter);
       card.removeEventListener('pointerleave', onPointerLeave);

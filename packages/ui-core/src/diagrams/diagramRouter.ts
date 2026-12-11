@@ -399,6 +399,212 @@ interface HostBridgeOptions {
   onDirtyChange: (dirty: boolean) => void;
 }
 
+function cleanSvgText(raw: string | null | undefined): string {
+  return String(raw ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function getSvgClassTokens(el: Element): string[] {
+  const attr = typeof el.getAttribute === 'function' ? el.getAttribute('class') : null;
+  if (typeof attr === 'string' && attr.trim()) {
+    return attr.trim().split(/\s+/);
+  }
+  const rawClassName = (el as { className?: unknown }).className;
+  if (typeof rawClassName === 'string' && rawClassName.trim()) {
+    return rawClassName.trim().split(/\s+/);
+  }
+  return [];
+}
+
+function hasSvgClass(el: Element, cls: string): boolean {
+  if (el.classList && typeof el.classList.contains === 'function' && el.classList.contains(cls)) {
+    return true;
+  }
+  return getSvgClassTokens(el).includes(cls);
+}
+
+function isSvgTag(el: Element, tag: string): boolean {
+  return typeof el.tagName === 'string' && el.tagName.toLowerCase() === tag;
+}
+
+function classifyRegularMermaidElement(el: Element, roleDesc: string): string | null {
+  if (hasSvgClass(el, 'statediagram-state')) return 'state';
+  if (hasSvgClass(el, 'statediagram-cluster')) return 'group';
+  if (roleDesc.includes('statediagram') && isSvgTag(el, 'g') && hasSvgClass(el, 'node')) return 'state';
+
+  if (isSvgTag(el, 'g') && hasSvgClass(el, 'classGroup')) return 'class';
+  if (roleDesc.includes('class') && isSvgTag(el, 'g') && hasSvgClass(el, 'node')) return 'class';
+
+  if (
+    hasSvgClass(el, 'pieCircle') ||
+    hasSvgClass(el, 'legend') ||
+    (isSvgTag(el, 'text') && hasSvgClass(el, 'slice'))
+  ) {
+    return 'slice';
+  }
+
+  if (hasSvgClass(el, 'edgeLabel') || hasSvgClass(el, 'edge-label') || hasSvgClass(el, 'messageText')) {
+    return 'edge';
+  }
+
+  if (hasSvgClass(el, 'cluster')) return 'group';
+  if (hasSvgClass(el, 'node') || hasSvgClass(el, 'mindmap-node')) return 'node';
+
+  if (
+    hasSvgClass(el, 'section') ||
+    hasSvgClass(el, 'task') ||
+    hasSvgClass(el, 'timeline-node') ||
+    hasSvgClass(el, 'quadrant') ||
+    hasSvgClass(el, 'kanban-card')
+  ) {
+    return 'item';
+  }
+
+  return null;
+}
+
+const REGULAR_MERMAID_CANDIDATE_SELECTOR = [
+  '.statediagram-state',
+  '.statediagram-cluster',
+  'g.classGroup',
+  '.pieCircle',
+  '.legend',
+  'text.slice',
+  '.edgeLabel',
+  '.edge-label',
+  '.messageText',
+  'g.cluster',
+  '.cluster',
+  'g.node',
+  '.node',
+  '.mindmap-node',
+  '.section',
+  '.task',
+  '.timeline-node',
+  '.quadrant',
+  '.kanban-card',
+].join(', ');
+
+/** Normalizes picked diagram citation labels (separates Sequence step numbers and collapses whitespace). */
+export function normalizePickedDiagramItem(item: PickedDiagramItem): PickedDiagramItem {
+  let label = cleanSvgText(item.label);
+  if (item.kind === 'msg') {
+    label = label.replace(/^(\d+)([^\d\s.:)].*)$/, '$1: $2');
+  }
+  return {
+    kind: item.kind,
+    itemId: item.itemId,
+    label,
+  };
+}
+
+/** Picks an individual element from a standard Mermaid-rendered SVG at viewport coordinates `(clientX, clientY)`. */
+export function pickRegularMermaidItemAt(
+  svgEl: SVGSVGElement,
+  clientX: number,
+  clientY: number
+): PickedDiagramItem | null {
+  if (!svgEl) return null;
+  const roleDesc = cleanSvgText(svgEl.getAttribute?.('aria-roledescription')).toLowerCase();
+  const doc = svgEl.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+
+  const hits: Element[] = [];
+  if (doc && typeof doc.elementsFromPoint === 'function') {
+    for (const el of doc.elementsFromPoint(clientX, clientY)) {
+      if (el && el !== svgEl && (typeof svgEl.contains !== 'function' || svgEl.contains(el))) {
+        hits.push(el);
+      }
+    }
+  } else if (doc && typeof doc.elementFromPoint === 'function') {
+    const el = doc.elementFromPoint(clientX, clientY);
+    if (el && el !== svgEl && (typeof svgEl.contains !== 'function' || svgEl.contains(el))) {
+      hits.push(el);
+    }
+  }
+
+  let matched: Element | null = null;
+  let kind: string | null = null;
+
+  for (const hit of hits) {
+    let cur: Element | null = hit;
+    while (cur && cur !== svgEl) {
+      const k = classifyRegularMermaidElement(cur, roleDesc);
+      if (k) {
+        matched = cur;
+        kind = k;
+        break;
+      }
+      cur = cur.parentElement ?? ((cur.parentNode as Element | null) ?? null);
+    }
+    if (matched) break;
+  }
+
+  if (!matched && typeof svgEl.querySelectorAll === 'function') {
+    const candidates = Array.from(svgEl.querySelectorAll(REGULAR_MERMAID_CANDIDATE_SELECTOR));
+    let bestArea = Infinity;
+    for (const cand of candidates) {
+      if (typeof cand.getBoundingClientRect !== 'function') continue;
+      const r = cand.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) continue;
+      if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) continue;
+      const k = classifyRegularMermaidElement(cand, roleDesc);
+      if (!k) continue;
+      const area = r.width * r.height;
+      if (area < bestArea) {
+        bestArea = area;
+        matched = cand;
+        kind = k;
+      }
+    }
+  }
+
+  if (!matched || !kind) return null;
+
+  const rawId = cleanSvgText(matched.getAttribute?.('data-id') || matched.getAttribute?.('id'));
+  let label = '';
+  let itemId = rawId;
+
+  if (kind === 'slice') {
+    const circles = typeof svgEl.querySelectorAll === 'function' ? Array.from(svgEl.querySelectorAll('.pieCircle')) : [];
+    const legends = typeof svgEl.querySelectorAll === 'function' ? Array.from(svgEl.querySelectorAll('.legend')) : [];
+    const sliceTexts = typeof svgEl.querySelectorAll === 'function' ? Array.from(svgEl.querySelectorAll('text.slice')) : [];
+
+    let idx = -1;
+    if (hasSvgClass(matched, 'pieCircle')) idx = circles.indexOf(matched);
+    else if (hasSvgClass(matched, 'legend')) idx = legends.indexOf(matched);
+    else idx = sliceTexts.indexOf(matched);
+
+    const aria = cleanSvgText(matched.getAttribute?.('aria-label') || matched.getAttribute?.('data-label'));
+    const legendText = idx >= 0 && legends[idx] ? cleanSvgText(legends[idx].textContent) : '';
+    const pctText = idx >= 0 && sliceTexts[idx] ? cleanSvgText(sliceTexts[idx].textContent) : '';
+    const ownText = cleanSvgText(matched.textContent);
+
+    if (aria) {
+      label = aria;
+    } else if (legendText && pctText && !legendText.includes(pctText)) {
+      label = `${legendText} (${pctText})`;
+    } else {
+      label = legendText || pctText || ownText;
+    }
+    if (!itemId) itemId = idx >= 0 ? `slice-${idx}` : 'slice';
+  } else if (kind === 'class') {
+    const titleEl = typeof matched.querySelector === 'function'
+      ? matched.querySelector('.classTitle, .title')
+      : null;
+    label =
+      cleanSvgText(matched.getAttribute?.('aria-label')) ||
+      cleanSvgText(titleEl?.textContent) ||
+      cleanSvgText(matched.textContent);
+  } else {
+    label = cleanSvgText(matched.getAttribute?.('aria-label')) || cleanSvgText(matched.textContent);
+  }
+
+  if (!label && !rawId) return null;
+  if (!label) label = rawId;
+  if (!itemId) itemId = label;
+
+  return normalizePickedDiagramItem({ kind, itemId, label });
+}
+
 /** Host side of Host Contract v1 for one diagram iframe. */
 function createHostBridge(opts: HostBridgeOptions) {
   let hosted = false;
@@ -485,7 +691,11 @@ function createHostBridge(opts: HostBridgeOptions) {
           const item = msg.item as Partial<PickedDiagramItem> | null | undefined;
           done(
             item && typeof item.kind === 'string' && typeof item.itemId === 'string'
-              ? { kind: item.kind, itemId: item.itemId, label: String(item.label ?? '') }
+              ? normalizePickedDiagramItem({
+                  kind: item.kind,
+                  itemId: item.itemId,
+                  label: String(item.label ?? ''),
+                })
               : null
           );
           break;
@@ -1115,7 +1325,14 @@ function mountMermaidDiagram(
     isDirty: bridge.isDirty,
     isHosted: bridge.isHosted,
     requestSave: bridge.requestSave,
-    pickItemAt: bridge.pickItemAt,
+    pickItemAt(clientX: number, clientY: number): Promise<PickedDiagramItem | null> {
+      if (ultimateIframe) {
+        return bridge.pickItemAt(clientX, clientY);
+      }
+      if (!renderedSvg) return Promise.resolve(null);
+      const svgEl = (stage.firstElementChild ?? stage.children?.[0] ?? null) as SVGSVGElement | null;
+      return Promise.resolve(svgEl ? pickRegularMermaidItemAt(svgEl, clientX, clientY) : null);
+    },
     updateContent(nextContent: string) {
       sourceCode = nextContent;
       renderCurrent();

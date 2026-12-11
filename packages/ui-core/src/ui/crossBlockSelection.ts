@@ -4,12 +4,21 @@ import type { CrossBlockBoundaryEdit } from '../markdown/crossBlockEdit.ts';
 import type { ActiveInlineFormats, InlineFormatCommand } from './actionBar.ts';
 
 export const UI_CHROME_SELECTOR =
-  '.sb-block-gutter, .sb-insert-line, .sb-collapse-btn, .sb-heading-copy-btn, .sb-comment-body-badge, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-table-insert-marker, .sb-diagram-floating-toolbar, .sb-raw-textarea, .sb-editor-toolbar, .sb-diff-header';
+  '.sb-block-gutter, .sb-insert-line, .sb-collapse-btn, .sb-heading-copy-btn, .sb-comment-body-badge, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-table-insert-marker, .sb-diagram-floating-toolbar, .sb-raw-textarea, .sb-editor-toolbar, .sb-diff-header, .sb-gherkin-actions, .sb-diagram-lazy-header';
+
+const START_TO_START = 0;
+const START_TO_END = 1;
+const END_TO_END = 2;
+const END_TO_START = 3;
 
 export interface SelectedBlockSlice {
   blockEl: HTMLElement;
   block: SpecBlock;
   blockIdx: number;
+}
+
+export interface GetSelectedBlockSlicesOptions {
+  includeHidden?: boolean;
 }
 
 const FORMAT_TAG_MAP: Record<'bold' | 'italic' | 'underline' | 'strikethrough' | 'code', { primary: string; aliases: string[] }> = {
@@ -41,7 +50,11 @@ export function getEditableContentRoot(blockEl: HTMLElement, blockType: SpecBloc
     case 'list':
       return blockEl;
     case 'code':
-      return blockEl.querySelector('pre.spec-code code') as HTMLElement | null;
+      return (
+        (blockEl.querySelector('pre.spec-code code') as HTMLElement | null) ??
+        (blockEl.querySelector('.spec-table-wrap table') as HTMLElement | null) ??
+        (blockEl.querySelector('table') as HTMLElement | null)
+      );
     default:
       return null;
   }
@@ -65,7 +78,13 @@ function getIntersectionBounds(blockEl: HTMLElement, blockType: SpecBlockType): 
 }
 
 function doesRangeIntersectContent(range: Range, blockEl: HTMLElement, blockType: SpecBlockType): boolean {
-  if (!range.intersectsNode(blockEl)) return false;
+  if (typeof range.intersectsNode === 'function' && !range.intersectsNode(blockEl)) return false;
+  const common = range.commonAncestorContainer;
+  const commonEl = common ? (common.nodeType === 1 ? (common as HTMLElement) : common.parentElement) : null;
+  if (commonEl && commonEl.closest?.(UI_CHROME_SELECTOR)) {
+    const chromeAnc = commonEl.closest(UI_CHROME_SELECTOR);
+    if (chromeAnc && blockEl !== chromeAnc) return false;
+  }
   const bounds = getIntersectionBounds(blockEl, blockType);
   if (!bounds) return false;
   const doc = blockEl.ownerDocument;
@@ -77,27 +96,32 @@ function doesRangeIntersectContent(range: Range, blockEl: HTMLElement, blockType
     nodeRange.selectNodeContents(bounds.startNode);
   }
   // range starts at or after content end -> not selected
-  if (range.compareBoundaryPoints(Range.END_TO_START, nodeRange) >= 0) return false;
+  if (range.compareBoundaryPoints(END_TO_START, nodeRange) >= 0) return false;
   // range ends at or before content start -> not selected
-  if (range.compareBoundaryPoints(Range.START_TO_END, nodeRange) <= 0) return false;
+  if (range.compareBoundaryPoints(START_TO_END, nodeRange) <= 0) return false;
   return true;
 }
 
 /**
- * Returns visible `.sb-block` slices in document order whose actual content intersects `range`.
+ * Returns `.sb-block` slices in document order whose actual content intersects `range`.
+ * Skips `.sb-section-hidden` blocks unless `options.includeHidden` is true.
  */
 export function getSelectedBlockSlices(
   docEl: HTMLElement,
   blocks: SpecBlock[],
-  range: Range
+  range: Range,
+  options?: GetSelectedBlockSlicesOptions
 ): SelectedBlockSlice[] {
   const byId = new Map<string, { block: SpecBlock; idx: number }>();
   blocks.forEach((block, idx) => byId.set(block.id, { block, idx }));
 
+  const selector = options?.includeHidden
+    ? '.sb-block[data-block-id]'
+    : '.sb-block[data-block-id]:not(.sb-section-hidden)';
   const slices: SelectedBlockSlice[] = [];
-  const blockEls = Array.from(docEl.querySelectorAll('.sb-block[data-block-id]:not(.sb-section-hidden)')) as HTMLElement[];
+  const blockEls = Array.from(docEl.querySelectorAll(selector)) as HTMLElement[];
   for (const blockEl of blockEls) {
-    const id = blockEl.dataset.blockId;
+    const id = blockEl.dataset?.blockId ?? blockEl.getAttribute?.('data-block-id');
     if (!id) continue;
     const entry = byId.get(id);
     if (!entry) continue;
@@ -108,12 +132,31 @@ export function getSelectedBlockSlices(
   return slices;
 }
 
+/**
+ * Returns `.sb-block.sb-section-hidden` elements lying between `startBlockId` and `endBlockId`
+ * (inclusive) in DOM order so callers can auto-expand or include them before cross-block edits.
+ */
+export function findHiddenBlocksInRange(
+  docEl: HTMLElement,
+  startBlockId: string,
+  endBlockId: string
+): HTMLElement[] {
+  const allBlocks = Array.from(docEl.querySelectorAll('.sb-block[data-block-id]')) as HTMLElement[];
+  const getId = (el: HTMLElement) => el.dataset?.blockId ?? el.getAttribute?.('data-block-id') ?? '';
+  const startIdx = allBlocks.findIndex((el) => getId(el) === startBlockId);
+  const endIdx = allBlocks.findIndex((el) => getId(el) === endBlockId);
+  if (startIdx < 0 || endIdx < 0) return [];
+  const lo = Math.min(startIdx, endIdx);
+  const hi = Math.max(startIdx, endIdx);
+  return allBlocks.slice(lo, hi + 1).filter((el) => el.classList.contains('sb-section-hidden'));
+}
+
 function stripUiChrome(root: DocumentFragment | HTMLElement): void {
   const els = Array.from(root.querySelectorAll(UI_CHROME_SELECTOR));
   for (const el of els) el.remove();
 }
 
-function collectVisibleTextNodes(root: Node): Text[] {
+function collectVisibleTextNodes(root: Node, skipSelector?: string): Text[] {
   const out: Text[] = [];
   const doc = root.ownerDocument ?? document;
   if (typeof doc.createTreeWalker === 'function') {
@@ -121,6 +164,7 @@ function collectVisibleTextNodes(root: Node): Text[] {
       acceptNode(node) {
         const parent = node.parentElement;
         if (parent?.closest(UI_CHROME_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        if (skipSelector && parent?.closest(skipSelector)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       },
     });
@@ -139,6 +183,7 @@ function collectVisibleTextNodes(root: Node): Text[] {
     if (n.nodeType === 1) {
       const el = n as HTMLElement;
       if (el.matches?.(UI_CHROME_SELECTOR)) return;
+      if (skipSelector && el.matches?.(skipSelector)) return;
       for (const c of Array.from(el.childNodes)) walk(c);
     }
   };
@@ -336,18 +381,18 @@ function createClampedBoundaryFragment(
   const partRange = doc.createRange();
   if (side === 'start') {
     partRange.setStart(fullRange.startContainer, fullRange.startOffset);
-    if (range.compareBoundaryPoints(Range.START_TO_START, fullRange) <= 0) {
+    if (range.compareBoundaryPoints(START_TO_START, fullRange) <= 0) {
       partRange.setEnd(fullRange.startContainer, fullRange.startOffset);
-    } else if (range.compareBoundaryPoints(Range.START_TO_END, fullRange) >= 0) {
+    } else if (range.compareBoundaryPoints(END_TO_START, fullRange) >= 0) {
       partRange.setEnd(fullRange.endContainer, fullRange.endOffset);
     } else {
       partRange.setEnd(range.startContainer, range.startOffset);
     }
   } else {
     partRange.setEnd(fullRange.endContainer, fullRange.endOffset);
-    if (range.compareBoundaryPoints(Range.END_TO_END, fullRange) >= 0) {
+    if (range.compareBoundaryPoints(END_TO_END, fullRange) >= 0) {
       partRange.setStart(fullRange.endContainer, fullRange.endOffset);
-    } else if (range.compareBoundaryPoints(Range.END_TO_START, fullRange) <= 0) {
+    } else if (range.compareBoundaryPoints(START_TO_END, fullRange) <= 0) {
       partRange.setStart(fullRange.startContainer, fullRange.startOffset);
     } else {
       partRange.setStart(range.endContainer, range.endOffset);
@@ -357,6 +402,75 @@ function createClampedBoundaryFragment(
   const frag = partRange.cloneContents();
   stripUiChrome(frag);
   return { frag, contentRoot };
+}
+
+function extractTableBoundaryEdit(
+  blockEl: HTMLElement,
+  block: SpecBlock,
+  blockIdx: number,
+  range: Range,
+  side: 'start' | 'end'
+): CrossBlockBoundaryEdit {
+  const empty: CrossBlockBoundaryEdit = {
+    blockIdx,
+    hasSurvivingContent: false,
+    survivingMarkdown: '',
+    mergeable: false,
+  };
+  const rawLines = block.raw.replace(/\r\n/g, '\n').split('\n');
+  if (rawLines.length < 2) return empty;
+
+  const tableEl =
+    blockEl.tagName.toLowerCase() === 'table'
+      ? blockEl
+      : (blockEl.querySelector('table') as HTMLElement | null);
+  if (!tableEl) return empty;
+
+  const allTrs = (Array.from(tableEl.querySelectorAll('tr')) as HTMLElement[]).filter(
+    (tr) => tr.closest('table') === tableEl
+  );
+  if (allTrs.length === 0) return empty;
+
+  const doc = blockEl.ownerDocument;
+  const survivingIndices: number[] = [];
+
+  for (let i = 0; i < allTrs.length; i++) {
+    const tr = allTrs[i];
+    const trRange = doc.createRange();
+    trRange.selectNodeContents(tr);
+    try {
+      if (side === 'start') {
+        if (range.compareBoundaryPoints(END_TO_START, trRange) >= 0) {
+          survivingIndices.push(i);
+        }
+      } else {
+        if (range.compareBoundaryPoints(START_TO_END, trRange) <= 0) {
+          survivingIndices.push(i);
+        }
+      }
+    } catch {
+      return empty;
+    }
+  }
+
+  if (survivingIndices.length === 0) return empty;
+
+  // Map DOM row index -> block.raw line index: row 0 is header (rawLines[0]),
+  // rawLines[1] is the GFM separator line, and row i >= 1 maps to rawLines[i + 1].
+  const sepLine = rawLines[1];
+  const survivingRawLines = survivingIndices
+    .map((idx) => (idx === 0 ? rawLines[0] : rawLines[idx + 1]))
+    .filter((line): line is string => typeof line === 'string');
+
+  if (survivingRawLines.length === 0) return empty;
+
+  const outLines = [survivingRawLines[0], sepLine, ...survivingRawLines.slice(1)];
+  return {
+    blockIdx,
+    hasSurvivingContent: true,
+    survivingMarkdown: outLines.join('\n'),
+    mergeable: false,
+  };
 }
 
 /**
@@ -370,6 +484,23 @@ export function extractBoundaryEdit(
   range: Range,
   side: 'start' | 'end'
 ): CrossBlockBoundaryEdit {
+  if (block.type === 'table') {
+    return extractTableBoundaryEdit(blockEl, block, blockIdx, range, side);
+  }
+  if (
+    block.type === 'code' &&
+    !blockEl.querySelector('pre.spec-code code') &&
+    !blockEl.querySelector('pre code') &&
+    blockEl.querySelector('table')
+  ) {
+    return {
+      blockIdx,
+      hasSurvivingContent: false,
+      survivingMarkdown: '',
+      mergeable: false,
+    };
+  }
+
   const extracted = createClampedBoundaryFragment(blockEl, block.type, range, side);
   if (!extracted) {
     return {
@@ -514,19 +645,20 @@ export function extractBoundaryEdit(
 
 function getIntersectingTextSlices(
   contentRoot: HTMLElement,
-  range: Range
+  range: Range,
+  skipSelector?: string
 ): Array<{ nodeIdx: number; startOffset: number; endOffset: number; node: Text }> {
   const doc = contentRoot.ownerDocument;
   const fullRange = doc.createRange();
   fullRange.selectNodeContents(contentRoot);
   if (
-    range.compareBoundaryPoints(Range.END_TO_START, fullRange) >= 0 ||
-    range.compareBoundaryPoints(Range.START_TO_END, fullRange) <= 0
+    range.compareBoundaryPoints(END_TO_START, fullRange) >= 0 ||
+    range.compareBoundaryPoints(START_TO_END, fullRange) <= 0
   ) {
     return [];
   }
 
-  const allText = collectVisibleTextNodes(contentRoot);
+  const allText = collectVisibleTextNodes(contentRoot, skipSelector);
   const out: Array<{ nodeIdx: number; startOffset: number; endOffset: number; node: Text }> = [];
 
   allText.forEach((node, nodeIdx) => {
@@ -534,13 +666,13 @@ function getIntersectingTextSlices(
     if (node.parentElement?.closest('input[type="checkbox"]')) return;
     const nodeRange = doc.createRange();
     nodeRange.selectNodeContents(node);
-    if (range.compareBoundaryPoints(Range.END_TO_START, nodeRange) >= 0) return;
-    if (range.compareBoundaryPoints(Range.START_TO_END, nodeRange) <= 0) return;
+    if (range.compareBoundaryPoints(END_TO_START, nodeRange) >= 0) return;
+    if (range.compareBoundaryPoints(START_TO_END, nodeRange) <= 0) return;
 
     const startOffset =
-      range.compareBoundaryPoints(Range.START_TO_START, nodeRange) <= 0 ? 0 : range.startOffset;
+      range.compareBoundaryPoints(START_TO_START, nodeRange) <= 0 ? 0 : range.startOffset;
     const endOffset =
-      range.compareBoundaryPoints(Range.END_TO_END, nodeRange) >= 0 ? node.data.length : range.endOffset;
+      range.compareBoundaryPoints(END_TO_END, nodeRange) >= 0 ? node.data.length : range.endOffset;
     if (endOffset > startOffset) {
       out.push({ nodeIdx, startOffset, endOffset, node });
     }
@@ -561,6 +693,8 @@ function findClosestAncestorTag(node: Node, tags: string[], boundary: HTMLElemen
   return null;
 }
 
+const FORMAT_SKIP_SELECTOR = 'pre, table';
+
 /**
  * Detects active inline formatting across all rich-text slices in `range`.
  */
@@ -573,7 +707,7 @@ export function detectCrossBlockFormats(
     if (!isRichTextBlockType(slice.block.type)) continue;
     const root = getEditableContentRoot(slice.blockEl, slice.block.type);
     if (!root) continue;
-    for (const t of getIntersectingTextSlices(root, range)) {
+    for (const t of getIntersectingTextSlices(root, range, FORMAT_SKIP_SELECTOR)) {
       if (t.node.data.slice(t.startOffset, t.endOffset).trim().length === 0) continue;
       textEntries.push({ node: t.node, root });
     }
@@ -677,7 +811,7 @@ export function buildFormattedBlockEdits(
     if (!isRichTextBlockType(slice.block.type)) continue;
     const root = getEditableContentRoot(slice.blockEl, slice.block.type);
     if (!root) continue;
-    const textRanges = getIntersectingTextSlices(root, range);
+    const textRanges = getIntersectingTextSlices(root, range, FORMAT_SKIP_SELECTOR);
     if (textRanges.length > 0) {
       sliceData.push({ slice, root, textRanges });
     }
@@ -706,7 +840,7 @@ export function buildFormattedBlockEdits(
     const cloneRoot = getEditableContentRoot(cloneBlock, item.slice.block.type);
     if (!cloneRoot) continue;
 
-    const cloneTextNodes = collectVisibleTextNodes(cloneRoot);
+    const cloneTextNodes = collectVisibleTextNodes(cloneRoot, FORMAT_SKIP_SELECTOR);
     const doc = cloneRoot.ownerDocument;
 
     // Iterate from last node to first so splitText() never shifts earlier indices.

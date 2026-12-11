@@ -84,7 +84,7 @@ export function replaceCrossBlockSelection(
   }
 
   const startLine =
-    startBlock.type === 'table'
+    startBlock.type === 'table' && !ordered.s.hasSurvivingContent
       ? getSectionLineRange(blocks, firstIdx).startLine
       : startBlock.startLine;
   const endLine = endBlock.endLine;
@@ -149,6 +149,22 @@ export function replaceCrossBlockSelection(
           ? appendInsideCodeFence(s.survivingMarkdown, normalizedInsert)
           : s.survivingMarkdown;
       return finalize(nextCode.split('\n'), null);
+    }
+
+    if (startBlock.type === 'table') {
+      const tableLines = s.survivingMarkdown.trimEnd().split('\n');
+      if (splitAtInsert || !normalizedInsert) {
+        return finalize(tableLines, null);
+      }
+      const insertLines = normalizedInsert.trim().split('\n');
+      const repLines =
+        insertLines.length > 0 && insertLines[0] !== ''
+          ? [...tableLines, '', ...insertLines]
+          : tableLines;
+      return finalize(repLines, {
+        blockStartLine: startLine + repLines.length - 1,
+        charOffset: insertLines[insertLines.length - 1]?.length ?? 0,
+      });
     }
 
     if (splitAtInsert) {
@@ -288,7 +304,7 @@ export function replaceCrossBlockSelection(
 
   if (normalizedInsert && startBlock.type !== 'code') {
     const endLines = e.survivingMarkdown.split('\n');
-    if (insertAsBlocks) {
+    if (insertAsBlocks || startBlock.type === 'table') {
       const insertLines = normalizedInsert.trim().split('\n');
       const repLines = [...startPartLines, '', ...insertLines, '', ...endLines];
       return finalize(repLines, {
