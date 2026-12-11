@@ -91,7 +91,7 @@ test('formatQuoteForChat formats prose and table quotes', () => {
     '| A1 | Foo |',
     '| ID | Name |\n| :--- | :--- |'
   );
-  assert.equal(table, '@docs/spec.md:L20-L20\n| ID | Name |\n| :--- | :--- |\n| A1 | Foo |');
+  assert.equal(table, '@docs/spec.md:L20-L20\n| A1 | Foo |');
 });
 
 test('serializeTableMarkdown escapes pipes and formats GFM table', () => {

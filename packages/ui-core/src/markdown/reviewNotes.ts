@@ -51,8 +51,27 @@ export function formatReviewNoteLocation(note: ReviewNote): string {
   return loc;
 }
 
-function formatNote(note: ReviewNote, index: number): string {
-  const lines = [`${index + 1}. ${formatReviewNoteLocation(note)}`];
+function formatGroupedLocation(note: ReviewNote): string {
+  const linePart =
+    note.kind !== 'file' && note.startLine !== undefined
+      ? note.endLine !== undefined && note.endLine !== note.startLine
+        ? `L${note.startLine}-L${note.endLine}`
+        : `L${note.startLine}`
+      : '';
+  const extras: string[] = [];
+  if (note.itemLabel) extras.push(note.itemLabel);
+  if (note.context) extras.push(note.context);
+  if (note.kind === 'snip' && note.region) {
+    const r = note.region;
+    extras.push(`region x=${r.x} y=${r.y} w=${r.width} h=${r.height}`);
+  }
+  const extraPart = extras.length ? `(${extras.join(', ')})` : '';
+  if (linePart && extraPart) return `${linePart} ${extraPart}`;
+  return linePart || extraPart || 'File';
+}
+
+function formatNote(note: ReviewNote, index: number, fileHeader?: string): string {
+  const lines = [`${index + 1}. ${formatGroupedLocation(note)}`];
   const isTable = note.kind === 'table';
   if (note.kind === 'snip') {
     lines.push(
@@ -61,9 +80,6 @@ function formatNote(note: ReviewNote, index: number): string {
         : '   Snip: not saved — copy it from the review tray and paste it separately'
     );
   } else if (note.kind !== 'file') {
-    if (isTable && note.tableHeaderMd) {
-      for (const l of note.tableHeaderMd.trim().split(/\r?\n/)) lines.push(`   ${l}`);
-    }
     const snippet = note.snippet.trim();
     if (snippet) {
       const all = snippet.split(/\r?\n/);
@@ -82,7 +98,8 @@ function formatNote(note: ReviewNote, index: number): string {
     lines.push(`   Note: ${first}`);
     for (const l of rest) lines.push(`   ${l}`);
   }
-  return lines.join('\n');
+  const body = lines.join('\n');
+  return fileHeader ? `${fileHeader}\n\n${body}` : body;
 }
 
 /** The copied text in pieces: a header line plus one block per note (the tray shows each with its own delete button). */
@@ -91,9 +108,25 @@ export function formatReviewNoteParts(notes: readonly ReviewNote[]): {
   items: Array<{ id: string; text: string }>;
 } {
   if (notes.length === 0) return { header: '', items: [] };
-  const files = new Set(notes.map((n) => normalizePath(n.path))).size;
+  const groups = new Map<string, ReviewNote[]>();
+  for (const note of notes) {
+    const path = normalizePath(note.path);
+    const list = groups.get(path);
+    if (list) list.push(note);
+    else groups.set(path, [note]);
+  }
+  const files = groups.size;
   const header = `Cited for chat (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
-  return { header, items: notes.map((n, i) => ({ id: n.id, text: formatNote(n, i) })) };
+  const items: Array<{ id: string; text: string }> = [];
+  let index = 0;
+  for (const [path, group] of groups) {
+    for (let i = 0; i < group.length; i += 1) {
+      const note = group[i];
+      items.push({ id: note.id, text: formatNote(note, index, i === 0 ? `@${path}` : undefined) });
+      index += 1;
+    }
+  }
+  return { header, items };
 }
 
 export function formatReviewNotesForChat(notes: readonly ReviewNote[]): string {
