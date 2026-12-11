@@ -18,7 +18,34 @@ import {
 
 const DRAG_TYPE = 'application/x-spec-browser-paths';
 const AUTO_EXPAND_MS = 600;
+const DRAG_SCROLL_EDGE_PX = 36;
+const DRAG_SCROLL_MAX_PX = 14;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
+
+/** Vertical scroll delta (px per frame) when dragging near the top or bottom edge of the file tree. */
+export function dragScrollStep(
+  clientY: number,
+  rect: { top: number; bottom: number },
+  stickyHeight = 0
+): number {
+  const height = rect.bottom - rect.top;
+  if (height <= 0 || !Number.isFinite(clientY)) return 0;
+  const sticky = Math.max(0, stickyHeight);
+  const rawTopEdge = rect.top + sticky + DRAG_SCROLL_EDGE_PX;
+  const rawBottomEdge = rect.bottom - DRAG_SCROLL_EDGE_PX;
+  const mid = rect.top + height / 2;
+  const topEdge = rawTopEdge >= rawBottomEdge ? Math.min(rawTopEdge, mid) : rawTopEdge;
+  const bottomEdge = rawTopEdge >= rawBottomEdge ? Math.max(rawBottomEdge, mid) : rawBottomEdge;
+  if (clientY < topEdge) {
+    const ratio = Math.min(1, Math.max(0.2, (topEdge - clientY) / DRAG_SCROLL_EDGE_PX));
+    return -Math.round(DRAG_SCROLL_MAX_PX * ratio);
+  }
+  if (clientY > bottomEdge) {
+    const ratio = Math.min(1, Math.max(0.2, (clientY - bottomEdge) / DRAG_SCROLL_EDGE_PX));
+    return Math.round(DRAG_SCROLL_MAX_PX * ratio);
+  }
+  return 0;
+}
 
 export function parentDir(path: string): string {
   const idx = path.lastIndexOf('/');
@@ -795,6 +822,45 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   let dropEl: HTMLElement | null = null;
   let expandTimer: ReturnType<typeof setTimeout> | null = null;
   let expandFor = '';
+  const stickyEl = (treeEl.parentElement?.querySelector?.('.sb-tree-sticky') as HTMLElement | null) ?? null;
+  let dragScrollVelocity = 0;
+  let dragScrollRaf: number | null = null;
+
+  function stopDragScroll() {
+    dragScrollVelocity = 0;
+    if (dragScrollRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(dragScrollRaf);
+    }
+    dragScrollRaf = null;
+  }
+
+  function stepDragScroll() {
+    dragScrollRaf = null;
+    if (dragScrollVelocity === 0) return;
+    treeEl.scrollTop += dragScrollVelocity;
+    if (typeof requestAnimationFrame === 'function') {
+      dragScrollRaf = requestAnimationFrame(stepDragScroll);
+    }
+  }
+
+  function updateDragScroll(clientY: number): number {
+    if (!Number.isFinite(clientY) || typeof treeEl.getBoundingClientRect !== 'function') {
+      stopDragScroll();
+      return 0;
+    }
+    const rect = treeEl.getBoundingClientRect();
+    const stickyH = stickyEl && !stickyEl.hidden ? stickyEl.offsetHeight || 0 : 0;
+    const next = dragScrollStep(clientY, rect, stickyH);
+    dragScrollVelocity = next;
+    if (next === 0) {
+      stopDragScroll();
+      return 0;
+    }
+    if (dragScrollRaf === null && typeof requestAnimationFrame === 'function') {
+      dragScrollRaf = requestAnimationFrame(stepDragScroll);
+    }
+    return next;
+  }
 
   function setDropTarget(el: HTMLElement | null, dir: string) {
     if (dropEl !== el) {
@@ -868,6 +934,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   treeEl.addEventListener('dragend', () => {
     dragPaths = [];
     treeEl.classList.remove('is-dragging');
+    stopDragScroll();
     clearDrop();
   });
 
@@ -882,10 +949,15 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const dt = e.dataTransfer;
     const fromList = isListDrag(dt);
     if (!fromList && !isFileDrag(dt)) return;
+    const scrollStep = updateDragScroll(e.clientY);
     const { dir, el } = dropTargetAt(e.target);
     const copying = !fromList || e.altKey;
     if (fromList && dragPaths.length && !canDropInto(dir, dragPaths, copying)) {
       clearDrop();
+      if (scrollStep !== 0) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
       return;
     }
     e.preventDefault();
@@ -908,13 +980,37 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   });
 
   treeEl.addEventListener('dragleave', (e) => {
-    if (!treeEl.contains(e.relatedTarget as Node | null)) clearDrop();
+    const related = e.relatedTarget as Node | null;
+    if (!treeEl.contains(related)) {
+      clearDrop();
+      if (!stickyEl?.contains(related)) stopDragScroll();
+    }
   });
+
+  if (stickyEl) {
+    stickyEl.addEventListener('dragover', (e) => {
+      const dt = e.dataTransfer;
+      if (!isListDrag(dt) && !isFileDrag(dt)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearDrop();
+      updateDragScroll(e.clientY);
+    });
+    stickyEl.addEventListener('dragleave', (e) => {
+      const related = e.relatedTarget as Node | null;
+      if (!stickyEl.contains(related) && !treeEl.contains(related)) stopDragScroll();
+    });
+    stickyEl.addEventListener('drop', () => {
+      stopDragScroll();
+      clearDrop();
+    });
+  }
 
   treeEl.addEventListener('drop', (e) => {
     const dt = e.dataTransfer;
     if (!dt) return;
     const { dir } = dropTargetAt(e.target);
+    stopDragScroll();
     clearDrop();
     treeEl.classList.remove('is-dragging');
     const listData = dt.getData?.(DRAG_TYPE);
