@@ -325,6 +325,8 @@ export interface StorageAdapter {
   readHtmlDiagrams(docRelativePath: string, paths: string[]): Promise<Record<string, string>>;
   saveHtmlDiagram(docRelativePath: string, relativePath: string, html: string): Promise<void>;
   copyToClipboard(text: string, label?: string): Promise<void>;
+  /** Save an exported file (for example, diagram SVG/PNG/HTML) via the host save dialog when supported. */
+  saveExportedFile?(filename: string, dataUrl: string): Promise<boolean>;
   /** Copy citations and pre-fill the host IDE's AI chat box when supported. */
   sendToChat?(payload: SendToChatPayload): Promise<SendToChatOutcome>;
   openMergeEditor(relativePath: string): Promise<void>;
