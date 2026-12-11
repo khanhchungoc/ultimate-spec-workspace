@@ -154,6 +154,17 @@ if(unscaled)msg.unscaled=true;
 p.postMessage(msg,'*');}catch(e){}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-refit'||e.source!==p)return;
 document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles:true}));});
+function panTarget(x,y){return document.getElementById('viewport')||(typeof document.elementFromPoint==='function'?document.elementFromPoint(x,y):null)||document.body;}
+addEventListener('message',function(e){var d=e.data;if(!d||e.source!==p)return;
+if(d.type==='sb-diagram-wheel'){var t=panTarget(d.clientX||0,d.clientY||0);if(!t)return;
+t.dispatchEvent(new WheelEvent('wheel',{clientX:d.clientX||0,clientY:d.clientY||0,deltaX:d.deltaX||0,deltaY:d.deltaY||0,deltaMode:d.deltaMode||0,ctrlKey:!!d.ctrlKey,metaKey:!!d.metaKey,shiftKey:!!d.shiftKey,altKey:!!d.altKey,bubbles:true,cancelable:true}));return;}
+if(d.type==='sb-diagram-pan-start'||d.type==='sb-diagram-pan-move'||d.type==='sb-diagram-pan-end'){
+var t=panTarget(d.clientX||0,d.clientY||0);if(!t)return;
+var evName=d.type==='sb-diagram-pan-start'?'pointerdown':d.type==='sb-diagram-pan-move'?'pointermove':'pointerup';
+var btns=d.type==='sb-diagram-pan-end'?0:4;
+var init={button:1,buttons:btns,pointerId:1,pointerType:'mouse',isPrimary:true,clientX:d.clientX||0,clientY:d.clientY||0,bubbles:true,cancelable:true};
+var Ev=typeof PointerEvent==='function'?PointerEvent:MouseEvent;
+t.dispatchEvent(new Ev(evName,init));}});
 (function(){
 var blobs=new Map(),cSeq=0,cWait=new Map();
 function toDataUrl(b){return new Promise(function(res,rej){try{var fr=new FileReader();fr.onload=function(){res(String(fr.result||''));};fr.onerror=function(){rej(new Error('Failed to read exported data'));};fr.readAsDataURL(b);}catch(err){rej(err);}});}
@@ -498,7 +509,105 @@ export function attachDiagramInteraction(
     }
   };
 
-  const onShieldClick = () => apply('activate');
+  const isReviewMode = () => Boolean(card.closest?.('.sb-review-mode'));
+  const isIframeTarget = (t: HTMLElement | null): t is HTMLIFrameElement =>
+    Boolean(t && t.tagName === 'IFRAME');
+  const toFrameCoords = (target: HTMLElement, clientX: number, clientY: number) => {
+    const rect = typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+    return {
+      clientX: clientX - (rect?.left ?? 0),
+      clientY: clientY - (rect?.top ?? 0),
+    };
+  };
+  const isSpaceKey = (ev: KeyboardEvent): boolean =>
+    ev.code === 'Space' || ev.key === ' ' || ev.key === 'Spacebar';
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el || typeof el.closest !== 'function') return false;
+    return Boolean(
+      el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], button, a[href]')
+    );
+  };
+
+  let spacePressed = false;
+  let shieldPanning = false;
+
+  const setSpacePressed = (next: boolean) => {
+    const effective = next && isReviewMode();
+    if (spacePressed === effective) return;
+    spacePressed = effective;
+    shield.classList.toggle('is-space-panning', spacePressed);
+  };
+
+  const postFrameMessage = (target: HTMLIFrameElement, msg: Record<string, unknown>) => {
+    try {
+      target.contentWindow?.postMessage(msg, '*');
+    } catch {
+      // Frame gone or inaccessible.
+    }
+  };
+
+  const onShieldWheel = (ev: WheelEvent) => {
+    if (!isReviewMode()) return;
+    const target = getTarget();
+    if (!isIframeTarget(target)) return;
+    const isFullscreen = card.classList.contains('sb-diagram-fullscreen');
+    if (!ev.ctrlKey && !ev.metaKey && !spacePressed && !isFullscreen) return;
+    ev.preventDefault?.();
+    ev.stopPropagation?.();
+    const { clientX, clientY } = toFrameCoords(target, ev.clientX, ev.clientY);
+    postFrameMessage(target, {
+      type: 'sb-diagram-wheel',
+      clientX,
+      clientY,
+      deltaX: ev.deltaX,
+      deltaY: ev.deltaY,
+      deltaMode: ev.deltaMode,
+      ctrlKey: ev.ctrlKey,
+      metaKey: ev.metaKey,
+      shiftKey: ev.shiftKey,
+      altKey: ev.altKey,
+    });
+  };
+
+  const onShieldMouseDown = (ev: MouseEvent) => {
+    if (!isReviewMode()) return;
+    const target = getTarget();
+    if (!isIframeTarget(target)) return;
+    const btn = typeof ev.button === 'number' ? ev.button : 0;
+    const isMiddle = btn === 1;
+    if (!isMiddle && !(btn === 0 && spacePressed)) return;
+    if (shieldPanning) return;
+    ev.preventDefault?.();
+    ev.stopPropagation?.();
+    shieldPanning = true;
+    shield.classList.add('is-dragging');
+    const { clientX, clientY } = toFrameCoords(target, ev.clientX, ev.clientY);
+    postFrameMessage(target, { type: 'sb-diagram-pan-start', clientX, clientY });
+  };
+
+  const onDocMouseMove = (ev: MouseEvent) => {
+    if (!shieldPanning) return;
+    const target = getTarget();
+    if (!isIframeTarget(target)) return;
+    const { clientX, clientY } = toFrameCoords(target, ev.clientX, ev.clientY);
+    postFrameMessage(target, { type: 'sb-diagram-pan-move', clientX, clientY });
+  };
+
+  const endShieldPan = (ev?: MouseEvent) => {
+    if (!shieldPanning) return;
+    shieldPanning = false;
+    shield.classList.remove('is-dragging');
+    const target = getTarget();
+    if (!isIframeTarget(target)) return;
+    const { clientX, clientY } = toFrameCoords(target, ev?.clientX ?? 0, ev?.clientY ?? 0);
+    postFrameMessage(target, { type: 'sb-diagram-pan-end', clientX, clientY });
+  };
+
+  const onShieldClick = () => {
+    if (isReviewMode() && (spacePressed || shieldPanning)) return;
+    apply('activate');
+  };
   const onCardClick = (e: Event) => {
     if (
       !state.active &&
@@ -519,6 +628,23 @@ export function attachDiagramInteraction(
   };
   const onDocKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && state.active) apply('escape');
+    if (
+      isSpaceKey(e) &&
+      isReviewMode() &&
+      (state.pointerInside || card.classList.contains('sb-diagram-fullscreen')) &&
+      isIframeTarget(getTarget()) &&
+      !isEditableTarget(e.target)
+    ) {
+      e.preventDefault?.();
+      setSpacePressed(true);
+    }
+  };
+  const onDocKeyUp = (e: KeyboardEvent) => {
+    if (isSpaceKey(e)) setSpacePressed(false);
+  };
+  const onWinBlur = () => {
+    setSpacePressed(false);
+    endShieldPan();
   };
   const onFocusIn = (e: FocusEvent) => {
     if (card.contains(e.target as Node)) apply('focus-in');
@@ -799,6 +925,8 @@ export function attachDiagramInteraction(
 
   shield.addEventListener('click', onShieldClick);
   shield.addEventListener('keydown', onShieldKey);
+  shield.addEventListener('wheel', onShieldWheel as EventListener, { passive: false });
+  shield.addEventListener('mousedown', onShieldMouseDown as EventListener);
   if (resizeHandle) {
     resizeHandle.addEventListener('pointerdown', onResizePointerDown as EventListener);
     resizeHandle.addEventListener('pointermove', onResizePointerMove as EventListener);
@@ -814,11 +942,15 @@ export function attachDiagramInteraction(
   card.addEventListener('pointerenter', onPointerEnter);
   card.addEventListener('pointerleave', onPointerLeave);
   doc.addEventListener('pointerdown', onDocPointerDown, true);
+  doc.addEventListener('mousemove', onDocMouseMove as EventListener);
+  doc.addEventListener('mouseup', endShieldPan as EventListener);
   doc.addEventListener('keydown', onDocKeyDown);
+  doc.addEventListener('keyup', onDocKeyUp);
   doc.addEventListener('focusin', onFocusIn);
   doc.addEventListener('fullscreenchange', refitAfterFullscreenChange);
   win?.addEventListener('message', onMessage);
   win?.addEventListener('resize', onResize);
+  win?.addEventListener('blur', onWinBlur);
   if (options?.alwaysInteractive) apply('activate', false);
   sync();
 
@@ -832,6 +964,12 @@ export function attachDiagramInteraction(
       ro?.disconnect();
       classObserver?.disconnect();
       card.classList.remove('is-resizing');
+      setSpacePressed(false);
+      endShieldPan();
+      shield.removeEventListener?.('click', onShieldClick);
+      shield.removeEventListener?.('keydown', onShieldKey);
+      shield.removeEventListener?.('wheel', onShieldWheel as EventListener);
+      shield.removeEventListener?.('mousedown', onShieldMouseDown as EventListener);
       if (resizeHandle) {
         resizeHandle.removeEventListener?.('pointerdown', onResizePointerDown as EventListener);
         resizeHandle.removeEventListener?.('pointermove', onResizePointerMove as EventListener);
@@ -848,11 +986,15 @@ export function attachDiagramInteraction(
       card.removeEventListener('pointerenter', onPointerEnter);
       card.removeEventListener('pointerleave', onPointerLeave);
       doc.removeEventListener('pointerdown', onDocPointerDown, true);
+      doc.removeEventListener('mousemove', onDocMouseMove as EventListener);
+      doc.removeEventListener('mouseup', endShieldPan as EventListener);
       doc.removeEventListener('keydown', onDocKeyDown);
+      doc.removeEventListener('keyup', onDocKeyUp);
       doc.removeEventListener('focusin', onFocusIn);
       doc.removeEventListener('fullscreenchange', refitAfterFullscreenChange);
       win?.removeEventListener('message', onMessage);
       win?.removeEventListener('resize', onResize);
+      win?.removeEventListener('blur', onWinBlur);
     },
   };
 }
