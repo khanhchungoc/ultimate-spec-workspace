@@ -808,5 +808,152 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   assert.equal(treeEl.querySelector('[data-drill-nav="specs/auth"]'), null);
 });
 
+test('middle click opens files in a new tab from both the file tree and bookmarks bar', async () => {
+  const opened: string[] = [];
+  const openedInNewTab: Array<{ path: string; slug: string | null }> = [];
+  const tree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [{ name: 'login.md', path: 'specs/login.md', kind: 'file' }],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: (path) => opened.push(path),
+    openInNewTab: (path, slug) => {
+      openedInNewTab.push({ path, slug });
+    },
+    saveExpandedDirs: () => {},
+    bookmarks: {
+      openBookmark: () => {},
+      addBookmarkFromTree: () => {},
+      createFolder: () => {},
+      renameBookmark: () => {},
+      removeBookmark: () => {},
+      renameFolder: () => {},
+      deleteFolder: () => {},
+      moveBookmark: () => {},
+      moveFolder: () => {},
+    },
+  });
+
+  await browser.reload();
+  browser.setBookmarksData({
+    workspaceRoot: '/ws',
+    folders: [],
+    bookmarks: [
+      { id: 'bm-file', absPath: '/ws/specs/login.md', kind: 'file', label: 'login.md', createdAt: 1 },
+    ],
+  });
+  browser.setBookmarksState({ open: true });
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const bmBody = root.querySelector('.sb-fb-bookmarks-body')!;
+
+  let prevented = false;
+  treeEl.fire('auxclick', {
+    button: 1,
+    target: treeEl.querySelector('[data-open-path="README.md"]')!,
+    preventDefault() {
+      prevented = true;
+    },
+    stopPropagation() {},
+  });
+  assert.equal(prevented, true);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(openedInNewTab, [{ path: 'README.md', slug: null }]);
+
+  bmBody.fire('auxclick', {
+    button: 1,
+    target: bmBody.querySelector('[data-bookmark-id="bm-file"] [data-bm-action="open-bookmark"]')!,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.deepEqual(openedInNewTab, [
+    { path: 'README.md', slug: null },
+    { path: 'specs/login.md', slug: null },
+  ]);
+});
+
+test('clicking a bookmark in Folder browser (Beta) opens that folder or file in the browser view above', async () => {
+  const openedBookmarks: string[] = [];
+  const tree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [
+        {
+          name: 'auth',
+          path: 'specs/auth',
+          kind: 'dir',
+          children: [{ name: 'login.md', path: 'specs/auth/login.md', kind: 'file' }],
+        },
+      ],
+    },
+    { name: 'README.md', path: 'README.md', kind: 'file' },
+  ];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    bookmarks: {
+      openBookmark: (bm, res) => {
+        if (res.status === 'ok') {
+          openedBookmarks.push(`${bm.kind}:${res.relPath}`);
+          if (bm.kind === 'dir') browser.revealFolder(res.relPath);
+        }
+      },
+      addBookmarkFromTree: () => {},
+      createFolder: () => {},
+      renameBookmark: () => {},
+      removeBookmark: () => {},
+      renameFolder: () => {},
+      deleteFolder: () => {},
+      moveBookmark: () => {},
+      moveFolder: () => {},
+    },
+  });
+
+  await browser.reload();
+  browser.setFolderDrillDownMode?.(true);
+  browser.setBookmarksData({
+    workspaceRoot: '/ws',
+    folders: [],
+    bookmarks: [
+      { id: 'bm-dir', absPath: '/ws/specs', kind: 'dir', label: 'specs', createdAt: 1 },
+      { id: 'bm-file', absPath: '/ws/specs/auth/login.md', kind: 'file', label: 'login.md', createdAt: 2 },
+    ],
+  });
+  browser.setBookmarksState({ open: true });
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const bmBody = root.querySelector('.sb-fb-bookmarks-body')!;
+
+  // Click folder bookmark -> opens specs folder in the Folder browser view above.
+  bmBody.fire('click', {
+    target: bmBody.querySelector('[data-bookmark-id="bm-dir"] [data-bm-action="open-bookmark"]')!,
+  });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
+  assert.ok(treeEl.querySelector('[data-toggle-dir="specs/auth"]'));
+
+  // Click file bookmark -> navigates Folder browser view above to specs/auth and opens the file.
+  bmBody.fire('click', {
+    target: bmBody.querySelector('[data-bookmark-id="bm-file"] [data-bm-action="open-bookmark"]')!,
+  });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
+  assert.deepEqual(openedBookmarks, ['dir:specs', 'file:specs/auth/login.md']);
+});
+
 
 

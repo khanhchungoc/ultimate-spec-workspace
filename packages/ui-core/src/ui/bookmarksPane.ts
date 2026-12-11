@@ -40,6 +40,8 @@ export interface BookmarksPaneHost {
   saveState?(state: BookmarksPaneState): void;
   confirmDeleteFolder?(folder: BookmarkFolder, hasChildren: boolean): Promise<DeleteFolderMode | null>;
   openFile?(relPath: string): void;
+  openFileInNewTab?(relPath: string, headingSlug?: string | null): void;
+  openDir?(dirPath: string): void;
   loadLazyDir?(dirPath: string): void;
   moveTreePaths?(paths: string[], targetDir: string, copy?: boolean): void;
   pinTreePaths?(paths: string[], targetFolderId?: string): void;
@@ -527,6 +529,7 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
         if (dirNode?.lazy) host.loadLazyDir?.(dirPath);
       }
       renderTree();
+      host.openDir?.(dirPath);
       return;
     }
 
@@ -594,6 +597,42 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
       } else {
         showInlineDeleteConfirm(folder);
       }
+    }
+  });
+
+  bodyEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 1) return;
+    const actionEl = (e.target as HTMLElement | null)?.closest('[data-bm-action]') as HTMLElement | null;
+    const action = actionEl?.dataset.bmAction;
+    if (action === 'open-ws-file' || action === 'open-bookmark') {
+      e.preventDefault();
+    }
+  });
+
+  bodyEl.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const actionEl = (e.target as HTMLElement | null)?.closest('[data-bm-action]') as HTMLElement | null;
+    if (!actionEl) return;
+    const action = actionEl.dataset.bmAction;
+    if (action === 'open-ws-file') {
+      const filePath = actionEl.dataset.wsFilePath;
+      if (!filePath) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (host.openFileInNewTab) host.openFileInNewTab(filePath, null);
+      else host.openFile?.(filePath);
+      return;
+    }
+    if (action === 'open-bookmark') {
+      const id = actionEl.dataset.bookmarkId;
+      const bm = data.bookmarks.find((b) => b.id === id);
+      if (!bm || bm.kind === 'dir') return;
+      const res = resolveBookmark(bm, data.workspaceRoot, data.knownPaths);
+      if (res.status === 'missing') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (host.openFileInNewTab) host.openFileInNewTab(res.relPath, bm.anchor?.headingSlug ?? null);
+      else host.openBookmark(bm, res);
     }
   });
 

@@ -1032,6 +1032,63 @@ test('createAddressBar loads lazy folder children and handles errors and stale r
   bar.destroy();
 });
 
+test('createAddressBar middle click opens file results in a new tab', () => {
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const selected: string[] = [];
+  const selectedInNewTab: string[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [
+      {
+        kind: 'files',
+        title: 'Files',
+        items: [
+          { group: 'files', id: 'file:specs/a.md', label: 'a.md', path: 'specs/a.md', kind: 'file', score: 10 },
+        ],
+      },
+      {
+        kind: 'folders',
+        title: 'Folders',
+        items: [
+          { group: 'folders', id: 'folder:specs', label: 'specs', path: 'specs', kind: 'dir', score: 5 },
+        ],
+      },
+    ],
+    onSelect: (item) => selected.push(item.path),
+    onSelectInNewTab: (item) => selectedInNewTab.push(item.path),
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+
+  input.value = 'specs';
+  input.fire('input');
+
+  let prevented = false;
+  dropdown.fire('auxclick', {
+    button: 1,
+    target: {
+      dataset: { addrIdx: '0' },
+      closest(sel: string) {
+        return sel === '.sb-addr-item' ? this : null;
+      },
+    },
+    preventDefault() {
+      prevented = true;
+    },
+    stopPropagation() {},
+  });
+  assert.equal(prevented, true);
+  assert.deepEqual(selected, []);
+  assert.deepEqual(selectedInNewTab, ['specs/a.md']);
+  bar.destroy();
+});
+
 test('renderBookmarkTreeHtml renders browseable pinned folders only when pinnedMode is enabled', () => {
   const dirBm = makeBookmark({ id: 'b-dir', absPath: '/workspace/specs', label: 'Specs', kind: 'dir' });
   const fileBm = makeBookmark({ id: 'b-file', absPath: '/workspace/README.md', label: 'README', kind: 'file' });
