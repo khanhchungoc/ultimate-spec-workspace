@@ -661,4 +661,234 @@ test('attachDiagramInteraction handles sb-diagram-download and sb-diagram-copy o
   interaction.destroy();
 });
 
+test('hostScript dispatches wheel and middle-button pointer pan events on #viewport', () => {
+  const parentObj = { postMessage: () => {} };
+  const msgListeners: Array<(e: unknown) => void> = [];
+  const dispatched: Array<{ type: string; init: Record<string, unknown> }> = [];
+  const viewport = {
+    dispatchEvent: (ev: { type: string; init: Record<string, unknown> }) => {
+      dispatched.push(ev);
+      return true;
+    },
+  };
+  class MockWheelEvent {
+    type: string;
+    init: Record<string, unknown>;
+    constructor(type: string, init: Record<string, unknown>) {
+      this.type = type;
+      this.init = init;
+    }
+  }
+  class MockPointerEvent {
+    type: string;
+    init: Record<string, unknown>;
+    constructor(type: string, init: Record<string, unknown>) {
+      this.type = type;
+      this.init = init;
+    }
+  }
+
+  const output = injectDiagramHostScript('<body></body>', null, false);
+  const script = output.match(/<script data-sb-host-script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  runInNewContext(script, {
+    WheelEvent: MockWheelEvent,
+    PointerEvent: MockPointerEvent,
+    document: {
+      readyState: 'complete',
+      body: { classList: { contains: () => false } },
+      getElementById: (id: string) => (id === 'viewport' ? viewport : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    window: { parent: parentObj },
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      if (t === 'message') msgListeners.push(fn);
+    },
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout: (cb: () => void) => cb(),
+    clearTimeout: () => {},
+  });
+
+  const send = (data: Record<string, unknown>) => {
+    for (const fn of msgListeners) fn({ source: parentObj, data });
+  };
+
+  send({ type: 'sb-diagram-wheel', clientX: 120, clientY: 80, deltaX: 0, deltaY: -100, deltaMode: 0, ctrlKey: true });
+  send({ type: 'sb-diagram-pan-start', clientX: 50, clientY: 60 });
+  send({ type: 'sb-diagram-pan-move', clientX: 90, clientY: 75 });
+  send({ type: 'sb-diagram-pan-end', clientX: 90, clientY: 75 });
+
+  assert.equal(dispatched.length, 4);
+  assert.equal(dispatched[0].type, 'wheel');
+  assert.equal(dispatched[0].init.ctrlKey, true);
+  assert.equal(dispatched[0].init.deltaY, -100);
+  assert.equal(dispatched[1].type, 'pointerdown');
+  assert.equal(dispatched[1].init.button, 1);
+  assert.equal(dispatched[1].init.buttons, 4);
+  assert.equal(dispatched[2].type, 'pointermove');
+  assert.equal(dispatched[2].init.clientX, 90);
+  assert.equal(dispatched[3].type, 'pointerup');
+  assert.equal(dispatched[3].init.buttons, 0);
+});
+
+test('attachDiagramInteraction forwards Ctrl+wheel, middle-drag, and Space+drag on shield in review mode', () => {
+  const posted: Array<Record<string, unknown>> = [];
+  const docListeners = new Map<string, Array<(e: unknown) => void>>();
+  const cardListeners = new Map<string, Array<(e: unknown) => void>>();
+  const shieldListeners = new Map<string, Array<(e: unknown) => void>>();
+  const shieldClasses = new Set<string>();
+  const cardClasses = new Set<string>();
+
+  const card = {
+    style: {} as Record<string, string>,
+    classList: {
+      add: (c: string) => cardClasses.add(c),
+      remove: (c: string) => cardClasses.delete(c),
+      toggle: (c: string, force?: boolean) => {
+        const next = force ?? !cardClasses.has(c);
+        if (next) cardClasses.add(c);
+        else cardClasses.delete(c);
+        return next;
+      },
+      contains: (c: string) => cardClasses.has(c),
+    },
+    closest: (sel: string) => (sel === '.sb-review-mode' ? ({} as Element) : null),
+    appendChild: () => {},
+    contains: () => false,
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      cardListeners.set(t, [...(cardListeners.get(t) ?? []), fn]);
+    },
+    removeEventListener: () => {},
+  };
+  const frameWin = { postMessage: (msg: Record<string, unknown>) => posted.push(msg) };
+  const iframe = {
+    tagName: 'IFRAME',
+    parentNode: card,
+    offsetTop: 0,
+    offsetLeft: 0,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    style: {} as Record<string, string>,
+    getBoundingClientRect: () => ({ left: 100, top: 50, width: 400, height: 300 }),
+    contentWindow: frameWin,
+  };
+  const mockDoc = {
+    defaultView: { innerHeight: 900, addEventListener: () => {}, removeEventListener: () => {} },
+    documentElement: { clientHeight: 900 },
+    fullscreenElement: null as unknown,
+    createElement: () => {
+      const el = {
+        className: '',
+        tabIndex: 0,
+        style: {} as Record<string, string>,
+        hidden: false,
+        textContent: '',
+        classList: {
+          add: (c: string) => { if (el.className === 'sb-diagram-shield') shieldClasses.add(c); },
+          remove: (c: string) => { if (el.className === 'sb-diagram-shield') shieldClasses.delete(c); },
+          toggle: (c: string, force?: boolean) => {
+            if (el.className !== 'sb-diagram-shield') return false;
+            const next = force ?? !shieldClasses.has(c);
+            if (next) shieldClasses.add(c);
+            else shieldClasses.delete(c);
+            return next;
+          },
+          contains: (c: string) => shieldClasses.has(c),
+        },
+        setAttribute: () => {},
+        appendChild: () => {},
+        addEventListener: (t: string, fn: (e: unknown) => void) => {
+          if (el.className === 'sb-diagram-shield') {
+            shieldListeners.set(t, [...(shieldListeners.get(t) ?? []), fn]);
+          }
+        },
+        removeEventListener: () => {},
+      };
+      return el;
+    },
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      docListeners.set(t, [...(docListeners.get(t) ?? []), fn]);
+    },
+    removeEventListener: () => {},
+  };
+
+  const interaction = attachDiagramInteraction(
+    mockDoc as unknown as Document,
+    card as unknown as HTMLElement,
+    () => iframe as unknown as HTMLElement
+  );
+
+  // Plain wheel on inline diagram in review mode is NOT intercepted (keeps page scrolling).
+  for (const fn of shieldListeners.get('wheel') ?? []) {
+    fn({ clientX: 150, clientY: 100, deltaX: 0, deltaY: 120, deltaMode: 0, ctrlKey: false, metaKey: false });
+  }
+  assert.equal(posted.length, 0);
+
+  // Ctrl+wheel forwards sb-diagram-wheel with iframe-relative coordinates.
+  let prevented = false;
+  for (const fn of shieldListeners.get('wheel') ?? []) {
+    fn({
+      clientX: 150,
+      clientY: 100,
+      deltaX: 0,
+      deltaY: -100,
+      deltaMode: 0,
+      ctrlKey: true,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault: () => { prevented = true; },
+      stopPropagation: () => {},
+    });
+  }
+  assert.equal(prevented, true);
+  assert.equal(posted[0]?.type, 'sb-diagram-wheel');
+  assert.equal(posted[0]?.clientX, 50);
+  assert.equal(posted[0]?.clientY, 50);
+
+  // Middle-mouse drag forwards pan start/move/end and toggles is-dragging.
+  for (const fn of shieldListeners.get('mousedown') ?? []) {
+    fn({ button: 1, clientX: 140, clientY: 90, preventDefault: () => {}, stopPropagation: () => {} });
+  }
+  assert.equal(shieldClasses.has('is-dragging'), true);
+  for (const fn of docListeners.get('mousemove') ?? []) {
+    fn({ clientX: 170, clientY: 110 });
+  }
+  for (const fn of docListeners.get('mouseup') ?? []) {
+    fn({ clientX: 170, clientY: 110 });
+  }
+  assert.equal(shieldClasses.has('is-dragging'), false);
+  assert.deepEqual(
+    posted.slice(1).map((m) => [m.type, m.clientX, m.clientY]),
+    [
+      ['sb-diagram-pan-start', 40, 40],
+      ['sb-diagram-pan-move', 70, 60],
+      ['sb-diagram-pan-end', 70, 60],
+    ]
+  );
+
+  // Space + left-drag when pointer is inside card toggles is-space-panning and forwards pan.
+  for (const fn of cardListeners.get('pointerenter') ?? []) fn({});
+  for (const fn of docListeners.get('keydown') ?? []) {
+    fn({ code: 'Space', key: ' ', target: null, preventDefault: () => {} });
+  }
+  assert.equal(shieldClasses.has('is-space-panning'), true);
+  for (const fn of shieldListeners.get('mousedown') ?? []) {
+    fn({ button: 0, clientX: 120, clientY: 80, preventDefault: () => {}, stopPropagation: () => {} });
+  }
+  assert.equal(shieldClasses.has('is-dragging'), true);
+  for (const fn of docListeners.get('mouseup') ?? []) {
+    fn({ clientX: 130, clientY: 90 });
+  }
+  for (const fn of docListeners.get('keyup') ?? []) {
+    fn({ code: 'Space', key: ' ' });
+  }
+  assert.equal(shieldClasses.has('is-space-panning'), false);
+  assert.equal(shieldClasses.has('is-dragging'), false);
+
+  interaction.destroy();
+});
+
+
 
