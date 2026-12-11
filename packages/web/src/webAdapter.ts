@@ -642,6 +642,51 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       await remember(path);
       diagramSaved.emit(rel);
     },
+    async exportHtmlFile(suggestedFileName, html) {
+      if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = suggestedFileName || 'spec-review.html';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    },
+    async pickHtmlFile() {
+      if (typeof document === 'undefined') return null;
+      return new Promise<{ name: string; content: string } | null>((resolve) => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.html,.htm,text/html';
+        let settled = false;
+        const finish = (value: { name: string; content: string } | null) => {
+          if (settled) return;
+          settled = true;
+          input.remove();
+          resolve(value);
+        };
+        input.addEventListener('change', async () => {
+          const file = input.files?.[0];
+          if (!file) {
+            finish(null);
+            return;
+          }
+          try {
+            const content = await file.text();
+            finish({ name: file.name, content });
+          } catch {
+            finish(null);
+          }
+        });
+        input.addEventListener('cancel', () => finish(null));
+        input.style.display = 'none';
+        document.body.appendChild(input);
+        input.click();
+      });
+    },
     copyToClipboard: (text) => env.copyText(text),
     // Copies are keyed by folder name + path (two folders with the same name share copies).
     getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(copyKey(rel)) : null),

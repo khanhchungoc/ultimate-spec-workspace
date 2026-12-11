@@ -440,6 +440,10 @@ export interface StorageAdapter {
   clearAllLocalData?(): Promise<void>;
   /** Notify the host when the active file or diagram has unsaved edits (used by IDE hosts on tab close). */
   dirtyStateChanged?(state: { dirty: boolean; path: string; content: string | null }): void;
+  /** Save a standalone exported HTML review document (native Save dialog in IDE, download in browser). */
+  exportHtmlFile?(suggestedFileName: string, html: string): Promise<boolean>;
+  /** Pick a previously exported HTML file to import review comments from. */
+  pickHtmlFile?(): Promise<{ name: string; content: string } | null>;
 }
 
 export interface UndoHistorySnapshot {

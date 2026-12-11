@@ -69,3 +69,27 @@ export { mountFileBrowserView } from './ui/fileBrowserView.js';
 export { showConfirmDialog } from './ui/confirmDialog.js';
 export type { ConfirmDialogRequest } from './ui/confirmDialog.js';
 export type { FileBrowserViewHost, ActivityLogEntry } from './ui/fileBrowserView.js';
+export {
+  buildSavedHtmlFilename,
+  computeDocFingerprint,
+  extractBaseFileName,
+  formatAuthoredText,
+  parseAuthoredText,
+} from './export/exportTypes.js';
+export type { ExportedComment, ExportedDocumentPayload, ExportedReply } from './export/exportTypes.js';
+export { collectLoadedDocumentCss, exportMarkdownToHtml } from './export/htmlExporter.js';
+export type { ExportMarkdownOptions, ExportMarkdownResult } from './export/htmlExporter.js';
+export {
+  applyHtmlCommentImport,
+  checkImportSourceMatch,
+  extractExportPayloadFromHtml,
+  formatImportedCommentsForChat,
+  planHtmlCommentImport,
+} from './export/htmlCommentImport.js';
+export type {
+  ApplyHtmlCommentImportResult,
+  ExtractPayloadResult,
+  HtmlCommentImportPlan,
+  ImportedChatItem,
+  ImportSourceMatch,
+} from './export/htmlCommentImport.js';
