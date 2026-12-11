@@ -262,7 +262,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const bookmarksPane: BookmarksPaneController | null = host.bookmarks
     ? createBookmarksPane(doc, {
         ...host.bookmarks,
-        openFile: (relPath) => activateFile(relPath, null),
+        openBookmark: (bookmark, resolution) => {
+          if (resolution.status === 'ok' && folderDrillDownMode) {
+            if (bookmark.kind === 'dir') {
+              focusFolder(resolution.relPath);
+            } else {
+              focusFolder(getDirectParentDir(resolution.relPath), resolution.relPath);
+            }
+          }
+          host.bookmarks!.openBookmark(bookmark, resolution);
+        },
+        openDir: (dirPath) => {
+          if (folderDrillDownMode) focusFolder(dirPath);
+        },
+        openFile: (relPath) => {
+          if (folderDrillDownMode) focusFolder(getDirectParentDir(relPath), relPath);
+          activateFile(relPath, null);
+        },
+        openFileInNewTab: (relPath, headingSlug) => {
+          if (folderDrillDownMode) focusFolder(getDirectParentDir(relPath), relPath);
+          fileActivity.markSeen(relPath);
+          if (host.openInNewTab) void host.openInNewTab(relPath, headingSlug ?? null);
+          else activateFile(relPath, headingSlug ?? null);
+        },
         loadLazyDir: (dirPath) => loadLazyDir(dirPath),
         moveTreePaths: (paths, targetDir, copy) => {
           if (!host.fileOp) return;
@@ -1865,6 +1887,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     focusFolder(dirTarget.dataset.toggleDir);
   });
 
+  treeEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 1) return;
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    if (rawTarget.closest('[data-open-path]')) e.preventDefault();
+  });
+
+  treeEl.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
+    if (!target?.dataset.openPath) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const path = target.dataset.openPath;
+    fileActivity.markSeen(path);
+    if (host.openInNewTab) void host.openInNewTab(path, null);
+    else activateFile(path, null);
+  });
+
   collapseAllBtnEl.addEventListener('click', () => {
     const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
@@ -2161,6 +2204,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     revealFolder(relPath) {
       const clean = normalizePath(relPath).replace(/^\//, '');
+      if (folderDrillDownMode && !searchEl.value.trim()) {
+        focusFolder(clean);
+        return;
+      }
       if (!clean) {
         treeEl.scrollTop = 0;
         return;
