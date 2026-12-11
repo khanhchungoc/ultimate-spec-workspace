@@ -390,7 +390,7 @@
         "baSpecBrowser.reuseSingleTab": {
           "type": "boolean",
           "default": true,
-          "description": "Reuse a single Spec Browser tab when opening files (like a browser tab). Use 'Open in New Tab' to open a file side-by-side."
+          "description": "Reuse a single Spec Browser tab when opening files from Spec Explorer or inside a spec. Files opened from outside (such as agent chat, IDE Explorer, or Quick Open) open in a new tab if not already open."
         },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",

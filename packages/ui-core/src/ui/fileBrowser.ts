@@ -411,6 +411,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let statusText: string | null = 'Loading files…';
   let activePath = '';
   const expandedDirs = new Set<string>();
+  const changesCollapsedDirs = new Set<string>();
   const shownHiddenDirs = new Set<string>();
   let userHiddenPaths = new Set<string>();
   const isPlumbingFile = (node: Pick<FileTreeNode, 'name' | 'kind'>): boolean =>
@@ -1150,11 +1151,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeParentDir = getDirectParentDir(activePath);
     if (n.kind === 'dir') {
       renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-      const isCollapsed = isTreeDirCollapsed(n.path, expandedDirs, q || (changesOnly ? '1' : ''));
+      const isCollapsed =
+        changesOnly && !q
+          ? changesCollapsedDirs.has(n.path)
+          : isTreeDirCollapsed(n.path, expandedDirs, q);
       // Rows under closed folders are never shown: skip building them (big trees redraw fast).
       if (!isCollapsed && n.lazy && !q && !changesOnly) loadLazyDir(n.path);
       const childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], filter, depth + 1, n.path);
-      if (!childrenHtml && (q || changesOnly)) return '';
+      if (!childrenHtml && q) return '';
       const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
       // Every folder on the open file's path keeps its guide line visible (others show on hover).
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
@@ -1701,17 +1705,26 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
-    const expanding = !expandedDirs.has(dirPath);
+    const inChangesTree = changesOnly && !searchEl.value.trim();
+    const expanding = inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath);
     if (expanding) {
-      expandedDirs.add(dirPath);
-      persistExpandedDirs();
-      updateCollapseAllButton();
+      if (inChangesTree) {
+        changesCollapsedDirs.delete(dirPath);
+      } else {
+        expandedDirs.add(dirPath);
+        persistExpandedDirs();
+        updateCollapseAllButton();
+      }
       render(dirPath);
       return;
     }
-    expandedDirs.delete(dirPath);
-    persistExpandedDirs();
-    updateCollapseAllButton();
+    if (inChangesTree) {
+      changesCollapsedDirs.add(dirPath);
+    } else {
+      expandedDirs.delete(dirPath);
+      persistExpandedDirs();
+      updateCollapseAllButton();
+    }
     if (dirEl) {
       dirEl.setAttribute('aria-expanded', 'false');
       const iconHost = dirEl.querySelector('.sb-tree-folder-icon');
@@ -1723,7 +1736,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
     ) as HTMLElement | null;
     animateFolderCollapse(childrenEl, () => {
-      if (!expandedDirs.has(dirPath)) {
+      if (inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath)) {
         render();
       }
     });
@@ -1814,6 +1827,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
+      if (folderDrillDownMode && !changesOnly && !searchEl.value.trim()) {
+        lastDirClickPath = '';
+        lastDirClickAt = 0;
+        if (rawTarget.closest('.sb-tree-chevron')) {
+          toggleFolderNode(dirPath, dirTarget);
+        } else {
+          focusFolder(dirPath);
+        }
+        return true;
+      }
       const now = Date.now();
       if (!changesOnly && dirPath === lastDirClickPath && now - lastDirClickAt <= DIR_DBLCLICK_MS) {
         lastDirClickPath = '';
@@ -1879,7 +1902,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   treeEl.addEventListener('dblclick', (e) => {
-    if (changesOnly) return;
+    if (changesOnly || (folderDrillDownMode && !searchEl.value.trim())) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;

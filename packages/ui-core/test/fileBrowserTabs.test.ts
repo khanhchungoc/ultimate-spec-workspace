@@ -955,5 +955,78 @@ test('clicking a bookmark in Folder browser (Beta) opens that folder or file in 
   assert.deepEqual(openedBookmarks, ['dir:specs', 'file:specs/auth/login.md']);
 });
 
+test('Changes tab allows collapsing and re-expanding folders without hiding them or changing All-tab expandedDirs', async () => {
+  const savedDirs: string[][] = [];
+  const changes: GitWorkingChange[] = [{ path: 'specs/changed.md', status: 'modified', staged: false }];
+
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => sampleTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: (dirs) => savedDirs.push([...dirs]),
+    getGitStatus: async () => changes,
+  });
+
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  root.querySelector('.sb-fb-changes-btn')!.fire('click');
+  const specsRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
+  assert.equal(specsRow.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
+
+  // Click folder in Changes tab -> collapses without hiding the folder row or mutating expandedDirs.
+  treeEl.fire('click', { target: specsRow });
+  const collapsedRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
+  assert.ok(collapsedRow);
+  assert.equal(collapsedRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(treeEl.querySelector('[data-open-path="specs/changed.md"]'), null);
+  assert.equal(savedDirs.length, 0);
+
+  // Click again -> re-expands the folder and shows its changed file.
+  treeEl.fire('click', { target: collapsedRow });
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
+});
+
+test('File Browser mode dives into folder on name click and expands inline on chevron click', async () => {
+  const nestedTree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [{ name: 'a.md', path: 'specs/a.md', kind: 'file' }],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => nestedTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+
+  await browser.reload();
+  browser.setFolderDrillDownMode?.(true);
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+
+  // Click chevron -> expands inline without diving into the folder.
+  const chevron = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"] .sb-tree-chevron')!;
+  treeEl.fire('click', { target: chevron });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
+
+  // Click folder name -> dives into the folder.
+  const label = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"] .sb-tree-item-label')!;
+  treeEl.fire('click', { target: label });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
+});
+
 
 

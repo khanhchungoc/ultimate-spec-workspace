@@ -770,8 +770,6 @@ const aliveSpecPanels = new Set<vscode.WebviewPanel>();
 const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
 /** Most recently active/visible spec browser panel (for single-tab reuse). */
 let lastActiveSpecPanel: vscode.WebviewPanel | undefined;
-/** Normalized fs paths explicitly requested via "Open in New Tab" (bypass single-tab redirect). */
-const forceNewTabPaths = new Set<string>();
 /** Fan-out subscribers for the single shared workspace FileSystemWatcher. */
 const watchBatchListeners = new Set<(batch: WatchBatch) => void>();
 /** Per spec browser page: holds state-carrying messages while the page is hidden or still loading. */
@@ -1250,10 +1248,6 @@ async function openSpecFileInNewTab(
   }
 
   if (ext === '.md' || ext === '.mmd' || ext === '.mermaid') {
-    if (forceNewTab) {
-      forceNewTabPaths.add(fsKey);
-      setTimeout(() => forceNewTabPaths.delete(fsKey), 10_000);
-    }
     if (headingSlug) {
       pendingHeadingByPath.set(fsKey, headingSlug);
     }
@@ -3544,15 +3538,20 @@ export function activate(context: vscode.ExtensionContext) {
         ? externalFileToken(document.uri.fsPath)
         : toWorkspaceRelPath(document.uri, fallbackRoot);
       const fsKey = normalizeFsKey(document.uri.fsPath);
-      const forcedNew = forceNewTabPaths.delete(fsKey);
 
-      // Redirect into active review session, an already-open tab for this file, or the reusable spec tab.
-      // External files are scoped to their own panel, so only redirect to an already-open tab for the same file.
+      // Redirect into active review session or an already-open tab for this file.
+      // Files opened from outside Spec Explorer (such as agent chat, IDE Explorer, or Quick Open)
+      // open in a new tab when not already open, even when single-tab reuse is enabled.
       const owner = isExternal ? undefined : reviewOwner;
-      let redirectTarget: vscode.WebviewPanel | undefined;
-      if (owner && owner !== webviewPanel) {
-        redirectTarget = owner;
-      } else if (!owner) {
+      if (owner && owner !== webviewPanel && tryRevealPanel(owner, undefined, false)) {
+        const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
+        pendingHeadingByPath.delete(fsKey);
+        postToSpec(owner, { type: 'switchFile', path: relPath, headingSlug });
+        setTimeout(() => webviewPanel.dispose(), 0);
+        return;
+      }
+
+      if (!owner) {
         const alreadyOpen = specTabRegistry.findByFile(fsKey);
         if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel && tryRevealPanel(alreadyOpen, undefined, false)) {
           const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
@@ -3563,23 +3562,6 @@ export function activate(context: vscode.ExtensionContext) {
           setTimeout(() => webviewPanel.dispose(), 0);
           return;
         }
-        if (!isExternal && !forcedNew && isReuseSingleTabEnabled()) {
-          const existing = getReusableSpecPanel(getPanelViewColumn(webviewPanel), webviewPanel);
-          if (existing) {
-            redirectTarget = existing;
-          }
-        }
-      }
-
-      if (redirectTarget && tryRevealPanel(redirectTarget, undefined, false)) {
-        const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
-        pendingHeadingByPath.delete(fsKey);
-        if (redirectTarget !== owner) {
-          redirectTarget.title = path.basename(document.uri.fsPath);
-        }
-        postToSpec(redirectTarget, { type: 'switchFile', path: relPath, headingSlug });
-        setTimeout(() => webviewPanel.dispose(), 0);
-        return;
       }
 
       openCustomEditorPanels.set(fsKey, webviewPanel);
