@@ -577,20 +577,29 @@ export function isCalloutTrailingLineEmpty(alertEl: HTMLElement): boolean {
   return false;
 }
 
-function getTextBeforeCaret(root: HTMLElement): { text: string; rect: DOMRect | null } | null {
+function getCollapsedCaretRange(root: HTMLElement): Range | null {
   const sel = typeof window !== 'undefined' ? window.getSelection() : null;
   if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
-  if (!root.contains(range.startContainer)) return null;
+  return root.contains(range.startContainer) ? range : null;
+}
+
+function getTextBeforeCaret(root: HTMLElement): string | null {
+  const range = getCollapsedCaretRange(root);
+  if (!range) return null;
   const preRange = document.createRange();
   preRange.selectNodeContents(root);
   preRange.setEnd(range.startContainer, range.startOffset);
+  return preRange.toString();
+}
+
+function getCaretRect(root: HTMLElement): DOMRect | null {
+  const range = getCollapsedCaretRange(root);
+  if (!range) return null;
   const caretRect = range.getBoundingClientRect();
-  const rect =
-    caretRect && (caretRect.width > 0 || caretRect.height > 0 || caretRect.top > 0 || caretRect.left > 0)
-      ? caretRect
-      : root.getBoundingClientRect();
-  return { text: preRange.toString(), rect };
+  return caretRect && (caretRect.width > 0 || caretRect.height > 0 || caretRect.top > 0 || caretRect.left > 0)
+    ? caretRect
+    : root.getBoundingClientRect();
 }
 
 export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElement): void {
@@ -1180,12 +1189,12 @@ export function mountVisualBlockEditor(
 
   const syncSlashCommandState = () => {
     if (!callbacks.onSlashCommand) return;
-    const caretInfo = getTextBeforeCaret(targetEl);
-    const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
+    const textBefore = getTextBeforeCaret(targetEl);
+    const query = textBefore !== null ? detectSlashQuery(textBefore) : null;
     if (query !== null) {
       if (!slashMenuOpen) {
         slashMenuOpen = true;
-        callbacks.onSlashCommand.onOpen(query, caretInfo?.rect ?? null, closeSlashMenu);
+        callbacks.onSlashCommand.onOpen(query, getCaretRect(targetEl), closeSlashMenu);
       } else {
         callbacks.onSlashCommand.onFilter(query);
       }
@@ -1206,11 +1215,11 @@ export function mountVisualBlockEditor(
       return;
     }
     if (block.type === 'paragraph' && callbacks.onLiveBlockConvert) {
-      const caretInfoForTrigger = getTextBeforeCaret(targetEl);
-      const beforeText = caretInfoForTrigger?.text ?? (targetEl.textContent ?? '');
+      const textBeforeCaret = getTextBeforeCaret(targetEl);
+      const beforeText = textBeforeCaret ?? (targetEl.textContent ?? '');
       const trigger = detectLiveMarkdownTrigger(beforeText);
       if (trigger) {
-        const afterMd = caretInfoForTrigger ? getAfterCaretMarkdown(targetEl) : '';
+        const afterMd = textBeforeCaret !== null ? getAfterCaretMarkdown(targetEl) : '';
         const convertedMd = buildLiveTriggerMarkdown(trigger, afterMd);
         if (callbacks.onLiveBlockConvert(convertedMd, trigger)) {
           return;

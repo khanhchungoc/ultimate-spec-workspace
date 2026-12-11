@@ -526,6 +526,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let diagramHandles: DiagramMountHandle[] = [];
   let lazyDiagramHandles: LazyDiagramMountHandle[] = [];
   let renderedBlocks: SpecBlock[] = [];
+  let hasDetailsBlocks = false;
+  let cachedBlocksText: string | null = null;
+  let cachedBlocks: SpecBlock[] = [];
+  function getParsedBlocks(text: string = currentText): SpecBlock[] {
+    if (cachedBlocksText === text) return cachedBlocks;
+    cachedBlocks = parseSpecBlocks(text);
+    cachedBlocksText = text;
+    return cachedBlocks;
+  }
+  function headingsFromBlocks(path: string, blocks: readonly SpecBlock[]): SearchHeading[] {
+    const headings: SearchHeading[] = [];
+    for (const block of blocks) {
+      if (block.type !== 'heading') continue;
+      const raw = block.raw.trim();
+      const atx = raw.match(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+      const text = (atx ? atx[1] : raw.replace(/\r?\n\s*(?:=+|-+)\s*$/, '')).trim();
+      if (!text) continue;
+      const slug = slugifyHeading(text);
+      if (!slug) continue;
+      headings.push({ path, text, slug, depth: block.depth ?? 1 });
+    }
+    return headings;
+  }
   // Standalone plain HTML page preview (not an ultimate diagram).
   let activeHtmlPage: HtmlPageHandle | null = null;
   let activeCodeView: CodeFileView | null = null;
@@ -2149,6 +2172,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recomputeDiffs() {
+    pendingLiveDiffSync = false;
     if (activeCodeView) return; // text files show their own Git diff inside the editor
     if (!compareSession && !isOutsideChangeHighlightsEnabled()) {
       diffEntries = [];
@@ -2724,6 +2748,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       fileBrowser.setActivePath(activePath);
       return;
     }
+    if (activePath) {
+      flushPendingLiveSync();
+    } else {
+      clearPendingLiveSync();
+    }
     // After a failed restore the first user navigation starts saving state again.
     if (startupSettled) viewStateReady = true;
     pendingHeadingSlug = headingSlug || null;
@@ -3044,9 +3073,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
 
-    headingCache.set(relPath, extractHeadingsFromMarkdown(relPath, currentText));
-
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = getParsedBlocks(currentText);
+    headingCache.set(relPath, headingsFromBlocks(relPath, blocks));
     const diagramPaths = blocks
       .filter((b) => b.type === 'htmlDiagram' && b.diagramPath)
       .map((b) => b.diagramPath as string);
@@ -3348,27 +3376,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const theadEl = tableEl?.querySelector('thead') as HTMLElement | null;
       if (!tableEl || !theadEl) return;
 
+      const wrapEl = wrap as HTMLElement;
+      const isHidden = Boolean(wrapEl.closest('.sb-section-hidden'));
       const freezeRows = Math.max(1, Number(wrap.getAttribute('data-freeze-rows') || '1'));
+      if (isHidden) {
+        theadEl.style.transform = '';
+        theadEl.classList.remove('is-stuck');
+        if (freezeRows > 1) {
+          Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1).forEach((tr) => {
+            (tr as HTMLElement).style.transform = '';
+            tr.classList.remove('is-stuck');
+          });
+        }
+        tableEl.querySelectorAll<HTMLElement>('.sb-cell-sticky-inner').forEach((inner) => {
+          inner.style.transform = '';
+        });
+        syncStickyTableScrollbar(wrapEl, true, viewportBottom);
+        return;
+      }
+
+      const wrapRect = wrapEl.getBoundingClientRect();
+      const isStuck = theadEl.classList.contains('is-stuck') || activeFloatingRowByTable.has(tableEl);
+      if (viewportBottom > 0 && wrapRect.top > viewportBottom + 200 && !isStuck) {
+        const bar = wrapEl.nextElementSibling as HTMLElement | null;
+        if (bar && bar.classList.contains('sb-table-sticky-scroll')) {
+          bar.hidden = true;
+        }
+        return;
+      }
+
       const extraBodyRows =
         freezeRows > 1
           ? (Array.from(tableEl.querySelectorAll('tbody tr')).slice(0, freezeRows - 1) as HTMLElement[])
           : [];
 
-      if ((wrap as HTMLElement).closest('.sb-section-hidden')) {
-        theadEl.style.transform = '';
-        theadEl.classList.remove('is-stuck');
-        extraBodyRows.forEach((tr) => {
-          tr.style.transform = '';
-          tr.classList.remove('is-stuck');
-        });
-        tableEl.querySelectorAll<HTMLElement>('.sb-cell-sticky-inner').forEach((inner) => {
-          inner.style.transform = '';
-        });
-        syncStickyTableScrollbar(wrap as HTMLElement, true, viewportBottom);
-        return;
-      }
-
-      syncStickyTableScrollbar(wrap as HTMLElement, false, viewportBottom);
+      syncStickyTableScrollbar(wrapEl, false, viewportBottom);
 
       const tableRect = tableEl.getBoundingClientRect();
       const theadHeight = theadEl.getBoundingClientRect().height;
@@ -3482,24 +3524,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         lastBreadcrumbKey = '';
       }
     } else {
-      const headingItems: HeadingLayoutItem[] = [];
-      docEl.querySelectorAll('.sb-block[data-block-type="heading"]').forEach((node) => {
-        const blockEl = node as HTMLElement;
-        if (blockEl.classList.contains('sb-section-hidden')) return;
-        const headingEl = blockEl.querySelector('h1, h2, h3, h4, h5, h6');
-        if (!headingEl) return;
-        const depth = Number(blockEl.dataset.headingDepth || headingEl.tagName.slice(1) || '1');
-        const id = blockEl.dataset.blockId || '';
-        const text = (headingEl.textContent ?? '').trim();
-        if (!id || !text) return;
-        headingItems.push({
-          id,
-          depth,
-          text,
-          top: blockEl.getBoundingClientRect().top,
-        });
-      });
-
       const breadcrumbH = hideHeadingBar
         ? 0
         : (breadcrumbsEl.hidden ? STICKY_BREADCRUMB_HEIGHT : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT);
@@ -3508,6 +3532,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         breadcrumbH,
         !hideHeadingBar
       );
+      const paneBottom = window.innerHeight || document.documentElement.clientHeight || 0;
+      const stopTop = paneBottom > 0 ? Math.min(activeThreshold, paneBottom + 200) : activeThreshold;
+      const headingItems: HeadingLayoutItem[] = [];
+      for (const node of docEl.querySelectorAll('.sb-block[data-block-type="heading"]')) {
+        const blockEl = node as HTMLElement;
+        if (blockEl.classList.contains('sb-section-hidden')) continue;
+        const rect = blockEl.getBoundingClientRect();
+        if (rect.top >= stopTop) break;
+        const headingEl = blockEl.querySelector('h1, h2, h3, h4, h5, h6');
+        if (!headingEl) continue;
+        const depth = Number(blockEl.dataset.headingDepth || headingEl.tagName.slice(1) || '1');
+        const id = blockEl.dataset.blockId || '';
+        const text = (headingEl.textContent ?? '').trim();
+        if (!id || !text) continue;
+        headingItems.push({
+          id,
+          depth,
+          text,
+          top: rect.top,
+        });
+      }
       const trail = computeActiveHeadingTrail(headingItems, activeThreshold);
       currentHeadingId = trail.length > 0 ? trail[trail.length - 1].id : '';
       // The Outline pane lists H1-H3 only: highlight the nearest of those above the view.
@@ -3571,7 +3616,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (target) scrollHeadingIntoView(target);
   });
 
-  function updateSaveUi() {
+  let liveSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingLiveDiffSync = false;
+  let pendingLiveSaveUiSync = false;
+
+  function clearPendingLiveSync() {
+    if (liveSyncTimer !== null) {
+      clearTimeout(liveSyncTimer);
+      liveSyncTimer = null;
+    }
+    pendingLiveDiffSync = false;
+    pendingLiveSaveUiSync = false;
+  }
+
+  function flushPendingLiveSync() {
+    if (liveSyncTimer !== null) {
+      clearTimeout(liveSyncTimer);
+      liveSyncTimer = null;
+    }
+    const needsDiff = pendingLiveDiffSync;
+    const needsSaveUi = pendingLiveSaveUiSync;
+    pendingLiveDiffSync = false;
+    pendingLiveSaveUiSync = false;
+    if (needsDiff) {
+      recomputeDiffs();
+    }
+    if (needsSaveUi) {
+      updateSaveUi();
+    }
+  }
+
+  function updateSaveUi(opts?: { deferHostSync?: boolean }) {
     const state = computeSaveUiState({
       activePath,
       isMarkdown: Boolean(activePath) && isMarkdownFile(activePath),
@@ -3600,7 +3675,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (adapter.dirtyStateChanged) {
       const dirty = Boolean(activePath) && hasUnsavedEdits();
-      if (dirty || lastReportedDirty) {
+      const dirtyFlipped = dirty !== lastReportedDirty;
+      if (dirtyFlipped || (!opts?.deferHostSync && (dirty || lastReportedDirty))) {
         lastReportedDirty = dirty;
         const content =
           dirty && (isDirty || activeEditorDirty) && dirtyDiagramHandles().length === 0
@@ -3610,8 +3686,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     syncEditSep();
-    scheduleReviewedCopySave();
-    scheduleViewStateSave();
+    if (!opts?.deferHostSync) {
+      pendingLiveSaveUiSync = false;
+      if (!pendingLiveDiffSync && liveSyncTimer !== null) {
+        clearTimeout(liveSyncTimer);
+        liveSyncTimer = null;
+      }
+      scheduleReviewedCopySave();
+      scheduleViewStateSave();
+    }
   }
 
   function applyDocumentMutation(nextText: string, historyMeta?: HistoryPushOptions) {
@@ -3626,6 +3709,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function commitHistoryTarget(targetText: string) {
+    clearPendingLiveSync();
     scheduleSaveUndoHistory();
     const prevScrollTop = docEl.scrollTop;
     document.querySelectorAll('.sb-floating-bar, .sb-move-menu').forEach((el) => el.remove());
@@ -3976,6 +4060,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activeEditor) {
       activeEditor.handle.commit();
     }
+    flushPendingLiveSync();
     if (!(await guardedSave(activePath, currentText))) {
       updateSaveUi();
       return;
@@ -4000,6 +4085,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function cancelWholeFile() {
     if (!activePath || (!isDirty && !activeEditor && !activeEditorDirty)) return;
+    clearPendingLiveSync();
     if (activeEditor) {
       const editorToCancel = activeEditor;
       activeEditor = null;
@@ -4021,6 +4107,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function saveBlockReplacement(block: SpecBlock, replacement: string) {
+    clearPendingLiveSync();
     const nextText = spliceBlockLines(currentText, block.startLine, block.endLine, replacement);
     editingBlockId = null;
     activeEditor = null;
@@ -4074,6 +4161,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     freezeConfig?: { freezeCols: number; freezeRows: number },
     nextColWidths?: number[]
   ) {
+    clearPendingLiveSync();
     const block = blocks[blockIdx];
     const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
     const hasPrevConfig =
@@ -4105,7 +4193,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     applyDocumentMutation(nextText);
     if (nextColWidths && nextColWidths.length > 0 && activePath) {
       const tableOrdinal = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
-      const nextBlocks = parseSpecBlocks(currentText);
+      const nextBlocks = getParsedBlocks(currentText);
       let seen = 0;
       const nextBlockIdx = nextBlocks.findIndex((b) => {
         if (b.type !== 'table') return false;
@@ -4123,6 +4211,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function deleteRange(startLine: number, endLine: number) {
+    clearPendingLiveSync();
     const nextText = deleteBlockLines(currentText, startLine, endLine);
     editingBlockId = null;
     activeEditor = null;
@@ -4133,6 +4222,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function moveRangeAfter(startLine: number, endLine: number, targetAfterLine: number) {
+    clearPendingLiveSync();
     const nextText = moveBlockLines(currentText, startLine, endLine, targetAfterLine);
     if (nextText === currentText) return;
     editingBlockId = null;
@@ -4147,12 +4237,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const initialBlock = blocks[blockIdx];
     const blockId = initialBlock.id;
     const resolveLiveState = () => {
-      const liveBlocks = renderedBlocks.length > 0 ? renderedBlocks : blocks;
+      const liveBlocks = compareSession?.targetText
+        ? (renderedBlocks.length > 0 ? renderedBlocks : blocks)
+        : getParsedBlocks(currentText);
+      const liveBlockId = wrapper.dataset.blockId || blockId;
       const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
       let liveIdx =
-        idxAttr >= 0 && idxAttr < liveBlocks.length && liveBlocks[idxAttr].id === blockId
+        idxAttr >= 0 && idxAttr < liveBlocks.length && liveBlocks[idxAttr].id === liveBlockId
           ? idxAttr
-          : liveBlocks.findIndex((b) => b.id === blockId);
+          : liveBlocks.findIndex((b) => b.id === liveBlockId);
       if (liveIdx < 0) {
         liveIdx = Math.min(blockIdx, Math.max(0, liveBlocks.length - 1));
       }
@@ -4176,9 +4269,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     addBtn.innerHTML = iconSvg('plus', 13);
     addBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (activeEditor) {
-        activeEditor.handle.commit();
-      }
+      closeOrCommitActiveEditor();
       const { liveBlock, liveSectionRange } = resolveLiveState();
       const afterLine =
         liveBlock.type === 'heading' && collapsedHeadings.has(liveBlock.id)
@@ -4192,7 +4283,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     // Clicking the drag handle opens the block menu (Notion-style); dragging it moves the block.
     const openBlockActions = (anchorEl: HTMLElement) => {
       if (activeEditor) {
-        activeEditor.handle.commit();
+        if (!closeActiveEditorInPlaceIfClean()) {
+          activeEditor.handle.commit();
+        }
       }
       const { liveBlock, liveSectionRange } = resolveLiveState();
       const afterLine =
@@ -4393,7 +4486,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ':scope > .sb-block[data-block-type="table"]:not(.sb-editing)'
     );
     if (wrappers.length === 0) return;
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = getParsedBlocks(currentText);
     wrappers.forEach((wrapper) => {
       const idx = Number(wrapper.dataset.blockIdx);
       const block = blocks[idx];
@@ -4503,7 +4596,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function refreshActiveSpotlight() {
     if (!activeSpotlight?.handle.isOpen()) return;
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = getParsedBlocks(currentText);
     let idx = blocks.findIndex((b) => b.type === 'table' && b.id === activeSpotlight!.blockId);
     if (idx < 0) {
       idx = blocks.findIndex((b) => b.type === 'table' && b.startLine === activeSpotlight!.startLine);
@@ -4601,6 +4694,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     refreshActiveSpotlight();
   }
 
+  function resolveLiveTableTarget(
+    wrapper: HTMLElement,
+    fallbackBlocks: SpecBlock[],
+    fallbackIdx: number,
+    fallbackBlock: SpecBlock,
+    isSpotlight = false
+  ): { liveBlocks: SpecBlock[]; liveIdx: number; liveBlock: SpecBlock } {
+    const liveBlocks = isSpotlight ? fallbackBlocks : getParsedBlocks(currentText);
+    const id = wrapper.dataset.blockId || fallbackBlock.id;
+    const idxAttr = Number(wrapper.dataset.blockIdx ?? '-1');
+    let liveIdx =
+      idxAttr >= 0 && idxAttr < liveBlocks.length && liveBlocks[idxAttr]?.id === id
+        ? idxAttr
+        : liveBlocks.findIndex((b) => b.id === id);
+    if (liveIdx < 0) {
+      const startLineAttr = Number(wrapper.dataset.startLine ?? '0');
+      if (startLineAttr > 0) {
+        liveIdx = liveBlocks.findIndex((b) => b.type === 'table' && b.startLine === startLineAttr);
+      }
+    }
+    if (liveIdx < 0) liveIdx = fallbackIdx;
+    const liveBlock = liveBlocks[liveIdx] ?? fallbackBlock;
+    return { liveBlocks, liveIdx, liveBlock };
+  }
+
   function mountInteractiveTable(
     wrapper: HTMLElement,
     block: SpecBlock,
@@ -4645,14 +4763,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       spotlightBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        openTableSpotlight(blocks, blockIdx);
+        const { liveBlocks, liveIdx } = resolveLiveTableTarget(
+          wrapper,
+          blocks,
+          blockIdx,
+          block,
+          Boolean(opts.isSpotlight)
+        );
+        openTableSpotlight(liveBlocks, liveIdx);
       });
       wrapper.appendChild(spotlightBtn);
     }
 
-    const range = getTableLineRange(blocks, blockIdx);
     wrapper.addEventListener('click', (e) => {
-      if (suppressNextClickBlockId === block.id) {
+      const liveBlockId = wrapper.dataset.blockId || block.id;
+      if (suppressNextClickBlockId === liveBlockId) {
         suppressNextClickBlockId = null;
         return;
       }
@@ -4680,10 +4805,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const rowIdx = isHeader ? -1 : trEl.sectionRowIndex;
         initialCell = { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY };
       }
-      openBlockEditor(
+      const { liveBlocks, liveIdx } = resolveLiveTableTarget(
         wrapper,
         blocks,
         blockIdx,
+        block,
+        Boolean(opts.isSpotlight)
+      );
+      const range = getTableLineRange(liveBlocks, liveIdx);
+      openBlockEditor(
+        wrapper,
+        liveBlocks,
+        liveIdx,
         range,
         initialCell,
         undefined,
@@ -4702,6 +4835,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isSpotlight = false
   ) {
     if (!block.table) return;
+    const resolveLiveTable = () => resolveLiveTableTarget(wrapper, blocks, blockIdx, block, isSpotlight);
     const wrapEl = wrapper.querySelector('.spec-table-wrap') as HTMLElement | null;
     const tableEl = wrapEl?.querySelector('table') as HTMLTableElement | null;
     if (!wrapEl || !tableEl) return;
@@ -4761,7 +4895,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const startColumnResize = (th: HTMLElement, colIdx: number, startX: number) => {
       resizingColIdx = colIdx;
-      suppressNextClickBlockId = block.id;
+      suppressNextClickBlockId = wrapper.dataset.blockId || block.id;
       const startWidth =
         th.getBoundingClientRect().width || th.offsetWidth || colWidths[colIdx] || 140;
       if (colWidths.length < headers.length) {
@@ -4808,7 +4942,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         document.removeEventListener('mouseup', onMouseUp);
         resizingColIdx = null;
         setColumnEdgeHot(tableEl, colIdx, false);
-        saveTableColumnWidths(blocks, blockIdx, [...colWidths]);
+        const { liveBlocks, liveIdx } = resolveLiveTable();
+        saveTableColumnWidths(liveBlocks, liveIdx, [...colWidths]);
         scheduleStickyUpdate();
       };
 
@@ -4873,13 +5008,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const fitTable = () => {
       const thEls = Array.from(tableEl.querySelectorAll('thead th')) as HTMLElement[];
-      const savedWidths = getPersonalTableWidths(blocks, blockIdx);
+      const { liveBlocks, liveIdx, liveBlock } = resolveLiveTable();
+      const savedWidths = getPersonalTableWidths(liveBlocks, liveIdx);
       const measured = Array.from({ length: headers.length }, (_, colIdx) => {
         const domW = thEls[colIdx]?.getBoundingClientRect().width || thEls[colIdx]?.offsetWidth || 0;
-        return domW > 0 ? domW : savedWidths?.[colIdx] || block.table?.colWidths?.[colIdx] || 140;
+        return domW > 0 ? domW : savedWidths?.[colIdx] || liveBlock.table?.colWidths?.[colIdx] || 140;
       });
       const containerWidth = Math.max(120, Math.floor((wrapEl.clientWidth || wrapper.clientWidth) - 2));
-      saveTableColumnWidths(blocks, blockIdx, computeFitToWidthColumnWidths(measured, containerWidth));
+      saveTableColumnWidths(liveBlocks, liveIdx, computeFitToWidthColumnWidths(measured, containerWidth));
       renderDocument();
     };
 
@@ -4906,7 +5042,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
 
     const getEffectiveWidths = (): number[] | undefined => {
-      const saved = getPersonalTableWidths(blocks, blockIdx);
+      const { liveBlocks, liveIdx } = resolveLiveTable();
+      const saved = getPersonalTableWidths(liveBlocks, liveIdx);
       const base = saved?.length ? saved : colWidths.length ? colWidths : undefined;
       if (!base || base.length === 0) return undefined;
       return Array.from({ length: headers.length }, (_, i) => (base[i] && base[i] > 0 ? Math.round(base[i]) : 140));
@@ -4953,16 +5090,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const performRowDelete = (sel: number[]) => {
       const next = deleteTableRows(currentTableData(), sel);
       closeMenu();
+      const { liveBlocks, liveIdx } = resolveLiveTable();
       if (!next) {
-        const range = getTableLineRange(blocks, blockIdx);
+        const range = getTableLineRange(liveBlocks, liveIdx);
         void deleteRange(range.startLine, range.endLine);
         return;
       }
       const clampedFreezeRows = Math.max(1, Math.min(freezeRows, next.rows.length + 1));
       const nextWidths = headersChanged(next.headers) ? getEffectiveWidths() : undefined;
       saveTableReplacement(
-        blocks,
-        blockIdx,
+        liveBlocks,
+        liveIdx,
         serializeTableMarkdown(next.headers, next.alignments, next.rows),
         { freezeCols, freezeRows: clampedFreezeRows },
         nextWidths
@@ -4976,15 +5114,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         sel
       );
       closeMenu();
+      const { liveBlocks, liveIdx } = resolveLiveTable();
       if (!next) {
-        const range = getTableLineRange(blocks, blockIdx);
+        const range = getTableLineRange(liveBlocks, liveIdx);
         void deleteRange(range.startLine, range.endLine);
         return;
       }
       const clampedFreezeCols = Math.max(1, Math.min(freezeCols, next.headers.length));
       saveTableReplacement(
-        blocks,
-        blockIdx,
+        liveBlocks,
+        liveIdx,
         serializeTableMarkdown(next.headers, next.alignments, next.rows),
         { freezeCols: clampedFreezeCols, freezeRows },
         next.colWidths
@@ -5221,12 +5360,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rowHandleBtn.addEventListener('mouseenter', cancelHideHandles);
     colHandleBtn.addEventListener('mouseenter', cancelHideHandles);
 
-    wrapper.addEventListener('mousemove', (e) => {
-      if (activeEditor?.el === wrapper || draggingReorder) {
+    let hoverMoveRafId: number | null = null;
+    let lastHoverMoveEvent: { target: HTMLElement | null; clientX: number; clientY: number } | null = null;
+
+    const processHoverMove = (target: HTMLElement | null, clientX: number, clientY: number) => {
+      if (!target || !wrapper.isConnected || activeEditor?.el === wrapper || draggingReorder) {
         hideInsertMarker();
         return;
       }
-      const target = e.target as HTMLElement;
       if (target.closest('.sb-table-insert-marker')) {
         cancelHideHandles();
         return;
@@ -5293,7 +5434,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const headerBottom = tableEl.tHead?.getBoundingClientRect().bottom ?? tableRect.top;
       const bodyRows = tableEl.tBodies[0]?.rows;
       const hit = resolveInsertTargetFast(
-        { x: e.clientX, y: e.clientY },
+        { x: clientX, y: clientY },
         { left: gridLeft, right: gridRight, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
         bodyRows ? bodyRows.length : 0,
         (idx) => {
@@ -5314,7 +5455,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       const wrapperRect = wrapper.getBoundingClientRect();
-      const side = hit.axis === 'row' ? (getRowInsertEdgeSide(e.clientX, gridLeft, gridRight) ?? 'left') : undefined;
+      const side = hit.axis === 'row' ? (getRowInsertEdgeSide(clientX, gridLeft, gridRight) ?? 'left') : undefined;
       const layout = computeInsertLayout({
         axis: hit.axis,
         pos: hit.pos,
@@ -5346,9 +5487,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         rowHandleBtn.classList.remove('visible');
         rowHandleBtn.style.display = 'none';
       }
+    };
+
+    wrapper.addEventListener('mousemove', (e) => {
+      lastHoverMoveEvent = {
+        target: e.target as HTMLElement | null,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      };
+      if (hoverMoveRafId !== null) return;
+      hoverMoveRafId = requestAnimationFrame(() => {
+        hoverMoveRafId = null;
+        const ev = lastHoverMoveEvent;
+        lastHoverMoveEvent = null;
+        if (!ev) return;
+        processHoverMove(ev.target, ev.clientX, ev.clientY);
+      });
     });
 
     wrapper.addEventListener('mouseleave', () => {
+      if (hoverMoveRafId !== null) {
+        cancelAnimationFrame(hoverMoveRafId);
+        hoverMoveRafId = null;
+      }
+      lastHoverMoveEvent = null;
       scheduleHideHandles();
     });
 
@@ -5374,9 +5536,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         nextWidths = getEffectiveWidths();
         if (nextWidths) nextWidths.splice(index, 0, 140);
       }
+      const { liveBlocks, liveIdx } = resolveLiveTable();
       saveTableReplacement(
-        blocks,
-        blockIdx,
+        liveBlocks,
+        liveIdx,
         serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
         undefined,
         nextWidths
@@ -5497,9 +5660,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         };
 
         const clearDragClickSuppression = () => {
+          const liveId = wrapper.dataset.blockId || block.id;
           setTimeout(() => {
             setSuppressClick(false);
-            if (suppressNextClickBlockId === block.id) suppressNextClickBlockId = null;
+            if (suppressNextClickBlockId === liveId) suppressNextClickBlockId = null;
           }, 0);
         };
 
@@ -5522,7 +5686,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             dragging = true;
             draggingReorder = true;
             setSuppressClick(true);
-            suppressNextClickBlockId = block.id;
+            suppressNextClickBlockId = wrapper.dataset.blockId || block.id;
             closeMenu();
             hideInsertMarker();
             setDraggingClasses(true);
@@ -5545,7 +5709,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const nextMd = serializeTableMarkdown(moved.data.headers, moved.data.alignments, moved.data.rows);
             if (nextMd !== prevMd) {
               const nextWidths = headersChanged(moved.data.headers) ? getEffectiveWidths() : undefined;
-              saveTableReplacement(blocks, blockIdx, nextMd, undefined, nextWidths);
+              const { liveBlocks, liveIdx } = resolveLiveTable();
+              saveTableReplacement(liveBlocks, liveIdx, nextMd, undefined, nextWidths);
             }
           } else {
             const baseWidths = getEffectiveWidths();
@@ -5556,7 +5721,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             );
             const nextMd = serializeTableMarkdown(moved.data.headers, moved.data.alignments, moved.data.rows);
             if (nextMd !== prevMd) {
-              saveTableReplacement(blocks, blockIdx, nextMd, undefined, moved.data.colWidths);
+              const { liveBlocks, liveIdx } = resolveLiveTable();
+              saveTableReplacement(liveBlocks, liveIdx, nextMd, undefined, moved.data.colWidths);
             }
           }
         };
@@ -5627,8 +5793,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const nextRows = rows.map((r) => [...r]);
 
       if (act === 'row-comment') {
+        const { liveBlock } = resolveLiveTable();
         const isHeaderRow = lo === -1;
-        const rowLine = isHeaderRow ? block.startLine : block.startLine + 2 + lo;
+        const rowLine = isHeaderRow ? liveBlock.startLine : liveBlock.startLine + 2 + lo;
         const rowSummary = (isHeaderRow ? nextHeaders : (nextRows[lo] ?? [])).filter(Boolean).join(' · ').slice(0, 120);
         const trEl = (
           isHeaderRow
@@ -5637,8 +5804,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ) as HTMLElement | undefined | null;
         closeMenu();
         actionBarAnchor = {
-          blockId: block.id,
-          afterLine: block.endLine,
+          blockId: liveBlock.id,
+          afterLine: liveBlock.endLine,
           target: {
             kind: 'tableRow',
             line: rowLine,
@@ -5646,7 +5813,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ...(rowSummary ? { quote: rowSummary } : {}),
           },
         };
-        actionBar.openCommentAtElement(trEl ?? rowHandleBtn, buildBlockActionContext(block, 'block'));
+        actionBar.openCommentAtElement(trEl ?? rowHandleBtn, buildBlockActionContext(liveBlock, 'block'));
       } else if (act === 'copy-csv' || act === 'copy-md') {
         const kind = menuState.kind;
         const text =
@@ -5667,32 +5834,35 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         closeMenu();
       } else if (act === 'row-insert-above') {
         closeMenu();
+        const { liveBlocks, liveIdx } = resolveLiveTable();
         if (lo === -1) {
           const blankHeaders = nextHeaders.map(() => '');
           const shiftedRows = [nextHeaders, ...nextRows];
           saveTableReplacement(
-            blocks,
-            blockIdx,
+            liveBlocks,
+            liveIdx,
             serializeTableMarkdown(blankHeaders, nextAlignments, shiftedRows),
             undefined,
             getEffectiveWidths()
           );
         } else {
           nextRows.splice(lo, 0, nextHeaders.map(() => ''));
-          saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+          saveTableReplacement(liveBlocks, liveIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
         }
       } else if (act === 'row-insert-below') {
         nextRows.splice(hi + 1, 0, nextHeaders.map(() => ''));
         closeMenu();
-        saveTableReplacement(blocks, blockIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
+        const { liveBlocks, liveIdx } = resolveLiveTable();
+        saveTableReplacement(liveBlocks, liveIdx, serializeTableMarkdown(nextHeaders, nextAlignments, nextRows));
       } else if (act === 'row-move-up' || act === 'row-move-down') {
         const shifted = shiftTableRows(currentTableData(), sel, act === 'row-move-up' ? -1 : 1);
         closeMenu();
         if (shifted) {
           const nextWidths = headersChanged(shifted.data.headers) ? getEffectiveWidths() : undefined;
+          const { liveBlocks, liveIdx } = resolveLiveTable();
           saveTableReplacement(
-            blocks,
-            blockIdx,
+            liveBlocks,
+            liveIdx,
             serializeTableMarkdown(shifted.data.headers, shifted.data.alignments, shifted.data.rows),
             undefined,
             nextWidths
@@ -5702,19 +5872,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const duped = duplicateTableRows(currentTableData(), sel);
         closeMenu();
         const nextWidths = headersChanged(duped.data.headers) ? getEffectiveWidths() : undefined;
+        const { liveBlocks, liveIdx } = resolveLiveTable();
         saveTableReplacement(
-          blocks,
-          blockIdx,
+          liveBlocks,
+          liveIdx,
           serializeTableMarkdown(duped.data.headers, duped.data.alignments, duped.data.rows),
           undefined,
           nextWidths
         );
       } else if (act === 'row-freeze') {
         closeMenu();
-        freezeTableById(block.id, freezeCols, Math.max(1, hi + 2));
+        const { liveBlock } = resolveLiveTable();
+        freezeTableById(liveBlock.id, freezeCols, Math.max(1, hi + 2));
       } else if (act === 'row-unfreeze') {
         closeMenu();
-        freezeTableById(block.id, freezeCols, 1);
+        const { liveBlock } = resolveLiveTable();
+        freezeTableById(liveBlock.id, freezeCols, 1);
       } else if (act === 'row-del') {
         performRowDelete(sel);
       } else if (act === 'col-insert-left') {
@@ -5724,9 +5897,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const nextWidths = getEffectiveWidths();
         if (nextWidths) nextWidths.splice(lo, 0, 140);
         closeMenu();
+        const { liveBlocks, liveIdx } = resolveLiveTable();
         saveTableReplacement(
-          blocks,
-          blockIdx,
+          liveBlocks,
+          liveIdx,
           serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
           undefined,
           nextWidths
@@ -5738,9 +5912,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const nextWidths = getEffectiveWidths();
         if (nextWidths) nextWidths.splice(hi + 1, 0, 140);
         closeMenu();
+        const { liveBlocks, liveIdx } = resolveLiveTable();
         saveTableReplacement(
-          blocks,
-          blockIdx,
+          liveBlocks,
+          liveIdx,
           serializeTableMarkdown(nextHeaders, nextAlignments, nextRows),
           undefined,
           nextWidths
@@ -5754,9 +5929,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         );
         closeMenu();
         if (shifted) {
+          const { liveBlocks, liveIdx } = resolveLiveTable();
           saveTableReplacement(
-            blocks,
-            blockIdx,
+            liveBlocks,
+            liveIdx,
             serializeTableMarkdown(shifted.data.headers, shifted.data.alignments, shifted.data.rows),
             undefined,
             shifted.data.colWidths
@@ -5769,9 +5945,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           sel
         );
         closeMenu();
+        const { liveBlocks, liveIdx } = resolveLiveTable();
         saveTableReplacement(
-          blocks,
-          blockIdx,
+          liveBlocks,
+          liveIdx,
           serializeTableMarkdown(duped.data.headers, duped.data.alignments, duped.data.rows),
           undefined,
           duped.data.colWidths
@@ -5781,27 +5958,32 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (align === 'left' || align === 'center' || align === 'right') {
           const aligned = setTableColumnAlignment(currentTableData(), sel, align);
           closeMenu();
+          const { liveBlocks, liveIdx } = resolveLiveTable();
           saveTableReplacement(
-            blocks,
-            blockIdx,
+            liveBlocks,
+            liveIdx,
             serializeTableMarkdown(aligned.headers, aligned.alignments, aligned.rows)
           );
         }
       } else if (act === 'col-freeze') {
         closeMenu();
-        freezeTableById(block.id, hi + 1, freezeRows);
+        const { liveBlock } = resolveLiveTable();
+        freezeTableById(liveBlock.id, hi + 1, freezeRows);
       } else if (act === 'col-unfreeze') {
         closeMenu();
-        freezeTableById(block.id, 1, freezeRows);
+        const { liveBlock } = resolveLiveTable();
+        freezeTableById(liveBlock.id, 1, freezeRows);
       } else if (act === 'table-spotlight') {
         closeMenu();
-        openTableSpotlight(blocks, blockIdx);
+        const { liveBlocks, liveIdx } = resolveLiveTable();
+        openTableSpotlight(liveBlocks, liveIdx);
       } else if (act === 'table-fit') {
         closeMenu();
         fitTable();
       } else if (act === 'table-del') {
         closeMenu();
-        const range = getTableLineRange(blocks, blockIdx);
+        const { liveBlocks, liveIdx } = resolveLiveTable();
+        const range = getTableLineRange(liveBlocks, liveIdx);
         void deleteRange(range.startLine, range.endLine);
       } else if (act === 'col-del' && nextHeaders.length - n >= 1) {
         performColDelete(sel);
@@ -5837,7 +6019,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     updateSaveUi();
     renderDocument();
 
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = getParsedBlocks(currentText);
     const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= idx + 1);
     if (targetIdx >= 0) {
       const targetBlock = refreshedBlocks[targetIdx];
@@ -6119,9 +6301,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function insertMarkdownBelow(afterLine: number, snippet: string, initialCaret?: 'start' | 'end') {
     if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
+    closeOrCommitActiveEditor();
     const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
     const lines = currentText.split(/\r?\n/);
     const idx = Math.min(lines.length, Math.max(0, afterLine));
@@ -6131,7 +6311,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recomputeDiffs();
       updateSaveUi();
       renderDocument();
-      const refreshedBlocks = parseSpecBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(currentText);
       const prevIdx = refreshedBlocks.reduce(
         (best, b, bIdx) => (b.endLine <= idx ? bIdx : best),
         -1
@@ -6154,7 +6334,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderDocument();
 
     const targetStartLine = idx + prefix.length + 1;
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = getParsedBlocks(currentText);
     let targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= targetStartLine);
     // A new accordion opens, and editing starts in its content.
     if (refreshedBlocks[targetIdx]?.details === 'open') {
@@ -6203,7 +6383,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       suppressRender = false;
     }
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = getParsedBlocks(currentText);
     const block = blocks.find((b) => b.id === blockId);
     if (!block) return;
     // Callout → another callout type: swap only the type keyword, keep the body as is.
@@ -6218,10 +6398,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function freezeTableById(blockId: string, freezeCols: number, freezeRows: number) {
     if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
-    const blocks = parseSpecBlocks(currentText);
+    closeOrCommitActiveEditor();
+    const blocks = getParsedBlocks(currentText);
     const idx = blocks.findIndex((b) => b.id === blockId);
     const block = idx >= 0 ? blocks[idx] : null;
     if (!block || block.type !== 'table' || !block.table) return;
@@ -6243,13 +6421,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function quickTableActionById(blockId: string, action: TableQuickAction) {
     if (!activePath) return;
-    const preBlocks = parseSpecBlocks(currentText);
+    const preBlocks = getParsedBlocks(currentText);
     const preBlock = preBlocks.find((b) => b.id === blockId);
     const preStartLine = preBlock?.startLine;
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
-    const blocks = parseSpecBlocks(currentText);
+    closeOrCommitActiveEditor();
+    const blocks = getParsedBlocks(currentText);
     let idx = blocks.findIndex((b) => b.id === blockId);
     if (idx < 0 && preStartLine !== undefined) {
       idx = blocks.findIndex((b) => b.type === 'table' && b.startLine === preStartLine);
@@ -6287,15 +6463,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     target?: CommentTarget
   ) {
     if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
+    closeOrCommitActiveEditor();
     const commentLine = buildCommentMarkdown(text, target);
     const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
     const lines = currentText.split(/\r?\n/);
     let insertIdx = lines.length;
     if (blockId) {
-      const blocks = parseSpecBlocks(currentText);
+      const blocks = getParsedBlocks(currentText);
       const idx = blocks.findIndex((b) => b.id === blockId);
       if (idx >= 0) {
         const range = blocks[idx].type === 'table' ? getTableLineRange(blocks, idx) : blocks[idx];
@@ -6397,7 +6571,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       else editorToClose.handle.cancel();
     }
     deleteRange(armed.startLine, armed.endLine);
-    const refreshedBlocks = parseSpecBlocks(currentText);
+    const refreshedBlocks = getParsedBlocks(currentText);
     const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === armed.ownerBlockStartLine);
     const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
     const ownerEl = ownerBlock
@@ -6428,7 +6602,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     liveEndLine: number,
     key: 'Backspace' | 'Delete'
   ): boolean {
-    const blocks = parseSpecBlocks(currentText);
+    const blocks = getParsedBlocks(currentText);
     const curIdx = blocks.findIndex((b) => b.startLine === liveStartLine);
     const isEmpty = isEditableBlockEmpty(blockEl);
 
@@ -6467,13 +6641,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (editorToClose.handle.detach) editorToClose.handle.detach();
         else editorToClose.handle.cancel();
       }
+      clearPendingLiveSync();
       const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
       applyDocumentMutation(nextText);
       recomputeDiffs();
       updateSaveUi();
       renderDocument();
 
-      const refreshedBlocks = parseSpecBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(currentText);
       const targetIdx =
         key === 'Backspace'
           ? refreshedBlocks.findIndex((b) => b.startLine === targetNeighbor.startLine)
@@ -6516,12 +6691,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (activeEditor) {
         activeEditor.handle.commit();
       }
-      const freshBlocks = parseSpecBlocks(currentText);
+      const freshBlocks = getParsedBlocks(currentText);
       const freshOwnerIdx = freshBlocks.findIndex((b) => b.startLine === liveStartLine);
       const freshHr = freshOwnerIdx >= 0 ? freshBlocks[freshOwnerIdx + 1] : undefined;
       if (!freshHr || freshHr.type !== 'thematicBreak') return false;
       deleteRange(freshHr.startLine, freshHr.endLine);
-      const refreshedBlocks = parseSpecBlocks(currentText);
+      const refreshedBlocks = getParsedBlocks(currentText);
       const ownerIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
       const ownerBlock = ownerIdx >= 0 ? refreshedBlocks[ownerIdx] : null;
       const ownerEl = ownerBlock
@@ -6551,7 +6726,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor.handle.commit();
     }
 
-    const freshBlocks = parseSpecBlocks(currentText);
+    const freshBlocks = getParsedBlocks(currentText);
     const freshFirstIdx = freshBlocks.findIndex((b) => b.startLine === firstBlock.startLine);
     const freshSecondIdx = freshFirstIdx >= 0 ? freshFirstIdx + 1 : -1;
     const freshFirst = freshFirstIdx >= 0 ? freshBlocks[freshFirstIdx] : undefined;
@@ -6575,13 +6750,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const endBoundary = extractBoundaryEdit(secondEl!, freshSecond, freshSecondIdx, boundaryRange, 'end');
     const result = replaceCrossBlockSelection(currentText, freshBlocks, startBoundary, endBoundary, '');
 
+    clearPendingLiveSync();
     applyDocumentMutation(result.text);
     recomputeDiffs();
     updateSaveUi();
     renderDocument();
 
     if (result.openCaret) {
-      const mergedBlocks = parseSpecBlocks(currentText);
+      const mergedBlocks = getParsedBlocks(currentText);
       const mergedIdx = mergedBlocks.findIndex((b) => b.startLine === result.openCaret!.blockStartLine);
       const mergedBlock = mergedIdx >= 0 ? mergedBlocks[mergedIdx] : null;
       const mergedEl = mergedBlock
@@ -6620,9 +6796,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       clearArmedDelete();
       closeActiveTableViewMenu?.();
-      if (activeEditor) {
-        activeEditor.handle.commit();
-      }
+      closeOrCommitActiveEditor();
+      blockEl.querySelectorAll('.sb-cv-auto-text').forEach((el) => el.classList.remove('sb-cv-auto-text'));
       editingBlockId = block.id;
       activeEditorDirty = false;
       setEditingToolbar(true);
@@ -6656,12 +6831,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths);
           },
           onCancel: () => {
+            const hadUnrestoredWrap = Boolean(blockEl.querySelector(':scope > .sb-table-editor'));
+            if (!activeEditorDirty && handle?.detach) {
+              handle.detach();
+            }
             editingBlockId = null;
             activeEditor = null;
             activeEditorDirty = false;
             setEditingToolbar(false);
             updateSaveUi();
-            renderDocument();
+            if (hadUnrestoredWrap && blockEl.querySelector(':scope > .sb-table-editor')) {
+              renderDocument();
+            }
           },
           onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
           onDelete: () => {
@@ -6695,8 +6876,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     clearArmedDelete();
     closeActiveTableViewMenu?.();
     if (activeEditor) {
-      activeEditor.handle.commit();
+      if (!closeActiveEditorInPlaceIfClean()) {
+        activeEditor.handle.commit();
+      }
     }
+    blockEl.querySelectorAll('.sb-cv-auto-text').forEach((el) => el.classList.remove('sb-cv-auto-text'));
     editingBlockId = block.id;
     activeEditorDirty = false;
     setEditingToolbar(true);
@@ -6710,8 +6894,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       liveEndLine = liveStartLine + md.replace(/\r\n/g, '\n').split('\n').length - 1;
       if (nextText !== currentText) {
         applyDocumentMutation(nextText, historyMeta);
-        recomputeDiffs();
-        updateSaveUi();
+        pendingLiveDiffSync = true;
+        pendingLiveSaveUiSync = true;
+        updateSaveUi({ deferHostSync: true });
+        if (liveSyncTimer !== null) clearTimeout(liveSyncTimer);
+        liveSyncTimer = setTimeout(flushPendingLiveSync, 300);
       }
     };
 
@@ -6731,7 +6918,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 stripSlashQueryAtCaret(blockEl);
                 const startLine = block.startLine;
                 activeEditor?.handle.commit();
-                const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+                const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
                 if (refreshed) actionBarAnchor.afterLine = refreshed.endLine;
               };
               actionBar.openInsertMenu(blockEl);
@@ -6767,12 +6954,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         editorToClose?.handle.detach?.();
 
         if (!beforeMd && !afterMd) {
+          clearPendingLiveSync();
           const nextText = deleteBlockLines(currentText, liveStartLine, liveEndLine);
           applyDocumentMutation(nextText);
           recomputeDiffs();
           updateSaveUi();
           renderDocument();
-          const refreshedBlocks = parseSpecBlocks(currentText);
+          const refreshedBlocks = getParsedBlocks(currentText);
           const prevIdx = refreshedBlocks.reduce(
             (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
             -1
@@ -6786,12 +6974,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
 
         if (!beforeMd && afterMd) {
+          clearPendingLiveSync();
           const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, afterMd);
           applyDocumentMutation(nextText);
           recomputeDiffs();
           updateSaveUi();
           renderDocument();
-          const refreshedBlocks = parseSpecBlocks(currentText);
+          const refreshedBlocks = getParsedBlocks(currentText);
           if (options?.insertBlankBetween) {
             const prevIdx = refreshedBlocks.reduce(
               (best, b, idx) => (b.endLine < liveStartLine ? idx : best),
@@ -6821,13 +7010,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           : block.type === 'list'
             ? `${beforeMd}${eol}`
             : beforeMd;
+        clearPendingLiveSync();
         const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, replacement);
         applyDocumentMutation(nextText);
         recomputeDiffs();
         updateSaveUi();
         renderDocument();
 
-        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(currentText);
         if (!afterMd || options?.insertBlankBetween) {
           const firstIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
           const firstBlock = firstIdx >= 0 ? refreshedBlocks[firstIdx] : null;
@@ -6853,6 +7043,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onLiveBlockConvert: (convertedMd, trigger) => {
         if (!activePath) return false;
+        clearPendingLiveSync();
         const nextText = spliceBlockLines(currentText, liveStartLine, liveEndLine, convertedMd);
         const editorToClose = activeEditor;
         activeEditor = null;
@@ -6865,7 +7056,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         updateSaveUi();
         renderDocument();
 
-        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(currentText);
         const targetIdx = refreshedBlocks.findIndex((b) => b.startLine === liveStartLine);
         const targetBlock = targetIdx >= 0 ? refreshedBlocks[targetIdx] : null;
         const targetEl = targetBlock
@@ -6882,6 +7073,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       },
       onPasteMarkdown: (beforeMd, pastedMd, afterMd) => {
         if (!activePath) return false;
+        clearPendingLiveSync();
         const parts: string[] = [];
         if (beforeMd.trim()) parts.push(beforeMd.trimEnd());
         parts.push(pastedMd.trim());
@@ -6907,7 +7099,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           if (!isCalloutTrailingLineEmpty(blockEl)) return false;
           const startLine = block.startLine;
           activeEditor?.handle.commit();
-          const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+          const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
           const refreshedEl = refreshed
             ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
             : null;
@@ -6917,7 +7109,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         if (block.type !== 'heading') return false;
         const startLine = block.startLine;
         activeEditor?.handle.commit();
-        const refreshed = parseSpecBlocks(currentText).find((b) => b.startLine === startLine);
+        const refreshed = getParsedBlocks(currentText).find((b) => b.startLine === startLine);
         const refreshedEl = refreshed
           ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
           : null;
@@ -6939,12 +7131,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const lineCount = () => currentText.split(/\r?\n/).length;
         const before = lineCount();
         // Commit keeps the change in the dirty buffer only; nothing is written to disk.
-        handle.commit();
+        if (!closeActiveEditorInPlaceIfClean()) {
+          handle.commit();
+        }
         // Neighbor is a table/diagram/etc: editing just ends and nothing is selected.
         if (!neighbor) return true;
         // Blocks after the edited one shift by the number of lines the edit added or removed.
         const startLine = neighbor.block.startLine + (dir === 'next' ? lineCount() - before : 0);
-        const refreshedBlocks = parseSpecBlocks(currentText);
+        const refreshedBlocks = getParsedBlocks(currentText);
         const refreshedIdx = refreshedBlocks.findIndex((b) => b.startLine === startLine);
         const refreshed = refreshedIdx >= 0 ? refreshedBlocks[refreshedIdx] : null;
         const refreshedEl = refreshed
@@ -6968,6 +7162,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         saveBlockReplacement({ ...block, startLine: liveStartLine, endLine: liveEndLine }, md);
       },
       onCancel: () => {
+        clearPendingLiveSync();
         editingBlockId = null;
         activeEditor = null;
         activeEditorDirty = false;

@@ -4981,6 +4981,16 @@ th:focus-within .sb-col-handle-btn,
   }
 }
 
+.sb-cv-auto-text {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 48px;
+}
+@supports not (content-visibility: auto) {
+  .sb-cv-auto-text {
+    contain: layout style paint;
+  }
+}
+
 /* Click-to-interact shield: lets the page scroll until the diagram is clicked. */
 .sb-diagram-card.is-diagram-active,
 .sb-diagram-card.is-diagram-selected {
