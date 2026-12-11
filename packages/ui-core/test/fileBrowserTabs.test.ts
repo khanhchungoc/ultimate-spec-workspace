@@ -755,6 +755,7 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   assert.equal(treeEl.querySelector('.sb-fb-drill-bar'), null);
   assert.equal(collapseBtn.hidden, false);
   assert.ok(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
 
   // Turn flag ON: shows drill-down bar, hides collapse-all, tucks dot-plumbing file under hidden toggle.
   browser.setFolderDrillDownMode?.(true);
@@ -763,6 +764,7 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   assert.equal(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'), null);
 
   // Click specs -> drills into specs.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });

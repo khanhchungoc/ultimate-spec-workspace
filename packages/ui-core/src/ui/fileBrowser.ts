@@ -1123,7 +1123,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return joined ? ` title="${escapeHtml(joined)}"` : '';
   }
 
-  function renderTreeNode(n: FileTreeNode, filter: string, depth: number): string {
+  function renderTreeNode(n: FileTreeNode, filter: string, depth: number, omitSpacer = false): string {
     const q = filter.trim().toLowerCase();
     const activeParentDir = getDirectParentDir(activePath);
     if (n.kind === 'dir') {
@@ -1161,13 +1161,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeCls = isActive ? ' active' : '';
     const marker = fileActivityMarker(n.path, false);
     const gitDeletedCls = gitChangesMap.get(n.path)?.status === 'deleted' ? ' is-git-deleted' : '';
+    const spacer = omitSpacer ? '' : TREE_SPACER_HTML;
     if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
       // Ghost row: the file is gone from disk; click dismisses it.
-      const ghostIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+      const ghostIcon = spacer + treeFileIconHtml(n.path);
       return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
-    const fileIcon = TREE_SPACER_HTML + treeFileIconHtml(n.path);
+    const fileIcon = spacer + treeFileIconHtml(n.path);
     const symlinkCls = n.symlink ? ' is-symlink' : '';
     const symlinkIcon = n.symlink
       ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
@@ -1502,7 +1503,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         const chevron = `<span class="sb-tree-drill-chevron" aria-hidden="true">${iconSvg('chevron-right', 13)}</span>`;
         return `<div class="sb-tree-item sb-tree-dir${activeCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:0">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${symlinkIcon}${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}${chevron}</div>`;
       }
-      return renderTreeNode(n, '', 0);
+      return renderTreeNode(n, '', 0, true);
     }
 
     function renderDrillDownView(nodes: FileTreeNode[]): string {
