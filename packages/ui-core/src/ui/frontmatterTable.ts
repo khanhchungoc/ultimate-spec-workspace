@@ -292,6 +292,67 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     return wrap;
   };
 
+  type FmTabTarget = { rowIdx: number; col: 'key' | 'value' } | { addButton: true };
+
+  const getAdjacentTabTarget = (
+    rowIdx: number,
+    col: 'key' | 'value',
+    dir: 1 | -1
+  ): FmTabTarget | null => {
+    if (dir === 1) {
+      if (col === 'key') return { rowIdx, col: 'value' };
+      if (rowIdx + 1 < entries.length) return { rowIdx: rowIdx + 1, col: 'key' };
+      return { addButton: true };
+    }
+    if (col === 'value') return { rowIdx, col: 'key' };
+    if (rowIdx > 0) return { rowIdx: rowIdx - 1, col: 'value' };
+    return null;
+  };
+
+  const focusTargetInScope = (scope: ParentNode, target: FmTabTarget): boolean => {
+    if ('addButton' in target) {
+      const btn = scope.querySelector('.sb-fm-add-btn') as HTMLElement | null;
+      if (btn) {
+        btn.focus();
+        return true;
+      }
+      return false;
+    }
+    const row = scope.querySelector(`tr[data-row-idx="${target.rowIdx}"]`) as HTMLElement | null;
+    if (!row) return false;
+    if (target.col === 'key') {
+      const keyEl = row.querySelector('.sb-fm-crud-key') as HTMLElement | null;
+      if (keyEl) {
+        keyEl.focus();
+        return true;
+      }
+      return false;
+    }
+    const valEl = row.querySelector('.sb-fm-crud-value') as HTMLElement | null;
+    if (valEl && (valEl.contentEditable === 'true' || valEl.tabIndex >= 0)) {
+      valEl.focus();
+      return true;
+    }
+    const editBtn = row.querySelector('.sb-fm-icon-btn') as HTMLElement | null;
+    if (editBtn) {
+      editBtn.focus();
+      return true;
+    }
+    return false;
+  };
+
+  const restoreTabFocusAfterApply = (parent: HTMLElement | null, target: FmTabTarget) => {
+    if (!host.isConnected && parent) {
+      focusTargetInScope(parent, target);
+      return;
+    }
+    focusTargetInScope(host, target);
+    queueMicrotask(() => {
+      const asyncScope = host.isConnected ? host : parent;
+      if (asyncScope) focusTargetInScope(asyncScope, target);
+    });
+  };
+
   const buildEntryRow = (entry: FrontmatterEntry, idx: number): HTMLTableRowElement => {
     const row = document.createElement('tr');
     row.dataset.rowIdx = String(idx);
@@ -306,12 +367,13 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     key.tabIndex = 0;
     {
       let done = false;
-      const commitKey = () => {
+      const commitKey = (tabTarget?: FmTabTarget | null) => {
         if (done) return;
         done = true;
         const nextKey = (key.textContent ?? '').trim();
         if (nextKey === entry.key) {
           key.textContent = entry.key;
+          if (tabTarget) focusTargetInScope(host, tabTarget);
           return;
         }
         if (!KEY_RE.test(nextKey) || entries.some((e) => e.key === nextKey)) {
@@ -321,8 +383,14 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         }
         setError('');
         const next = renameFrontmatterField(getText(), entry.key, nextKey);
-        if (next !== null && next !== getText()) apply(next);
-        else key.textContent = entry.key;
+        if (next !== null && next !== getText()) {
+          const parent = host.parentElement;
+          apply(next);
+          if (tabTarget) restoreTabFocusAfterApply(parent, tabTarget);
+        } else {
+          key.textContent = entry.key;
+          if (tabTarget) focusTargetInScope(host, tabTarget);
+        }
       };
       key.addEventListener('focus', () => {
         done = false;
@@ -332,7 +400,15 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           e.stopPropagation();
           return;
         }
-        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+          const tabTarget = getAdjacentTabTarget(idx, 'key', e.shiftKey ? -1 : 1);
+          if (tabTarget) {
+            e.preventDefault();
+            commitKey(tabTarget);
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
           e.preventDefault();
           commitKey();
         } else if (e.key === 'Escape') {
@@ -343,7 +419,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           key.blur();
         }
       });
-      key.addEventListener('blur', commitKey);
+      key.addEventListener('blur', () => commitKey());
     }
     keyCell.appendChild(key);
     keyCell.addEventListener('click', (e) => {
@@ -387,16 +463,22 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     if (editable) {
       let original = value.textContent ?? '';
       let done = false;
-      const commit = () => {
+      const commit = (tabTarget?: FmTabTarget | null) => {
         if (done) return;
         done = true;
         const text = value.textContent ?? '';
         const next = entry.items
           ? spliceFrontmatterList(getText(), entry.key, text.trim() ? splitInlineList(text) : [])
           : spliceFrontmatterValue(getText(), entry.key, text);
-        if (next !== null && next !== getText()) apply(next);
-        else if (editable && !entry.text && !entry.items?.length) value.textContent = '';
-        else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
+        if (next !== null && next !== getText()) {
+          const parent = host.parentElement;
+          apply(next);
+          if (tabTarget) restoreTabFocusAfterApply(parent, tabTarget);
+        } else {
+          if (editable && !entry.text && !entry.items?.length) value.textContent = '';
+          else value.innerHTML = renderFrontmatterValueHtml(entry, linkFor);
+          if (tabTarget) focusTargetInScope(host, tabTarget);
+        }
       };
       value.addEventListener('focus', () => {
         // Lists and formatted dates render as chips; while editing they become plain raw text.
@@ -414,7 +496,15 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           e.stopPropagation();
           return;
         }
-        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+          const tabTarget = getAdjacentTabTarget(idx, 'value', e.shiftKey ? -1 : 1);
+          if (tabTarget) {
+            e.preventDefault();
+            commit(tabTarget);
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
           e.preventDefault();
           commit();
         } else if (e.key === 'Escape') {
@@ -423,7 +513,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
           render();
         }
       });
-      value.addEventListener('blur', commit);
+      value.addEventListener('blur', () => commit());
     } else if (entry.multiline) {
       const startMultilineEdit = () => {
         if (valueCell.querySelector('.sb-fm-multiline-input')) return;
@@ -435,12 +525,18 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         ta.spellcheck = false;
         ta.setAttribute('aria-label', `${entry.key} YAML value`);
         let done = false;
-        const commit = () => {
+        const commit = (tabTarget?: FmTabTarget | null) => {
           if (done) return;
           done = true;
           const next = spliceFrontmatterMultiline(getText(), entry.key, ta.value);
-          if (next !== null && next !== getText()) apply(next);
-          else valueCell.replaceChildren(value);
+          if (next !== null && next !== getText()) {
+            const parent = host.parentElement;
+            apply(next);
+            if (tabTarget) restoreTabFocusAfterApply(parent, tabTarget);
+          } else {
+            valueCell.replaceChildren(value);
+            if (tabTarget) focusTargetInScope(host, tabTarget);
+          }
         };
         ta.addEventListener('input', () => {
           ta.rows = Math.max(2, ta.value.split('\n').length);
@@ -448,6 +544,14 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
         ta.addEventListener('keydown', (e) => {
           if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
             e.stopPropagation();
+            return;
+          }
+          if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+            const tabTarget = getAdjacentTabTarget(idx, 'value', e.shiftKey ? -1 : 1);
+            if (tabTarget) {
+              e.preventDefault();
+              commit(tabTarget);
+            }
             return;
           }
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -459,7 +563,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
             render();
           }
         });
-        ta.addEventListener('blur', commit);
+        ta.addEventListener('blur', () => commit());
         valueCell.replaceChildren(ta);
         ta.focus();
       };
