@@ -7,7 +7,7 @@ import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
-import { createSpecTabRegistry } from './tabRegistry';
+import { createSpecTabRegistry, selectReusablePanel } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
@@ -777,13 +777,27 @@ const watchBatchListeners = new Set<(batch: WatchBatch) => void>();
 /** Per spec browser page: holds state-carrying messages while the page is hidden or still loading. */
 const specOutboxes = new WeakMap<object, WebviewOutbox>();
 
-function getReusableSpecPanel(): vscode.WebviewPanel | undefined {
-  if (standalonePanel && aliveSpecPanels.has(standalonePanel)) return standalonePanel;
-  if (lastActiveSpecPanel && aliveSpecPanels.has(lastActiveSpecPanel)) return lastActiveSpecPanel;
-  for (const panel of openCustomEditorPanels.values()) {
-    if (aliveSpecPanels.has(panel)) return panel;
+function getPanelViewColumn(panel: vscode.WebviewPanel): vscode.ViewColumn | undefined {
+  try {
+    return panel.viewColumn;
+  } catch {
+    return undefined;
   }
-  return undefined;
+}
+
+function getReusableSpecPanel(
+  targetViewColumn: vscode.ViewColumn | undefined,
+  excludePanel?: vscode.WebviewPanel
+): vscode.WebviewPanel | undefined {
+  return selectReusablePanel({
+    standalonePanel,
+    lastActivePanel: lastActiveSpecPanel,
+    customEditorPanels: openCustomEditorPanels.values(),
+    isAlive: (panel) => aliveSpecPanels.has(panel),
+    getViewColumn: getPanelViewColumn,
+    targetViewColumn,
+    excludePanel,
+  });
 }
 
 function evictStalePanel(panel: vscode.WebviewPanel): void {
@@ -1136,7 +1150,7 @@ function openOrRevealPanel(
   if (targetUri && !reviewOwner) {
     const targetFsKey = normalizeFsKey(targetUri.fsPath);
     const alreadyOpen = specTabRegistry.findByFile(targetFsKey);
-    if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, vscode.ViewColumn.One, Boolean(opts?.preserveFocus))) {
+    if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, Boolean(opts?.preserveFocus))) {
       if (opts?.headingSlug) {
         postToSpec(alreadyOpen, {
           type: 'switchFile',
@@ -1148,7 +1162,11 @@ function openOrRevealPanel(
     }
   }
 
-  if (standalonePanel && tryRevealPanel(standalonePanel, vscode.ViewColumn.One, Boolean(opts?.preserveFocus))) {
+  if (
+    standalonePanel &&
+    getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One &&
+    tryRevealPanel(standalonePanel, undefined, Boolean(opts?.preserveFocus))
+  ) {
     if (initialRel) {
       standalonePanel.title = path.basename(initialRel);
       postToSpec(standalonePanel, {
@@ -1166,15 +1184,16 @@ function openOrRevealPanel(
 
   startWorkspaceServices?.();
 
-  standalonePanel = vscode.window.createWebviewPanel(
+  const panel = vscode.window.createWebviewPanel(
     'baSpecBrowser.panel',
     initialRel ? path.basename(initialRel) : 'Ultimate Spec Explorer',
     { viewColumn: vscode.ViewColumn.One, preserveFocus: Boolean(opts?.preserveFocus) },
     { enableScripts: true, retainContextWhenHidden: true }
   );
+  standalonePanel = panel;
 
-  bindSpecBrowserWebview(context, standalonePanel, fallbackRoot, initialRel, true, () => {
-    standalonePanel = undefined;
+  bindSpecBrowserWebview(context, panel, fallbackRoot, initialRel, true, () => {
+    if (standalonePanel === panel) standalonePanel = undefined;
   });
 }
 
@@ -1216,7 +1235,7 @@ async function openSpecFileInNewTab(
   }
 
   if (!forceNewTab && isReuseSingleTabEnabled() && (ext === '.md' || isPreviewableSpecFile(target.resolved))) {
-    const existing = getReusableSpecPanel();
+    const existing = getReusableSpecPanel(vscode.ViewColumn.One);
     if (existing && tryRevealPanel(existing, undefined, false)) {
       try {
         existing.title = path.basename(target.resolved);
@@ -3535,10 +3554,9 @@ export function activate(context: vscode.ExtensionContext) {
         redirectTarget = owner;
       } else if (!owner) {
         const alreadyOpen = specTabRegistry.findByFile(fsKey);
-        if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel) {
+        if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel && tryRevealPanel(alreadyOpen, undefined, false)) {
           const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
           pendingHeadingByPath.delete(fsKey);
-          alreadyOpen.reveal(undefined, false);
           if (headingSlug) {
             postToSpec(alreadyOpen, { type: 'switchFile', path: relPath, headingSlug });
           }
@@ -3546,17 +3564,16 @@ export function activate(context: vscode.ExtensionContext) {
           return;
         }
         if (!isExternal && !forcedNew && isReuseSingleTabEnabled()) {
-          const existing = getReusableSpecPanel();
-          if (existing && existing !== webviewPanel) {
+          const existing = getReusableSpecPanel(getPanelViewColumn(webviewPanel), webviewPanel);
+          if (existing) {
             redirectTarget = existing;
           }
         }
       }
 
-      if (redirectTarget) {
+      if (redirectTarget && tryRevealPanel(redirectTarget, undefined, false)) {
         const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
         pendingHeadingByPath.delete(fsKey);
-        redirectTarget.reveal(undefined, false);
         if (redirectTarget !== owner) {
           redirectTarget.title = path.basename(document.uri.fsPath);
         }
@@ -3656,7 +3673,7 @@ export function activate(context: vscode.ExtensionContext) {
         const panel =
           (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
           specTabRegistry.findByFile(target.resolved) ??
-          standalonePanel;
+          getReusableSpecPanel(vscode.ViewColumn.One);
         if (panel) postToSpec(panel, { type: 'switchFile', path: relPath, headingSlug, opts });
       }
     },
@@ -3698,7 +3715,7 @@ export function activate(context: vscode.ExtensionContext) {
     getReviewState: () => (reviewOwner ? (reviewSessions.get(reviewOwner) ?? REVIEW_INACTIVE) : REVIEW_INACTIVE),
     addFileNote: requestFileNote,
     searchInFolder: (relPath) => {
-      const panelWasOpen = Boolean(standalonePanel);
+      const panelWasOpen = standalonePanel !== undefined && getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One;
       pendingSearchFolder = relPath;
       openOrRevealPanel(context);
       if (panelWasOpen && standalonePanel) {
@@ -3736,8 +3753,11 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.home', () => {
-      if (standalonePanel) {
-        standalonePanel.reveal(vscode.ViewColumn.One);
+      if (
+        standalonePanel &&
+        getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One &&
+        tryRevealPanel(standalonePanel, undefined, false)
+      ) {
         standalonePanel.title = 'Ultimate Spec Explorer';
         postToSpec(standalonePanel, { type: 'switchFile', path: '' });
       } else {
