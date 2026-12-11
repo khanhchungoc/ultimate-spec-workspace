@@ -5,8 +5,6 @@ export interface ReviewTrayState {
   count: number;
   /** Header line of the copied text. */
   header: string;
-  /** Copied text grouped by file path, in first-seen file order. */
-  groups?: ReadonlyArray<{ path: string; header: string; items: ReadonlyArray<{ id: string; text: string }> }>;
   /** One block of copied text per note, in order. */
   items: ReadonlyArray<{ id: string; text: string }>;
   /** Snips the host could not save as files (browser mode): click to copy the picture. */
@@ -174,18 +172,12 @@ export function createReviewTray(
     root.classList.toggle('is-empty', state.count === 0);
     raw.textContent = '';
     if (state.header) raw.append(el(doc, 'pre', 'sb-review-raw-header', state.header));
-    const groups = state.groups ?? (state.items.length ? [{ path: '', header: '', items: state.items }] : []);
-    for (const group of groups) {
-      const section = el(doc, 'div', 'sb-review-group');
-      if (group.header) section.append(el(doc, 'pre', 'sb-review-group-header', group.header));
-      for (const item of group.items) {
-        const row = el(doc, 'div', 'sb-review-item');
-        const del = iconButton(doc, 'trash', 'Delete this note', () => callbacks.onRemove(item.id));
-        del.classList.add('sb-review-item-delete');
-        row.append(el(doc, 'pre', 'sb-review-item-text', item.text), del);
-        section.append(row);
-      }
-      raw.append(section);
+    for (const item of state.items) {
+      const row = el(doc, 'div', 'sb-review-item');
+      const del = iconButton(doc, 'trash', 'Delete this note', () => callbacks.onRemove(item.id));
+      del.classList.add('sb-review-item-delete');
+      row.append(el(doc, 'pre', 'sb-review-item-text', item.text), del);
+      raw.append(row);
     }
     snipStrip.textContent = '';
     snipStrip.hidden = state.unsavedSnips.length === 0;

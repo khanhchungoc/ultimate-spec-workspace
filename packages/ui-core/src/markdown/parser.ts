@@ -359,7 +359,7 @@ export function formatQuoteForChat(
   const loc = `@${cleanPath}:L${startLine}-L${endLine}`;
   const trimmed = snippet.trim();
   if (tableHeaderMd) {
-    return `${loc}\n${tableHeaderMd.trim()}\n${trimmed}`;
+    return `${loc}\n${trimmed}`;
   }
   const quoted = trimmed
     .split(/\r?\n/)
