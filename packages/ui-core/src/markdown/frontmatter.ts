@@ -407,6 +407,60 @@ export function deleteFrontmatterField(markdown: string, key: string): string | 
   return next.map((s) => s.text + s.eol).join('');
 }
 
+/** Returns the exact raw YAML lines (including indented child lines) for a frontmatter field. */
+export function extractFrontmatterFieldLines(markdown: string, key: string): string[] | null {
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return null;
+  const meta = parseFrontmatterLineMeta(markdown).find((item) => item.key === key);
+  if (!meta) return null;
+  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
+  return lines.slice(meta.lineIndex, end + 1);
+}
+
+/**
+ * Replaces an existing frontmatter field with raw YAML lines, or inserts raw YAML lines
+ * before `beforeKey` (or at the end of frontmatter, creating a new frontmatter block if needed).
+ */
+export function upsertFrontmatterFieldLines(
+  markdown: string,
+  targetKey: string | null,
+  rawLines: string[],
+  beforeKey: string | null = null
+): string {
+  if (rawLines.length === 0) return markdown;
+  const segments = splitLineSegments(markdown);
+  const lines = segments.map((s) => s.text);
+  const eol = segments.find((s) => s.eol)?.eol ?? '\n';
+  const bounds = findFrontmatterBounds(lines);
+
+  if (!bounds) {
+    const block = `---${eol}${rawLines.join(eol)}${eol}---`;
+    if (!markdown.trim()) return `${block}${eol}`;
+    return `${block}${eol}${eol}${markdown}`;
+  }
+
+  const metas = parseFrontmatterLineMeta(markdown);
+  const inserted = rawLines.map((text) => ({ text, eol }));
+
+  if (targetKey) {
+    const existing = metas.find((m) => m.key === targetKey);
+    if (existing) {
+      const end = findFieldEnd(lines, existing.lineIndex, bounds.endIdx);
+      const next = segments.slice();
+      next.splice(existing.lineIndex, end - existing.lineIndex + 1, ...inserted);
+      return next.map((s) => s.text + s.eol).join('');
+    }
+  }
+
+  const anchor = beforeKey ? metas.find((m) => m.key === beforeKey) : undefined;
+  const insertIdx = anchor ? anchor.lineIndex : bounds.endIdx;
+  const next = segments.slice();
+  next.splice(insertIdx, 0, ...inserted);
+  return next.map((s) => s.text + s.eol).join('');
+}
+
 /** Renames a frontmatter field key in place, keeping its value, inline comment, and child lines intact. */
 export function renameFrontmatterField(markdown: string, oldKey: string, newKey: string): string | null {
   const cleanNew = newKey.trim();

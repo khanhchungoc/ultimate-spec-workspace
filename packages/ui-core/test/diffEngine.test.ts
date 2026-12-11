@@ -722,3 +722,118 @@ test('computeWordDiff stays fast and precise on very long text', () => {
   assert.ok(Date.now() - t1 < 1000);
   assert.equal(all.filter((t) => t.kind === 'del').map((t) => t.text).join(''), oldText);
 });
+
+test('frontmatter diff produces a Field/Value tableDiff and renders like a markdown table', () => {
+  const oldMd = [
+    '---',
+    'title: Auth Spec',
+    'status: Draft',
+    'owner: Alice',
+    'tags:',
+    '  - auth',
+    '  - v1',
+    '---',
+    '',
+    '# Body',
+  ].join('\n');
+
+  const newMd = [
+    '---',
+    'title: Auth Spec',
+    'status: Approved',
+    'reviewer: Bob',
+    'tags:',
+    '  - auth',
+    '  - v2',
+    '---',
+    '',
+    '# Body',
+  ].join('\n');
+
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'modified');
+  assert.ok(diff[0].tableDiff);
+  assert.deepEqual(diff[0].tableDiff.headers, ['Field', 'Value']);
+
+  const rows = diff[0].tableDiff.rows;
+  assert.equal(rows.find((r) => r.key === 'title')?.kind, 'unchanged');
+  assert.equal(rows.find((r) => r.key === 'status')?.kind, 'modified');
+  assert.deepEqual(rows.find((r) => r.key === 'status')?.changedCols, [1]);
+  assert.equal(rows.find((r) => r.key === 'owner')?.kind, 'removed');
+  assert.equal(rows.find((r) => r.key === 'reviewer')?.kind, 'added');
+  assert.equal(rows.find((r) => r.key === 'tags')?.kind, 'modified');
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.match(html, /class="spec-table-wrap sb-diff-table-wrap"/);
+  assert.match(html, /<th>Field<\/th><th>Value<\/th>/);
+  assert.match(html, /<del class="sb-diff-del">Draft<\/del> → <ins class="sb-diff-add">Approved<\/ins>/);
+  assert.match(html, /data-diff-row-act="accept"/);
+  assert.match(html, /data-diff-row-act="reject"/);
+});
+
+test('frontmatter tableDiff supports per-row accept and reject while preserving untouched YAML', () => {
+  const oldMd = [
+    '---',
+    'title: "Auth Spec" # keep comment',
+    'status: Draft',
+    'owner: Alice',
+    '---',
+    '',
+    '# Body',
+  ].join('\n');
+
+  const newMd = [
+    '---',
+    'title: "Auth Spec" # keep comment',
+    'status: Approved',
+    'reviewer: Bob',
+    '---',
+    '',
+    '# Body',
+  ].join('\n');
+
+  const [entry] = computeSpecDiff(oldMd, newMd);
+  assert.ok(entry?.tableDiff);
+
+  const statusRow = entry.tableDiff.rows.find((r) => r.key === 'status')!;
+  const ownerRow = entry.tableDiff.rows.find((r) => r.key === 'owner')!;
+  const reviewerRow = entry.tableDiff.rows.find((r) => r.key === 'reviewer')!;
+
+  // Reject modified status -> restores Draft, keeps untouched comment and reviewer
+  const rejectedStatus = rejectTableRowDiff(oldMd, newMd, entry.id, statusRow.rowIndex);
+  assert.match(rejectedStatus, /title: "Auth Spec" # keep comment/);
+  assert.match(rejectedStatus, /status: Draft/);
+  assert.match(rejectedStatus, /reviewer: Bob/);
+
+  // Accept added reviewer -> inserts reviewer into oldMd
+  const acceptedReviewer = acceptTableRowDiff(oldMd, newMd, entry.id, reviewerRow.rowIndex);
+  assert.match(acceptedReviewer, /reviewer: Bob/);
+  assert.match(acceptedReviewer, /status: Draft/);
+
+  // Accept removed owner -> removes owner from oldMd
+  const acceptedOwner = acceptTableRowDiff(oldMd, newMd, entry.id, ownerRow.rowIndex);
+  assert.doesNotMatch(acceptedOwner, /owner: Alice/);
+  assert.match(acceptedOwner, /title: "Auth Spec" # keep comment/);
+
+  // Reject removed owner -> restores owner into newMd
+  const rejectedOwner = rejectTableRowDiff(oldMd, newMd, entry.id, ownerRow.rowIndex);
+  assert.match(rejectedOwner, /owner: Alice/);
+  assert.match(rejectedOwner, /status: Approved/);
+});
+
+test('added or removed frontmatter block produces tableDiff rows and supports row reject', () => {
+  const oldMd = '# Body\n';
+  const newMd = '---\nstatus: Draft\n---\n\n# Body\n';
+
+  const [entry] = computeSpecDiff(oldMd, newMd);
+  assert.equal(entry.status, 'added');
+  assert.ok(entry.tableDiff);
+  assert.equal(entry.tableDiff.rows.length, 1);
+  assert.equal(entry.tableDiff.rows[0].kind, 'added');
+
+  // Rejecting the only added frontmatter row removes the whole frontmatter block
+  const rejected = rejectTableRowDiff(oldMd, newMd, entry.id, entry.tableDiff.rows[0].rowIndex);
+  assert.equal(rejected.trim(), '# Body');
+});
+
