@@ -28,6 +28,7 @@ export interface AddressBarHost {
   getSearchWithin?(): string;
   onSearchWithinChange?(path: string): void;
   onSelect(item: SuggestItem): void;
+  onSelectInNewTab?(item: SuggestItem): void;
   onOpenPath(path: string): void;
   onFullSearch?(query: string): void;
   onToggleBookmark(): void;
@@ -631,6 +632,15 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     input.blur();
   }
 
+  function selectItemInNewTab(item: SuggestItem) {
+    const input = activeInput;
+    recordRecentQuery(queryOf(input));
+    close();
+    if (host.onSelectInNewTab) host.onSelectInNewTab(item);
+    else host.onSelect(item);
+    input.blur();
+  }
+
   homeBtn?.addEventListener('click', () => {
     close();
     host.onGoHome?.();
@@ -873,6 +883,32 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       });
     } else if (row) {
       selectItem(row.item);
+    }
+  });
+
+  dropdownEl.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest('.sb-addr-folder-toggle') || target.closest('.sb-addr-folder-search')) return;
+    const opt = target.closest('.sb-addr-item') as HTMLElement | null;
+    if (!opt) return;
+    const idx = Number(opt.dataset.addrIdx);
+    const row = Number.isInteger(idx) ? flatRows[idx] : undefined;
+    if (row?.type === 'tree-file') {
+      e.preventDefault();
+      e.stopPropagation();
+      selectItemInNewTab({
+        group: 'files',
+        id: `file:${row.path}`,
+        label: row.label,
+        path: row.path,
+        kind: 'file',
+        score: 0,
+      });
+    } else if (row?.type === 'item' && row.item.kind !== 'dir') {
+      e.preventDefault();
+      e.stopPropagation();
+      selectItemInNewTab(row.item);
     }
   });
 

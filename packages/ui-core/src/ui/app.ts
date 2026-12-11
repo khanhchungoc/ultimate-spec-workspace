@@ -1313,6 +1313,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openLinkedPath(item.path, item.headingSlug ?? null);
   }
 
+  function handleAddressBarSelectInNewTab(item: SuggestItem) {
+    if (item.kind === 'dir') {
+      revealFolderPath(item.path);
+      return;
+    }
+    let relPath = item.path;
+    let headingSlug: string | null = item.headingSlug ?? null;
+    if (item.group === 'bookmarks') {
+      const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
+      if (bm) {
+        const res = resolveBookmark(bm, workspaceRoot, knownPaths);
+        if (res.status === 'missing') {
+          flashStatus(`Not in this workspace: ${bm.label}`);
+          return;
+        }
+        recordRecentBookmark(bm.id);
+        if (bm.kind === 'dir') {
+          revealFolderPath(res.relPath);
+          return;
+        }
+        relPath = res.relPath;
+        headingSlug = bm.anchor?.headingSlug ?? null;
+      }
+    }
+    if (adapter.openInNewTab) {
+      void adapter.openInNewTab(relPath, headingSlug, activePath);
+      return;
+    }
+    openLinkedPath(relPath, headingSlug);
+  }
+
   const addressBar = createAddressBar(document, {
     getSuggestions: (query) =>
       suggest(query, {
@@ -1371,6 +1402,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
       : undefined,
     onSelect: (item) => handleAddressBarSelect(item),
+    onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: (typedPath) => openTypedPath(typedPath),
     onToggleBookmark: () => toggleCurrentPageBookmark(),
     onGoHome: () => {
@@ -1490,6 +1522,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else if (opts?.compareHead && isMarkdownFile(path)) void openFileWithCompareHead(path, headingSlug);
         else void loadFile(path, headingSlug);
       },
+      openInNewTab: adapter.openInNewTab
+        ? (path, headingSlug) => void adapter.openInNewTab!(path, headingSlug, activePath)
+        : undefined,
       openNativeDiff: adapter.openNativeDiff ? (path) => adapter.openNativeDiff!(path) : undefined,
       getGitStatus: adapter.git?.getStatus ? () => adapter.git!.getStatus!() : undefined,
       getGitSetupState: adapter.git?.getSetupState ? () => adapter.git!.getSetupState!() : undefined,
