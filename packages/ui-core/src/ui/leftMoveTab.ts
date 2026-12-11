@@ -168,8 +168,6 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
-    const plan = getDragPlan();
-    if (!plan || plan.candidates.length === 0) return;
 
     e.preventDefault();
     e.stopPropagation();
@@ -179,6 +177,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
     const startX = e.clientX;
     const startY = e.clientY;
     let isDragging = false;
+    let plan: DragReorderPlan | null = null;
     let activeSlotIdx: number | null = null;
     let indicatorEl: HTMLElement | null = null;
 
@@ -197,6 +196,7 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
     };
 
     const updateDropSlot = (clientY: number) => {
+      if (!plan) return;
       const rects = plan.candidates.map((el) => el.getBoundingClientRect());
       let slotIdx = rects.length;
       for (let i = 0; i < rects.length; i++) {
@@ -236,11 +236,11 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
         }
       }
       rootEl.classList.remove('sb-grabbing');
-      plan.sourceElements.forEach((el) => el.classList.remove('sb-drag-source'));
+      plan?.sourceElements.forEach((el) => el.classList.remove('sb-drag-source'));
       clearIndicator();
       activeDragCleanup = null;
 
-      if (commit && isDragging && activeSlotIdx !== null) {
+      if (commit && isDragging && plan && activeSlotIdx !== null) {
         plan.onDropSlot(activeSlotIdx);
         onMenuOpenChange?.(false);
       } else if (isDragging) {
@@ -253,6 +253,12 @@ export function attachLeftTabInteraction(options: LeftMoveTabOptions): () => voi
       const dx = moveEv.clientX - startX;
       const dy = moveEv.clientY - startY;
       if (!isDragging && Math.hypot(dx, dy) > 4) {
+        const resolvedPlan = getDragPlan();
+        if (!resolvedPlan || resolvedPlan.candidates.length === 0) {
+          endDrag(false);
+          return;
+        }
+        plan = resolvedPlan;
         isDragging = true;
         suppressNextClick = true;
         onMenuOpenChange?.(true);

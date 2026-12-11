@@ -102,6 +102,31 @@ function doesRangeIntersectContent(range: Range, blockEl: HTMLElement, blockType
   return true;
 }
 
+function resolveEndpointBlock(node: Node | null | undefined): HTMLElement | null {
+  if (!node) return null;
+  const el = node.nodeType === 1 ? (node as HTMLElement) : node.parentElement;
+  return el?.closest?.('.sb-block[data-block-id]') ?? null;
+}
+
+function isDescendantOrSelf(ancestor: HTMLElement, node: HTMLElement | null): boolean {
+  let cur: HTMLElement | null = node;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function nextSiblingElement(el: HTMLElement): HTMLElement | null {
+  const nextEl = (el as { nextElementSibling?: Element | null }).nextElementSibling;
+  if (nextEl !== undefined) {
+    return nextEl as HTMLElement | null;
+  }
+  let cur: Node | null = (el as Node).nextSibling;
+  while (cur && cur.nodeType !== 1) cur = cur.nextSibling;
+  return cur as HTMLElement | null;
+}
+
 /**
  * Returns `.sb-block` slices in document order whose actual content intersects `range`.
  * Skips `.sb-section-hidden` blocks unless `options.includeHidden` is true.
@@ -118,8 +143,40 @@ export function getSelectedBlockSlices(
   const selector = options?.includeHidden
     ? '.sb-block[data-block-id]'
     : '.sb-block[data-block-id]:not(.sb-section-hidden)';
+
+  let blockEls: HTMLElement[] | null = null;
+  const startBlock = resolveEndpointBlock(range.startContainer);
+  const endBlock = resolveEndpointBlock(range.endContainer);
+  if (
+    startBlock &&
+    endBlock &&
+    startBlock.parentElement &&
+    startBlock.parentElement === endBlock.parentElement &&
+    (startBlock.parentElement === docEl || isDescendantOrSelf(docEl, startBlock.parentElement))
+  ) {
+    const walked: HTMLElement[] = [];
+    let cur: HTMLElement | null = startBlock;
+    let reachedEnd = false;
+    while (cur) {
+      if (cur.matches?.(selector)) {
+        walked.push(cur);
+      }
+      if (cur === endBlock) {
+        reachedEnd = true;
+        break;
+      }
+      cur = nextSiblingElement(cur);
+    }
+    if (reachedEnd) {
+      blockEls = walked;
+    }
+  }
+
+  if (!blockEls) {
+    blockEls = Array.from(docEl.querySelectorAll(selector)) as HTMLElement[];
+  }
+
   const slices: SelectedBlockSlice[] = [];
-  const blockEls = Array.from(docEl.querySelectorAll(selector)) as HTMLElement[];
   for (const blockEl of blockEls) {
     const id = blockEl.dataset?.blockId ?? blockEl.getAttribute?.('data-block-id');
     if (!id) continue;
