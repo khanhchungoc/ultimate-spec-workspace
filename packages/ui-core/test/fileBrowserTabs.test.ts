@@ -764,16 +764,23 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   assert.equal(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
-  assert.equal(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'), null);
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
 
-  // Click specs -> drills into specs.
+  // Single click specs -> expands specs inline without drilling into it.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
+  assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+
+  // Double click specs -> drills into specs.
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
 
-  // Click auth -> drills into specs/auth, hides .gitkeep under hidden toggle.
-  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')! });
+  // Double click auth -> drills into specs/auth, hides .gitkeep under hidden toggle.
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="specs/auth/.gitkeep"]'), null);
