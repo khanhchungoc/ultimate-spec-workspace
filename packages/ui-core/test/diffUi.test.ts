@@ -150,3 +150,50 @@ test('modified code block pairs gherkin aliases and diffs text code blocks line-
   assert.equal(mermaidDiff[0].isDiagram, true);
   assert.equal(mermaidDiff[0].wordTokens, undefined);
 });
+
+test('added nested list renders structured ol/ul/li without raw markdown markers', () => {
+  const md = [
+    '1. Manage Monitoring Surveyor Account',
+    '  - Allow Monitoring Surveyors (MS) to access the portal.',
+    '  - Manage login and user permissions.',
+    '2. Manage assigned loans',
+    '  - View all assigned loans',
+  ].join('\n');
+  const diff = computeSpecDiff('', md);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'added');
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('<ol><li><span class="sb-diff-line is-changed is-add"><ins class="sb-diff-add">Manage Monitoring Surveyor Account</ins></span>'));
+  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-add"><ins class="sb-diff-add">Allow Monitoring Surveyors (MS) to access the portal.</ins></span></li>'));
+  assert.ok(!html.includes('>- Allow'));
+  assert.ok(!html.includes('>1. Manage'));
+  assert.equal(count(html, 'sb-diff-line is-changed is-add'), 5);
+});
+
+test('modified nested list and task list preserve list HTML and mark only changed items', () => {
+  const oldMd = '1. Parent\n  - [ ] First task\n  - [x] Second task';
+  const newMd = '1. Parent\n  - [ ] First task updated\n  - [x] Second task';
+  const diff = computeSpecDiff(oldMd, newMd);
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'modified');
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('<ol><li><span class="sb-diff-line">Parent</span><ul>'));
+  assert.ok(html.includes('<li class="spec-task">'));
+  assert.ok(html.includes('type="checkbox" disabled class="spec-task-check"'));
+  assert.ok(html.includes('type="checkbox" checked disabled class="spec-task-check"'));
+  assert.equal(count(html, 'is-changed'), 1);
+  assert.ok(html.includes('<ins class="sb-diff-add"> updated</ins>'));
+});
+
+test('removed list renders structured ul/li with del markers', () => {
+  const diff = computeSpecDiff('- alpha\n- beta', '');
+  assert.equal(diff.length, 1);
+  assert.equal(diff[0].status, 'removed');
+
+  const html = renderDiffBlockHtml(diff[0], renderInlineMarkdown);
+  assert.ok(html.includes('<ul><li><span class="sb-diff-line is-changed is-del"><del class="sb-diff-del">alpha</del></span></li>'));
+  assert.equal(count(html, 'sb-diff-line is-changed is-del'), 2);
+});
+
