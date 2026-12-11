@@ -4140,6 +4140,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return resolved.widths;
   }
 
+  /** Table output inputs that are not part of `raw`: saved widths and the container width used for auto widths. */
+  function tableRenderExtraKey(blocks: SpecBlock[], blockIdx: number): string {
+    const keys = getTableWidthKeys(blocks, blockIdx);
+    const saved = settings.tableColWidths ?? {};
+    return JSON.stringify([keys.key, saved[keys.key] ?? null, saved[keys.legacyKey] ?? null, docEl.clientWidth || 0]);
+  }
+
   function saveTableColumnWidths(blocks: SpecBlock[], blockIdx: number, colWidths: number[]) {
     if (!activePath || colWidths.length === 0) return;
     const key = getTableWidthKeys(blocks, blockIdx).key;
@@ -7943,7 +7950,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const isDiagramBlock = (block.type === 'diagram' || block.type === 'htmlDiagram') && Boolean(block.diagram);
       const isReuseEligible =
         !isDiagramBlock &&
-        block.type !== 'table' &&
         !gherkinTableBlocks.has(block.id) &&
         !activeDiff &&
         editingBlockId !== block.id;
@@ -7961,6 +7967,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             isCollapsed: collapsedHeadings.has(block.id),
             hasDiff: false,
             isEditing: false,
+            extraKey: block.type === 'table' ? tableRenderExtraKey(blocks, i) : undefined,
           })
         : null;
       if (sameFile && reuseKey) {
