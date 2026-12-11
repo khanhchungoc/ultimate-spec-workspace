@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownLinkFor, nameProblem, parentDir, parseFileUriList, relativePath, toFileUri, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
+import { dragScrollStep, markdownLinkFor, nameProblem, parentDir, parseFileUriList, relativePath, toFileUri, workspaceMarkdownLink } from '../src/ui/fileManage.ts';
 
 test('relative path between folders', () => {
   assert.equal(relativePath('', 'docs/a.md'), './docs/a.md');
@@ -597,6 +597,91 @@ test('drop from OS via text/uri-list dispatches importUris into target folder', 
     { op: 'importUris', targetDir: 'docs', uris: ['file:///Users/alice/notes.md', 'file:///C:/tmp/pic.png'] },
   ]);
 });
+
+test('dragScrollStep scrolls up near top, down near bottom, and respects sticky header height', () => {
+  const rect = { top: 100, bottom: 500 };
+  // Middle of tree: no scroll
+  assert.equal(dragScrollStep(300, rect, 0), 0);
+  // Near top edge: negative step, faster closer to the top
+  const slowUp = dragScrollStep(130, rect, 0);
+  const fastUp = dragScrollStep(102, rect, 0);
+  assert.ok(slowUp < 0, `expected negative step near top, got ${slowUp}`);
+  assert.ok(fastUp < slowUp, `expected faster scroll closer to top (${fastUp} < ${slowUp})`);
+  // Near bottom edge: positive step, faster closer to the bottom
+  const slowDown = dragScrollStep(470, rect, 0);
+  const fastDown = dragScrollStep(498, rect, 0);
+  assert.ok(slowDown > 0, `expected positive step near bottom, got ${slowDown}`);
+  assert.ok(fastDown > slowDown, `expected faster scroll closer to bottom (${fastDown} > ${slowDown})`);
+  // With sticky header (height 48): top zone extends below sticky header
+  assert.ok(dragScrollStep(160, rect, 48) < 0);
+  assert.equal(dragScrollStep(200, rect, 48), 0);
+  // Degenerate / invalid rect or clientY
+  assert.equal(dragScrollStep(100, { top: 100, bottom: 100 }, 0), 0);
+  assert.equal(dragScrollStep(Number.NaN, rect, 0), 0);
+});
+
+test('dragging near top or bottom of file tree auto-scrolls treeEl and stops on dragend/drop', async () => {
+  const h = await createTreeHarness(true);
+  const treeAny = h.treeEl as unknown as {
+    scrollTop: number;
+    getBoundingClientRect: () => { top: number; bottom: number; left: number; right: number; width: number; height: number };
+  };
+  treeAny.scrollTop = 200;
+  treeAny.getBoundingClientRect = () => ({ top: 100, bottom: 500, left: 0, right: 240, width: 240, height: 400 });
+
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancel = globalThis.cancelAnimationFrame;
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = nextId++;
+    callbacks.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number) => {
+    callbacks.delete(id);
+  };
+
+  try {
+    const dt = {
+      types: ['application/x-spec-browser-paths'],
+      effectAllowed: '',
+      dropEffect: '',
+      setData: () => {},
+      getData: () => JSON.stringify(['docs/a.md']),
+    };
+
+    // Start dragging docs/a.md
+    h.fileA.dispatch('dragstart', { dataTransfer: dt });
+
+    // Drag near top edge even over its own parent folder (canDropInto === false) -> still scrolls up!
+    const overTop = h.dirRow.dispatch('dragover', { dataTransfer: dt, clientY: 105 });
+    assert.equal(overTop.prevented, true);
+    assert.equal(callbacks.size, 1);
+
+    // Step one animation frame -> scrollTop decreases
+    const [[id1, cb1]] = [...callbacks.entries()];
+    callbacks.delete(id1);
+    cb1(16);
+    assert.ok(treeAny.scrollTop < 200, `expected scrollTop to decrease from 200, got ${treeAny.scrollTop}`);
+    const afterUp = treeAny.scrollTop;
+
+    // Drag near bottom edge -> scrollTop increases
+    h.dirRow.dispatch('dragover', { dataTransfer: dt, clientY: 495 });
+    const [[id2, cb2]] = [...callbacks.entries()];
+    callbacks.delete(id2);
+    cb2(32);
+    assert.ok(treeAny.scrollTop > afterUp, `expected scrollTop to increase from ${afterUp}, got ${treeAny.scrollTop}`);
+
+    // Dragend cancels any pending rAF
+    h.treeEl.dispatch('dragend', {});
+    assert.equal(callbacks.size, 0);
+  } finally {
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancel;
+  }
+});
+
 
 
 
