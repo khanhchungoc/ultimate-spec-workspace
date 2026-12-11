@@ -51,8 +51,29 @@ export function formatReviewNoteLocation(note: ReviewNote): string {
   return loc;
 }
 
+function formatReviewNoteDetail(note: ReviewNote): string {
+  let linePart = '';
+  if (note.kind !== 'file' && note.startLine !== undefined) {
+    linePart = `L${note.startLine}`;
+    if (note.endLine !== undefined && note.endLine !== note.startLine) linePart += `-L${note.endLine}`;
+  }
+  const extras: string[] = [];
+  if (note.itemLabel) extras.push(note.itemLabel);
+  if (note.context) extras.push(note.context);
+  if (note.kind === 'snip' && note.region) {
+    const r = note.region;
+    extras.push(`region x=${r.x} y=${r.y} w=${r.width} h=${r.height}`);
+  }
+  if (linePart && extras.length) return `${linePart} (${extras.join(', ')})`;
+  if (linePart) return linePart;
+  if (extras.length) return extras.join(', ');
+  if (note.kind === 'file') return 'Whole file';
+  if (note.kind === 'snip') return 'Snip';
+  return `@${normalizePath(note.path)}`;
+}
+
 function formatNote(note: ReviewNote, index: number): string {
-  const lines = [`${index + 1}. ${formatReviewNoteLocation(note)}`];
+  const lines = [`${index + 1}. ${formatReviewNoteDetail(note)}`];
   const isTable = note.kind === 'table';
   if (note.kind === 'snip') {
     lines.push(
@@ -85,20 +106,44 @@ function formatNote(note: ReviewNote, index: number): string {
   return lines.join('\n');
 }
 
-/** The copied text in pieces: a header line plus one block per note (the tray shows each with its own delete button). */
-export function formatReviewNoteParts(notes: readonly ReviewNote[]): {
+export interface ReviewNoteGroupPart {
+  path: string;
   header: string;
   items: Array<{ id: string; text: string }>;
+}
+
+/** The copied text in pieces: a header line plus file-path groups (the tray shows each note with its own delete button). */
+export function formatReviewNoteParts(notes: readonly ReviewNote[]): {
+  header: string;
+  groups: ReviewNoteGroupPart[];
+  items: Array<{ id: string; text: string }>;
 } {
-  if (notes.length === 0) return { header: '', items: [] };
-  const files = new Set(notes.map((n) => normalizePath(n.path))).size;
+  if (notes.length === 0) return { header: '', groups: [], items: [] };
+  const byPath = new Map<string, ReviewNote[]>();
+  for (const note of notes) {
+    const p = normalizePath(note.path);
+    const bucket = byPath.get(p);
+    if (bucket) bucket.push(note);
+    else byPath.set(p, [note]);
+  }
+  const files = byPath.size;
   const header = `Cited for chat (${notes.length} ${notes.length === 1 ? 'item' : 'items'}, ${files} ${files === 1 ? 'file' : 'files'})`;
-  return { header, items: notes.map((n, i) => ({ id: n.id, text: formatNote(n, i) })) };
+  let index = 0;
+  const groups: ReviewNoteGroupPart[] = [];
+  const items: Array<{ id: string; text: string }> = [];
+  for (const [path, groupNotes] of byPath) {
+    const groupItems = groupNotes.map((n) => ({ id: n.id, text: formatNote(n, index++) }));
+    groups.push({ path, header: `@${path}`, items: groupItems });
+    items.push(...groupItems);
+  }
+  return { header, groups, items };
 }
 
 export function formatReviewNotesForChat(notes: readonly ReviewNote[]): string {
-  const { header, items } = formatReviewNoteParts(notes);
-  return header ? [header, ...items.map((i) => i.text)].join('\n\n') : '';
+  const { header, groups } = formatReviewNoteParts(notes);
+  if (!header) return '';
+  const sections = groups.map((g) => [g.header, g.items.map((i) => i.text).join('\n\n')].join('\n'));
+  return [header, ...sections].join('\n\n');
 }
 
 /** Notes per normalised file path (drives the file browser count badges). */
