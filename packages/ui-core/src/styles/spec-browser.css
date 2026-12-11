@@ -1036,7 +1036,7 @@ body::-webkit-scrollbar-button,
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 20px));
   width: 1px;
   pointer-events: none;
   background: var(--sb-tree-guide);
@@ -1083,7 +1083,7 @@ body::-webkit-scrollbar-button,
   width: 100%;
   box-sizing: border-box;
   height: 22px;
-  padding: 0 var(--space-4) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  padding: 0 var(--space-4) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 20px));
   line-height: 22px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1832,7 +1832,7 @@ body::-webkit-scrollbar-button,
   position: absolute;
   top: -3px;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 20px));
   width: 1px;
   pointer-events: none;
   z-index: 1;

@@ -328,8 +328,8 @@ export function iconSvg(name: IconName, size = 16): string {
   return `<svg width="${safeSize}" height="${safeSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon">${body}</svg>`;
 }
 
-/** Tree geometry in px: 16px per depth level, 16px icon, 16px chevron box, 4px gaps. */
-export const TREE_INDENT = 16;
+/** Tree geometry in px: 20px per depth level, 16px icon, 16px chevron box, 4px gaps. */
+export const TREE_INDENT = 20;
 export const TREE_BASE_PAD = 4;
 export const TREE_ICON = 16;
 const TREE_GAP = 4;
