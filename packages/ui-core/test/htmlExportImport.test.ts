@@ -216,3 +216,41 @@ test('escapeJsonForScriptTag escapes closing tags and HTML comments', () => {
   assert.equal(escaped.includes('</script>'), false);
   assert.equal(escaped.includes('<!--'), false);
 });
+
+test('exportMarkdownToHtml includes Inter font, accented headings, locked diagram presentation mode, fullscreen button, and table freeze/comment controls', async () => {
+  const md = `# Overview
+
+## Data Matrix
+
+| Col A | Col B | Col C |
+| --- | --- | --- |
+| Alpha | Beta | Gamma |
+
+\`\`\`mermaid
+flowchart LR
+  A[Start] --> B[End]
+\`\`\`
+`;
+
+  const result = await exportMarkdownToHtml({
+    markdown: md,
+    sourcePath: 'specs/matrix.md',
+  });
+
+  // Inter font + accented headings
+  assert.match(result.html, /fonts\.googleapis\.com\/css2\?family=Inter/);
+  assert.match(result.html, /--sb-h1:\s*color-mix/);
+  assert.match(result.html, /\.sb-exp-article h1, \.sb-exp-article \.spec-h1 \{ color: var\(--sb-h1\);/);
+
+  // Diagram presentation lock + fullscreen button
+  assert.match(result.html, /#btn-present/);
+  assert.match(result.html, /lockPresentation/);
+  assert.match(result.html, /data-exp-fullscreen="toggle"/);
+
+  // Table horizontal scroll, freeze controls, and cell/row comment popover
+  assert.match(result.html, /class="spec-table-wrap"/);
+  assert.match(result.html, /id="sb-exp-table-pop"/);
+  assert.match(result.html, /data-exp-table-comment="cell"/);
+  assert.match(result.html, /data-exp-table-comment="row"/);
+  assert.match(result.html, /applyTableFreeze/);
+});
