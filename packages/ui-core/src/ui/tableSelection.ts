@@ -507,15 +507,27 @@ const ROW_HANDLE_GAP = 6;
 /** The column ⋯ button sits inside the header cell, this far from its right edge. */
 const COL_HANDLE_INSET = 4;
 const NARROW_COLUMN = 96;
-/** Insert + sits outside the table: this far above it (columns) or left of it (rows), centred on the line. */
+/** Insert + sits outside the table: this far above it (columns) or beside it (rows), centred on the line. */
 export const INSERT_LANE = 17;
+/** How far inside the left or right table edge row-insert hover triggers (keeps the middle calm). */
+export const ROW_INSERT_EDGE_INSET = 32;
 
 /**
- * Invisible strips beside a table: on its left, and above it when columns can be inserted. The pointer
- * only reaches the + lane through them, so the + shows before the pointer is over the table itself.
+ * Returns which horizontal edge ('left' | 'right') of the table the pointer is near for row insertion,
+ * or null when the pointer is over the middle of the table (or outside the hover lanes).
+ */
+export function getRowInsertEdgeSide(pointerX: number, left: number, right: number): 'left' | 'right' | null {
+  if (pointerX >= left - 32 && pointerX <= left + ROW_INSERT_EDGE_INSET) return 'left';
+  if (pointerX >= right - ROW_INSERT_EDGE_INSET && pointerX <= right + 28) return 'right';
+  return null;
+}
+
+/**
+ * Invisible strips beside a table: on its left and right, and above it when columns can be inserted.
+ * The pointer reaches the + lane through them, so the + shows before the pointer is over the table itself.
  */
 export function createInsertHoverStrips(withTop: boolean): HTMLElement[] {
-  return (withTop ? ['left', 'top'] : ['left']).map((side) => {
+  return (withTop ? ['left', 'right', 'top'] : ['left', 'right']).map((side) => {
     const strip = document.createElement('div');
     strip.className = 'sb-table-hover-strip';
     strip.dataset.side = side;
@@ -596,6 +608,8 @@ export function computeInsertLayout(a: {
   gridRight: number;
   wrapLeft: number;
   wrapTop: number;
+  /** Which side to place the row insert + button on (defaults to 'left'). */
+  side?: 'left' | 'right';
 }): {
   marker: { left: number; top: number };
   line: { left: number; top: number; width: number; height: number };
@@ -609,6 +623,18 @@ export function computeInsertLayout(a: {
         top: Math.round(centerY - a.wrapTop),
         width: 2,
         height: Math.round(a.tableBottom - centerY),
+      },
+    };
+  }
+  if (a.side === 'right') {
+    const centerX = a.gridRight + INSERT_LANE + 2;
+    return {
+      marker: { left: Math.round(centerX - a.wrapLeft), top: Math.round(a.pos - a.wrapTop) },
+      line: {
+        left: Math.round(a.gridLeft - a.wrapLeft),
+        top: Math.round(a.pos - a.wrapTop) - 1,
+        width: Math.round(centerX - a.gridLeft),
+        height: 2,
       },
     };
   }
@@ -753,15 +779,17 @@ export function resolveInsertTargetFast(
 ): { axis: 'row' | 'col'; index: number; pos: number } | null {
   if (
     pointer.x < table.left - 32 ||
-    pointer.x > table.right + 12 ||
+    pointer.x > table.right + 28 ||
     pointer.y < table.top - 28 ||
     pointer.y > table.bottom + 12
   ) {
     return null;
   }
 
-  let best: { axis: 'row' | 'col'; index: number; pos: number; dist: number } | null =
-    findNearestRowBorderFast(rowCount, getRowRect, pointer.y, hoveredRowIdx, thresholdPx);
+  const rowEdgeSide = getRowInsertEdgeSide(pointer.x, table.left, table.right);
+  let best: { axis: 'row' | 'col'; index: number; pos: number; dist: number } | null = rowEdgeSide
+    ? findNearestRowBorderFast(rowCount, getRowRect, pointer.y, hoveredRowIdx, thresholdPx)
+    : null;
 
   // Columns can only be inserted when the pointer is in/above the header row.
   if (pointer.y <= table.headerBottom) {

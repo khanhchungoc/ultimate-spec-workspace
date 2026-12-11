@@ -368,7 +368,9 @@ function extractTableMarkdown(blockEl: HTMLElement, block: SpecBlock, range: Ran
 
   // Multi-cell / multi-row selection: serialize as a GFM pipe table
   const rows = Array.from(tableEl.querySelectorAll('tr')) as HTMLElement[];
-  const selectedRows: string[][] = [];
+  const selectedRowMaps: Array<Map<number, string>> = [];
+  let minCol = Infinity;
+  let maxCol = -1;
 
   for (const tr of rows) {
     const cells = Array.from(tr.children).filter((c) => {
@@ -376,30 +378,33 @@ function extractTableMarkdown(blockEl: HTMLElement, block: SpecBlock, range: Ran
       return t === 'th' || t === 'td';
     }) as HTMLElement[];
 
-    const rowValues: string[] = [];
-    for (const cell of cells) {
+    const rowMap = new Map<number, string>();
+    for (let colIdx = 0; colIdx < cells.length; colIdx++) {
+      const cell = cells[colIdx];
       if (!doesRangeIntersectCell(clamped, cell)) continue;
       const isEdge = cell === startCell || cell === endCell;
       const val = serializeSelectedCell(cell, clamped, isEdge);
       if (val !== null) {
-        rowValues.push(escapeTableCell(val));
+        rowMap.set(colIdx, escapeTableCell(val));
+        if (colIdx < minCol) minCol = colIdx;
+        if (colIdx > maxCol) maxCol = colIdx;
       }
     }
 
-    if (rowValues.length > 0) {
-      selectedRows.push(rowValues);
+    if (rowMap.size > 0) {
+      selectedRowMaps.push(rowMap);
     }
   }
 
-  if (selectedRows.length === 0) return '';
+  if (selectedRowMaps.length === 0 || maxCol < minCol) return '';
 
-  const colCount = Math.max(...selectedRows.map((r) => r.length));
-  const formatRow = (row: string[]) =>
-    `| ${Array.from({ length: colCount }, (_, i) => row[i] ?? '').join(' | ')} |`;
+  const colCount = maxCol - minCol + 1;
+  const formatRow = (rowMap: Map<number, string>) =>
+    `| ${Array.from({ length: colCount }, (_, i) => rowMap.get(minCol + i) ?? '').join(' | ')} |`;
 
-  const headerLine = formatRow(selectedRows[0]);
+  const headerLine = formatRow(selectedRowMaps[0]);
   const sepLine = `| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`;
-  const bodyLines = selectedRows.slice(1).map(formatRow);
+  const bodyLines = selectedRowMaps.slice(1).map(formatRow);
 
   return [headerLine, sepLine, ...bodyLines].join('\n');
 }
@@ -526,6 +531,24 @@ export function extractRangeMarkdownInBlock(
       return extractTableMarkdown(blockEl, block, range);
 
     case 'code': {
+      const preCode =
+        (blockEl.querySelector('pre.spec-code code') as HTMLElement | null) ??
+        (blockEl.querySelector('pre code') as HTMLElement | null);
+      if (!preCode) {
+        const tableEl = blockEl.querySelector('table') as HTMLElement | null;
+        if (tableEl) {
+          const clamped = clampRangeToNode(range, tableEl);
+          if (!clamped) return '';
+          const frag = clamped.cloneContents();
+          stripUiChrome(frag);
+          const fullText = getVisibleTrimmedText(tableEl);
+          if (fullText.length > 0 && (frag.textContent ?? '').trim() === fullText && block.raw) {
+            return block.raw;
+          }
+          return extractTableMarkdown(blockEl, block, range);
+        }
+      }
+
       const root = getCodeRoot(blockEl);
       const clamped = clampRangeToNode(range, root);
       if (!clamped) return '';
@@ -580,21 +603,52 @@ function buildEdgeSubRange(
   return sub;
 }
 
+export interface ExtractSelectionOptions {
+  allBlocks?: SpecBlock[];
+  includeHidden?: boolean;
+}
+
 /**
  * Extracts Markdown text with Markdown syntax for a DOM Range spanning one or more
  * `.sb-block` slices in the Markdown viewer (used for Copy / Cut in `app.ts`).
  */
 export function extractSelectionMarkdown(
-  _docText: string,
+  docText: string,
   slices: SelectedBlockSlice[],
-  range: Range
+  range: Range,
+  options?: ExtractSelectionOptions | SpecBlock[]
 ): string {
   if (slices.length === 0) return '';
   if (slices.length === 1) {
     return extractRangeMarkdownInBlock(slices[0].blockEl, slices[0].block, range);
   }
 
+  const allBlocks = Array.isArray(options) ? options : options?.allBlocks;
+  const includeHidden = Array.isArray(options)
+    ? true
+    : Boolean(options?.includeHidden || options?.allBlocks);
+  const docLines = includeHidden && !allBlocks && docText ? docText.split(/\r?\n/) : null;
+
   const parts: string[] = [];
+
+  const pushHiddenGap = (prev: SelectedBlockSlice, next: SelectedBlockSlice) => {
+    if (!includeHidden || next.blockIdx <= prev.blockIdx + 1) return;
+    if (allBlocks) {
+      for (let k = prev.blockIdx + 1; k < next.blockIdx; k++) {
+        const hiddenRaw = allBlocks[k]?.raw;
+        if (hiddenRaw && hiddenRaw.trim().length > 0) {
+          parts.push(hiddenRaw);
+        }
+      }
+      return;
+    }
+    if (docLines && prev.block.endLine < next.block.startLine - 1) {
+      const gap = docLines.slice(prev.block.endLine, next.block.startLine - 1).join('\n').trim();
+      if (gap.length > 0) {
+        parts.push(gap);
+      }
+    }
+  };
 
   const first = slices[0];
   const firstRange = buildEdgeSubRange(range, first.blockEl, 'first');
@@ -604,6 +658,7 @@ export function extractSelectionMarkdown(
   }
 
   for (let i = 1; i < slices.length - 1; i++) {
+    pushHiddenGap(slices[i - 1], slices[i]);
     const raw = slices[i].block.raw;
     if (raw.trim().length > 0) {
       parts.push(raw);
@@ -611,6 +666,7 @@ export function extractSelectionMarkdown(
   }
 
   const last = slices[slices.length - 1];
+  pushHiddenGap(slices[slices.length - 2], last);
   const lastRange = buildEdgeSubRange(range, last.blockEl, 'last');
   const lastMd = extractRangeMarkdownInBlock(last.blockEl, last.block, lastRange);
   if (lastMd.trim().length > 0) {

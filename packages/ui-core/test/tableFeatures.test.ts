@@ -477,7 +477,7 @@ test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, 
   assert.equal(afterClosed, true);
 });
 
-test('resolveInsertTarget: columns only from the header row or above it, rows anywhere along the table', () => {
+test('resolveInsertTarget: columns only from header/above, rows only near left or right edges', () => {
   const table = { left: 100, right: 400, top: 100, bottom: 200, headerBottom: 130 };
   const rowRects = [
     { top: 130, bottom: 165 },
@@ -492,8 +492,14 @@ test('resolveInsertTarget: columns only from the header row or above it, rows an
   assert.deepEqual(resolveInsertTarget({ x: 252, y: 88 }, table, rowRects, colRects), { axis: 'col', index: 1, pos: 250 });
   // Body cells keep the column border for resizing.
   assert.equal(resolveInsertTarget({ x: 252, y: 180 }, table, rowRects, colRects), null);
-  assert.deepEqual(resolveInsertTarget({ x: 300, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
-  assert.equal(resolveInsertTarget({ x: 300, y: 148 }, table, rowRects, colRects), null);
+  // Middle of the table stays calm — row insert does not trigger there.
+  assert.equal(resolveInsertTarget({ x: 250, y: 166 }, table, rowRects, colRects), null);
+  // Left edge (inside or outer hover strip) and right edge (inside or outer hover strip) trigger row insert.
+  assert.deepEqual(resolveInsertTarget({ x: 115, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
+  assert.deepEqual(resolveInsertTarget({ x: 85, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
+  assert.deepEqual(resolveInsertTarget({ x: 385, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
+  assert.deepEqual(resolveInsertTarget({ x: 415, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
+  assert.equal(resolveInsertTarget({ x: 115, y: 148 }, table, rowRects, colRects), null);
   assert.equal(resolveInsertTarget({ x: 20, y: 166 }, table, rowRects, colRects), null);
 });
 

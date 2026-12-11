@@ -245,6 +245,7 @@ import { relativePath as relativeFilePath } from './fileManage.ts';
 import {
   computeColHandlePosition,
   computeInsertLayout,
+  getRowInsertEdgeSide,
   computeTableMenuPosition,
   createInsertHoverStrips,
   deleteTableCols,
@@ -1609,7 +1610,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     applySource: (next) => mutateCommentsMarkdown(() => next),
   });
-  rootEl.appendChild(findBar.el);
+  toolbarEl.after(findBar.el);
 
   const commentsController = createCommentsController(docEl, {
     onEditComment: (commentBlockId, nextText) =>
@@ -4560,8 +4561,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       meta,
       host: rootEl,
       onBeforeClose: (reason) => {
-        if (reason === 'cancel' && activeSpotlight?.handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
-          return false;
+        if (reason === 'cancel') {
+          const dlg = activeSpotlight?.handle.dialog;
+          const openPopover = dlg?.querySelector('.sb-link-popover') as HTMLElement | null;
+          if (openPopover) {
+            openPopover.remove();
+            return false;
+          }
+          const openMenu = (dlg?.querySelector('.sb-table-ctx-menu') ??
+            document.querySelector('.sb-table-ctx-menu')) as HTMLElement | null;
+          if (openMenu) {
+            openMenu.remove();
+            return false;
+          }
+          if (dlg?.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
+            return false;
+          }
         }
         if (activeEditor && activeSpotlight?.handle.dialog.contains(activeEditor.el)) {
           if (activeEditorDirty) {
@@ -4618,7 +4633,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       spotlightBtn.className = 'sb-btn sb-btn-icon sb-table-spotlight-btn';
       spotlightBtn.setAttribute('aria-label', 'Open table in Spotlight');
       spotlightBtn.title = 'Open table in Spotlight';
-      spotlightBtn.style.zIndex = '25';
       spotlightBtn.innerHTML = iconSvg('maximize', 13);
       spotlightBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -5274,11 +5288,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (spotlightBtnEl) placeSpotlightButton(spotlightBtnEl);
       const tableRect = tableEl.getBoundingClientRect();
       const wrapRect = wrapEl.getBoundingClientRect();
+      const gridLeft = wrapRect.left;
+      const gridRight = Math.min(tableRect.right, wrapRect.right);
       const headerBottom = tableEl.tHead?.getBoundingClientRect().bottom ?? tableRect.top;
       const bodyRows = tableEl.tBodies[0]?.rows;
       const hit = resolveInsertTargetFast(
         { x: e.clientX, y: e.clientY },
-        { left: tableRect.left, right: tableRect.right, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
+        { left: gridLeft, right: gridRight, top: tableRect.top, bottom: tableRect.bottom, headerBottom },
         bodyRows ? bodyRows.length : 0,
         (idx) => {
           const rowEl = bodyRows?.[idx];
@@ -5298,15 +5314,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       const wrapperRect = wrapper.getBoundingClientRect();
+      const side = hit.axis === 'row' ? (getRowInsertEdgeSide(e.clientX, gridLeft, gridRight) ?? 'left') : undefined;
       const layout = computeInsertLayout({
         axis: hit.axis,
         pos: hit.pos,
         tableTop: tableRect.top,
         tableBottom: tableRect.bottom,
-        gridLeft: wrapRect.left,
-        gridRight: Math.min(tableRect.right, wrapRect.right),
+        gridLeft,
+        gridRight,
         wrapLeft: wrapperRect.left,
         wrapTop: wrapperRect.top,
+        side,
       });
       activeInsertMarker = hit;
       insertMarkerBtn.dataset.axis = hit.axis;
@@ -6478,11 +6496,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (curIdx < 0) return false;
-    const neighborIdx = key === 'Delete' ? curIdx + 1 : curIdx - 1;
+    const step = key === 'Delete' ? 1 : -1;
+    let neighborIdx = curIdx + step;
+    while (neighborIdx >= 0 && neighborIdx < blocks.length) {
+      const candidate = blocks[neighborIdx];
+      if (candidate.type !== 'htmlComment') break;
+      const candidateEl = docEl.querySelector(`[data-block-id="${CSS.escape(candidate.id)}"]`) as HTMLElement | null;
+      if (candidateEl) break;
+      neighborIdx += step;
+    }
     const neighbor = blocks[neighborIdx];
     if (!neighbor) return false;
 
     const neighborEl = docEl.querySelector(`[data-block-id="${CSS.escape(neighbor.id)}"]`) as HTMLElement | null;
+    if (neighborEl?.classList.contains('sb-section-hidden')) {
+      return false;
+    }
     if (key === 'Delete' && neighbor.type === 'thematicBreak') {
       if (activeEditor) {
         activeEditor.handle.commit();
@@ -6673,6 +6702,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setEditingToolbar(true);
 
     const isCalloutBlock = block.type === 'blockquote' && Boolean(blockEl.querySelector('.spec-alert'));
+    const preEditText = currentText;
     let liveStartLine = block.startLine;
     let liveEndLine = block.endLine;
     const syncLiveRange = (md: string, historyMeta?: HistoryPushOptions) => {
@@ -6895,9 +6925,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return true;
       },
       onNavigate: (dir) => {
-        const neighbor = findAdjacentTextBlock(blocks, blockIdx, dir);
-        // No block at all in that direction: leave the key to the browser.
-        if (!neighbor && !blocks[dir === 'next' ? blockIdx + 1 : blockIdx - 1]) return false;
+        const step = dir === 'next' ? 1 : -1;
+        let scanIdx = blockIdx + step;
+        while (scanIdx >= 0 && scanIdx < blocks.length) {
+          const candEl = docEl.querySelector(`[data-block-id="${CSS.escape(blocks[scanIdx].id)}"]`) as HTMLElement | null;
+          if (!candEl?.classList.contains('sb-section-hidden')) break;
+          scanIdx += step;
+        }
+        const directNeighbor = scanIdx >= 0 && scanIdx < blocks.length ? blocks[scanIdx] : undefined;
+        // No visible block at all in that direction: leave the key to the browser.
+        if (!directNeighbor) return false;
+        const neighbor = findAdjacentTextBlock(blocks, scanIdx - step, dir);
         const lineCount = () => currentText.split(/\r?\n/).length;
         const before = lineCount();
         // Commit keeps the change in the dirty buffer only; nothing is written to disk.
@@ -6912,7 +6950,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const refreshedEl = refreshed
           ? (docEl.querySelector(`[data-block-id="${CSS.escape(refreshed.id)}"]`) as HTMLElement | null)
           : null;
-        if (refreshed && refreshedEl) {
+        if (refreshed && refreshedEl && !refreshedEl.classList.contains('sb-section-hidden')) {
           openBlockEditor(refreshedEl, refreshedBlocks, refreshedIdx, undefined, undefined, dir === 'next' ? 'start' : 'end');
           refreshedEl.scrollIntoView({ block: 'nearest' });
         }
@@ -6934,6 +6972,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeEditor = null;
         activeEditorDirty = false;
         setEditingToolbar(false);
+        delete blockEl.dataset.reuseKey;
+        if (currentText !== preEditText) {
+          applyDocumentMutation(preEditText);
+          recomputeDiffs();
+        }
         updateSaveUi();
         renderDocument();
       },
@@ -9569,7 +9612,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const block = blockEl ? parseSpecBlocks(currentText).find((b) => b.id === blockEl.dataset.blockId) : undefined;
     const isDiagram = target.kind !== 'img';
     const label = isDiagram
-      ? (target.el.closest('.sb-diagram-card')?.querySelector('.sb-diagram-title')?.textContent?.trim() ?? '')
+      ? (target.el.closest('.sb-diagram-card')?.querySelector('.sb-diagram-title')?.textContent?.trim() ||
+          blockEl?.previousElementSibling?.querySelector('h1, h2, h3, h4, h5, h6')?.textContent?.trim() ||
+          '')
       : (target.el.getAttribute('alt') || target.el.dataset.rawSrc || getFileBasename(sourcePath)).trim();
     const context = blockEl ? `${isDiagram ? 'diagram' : 'image'}${label ? ` "${label}"` : ''}` : undefined;
     reviewSnipSelection?.cancel();
@@ -9586,8 +9631,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
         };
         // A click on one diagram item (shape, line, note) cites just that item when the diagram can say which.
-        const diagramHandle = target.kind === 'iframe' ? diagramHandles.find((h) => h.getIframe() === target.el) : undefined;
-        if (!diagramHandle?.isHosted()) return wholeEmbedNote();
+        const diagramHandle =
+          target.kind === 'iframe'
+            ? diagramHandles.find((h) => h.getIframe() === target.el)
+            : target.kind === 'svg'
+              ? diagramHandles.find((h) => h.getCard().contains(target.el))
+              : undefined;
+        if (!diagramHandle || (!diagramHandle.isHosted() && target.kind !== 'svg')) return wholeEmbedNote();
         const { clientX, clientY } = e;
         void diagramHandle.pickItemAt(clientX, clientY).then((item) => {
           if (!reviewMode || activePath !== sourcePath) return;
@@ -9874,7 +9924,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
@@ -10452,11 +10502,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       ) {
         const tableRange =
           targetBlock.type === 'table' ? getTableLineRange(refreshedBlocks, targetIdx) : undefined;
-        openBlockEditor(targetEl, refreshedBlocks, targetIdx, tableRange);
-        const editable = targetEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
-        if (editable) {
-          setSelectionByTextOffsets(editable, result.openCaret.charOffset, result.openCaret.charOffset);
-        }
+        const charOffset = result.openCaret.charOffset;
+        void openBlockEditor(targetEl, refreshedBlocks, targetIdx, tableRange).then(() => {
+          const editable = targetEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
+          if (editable) {
+            setSelectionByTextOffsets(editable, charOffset, charOffset);
+            return;
+          }
+          const codeTa = targetEl.querySelector('.sb-code-edit-textarea') as HTMLTextAreaElement | null;
+          if (codeTa) {
+            codeTa.focus();
+            const pos = Math.min(charOffset, codeTa.value.length);
+            codeTa.setSelectionRange(pos, pos);
+          }
+        });
       }
     } else {
       window.getSelection()?.removeAllRanges();
@@ -11632,7 +11691,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else {
       const info = getActiveDocSelection();
       if (!info) return;
-      md = extractSelectionMarkdown(currentText, info.slices, info.range);
+      md = extractSelectionMarkdown(currentText, info.slices, info.range, {
+        allBlocks: info.blocks,
+        includeHidden: true,
+      });
     }
     if (!md) return;
     e.preventDefault();
@@ -11647,10 +11709,31 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, [contenteditable="true"], .sb-table-editor, .cm-editor')) return;
     if (!docEl.classList.contains('sb-doc-markdown') || isRawDocMode || compareSession) return;
+    if (docAllSelected) {
+      if (!currentText) return;
+      e.preventDefault();
+      if (e.clipboardData) {
+        e.clipboardData.setData('text/plain', currentText);
+      } else if (activePath) {
+        void adapter.copyToClipboard(currentText, activePath);
+      }
+      docAllSelected = false;
+      closeOrCommitActiveEditor();
+      hideSelectionBar();
+      applyDocumentMutation('');
+      recomputeDiffs();
+      updateSaveUi();
+      renderDocument();
+      window.getSelection()?.removeAllRanges();
+      return;
+    }
     const info = getActiveDocSelection();
     if (!info) return;
     if (info.slices.length === 1 && !isRichTextBlockType(info.slices[0].block.type)) return;
-    const selectedMd = extractSelectionMarkdown(currentText, info.slices, info.range);
+    const selectedMd = extractSelectionMarkdown(currentText, info.slices, info.range, {
+      allBlocks: info.blocks,
+      includeHidden: true,
+    });
     if (!selectedMd) return;
     e.preventDefault();
     if (e.clipboardData) {
@@ -11825,7 +11908,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b' && !hostFileList) {
       if (!isEditableCtrlBTarget(e.target)) {
         const info = getActiveDocSelection();
-        if (info && !e.shiftKey && applyCrossBlockFormat('bold')) {
+        if (info && !e.shiftKey) {
+          applyCrossBlockFormat('bold');
           e.preventDefault();
           e.stopPropagation();
         } else {
@@ -11962,7 +12046,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
 
       if (e.key === 'Backspace' || e.key === 'Delete') {
-        if (applyCrossBlockReplace('')) {
+        if (docAllSelected && !compareSession && !reviewMode) {
+          docAllSelected = false;
+          closeOrCommitActiveEditor();
+          hideSelectionBar();
+          applyDocumentMutation('');
+          recomputeDiffs();
+          updateSaveUi();
+          renderDocument();
+          window.getSelection()?.removeAllRanges();
+          e.preventDefault();
+          e.stopPropagation();
+        } else if (applyCrossBlockReplace('')) {
           e.preventDefault();
           e.stopPropagation();
         }

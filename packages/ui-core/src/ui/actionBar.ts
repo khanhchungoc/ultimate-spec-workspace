@@ -928,33 +928,75 @@ export function createActionBar(
     return r.width > 0 ? { left: r.left, right: r.right } : null;
   };
 
+  const isStickyBarVisible = (el: HTMLElement): boolean => {
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+    if (typeof getComputedStyle === 'function') {
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      if (style.opacity !== undefined && style.opacity !== '' && Number.parseFloat(style.opacity) <= 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const getStickyHeaderMinTop = (anchorEl?: HTMLElement | null, fallbackMinTop = 48): number => {
+    if (typeof document === 'undefined') return fallbackMinTop;
+    const dialog = anchorEl?.closest?.('dialog[open]') as HTMLElement | null;
+    if (dialog) {
+      const dlgHeader = dialog.querySelector('.sb-table-spotlight-header, .sb-toolbar') as HTMLElement | null;
+      if (dlgHeader && isStickyBarVisible(dlgHeader)) {
+        const r = dlgHeader.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > 0) return Math.ceil(r.bottom) + 8;
+      }
+      return 8;
+    }
+    const root = (anchorEl?.closest?.('.sb-root') as HTMLElement | null) ?? document;
+    const toolbar = (root.querySelector('.sb-toolbar') ?? document.querySelector('.sb-toolbar')) as HTMLElement | null;
+    const breadcrumbs = (root.querySelector('.sb-heading-breadcrumbs') ??
+      document.querySelector('.sb-heading-breadcrumbs')) as HTMLElement | null;
+    let maxBottom = 0;
+    for (const el of [toolbar, breadcrumbs]) {
+      if (!el || !isStickyBarVisible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 0) {
+        maxBottom = Math.max(maxBottom, r.bottom);
+      }
+    }
+    return maxBottom > 0 ? Math.ceil(maxBottom) + 8 : fallbackMinTop;
+  };
+
   const positionFloatingBox = (box: HTMLElement, anchorRect: DOMRect) => {
     const boxW = box.offsetWidth || 260;
     const boxH = box.offsetHeight || 38;
     const desiredLeft = anchorRect.left + anchorRect.width / 2 - boxW / 2;
     const left = computeClampedFloatingLeft(desiredLeft, boxW, window.innerWidth, getPaneBounds());
-    const fitsAbove = anchorRect.top >= boxH + 56;
-    const top = fitsAbove ? anchorRect.top - boxH - 8 : anchorRect.bottom + 8;
+    const minTop = getStickyHeaderMinTop(floatingAnchorEl ?? container, 48);
+    const fitsAbove = anchorRect.top - boxH - 8 >= minTop;
+    const rawTop = fitsAbove ? anchorRect.top - boxH - 8 : anchorRect.bottom + 8;
+    const maxTop = Math.max(8, window.innerHeight - boxH - 8);
+    const floorTop = fitsAbove ? 8 : Math.min(minTop, maxTop);
     barPlacement = fitsAbove ? 'above' : 'below';
     box.style.left = `${left}px`;
-    box.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - boxH - 8, top)))}px`;
+    box.style.top = `${Math.round(Math.max(floorTop, Math.min(maxTop, rawTop)))}px`;
   };
 
   const positionSubPopover = (triggerBtn: HTMLElement): boolean => {
     const tRect = triggerBtn.getBoundingClientRect();
     const paneBounds = getPaneBounds();
+    const minTop = getStickyHeaderMinTop(floatingAnchorEl ?? triggerBtn, 8);
     if (subPop.classList.contains('sb-insert-popover')) {
       // Add block dropdown: open below the new line; fit the room it has and scroll the rest.
       const gap = 6;
       const roomBelow = window.innerHeight - tRect.bottom - gap - 8;
-      const roomAbove = tRect.top - gap - 8;
+      const roomAbove = tRect.top - gap - minTop;
       const up = roomBelow < 200 && roomAbove > roomBelow;
       subPop.style.maxHeight = `${Math.round(Math.min(360, Math.max(120, up ? roomAbove : roomBelow)))}px`;
       const w = subPop.offsetWidth || 300;
       const h = subPop.offsetHeight || 200;
       subPop.classList.toggle('is-open-up', up);
       subPop.style.left = `${computeClampedFloatingLeft(tRect.left, w, window.innerWidth, paneBounds)}px`;
-      subPop.style.top = `${Math.round(up ? Math.max(8, tRect.top - gap - h) : tRect.bottom + gap)}px`;
+      subPop.style.top = `${Math.round(up ? Math.max(minTop, tRect.top - gap - h) : tRect.bottom + gap)}px`;
       return up;
     }
     const pW = subPop.offsetWidth || 220;
@@ -963,7 +1005,7 @@ export function createActionBar(
     // Open away from the text: upward when the bar is above it, downward when below.
     // Flip only when the preferred side has no room.
     const fitsBelow = tRect.bottom + 6 + pH <= window.innerHeight - 8;
-    const fitsAbove = tRect.top - pH - 6 >= 8;
+    const fitsAbove = tRect.top - pH - 6 >= minTop;
     const openUp = barPlacement === 'above' ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
     subPop.classList.toggle('is-open-up', openUp);
     if (openUp) {
@@ -979,9 +1021,10 @@ export function createActionBar(
         menuEl.dataset.orderedUp = 'false';
       }
     }
+    const maxTop = Math.max(8, window.innerHeight - pH - 8);
     const top = openUp
-      ? Math.max(8, tRect.top - pH - 6)
-      : Math.min(tRect.bottom + 6, Math.max(8, window.innerHeight - pH - 8));
+      ? Math.max(Math.min(minTop, maxTop), tRect.top - pH - 6)
+      : Math.min(tRect.bottom + 6, maxTop);
     subPop.style.left = `${Math.round(left)}px`;
     subPop.style.top = `${Math.round(top)}px`;
     return openUp;
