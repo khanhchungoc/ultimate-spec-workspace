@@ -10243,15 +10243,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-diagram-shield.is-space-panning, .sb-diagram-shield.is-dragging, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
     'mousedown',
     (e) => {
       if (!isReviewIntercept(e)) return;
-      e.stopPropagation();
       if (e.button !== 0) return;
+      e.stopPropagation();
       const snipTarget = findSnipTarget(e.target as Element);
       if (snipTarget) {
         e.preventDefault(); // no native image drag / text selection while boxing

@@ -308,6 +308,14 @@ img.sb-review-noted,
   cursor: crosshair;
 }
 
+.sb-review-mode .sb-diagram-shield.is-space-panning {
+  cursor: grab;
+}
+
+.sb-review-mode .sb-diagram-shield.is-dragging {
+  cursor: grabbing;
+}
+
 /* Keep standalone diagram shields active in Citation Mode so clicks/snips are intercepted,
    while allowing hover/focus access to the floating toolbar and fullscreen button. */
 .sb-root.sb-review-mode .sb-diagram-card:not(.sb-diagram-fullscreen) .sb-diagram-shield.is-off {
