@@ -186,11 +186,166 @@ function renderGherkinDiffLine(
   };
 }
 
+interface ParsedListLine {
+  indent: number;
+  tag: 'ul' | 'ol';
+  bullet?: string;
+  start?: number;
+  delimiter?: '.' | ')';
+  taskChecked?: boolean;
+  prefixLen: number;
+}
+
+function measureIndent(ws: string): number {
+  let width = 0;
+  for (let i = 0; i < ws.length; i++) {
+    width += ws[i] === '\t' ? 2 : 1;
+  }
+  return width;
+}
+
+function parseListLinePrefix(plainLine: string): ParsedListLine | null {
+  const ulMatch = plainLine.match(/^([ \t]*)([-*+])([ \t]+)/);
+  if (ulMatch) {
+    const baseLen = ulMatch[0].length;
+    const rest = plainLine.slice(baseLen);
+    const taskMatch = rest.match(/^\[([ xX])\]([ \t]+)/);
+    return {
+      indent: measureIndent(ulMatch[1]),
+      tag: 'ul',
+      bullet: ulMatch[2],
+      taskChecked: taskMatch ? taskMatch[1].toLowerCase() === 'x' : undefined,
+      prefixLen: baseLen + (taskMatch ? taskMatch[0].length : 0),
+    };
+  }
+  const olMatch = plainLine.match(/^([ \t]*)(\d+)([.)])([ \t]+)/);
+  if (olMatch) {
+    return {
+      indent: measureIndent(olMatch[1]),
+      tag: 'ol',
+      start: Number.parseInt(olMatch[2], 10),
+      delimiter: olMatch[3] === ')' ? ')' : '.',
+      prefixLen: olMatch[0].length,
+    };
+  }
+  return null;
+}
+
+function stripTokenPrefix(tokens: WordDiffToken[], prefixLen: number, isDelLine: boolean): WordDiffToken[] {
+  if (prefixLen <= 0) return tokens;
+  let remaining = prefixLen;
+  const out: WordDiffToken[] = [];
+  for (const tok of tokens) {
+    if (remaining <= 0) {
+      out.push(tok);
+      continue;
+    }
+    if (!isDelLine && tok.kind === 'del') {
+      // Drop removed marker/indent tokens that occur before the item body starts.
+      continue;
+    }
+    if (tok.text.length <= remaining) {
+      remaining -= tok.text.length;
+    } else {
+      out.push({ kind: tok.kind, text: tok.text.slice(remaining) });
+      remaining = 0;
+    }
+  }
+  return out;
+}
+
+function renderListBodyTokens(
+  tokens: WordDiffToken[],
+  kind: DiffLineKind,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  if (tokens.length === 0) return '';
+  if ((kind === 'add' || kind === 'del') && tokens.every((t) => t.kind === kind)) {
+    const joined = tokens.map((t) => t.text).join('');
+    const html = renderInline(joined, true);
+    if (html === '') return '';
+    const tag = kind === 'add' ? 'ins' : 'del';
+    return `<${tag} class="sb-diff-${kind}">${html}</${tag}>`;
+  }
+  return tokens.map((tok) => renderTokenSpan(tok, false, renderInline)).join('');
+}
+
+function renderListDiffHtml(
+  lines: Array<{ tokens: WordDiffToken[]; kind: DiffLineKind }>,
+  renderInline: (t: string, allowBr?: boolean) => string
+): string {
+  const stack: Array<{ tag: 'ul' | 'ol'; indent: number; liOpen: boolean }> = [];
+  const out: string[] = [];
+
+  const closeTop = () => {
+    const frame = stack.pop();
+    if (!frame) return;
+    if (frame.liOpen) out.push('</li>');
+    out.push(`</${frame.tag}>`);
+  };
+
+  for (const line of lines) {
+    const isDelLine = line.kind === 'del';
+    const plainLine = (isDelLine ? line.tokens : line.tokens.filter((t) => t.kind !== 'del'))
+      .map((t) => t.text)
+      .join('');
+    const parsed = parseListLinePrefix(plainLine);
+
+    if (parsed) {
+      while (stack.length > 0 && stack[stack.length - 1].indent > parsed.indent) {
+        closeTop();
+      }
+      if (
+        stack.length > 0 &&
+        stack[stack.length - 1].indent === parsed.indent &&
+        stack[stack.length - 1].tag !== parsed.tag
+      ) {
+        closeTop();
+      }
+      if (stack.length === 0 || stack[stack.length - 1].indent < parsed.indent) {
+        const startAttr =
+          parsed.tag === 'ol' && typeof parsed.start === 'number' && parsed.start !== 1
+            ? ` start="${parsed.start}"`
+            : '';
+        const extraAttr =
+          parsed.tag === 'ul' && (parsed.bullet === '*' || parsed.bullet === '+')
+            ? ` data-bullet="${parsed.bullet}"`
+            : parsed.tag === 'ol' && parsed.delimiter === ')'
+              ? ' data-delimiter=")"'
+              : '';
+        out.push(`<${parsed.tag}${startAttr}${extraAttr}>`);
+        stack.push({ tag: parsed.tag, indent: parsed.indent, liOpen: false });
+      } else if (stack[stack.length - 1].liOpen) {
+        out.push('</li>');
+        stack[stack.length - 1].liOpen = false;
+      }
+
+      const bodyTokens = stripTokenPrefix(line.tokens, parsed.prefixLen, isDelLine);
+      const inner = renderListBodyTokens(bodyTokens, line.kind, renderInline);
+      const lineHtml = diffLineHtml(inner, line.kind, false);
+      if (typeof parsed.taskChecked === 'boolean') {
+        const checkedAttr = `${parsed.taskChecked ? 'checked ' : ''}disabled class="spec-task-check" aria-label="Done"`;
+        out.push(`<li class="spec-task"><span class="spec-task-row"><input type="checkbox" ${checkedAttr} /> ${lineHtml}</span>`);
+      } else {
+        out.push(`<li>${lineHtml}`);
+      }
+      stack[stack.length - 1].liOpen = true;
+    } else if (plainLine.trim() !== '') {
+      const inner = renderListBodyTokens(line.tokens, line.kind, renderInline);
+      out.push(diffLineHtml(inner, line.kind, false));
+    }
+  }
+
+  while (stack.length > 0) closeTop();
+  return out.join('');
+}
+
 function renderTokensHtml(
   tokens: WordDiffToken[],
   isCode: boolean,
   renderInline: (t: string, allowBr?: boolean) => string,
-  isGherkin = false
+  isGherkin = false,
+  isList = false
 ): string {
   if (isGherkin) {
     let phase: StepPhase = null;
@@ -203,6 +358,9 @@ function renderTokensHtml(
         return out.html;
       })
       .join('');
+  }
+  if (isList) {
+    return renderListDiffHtml(splitTokensIntoLines(tokens), renderInline);
   }
   return splitTokensIntoLines(tokens)
     .map((line) => {
@@ -218,7 +376,8 @@ function renderWholeBlockHtml(
   kind: 'add' | 'del',
   isCode: boolean,
   renderInline: (t: string, allowBr?: boolean) => string,
-  isGherkin = false
+  isGherkin = false,
+  isList = false
 ): string {
   const tag = kind === 'add' ? 'ins' : 'del';
   if (isGherkin) {
@@ -239,6 +398,13 @@ function renderWholeBlockHtml(
         return `<div class="sb-diff-line is-changed is-${kind}"><div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${body}</div></div>`;
       })
       .join('');
+  }
+  if (isList) {
+    const lines = text.split('\n').map((line) => ({
+      tokens: [{ kind, text: line }] as WordDiffToken[],
+      kind,
+    }));
+    return renderListDiffHtml(lines, renderInline);
   }
   return text
     .split('\n')
@@ -442,23 +608,30 @@ export function renderDiffBlockHtml(
   } else if (entry.wordTokens && refBlock) {
     const isCode = refBlock.type === 'code';
     const isGherkin = isCode && isGherkinBlock(refBlock.value ?? refBlock.raw, refBlock.lang);
-    bodyHtml = wrapProseContainer(refBlock, renderTokensHtml(entry.wordTokens, isCode, renderInline, isGherkin), isGherkin);
+    const isList = refBlock.type === 'list';
+    bodyHtml = wrapProseContainer(
+      refBlock,
+      renderTokensHtml(entry.wordTokens, isCode, renderInline, isGherkin, isList),
+      isGherkin
+    );
   } else if (entry.status === 'added' && entry.newBlock) {
     const isCode = entry.newBlock.type === 'code';
     const text = extractProseText(entry.newBlock);
     const isGherkin = isCode && isGherkinBlock(text, entry.newBlock.lang);
+    const isList = entry.newBlock.type === 'list';
     bodyHtml = wrapProseContainer(
       entry.newBlock,
-      renderWholeBlockHtml(text, 'add', isCode, renderInline, isGherkin),
+      renderWholeBlockHtml(text, 'add', isCode, renderInline, isGherkin, isList),
       isGherkin
     );
   } else if (entry.status === 'removed' && entry.oldBlock) {
     const isCode = entry.oldBlock.type === 'code';
     const text = extractProseText(entry.oldBlock);
     const isGherkin = isCode && isGherkinBlock(text, entry.oldBlock.lang);
+    const isList = entry.oldBlock.type === 'list';
     bodyHtml = wrapProseContainer(
       entry.oldBlock,
-      renderWholeBlockHtml(text, 'del', isCode, renderInline, isGherkin),
+      renderWholeBlockHtml(text, 'del', isCode, renderInline, isGherkin, isList),
       isGherkin
     );
   } else if (refBlock) {
