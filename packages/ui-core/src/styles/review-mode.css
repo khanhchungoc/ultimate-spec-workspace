@@ -504,7 +504,6 @@ img.sb-review-noted,
 
 /* Each copied note has its own delete button. */
 .sb-review-raw-header,
-.sb-review-group-header,
 .sb-review-item-text {
   margin: 0;
   font: inherit;
@@ -514,16 +513,6 @@ img.sb-review-noted,
 
 .sb-review-raw-header {
   margin-bottom: var(--space-8);
-}
-
-.sb-review-group + .sb-review-group {
-  margin-top: var(--space-8);
-}
-
-.sb-review-group-header {
-  font-weight: 600;
-  color: var(--sb-fg);
-  margin-bottom: var(--space-2);
 }
 
 .sb-review-item {
