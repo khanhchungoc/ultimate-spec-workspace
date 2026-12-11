@@ -1489,23 +1489,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const isDrillDown = folderDrillDownMode && !changesOnly && !searchEl.value.trim();
 
-    function renderDrillDownNode(n: FileTreeNode): string {
-      if (n.kind === 'dir') {
-        const isActiveParent = Boolean(activePath) && getDirectParentDir(activePath) === n.path;
-        const activeCls = isActiveParent ? ' is-active-parent' : '';
-        const symlinkCls = n.symlink ? ' is-symlink' : '';
-        const symlinkIcon = n.symlink
-          ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
-          : '';
-        const dirMarker = fileActivityMarker(n.path, true);
-        const dirManage = manageAttrs(n.path);
-        const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg('folder', TREE_ICON)}</span>`;
-        const chevron = `<span class="sb-tree-drill-chevron" aria-hidden="true">${iconSvg('chevron-right', 13)}</span>`;
-        return `<div class="sb-tree-item sb-tree-dir${activeCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0"${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:0">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${symlinkIcon}${badgesHtml(copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}${chevron}</div>`;
-      }
-      return renderTreeNode(n, '', 0, true);
-    }
-
     function renderDrillDownView(nodes: FileTreeNode[]): string {
       // Ensure currentBrowseDir still exists; otherwise walk up to nearest existing parent.
       let dir = currentBrowseDir;
@@ -1548,13 +1531,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (isNodeHidden(n)) hidden.push(n);
         else visible.push(n);
       }
-      const visibleHtml = visible.map(renderDrillDownNode).join('');
+      const visibleHtml = visible.map((n) => renderTreeNode(n, '', 0)).join('');
       let hiddenHtml = '';
       if (hidden.length > 0) {
         const isHiddenShown = shownHiddenDirs.has(dir);
         const toggleHtml = `<div class="sb-tree-item sb-tree-hidden-toggle" role="button" tabindex="0" aria-expanded="${String(isHiddenShown)}" data-toggle-hidden="${escapeHtml(dir)}" style="--sb-depth:0">${treeChevronHtml(isHiddenShown)}<span class="sb-tree-item-label">${treeLabelHtml(`(${hidden.length} hidden)`)}</span></div>`;
         hiddenHtml = isHiddenShown
-          ? `${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(dir)}" style="--sb-depth:0">${hidden.map(renderDrillDownNode).join('')}</div>`
+          ? `${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(dir)}" style="--sb-depth:0">${hidden.map((n) => renderTreeNode(n, '', 1)).join('')}</div>`
           : toggleHtml;
       }
       const rowsHtml = visibleHtml + hiddenHtml;
@@ -1809,10 +1792,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
-      if (folderDrillDownMode && !changesOnly && !searchEl.value.trim()) {
-        navigateDrillDir(dirPath);
-        return true;
-      }
       const now = Date.now();
       if (!changesOnly && dirPath === lastDirClickPath && now - lastDirClickAt <= DIR_DBLCLICK_MS) {
         lastDirClickPath = '';
@@ -1878,7 +1857,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   treeEl.addEventListener('dblclick', (e) => {
-    if (changesOnly || folderDrillDownMode) return;
+    if (changesOnly) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
