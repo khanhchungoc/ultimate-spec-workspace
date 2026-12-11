@@ -310,9 +310,16 @@ export function openLinkPopover(
   toolbarEl: HTMLElement,
   onApply?: () => void
 ): void {
+  const openDialog =
+    (toolbarEl.closest('dialog[open]') as HTMLElement | null) ??
+    (anchorBtn.closest('dialog[open]') as HTMLElement | null) ??
+    (editableEl.closest('dialog[open]') as HTMLElement | null) ??
+    (document.querySelector('dialog[open]') as HTMLElement | null);
   const existing =
     toolbarEl.querySelector('.sb-link-popover') ??
+    openDialog?.querySelector('.sb-link-popover') ??
     toolbarEl.closest('.sb-root')?.querySelector('.sb-link-popover') ??
+    document.querySelector('.sb-link-popover') ??
     null;
   if (existing) {
     existing.remove();
@@ -344,15 +351,28 @@ export function openLinkPopover(
     <button type="button" class="sb-btn sb-link-cancel" aria-label="Cancel link edit" title="Cancel link edit">${iconSvg('close', 14)}</button>
   `;
 
-  toolbarEl.appendChild(popover);
-  const rootHost = (toolbarEl.closest('.sb-root') as HTMLElement | null) ?? toolbarEl;
-  if (popover.parentElement !== rootHost) {
-    rootHost.appendChild(popover);
-  }
+  const mountTarget =
+    openDialog ??
+    (toolbarEl.closest('.sb-root') as HTMLElement | null) ??
+    document.body ??
+    toolbarEl;
+  mountTarget.appendChild(popover);
+
   const anchorRect = anchorBtn.getBoundingClientRect();
-  const popWidth = popover.offsetWidth || 360;
-  const clampedLeft = Math.max(8, Math.min(window.innerWidth - popWidth - 8, anchorRect.left));
-  popover.style.top = `${Math.round(anchorRect.bottom + 6)}px`;
+  const popRect = popover.getBoundingClientRect();
+  const popWidth = popRect.width || popover.offsetWidth || 360;
+  const popHeight = popRect.height || popover.offsetHeight || 52;
+  const maxLeft = Math.max(8, window.innerWidth - popWidth - 8);
+  const clampedLeft = Math.max(8, Math.min(maxLeft, anchorRect.left));
+  const minTop = getStickyHeaderMinTop(anchorBtn, 8);
+  const maxTop = Math.max(8, window.innerHeight - popHeight - 8);
+  const belowTop = anchorRect.bottom + 6;
+  const aboveTop = anchorRect.top - popHeight - 6;
+  const fitsBelow = belowTop <= maxTop;
+  const fitsAbove = aboveTop >= minTop;
+  const rawTop = !fitsBelow && fitsAbove ? aboveTop : belowTop;
+  const clampedTop = Math.max(8, Math.min(maxTop, rawTop));
+  popover.style.top = `${Math.round(clampedTop)}px`;
   popover.style.left = `${Math.round(clampedLeft)}px`;
 
   const closePopover = (restoreFocus: boolean) => {
@@ -424,6 +444,44 @@ export function openLinkPopover(
   });
 }
 
+function isStickyBarVisible(el: HTMLElement): boolean {
+  if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+  if (typeof getComputedStyle === 'function') {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (style.opacity !== undefined && style.opacity !== '' && Number.parseFloat(style.opacity) <= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function getStickyHeaderMinTop(anchorEl?: HTMLElement | null, fallbackMinTop = 48): number {
+  if (typeof document === 'undefined') return fallbackMinTop;
+  const dialog = anchorEl?.closest?.('dialog[open]') as HTMLElement | null;
+  if (dialog) {
+    const dlgHeader = dialog.querySelector('.sb-table-spotlight-header, .sb-toolbar') as HTMLElement | null;
+    if (dlgHeader && isStickyBarVisible(dlgHeader)) {
+      const r = dlgHeader.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 0) return Math.ceil(r.bottom) + 8;
+    }
+    return 8;
+  }
+  const root = (anchorEl?.closest?.('.sb-root') as HTMLElement | null) ?? document;
+  const toolbar = (root.querySelector('.sb-toolbar') ?? document.querySelector('.sb-toolbar')) as HTMLElement | null;
+  const breadcrumbs = (root.querySelector('.sb-heading-breadcrumbs') ??
+    document.querySelector('.sb-heading-breadcrumbs')) as HTMLElement | null;
+  let maxBottom = 0;
+  for (const el of [toolbar, breadcrumbs]) {
+    if (!el || !isStickyBarVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.bottom > 0) {
+      maxBottom = Math.max(maxBottom, r.bottom);
+    }
+  }
+  return maxBottom > 0 ? Math.ceil(maxBottom) + 8 : fallbackMinTop;
+}
+
 export function computeFloatingToolbarPosition(
   rect: { top: number; bottom: number; left: number; width: number },
   barSize: { width: number; height: number },
@@ -434,7 +492,9 @@ export function computeFloatingToolbarPosition(
   const above = rect.top - barSize.height - 8;
   const flipped = above < minTop;
   const rawTop = flipped ? rect.bottom + 8 : above;
-  const top = Math.max(8, Math.min(viewport.height - barSize.height - 8, rawTop));
+  const maxTop = Math.max(8, viewport.height - barSize.height - 8);
+  const floorTop = flipped ? Math.min(minTop, maxTop) : 8;
+  const top = Math.max(floorTop, Math.min(maxTop, rawTop));
   const minLeft = Math.max(8, bounds?.minLeft ?? 8);
   const maxRight = Math.min(viewport.width - 8, bounds?.maxRight ?? viewport.width - 8);
   const maxLeft = Math.max(minLeft, maxRight - barSize.width);
@@ -556,7 +616,7 @@ export function positionFloatingToolbar(bar: HTMLElement, fallbackEl: HTMLElemen
     rect,
     { width: bar.offsetWidth || 320, height: bar.offsetHeight || 34 },
     { width: window.innerWidth, height: window.innerHeight },
-    48,
+    getStickyHeaderMinTop(fallbackEl, 48),
     bounds
   );
   bar.style.top = `${pos.top}px`;
@@ -643,7 +703,12 @@ export function createEditorToolbar(
 
 function cleanupToolbar(toolbar: HTMLElement, toolbarHost?: HTMLElement): void {
   untrackFloatingToolbar(toolbar);
-  (toolbar.querySelector('.sb-link-popover') ?? toolbar.closest('.sb-root')?.querySelector('.sb-link-popover'))?.remove();
+  (
+    toolbar.querySelector('.sb-link-popover') ??
+    toolbar.closest('dialog[open]')?.querySelector('.sb-link-popover') ??
+    toolbar.closest('.sb-root')?.querySelector('.sb-link-popover') ??
+    document.querySelector('.sb-link-popover')
+  )?.remove();
   toolbar.remove();
   if (toolbarHost) {
     toolbarHost.innerHTML = '';
@@ -718,14 +783,17 @@ function buildLiveTriggerMarkdown(trigger: LiveMarkdownTrigger, afterMd: string)
   }
 }
 
+function isNativeHistoryInput(e?: Event): boolean {
+  const inputType = (e as InputEvent | undefined)?.inputType ?? '';
+  return inputType === 'historyUndo' || inputType === 'historyRedo';
+}
+
 function historyMetaForInput(e?: Event): HistoryPushOptions {
   const inputType = (e as InputEvent | undefined)?.inputType ?? '';
   if (
     inputType === 'insertFromPaste' ||
     inputType === 'insertFromDrop' ||
-    inputType === 'insertParagraph' ||
-    inputType === 'historyUndo' ||
-    inputType === 'historyRedo'
+    inputType === 'insertParagraph'
   ) {
     return { coalesce: false, kind: 'discrete' };
   }
@@ -849,11 +917,87 @@ export function mountVisualBlockEditor(
     codeTextarea.addEventListener('input', (e) => {
       syncCodeRows();
       notifyDirty(codeTextarea.value !== initialVal);
+      if (isNativeHistoryInput(e)) return;
       callbacks.onContentChange?.(wrapValue(codeTextarea.value), historyMetaForInput(e));
     });
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
         e.stopPropagation();
+        return;
+      }
+      if (
+        e.key === 'Tab' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        e.currentTarget === codeTextarea
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof codeTextarea.selectionStart === 'number' && typeof codeTextarea.selectionEnd === 'number') {
+          const val = codeTextarea.value;
+          const start = codeTextarea.selectionStart;
+          const end = codeTextarea.selectionEnd;
+          let changed = false;
+          if (!e.shiftKey) {
+            const hasMultiLineSel = start !== end && val.slice(start, end).includes('\n');
+            if (hasMultiLineSel) {
+              const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+              const blockSlice = val.slice(lineStart, end);
+              const lines = blockSlice.split('\n');
+              const indented = lines.map((l) => `  ${l}`).join('\n');
+              codeTextarea.value = `${val.slice(0, lineStart)}${indented}${val.slice(end)}`;
+              codeTextarea.selectionStart = start + 2;
+              codeTextarea.selectionEnd = end + lines.length * 2;
+            } else {
+              codeTextarea.value = `${val.slice(0, start)}  ${val.slice(end)}`;
+              const nextCaret = start + 2;
+              codeTextarea.selectionStart = nextCaret;
+              codeTextarea.selectionEnd = nextCaret;
+            }
+            changed = true;
+          } else {
+            const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+            const blockSlice = val.slice(lineStart, end);
+            const lines = blockSlice.split('\n');
+            let removedFirst = 0;
+            let removedTotal = 0;
+            const outdented = lines
+              .map((l, idx) => {
+                const match = l.match(/^(?: {1,2}|\t)/);
+                const cut = match ? match[0].length : 0;
+                if (idx === 0) removedFirst = cut;
+                removedTotal += cut;
+                return l.slice(cut);
+              })
+              .join('\n');
+            if (removedTotal > 0) {
+              codeTextarea.value = `${val.slice(0, lineStart)}${outdented}${val.slice(end)}`;
+              const nextStart = Math.max(lineStart, start - removedFirst);
+              const nextEnd = Math.max(nextStart, end - removedTotal);
+              codeTextarea.selectionStart = nextStart;
+              codeTextarea.selectionEnd = nextEnd;
+              changed = true;
+            }
+          }
+          if (changed) {
+            codeTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        } else if (!e.shiftKey && typeof window !== 'undefined') {
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount > 0 && codeTextarea.contains(sel.anchorNode)) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            const spaceNode = document.createTextNode('  ');
+            range.insertNode(spaceNode);
+            range.setStartAfter(spaceNode);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+            codeTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -1026,13 +1170,36 @@ export function mountVisualBlockEditor(
     callbacks.onSlashCommand?.onClose();
   };
 
-  const checkVisualDirty = (historyMeta?: HistoryPushOptions) => {
+  const checkVisualDirty = (historyMeta?: HistoryPushOptions, skipHistoryPush = false) => {
     const md = htmlToMarkdown(blockEl, block.type);
     notifyDirty(md !== block.raw);
-    callbacks.onContentChange?.(md, historyMeta);
+    if (!skipHistoryPush) {
+      callbacks.onContentChange?.(md, historyMeta);
+    }
+  };
+
+  const syncSlashCommandState = () => {
+    if (!callbacks.onSlashCommand) return;
+    const caretInfo = getTextBeforeCaret(targetEl);
+    const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
+    if (query !== null) {
+      if (!slashMenuOpen) {
+        slashMenuOpen = true;
+        callbacks.onSlashCommand.onOpen(query, caretInfo?.rect ?? null, closeSlashMenu);
+      } else {
+        callbacks.onSlashCommand.onFilter(query);
+      }
+    } else if (slashMenuOpen) {
+      closeSlashMenu();
+    }
   };
 
   const onVisualInput = (e?: Event) => {
+    if (isNativeHistoryInput(e)) {
+      checkVisualDirty(undefined, true);
+      syncSlashCommandState();
+      return;
+    }
     const meta = historyMetaForInput(e);
     if (block.type === 'list' && convertTypedTaskMarkerInListItem(targetEl)) {
       checkVisualDirty({ coalesce: false, kind: 'discrete' });
@@ -1055,19 +1222,7 @@ export function mountVisualBlockEditor(
       return;
     }
     checkVisualDirty(meta);
-    if (!callbacks.onSlashCommand) return;
-    const caretInfo = getTextBeforeCaret(targetEl);
-    const query = caretInfo ? detectSlashQuery(caretInfo.text) : null;
-    if (query !== null) {
-      if (!slashMenuOpen) {
-        slashMenuOpen = true;
-        callbacks.onSlashCommand.onOpen(query, caretInfo?.rect ?? null, closeSlashMenu);
-      } else {
-        callbacks.onSlashCommand.onFilter(query);
-      }
-    } else if (slashMenuOpen) {
-      closeSlashMenu();
-    }
+    syncSlashCommandState();
   };
 
   let plainTextPasteUntil = 0;
