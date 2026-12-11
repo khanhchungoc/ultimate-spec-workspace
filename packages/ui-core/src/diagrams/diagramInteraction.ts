@@ -154,6 +154,67 @@ if(unscaled)msg.unscaled=true;
 p.postMessage(msg,'*');}catch(e){}}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-refit'||e.source!==p)return;
 document.dispatchEvent(new KeyboardEvent('keydown',{key:'0',ctrlKey:true,bubbles:true}));});
+(function(){
+var blobs=new Map(),cSeq=0,cWait=new Map();
+function toDataUrl(b){return new Promise(function(res,rej){try{var fr=new FileReader();fr.onload=function(){res(String(fr.result||''));};fr.onerror=function(){rej(new Error('Failed to read exported data'));};fr.readAsDataURL(b);}catch(err){rej(err);}});}
+if(typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'){
+var origCreate=URL.createObjectURL.bind(URL),origRevoke=typeof URL.revokeObjectURL==='function'?URL.revokeObjectURL.bind(URL):null;
+URL.createObjectURL=function(obj){var u=origCreate(obj);try{if(obj&&typeof obj==='object'&&typeof obj.size==='number')blobs.set(u,obj);}catch(e){}return u;};
+if(origRevoke){URL.revokeObjectURL=function(u){setTimeout(function(){blobs.delete(u);},5000);return origRevoke(u);};}
+}
+if(typeof HTMLAnchorElement!=='undefined'&&HTMLAnchorElement.prototype&&typeof HTMLAnchorElement.prototype.click==='function'){
+var origClick=HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click=function(){
+try{
+if(this.hasAttribute&&this.hasAttribute('download')){
+var href=this.getAttribute('href')||'';
+var fn=this.getAttribute('download')||'diagram';
+if(href.indexOf('blob:')===0&&blobs.has(href)){
+var b=blobs.get(href);
+toDataUrl(b).then(function(dataUrl){p.postMessage({type:'sb-diagram-download',filename:fn,dataUrl:dataUrl},'*');},function(){});
+return;
+}
+if(href.indexOf('data:')===0){
+p.postMessage({type:'sb-diagram-download',filename:fn,dataUrl:href},'*');
+return;
+}
+}
+}catch(e){}
+return origClick.apply(this,arguments);
+};
+}
+addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='sb-diagram-copy-result'||e.source!==p)return;
+var w=cWait.get(d.id);if(!w)return;cWait.delete(d.id);
+if(d.ok)w.res();else w.rej(new Error(d.error||'Copy failed'));});
+function reqCopy(payload){return new Promise(function(res,rej){
+var id='c-'+(++cSeq);
+var timer=setTimeout(function(){if(cWait.has(id)){cWait.delete(id);rej(new Error('Copy timed out'));}},10000);
+cWait.set(id,{res:function(){clearTimeout(timer);res();},rej:function(err){clearTimeout(timer);rej(err);}});
+payload.type='sb-diagram-copy';payload.id=id;
+try{p.postMessage(payload,'*');}catch(err){clearTimeout(timer);cWait.delete(id);rej(err);}
+});}
+var shim={
+writeText:function(text){return reqCopy({kind:'text',text:String(text==null?'':text)});},
+write:function(items){
+return Promise.resolve().then(function(){
+var item=items&&items[0];if(!item||typeof item.getType!=='function')throw new Error('Unsupported clipboard item');
+var types=Array.isArray(item.types)?item.types:[];
+var imgType=types.find(function(t){return t.indexOf('image/')===0;});
+if(imgType){return Promise.resolve(item.getType(imgType)).then(toDataUrl).then(function(dataUrl){return reqCopy({kind:'image',mimeType:imgType,dataUrl:dataUrl});});}
+var txtType=types.find(function(t){return t==='text/plain'||t==='image/svg+xml';})||types[0];
+if(!txtType)throw new Error('Empty clipboard item');
+return Promise.resolve(item.getType(txtType)).then(function(b){return typeof b.text==='function'?b.text():toDataUrl(b);}).then(function(text){return reqCopy({kind:'text',text:String(text)});});
+});
+}
+};
+try{if(typeof navigator!=='undefined'){Object.defineProperty(navigator,'clipboard',{configurable:true,value:shim});}}catch(e){
+try{if(typeof navigator!=='undefined'&&navigator.clipboard){navigator.clipboard.writeText=shim.writeText;navigator.clipboard.write=shim.write;}}catch(e2){}
+}
+try{
+document.querySelectorAll('[data-copy="svg"]').forEach(function(el){el.hidden=false;});
+if(typeof ClipboardItem!=='undefined'){document.querySelectorAll('[data-copy="png"]').forEach(function(el){el.hidden=false;});}
+}catch(e){}
+})();
 function start(){requestAnimationFrame(function(){requestAnimationFrame(function(){go();size();});});}
 if(document.readyState==='complete')start();else addEventListener('load',start);
 })();</script>`;
@@ -316,6 +377,23 @@ export interface DiagramInteraction {
   destroy(): void;
 }
 
+const MAX_EXPORT_DATA_URL_CHARS = 24 * 1024 * 1024;
+
+/** Converts a base64 `data:` URL into a `Blob` without using `fetch`. */
+export function dataUrlToBlob(dataUrl: string): Blob | null {
+  const m = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+  if (!m) return null;
+  try {
+    const mime = m[1];
+    const bin = atob(m[2].replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
 export interface DiagramInteractionOptions {
   toolbar?: HTMLElement;
   /** Size the frame to its diagram when the frame reports the diagram size. */
@@ -324,6 +402,9 @@ export interface DiagramInteractionOptions {
   alwaysInteractive?: boolean;
   onActiveChange?: (active: boolean) => void;
   onFrameEscape?: () => void;
+  onDownloadFile?: (filename: string, dataUrl: string) => Promise<boolean> | boolean | void;
+  onCopyText?: (text: string) => Promise<void> | void;
+  onCopyImage?: (dataUrl: string, mimeType: string) => Promise<void> | void;
 }
 
 /** Wires the shield, focus states and iframe messages for one diagram card. */
@@ -603,6 +684,75 @@ export function attachDiagramInteraction(
       applyFit(lastSize, target);
       if (!state.active) postRefit(target);
       sync();
+    } else if (type === 'sb-diagram-download') {
+      const { filename, dataUrl } = e.data as { filename?: unknown; dataUrl?: unknown };
+      if (typeof filename !== 'string' || typeof dataUrl !== 'string') return;
+      if (!dataUrl.startsWith('data:') || dataUrl.length > MAX_EXPORT_DATA_URL_CHARS) return;
+      const safeName = filename.replace(/[\\/]+/g, '_').trim() || 'diagram';
+      if (options?.onDownloadFile) {
+        void Promise.resolve(options.onDownloadFile(safeName, dataUrl)).catch(() => {});
+      } else {
+        const blob = dataUrlToBlob(dataUrl);
+        if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          const url = URL.createObjectURL(blob);
+          const a = doc.createElement('a');
+          a.href = url;
+          a.download = safeName;
+          a.style.display = 'none';
+          doc.body?.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+      }
+    } else if (type === 'sb-diagram-copy') {
+      const { id, kind, text, dataUrl, mimeType } = e.data as {
+        id?: unknown;
+        kind?: unknown;
+        text?: unknown;
+        dataUrl?: unknown;
+        mimeType?: unknown;
+      };
+      if (typeof id !== 'string') return;
+      const replyCopy = (ok: boolean, error?: string) => {
+        try {
+          target.contentWindow?.postMessage(
+            ok ? { type: 'sb-diagram-copy-result', id, ok: true } : { type: 'sb-diagram-copy-result', id, ok: false, error },
+            '*'
+          );
+        } catch {
+          // Frame gone.
+        }
+      };
+      if (kind === 'text' && typeof text === 'string') {
+        const task = options?.onCopyText
+          ? Promise.resolve(options.onCopyText(text))
+          : typeof navigator !== 'undefined' && navigator.clipboard?.writeText
+            ? navigator.clipboard.writeText(text)
+            : Promise.reject(new Error('Clipboard is not available'));
+        void task.then(
+          () => replyCopy(true),
+          (err) => replyCopy(false, err instanceof Error ? err.message : String(err))
+        );
+      } else if (kind === 'image' && typeof dataUrl === 'string' && dataUrl.startsWith('data:') && dataUrl.length <= MAX_EXPORT_DATA_URL_CHARS) {
+        const mime = typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/png';
+        const task = options?.onCopyImage
+          ? Promise.resolve(options.onCopyImage(dataUrl, mime))
+          : Promise.resolve().then(() => {
+              const blob = dataUrlToBlob(dataUrl);
+              if (!blob) throw new Error('Invalid image data');
+              if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+                throw new Error('Image clipboard is not available');
+              }
+              return navigator.clipboard.write([new ClipboardItem({ [mime]: blob })]);
+            });
+        void task.then(
+          () => replyCopy(true),
+          (err) => replyCopy(false, err instanceof Error ? err.message : String(err))
+        );
+      } else {
+        replyCopy(false, 'Unsupported copy payload');
+      }
     }
   };
   const onResize = () => {

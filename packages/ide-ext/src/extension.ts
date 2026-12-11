@@ -1797,6 +1797,31 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         }
+        case 'saveExportedFile': {
+          const rawName = String(msg.filename ?? 'diagram').trim();
+          const safeName = path.basename(rawName.replace(/[\\/]+/g, '_')) || 'diagram';
+          const dataUrl = String(msg.dataUrl ?? '');
+          const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+          if (!match || dataUrl.length > 24 * 1024 * 1024) {
+            reply(false, undefined, 'Invalid export payload');
+            break;
+          }
+          const ext = path.extname(safeName).replace(/^\./, '').toLowerCase();
+          const filters: Record<string, string[]> | undefined = ext
+            ? { [`${ext.toUpperCase()} Files`]: [ext], 'All Files': ['*'] }
+            : undefined;
+          const defaultUri = vscode.Uri.file(path.join(fallbackRootDir, safeName));
+          const targetUri = await vscode.window.showSaveDialog({ defaultUri, filters });
+          if (!targetUri) {
+            reply(true, false);
+            break;
+          }
+          const bytes = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+          await vscode.workspace.fs.writeFile(targetUri, bytes);
+          vscode.window.showInformationMessage(`Exported ${path.basename(targetUri.fsPath)}`);
+          reply(true, true);
+          break;
+        }
         case 'sendToChat': {
           const filePaths = Array.isArray(msg.filePaths)
             ? msg.filePaths.filter((p: unknown): p is string => typeof p === 'string' && p.length > 0)
@@ -3880,6 +3905,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       readHtmlDiagrams: (docRelativePath, paths) => callHost('readHtmlDiagrams', { docRelativePath, paths }),
       saveHtmlDiagram: (docRelativePath, relativePath, html) => callHost('saveHtmlDiagram', { docRelativePath, relativePath, html }),
       copyToClipboard: (text, label) => callHost('copyToClipboard', { text, label }),
+      saveExportedFile: (filename, dataUrl) => callHost('saveExportedFile', { filename, dataUrl }),
       sendToChat: (payload) => callHost('sendToChat', payload),
       openMergeEditor: (relativePath) => callHost('openMergeEditor', { relativePath }),
       openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),

@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import {
   attachDiagramInteraction,
   centerOffset,
+  dataUrlToBlob,
   DEFAULT_DIAGRAM_ZOOM,
   getDocumentNonce,
   scaledContentHeight,
@@ -463,4 +464,201 @@ test('attachDiagramInteraction fits portrait frame and clamps again on window re
 
   interaction.destroy();
 });
+
+test('dataUrlToBlob decodes valid base64 data URLs and rejects invalid inputs', async () => {
+  const b64 = Buffer.from('<svg></svg>', 'utf8').toString('base64');
+  const blob = dataUrlToBlob(`data:image/svg+xml;base64,${b64}`);
+  assert.ok(blob);
+  assert.equal(blob.type, 'image/svg+xml');
+  assert.equal(await blob.text(), '<svg></svg>');
+
+  assert.equal(dataUrlToBlob('https://example.com/a.png'), null);
+  assert.equal(dataUrlToBlob('data:text/plain,not-base64'), null);
+});
+
+test('hostScript relays blob downloads and clipboard writeText/write to parent host', async () => {
+  const messages: Array<Record<string, unknown>> = [];
+  const msgListeners: Array<(e: unknown) => void> = [];
+  const parentObj = { postMessage: (msg: Record<string, unknown>) => messages.push({ ...msg }) };
+  let nativeClicks = 0;
+
+  class MockAnchor {
+    attrs = new Map<string, string>();
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    click() { nativeClicks++; }
+  }
+  class MockFileReader {
+    result = '';
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    readAsDataURL(blob: { _dataUrl?: string }) {
+      this.result = blob._dataUrl ?? 'data:image/png;base64,AAAA';
+      this.onload?.();
+    }
+  }
+  const nav: Record<string, unknown> = {};
+  const urlApi = {
+    createObjectURL: (_obj?: unknown) => 'blob:mock-1',
+    revokeObjectURL: (_url?: string) => {},
+  };
+
+  const output = injectDiagramHostScript('<body></body>', null, false);
+  const script = output.match(/<script data-sb-host-script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  runInNewContext(script, {
+    URL: urlApi,
+    HTMLAnchorElement: MockAnchor,
+    FileReader: MockFileReader,
+    ClipboardItem: class {},
+    navigator: nav,
+    document: {
+      readyState: 'complete',
+      body: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    window: { parent: parentObj },
+    addEventListener: (t: string, fn: (e: unknown) => void) => {
+      if (t === 'message') msgListeners.push(fn);
+    },
+    requestAnimationFrame: (cb: () => void) => cb(),
+    setTimeout: (cb: () => void) => cb(),
+    clearTimeout: () => {},
+  });
+
+  // Trigger blob download
+  const blobUrl = urlApi.createObjectURL({ size: 12, _dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' } as unknown as Blob);
+  const a = new MockAnchor();
+  a.attrs.set('download', 'flow.svg');
+  a.attrs.set('href', blobUrl);
+  a.click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(nativeClicks, 0);
+  const dlMsg = messages.find((m) => m.type === 'sb-diagram-download');
+  assert.deepEqual(dlMsg, {
+    type: 'sb-diagram-download',
+    filename: 'flow.svg',
+    dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+  });
+
+  // Trigger clipboard writeText
+  const clip = nav.clipboard as { writeText: (t: string) => Promise<void>; write: (items: unknown[]) => Promise<void> };
+  const pText = clip.writeText('flowchart TD\nA-->B');
+  const textMsg = messages.find((m) => m.type === 'sb-diagram-copy' && m.kind === 'text');
+  assert.ok(textMsg);
+  assert.equal(textMsg.text, 'flowchart TD\nA-->B');
+  for (const fn of msgListeners) fn({ source: parentObj, data: { type: 'sb-diagram-copy-result', id: textMsg.id, ok: true } });
+  await pText;
+
+  // Trigger clipboard write (PNG image)
+  const pImg = clip.write([
+    {
+      types: ['image/png'],
+      getType: async () => ({ size: 4, _dataUrl: 'data:image/png;base64,AQID' }),
+    },
+  ]);
+  await new Promise((r) => setTimeout(r, 0));
+  const imgMsg = messages.find((m) => m.type === 'sb-diagram-copy' && m.kind === 'image');
+  assert.ok(imgMsg);
+  assert.equal(imgMsg.mimeType, 'image/png');
+  assert.equal(imgMsg.dataUrl, 'data:image/png;base64,AQID');
+  for (const fn of msgListeners) fn({ source: parentObj, data: { type: 'sb-diagram-copy-result', id: imgMsg.id, ok: true } });
+  await pImg;
+});
+
+test('attachDiagramInteraction handles sb-diagram-download and sb-diagram-copy on host', async () => {
+  const posted: Array<Record<string, unknown>> = [];
+  const winListeners = new Map<string, Array<(e: unknown) => void>>();
+  const downloads: Array<{ filename: string; dataUrl: string }> = [];
+  const copiedTexts: string[] = [];
+  const copiedImages: Array<{ dataUrl: string; mimeType: string }> = [];
+
+  const mockWin = {
+    innerHeight: 900,
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    removeEventListener: () => {},
+  };
+  const card = {
+    style: {} as Record<string, string>,
+    classList: { add: () => {}, remove: () => {}, toggle: () => false, contains: () => false },
+    appendChild: () => {},
+    contains: () => false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const frameWin = { postMessage: (msg: Record<string, unknown>) => posted.push(msg) };
+  const iframe = {
+    parentNode: card,
+    offsetTop: 0,
+    offsetLeft: 0,
+    offsetWidth: 400,
+    offsetHeight: 300,
+    style: {} as Record<string, string>,
+    contentWindow: frameWin,
+  };
+  const mockDoc = {
+    defaultView: mockWin,
+    documentElement: { clientHeight: 900 },
+    fullscreenElement: null as unknown,
+    createElement: () => ({
+      className: '',
+      tabIndex: 0,
+      style: {} as Record<string, string>,
+      hidden: false,
+      textContent: '',
+      classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+      setAttribute: () => {},
+      appendChild: () => {},
+      addEventListener: () => {},
+    }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  const interaction = attachDiagramInteraction(
+    mockDoc as unknown as Document,
+    card as unknown as HTMLElement,
+    () => iframe as unknown as HTMLElement,
+    {
+      onDownloadFile: (filename, dataUrl) => {
+        downloads.push({ filename, dataUrl });
+        return true;
+      },
+      onCopyText: (text) => {
+        copiedTexts.push(text);
+      },
+      onCopyImage: (dataUrl, mimeType) => {
+        copiedImages.push({ dataUrl, mimeType });
+      },
+    }
+  );
+
+  const send = (data: Record<string, unknown>) => {
+    for (const fn of winListeners.get('message') ?? []) fn({ source: frameWin, data });
+  };
+
+  send({ type: 'sb-diagram-download', filename: '../evil/flow.svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' });
+  send({ type: 'sb-diagram-download', filename: 'bad.svg', dataUrl: 'javascript:alert(1)' });
+  assert.deepEqual(downloads, [{ filename: '.._evil_flow.svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }]);
+
+  send({ type: 'sb-diagram-copy', id: 'c-1', kind: 'text', text: '<svg/>' });
+  send({ type: 'sb-diagram-copy', id: 'c-2', kind: 'image', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AQID' });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.deepEqual(copiedTexts, ['<svg/>']);
+  assert.deepEqual(copiedImages, [{ dataUrl: 'data:image/png;base64,AQID', mimeType: 'image/png' }]);
+  assert.deepEqual(posted, [
+    { type: 'sb-diagram-copy-result', id: 'c-1', ok: true },
+    { type: 'sb-diagram-copy-result', id: 'c-2', ok: true },
+  ]);
+
+  interaction.destroy();
+});
+
 

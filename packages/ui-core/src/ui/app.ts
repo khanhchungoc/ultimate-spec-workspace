@@ -2294,6 +2294,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
         onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
+        onDownloadFile: adapter.saveExportedFile
+          ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+          : undefined,
+        onCopyText: (t) => adapter.copyToClipboard(t),
       });
       return () => handle.destroy();
     },
@@ -2313,6 +2317,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
           theme: resolveEffectiveTheme(),
           onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
+          onDownloadFile: adapter.saveExportedFile
+            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+            : undefined,
+          onCopyText: (t) => adapter.copyToClipboard(t),
         });
         handles.push(handle);
         if (descriptor.source === 'embed' && block.diagramPath && adapter.readTextFile) {
@@ -2911,6 +2919,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+          onDownloadFile: adapter.saveExportedFile
+            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+            : undefined,
+          onCopyText: (t) => adapter.copyToClipboard(t),
           onDirtyChange: () => updateSaveUi(),
           onSaveMermaidDiagram: (nextMermaid) => saveStandaloneDiagram(relPath, nextMermaid),
         }
@@ -3025,6 +3037,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme: resolveEffectiveTheme(),
           standalone: true,
           onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+          onDownloadFile: adapter.saveExportedFile
+            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+            : undefined,
+          onCopyText: (t) => adapter.copyToClipboard(t),
           onDirtyChange: () => updateSaveUi(),
           ...(diagramDesc.kind === 'html'
             ? { onSaveHtmlDiagram: (_p: string, html: string) => saveStandaloneDiagram(relPath, html) }
@@ -7869,6 +7885,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           theme,
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
           onSaveHtmlDiagram: (relPath, html) => adapter.saveHtmlDiagram(activePath, relPath, html),
+          onDownloadFile: adapter.saveExportedFile
+            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+            : undefined,
+          onCopyText: (t) => adapter.copyToClipboard(t),
           onDirtyChange: () => updateSaveUi(),
           onSaveMermaidDiagram: (nextMermaid) => {
             if (block.diagram?.source === 'embed' && block.diagramPath) {
