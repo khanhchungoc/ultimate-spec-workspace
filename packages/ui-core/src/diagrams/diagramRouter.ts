@@ -32,6 +32,8 @@ export interface DiagramMountCallbacks {
   onOpenSource?: (relPath: string) => void;
   onSaveHtmlDiagram?: (relPath: string, html: string) => Promise<void> | void;
   onSaveMermaidDiagram?: (mermaid: string) => Promise<void> | void;
+  onDownloadFile?: (filename: string, dataUrl: string) => Promise<boolean> | boolean | void;
+  onCopyText?: (text: string) => Promise<void> | void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditSource?: () => void;
   theme?: 'light' | 'dark';
@@ -816,6 +818,10 @@ function mountHtmlDiagram(
     onFrameEscape: () => {
       if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
     },
+    onDownloadFile: callbacks.onDownloadFile
+      ? (filename, dataUrl) => currentCallbacks.onDownloadFile?.(filename, dataUrl)
+      : undefined,
+    onCopyText: callbacks.onCopyText ? (text) => currentCallbacks.onCopyText?.(text) : undefined,
   });
 
   const USER_INTERACTION_WINDOW_MS = 10_000;
@@ -963,6 +969,10 @@ function mountMermaidDiagram(
     onFrameEscape: () => {
       if (fsCtrl && card.classList.contains('sb-diagram-fullscreen')) fsCtrl.exit();
     },
+    onDownloadFile: callbacks.onDownloadFile
+      ? (filename, dataUrl) => currentCallbacks.onDownloadFile?.(filename, dataUrl)
+      : undefined,
+    onCopyText: callbacks.onCopyText ? (text) => currentCallbacks.onCopyText?.(text) : undefined,
   });
 
   const bridge = createHostBridge({
