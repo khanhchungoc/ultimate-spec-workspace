@@ -1,3 +1,4 @@
+import { escapeHtml } from '../markdown/renderer.ts';
 import { CALLOUT_ICON, iconSvg, type IconName } from './icons.ts';
 import type { ConvertSyntaxKind, InsertSyntaxKind } from '../markdown/syntaxTransform.ts';
 
@@ -646,14 +647,6 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
   return groups;
 }
 
-function escapeHtmlAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 export function renderItemHtml(item: ActionBarItem): string {
   const classes = ['sb-btn', 'sb-btn-compact', 'sb-actionbar-btn'];
   if (item.iconOnly) classes.push('sb-actionbar-icon-btn');
@@ -666,23 +659,23 @@ export function renderItemHtml(item: ActionBarItem): string {
     : '';
   const formattedShortcut = item.shortcut ? formatShortcutHint(item.shortcut) : '';
   const tooltipText = formattedShortcut ? `${item.label}  ${formattedShortcut}` : item.ariaLabel;
-  const shortcutAttr = formattedShortcut ? ` data-shortcut="${escapeHtmlAttr(formattedShortcut)}"` : '';
-  const tipLabelAttr = ` data-tip-label="${escapeHtmlAttr(item.label)}"`;
+  const shortcutAttr = formattedShortcut ? ` data-shortcut="${escapeHtml(formattedShortcut)}"` : '';
+  const tipLabelAttr = ` data-tip-label="${escapeHtml(item.label)}"`;
 
   let content: string;
   if (item.isDropdown) {
     const leadingIcon = item.icon ? `${iconSvg(item.icon, 16)}` : '';
-    const label = item.compactDropdown ? '' : `<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
+    const label = item.compactDropdown ? '' : `<span class="sb-actionbar-label">${escapeHtml(item.label)}</span>`;
     content = `${leadingIcon}${label}<span class="sb-actionbar-caret" aria-hidden="true">${iconSvg('chevron-down', 12)}</span>`;
   } else if (item.iconOnly && item.icon) {
     content = iconSvg(item.icon, 16);
   } else if (item.icon) {
-    content = `${iconSvg(item.icon, 16)}<span class="sb-actionbar-label">${escapeHtmlAttr(item.label)}</span>`;
+    content = `${iconSvg(item.icon, 16)}<span class="sb-actionbar-label">${escapeHtml(item.label)}</span>`;
   } else {
-    content = `<span class="sb-actionbar-badge">${escapeHtmlAttr(item.textBadge ?? item.label)}</span>`;
+    content = `<span class="sb-actionbar-badge">${escapeHtml(item.textBadge ?? item.label)}</span>`;
   }
 
-  return `<button type="button" class="${classes.join(' ')}" data-act-id="${escapeHtmlAttr(item.id)}" aria-label="${escapeHtmlAttr(item.ariaLabel)}" title="${escapeHtmlAttr(tooltipText)}"${tipLabelAttr}${shortcutAttr}${pressedAttr}${hasPopupAttr}>${content}</button>`;
+  return `<button type="button" class="${classes.join(' ')}" data-act-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.ariaLabel)}" title="${escapeHtml(tooltipText)}"${tipLabelAttr}${shortcutAttr}${pressedAttr}${hasPopupAttr}>${content}</button>`;
 }
 
 /**
@@ -805,7 +798,7 @@ export function createActionBar(
       tip.setAttribute('popover', 'hint');
       tip.setAttribute('role', 'tooltip');
       if (shortcut) {
-        tip.innerHTML = `<span>${escapeHtmlAttr(tipLabel)}</span><kbd class="sb-kbd">${escapeHtmlAttr(shortcut)}</kbd>`;
+        tip.innerHTML = `<span>${escapeHtml(tipLabel)}</span><kbd class="sb-kbd">${escapeHtml(shortcut)}</kbd>`;
         btn.setAttribute('aria-describedby', tip.id);
       } else {
         tip.textContent = tipLabel;
@@ -1078,7 +1071,7 @@ export function createActionBar(
         parts.push('<span class="sb-actionbar-sep" role="separator" aria-orientation="vertical"></span>');
       }
       parts.push(
-        `<div class="sb-actionbar-group" role="group" aria-label="${escapeHtmlAttr(g.ariaLabel)}">${g.items
+        `<div class="sb-actionbar-group" role="group" aria-label="${escapeHtml(g.ariaLabel)}">${g.items
           .map(renderItemHtml)
           .join('')}</div>`
       );
@@ -1205,12 +1198,12 @@ export function createActionBar(
           : isActiveBlockChoice(item.kind as ConvertSyntaxKind, currentCtx));
       const leading = `<span class="sb-actionbar-menu-icon">${item.icon ? iconSvg(item.icon, 16) : ''}</span>`;
       const check = active ? `<span class="sb-actionbar-menu-check">${iconSvg('check', 14)}</span>` : '';
-      return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${item.kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtmlAttr(item.label)}</span>${check}</button>`;
+      return `<button type="button" class="sb-btn sb-btn-compact sb-actionbar-menu-item${active ? ' is-active' : ''}" data-sub-kind="${item.kind}"${active ? ' aria-current="true"' : ''}>${leading}<span class="sb-actionbar-menu-label">${escapeHtml(item.label)}</span>${check}</button>`;
     };
 
     // Add block dropdown: text styles as one row of icon tiles, lists and blocks as two-column grids.
     const renderTile = (item: BlockMenuOption) =>
-      `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile" data-sub-kind="${item.kind}" aria-label="${escapeHtmlAttr(item.label)}" title="${escapeHtmlAttr(item.label)}">${item.icon ? iconSvg(item.icon, 18) : ''}</button>`;
+      `<button type="button" class="sb-btn sb-btn-compact sb-insert-tile" data-sub-kind="${item.kind}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}">${item.icon ? iconSvg(item.icon, 18) : ''}</button>`;
 
     const sections: string[] = [];
     const addSection = (label: string, items: BlockMenuOption[], includeMoreHeadings = false, asTiles = false) => {
@@ -1242,7 +1235,7 @@ export function createActionBar(
     const menuLabel = isInsert ? 'Add block' : (triggerBtn.getAttribute('aria-label') ?? 'Block type');
     subPop.classList.toggle('sb-insert-popover', isInsert);
     subPop.innerHTML = `
-      <div class="sb-actionbar-menu${isInsert ? ' sb-insert-menu' : ''}" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${escapeHtmlAttr(menuLabel)}">
+      <div class="sb-actionbar-menu${isInsert ? ' sb-insert-menu' : ''}" focusgroup="menu nomemory"${supportsFocusGroup ? '' : ' role="menu"'} aria-label="${escapeHtml(menuLabel)}">
         ${sections.join('')}
       </div>
     `;

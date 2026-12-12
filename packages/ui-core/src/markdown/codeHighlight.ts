@@ -114,37 +114,3 @@ export function highlightCode(code: string, lang: string | null | undefined): st
     return null;
   }
 }
-
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
-
-/**
- * Highlights a whole Markdown file: Markdown syntax for the prose and each fenced block in its own language
- * (highlight.js alone would paint a fenced block as one colour).
- */
-export function highlightMarkdownSource(text: string): string {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const md = (s: string) => (s ? (highlightCode(s, 'markdown') ?? esc(s)) : '');
-  const marker = (s: string) => `<span class="hljs-code">${esc(s)}</span>`;
-  const lines = text.split(/(?<=\n)/);
-  let out = '';
-  let prose = '';
-  let i = 0;
-  while (i < lines.length) {
-    const open = FENCE_OPEN.exec(lines[i]);
-    if (!open) {
-      prose += lines[i++];
-      continue;
-    }
-    out += md(prose);
-    prose = '';
-    const fence = open[1];
-    const closer = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`);
-    let j = i + 1;
-    while (j < lines.length && !closer.test(lines[j])) j++;
-    const body = lines.slice(i + 1, j).join('');
-    out += marker(lines[i]) + (highlightCode(body, open[2]) ?? esc(body));
-    if (j < lines.length) out += marker(lines[j]);
-    i = j + 1;
-  }
-  return out + md(prose);
-}

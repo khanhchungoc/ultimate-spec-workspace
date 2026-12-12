@@ -6,7 +6,6 @@ import { createFsAccessStore, MAX_WEB_READ_BYTES } from '../src/fsAccessStore.ts
 import { createMemoryStore } from '../src/memoryStore.ts';
 import type { FolderStore } from '../src/folderStore.ts';
 import {
-  clearAllReviewedCopies,
   forgetFolder,
   isReviewedCopyExpired,
   loadFolder,
@@ -603,7 +602,7 @@ function installFakeIndexedDB() {
   };
 }
 
-test('reviewed copies auto-expire after 30 days and clearAllReviewedCopies/forgetFolder wipe IndexedDB', async () => {
+test('reviewed copies auto-expire after 30 days and reviewedCopies.clear/forgetFolder wipe IndexedDB', async () => {
   assert.equal(isReviewedCopyExpired(1000, 1000 + MAX_REVIEWED_AGE_MS), false);
   assert.equal(isReviewedCopyExpired(1000, 1000 + MAX_REVIEWED_AGE_MS + 1), true);
 
@@ -624,10 +623,10 @@ test('reviewed copies auto-expire after 30 days and clearAllReviewedCopies/forge
     assert.deepEqual(await reviewedCopies.keys('proj\u0000', tAfter31Days), ['proj\u0000fresh.md']);
     assert.equal(await reviewedCopies.size(tAfter31Days), 1);
 
-    // clearAllReviewedCopies & forgetFolder
+    // reviewedCopies.clear & forgetFolder
     await saveFolder({ name: 'demo' } as unknown as FileSystemDirectoryHandle);
     assert.ok(await loadFolder());
-    await clearAllReviewedCopies();
+    await reviewedCopies.clear();
     await forgetFolder();
     assert.equal(await reviewedCopies.size(tAfter31Days), 0);
     assert.equal(await loadFolder(), null);
