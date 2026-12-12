@@ -341,11 +341,6 @@ export const TREE_MIN_NAME = 140;
 /** Width besides indent and name: tree side padding (8), row padding (4 + 4), chevron + icon + gaps (40). */
 const TREE_CHROME = 8 + TREE_BASE_PAD + 4 + 2 * TREE_ICON + 2 * TREE_GAP;
 
-/** Left padding of a file/folder row at this depth. */
-export function treeRowPadding(depth: number, step = TREE_INDENT): number {
-  return TREE_BASE_PAD + depth * step;
-}
-
 function treeIndentRoom(maxDepth: number, panelWidth: number): number {
   return (panelWidth - TREE_CHROME - TREE_MIN_NAME) / Math.max(1, maxDepth);
 }

@@ -5,7 +5,6 @@ import {
   formatUrlOverSelection,
   convertClipboardToMarkdown,
   extractClipboardImages,
-  readClipboardConvertInput,
   type ClipboardImagePayload,
 } from '../src/markdown/clipboardToMarkdown.ts';
 import { parseTsvClipboard } from '../src/markdown/richSerializer.ts';
@@ -392,15 +391,6 @@ test('extractClipboardImages and readClipboardConvertInput read synthetic DataTr
   assert.equal(imgs[0].mime, 'image/png');
   assert.equal(imgs[0].suggestedName, 'snip.png');
   assert.deepEqual(Array.from(imgs[0].bytes), [1, 2, 3, 4]);
-
-  const input = await readClipboardConvertInput(fakeDt, {
-    plainTextOnly: false,
-    selectedText: 'sel',
-  });
-  assert.equal(input.html, '<b>hello</b>');
-  assert.equal(input.text, 'hello');
-  assert.equal(input.selectedText, 'sel');
-  assert.equal(input.images?.length, 1);
 
   assert.deepEqual(await extractClipboardImages(null), []);
 });

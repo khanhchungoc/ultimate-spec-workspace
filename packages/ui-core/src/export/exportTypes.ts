@@ -61,40 +61,6 @@ export function extractBaseFileName(relativePath: string): string {
   return stripped || 'document';
 }
 
-/** Sanitizes a filename segment (lowercase-friendly, safe on Windows/macOS/Linux). */
-export function sanitizeFilenameSegment(input: string, fallback: string): string {
-  const cleaned = input
-    .trim()
-    .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '');
-  return cleaned.slice(0, 60) || fallback;
-}
-
-/** Formats local date and time as YYYYMMDD-HHmm. */
-export function formatDateTimeStamp(date: Date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const yyyy = date.getFullYear();
-  const mm = pad(date.getMonth() + 1);
-  const dd = pad(date.getDate());
-  const hh = pad(date.getHours());
-  const min = pad(date.getMinutes());
-  return `${yyyy}${mm}${dd}-${hh}${min}`;
-}
-
-/** Builds `<original-file-name>-<reviewer-name>-<YYYYMMDD-HHmm>.html`. */
-export function buildSavedHtmlFilename(
-  originalBaseName: string,
-  reviewerName: string,
-  now: Date = new Date()
-): string {
-  const filePart = sanitizeFilenameSegment(originalBaseName, 'document');
-  const userPart = sanitizeFilenameSegment(reviewerName, 'reviewer');
-  const stamp = formatDateTimeStamp(now);
-  return `${filePart}-${userPart}-${stamp}.html`;
-}
-
 /** Escapes JSON so it cannot break out of a `<script type="application/json">` tag. */
 export function escapeJsonForScriptTag(json: string): string {
   return json

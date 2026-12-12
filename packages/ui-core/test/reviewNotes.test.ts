@@ -4,7 +4,6 @@ import {
   countReviewNotesByPath,
   addReviewNote,
   createReviewNoteId,
-  formatReviewNoteLocation,
   formatReviewNotesForChat,
   formatReviewNoteParts,
   type ReviewNote,
@@ -30,16 +29,6 @@ test('addReviewNote is immutable', () => {
   const added = addReviewNote(orig, mk({ id: 'b' }));
   assert.equal(orig.length, 1);
   assert.deepEqual(added.map((n) => n.id), ['a', 'b']);
-});
-
-test('location variants', () => {
-  assert.equal(formatReviewNoteLocation(mk()), '@specs/a.md:L12-L20');
-  assert.equal(formatReviewNoteLocation(mk({ endLine: 12 })), '@specs/a.md:L12');
-  assert.equal(formatReviewNoteLocation(mk({ endLine: undefined })), '@specs/a.md:L12');
-  assert.equal(formatReviewNoteLocation(mk({ startLine: undefined, endLine: undefined })), '@specs/a.md');
-  assert.equal(formatReviewNoteLocation(mk({ kind: 'file' })), '@specs/a.md');
-  assert.equal(formatReviewNoteLocation(mk({ context: 'table "Fee"' })), '@specs/a.md:L12-L20 (table "Fee")');
-  assert.equal(formatReviewNoteLocation(mk({ path: 'specs\\sub\\a.md' })), '@specs/sub/a.md:L12-L20');
 });
 
 test('empty list', () => {
@@ -149,7 +138,6 @@ test('snip note: path, lines, context and region', () => {
     context: 'diagram "Checkout"', snipPath: '.spec-review/snips/03-wireframe.png',
     region: { x: 10, y: 0, width: 300, height: 120 }, comment: 'Fix arrow',
   };
-  assert.equal(formatReviewNoteLocation(n), '@specs/a.md:L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)');
   assert.equal(
     formatReviewNotesForChat([n]),
     'Cited for chat (1 item, 1 file)\n\n@specs/a.md\n\n1. L20-L35 (diagram "Checkout", region x=10 y=0 w=300 h=120)\n   Snip: @.spec-review/snips/03-wireframe.png\n   Note: Fix arrow'
@@ -161,7 +149,6 @@ test('snip note: image path with region only, not saved', () => {
     id: 's2', path: 'assets/login.png', kind: 'snip' as const, snippet: '',
     region: { x: 120, y: 340, width: 400, height: 180 }, comment: '',
   };
-  assert.equal(formatReviewNoteLocation(n), '@assets/login.png (region x=120 y=340 w=400 h=180)');
   assert.equal(
     formatReviewNotesForChat([n]),
     'Cited for chat (1 item, 1 file)\n\n@assets/login.png\n\n1. (region x=120 y=340 w=400 h=180)\n   Snip: not saved — copy it from the review tray and paste it separately'
@@ -170,10 +157,8 @@ test('snip note: image path with region only, not saved', () => {
 
 test('snip note without region; counts by path; non-snip unchanged', () => {
   const n = { id: 's3', path: 'a.png', kind: 'snip' as const, snippet: '', comment: '' };
-  assert.equal(formatReviewNoteLocation(n), '@a.png');
   assert.equal(countReviewNotesByPath([n]).get('a.png'), 1);
   const t = { id: 't', path: 'a.md', kind: 'text' as const, startLine: 1, snippet: 'hi', context: 'ctx', region: { x: 1, y: 2, width: 3, height: 4 }, comment: 'c' };
-  assert.equal(formatReviewNoteLocation(t), '@a.md:L1 (ctx)');
   assert.equal(formatReviewNotesForChat([t]), 'Cited for chat (1 item, 1 file)\n\n@a.md\n\n1. L1 (ctx)\n   > hi\n   Note: c');
 });
 
@@ -191,7 +176,7 @@ test('formatReviewNoteParts splits the copied text into a header and one block p
 
 test('itemLabel prints inside the brackets before context and region', () => {
   const n = { id: 'i', path: 'flow.html', kind: 'snip' as const, snippet: '', itemLabel: 'node "Approve order", id n12', region: { x: 1, y: 2, width: 3, height: 4 }, comment: '' };
-  assert.equal(formatReviewNoteLocation(n), '@flow.html (node "Approve order", id n12, region x=1 y=2 w=3 h=4)');
+  assert.ok(formatReviewNotesForChat([n]).includes('(node "Approve order", id n12, region x=1 y=2 w=3 h=4)'));
   const f = { id: 'j', path: 'flow.html', kind: 'file' as const, snippet: '', itemLabel: 'node "A", id n1', comment: '' };
-  assert.equal(formatReviewNoteLocation(f), '@flow.html (node "A", id n1)');
+  assert.ok(formatReviewNotesForChat([f]).includes('(node "A", id n1)'));
 });

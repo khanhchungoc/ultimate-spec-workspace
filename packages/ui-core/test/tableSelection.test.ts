@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyPasteMatrix,
-  applyTsvMatrix,
   cellsInRect,
   clampPos,
   clearRect,
@@ -23,7 +22,6 @@ import {
   rectCellCount,
   rectToTsv,
   removeIndices,
-  reorderDomNodes,
   resolveInsertTargetFast,
   selectionToCsv,
   selectionToMarkdown,
@@ -67,21 +65,6 @@ test('clearRect blanks only the rectangle', () => {
   const g = grid.map((r) => [...r]);
   clearRect(g, { r1: 1, c1: 1, r2: 2, c2: 2 });
   assert.deepEqual(g, [['H1', 'H2', 'H3'], ['a', '', ''], ['d', '', '']]);
-});
-
-test('applyTsvMatrix pastes into header and grows rows', () => {
-  const headers = ['A', 'B'];
-  const rows = [['1', '2']];
-  applyTsvMatrix(headers, rows, [['x', 'y', 'dropped'], ['p', 'q'], ['r', 's']], -1, 0);
-  assert.deepEqual(headers, ['x', 'y']);
-  assert.deepEqual(rows, [['p', 'q'], ['r', 's']]);
-});
-
-test('applyTsvMatrix starts at an offset column', () => {
-  const headers = ['A', 'B', 'C'];
-  const rows = [['1', '2', '3']];
-  applyTsvMatrix(headers, rows, [['x', 'y', 'z']], 0, 1);
-  assert.deepEqual(rows, [['1', 'x', 'y']]);
 });
 
 test('clampPos keeps position inside the grid', () => {
@@ -412,45 +395,6 @@ test('setTableColumnAlignment pads alignments and updates only valid columns', (
   const updated = setTableColumnAlignment(data, [1, 2, 9], 'right');
   assert.deepEqual(updated.alignments, ['left', 'right', 'right']);
   assert.deepEqual(data.alignments, ['left']);
-});
-
-test('reorderDomNodes uses moveBefore when supported and falls back to append', () => {
-  const origElement = (globalThis as { Element?: unknown }).Element;
-  try {
-    const calls: string[] = [];
-    const nodeA = { id: 'a' } as unknown as Element;
-    const nodeB = { id: 'b' } as unknown as Element;
-
-    class FakeElementWithMoveBefore {
-      moveBefore(node: Node, child: Node | null): void {
-        calls.push(`moveBefore:${(node as unknown as { id: string }).id}:${String(child)}`);
-      }
-      append(node: Node): void {
-        calls.push(`append:${(node as unknown as { id: string }).id}`);
-      }
-    }
-    (globalThis as { Element?: unknown }).Element = FakeElementWithMoveBefore;
-    const c1 = new FakeElementWithMoveBefore() as unknown as Element;
-    reorderDomNodes(c1, [nodeB, nodeA]);
-    assert.deepEqual(calls, ['moveBefore:b:null', 'moveBefore:a:null']);
-
-    calls.length = 0;
-    class FakeElementWithoutMoveBefore {
-      append(node: Node): void {
-        calls.push(`append:${(node as unknown as { id: string }).id}`);
-      }
-    }
-    (globalThis as { Element?: unknown }).Element = FakeElementWithoutMoveBefore;
-    const c2 = new FakeElementWithoutMoveBefore() as unknown as Element;
-    reorderDomNodes(c2, [nodeB, nodeA]);
-    assert.deepEqual(calls, ['append:b', 'append:a']);
-  } finally {
-    if (origElement === undefined) {
-      delete (globalThis as { Element?: unknown }).Element;
-    } else {
-      (globalThis as { Element?: unknown }).Element = origElement;
-    }
-  }
 });
 
 test('computeColHandlePosition sits inside the header cell at its right end, vertically centred', () => {

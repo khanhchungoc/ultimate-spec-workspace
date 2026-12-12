@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSavedHtmlFilename,
   escapeJsonForScriptTag,
   formatAuthoredText,
   parseAuthoredText,
@@ -32,15 +31,6 @@ flowchart LR
 
 Retrying a failed payment uses the same idempotency key.
 `;
-
-test('buildSavedHtmlFilename formats original file name, user name, and local date-time', () => {
-  const fixedDate = new Date(2026, 11, 10, 21, 48); // 2026-12-10 21:48 local
-  const name = buildSavedHtmlFilename('checkout-spec', 'Alex Chen', fixedDate);
-  assert.equal(name, 'checkout-spec-Alex-Chen-20261210-2148.html');
-
-  const sanitized = buildSavedHtmlFilename('a/b:c', '  ../Sam*  ', fixedDate);
-  assert.equal(sanitized, 'abc-Sam-20261210-2148.html');
-});
 
 test('formatAuthoredText and parseAuthoredText round-trip without double prefixing', () => {
   const stamped = formatAuthoredText('Looks good', 'Alex');

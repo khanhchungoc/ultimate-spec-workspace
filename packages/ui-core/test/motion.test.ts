@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  animateEnter,
   animateFolderCollapse,
   animateFolderExpand,
   isMotionEnabled,
@@ -93,44 +92,7 @@ test('pulseElement runs tactile spring pulse with defaults and custom options', 
   });
 });
 
-test('animateEnter runs enter animation with defaults and custom options', () => {
-  const calls: Array<{ keyframes: unknown; options: unknown }> = [];
-  const el = {
-    animate(keyframes: unknown, options: unknown) {
-      calls.push({ keyframes, options });
-      return {} as Animation;
-    },
-  } as unknown as Element;
-
-  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
-    animateEnter(el);
-    animateEnter(el, { y: 8, durationMs: 200 });
-  });
-
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0], {
-    keyframes: {
-      opacity: [0, 1],
-      transform: ['translateY(4px) scale(0.98)', 'translateY(0) scale(1)'],
-    },
-    options: {
-      duration: 140,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    },
-  });
-  assert.deepEqual(calls[1], {
-    keyframes: {
-      opacity: [0, 1],
-      transform: ['translateY(8px) scale(0.98)', 'translateY(0) scale(1)'],
-    },
-    options: {
-      duration: 200,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    },
-  });
-});
-
-test('pulseElement and animateEnter suppress animations under reduced motion', () => {
+test('pulseElement suppresses animations under reduced motion', () => {
   let called = 0;
   const el = {
     animate() {
@@ -141,21 +103,17 @@ test('pulseElement and animateEnter suppress animations under reduced motion', (
 
   withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
     pulseElement(el);
-    animateEnter(el);
   });
 
   assert.equal(called, 0);
 });
 
-test('pulseElement and animateEnter safely handle null, missing animate, and throwing animate', () => {
+test('pulseElement safely handles null, missing animate, and throwing animate', () => {
   withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
     assert.doesNotThrow(() => {
       pulseElement(null);
       pulseElement(undefined);
       pulseElement({} as Element);
-      animateEnter(null);
-      animateEnter(undefined);
-      animateEnter({} as Element);
 
       const throwingEl = {
         animate() {
@@ -163,7 +121,6 @@ test('pulseElement and animateEnter safely handle null, missing animate, and thr
         },
       } as unknown as Element;
       pulseElement(throwingEl);
-      animateEnter(throwingEl);
     });
   });
 });

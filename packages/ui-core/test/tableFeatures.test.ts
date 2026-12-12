@@ -11,7 +11,7 @@ import {
 import { escapeHtml, renderInlineMarkdown } from '../src/markdown/renderer.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { inlineNodeToMarkdown } from '../src/markdown/richSerializer.ts';
-import { findNearestTableBorder, mountTableEditor, pruneBlankTableRows, resolveInsertTarget } from '../src/ui/tableEditor.ts';
+import { mountTableEditor, pruneBlankTableRows } from '../src/ui/tableEditor.ts';
 import { openTableSpotlightDialog } from '../src/ui/tableSpotlight.ts';
 
 interface MockNode {
@@ -326,70 +326,6 @@ test('computeAutoTableColumnWidths keeps short tables compact, preserves 1-row s
   assert.ok(narrowWidths[2] < 220 && narrowWidths[3] < 220, 'Long columns shrink to wrap');
 });
 
-test('findNearestTableBorder detects row and column borders within threshold', () => {
-  const rowRects = [
-    { top: 100, bottom: 140 },
-    { top: 140, bottom: 180 },
-  ];
-  const colRects = [
-    { left: 50, right: 150 },
-    { left: 150, right: 250 },
-  ];
-
-  // Row borders: top (0), between (1), bottom (2)
-  assert.deepEqual(findNearestTableBorder({ x: 100, y: 103 }, rowRects, colRects), {
-    axis: 'row',
-    index: 0,
-    pos: 100,
-  });
-  assert.deepEqual(findNearestTableBorder({ x: 100, y: 138 }, rowRects, colRects), {
-    axis: 'row',
-    index: 1,
-    pos: 140,
-  });
-  assert.deepEqual(findNearestTableBorder({ x: 100, y: 185 }, rowRects, colRects), {
-    axis: 'row',
-    index: 2,
-    pos: 180,
-  });
-
-  // Column borders: left (0), between (1), right (2)
-  assert.deepEqual(findNearestTableBorder({ x: 54, y: 120 }, rowRects, colRects), {
-    axis: 'col',
-    index: 0,
-    pos: 50,
-  });
-  assert.deepEqual(findNearestTableBorder({ x: 147, y: 120 }, rowRects, colRects), {
-    axis: 'col',
-    index: 1,
-    pos: 150,
-  });
-  assert.deepEqual(findNearestTableBorder({ x: 256, y: 120 }, rowRects, colRects), {
-    axis: 'col',
-    index: 2,
-    pos: 250,
-  });
-
-  // Picks closest axis near an intersection
-  assert.deepEqual(findNearestTableBorder({ x: 148, y: 135 }, rowRects, colRects), {
-    axis: 'col',
-    index: 1,
-    pos: 150,
-  });
-
-  // Outside threshold returns null
-  assert.equal(findNearestTableBorder({ x: 100, y: 120 }, rowRects, colRects), null);
-  assert.equal(findNearestTableBorder({ x: 100, y: 111 }, rowRects, colRects, 10), null);
-  assert.deepEqual(findNearestTableBorder({ x: 100, y: 110 }, rowRects, colRects, 10), {
-    axis: 'row',
-    index: 0,
-    pos: 100,
-  });
-
-  // Empty rects
-  assert.equal(findNearestTableBorder({ x: 100, y: 100 }, [], []), null);
-});
-
 test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, and guards cancel when requested', () => {
   const makeEl = (tag: string): any => {
     const attrs = new Map<string, string>();
@@ -475,32 +411,6 @@ test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, 
   handle.close();
   assert.equal(handle.isOpen(), false);
   assert.equal(afterClosed, true);
-});
-
-test('resolveInsertTarget: columns only from header/above, rows only near left or right edges', () => {
-  const table = { left: 100, right: 400, top: 100, bottom: 200, headerBottom: 130 };
-  const rowRects = [
-    { top: 130, bottom: 165 },
-    { top: 165, bottom: 200 },
-  ];
-  const colRects = [
-    { left: 100, right: 250 },
-    { left: 250, right: 400 },
-  ];
-  assert.deepEqual(resolveInsertTarget({ x: 252, y: 110 }, table, rowRects, colRects), { axis: 'col', index: 1, pos: 250 });
-  // Above the table, in the strip where the + lives.
-  assert.deepEqual(resolveInsertTarget({ x: 252, y: 88 }, table, rowRects, colRects), { axis: 'col', index: 1, pos: 250 });
-  // Body cells keep the column border for resizing.
-  assert.equal(resolveInsertTarget({ x: 252, y: 180 }, table, rowRects, colRects), null);
-  // Middle of the table stays calm — row insert does not trigger there.
-  assert.equal(resolveInsertTarget({ x: 250, y: 166 }, table, rowRects, colRects), null);
-  // Left edge (inside or outer hover strip) and right edge (inside or outer hover strip) trigger row insert.
-  assert.deepEqual(resolveInsertTarget({ x: 115, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
-  assert.deepEqual(resolveInsertTarget({ x: 85, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
-  assert.deepEqual(resolveInsertTarget({ x: 385, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
-  assert.deepEqual(resolveInsertTarget({ x: 415, y: 166 }, table, rowRects, colRects), { axis: 'row', index: 1, pos: 165 });
-  assert.equal(resolveInsertTarget({ x: 115, y: 148 }, table, rowRects, colRects), null);
-  assert.equal(resolveInsertTarget({ x: 20, y: 166 }, table, rowRects, colRects), null);
 });
 
 test('pruneBlankTableRows removes completely blank rows on commit while keeping at least one row', () => {

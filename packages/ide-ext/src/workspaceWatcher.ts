@@ -130,21 +130,6 @@ export function createWorkspaceWatcherBatcher(
   return { push, flush, dispose };
 }
 
-/**
- * `changedDirs` holds parent directories ('' for workspace root) of created/deleted paths.
- * A view showing root + `expandedDirs` needs a tree refresh iff any directory in `changedDirs`
- * is the root ('') or currently expanded.
- */
-export function doesTreeChangeAffectDirs(
-  changedDirs: readonly string[],
-  expandedDirs: ReadonlySet<string>,
-): boolean {
-  for (const dir of changedDirs) {
-    if (dir === '' || expandedDirs.has(dir)) return true;
-  }
-  return false;
-}
-
 export interface TreeCache<T> {
   /** Return cached value, share an in-flight load, or invoke `loader`. */
   get(loader: () => Promise<T>): Promise<T>;

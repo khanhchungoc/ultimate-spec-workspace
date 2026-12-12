@@ -1,4 +1,4 @@
-import { parseSpecBlocks, serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
+import { serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
 import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
 import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
@@ -83,72 +83,6 @@ const ICON_PLUS = `<svg ${SVG_ATTRS}><path d="M8 3.5v9"/><path d="M3.5 8h9"/></s
 const ICON_COPY = `<svg ${SVG_ATTRS}><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1"/><path d="M10.5 3H4a1 1 0 0 0-1 1v6.5"/></svg>`;
 const ICON_TRASH = `<svg ${SVG_ATTRS}><path d="M3 4.5h10"/><path d="M6 4.5V3h4v1.5"/><path d="M4.5 4.5l.7 8.2a1 1 0 0 0 1 .8h3.6a1 1 0 0 0 1-.8l.7-8.2"/></svg>`;
 const ICON_PIN = iconSvg('pin', 14);
-
-/**
- * Finds the nearest row or column border to `pointer` within `thresholdPx`.
- * Returns `index` in `0..rowRects.length` for rows or `0..colRects.length` for columns.
- */
-export function findNearestTableBorder(
-  pointer: { x: number; y: number },
-  rowRects: Array<{ top: number; bottom: number }>,
-  colRects: Array<{ left: number; right: number }>,
-  thresholdPx = 10
-): { axis: 'row' | 'col'; index: number; pos: number } | null {
-  let best: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
-  let bestDist = Infinity;
-
-  const check = (axis: 'row' | 'col', index: number, pos: number, coord: number) => {
-    const dist = Math.abs(coord - pos);
-    if (dist <= thresholdPx && dist < bestDist) {
-      bestDist = dist;
-      best = { axis, index, pos };
-    }
-  };
-
-  if (rowRects.length > 0) {
-    check('row', 0, rowRects[0].top, pointer.y);
-    for (let i = 1; i < rowRects.length; i++) {
-      check('row', i, (rowRects[i - 1].bottom + rowRects[i].top) / 2, pointer.y);
-    }
-    check('row', rowRects.length, rowRects[rowRects.length - 1].bottom, pointer.y);
-  }
-
-  if (colRects.length > 0) {
-    check('col', 0, colRects[0].left, pointer.x);
-    for (let i = 1; i < colRects.length; i++) {
-      check('col', i, (colRects[i - 1].right + colRects[i].left) / 2, pointer.x);
-    }
-    check('col', colRects.length, colRects[colRects.length - 1].right, pointer.x);
-  }
-
-  return best;
-}
-
-/**
- * Which border (if any) the pointer is offering to insert at. Rows: near a row border anywhere along
- * the table. Columns: only in the header row or the strip above it, so body cells keep the border for
- * resizing. Same rule in the page view and the editor.
- */
-export function resolveInsertTarget(
-  pointer: { x: number; y: number },
-  table: { left: number; right: number; top: number; bottom: number; headerBottom: number },
-  rowRects: Array<{ top: number; bottom: number }>,
-  colRects: Array<{ left: number; right: number }>
-): { axis: 'row' | 'col'; index: number; pos: number } | null {
-  if (
-    pointer.x < table.left - 32 ||
-    pointer.x > table.right + 28 ||
-    pointer.y < table.top - 28 ||
-    pointer.y > table.bottom + 12
-  ) {
-    return null;
-  }
-  const rowEdgeSide = getRowInsertEdgeSide(pointer.x, table.left, table.right);
-  const hit = findNearestTableBorder(pointer, rowEdgeSide ? rowRects : [], colRects, 10);
-  if (!hit) return null;
-  if (hit.axis === 'col' && pointer.y > table.headerBottom) return null;
-  return hit;
-}
 
 /**
  * Removes completely blank rows (all cells empty or whitespace-only) when committing a table,

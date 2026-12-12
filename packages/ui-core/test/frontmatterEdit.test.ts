@@ -6,7 +6,6 @@ import {
   addFrontmatterField,
   deleteFrontmatterField,
   formatPickedDate,
-  moveFrontmatterField,
   parseDateValue,
   parseFrontmatterLineMeta,
   renameFrontmatterField,
@@ -217,22 +216,6 @@ test('picked dates keep the file\'s separator and suffix and only change that li
 });
 
 const DOC = ['---', 'title: A', '# why', 'owner: Bo', 'tags:', '  - x', '  - y', 'due: 2026-01-01', '---', '', 'Body', ''].join('\n');
-
-test('moves a field, with its list items and the comment above it', () => {
-  const head = (md: string | null, n = 8) => (md ?? '').split('\n').slice(0, n);
-  assert.deepEqual(head(moveFrontmatterField(DOC, 'owner', null)), [
-    '---', 'title: A', 'tags:', '  - x', '  - y', 'due: 2026-01-01', '# why', 'owner: Bo',
-  ]);
-  assert.deepEqual(head(moveFrontmatterField(DOC, 'tags', 'title')), [
-    '---', 'tags:', '  - x', '  - y', 'title: A', '# why', 'owner: Bo', 'due: 2026-01-01',
-  ]);
-  assert.deepEqual(head(moveFrontmatterField(DOC, 'due', 'tags')), [
-    '---', 'title: A', '# why', 'owner: Bo', 'due: 2026-01-01', 'tags:', '  - x', '  - y',
-  ]);
-  assert.equal(moveFrontmatterField(DOC, 'title', 'title'), DOC);
-  assert.equal(moveFrontmatterField(DOC, 'nope', null), null);
-  assert.equal(moveFrontmatterField(DOC, 'title', 'nope'), null);
-});
 
 test('editing a list keeps its style, quotes items that need it and keeps the comment', () => {
   const inline = '---\ntags: [a, b] # keep\n---\n';

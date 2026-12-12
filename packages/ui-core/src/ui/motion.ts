@@ -34,30 +34,6 @@ export function pulseElement(
   }
 }
 
-export function animateEnter(
-  el: Element | null | undefined,
-  opts?: { y?: number; durationMs?: number },
-): void {
-  if (!el || !isMotionEnabled() || typeof el.animate !== 'function') {
-    return;
-  }
-
-  const y = opts?.y ?? 4;
-  const duration = opts?.durationMs ?? 140;
-
-  try {
-    el.animate(
-      {
-        opacity: [0, 1],
-        transform: [`translateY(${y}px) scale(0.98)`, 'translateY(0) scale(1)'],
-      },
-      { duration, easing: ENTER_EASING },
-    );
-  } catch {
-    // Ignore WAAPI errors in unsupported or detached environments
-  }
-}
-
 const folderAnimations = new WeakMap<HTMLElement, Animation>();
 
 export function animateFolderExpand(

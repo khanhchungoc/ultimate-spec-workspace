@@ -357,57 +357,6 @@ export function parseTsvClipboard(tsv: string): string[][] {
 }
 
 /**
- * Serializes a 2D array of table cells into a TSV string for clipboard copy.
- */
-export function toTsvClipboard(rows: string[][]): string {
-  return rows.map((row) => row.join('\t')).join('\n');
-}
-
-function moveItem<T>(items: T[], fromIdx: number, toIdx: number): T[] {
-  if (
-    fromIdx === toIdx ||
-    fromIdx < 0 ||
-    toIdx < 0 ||
-    fromIdx >= items.length ||
-    toIdx >= items.length
-  ) {
-    return items.slice();
-  }
-  const next = items.slice();
-  const [moved] = next.splice(fromIdx, 1);
-  next.splice(toIdx, 0, moved);
-  return next;
-}
-
-/**
- * Moves a table row from `fromIdx` to `toIdx`, returning a new rows array.
- */
-export function moveRow(rows: string[][], fromIdx: number, toIdx: number): string[][] {
-  return moveItem(rows, fromIdx, toIdx);
-}
-
-/**
- * Moves a table column from `fromIdx` to `toIdx` across headers, alignments, and rows.
- */
-export function moveColumn(
-  headers: string[],
-  alignments: Array<'left' | 'center' | 'right' | null>,
-  rows: string[][],
-  fromIdx: number,
-  toIdx: number,
-): {
-  headers: string[];
-  alignments: Array<'left' | 'center' | 'right' | null>;
-  rows: string[][];
-} {
-  return {
-    headers: moveItem(headers, fromIdx, toIdx),
-    alignments: moveItem(alignments, fromIdx, toIdx),
-    rows: rows.map((row) => moveItem(row, fromIdx, toIdx)),
-  };
-}
-
-/**
  * Generates a blank GFM Markdown table with the given column and data row counts.
  */
 export function createBlankTableMarkdown(cols = 3, rows = 2): string {

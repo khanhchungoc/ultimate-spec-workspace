@@ -284,37 +284,6 @@ export function addFrontmatterField(
   return next.map((s) => s.text + s.eol).join('');
 }
 
-/** Comment lines directly above a field belong to it, so they move with it. */
-function fieldStartWithComments(lines: string[], keyLine: number, firstLine: number): number {
-  let start = keyLine;
-  while (start - 1 >= firstLine && /^\s*#/.test(lines[start - 1])) start--;
-  return start;
-}
-
-/** Moves a field (with its list items and the comments above it) above `beforeKey`, or to the end when null. */
-export function moveFrontmatterField(markdown: string, key: string, beforeKey: string | null): string | null {
-  const segments = splitLineSegments(markdown);
-  const lines = segments.map((s) => s.text);
-  const bounds = findFrontmatterBounds(lines);
-  if (!bounds) return null;
-  const metas = parseFrontmatterLineMeta(markdown);
-  const meta = metas.find((m) => m.key === key);
-  if (!meta) return null;
-  const start = fieldStartWithComments(lines, meta.lineIndex, bounds.startIdx);
-  const end = findFieldEnd(lines, meta.lineIndex, bounds.endIdx);
-  let insertAt = bounds.endIdx;
-  if (beforeKey !== null) {
-    const before = metas.find((m) => m.key === beforeKey);
-    if (!before) return null;
-    insertAt = fieldStartWithComments(lines, before.lineIndex, bounds.startIdx);
-  }
-  if (insertAt >= start && insertAt <= end + 1) return markdown;
-  const block = segments.slice(start, end + 1);
-  const rest = [...segments.slice(0, start), ...segments.slice(end + 1)];
-  rest.splice(insertAt > end ? insertAt - block.length : insertAt, 0, ...block);
-  return rest.map((s) => s.text + s.eol).join('');
-}
-
 /** List items need quotes where a bare word would split or confuse the list. */
 function formatListItem(value: string): string {
   const formatted = formatYamlScalar(value);
