@@ -453,22 +453,82 @@ else if(d.type==='sb-page-scroll-set'){scrollTo(+d.x||0,+d.y||0);}});
 export const SANDBOX_CSP_META =
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:;">`;
 
-/** Injects a strict sandbox CSP `<meta>` into `<head>` (or document start if no `<head>` exists). */
+/** Injects a strict sandbox CSP `<meta>` into the first real `<head>`, `<html>`, or `<!doctype>` (ignoring comments and attributes). */
 export function injectSandboxCsp(html: string): string {
-  const headMatch = /<head\b[^>]*>/i.exec(html);
-  if (headMatch) {
-    const pos = headMatch.index + headMatch[0].length;
-    return html.slice(0, pos) + SANDBOX_CSP_META + html.slice(pos);
+  const n = html.length;
+  let firstHtmlEnd = -1;
+  let firstDoctypeEnd = -1;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) break;
+    i = lt;
+    const c1 = html.charCodeAt(i + 1);
+    if (c1 === 33) {
+      if (html.startsWith('<!--', i)) {
+        const e = html.indexOf('-->', i + 4);
+        i = e < 0 ? n : e + 3;
+      } else if (html.startsWith('<![CDATA[', i)) {
+        const e = html.indexOf(']]>', i + 9);
+        i = e < 0 ? n : e + 3;
+      } else {
+        const e = html.indexOf('>', i + 2);
+        const end = e < 0 ? n : e + 1;
+        if (firstDoctypeEnd < 0 && /^<!doctype\b/i.test(html.slice(i, end))) {
+          firstDoctypeEnd = end;
+        }
+        i = end;
+      }
+      continue;
+    }
+    if (c1 === 63) {
+      const e = html.indexOf('>', i + 2);
+      i = e < 0 ? n : e + 1;
+      continue;
+    }
+    if (c1 === 47) {
+      if (isAsciiAlphaCode(html.charCodeAt(i + 2))) {
+        let nameEnd = i + 3;
+        while (nameEnd < n) {
+          const ch = html.charCodeAt(nameEnd);
+          if (isWsCode(ch) || ch === 62 || ch === 47) break;
+          nameEnd++;
+        }
+        i = skipTagEnd(html, nameEnd);
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (!isAsciiAlphaCode(c1)) {
+      i++;
+      continue;
+    }
+    let nameEnd = i + 2;
+    while (nameEnd < n) {
+      const ch = html.charCodeAt(nameEnd);
+      if (isWsCode(ch) || ch === 62 || ch === 47) break;
+      nameEnd++;
+    }
+    const tagName = html.slice(i + 1, nameEnd).toLowerCase();
+    const tagEnd = skipTagEnd(html, nameEnd);
+    if (tagName === 'head') {
+      return html.slice(0, tagEnd) + SANDBOX_CSP_META + html.slice(tagEnd);
+    }
+    if (tagName === 'html' && firstHtmlEnd < 0) {
+      firstHtmlEnd = tagEnd;
+    }
+    if (tagName === 'script' || tagName === 'style' || tagName === 'textarea' || tagName === 'title') {
+      i = skipRawBody(html, tagEnd, tagName);
+    } else {
+      i = tagEnd;
+    }
   }
-  const htmlMatch = /<html\b[^>]*>/i.exec(html);
-  if (htmlMatch) {
-    const pos = htmlMatch.index + htmlMatch[0].length;
-    return html.slice(0, pos) + `<head>${SANDBOX_CSP_META}</head>` + html.slice(pos);
+  if (firstHtmlEnd >= 0) {
+    return html.slice(0, firstHtmlEnd) + `<head>${SANDBOX_CSP_META}</head>` + html.slice(firstHtmlEnd);
   }
-  const doctypeMatch = /^\s*<!doctype\b[^>]*>/i.exec(html);
-  if (doctypeMatch) {
-    const pos = doctypeMatch.index + doctypeMatch[0].length;
-    return html.slice(0, pos) + SANDBOX_CSP_META + html.slice(pos);
+  if (firstDoctypeEnd >= 0) {
+    return html.slice(0, firstDoctypeEnd) + SANDBOX_CSP_META + html.slice(firstDoctypeEnd);
   }
   return SANDBOX_CSP_META + html;
 }
