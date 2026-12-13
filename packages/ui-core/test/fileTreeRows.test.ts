@@ -6,7 +6,6 @@ import {
   treeChevronHtml,
   treeFileIconHtml,
   treeIndentStep,
-  treeRowPadding,
 } from '../src/ui/icons.ts';
 
 test('getFileTreeIconTone groups extensions by type', () => {
@@ -46,11 +45,6 @@ test('folder chevron reflects expanded state, file spacer is empty with same cla
   assert.doesNotMatch(TREE_SPACER_HTML, /<svg/);
 });
 
-test('indent is 20px per level by default', () => {
-  assert.equal(treeRowPadding(0), 4);
-  assert.equal(treeRowPadding(2) - treeRowPadding(1), 20);
-});
-
 test('indent step: 20px for shallow trees, shrinks to 8px for deep ones in narrow panels', () => {
   // room for the name = panel - 196 (chrome + 140px name), shared by all levels
   assert.equal(treeIndentStep(0, 330), 20);
@@ -60,6 +54,5 @@ test('indent step: 20px for shallow trees, shrinks to 8px for deep ones in narro
   assert.equal(treeIndentStep(8, 240), 8); // never below 8
   assert.equal(treeIndentStep(8, 600), 20); // wide panel: unchanged
   assert.equal(treeIndentStep(8, 0), 20); // hidden panel: unchanged
-  assert.equal(treeRowPadding(3, 10), 34);
 });
 

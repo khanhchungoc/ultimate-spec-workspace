@@ -112,22 +112,6 @@ export const HEADING_JUMP_OFFSET = headingJumpOffset(true);
 export const HEADING_ACTIVE_THRESHOLD = headingActiveThreshold(true);
 
 /**
- * Returns the scrollTop that makes an item fully visible with the least
- * movement inside a scroll container ("nearest"), or null when already visible.
- * Used to keep the active outline item in view without scrolling the page.
- */
-export function computeNearestScrollTop(
-  itemTop: number,
-  itemBottom: number,
-  scrollTop: number,
-  viewHeight: number
-): number | null {
-  if (itemTop < scrollTop) return itemTop;
-  if (itemBottom > scrollTop + viewHeight) return Math.max(0, itemBottom - viewHeight);
-  return null;
-}
-
-/**
  * Returns true when a table overflows horizontally and its bottom scrollbar is
  * below the viewport while part of the table is visible, so a sticky bottom
  * scrollbar should be shown.

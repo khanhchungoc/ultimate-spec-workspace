@@ -116,34 +116,6 @@ export function clearRect(grid: string[][], rect: CellRect): void {
 }
 
 /**
- * Pastes a TSV matrix into header/body arrays in place. `startRow` -1 is the header row;
- * body rows are appended when the paste runs past the end; extra columns are dropped.
- */
-export function applyTsvMatrix(
-  headers: string[],
-  rows: string[][],
-  matrix: string[][],
-  startRow: number,
-  startCol: number
-): void {
-  matrix.forEach((tsvRow, rOffset) => {
-    const targetRow = startRow + rOffset;
-    if (targetRow < 0) {
-      tsvRow.forEach((val, cOffset) => {
-        const targetCol = startCol + cOffset;
-        if (targetCol < headers.length) headers[targetCol] = val;
-      });
-      return;
-    }
-    while (rows.length <= targetRow) rows.push(headers.map(() => ''));
-    tsvRow.forEach((val, cOffset) => {
-      const targetCol = startCol + cOffset;
-      if (targetCol < headers.length) rows[targetRow][targetCol] = val;
-    });
-  });
-}
-
-/**
  * Pastes a matrix into `data` in place using header-first `targetRect` (`row = 0` is header).
  * Tiles 1x1, 1xN, Nx1, or divisible sub-matrices across `targetRect` and expands rows/columns on overflow.
  */
@@ -865,19 +837,4 @@ export function computeTableMenuPosition(
   const rawLeft = anchorRect.left - containerRect.left;
   const left = Math.round(Math.max(0, Math.min(Math.max(0, containerRect.width - menuSize.width), rawLeft)));
   return { top, left, flipped };
-}
-
-/** Reorders existing child nodes using atomic `moveBefore` when available, falling back to `append`. */
-export function reorderDomNodes(container: Element, orderedNodes: Element[]): void {
-  const hasMoveBefore = typeof Element !== 'undefined' && Object.hasOwn(Element.prototype, 'moveBefore');
-  const moveBefore = hasMoveBefore
-    ? (container as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore
-    : undefined;
-  for (const node of orderedNodes) {
-    if (typeof moveBefore === 'function') {
-      moveBefore.call(container, node, null);
-    } else {
-      container.append(node);
-    }
-  }
 }

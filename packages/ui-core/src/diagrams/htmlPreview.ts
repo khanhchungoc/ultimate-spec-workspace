@@ -278,11 +278,6 @@ function collectUrlSpans(html: string): UrlSpan[] {
   return spans;
 }
 
-/** True when the page refers to relative images, styles, scripts or fonts. */
-export function hasLocalAssetRefs(html: string): boolean {
-  return collectUrlSpans(html).length > 0;
-}
-
 function encodeForContext(u: string): string {
   return u.replace(/["'<>()\s,]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }
