@@ -5,7 +5,6 @@ import {
   buildFormattedBlockEdits,
   detectCrossBlockFormats,
   extractBoundaryEdit,
-  findHiddenBlocksInRange,
   getEditableContentRoot,
   getSelectedBlockSlices,
   UI_CHROME_SELECTOR,
@@ -989,7 +988,7 @@ test('inline formatting skips nested <pre> and <table> elements inside list item
   assert.equal(simpleEdits[0].replacement, '- **Alpha item**\n- **Beta** item');
 });
 
-test('findHiddenBlocksInRange and extractSelectionMarkdown handle collapsed sections consistently', () => {
+test('extractSelectionMarkdown skips collapsed .sb-section-hidden blocks consistently', () => {
   const md = [
     '# 1. Overview',
     '',
@@ -1044,25 +1043,6 @@ test('findHiddenBlocksInRange and extractSelectionMarkdown handle collapsed sect
 
   const container = h(doc, 'div', { class: 'sb-doc' }, h1El, hiddenPEl, hiddenListEl, h2El, tailEl);
   doc.body.appendChild(container);
-
-  // findHiddenBlocksInRange detects both .sb-section-hidden blocks in forward or reverse ID order
-  const hidden = findHiddenBlocksInRange(
-    container as unknown as HTMLElement,
-    blocks[0].id,
-    blocks[3].id
-  );
-  assert.deepEqual(
-    hidden.map((el) => (el as unknown as MockElement).dataset.blockId),
-    [blocks[1].id, blocks[2].id]
-  );
-  assert.equal(
-    findHiddenBlocksInRange(container as unknown as HTMLElement, blocks[3].id, blocks[0].id).length,
-    2
-  );
-  assert.deepEqual(
-    findHiddenBlocksInRange(container as unknown as HTMLElement, blocks[3].id, blocks[4].id),
-    []
-  );
 
   const range = makeRange(doc, h1Text, 0, h2Text, h2Text.data.length);
 

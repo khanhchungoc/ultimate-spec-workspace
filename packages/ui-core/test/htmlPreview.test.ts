@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addSourceLineMarkers,
-  hasLocalAssetRefs,
   injectSandboxCsp,
   locateTextLines,
   mountHtmlPage,
@@ -95,8 +94,6 @@ test('rewriteLocalAssetUrls: rewrites assets, leaves links and absolutes', async
   assert.match(out, /src="#f"/);
   assert.ok(!calls.includes('page.html'));
   assert.ok(calls.includes('../img/a.png'));
-  assert.equal(hasLocalAssetRefs(html), true);
-  assert.equal(hasLocalAssetRefs('<a href="x.html">a</a><img src="https://a/b.png">'), false);
 });
 
 test('rewriteLocalAssetUrls: keeps resolver query/hash and escapes quotes', async () => {

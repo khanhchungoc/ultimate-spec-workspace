@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   createTreeCache,
   createWorkspaceWatcherBatcher,
-  doesTreeChangeAffectDirs,
   isActiveFileWatchEvent,
   isSameRelPath,
   type WatchBatch,
@@ -168,15 +167,6 @@ test('dispose cancels pending timer and drops queued events', async () => {
   batcher.flush();
   await sleep(60);
   assert.equal(batches.length, 0);
-});
-
-test('doesTreeChangeAffectDirs checks root and expanded directories only', () => {
-  const expanded = new Set(['docs', 'docs/api']);
-  assert.equal(doesTreeChangeAffectDirs([], expanded), false);
-  assert.equal(doesTreeChangeAffectDirs([''], new Set()), true);
-  assert.equal(doesTreeChangeAffectDirs(['docs'], expanded), true);
-  assert.equal(doesTreeChangeAffectDirs(['src', 'docs/api'], expanded), true);
-  assert.equal(doesTreeChangeAffectDirs(['src', 'docs/api/v2'], expanded), false);
 });
 
 test('TreeCache caches resolved value and deduplicates concurrent loads', async () => {

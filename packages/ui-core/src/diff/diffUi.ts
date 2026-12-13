@@ -11,7 +11,6 @@ import { iconSvg, type IconName } from '../ui/icons.ts';
 import type { SpecBlock } from '../markdown/parser.ts';
 import type {
   BlockDiffEntry,
-  DiffDisplayMode,
   TableColumnDiff,
   TableRowDiff,
   WordDiffToken,

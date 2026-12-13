@@ -49,12 +49,6 @@ const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diff
 const MAX_SNIPPET_CHARS = 160;
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const LINKING_EXTENSIONS = new Set(['.md', '.html']);
-const BINARY_PROBE_BYTES = 4096;
-const BINARY_EXTENSIONS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf', '.xlsx', '.zip',
-  '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mov', '.exe', '.dll',
-  '.vsix', '.ico', '.bmp', '.avif', '.eml', '.msg',
-]);
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg', '.bmp', '.avif', '.ico',
 ]);
@@ -168,21 +162,6 @@ function flattenFiles(nodes: FileTreeNode[], out = new Set<string>()): Set<strin
     else if (n.children) flattenFiles(n.children, out);
   }
   return out;
-}
-
-function hasNullByte(bytes: Uint8Array): boolean {
-  const end = Math.min(bytes.length, BINARY_PROBE_BYTES);
-  for (let i = 0; i < end; i++) {
-    if (bytes[i] === 0) return true;
-  }
-  return false;
-}
-
-function isBinaryExtension(path: string): boolean {
-  const base = baseName(path);
-  const dot = base.lastIndexOf('.');
-  if (dot <= 0) return false;
-  return BINARY_EXTENSIONS.has(base.slice(dot).toLowerCase());
 }
 
 function isMarkdownDoc(path: string): boolean {
@@ -487,7 +466,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const needle = trimmed.toLowerCase();
     const files = [...flattenFiles(await walk(''))].filter((file) => {
       if (withinPath && file !== withinPath && !file.startsWith(`${withinPath}/`)) return false;
-      if (isBinaryExtension(file)) return false;
+      if (isLinkBinaryExtension(file)) return false;
       return scope === 'full' || isSpecSearchFile(file);
     });
     const hits: TextHit[] = [];
@@ -504,7 +483,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       } catch {
         continue;
       }
-      if (bytes.length > MAX_SEARCH_FILE_BYTES || hasNullByte(bytes)) continue;
+      if (bytes.length > MAX_SEARCH_FILE_BYTES || looksBinary(bytes)) continue;
       scanned++;
 
       const text = decoder.decode(bytes);

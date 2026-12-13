@@ -724,10 +724,6 @@ function cleanupToolbar(toolbar: HTMLElement, toolbarHost?: HTMLElement): void {
   }
 }
 
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 function serializeFragmentAsParagraph(frag: DocumentFragment): string {
   const tmp = document.createElement('div');
   const p = document.createElement('p');
@@ -1047,11 +1043,11 @@ export function mountVisualBlockEditor(
     imageEditor.innerHTML = `
       <label class="sb-image-field">
         <span class="sb-image-field-label">Alt text</span>
-        <input type="text" class="sb-img-alt-input" aria-label="Alt text" placeholder="Describe image..." value="${escapeAttr(initialAlt)}" />
+        <input type="text" class="sb-img-alt-input" aria-label="Alt text" placeholder="Describe image..." value="${escapeHtml(initialAlt)}" />
       </label>
       <label class="sb-image-field">
         <span class="sb-image-field-label">Image path</span>
-        <input type="text" class="sb-img-path-input" aria-label="Image path" placeholder="path/to/image.png" value="${escapeAttr(initialPath)}" />
+        <input type="text" class="sb-img-path-input" aria-label="Image path" placeholder="path/to/image.png" value="${escapeHtml(initialPath)}" />
       </label>
       <div class="sb-image-editor-actions">
         <button type="button" class="sb-btn primary sb-img-apply">Done</button>

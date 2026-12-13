@@ -1532,31 +1532,3 @@ export async function extractClipboardImages(
 
   return payloads;
 }
-
-/**
- * Reads `text/html`, `text/plain`, and any image payloads from a `DataTransfer`
- * into a `ClipboardConvertInput` ready for `convertClipboardToMarkdown`.
- */
-export async function readClipboardConvertInput(
-  dataTransfer: DataTransfer | null | undefined,
-  options?: { plainTextOnly?: boolean; selectedText?: string }
-): Promise<ClipboardConvertInput> {
-  if (!dataTransfer) {
-    return {
-      plainTextOnly: options?.plainTextOnly,
-      selectedText: options?.selectedText,
-    };
-  }
-
-  const html = dataTransfer.getData?.('text/html') || undefined;
-  const text = dataTransfer.getData?.('text/plain') || undefined;
-  const images = await extractClipboardImages(dataTransfer);
-
-  return {
-    html,
-    text,
-    images,
-    plainTextOnly: options?.plainTextOnly,
-    selectedText: options?.selectedText,
-  };
-}
