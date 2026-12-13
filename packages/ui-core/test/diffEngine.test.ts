@@ -837,3 +837,11 @@ test('added or removed frontmatter block produces tableDiff rows and supports ro
   assert.equal(rejected.trim(), '# Body');
 });
 
+
+test('computeSpecDiff detects freezeRows changes in table-config comments', () => {
+  const baseTable = '| ID | Rule |\n| :--- | :--- |\n| R-1 | Must keep |';
+  const rows2 = `<!-- table-config: freeze=2 rows=2 -->\n${baseTable}`;
+  const rows3 = `<!-- table-config: freeze=2 rows=3 -->\n${baseTable}`;
+  assert.equal(computeSpecDiff(baseTable, rows2).length, 1);
+  assert.equal(computeSpecDiff(rows2, rows3).length, 1);
+});

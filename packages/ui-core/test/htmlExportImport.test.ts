@@ -254,3 +254,68 @@ flowchart LR
   assert.match(result.html, /data-exp-table-comment="row"/);
   assert.match(result.html, /applyTableFreeze/);
 });
+
+test('exportMarkdownToHtml sandboxes embedded HTML diagram frames while keeping the page Inter font intact', async () => {
+  const md = '# Export\n\n![Flow](./flow.html)\n';
+  const res = await exportMarkdownToHtml({
+    markdown: md,
+    sourcePath: 'specs/export.md',
+    readLinkedFile: async () => '<html><head><title>Flow</title></head><body><svg/></body></html>',
+  });
+  assert.match(res.html, /fonts\.googleapis\.com\/css2\?family=Inter/);
+  const iframeSrcdoc = res.html.match(/srcdoc="([^"]+)"/)?.[1] ?? '';
+  assert.match(iframeSrcdoc, /Content-Security-Policy/);
+});
+
+test('extractExportPayloadFromHtml normalizes short IDs and drops invalid targets, and applyHtmlCommentImport avoids nesting replies over new comments', async () => {
+  const html = `<html><script id="sb-export-data" type="application/json">${escapeJsonForScriptTag(
+    JSON.stringify({
+      version: 1,
+      generator: 'ultimate-spec-browser',
+      sourcePath: 'specs/doc.md',
+      comments: [
+        { id: 'bad', status: 'open', text: 'Short id item', replies: [], target: 'not-an-object' },
+      ],
+    })
+  )}</script></html>`;
+  const extracted = extractExportPayloadFromHtml(html);
+  assert.equal(extracted.ok, true);
+  if (extracted.ok) {
+    assert.match(extracted.payload.comments[0].id, /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/);
+    assert.equal(extracted.payload.comments[0].target, undefined);
+  }
+
+  const md = [
+    '# Doc',
+    '',
+    '<!-- @comment[open] id="c-base-100001" kind="text" quote="alpha": First question -->',
+    '',
+    'Shared paragraph with alpha and beta markers.',
+  ].join('\n');
+  const exported = await exportMarkdownToHtml({ markdown: md, sourcePath: 'specs/doc.md' });
+  const ext2 = extractExportPayloadFromHtml(exported.html);
+  assert.equal(ext2.ok, true);
+  if (!ext2.ok) return;
+
+  const reviewed = structuredClone(ext2.payload);
+  reviewed.comments[0].status = 'resolved';
+  reviewed.comments[0].replies.push({ text: 'Line 1 reply', author: 'Alex' });
+  reviewed.comments.push({
+    id: 'c-new-200002',
+    status: 'open',
+    text: 'Second note on beta',
+    author: 'Alex',
+    replies: [],
+    target: { kind: 'text', quote: 'beta' },
+    anchorHeading: 'Doc',
+    anchorSnippet: 'Shared paragraph with alpha and beta markers.',
+  });
+
+  const plan1 = planHtmlCommentImport(md, reviewed);
+  const applied = applyHtmlCommentImport(md, plan1);
+  const importedComments = extractDocumentComments(parseSpecBlocks(applied.markdown));
+  assert.equal(importedComments.length, 2);
+
+  const plan2 = planHtmlCommentImport(applied.markdown, reviewed);
+  assert.equal(plan2.hasChanges, false);
+});

@@ -13,7 +13,7 @@ const BINARY_EXTENSIONS = new Set([
   '.woff', '.woff2', '.ttf', '.otf', '.eot',
   '.exe', '.dll', '.so', '.dylib', '.bin', '.class', '.o', '.a', '.wasm',
   '.mp3', '.mp4', '.mov', '.avi', '.mkv', '.wav', '.ogg', '.webm', '.flac',
-  '.sqlite', '.db', '.lock',
+  '.sqlite', '.db', '.lock', '.msg',
 ]);
 
 /** Largest file that is searched. */

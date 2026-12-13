@@ -142,7 +142,7 @@ interface DomMatch {
 }
 
 const SKIP_TEXT =
-  'button, svg, script, style, textarea, input, select, [aria-hidden="true"], .sb-block-gutter, .sb-floating-bar, .sb-actionbar';
+  'button, svg, script, style, textarea, input, select, [aria-hidden="true"], .sb-block-gutter, .sb-floating-bar, .sb-actionbar, .spec-alert-label';
 const BLOCK_SEL = '.sb-block[data-start-line][data-end-line]';
 const TEXT_BOX = 'td, th, li, p, h1, h2, h3, h4, h5, h6, pre, dt, dd';
 const HL_ALL = 'sb-find';

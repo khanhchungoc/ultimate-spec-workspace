@@ -351,3 +351,14 @@ test('stampScriptNonce: skips raw-text bodies, CDATA, and quoted > attributes wh
   const alreadyNonced = '<script nonce="abc">ok()</script>';
   assert.equal(stampScriptNonce(alreadyNonced, 'tok_99'), alreadyNonced);
 });
+
+test('injectSandboxCsp skips HTML comments, CDATA, and attributes when finding <head>', () => {
+  const commented = '<!-- <head> --><!DOCTYPE html><html><head><title>Real</title></head><body>Hi</body></html>';
+  const out = injectSandboxCsp(commented);
+  assert.ok(!out.includes(`<!-- <head>${SANDBOX_CSP_META}`));
+  assert.ok(out.includes(`<head>${SANDBOX_CSP_META}<title>Real</title>`));
+
+  const attrTrick = '<!DOCTYPE html><div title="<head>"></div><head><title>X</title></head>';
+  const outAttr = injectSandboxCsp(attrTrick);
+  assert.ok(outAttr.includes(`<head>${SANDBOX_CSP_META}<title>X</title>`));
+});

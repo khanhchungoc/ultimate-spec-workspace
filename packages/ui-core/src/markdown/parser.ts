@@ -63,6 +63,7 @@ export interface SpecBlock {
 }
 
 export function detectMergeConflict(text: string): boolean {
+  if (!text.includes('<<<<<<< ') || !text.includes('=======') || !text.includes('>>>>>>> ')) return false;
   const lines = text.split(/\r?\n/);
   let hasStart = false;
   let hasMid = false;
