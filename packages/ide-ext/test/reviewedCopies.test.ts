@@ -276,3 +276,36 @@ test('clearAll removes all stored copies and index.json', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('handles Object.prototype keys like toString and __proto__ safely across writes and reloads', async () => {
+  const dir = tempDir();
+  const store = createReviewedCopyStore(dir, { indexFlushMs: 0 });
+  try {
+    await store.set('toString', 'copy-toString');
+    await store.set('__proto__', 'copy-proto');
+    assert.equal(await store.get('toString'), 'copy-toString');
+    assert.equal(await store.get('__proto__'), 'copy-proto');
+    assert.equal(({} as Record<string, unknown>).file, undefined);
+
+    const reloaded = createReviewedCopyStore(dir, { indexFlushMs: 0 });
+    assert.equal(await reloaded.get('toString'), 'copy-toString');
+    assert.equal(await reloaded.get('__proto__'), 'copy-proto');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('overlapping folder move into subfolder keeps moved copies without throwing', async () => {
+  const dir = tempDir();
+  const store = createReviewedCopyStore(dir, { indexFlushMs: 0 });
+  try {
+    await store.set('a/x.md', 'from-parent');
+    await store.set('a/sub/x.md', 'from-child');
+    await store.move('a', 'a/sub');
+    assert.equal(await store.get('a/x.md'), null);
+    assert.equal(await store.get('a/sub/x.md'), 'from-parent');
+    assert.equal(await store.get('a/sub/sub/x.md'), 'from-child');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

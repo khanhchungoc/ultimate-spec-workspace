@@ -232,6 +232,7 @@ export function createDocumentHistory(
       if (!win.entries.every((entry) => typeof entry === 'string')) return false;
       if (expectedCurrentText !== undefined && win.entries[localIdx] !== expectedCurrentText) return false;
 
+      const cappedTotal = Math.min(limit, win.total);
       let ramSliceStart = 0;
       let ramSliceEnd = win.entries.length;
       if (ramSliceEnd > ramLimit) {
@@ -243,20 +244,50 @@ export function createDocumentHistory(
         }
       }
 
+      let nextRamStart = win.startIndex + ramSliceStart;
+      if (nextRamStart + (ramSliceEnd - ramSliceStart) > cappedTotal) {
+        const overflow = nextRamStart + (ramSliceEnd - ramSliceStart) - cappedTotal;
+        if (nextRamStart + (localIdx - ramSliceStart) >= cappedTotal) {
+          nextRamStart = Math.max(0, nextRamStart - overflow);
+        } else {
+          ramSliceEnd = Math.max(localIdx + 1, cappedTotal - win.startIndex);
+          if (ramSliceEnd - ramSliceStart > ramLimit) {
+            ramSliceStart = ramSliceEnd - ramLimit;
+          }
+          nextRamStart = win.startIndex + ramSliceStart;
+        }
+      }
+
       entries.length = 0;
       entries.push(...win.entries.slice(ramSliceStart, ramSliceEnd));
-      ramStart = win.startIndex + ramSliceStart;
-      totalEntries = Math.min(limit, win.total);
-      index = localIdx - ramSliceStart;
+      ramStart = nextRamStart;
+      totalEntries = Math.max(ramStart + entries.length, cappedTotal);
+      if (totalEntries > limit) {
+        const excess = totalEntries - limit;
+        ramStart = Math.max(0, ramStart - excess);
+        totalEntries = limit;
+        if (ramStart + entries.length > totalEntries) {
+          entries.length = Math.max(1, totalEntries - ramStart);
+        }
+      }
+      index = Math.min(entries.length - 1, localIdx - ramSliceStart);
       lastCoalesceKind = null;
       lastCoalesceAt = 0;
       return true;
     },
     reconcileDiskBounds(diskTotal: number, diskIndex: number) {
-      if (!Number.isInteger(diskTotal) || !Number.isInteger(diskIndex) || diskTotal <= 0 || index < 0) return;
+      if (!Number.isInteger(diskTotal) || !Number.isInteger(diskIndex) || diskTotal < 0 || index < 0) return;
+      if (diskTotal === 0) {
+        entries.length = 0;
+        index = -1;
+        ramStart = 0;
+        totalEntries = 0;
+        return;
+      }
+      const cappedTotal = Math.min(limit, diskTotal);
+      const targetIndex = Math.max(0, Math.min(cappedTotal - 1, diskIndex));
       const curGlobal = ramStart + index;
-      const droppedFromFront = curGlobal - diskIndex;
-      if (droppedFromFront <= 0 && diskTotal >= totalEntries) return;
+      const droppedFromFront = curGlobal - targetIndex;
       if (droppedFromFront > 0) {
         ramStart -= droppedFromFront;
         if (ramStart < 0) {
@@ -266,7 +297,12 @@ export function createDocumentHistory(
           ramStart = 0;
         }
       }
-      totalEntries = Math.min(limit, Math.max(ramStart + entries.length, diskTotal));
+      const maxFromRamStart = Math.max(1, cappedTotal - ramStart);
+      if (entries.length > maxFromRamStart) {
+        entries.length = maxFromRamStart;
+        if (index >= entries.length) index = entries.length - 1;
+      }
+      totalEntries = Math.max(ramStart + entries.length, cappedTotal);
     },
   };
 }

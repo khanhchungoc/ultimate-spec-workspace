@@ -7752,7 +7752,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const docText = compareSession?.targetText ?? currentText;
-    const blocks = parseSpecBlocks(docText);
+    const blocks = getParsedBlocks(docText);
     headingCache.set(activePath, extractHeadingsFromMarkdown(activePath, docText));
     const docComments = extractDocumentComments(blocks);
     openCommentsCount = docComments.filter((c) => c.status === 'open').length;

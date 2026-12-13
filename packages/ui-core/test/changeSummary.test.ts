@@ -96,3 +96,10 @@ test('accepting one change drops that line from the summary', () => {
   const done = acceptBlockDiff(next, cur, s2.lines[0].entryId);
   assert.equal(summarizeFileChanges('s.md', done, cur), null);
 });
+
+test('ignored table-config width changes return null instead of zero-count changed summary', () => {
+  const table = '| ID | Rule |\n| :--- | :--- |\n| R-1 | Keep |\n';
+  const a = `<!-- table-config: widths=120,240 -->\n${table}`;
+  const b = `<!-- table-config: widths=180,300 -->\n${table}`;
+  assert.equal(summarizeFileChanges('s.md', a, b), null);
+});

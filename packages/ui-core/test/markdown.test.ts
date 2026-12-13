@@ -504,3 +504,12 @@ test('replaceFencedBlockContent preserves fences and handles YAML frontmatter wi
   );
   assert.equal(second.endLine, 6);
 });
+
+test('sanitizeLinkHref and sanitizeImageSrc block protocol-relative and UNC paths while keeping root-relative paths', () => {
+  assert.equal(sanitizeLinkHref('//evil.com/phish'), '#');
+  assert.equal(sanitizeLinkHref('\\\\server\\share\\file.md'), '#');
+  assert.equal(sanitizeLinkHref('/docs/spec.md'), '/docs/spec.md');
+  assert.equal(sanitizeImageSrc('//evil.com/tracker.png'), '');
+  assert.equal(sanitizeImageSrc('\\\\server\\share\\img.png'), '');
+  assert.equal(sanitizeImageSrc('/assets/logo.png'), '/assets/logo.png');
+});

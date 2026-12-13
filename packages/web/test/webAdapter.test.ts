@@ -872,3 +872,25 @@ test('savePastedAsset: sanitizes filenames, blocks traversal, enforces 50 MB lim
   await assert.rejects(ro.savePastedAsset('doc.md', 'img.png', btoa('x')), /read-only/i);
 });
 
+
+test('searchText skips .msg files and preserves exact ordered hits across parallel batches', async () => {
+  const files: Record<string, string> = { 'mail.msg': 'needle in msg' };
+  for (let i = 0; i < 20; i++) {
+    const num = String(i).padStart(2, '0');
+    files[`docs/f${num}.md`] = `# Heading ${num}\n\nLine with needle ${num}.\n`;
+  }
+  const { adapter } = setup(files);
+  const fullHits = await adapter.searchText!('needle', { scope: 'full', limit: 25 });
+  assert.equal(fullHits.some((h) => h.path === 'mail.msg'), false);
+  assert.equal(fullHits.length, 20);
+  assert.deepEqual(
+    fullHits.map((h) => h.path),
+    Array.from({ length: 20 }, (_, i) => `docs/f${String(i).padStart(2, '0')}.md`)
+  );
+  const capped = await adapter.searchText!('needle', { scope: 'full', limit: 5 });
+  assert.equal(capped.length, 5);
+  assert.deepEqual(
+    capped.map((h) => h.path),
+    Array.from({ length: 5 }, (_, i) => `docs/f${String(i).padStart(2, '0')}.md`)
+  );
+});

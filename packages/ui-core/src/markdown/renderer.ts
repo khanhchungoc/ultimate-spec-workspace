@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -9,6 +10,8 @@ import { highlightCode } from './codeHighlight.ts';
 import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
 import { parseDateValue } from './frontmatter.ts';
+
+const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
 export function escapeHtml(input: string): string {
   return input
@@ -44,11 +47,11 @@ export function isSafeLocalFileUrl(url: string): boolean {
 /**
  * Sanitizes a link href: allows `https:`, `http:`, `mailto:`, `tel:`, safe local
  * `file:///` paths, or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
- * Rejects dangerous schemes (`javascript:`, `vbscript:`, `data:`, remote `file://host/...`) with `#`.
+ * Rejects protocol-relative URLs (`//...`) and dangerous schemes (`javascript:`, `vbscript:`, `data:`, remote `file://host/...`) with `#`.
  */
 export function sanitizeLinkHref(url: string): string {
   const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
-  if (!cleaned) return '#';
+  if (!cleaned || /^[/\\]{2}/.test(cleaned)) return '#';
   const beforeSep = cleaned.split(/[/?#]/, 1)[0];
   const colonIdx = beforeSep.indexOf(':');
   if (colonIdx !== -1) {
@@ -65,11 +68,11 @@ export function sanitizeLinkHref(url: string): string {
 
 /**
  * Sanitizes an image src: allows `https:`, `http:`, safe raster `data:image/*`
- * (excluding `image/svg+xml`), or relative paths. Rejects unsafe schemes with `''`.
+ * (excluding `image/svg+xml`), or relative paths. Rejects protocol-relative URLs and unsafe schemes with `''`.
  */
 export function sanitizeImageSrc(url: string): string {
   const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
-  if (!cleaned) return '';
+  if (!cleaned || /^[/\\]{2}/.test(cleaned)) return '';
   const beforeSep = cleaned.split(/[/?#]/, 1)[0];
   const colonIdx = beforeSep.indexOf(':');
   if (colonIdx !== -1) {
@@ -83,6 +86,127 @@ export function sanitizeImageSrc(url: string): string {
     return '';
   }
   return cleaned;
+}
+
+const ALLOWED_RENDERABLE_TAGS = [
+  'img', 'picture', 'figure', 'figcaption', 'video', 'audio', 'source',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'blockquote', 'pre', 'code',
+  'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'p', 'hr', 'br', 'kbd', 'sub', 'sup', 'mark', 'del', 'ins', 'a',
+  'strong', 'em', 'b', 'i', 'u', 's', 'details', 'summary',
+];
+const ALLOWED_RENDERABLE_TAG_SET = new Set(ALLOWED_RENDERABLE_TAGS);
+const ALLOWED_RENDERABLE_ATTRS = [
+  'src', 'href', 'alt', 'title', 'width', 'height', 'colspan', 'rowspan',
+  'align', 'start', 'type', 'controls', 'open', 'class',
+];
+const ALLOWED_RENDERABLE_ATTR_SET = new Set(ALLOWED_RENDERABLE_ATTRS);
+const FORBIDDEN_CONTAINER_RE =
+  /<(script|style|iframe|object|embed|svg|math|textarea|title|noembed|xmp|noscript|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+
+function decodeHtmlAttrEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (m, body: string) => {
+    const lower = body.toLowerCase();
+    if (lower === 'amp') return '&';
+    if (lower === 'lt') return '<';
+    if (lower === 'gt') return '>';
+    if (lower === 'quot') return '"';
+    if (lower === 'apos') return "'";
+    if (lower === 'colon') return ':';
+    if (lower === 'tab') return '\t';
+    if (lower === 'newline') return '\n';
+    if (lower.startsWith('#x')) {
+      const cp = parseInt(lower.slice(2), 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    }
+    if (lower.startsWith('#')) {
+      const cp = parseInt(lower.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    }
+    return m;
+  });
+}
+
+function sanitizeAllowedTagAttributes(attrSlice: string): string {
+  const parts: string[] = [];
+  let i = 0;
+  const n = attrSlice.length;
+  while (i < n) {
+    while (i < n && /[\s/]/.test(attrSlice[i])) i++;
+    if (i >= n) break;
+    const nameStart = i;
+    while (i < n && !/[\s=/>]/.test(attrSlice[i])) i++;
+    const rawName = attrSlice.slice(nameStart, i);
+    const name = rawName.toLowerCase();
+    while (i < n && /\s/.test(attrSlice[i])) i++;
+    let hasValue = false;
+    let rawVal = '';
+    if (i < n && attrSlice[i] === '=') {
+      hasValue = true;
+      i++;
+      while (i < n && /\s/.test(attrSlice[i])) i++;
+      if (i < n && (attrSlice[i] === '"' || attrSlice[i] === "'")) {
+        const q = attrSlice[i++];
+        const valStart = i;
+        while (i < n && attrSlice[i] !== q) i++;
+        rawVal = attrSlice.slice(valStart, i);
+        if (i < n && attrSlice[i] === q) i++;
+      } else {
+        const valStart = i;
+        while (i < n && !/[\s>]/.test(attrSlice[i])) i++;
+        rawVal = attrSlice.slice(valStart, i);
+      }
+    }
+    if (!name || (!ALLOWED_RENDERABLE_ATTR_SET.has(name) && !/^aria-[a-z-]+$/.test(name))) {
+      continue;
+    }
+    const decoded = decodeHtmlAttrEntities(rawVal);
+    if (name === 'href') {
+      parts.push(`href="${escapeHtml(sanitizeLinkHref(decoded))}"`);
+    } else if (name === 'src') {
+      const safeSrc = sanitizeImageSrc(decoded);
+      if (safeSrc) parts.push(`src="${escapeHtml(safeSrc)}"`);
+    } else if (!hasValue) {
+      parts.push(name);
+    } else {
+      parts.push(`${name}="${escapeHtml(decoded)}"`);
+    }
+  }
+  return parts.length > 0 ? ` ${parts.join(' ')}` : '';
+}
+
+function filterAllowlistedHtml(html: string): string {
+  let clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  let prev = '';
+  for (let pass = 0; pass < 6 && clean !== prev; pass++) {
+    prev = clean;
+    clean = clean.replace(FORBIDDEN_CONTAINER_RE, '');
+  }
+  return clean.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?=[\s/>])[^<>]*)>/g, (_m, slash: string, rawTag: string, attrs: string) => {
+    const tag = rawTag.toLowerCase();
+    if (!ALLOWED_RENDERABLE_TAG_SET.has(tag)) return '';
+    if (slash) return `</${tag}>`;
+    const selfClose = /\/\s*$/.test(attrs);
+    const attrBody = selfClose ? attrs.replace(/\/\s*$/, '') : attrs;
+    const safeAttrs = sanitizeAllowedTagAttributes(attrBody);
+    return `<${tag}${safeAttrs}${selfClose ? ' /' : ''}>`;
+  });
+}
+
+/** Sanitizes renderable HTML snippets while preserving feature tags such as `<u>`, `<br>`, `<img>`, and `<details>`. */
+export function sanitizeRenderableHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+  let intermediate = rawHtml;
+  if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof DOMPurify?.sanitize === 'function') {
+    intermediate = DOMPurify.sanitize(rawHtml, {
+      ALLOWED_TAGS: ALLOWED_RENDERABLE_TAGS,
+      ALLOWED_ATTR: ALLOWED_RENDERABLE_ATTRS,
+      ALLOW_ARIA_ATTR: true,
+      ALLOW_DATA_ATTR: false,
+      KEEP_CONTENT: true,
+    });
+  }
+  return filterAllowlistedHtml(intermediate);
 }
 
 /** Single source for every fenced/code-file block: `<pre class="spec-code">` with syntax colors when the language is known. */
@@ -331,7 +455,7 @@ function renderListNode(
           parts.push(`<h${depth}>${renderInlineMarkdown(headingText, false, linkDefinitions)}</h${depth}>`);
         } else if (child.type === 'html') {
           const rawHtml = getAstSlice(parseSource, child);
-          if (isRenderableHtmlBlock(rawHtml)) parts.push(rawHtml);
+          if (isRenderableHtmlBlock(rawHtml)) parts.push(sanitizeRenderableHtml(rawHtml));
         } else if (child.type === 'definition') {
           // Link definitions are resolved via linkDefinitions and not rendered as visible text.
         } else {
@@ -358,7 +482,7 @@ function renderList(block: SpecBlock): string {
   const rawNormalized = block.raw.replace(/\r\n/g, '\n');
   const rawLines = rawNormalized.split('\n');
   const parseSource = normalizeListIndentationForParsing(rawNormalized);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(parseSource) as any;
+  const tree = listMarkdownParser.parse(parseSource) as any;
   const listNodes = (tree.children ?? []).filter((n: any) => n.type === 'list');
   if (listNodes.length > 0) {
     return listNodes.map((node: any) => renderListNode(node, parseSource, rawLines, block.linkDefinitions, block.startLine)).join('');

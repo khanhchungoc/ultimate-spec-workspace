@@ -107,9 +107,20 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
       indexPromise = (async () => {
         try {
           const parsed = JSON.parse(await fsp.readFile(indexPath, 'utf8'));
-          index = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+          const safeIdx: Record<string, IndexEntry> = Object.create(null);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            for (const key of Object.keys(parsed)) {
+              Object.defineProperty(safeIdx, key, {
+                value: (parsed as Record<string, IndexEntry>)[key],
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              });
+            }
+          }
+          index = safeIdx;
         } catch {
-          index = {}; // Missing or damaged: start empty (files simply get a fresh baseline).
+          index = Object.create(null); // Missing or damaged: start empty (files simply get a fresh baseline).
         }
         if (await pruneExpired(index!)) {
           await markDirty(false);
@@ -303,19 +314,30 @@ export function createReviewedCopyStore(dir: string, opts: ReviewedCopyOptions =
       serial(async () => {
         if (!fromKey || !toKey || fromKey === toKey) return;
         const idx = await loadIndex();
-        let changed = false;
+        const moves: Array<{ oldKey: string; nextKey: string; entry: IndexEntry }> = [];
+        const movingOldKeys = new Set<string>();
         for (const key of Object.keys(idx)) {
           let next: string | null = null;
           if (key === fromKey) next = toKey;
           else if (key.startsWith(`${fromKey}/`)) next = toKey + key.slice(fromKey.length);
           if (next === null) continue;
-          await removeEntry(idx, next); // the destination's old copy is stale
-          const { file, used } = idx[key];
-          idx[next] = { file, used };
-          delete idx[key];
-          changed = true;
+          moves.push({ oldKey: key, nextKey: next, entry: idx[key] });
+          movingOldKeys.add(key);
         }
-        if (changed) await markDirty(false);
+        if (!moves.length) return;
+        const nextKeys = new Set(moves.map((m) => m.nextKey));
+        for (const oldKey of movingOldKeys) {
+          delete idx[oldKey];
+        }
+        for (const nextKey of nextKeys) {
+          if (!movingOldKeys.has(nextKey)) {
+            await removeEntry(idx, nextKey); // Remove pre-existing stale copy not replaced by a moved source file.
+          }
+        }
+        for (const { nextKey, entry } of moves) {
+          idx[nextKey] = entry;
+        }
+        await markDirty(false);
       }),
   };
   return store;

@@ -510,7 +510,11 @@ function pairSimilarRows(
 function isWidthsOnlyTableConfigBlock(block: SpecBlock | undefined): boolean {
   if (!block || block.type !== 'htmlComment') return false;
   const cfg = parseTableConfigComment(block.raw);
-  return Boolean(cfg && (cfg.freezeCols === undefined || cfg.freezeCols === 1));
+  return Boolean(
+    cfg &&
+      (cfg.freezeCols === undefined || cfg.freezeCols === 1) &&
+      (cfg.freezeRows === undefined || cfg.freezeRows === 1)
+  );
 }
 
 function areTableConfigsEquivalentIgnoringWidths(a: SpecBlock, b: SpecBlock): boolean {
@@ -518,7 +522,10 @@ function areTableConfigsEquivalentIgnoringWidths(a: SpecBlock, b: SpecBlock): bo
   const cfgA = parseTableConfigComment(a.raw);
   const cfgB = parseTableConfigComment(b.raw);
   if (!cfgA || !cfgB) return false;
-  return (cfgA.freezeCols ?? 1) === (cfgB.freezeCols ?? 1);
+  return (
+    (cfgA.freezeCols ?? 1) === (cfgB.freezeCols ?? 1) &&
+    (cfgA.freezeRows ?? 1) === (cfgB.freezeRows ?? 1)
+  );
 }
 
 function blockPairScore(a: SpecBlock, b: SpecBlock): number {
@@ -757,6 +764,14 @@ function analyzeSpecDiff(lastReviewedMd: string, currentMd: string) {
 
 export function computeSpecDiff(lastReviewedMd: string, currentMd: string): BlockDiffEntry[] {
   return analyzeSpecDiff(lastReviewedMd, currentMd).entries;
+}
+
+export function computeSpecDiffWithBlocks(
+  lastReviewedMd: string,
+  currentMd: string
+): { entries: BlockDiffEntry[]; oldBlocks: SpecBlock[]; newBlocks: SpecBlock[] } {
+  const { oldBlocks, newBlocks, entries } = analyzeSpecDiff(lastReviewedMd, currentMd);
+  return { entries, oldBlocks, newBlocks };
 }
 
 function findInsertionAnchors(

@@ -1,5 +1,5 @@
-import { computeSpecDiff, type BlockDiffEntry } from './diffEngine.ts';
-import { parseSpecBlocks, type SpecBlock } from '../markdown/parser.ts';
+import { computeSpecDiffWithBlocks, type BlockDiffEntry } from './diffEngine.ts';
+import type { SpecBlock } from '../markdown/parser.ts';
 
 export type FileChangeStatus = 'changed' | 'added' | 'deleted';
 
@@ -120,9 +120,8 @@ export function summarizeFileChanges(
 
   const c = copy.replace(/\r\n/g, '\n');
   const n = current.replace(/\r\n/g, '\n');
-  const entries = computeSpecDiff(c, n);
-  const oldBlocks = parseSpecBlocks(c);
-  const newBlocks = parseSpecBlocks(n);
+  const { entries, oldBlocks, newBlocks } = computeSpecDiffWithBlocks(c, n);
+  if (entries.length === 0) return null;
   const lines = entries.map((e) => describeEntry(e, oldBlocks, newBlocks));
   return {
     path,
