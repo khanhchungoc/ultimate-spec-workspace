@@ -189,25 +189,6 @@ export function getSelectedBlockSlices(
   return slices;
 }
 
-/**
- * Returns `.sb-block.sb-section-hidden` elements lying between `startBlockId` and `endBlockId`
- * (inclusive) in DOM order so callers can auto-expand or include them before cross-block edits.
- */
-export function findHiddenBlocksInRange(
-  docEl: HTMLElement,
-  startBlockId: string,
-  endBlockId: string
-): HTMLElement[] {
-  const allBlocks = Array.from(docEl.querySelectorAll('.sb-block[data-block-id]')) as HTMLElement[];
-  const getId = (el: HTMLElement) => el.dataset?.blockId ?? el.getAttribute?.('data-block-id') ?? '';
-  const startIdx = allBlocks.findIndex((el) => getId(el) === startBlockId);
-  const endIdx = allBlocks.findIndex((el) => getId(el) === endBlockId);
-  if (startIdx < 0 || endIdx < 0) return [];
-  const lo = Math.min(startIdx, endIdx);
-  const hi = Math.max(startIdx, endIdx);
-  return allBlocks.slice(lo, hi + 1).filter((el) => el.classList.contains('sb-section-hidden'));
-}
-
 function stripUiChrome(root: DocumentFragment | HTMLElement): void {
   const els = Array.from(root.querySelectorAll(UI_CHROME_SELECTOR));
   for (const el of els) el.remove();

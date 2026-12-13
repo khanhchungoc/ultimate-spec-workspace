@@ -10,7 +10,6 @@ import {
   getSectionLineRange,
   getSectionMoveTargets,
   moveBlockLines,
-  moveTableRowLines,
   extractMarkdownHeadings,
   parseSpecBlocks,
   replaceFencedBlockContent,
@@ -136,50 +135,6 @@ test('parseSpecBlocks preserves inline markdown, escaped pipes, links, and <br> 
     table.table.rows
   );
   assert.equal(roundTrip, md);
-});
-
-test('moveTableRowLines reorders body rows byte-for-byte in LF and CRLF tables', () => {
-  const md = [
-    '# Spec',
-    '',
-    '| ID | Rule |',
-    '| :--- | :--- |',
-    '| R1 | Keep **bold** |',
-    '| R2 | Keep `a \\| b` |',
-    '| R3 | Last row |',
-  ].join('\n');
-
-  const movedDown = moveTableRowLines(md, 3, 7, 0, 2);
-  assert.equal(
-    movedDown,
-    [
-      '# Spec',
-      '',
-      '| ID | Rule |',
-      '| :--- | :--- |',
-      '| R2 | Keep `a \\| b` |',
-      '| R3 | Last row |',
-      '| R1 | Keep **bold** |',
-    ].join('\n')
-  );
-
-  const crlf = md.replace(/\n/g, '\r\n');
-  const movedUpCrlf = moveTableRowLines(crlf, 3, 7, 2, 0);
-  assert.equal(
-    movedUpCrlf,
-    [
-      '# Spec',
-      '',
-      '| ID | Rule |',
-      '| :--- | :--- |',
-      '| R3 | Last row |',
-      '| R1 | Keep **bold** |',
-      '| R2 | Keep `a \\| b` |',
-    ].join('\r\n')
-  );
-
-  assert.equal(moveTableRowLines(md, 3, 7, 1, 1), md);
-  assert.equal(moveTableRowLines(md, 3, 7, 0, 9), md);
 });
 
 test('getSectionLineRange and getSectionMoveTargets group heading sections and table-config comments', () => {

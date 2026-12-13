@@ -6,7 +6,6 @@ import {
   computeStickyTableHeaderOffset,
   computeStickyTableCellOffset,
   shouldShowStickyTableScrollbar,
-  computeNearestScrollTop,
   computeSettingsPopoverPosition,
   splitFilePath,
   HEADING_ACTIVE_THRESHOLD,
@@ -90,12 +89,6 @@ test('heading threshold: jumped-to heading (at HEADING_JUMP_OFFSET) counts as cu
 test('heading threshold: heading just below the bars is not yet current', () => {
   const below = [{ id: 'a', depth: 1, text: 'A', top: HEADING_ACTIVE_THRESHOLD + 1 }];
   assert.deepEqual(computeActiveHeadingTrail(below, HEADING_ACTIVE_THRESHOLD), []);
-});
-
-test('computeNearestScrollTop only scrolls when the item is outside the view', () => {
-  assert.equal(computeNearestScrollTop(40, 60, 0, 100), null);
-  assert.equal(computeNearestScrollTop(10, 30, 50, 100), 10);
-  assert.equal(computeNearestScrollTop(180, 200, 50, 100), 100);
 });
 
 test('splitFilePath keeps the file name separate from the directory', () => {

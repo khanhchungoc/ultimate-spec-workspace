@@ -83,11 +83,9 @@ import {
   type HtmlReviewMark,
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
-import { wrapHighlighted } from './highlightedTextarea.ts';
 import type { CodeFileView } from './codeFileView.ts';
-import { highlightMarkdownSource } from '../markdown/codeHighlight.ts';
 import { isGherkinBlock } from '../markdown/gherkin.ts';
-import { parseGherkinToTable, serializeTableToGherkin, type ParsedGherkinTable } from '../markdown/gherkinTable.ts';
+import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
 import { pulseElement } from './motion.ts';
 import {
   acceptBlockDiff,
@@ -111,7 +109,6 @@ import {
   formatQuoteForChat,
   getSectionLineRange,
   getSectionMoveTargets,
-  isLayoutWrapperRaw,
   isRenderableHtmlBlock,
   moveBlockLines,
   parseSpecBlocks,
@@ -125,7 +122,6 @@ import {
   escapeHtml,
   parseYamlFrontmatter,
   renderBlockHtml,
-  renderFrontmatterValueHtml,
   renderCodeBlockHtml,
   renderInlineMarkdown,
   renderMarkdownDocument,
@@ -199,7 +195,6 @@ import { createNavigationHistory } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
-  computeNearestScrollTop,
   headingJumpOffset,
   STICKY_BREADCRUMB_HEIGHT,
   splitFilePath,
@@ -216,7 +211,6 @@ import {
   editCommentInMarkdown,
   editReplyInMarkdown,
   extractDocumentComments,
-  isSpecCommentRaw,
   setCommentStatusInMarkdown,
   type CommentTarget,
   type SpecCommentItem,
@@ -643,7 +637,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let panelHistoryOpen = true;
   let detailsCollapsed = false;
   let rawFrontmatter = false;
-  let activeOutlineId = '';
   let hasRightPanelContent = false;
   let activeOutlineHostEl: HTMLElement | null = null;
   let activeCommentsHostEl: HTMLElement | null = null;
@@ -1870,9 +1863,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tabBtn.classList.toggle('is-active', isSelected);
       tabBtn.tabIndex = isSelected ? 0 : -1;
     });
-    if (visible && rightPanelTab === 'outline') {
-      setActiveOutlineItem(activeOutlineId, true);
-    }
   }
 
   function setRightPanelCollapsed(collapsed: boolean) {
@@ -3351,44 +3341,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // Page jumps (outline, breadcrumbs, links) land headings below the sticky bars.
   document.documentElement.style.scrollPaddingTop = `${headingJumpOffset(!hideHeadingBar)}px`;
 
-  /**
-   * Marks the outline item for the current heading (same id that drives the
-   * heading breadcrumbs) and keeps it visible by scrolling the panel pane only.
-   */
-  function setActiveOutlineItem(headingId: string, force = false) {
-    if (!force && headingId === activeOutlineId) return;
-    activeOutlineId = headingId;
-    const listEls = container.querySelectorAll<HTMLElement>('.sb-outline-list');
-    if (listEls.length === 0) return;
-    const rightPanelList = activeOutlineHostEl?.querySelector('.sb-outline-list') as HTMLElement | null;
-    let activeItem: HTMLElement | null = null;
-    listEls.forEach((listEl) => {
-      listEl.querySelectorAll<HTMLElement>('.sb-outline-item').forEach((item) => {
-        const isActive = Boolean(headingId) && item.dataset.outlineId === headingId;
-        item.classList.toggle('is-active', isActive);
-        if (isActive) {
-          item.setAttribute('aria-current', 'location');
-          if (listEl === rightPanelList) {
-            activeItem = item;
-          }
-        } else {
-          item.removeAttribute('aria-current');
-        }
-      });
-    });
-    const item = activeItem as HTMLElement | null;
-    const paneEl = activeOutlineHostEl;
-    if (!item || !paneEl || paneEl.clientHeight === 0) return;
-    const itemTop = item.getBoundingClientRect().top - paneEl.getBoundingClientRect().top + paneEl.scrollTop;
-    const next = computeNearestScrollTop(
-      itemTop,
-      itemTop + item.offsetHeight,
-      paneEl.scrollTop,
-      paneEl.clientHeight
-    );
-    if (next !== null) paneEl.scrollTop = next;
-  }
-
   function syncStickyTableScrollbar(wrapEl: HTMLElement, hiddenBySection: boolean, viewportBottom = window.innerHeight) {
     let bar = wrapEl.nextElementSibling as HTMLElement | null;
     if (!bar || !bar.classList.contains('sb-table-sticky-scroll')) {
@@ -3656,7 +3608,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
-    setActiveOutlineItem(currentHeadingId);
     fileBrowser.setActiveHeading(currentOutlineSlug);
 
     const stickyTopY = breadcrumbsEl.hidden
@@ -6085,41 +6036,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return { startLine: block.startLine, endLine: block.endLine };
   }
 
-  function insertRowBelow(afterLine: number) {
-    if (!activePath) return;
-    if (activeEditor) {
-      activeEditor.handle.commit();
-    }
-    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
-    const lines = currentText.split(/\r?\n/);
-    const idx = Math.min(lines.length, Math.max(0, afterLine));
-    const next = [...lines.slice(0, idx), '', 'New row', ...lines.slice(idx)];
-    applyDocumentMutation(next.join(eol));
-    recomputeDiffs();
-    updateSaveUi();
-    renderDocument();
-
-    const refreshedBlocks = getParsedBlocks(currentText);
-    const targetIdx = refreshedBlocks.findIndex((b) => b.startLine >= idx + 1);
-    if (targetIdx >= 0) {
-      const targetBlock = refreshedBlocks[targetIdx];
-      const targetEl = docEl.querySelector(
-        `[data-block-id="${CSS.escape(targetBlock.id)}"]`
-      ) as HTMLElement | null;
-      if (targetEl) {
-        openBlockEditor(targetEl, refreshedBlocks, targetIdx);
-        const editable = targetEl.querySelector('.sb-seamless-editable') as HTMLElement | null;
-        if (editable && typeof window.getSelection === 'function') {
-          const sel = window.getSelection();
-          const range = document.createRange();
-          range.selectNodeContents(editable);
-          sel?.removeAllRanges();
-          sel?.addRange(range);
-        }
-      }
-    }
-  }
-
   function insertTableAfterLine(afterLine: number) {
     if (!activePath) return;
     const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
@@ -7675,12 +7591,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onOpenHistory: () => openHistoryView(),
           onSearchFolder: searchInFolder,
-          onCreateFolder: (name, parentId) => {
-            updateBookmarkSettings((cur) => ({
-              ...cur,
-              bookmarkFolders: addFolder(cur.bookmarkFolders ?? [], name, parentId).folders,
-            }));
-          },
           onRenameBookmark: (id, name) => {
             updateBookmarkSettings((cur) => ({
               ...cur,
@@ -8690,30 +8600,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function buildOutlineList(outlineHeadings: Array<{ id: string; depth: number; title: string }>): HTMLElement {
-    const listEl = document.createElement('div');
-    listEl.className = 'sb-outline-list';
-
-    for (const h of outlineHeadings) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sb-outline-item';
-      btn.setAttribute('data-depth', String(h.depth));
-      btn.dataset.outlineId = h.id;
-      btn.textContent = h.title;
-      btn.title = h.title;
-      btn.addEventListener('click', () => {
-        const target = docEl.querySelector(`[data-block-id="${CSS.escape(h.id)}"]`) as HTMLElement | null;
-        if (!target) return;
-        revealIfSectionHidden(target);
-        scrollHeadingIntoView(target);
-      });
-      listEl.appendChild(btn);
-    }
-
-    return listEl;
-  }
-
   /** Remembers where the page and every scrolled parent of the document are; the returned function puts them back. */
   function captureScrollPositions(): () => void {
     const saved: Array<[Element, number]> = [];
@@ -9301,8 +9187,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (showHistory && panelHistoryOpen && !rightPanelEl.hidden && rightPanelTab === 'outline') {
       void ensureHistoryPanelForActiveFile(true);
     }
-
-    setActiveOutlineItem(activeOutlineId, true);
   }
 
   let brokenLinkCheckGen = 0;

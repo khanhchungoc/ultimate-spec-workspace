@@ -8,7 +8,6 @@ import {
   getSectionLineRange,
   getSectionMoveTargets,
   moveBlockLines,
-  moveTableRowLines,
   parseSpecBlocks,
 } from '../src/markdown/parser.ts';
 import { computeSpecDiff } from '../src/diff/diffEngine.ts';
@@ -283,14 +282,6 @@ test('moving a section or table row and moving it back produces zero diff', () =
   const movedSecBack = moveBlockLines(movedSec, secARange2.startLine, secARange2.endLine, secATargets2.upAfterLine!);
   assert.equal(movedSecBack, md);
   assert.equal(computeSpecDiff(md, movedSecBack).length, 0);
-
-  const tbl = b1.find((b) => b.type === 'table')!;
-  const movedRow = moveTableRowLines(md, tbl.startLine, tbl.endLine, 0, 1);
-  assert.notEqual(movedRow, md);
-
-  const movedRowBack = moveTableRowLines(movedRow, tbl.startLine, tbl.endLine, 1, 0);
-  assert.equal(movedRowBack, md);
-  assert.equal(computeSpecDiff(md, movedRowBack).length, 0);
 });
 
 test('front matter tags get a stable colour and status values a lozenge tone', () => {
