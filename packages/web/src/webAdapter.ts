@@ -492,21 +492,22 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     });
     const hits: TextHit[] = [];
     let scanned = 0;
+    const SEARCH_CONCURRENCY = 8;
 
-    for (const path of files) {
-      if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
-
+    const scanCandidate = async (path: string): Promise<{ counted: boolean; fileHits: TextHit[] }> => {
       let bytes: Uint8Array;
       try {
         const info = await store.info(path);
-        if (!info || info.size > MAX_SEARCH_FILE_BYTES) continue;
+        if (!info || info.size > MAX_SEARCH_FILE_BYTES) return { counted: false, fileHits: [] };
         bytes = await store.readBytes(path);
       } catch {
-        continue;
+        return { counted: false, fileHits: [] };
       }
-      if (bytes.length > MAX_SEARCH_FILE_BYTES || hasNullByte(bytes)) continue;
-      scanned++;
+      if (bytes.length > MAX_SEARCH_FILE_BYTES || hasNullByte(bytes)) {
+        return { counted: false, fileHits: [] };
+      }
 
+      const fileHits: TextHit[] = [];
       const text = decoder.decode(bytes);
       const lines = text.split(/\r?\n/);
       const trackHeadings = isMarkdownDoc(path);
@@ -545,6 +546,24 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             snippet: formatSnippet(line),
           };
           if (currentHeadingSlug) hit.headingSlug = currentHeadingSlug;
+          fileHits.push(hit);
+          if (fileHits.length >= limit) break;
+        }
+      }
+
+      return { counted: true, fileHits };
+    };
+
+    for (let idx = 0; idx < files.length; ) {
+      if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
+      const batchSize = Math.min(SEARCH_CONCURRENCY, files.length - idx, Math.max(1, MAX_SEARCH_FILES - scanned));
+      const batch = files.slice(idx, idx + batchSize);
+      idx += batchSize;
+      const results = await Promise.all(batch.map((path) => scanCandidate(path)));
+      for (const res of results) {
+        if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
+        if (res.counted) scanned++;
+        for (const hit of res.fileHits) {
           hits.push(hit);
           if (hits.length >= limit) break;
         }

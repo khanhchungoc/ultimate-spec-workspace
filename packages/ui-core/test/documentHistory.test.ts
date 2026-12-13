@@ -223,3 +223,23 @@ test('documentHistory keeps only maxRamEntries in RAM while tracking total steps
   assert.equal(history.total(), 4);
   assert.equal(history.globalIndex(), 3);
 });
+
+test('documentHistory applyWindow and reconcileDiskBounds preserve bounds and trim stale redo entries after disk truncation', () => {
+  const history = createDocumentHistory(4, { maxRamEntries: 3 });
+  history.reset('v0');
+  assert.equal(
+    history.applyWindow(
+      { entries: ['v2', 'v3', 'v4'], startIndex: 2, index: 3, total: 6 },
+      'v3'
+    ),
+    true
+  );
+  assert.ok(history.total() <= 4);
+  assert.ok(history.globalIndex() >= 0 && history.globalIndex() < history.total());
+
+  history.applyWindow({ entries: ['v1', 'v2', 'v3'], startIndex: 1, index: 1, total: 4 }, 'v1');
+  history.reconcileDiskBounds(2, 1);
+  assert.equal(history.total(), 2);
+  assert.equal(history.globalIndex(), 1);
+  assert.equal(history.canRedo(), false);
+});

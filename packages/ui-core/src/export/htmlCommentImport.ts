@@ -6,6 +6,8 @@ import {
   serializeCommentMarkdown,
   setCommentStatusInMarkdown,
   type CommentStatus,
+  type CommentTarget,
+  type CommentTargetKind,
   type ParsedComment,
   type SpecCommentItem,
 } from '../markdown/comments.ts';
@@ -77,6 +79,33 @@ function normalizeComparableText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+const IMPORT_COMMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/;
+const VALID_IMPORT_TARGET_KINDS = new Set<CommentTargetKind>([
+  'text',
+  'section',
+  'line',
+  'table',
+  'tableRow',
+  'tableCell',
+  'block',
+]);
+
+function sanitizeImportedTarget(raw: unknown): CommentTarget | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.kind !== 'string' || !VALID_IMPORT_TARGET_KINDS.has(obj.kind as CommentTargetKind)) {
+    return undefined;
+  }
+  const out: CommentTarget = { kind: obj.kind as CommentTargetKind };
+  if (typeof obj.quote === 'string') out.quote = obj.quote;
+  if (typeof obj.endQuote === 'string') out.endQuote = obj.endQuote;
+  if (typeof obj.occ === 'number' && Number.isInteger(obj.occ) && obj.occ >= 0) out.occ = obj.occ;
+  if (typeof obj.line === 'number' && Number.isInteger(obj.line) && obj.line >= 0) out.line = obj.line;
+  if (typeof obj.row === 'number' && Number.isInteger(obj.row) && obj.row >= 0) out.row = obj.row;
+  if (typeof obj.col === 'number' && Number.isInteger(obj.col) && obj.col >= 0) out.col = obj.col;
+  return out;
+}
+
 /** Extracts and validates the embedded Spec Browser export JSON payload from an HTML file. */
 export function extractExportPayloadFromHtml(html: string): ExtractPayloadResult {
   if (typeof html !== 'string' || !html.trim()) {
@@ -137,13 +166,14 @@ export function extractExportPayloadFromHtml(html: string): ExtractPayloadResult
           .filter((r): r is { text: string; author?: string } => Boolean(r && r.text))
       : [];
 
+    const rawId = typeof item.id === 'string' ? item.id.trim() : '';
     cleanComments.push({
-      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : createCommentId(),
+      id: IMPORT_COMMENT_ID_RE.test(rawId) ? rawId : createCommentId(),
       status: item.status === 'resolved' ? 'resolved' : 'open',
       text,
       author: typeof item.author === 'string' ? item.author.trim() || undefined : undefined,
       replies,
-      target: item.target,
+      target: sanitizeImportedTarget(item.target),
       anchorBlockIndex: typeof item.anchorBlockIndex === 'number' ? item.anchorBlockIndex : undefined,
       anchorHeading: typeof item.anchorHeading === 'string' ? item.anchorHeading : undefined,
       anchorSnippet: typeof item.anchorSnippet === 'string' ? item.anchorSnippet : undefined,
@@ -322,39 +352,7 @@ export function applyHtmlCommentImport(
   let nextMd = currentMarkdown;
   const importedItemsForChat: ImportedChatItem[] = [];
 
-  // 1. Apply updates to existing comments (re-resolve blockId by comment id each step).
-  for (const upd of plan.updates) {
-    const currentBlocks = parseSpecBlocks(nextMd);
-    const live = extractDocumentComments(currentBlocks).find((c) => c.id === upd.commentId);
-    if (!live) continue;
-
-    let blockId = live.blockId;
-    for (const reply of upd.addedReplies) {
-      nextMd = addReplyInMarkdown(nextMd, blockId, reply);
-      const refreshed = extractDocumentComments(parseSpecBlocks(nextMd)).find(
-        (c) => c.id === upd.commentId
-      );
-      if (refreshed) blockId = refreshed.blockId;
-      importedItemsForChat.push({
-        kind: 'reply',
-        line: live.targetLineRange?.startLine ?? live.startLine,
-        text: reply,
-        quote: live.target?.quote,
-      });
-    }
-
-    if (upd.nextStatus) {
-      nextMd = setCommentStatusInMarkdown(nextMd, blockId, upd.nextStatus);
-      importedItemsForChat.push({
-        kind: 'status',
-        line: live.targetLineRange?.startLine ?? live.startLine,
-        text: `Marked comment "${live.text.slice(0, 80)}" as ${upd.nextStatus}.`,
-        quote: live.target?.quote,
-      });
-    }
-  }
-
-  // 2. Insert new comments in descending line order so earlier line indices do not shift.
+  // 1. Insert new comments first in descending line order against the base line numbers.
   if (plan.newComments.length > 0) {
     const eol = nextMd.includes('\r\n') ? '\r\n' : '\n';
     const lines = nextMd.split(/\r\n|\n/);
@@ -388,6 +386,38 @@ export function applyHtmlCommentImport(
     }
 
     nextMd = lines.join(eol);
+  }
+
+  // 2. Apply updates to existing comments second (re-resolves each blockId live by comment id).
+  for (const upd of plan.updates) {
+    const currentBlocks = parseSpecBlocks(nextMd);
+    const live = extractDocumentComments(currentBlocks).find((c) => c.id === upd.commentId);
+    if (!live) continue;
+
+    let blockId = live.blockId;
+    for (const reply of upd.addedReplies) {
+      nextMd = addReplyInMarkdown(nextMd, blockId, reply);
+      const refreshed = extractDocumentComments(parseSpecBlocks(nextMd)).find(
+        (c) => c.id === upd.commentId
+      );
+      if (refreshed) blockId = refreshed.blockId;
+      importedItemsForChat.push({
+        kind: 'reply',
+        line: live.targetLineRange?.startLine ?? live.startLine,
+        text: reply,
+        quote: live.target?.quote,
+      });
+    }
+
+    if (upd.nextStatus) {
+      nextMd = setCommentStatusInMarkdown(nextMd, blockId, upd.nextStatus);
+      importedItemsForChat.push({
+        kind: 'status',
+        line: live.targetLineRange?.startLine ?? live.startLine,
+        text: `Marked comment "${live.text.slice(0, 80)}" as ${upd.nextStatus}.`,
+        quote: live.target?.quote,
+      });
+    }
   }
 
   return {

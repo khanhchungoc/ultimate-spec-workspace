@@ -15,6 +15,7 @@ import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
 } from '../diagrams/ultimateDiagram/renderer.ts';
+import { injectSandboxCsp } from '../diagrams/htmlPreview.ts';
 import { EXPORT_CHROME_CSS } from './exportStyles.ts';
 import { buildExportViewerScript } from './exportViewerScript.ts';
 import {
@@ -206,7 +207,7 @@ async function renderExportDiagramBlock(
         ),
       };
     }
-    const viewOnlyHtml = injectViewOnlyDiagramCss(rawHtml);
+    const viewOnlyHtml = injectViewOnlyDiagramCss(injectSandboxCsp(rawHtml));
     return {
       counted: true,
       html: buildDiagramCardHtml(
@@ -243,7 +244,7 @@ async function renderExportDiagramBlock(
         title: descriptor.title,
         theme: 'light',
       });
-      const viewOnlyHtml = injectViewOnlyDiagramCss(built.html);
+      const viewOnlyHtml = injectViewOnlyDiagramCss(injectSandboxCsp(built.html));
       return {
         counted: true,
         html: buildDiagramCardHtml(
