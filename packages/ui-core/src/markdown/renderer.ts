@@ -576,10 +576,6 @@ function formatCommentPillLabel(raw: string): string {
   return /^\s*<!--/.test(raw) ? 'Comment' : 'HTML';
 }
 
-function isTableConfigComment(raw: string): boolean {
-  return Boolean(parseTableConfigComment(raw)) || /table-config:/i.test(raw);
-}
-
 export interface FrontmatterEntry {
   key: string;
   items?: string[];

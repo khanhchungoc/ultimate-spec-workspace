@@ -83,7 +83,7 @@ async function pruneExpiredInStore(store: IDBObjectStore, now: number): Promise<
   for (const old of expiredKeys) await request(store.delete(old));
 }
 
-export async function clearAllReviewedCopies(): Promise<void> {
+async function clearAllReviewedCopies(): Promise<void> {
   try {
     const db = await open();
     try {

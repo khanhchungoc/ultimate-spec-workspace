@@ -193,34 +193,6 @@ export function moveBlockLines(
   return next.join(eol);
 }
 
-/**
- * Moves a single body row inside a Markdown table while keeping untouched lines byte-for-byte identical.
- */
-export function moveTableRowLines(
-  originalText: string,
-  tableStartLine: number,
-  tableEndLine: number,
-  fromRowIdx: number,
-  toRowIdx: number
-): string {
-  if (fromRowIdx === toRowIdx || fromRowIdx < 0 || toRowIdx < 0) {
-    return originalText;
-  }
-  const eol = originalText.includes('\r\n') ? '\r\n' : '\n';
-  const lines = originalText.split(/\r?\n/);
-  const bodyStartIdx = tableStartLine + 1; // 0-based index of first body row (after header + separator)
-  const bodyEndExclusive = Math.min(lines.length, tableEndLine);
-  const bodyCount = bodyEndExclusive - bodyStartIdx;
-  if (bodyCount <= 1 || fromRowIdx >= bodyCount || toRowIdx >= bodyCount) {
-    return originalText;
-  }
-  const bodyLines = lines.slice(bodyStartIdx, bodyEndExclusive);
-  const [moved] = bodyLines.splice(fromRowIdx, 1);
-  bodyLines.splice(toRowIdx, 0, moved);
-  const next = [...lines.slice(0, bodyStartIdx), ...bodyLines, ...lines.slice(bodyEndExclusive)];
-  return next.join(eol);
-}
-
 function isTableConfigForNextBlock(blocks: SpecBlock[], idx: number): boolean {
   const block = blocks[idx];
   const next = blocks[idx + 1];
@@ -751,11 +723,6 @@ export function parseSpecBlocks(text: string): SpecBlock[] {
 
   markDetailsBlocks(blocks);
   return blocks;
-}
-
-/** A lone open or close layout tag (`<div align="center">`, `</div>`): wraps blocks, shows nothing itself. */
-export function isLayoutWrapperRaw(raw: string): boolean {
-  return /^\s*<\/?(div|center|section|article|header|footer|main|span)(\s[^>]*)?>\s*$/i.test(raw);
 }
 
 const RENDERABLE_HTML_TAG_RE =

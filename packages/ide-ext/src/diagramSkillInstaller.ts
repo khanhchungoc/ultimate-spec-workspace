@@ -133,42 +133,6 @@ function lstatSafe(target: string): fs.Stats | null {
   }
 }
 
-export function detectInstalledSkill(homeDir: string = os.homedir()): {
-  anyInstalled: boolean;
-  allCurrentOrNewer: boolean;
-  allSymlinked: boolean;
-  lowestInstalledVersion: string | null;
-} {
-  const dests = getUserSkillDestinations(homeDir);
-  let installed = 0;
-  let symlinks = 0;
-  let lowest: string | null = null;
-
-  for (const rt of ALL_SKILL_RUNTIMES) {
-    const dest = dests[rt];
-    const st = lstatSafe(dest);
-    if (!st) continue;
-    installed++;
-    if (st.isSymbolicLink()) {
-      symlinks++;
-      continue;
-    }
-    const ver = readSkillVersion(dest);
-    if (ver) {
-      if (lowest === null || (compareSemver(ver, lowest) ?? 0) < 0) {
-        lowest = ver;
-      }
-    }
-  }
-
-  return {
-    anyInstalled: installed > 0,
-    allCurrentOrNewer: false,
-    allSymlinked: installed > 0 && symlinks === installed,
-    lowestInstalledVersion: lowest,
-  };
-}
-
 export function decideSkillPrompt(
   bundledVersion: string | null,
   state: SkillInstallState,

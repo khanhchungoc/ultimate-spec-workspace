@@ -3,7 +3,6 @@ import { parseLocalMarkdownLink } from './linkSlicer.ts';
 
 /** Keys whose values are labels or lozenges (tags like `c4` are not file names), never references to another file. */
 const NO_LINK_KEYS = /^(title|status|state|stage|priority|tags?|labels?|keywords?|categor(y|ies))$/i;
-const MARKDOWN_RE = /\.(md|markdown)$/i;
 const FILE_EXT_RE = /\.[a-z0-9]{1,10}$/i;
 const SHOWN_OTHERS = 4;
 

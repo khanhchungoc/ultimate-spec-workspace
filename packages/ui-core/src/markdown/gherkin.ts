@@ -159,25 +159,6 @@ export function gherkinLineInnerHtml(line: string, meta: GherkinLineMeta, enable
   return highlightGherkinInline(line, enableLinks);
 }
 
-function lineHtml(
-  line: string,
-  phase: StepPhase,
-  inDocString: boolean,
-  enableLinks: boolean
-): { html: string; phase: StepPhase; inDocString: boolean } {
-  const meta = analyzeGherkinLine(line, phase, inDocString);
-  const inner = gherkinLineInnerHtml(line, meta, enableLinks);
-  const extraCls =
-    (meta.isHeading ? ' gh-heading' : '') +
-    (meta.sectionStart ? ' gh-section-start' : '') +
-    (meta.lineClass === 'gh-table-row' ? ' gh-table-row' : '');
-  return {
-    html: `<div class="gh-line${extraCls}" style="--gh-indent:${meta.indent}ch">${inner || '<br>'}</div>`,
-    phase: meta.phase,
-    inDocString: meta.inDocString,
-  };
-}
-
 function parseGherkinTableRow(line: string): string[] {
   const trimmed = line.trim();
   const inner = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;

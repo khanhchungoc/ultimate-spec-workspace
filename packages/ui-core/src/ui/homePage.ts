@@ -14,7 +14,6 @@ export interface HomePageHost {
   onOpenFile(relPath: string): void;
   onOpenHistory?(): void;
   onSearchFolder?(path: string): void;
-  onCreateFolder?(name: string, parentId?: string): void;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
   onMoveBookmark?(id: string, targetFolderId?: string): void;
@@ -35,7 +34,6 @@ export interface HomePageRenderOptions {
   collapsedFolderIds?: ReadonlySet<string>;
   showBookmarkActions?: boolean;
   showFolderSearch?: boolean;
-  showCreateFolder?: boolean;
   showOpenHistory?: boolean;
 }
 
@@ -138,9 +136,6 @@ function renderHomeTreeNodes(
 
 /** Pure, XSS-safe HTML renderer for the Home page. */
 export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptions = {}): string {
-  const byId = new Map<string, Bookmark>();
-  for (const b of data.bookmarks) byId.set(b.id, b);
-
   const recentFiles = data.knownPaths.size > 0
     ? data.recentFiles.filter((p) => data.knownPaths.has(p))
     : [...data.recentFiles];
@@ -214,7 +209,6 @@ export function mountHomePage(
       collapsedFolderIds,
       showBookmarkActions: Boolean(host.onRemoveBookmark),
       showFolderSearch: Boolean(host.onSearchFolder),
-      showCreateFolder: Boolean(host.onCreateFolder),
       showOpenHistory: Boolean(host.onOpenHistory),
     });
   }
