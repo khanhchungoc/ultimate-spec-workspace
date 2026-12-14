@@ -1,7 +1,11 @@
 import { serializeTableMarkdown, type SpecBlock } from '../markdown/parser.ts';
 import { caretRangeNearPoint } from './caretFromPoint.ts';
 import { renderInlineMarkdown } from '../markdown/renderer.ts';
-import { inlineNodeToMarkdown, parseTsvClipboard } from '../markdown/richSerializer.ts';
+import {
+  inlineNodeToMarkdown,
+  parseTsvClipboard,
+  replaceInlineImagesWithEditableLinks,
+} from '../markdown/richSerializer.ts';
 import {
   convertClipboardToMarkdown,
   extractClipboardImages,
@@ -930,6 +934,7 @@ export function mountTableEditor(
     });
 
     gridWrap.insertBefore(table, statusEl);
+    replaceInlineImagesWithEditableLinks(table);
     callbacks.onContentRendered?.(table);
     applyEditStickyOffsets();
     {
@@ -2230,6 +2235,7 @@ export function mountTableEditor(
       }
       if (lastInserted) {
         range.insertNode(frag);
+        replaceInlineImagesWithEditableLinks(inCell);
         callbacks.onContentRendered?.(inCell);
       } else {
         const txt = document.createTextNode(md);
