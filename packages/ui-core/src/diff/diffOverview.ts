@@ -93,8 +93,12 @@ function makeLabel(kind: OverviewKind, el: Element): string {
   return short ? `${KIND_LABEL[kind]}: ${short}` : KIND_LABEL[kind];
 }
 
-export function createDiffOverview(opts: { scrollEl: HTMLElement; contentEl: HTMLElement }): DiffOverviewController {
-  const { scrollEl, contentEl } = opts;
+export function createDiffOverview(opts: {
+  scrollEl: HTMLElement;
+  contentEl: HTMLElement;
+  onJump?: (el: HTMLElement) => void;
+}): DiffOverviewController {
+  const { scrollEl, contentEl, onJump } = opts;
   const doc = scrollEl.ownerDocument;
   const win = doc.defaultView ?? window;
   const strip = doc.createElement('nav');
@@ -202,7 +206,12 @@ export function createDiffOverview(opts: { scrollEl: HTMLElement; contentEl: HTM
   function onClick(e: Event): void {
     const btn = (e.target as Element).closest<HTMLElement>('.sb-diff-overview-tick');
     const el = btn ? elements[Number(btn.dataset.index)] : undefined;
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (!el) return;
+    if (onJump) {
+      onJump(el as HTMLElement);
+    } else {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   }
 
   strip.addEventListener('click', onClick);

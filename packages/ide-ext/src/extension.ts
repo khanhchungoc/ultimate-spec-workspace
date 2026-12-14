@@ -6,6 +6,7 @@ import * as os from 'os';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
+import { createExternalChangeTracker, isChatEditingDiffScheme } from './chatDiffIntercept';
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry, selectReusablePanel } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
@@ -146,11 +147,14 @@ const PROTECTED_CONFIG_DIRS = new Set(['.git', '.vscode']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
 const recentlySaved = new Map<string, number>();
+/** Markdown files modified outside Spec Browser (for example by AI chat) awaiting diff view on re-open. */
+const externalMarkdownChanges = createExternalChangeTracker();
 const savedKey = (resolvedPath: string) =>
   process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
 
 function markRecentlySaved(resolvedPath: string) {
   recentlySaved.set(savedKey(resolvedPath), Date.now());
+  externalMarkdownChanges.clear(normalizeFsKey(resolvedPath));
 }
 
 function wasRecentlySaved(resolvedPath: string): boolean {
@@ -1517,8 +1521,8 @@ function bindSpecBrowserWebview(
             if (isTextSpec) {
               const [textRes, reviewedRes] = await Promise.all([
                 fs.promises.readFile(target.resolved, 'utf8').catch(() => undefined),
-                settings.outsideChangeHighlights === true && ext === '.md' && reviewedCopies
-                  ? Promise.resolve(reviewedCopies.get(target.resolved)).catch(() => undefined)
+                settings.outsideChangeHighlights === true && ext === '.md' && reviewedCopies && activePath
+                  ? Promise.resolve(reviewedCopies.get(activePath)).catch(() => undefined)
                   : Promise.resolve(undefined),
               ]);
               initialFileText = textRes;
@@ -3478,6 +3482,11 @@ export function activate(context: vscode.ExtensionContext) {
       specFilesView?.treeChanged();
       return;
     }
+    if (uri.fsPath.toLowerCase().endsWith('.md')) {
+      const fsKey = normalizeFsKey(uri.fsPath);
+      if (kind === 'deleted') externalMarkdownChanges.clear(fsKey);
+      else externalMarkdownChanges.markChanged(fsKey);
+    }
     watcherBatcher.push(rel, kind);
   };
 
@@ -3543,10 +3552,15 @@ export function activate(context: vscode.ExtensionContext) {
       // Files opened from outside Spec Explorer (such as agent chat, IDE Explorer, or Quick Open)
       // open in a new tab when not already open, even when single-tab reuse is enabled.
       const owner = isExternal ? undefined : reviewOwner;
+      const shouldCompareExternal =
+        !isExternal && relPath.toLowerCase().endsWith('.md') && externalMarkdownChanges.has(fsKey);
       if (owner && owner !== webviewPanel && tryRevealPanel(owner, undefined, false)) {
         const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
         pendingHeadingByPath.delete(fsKey);
-        postToSpec(owner, { type: 'switchFile', path: relPath, headingSlug });
+        const compareOpts = shouldCompareExternal && externalMarkdownChanges.consume(fsKey)
+          ? { compareHead: true }
+          : undefined;
+        postToSpec(owner, { type: 'switchFile', path: relPath, headingSlug, ...(compareOpts ? { opts: compareOpts } : {}) });
         setTimeout(() => webviewPanel.dispose(), 0);
         return;
       }
@@ -3556,8 +3570,16 @@ export function activate(context: vscode.ExtensionContext) {
         if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel && tryRevealPanel(alreadyOpen, undefined, false)) {
           const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
           pendingHeadingByPath.delete(fsKey);
-          if (headingSlug) {
-            postToSpec(alreadyOpen, { type: 'switchFile', path: relPath, headingSlug });
+          const compareOpts = shouldCompareExternal && externalMarkdownChanges.consume(fsKey)
+            ? { compareHead: true }
+            : undefined;
+          if (headingSlug || compareOpts) {
+            postToSpec(alreadyOpen, {
+              type: 'switchFile',
+              path: relPath,
+              headingSlug,
+              ...(compareOpts ? { opts: compareOpts } : {}),
+            });
           }
           setTimeout(() => webviewPanel.dispose(), 0);
           return;
@@ -3612,9 +3634,52 @@ export function activate(context: vscode.ExtensionContext) {
     saved: () => context.globalState.get<SavedBreadcrumb>(crumbState),
     save: (state) => context.globalState.update(crumbState, state),
   });
+  const handledChatDiffTabs = new WeakSet<vscode.Tab>();
+  async function maybeRedirectChatDiffTab() {
+    const tab = vscode.window.tabGroups.activeTabGroup?.activeTab;
+    if (!tab || handledChatDiffTabs.has(tab)) return;
+    const input = tab.input;
+    if (!(input instanceof vscode.TabInputTextDiff)) return;
+    if (!isChatEditingDiffScheme(input.original.scheme)) return;
+    if (input.modified.scheme !== 'file' || !input.modified.fsPath.toLowerCase().endsWith('.md')) return;
+    const root = primaryRoot();
+    const relPath = toWorkspaceRelPath(input.modified, root);
+    if (!relPath) return;
+    const target = resolveWorkspacePath(relPath, root);
+    if (!target) return;
+    handledChatDiffTabs.add(tab);
+
+    let compareBaseText: string | undefined;
+    try {
+      const origDoc = await vscode.workspace.openTextDocument(input.original);
+      compareBaseText = origDoc.getText();
+    } catch {
+      // Fall back to Git HEAD compare if the chat snapshot document cannot be read.
+    }
+
+    const fsKey = normalizeFsKey(target.resolved);
+    externalMarkdownChanges.clear(fsKey);
+    await openSpecFileInNewTab(context, target, relPath, null);
+    const panel =
+      (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
+      specTabRegistry.findByFile(fsKey) ??
+      getReusableSpecPanel(vscode.ViewColumn.One);
+    if (panel) {
+      postToSpec(panel, {
+        type: 'switchFile',
+        path: relPath,
+        headingSlug: null,
+        opts: compareBaseText !== undefined
+          ? { compareHead: true, compareBaseText, compareLabel: 'Before AI edit' }
+          : { compareHead: true },
+      });
+    }
+  }
+
   const onTabChange = () => {
     syncActiveDefaultViewer();
     void breadcrumbToggle.sync();
+    void maybeRedirectChatDiffTab();
   };
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabChange),
@@ -3650,11 +3715,13 @@ export function activate(context: vscode.ExtensionContext) {
     openInBrowser: async (relPath, headingSlug, opts) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (!target) return;
+      const fsKey = normalizeFsKey(target.resolved);
+      if (opts?.compareHead) externalMarkdownChanges.clear(fsKey);
       await openSpecFileInNewTab(context, target, relPath, headingSlug);
       if (opts?.compareHead) {
         const panel =
           (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
-          specTabRegistry.findByFile(target.resolved) ??
+          specTabRegistry.findByFile(fsKey) ??
           getReusableSpecPanel(vscode.ViewColumn.One);
         if (panel) postToSpec(panel, { type: 'switchFile', path: relPath, headingSlug, opts });
       }
