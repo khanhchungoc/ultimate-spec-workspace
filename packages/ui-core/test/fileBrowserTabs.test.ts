@@ -749,35 +749,61 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   await browser.reload();
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
+  const focusBtn = root.querySelector('.sb-fb-focus-current')!;
   const collapseBtn = root.querySelector('.sb-fb-collapse-all')!;
 
-  // Flag OFF (default): no drill-down bar, collapse-all visible, dotfile visible.
+  // Flag OFF (default): no drill-down bar, both focus and collapse-all visible, dotfile visible.
   assert.equal(treeEl.querySelector('.sb-fb-drill-bar'), null);
+  assert.equal(focusBtn.hidden, false);
   assert.equal(collapseBtn.hidden, false);
   assert.ok(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
 
-  // Turn flag ON: shows drill-down bar, hides collapse-all, tucks dot-plumbing file under hidden toggle.
+  // Turn flag ON: shows drill-down bar, hides focus-folder button, keeps collapse/expand-all visible, tucks dot-plumbing file.
   browser.setFolderDrillDownMode?.(true);
   assert.ok(treeEl.querySelector('.sb-fb-drill-bar'));
-  assert.equal(collapseBtn.hidden, true);
+  assert.equal(focusBtn.hidden, true);
+  assert.equal(collapseBtn.hidden, false);
   assert.equal(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
 
-  // Click chevron on specs -> expands specs inline without drilling into it.
-  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
+  // Collapse/Expand all toggle works in file browser mode too.
+  collapseBtn.fire('click');
+  assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
+  collapseBtn.fire('click');
+  assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
+
+  // Click folder icon on specs -> expands specs inline without drilling into it.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
   assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+
+  // Click chevron on specs -> collapses specs inline without drilling into it.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
+  assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
 
   // Single click specs name -> drills into specs.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
+
+  // Backspace navigates back to Home, and mouse forward (button 4) returns to specs; mouse back (button 3) goes back again.
+  root.fire('keydown', { key: 'Backspace', target: treeEl, preventDefault() {}, stopPropagation() {} });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+  root.fire('mouseup', { button: 4, target: treeEl, preventDefault() {}, stopPropagation() {} });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
+  root.fire('mouseup', { button: 3, target: treeEl, preventDefault() {}, stopPropagation() {} });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
+  // Step forward back into specs so the remaining assertions continue from specs.
+  root.fire('mouseup', { button: 4, target: treeEl, preventDefault() {}, stopPropagation() {} });
+  assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
 
   // Single click auth name -> drills into specs/auth, hides .gitkeep under hidden toggle.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
