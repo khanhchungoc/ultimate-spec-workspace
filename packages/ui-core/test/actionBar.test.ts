@@ -12,13 +12,16 @@ import {
 } from '../src/ui/actionBar.ts';
 import {
   buildCommentMarkdown,
+  buildMultiBlockConversionEdits,
   buildSyntaxSnippet,
   changeCalloutKind,
   convertBlockSyntax,
   convertSelectedPartInBlock,
   isBlockMarkerPrefix,
   toggleTaskAtLine,
+  type MultiBlockConvertItem,
 } from '../src/markdown/syntaxTransform.ts';
+import { spliceMultipleBlocks } from '../src/markdown/crossBlockEdit.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { renderBlockHtml } from '../src/markdown/renderer.ts';
 import {
@@ -303,7 +306,7 @@ test('tableCells and renderer support freezeRows and @comment pills safely', () 
   assert.ok(!commentHtml.includes('<script>'));
 });
 
-test('getActionBarGroups supports multiBlock selection with formatting, review, and delete actions', () => {
+test('getActionBarGroups supports multiBlock selection with formatting, block conversion, review, and delete actions', () => {
   const withText = getActionBarGroups({
     mode: 'selection',
     target: 'multiBlock',
@@ -313,13 +316,16 @@ test('getActionBarGroups supports multiBlock selection with formatting, review, 
   const textIds = collectIds(withText);
   assert.deepEqual(
     withText.map((g) => g.id),
-    ['text-style', 'review', 'selection-ops']
+    ['text-style', 'block-type', 'review', 'selection-ops']
   );
   assert.ok(textIds.includes('fmt:bold'));
   assert.ok(textIds.includes('fmt:italic'));
   assert.ok(textIds.includes('fmt:code'));
   assert.ok(textIds.includes('fmt:clear'));
   assert.ok(!textIds.includes('fmt:link'));
+  assert.ok(textIds.includes('submenu:block-type'));
+  assert.ok(textIds.includes('submenu:list-type'));
+  assert.ok(textIds.includes('submenu:block-kind'));
   assert.ok(textIds.includes('submenu:comment'));
   assert.ok(textIds.includes('action:quote'));
   assert.ok(textIds.includes('selection:delete'));
@@ -338,6 +344,9 @@ test('getActionBarGroups supports multiBlock selection with formatting, review, 
     ['review', 'selection-ops']
   );
   assert.ok(!nonTextIds.includes('fmt:bold'));
+  assert.ok(!nonTextIds.includes('submenu:block-type'));
+  assert.ok(!nonTextIds.includes('submenu:list-type'));
+  assert.ok(!nonTextIds.includes('submenu:block-kind'));
   assert.ok(!nonTextIds.includes('submenu:overflow'));
   assert.ok(nonTextIds.includes('selection:delete'));
 });
@@ -538,3 +547,321 @@ test('getActionBarGroups includes show-history when canShowHistory is true on el
   const withoutFlag = getActionBarGroups({ mode: 'block', target: 'prose' });
   assert.ok(!withoutFlag.flatMap((g) => g.items).some((i) => i.id === 'show-history'));
 });
+
+function applyMultiConvert(
+  doc: string,
+  indices: number[],
+  target: Parameters<typeof buildMultiBlockConversionEdits>[1],
+  listSelections?: Record<number, number[]>
+): string {
+  const blocks = parseSpecBlocks(doc);
+  const eol = doc.includes('\r\n') ? '\r\n' : '\n';
+  const items: MultiBlockConvertItem[] = indices.map((blockIdx) => ({
+    block: blocks[blockIdx],
+    blockIdx,
+    ...(listSelections?.[blockIdx] ? { selectedListItemIndices: listSelections[blockIdx] } : {}),
+  }));
+  const edits = buildMultiBlockConversionEdits(items, target, eol);
+  return edits.length > 0 ? spliceMultipleBlocks(doc, edits) : doc;
+}
+
+test('buildMultiBlockConversionEdits converts multiple paragraphs into bullet, numbered, task, code, quote, and callout blocks', () => {
+  const doc = [
+    '### UR-ENQ-001 View Enquiry List',
+    '',
+    'As an Authorized User',
+    '',
+    'I want to view a list of enquiries',
+    '',
+    'So that I can quickly locate relevant enquiries',
+  ].join('\n');
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'bulletList'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '- As an Authorized User',
+      '- I want to view a list of enquiries',
+      '- So that I can quickly locate relevant enquiries',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'orderedList'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '1. As an Authorized User',
+      '2. I want to view a list of enquiries',
+      '3. So that I can quickly locate relevant enquiries',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'taskList'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '- [ ] As an Authorized User',
+      '- [ ] I want to view a list of enquiries',
+      '- [ ] So that I can quickly locate relevant enquiries',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'code'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '```',
+      'As an Authorized User',
+      '',
+      'I want to view a list of enquiries',
+      '',
+      'So that I can quickly locate relevant enquiries',
+      '```',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'blockquote'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '> As an Authorized User',
+      '>',
+      '> I want to view a list of enquiries',
+      '>',
+      '> So that I can quickly locate relevant enquiries',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc, [1, 2, 3], 'alertNote'),
+    [
+      '### UR-ENQ-001 View Enquiry List',
+      '',
+      '> [!NOTE]',
+      '> As an Authorized User',
+      '>',
+      '> I want to view a list of enquiries',
+      '>',
+      '> So that I can quickly locate relevant enquiries',
+    ].join('\n')
+  );
+});
+
+test('buildMultiBlockConversionEdits handles cross-section headings per target type', () => {
+  const doc = [
+    '## Section A',
+    '',
+    'Alpha one',
+    '',
+    'Alpha two',
+    '',
+    '## Section B',
+    '',
+    'Beta one',
+    '',
+    'Beta two',
+  ].join('\n');
+
+  // Lists keep headings untouched as section dividers and restart numbering per section.
+  assert.equal(
+    applyMultiConvert(doc, [0, 1, 2, 3, 4, 5], 'orderedList'),
+    [
+      '## Section A',
+      '',
+      '1. Alpha one',
+      '2. Alpha two',
+      '',
+      '## Section B',
+      '',
+      '1. Beta one',
+      '2. Beta two',
+    ].join('\n')
+  );
+
+  // Code block includes headings inside one unified fenced block.
+  assert.equal(
+    applyMultiConvert(doc, [0, 1, 2, 3, 4], 'code'),
+    [
+      '```',
+      '## Section A',
+      '',
+      'Alpha one',
+      '',
+      'Alpha two',
+      '',
+      '## Section B',
+      '',
+      'Beta one',
+      '```',
+      '',
+      'Beta two',
+    ].join('\n')
+  );
+
+  // Callout includes headings inside one unified callout.
+  assert.equal(
+    applyMultiConvert(doc, [0, 1, 3, 4], 'alertTip'),
+    // Non-contiguous [0, 1] and [3, 4] because block 2 is skipped -> two separate callouts (protects hidden gap).
+    [
+      '> [!TIP]',
+      '> ## Section A',
+      '>',
+      '> Alpha one',
+      '',
+      'Alpha two',
+      '',
+      '> [!TIP]',
+      '> ## Section B',
+      '>',
+      '> Beta one',
+      '',
+      'Beta two',
+    ].join('\n')
+  );
+});
+
+test('buildMultiBlockConversionEdits preserves untouched list items at partial list boundaries and nested indentation', () => {
+  const doc = [
+    '- Keep me',
+    '- Convert A',
+    '  - Nested child',
+    '- Convert B',
+    '',
+    'Trailing paragraph',
+  ].join('\n');
+
+  assert.equal(
+    applyMultiConvert(doc, [0, 1], 'orderedList', { 0: [1, 2, 3] }),
+    [
+      '- Keep me',
+      '1. Convert A',
+      '  1. Nested child',
+      '2. Convert B',
+      '3. Trailing paragraph',
+    ].join('\n')
+  );
+
+  const doc2 = [
+    'Intro paragraph',
+    '',
+    '- First item',
+    '- Second item',
+    '- Keep last item',
+  ].join('\n');
+
+  assert.equal(
+    applyMultiConvert(doc2, [0, 1], 'code', { 1: [0, 1] }),
+    [
+      '```',
+      'Intro paragraph',
+      '',
+      '- First item',
+      '- Second item',
+      '```',
+      '',
+      '- Keep last item',
+    ].join('\n')
+  );
+
+  assert.equal(
+    applyMultiConvert(doc2, [0, 1], 'paragraph', { 1: [0, 1] }),
+    [
+      'Intro paragraph',
+      '',
+      'First item',
+      '',
+      'Second item',
+      '',
+      '- Keep last item',
+    ].join('\n')
+  );
+});
+
+test('buildMultiBlockConversionEdits keeps tables, dividers, and comments untouched while converting surrounding text', () => {
+  const doc = [
+    'Before para',
+    '',
+    '| Col A | Col B |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    'After para one',
+    '',
+    'After para two',
+  ].join('\n');
+
+  assert.equal(
+    applyMultiConvert(doc, [0, 1, 2, 3], 'bulletList'),
+    [
+      '- Before para',
+      '',
+      '| Col A | Col B |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+      '- After para one',
+      '- After para two',
+    ].join('\n')
+  );
+
+  const withCode = [
+    'Before',
+    '',
+    '```js',
+    'const x = 1;',
+    '```',
+    '',
+    'After',
+  ].join('\n');
+
+  // Merging into a code block unwraps inner fences instead of nesting backticks.
+  assert.equal(
+    applyMultiConvert(withCode, [0, 1, 2], 'code'),
+    [
+      '```',
+      'Before',
+      '',
+      'const x = 1;',
+      '',
+      'After',
+      '```',
+    ].join('\n')
+  );
+
+  // Converting to a bullet list leaves existing code blocks untouched.
+  assert.equal(
+    applyMultiConvert(withCode, [0, 1, 2], 'bulletList'),
+    [
+      '- Before',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+      '',
+      '- After',
+    ].join('\n')
+  );
+});
+
+test('buildMultiBlockConversionEdits preserves CRLF, avoids nested backticks, and skips no-op edits', () => {
+  const crlfDoc = 'First\r\n\r\nSecond\r\n\r\nThird';
+  assert.equal(
+    applyMultiConvert(crlfDoc, [0, 1, 2], 'bulletList'),
+    '- First\r\n- Second\r\n- Third'
+  );
+
+  const headingsOnly = '## One\n\n## Two';
+  assert.equal(applyMultiConvert(headingsOnly, [0, 1], 'bulletList'), headingsOnly);
+
+  const backtickDoc = 'Use ``` inline\n\nSecond paragraph';
+  assert.equal(
+    applyMultiConvert(backtickDoc, [0, 1], 'code'),
+    ['````', 'Use ``` inline', '', 'Second paragraph', '````'].join('\n')
+  );
+});
+
