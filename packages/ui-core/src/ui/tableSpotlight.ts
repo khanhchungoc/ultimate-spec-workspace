@@ -19,9 +19,34 @@ export interface TableSpotlightOptions {
   onAfterClose?: () => void;
 }
 
+const SPOTLIGHT_INTERACTIVE_SELECTOR = [
+  '.spec-table-wrap',
+  '.sb-edit-table-wrap',
+  '.sb-table-spotlight-close',
+  '.sb-table-spotlight-toolbar',
+  '.sb-row-handle-btn',
+  '.sb-col-handle-btn',
+  '.sb-table-insert-marker',
+  '.sb-table-ctx-menu',
+  '.sb-link-popover',
+  '.sb-actionbar',
+  '.sb-actionbar-popover',
+].join(', ');
+
+function isInsideSpotlightContent(target: EventTarget | null): boolean {
+  const el =
+    target && typeof (target as Node).nodeType === 'number'
+      ? (target as Node).nodeType === 1
+        ? (target as Element)
+        : (target as Node).parentElement
+      : null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return Boolean(el.closest(SPOTLIGHT_INTERACTIVE_SELECTOR));
+}
+
 /**
- * Opens a full-screen native modal `<dialog>` for viewing and editing a
- * Markdown table with maximum viewport space.
+ * Opens a frameless full-width native modal `<dialog>` for viewing and editing a
+ * Markdown table with a floating close button outside the table and light-dismiss.
  */
 export function openTableSpotlightDialog(
   doc: Document,
@@ -30,27 +55,23 @@ export function openTableSpotlightDialog(
   const dialog = doc.createElement('dialog');
   dialog.className = 'sb-table-spotlight-dialog';
   dialog.setAttribute('aria-labelledby', 'sb-table-spotlight-title');
-  dialog.setAttribute('closedby', 'closerequest');
+  dialog.setAttribute('closedby', 'any');
 
   const shell = doc.createElement('div');
   shell.className = 'sb-table-spotlight-shell';
 
-  const header = doc.createElement('header');
-  header.className = 'sb-table-spotlight-header';
-
-  const titleGroup = doc.createElement('div');
-  titleGroup.className = 'sb-table-spotlight-heading';
-
+  // Keep title and dimensions available to assistive technologies without rendering a visible container header.
   const titleEl = doc.createElement('h1');
   titleEl.id = 'sb-table-spotlight-title';
-  titleEl.className = 'sb-table-spotlight-title';
+  titleEl.className = 'sb-sr-only';
   titleEl.textContent = opts.title;
 
   const metaEl = doc.createElement('span');
-  metaEl.className = 'sb-table-spotlight-meta';
+  metaEl.className = 'sb-sr-only';
   metaEl.textContent = opts.meta;
 
-  titleGroup.append(titleEl, metaEl);
+  const actionsBar = doc.createElement('div');
+  actionsBar.className = 'sb-table-spotlight-actions';
 
   const toolbarHostEl = doc.createElement('div');
   toolbarHostEl.className = 'sb-table-spotlight-toolbar';
@@ -63,12 +84,12 @@ export function openTableSpotlightDialog(
   closeBtn.title = 'Close (Esc)';
   closeBtn.innerHTML = iconSvg('close', 16);
 
-  header.append(titleGroup, toolbarHostEl, closeBtn);
+  actionsBar.append(toolbarHostEl, closeBtn);
 
   const bodyEl = doc.createElement('div');
   bodyEl.className = 'sb-table-spotlight-body';
 
-  shell.append(header, bodyEl);
+  shell.append(titleEl, metaEl, actionsBar, bodyEl);
   dialog.appendChild(shell);
 
   let closed = false;
@@ -90,6 +111,26 @@ export function openTableSpotlightDialog(
   };
 
   closeBtn.addEventListener('click', requestClose);
+
+  // Track where pointer presses begin so dragging a text selection or column resize
+  // from inside the table and releasing outside never closes spotlight.
+  let pointerDownInsideContent = false;
+  const recordPointerDown = (event: Event) => {
+    pointerDownInsideContent = isInsideSpotlightContent(event.target);
+  };
+  dialog.addEventListener('pointerdown', recordPointerDown);
+  dialog.addEventListener('mousedown', recordPointerDown);
+
+  // Light-dismiss fallback (Safari / browsers without `closedby="any"`) and clicks
+  // on transparent areas outside the table inside the frameless dialog.
+  dialog.addEventListener('click', (event) => {
+    const startedInside = pointerDownInsideContent;
+    pointerDownInsideContent = false;
+    if (startedInside) return;
+    if (event.target === dialog || !isInsideSpotlightContent(event.target)) {
+      requestClose();
+    }
+  });
 
   // Intercept native Esc (`cancel`) when an inner cell editor handles Esc first,
   // otherwise commit active edits and close cleanly.

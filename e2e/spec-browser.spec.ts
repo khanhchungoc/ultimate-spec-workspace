@@ -196,11 +196,19 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const dialog = page.locator('.sb-table-spotlight-dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('open', '');
+    await expect(dialog.locator('.sb-table-spotlight-header')).toHaveCount(0);
     await expect(page.locator(`${HOST_SELECTOR} .sb-editing`)).toHaveCount(0);
 
     await dialog.locator('.sb-table-spotlight-close').click();
     await expect(dialog).toBeHidden();
     await expect(page.locator(`${HOST_SELECTOR} .sb-editing`)).toHaveCount(0);
+
+    // Re-open and verify clicking outside the table closes spotlight.
+    await firstTable.hover();
+    await spotlightBtn.click();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(dialog).toBeHidden();
   });
 
   test('g. @viewer @layout @search history diff, find & replace, and settings stay within #spec-editor-host bounds', async ({
