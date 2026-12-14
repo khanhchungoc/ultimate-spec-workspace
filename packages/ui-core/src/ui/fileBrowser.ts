@@ -395,6 +395,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let folderDrillDownMode = false;
   let currentBrowseDir = '';
   const browseHistory: string[] = [];
+  const browseForward: string[] = [];
   function syncBookmarksPane() {
     if (!bookmarksPane || !bookmarksRaw) return;
     bookmarksPane.setData({
@@ -946,10 +947,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     focusCurrentBtnEl.disabled = !activePath || cachedDirPaths.length === 0;
   }
 
+  function isDrillDownActive(): boolean {
+    return folderDrillDownMode && !changesOnly && !searchEl.value.trim();
+  }
+
+  function activeCollapseDirPaths(): string[] {
+    if (!isDrillDownActive() || !currentBrowseDir) return cachedDirPaths;
+    const prefix = `${currentBrowseDir}/`;
+    return cachedDirPaths.filter((d) => d.startsWith(prefix));
+  }
+
   function updateCollapseAllButton() {
-    const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
+    const dirs = activeCollapseDirPaths();
+    const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
-    collapseAllBtnEl.disabled = cachedDirPaths.length === 0;
+    collapseAllBtnEl.disabled = dirs.length === 0;
     collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
     updateFocusCurrentButton();
@@ -1782,23 +1794,39 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (recordHistory && clean !== currentBrowseDir) {
       browseHistory.push(currentBrowseDir);
       if (browseHistory.length > 40) browseHistory.shift();
+      browseForward.length = 0;
     }
     currentBrowseDir = clean;
+    updateCollapseAllButton();
     render();
     treeEl.scrollTop = 0;
   }
 
-  function stepDrillBack() {
+  function stepDrillBack(): boolean {
     if (browseHistory.length > 0) {
       const prev = browseHistory.pop()!;
+      browseForward.push(currentBrowseDir);
+      if (browseForward.length > 40) browseForward.shift();
       navigateDrillDir(prev, false);
-      return;
+      return true;
     }
-    if (!currentBrowseDir) return;
+    if (!currentBrowseDir) return false;
     const parent = currentBrowseDir.includes('/')
       ? currentBrowseDir.slice(0, currentBrowseDir.lastIndexOf('/'))
       : '';
+    browseForward.push(currentBrowseDir);
+    if (browseForward.length > 40) browseForward.shift();
     navigateDrillDir(parent, false);
+    return true;
+  }
+
+  function stepDrillForward(): boolean {
+    if (browseForward.length === 0) return false;
+    const next = browseForward.pop()!;
+    browseHistory.push(currentBrowseDir);
+    if (browseHistory.length > 40) browseHistory.shift();
+    navigateDrillDir(next, false);
+    return true;
   }
 
   let lastDirClickPath = '';
@@ -1830,7 +1858,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (folderDrillDownMode && !changesOnly && !searchEl.value.trim()) {
         lastDirClickPath = '';
         lastDirClickAt = 0;
-        if (rawTarget.closest('.sb-tree-chevron')) {
+        if (rawTarget.closest('.sb-tree-chevron, .sb-tree-folder-icon')) {
           toggleFolderNode(dirPath, dirTarget);
         } else {
           focusFolder(dirPath);
@@ -1932,16 +1960,71 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   collapseAllBtnEl.addEventListener('click', () => {
-    const anyExpanded = cachedDirPaths.some((d) => expandedDirs.has(d));
+    const dirs = activeCollapseDirPaths();
+    const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
-      expandedDirs.clear();
+      if (dirs === cachedDirPaths) expandedDirs.clear();
+      else dirs.forEach((d) => expandedDirs.delete(d));
     } else {
-      cachedDirPaths.forEach((d) => expandedDirs.add(d));
+      dirs.forEach((d) => expandedDirs.add(d));
     }
     persistExpandedDirs();
     updateCollapseAllButton();
     render();
   });
+
+  const isEditableKeyTarget = (target: EventTarget | null): boolean => {
+    const node = target as HTMLElement | null;
+    if (!node) return false;
+    const tag = node.tagName?.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (node.isContentEditable) return true;
+    return typeof node.closest === 'function'
+      ? Boolean(node.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'))
+      : false;
+  };
+
+  const handleDrillHistoryKey = (e: KeyboardEvent) => {
+    if (!isDrillDownActive() || e.isComposing || manage?.isEditing() || isEditableKeyTarget(e.target)) return;
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (stepDrillBack()) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+  };
+
+  const handleDrillMouseDown = (e: MouseEvent) => {
+    if (!isDrillDownActive() || (e.button !== 3 && e.button !== 4)) return;
+    e.preventDefault();
+  };
+
+  const handleDrillMouseUp = (e: MouseEvent) => {
+    if (!isDrillDownActive() || (e.button !== 3 && e.button !== 4)) return;
+    const moved = e.button === 3 ? stepDrillBack() : stepDrillForward();
+    if (moved) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  el.addEventListener('keydown', handleDrillHistoryKey);
+  el.addEventListener('mousedown', handleDrillMouseDown);
+  el.addEventListener('mouseup', handleDrillMouseUp);
+  if (host.nativeContextMenu) {
+    doc.addEventListener('keydown', (e) => {
+      if (el.contains?.(e.target as Node | null)) return;
+      handleDrillHistoryKey(e);
+    });
+    doc.addEventListener('mousedown', (e) => {
+      if (el.contains?.(e.target as Node | null)) return;
+      handleDrillMouseDown(e);
+    });
+    doc.addEventListener('mouseup', (e) => {
+      if (el.contains?.(e.target as Node | null)) return;
+      handleDrillMouseUp(e);
+    });
+  }
 
   let filterTimer: ReturnType<typeof setTimeout> | null = null;
   /** Trees at least this big redraw slowly: wait for a typing pause and show a loading bar meanwhile. */
@@ -2219,10 +2302,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const next = Boolean(enabled);
       if (next === folderDrillDownMode) return;
       folderDrillDownMode = next;
-      collapseAllBtnEl.hidden = next;
+      focusCurrentBtnEl.hidden = next;
+      collapseAllBtnEl.hidden = false;
       if (next && activePath && !currentBrowseDir) {
         currentBrowseDir = getDirectParentDir(activePath);
       }
+      updateCollapseAllButton();
       if (cachedTree.length > 0) render();
     },
     revealFolder(relPath) {
