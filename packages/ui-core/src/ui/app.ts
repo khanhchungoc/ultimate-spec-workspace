@@ -96,7 +96,7 @@ import {
   type BlockDiffEntry,
   type DiffDisplayMode,
 } from '../diff/diffEngine.ts';
-import { createJumpPillController, diffActionButtonsHtml, renderDiffBlockHtml } from '../diff/diffUi.ts';
+import { createJumpPillController, diffActionButtonsHtml, pickNextDiffIndex, renderDiffBlockHtml } from '../diff/diffUi.ts';
 import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
@@ -2093,13 +2093,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const diffOverview = createDiffOverview({
     scrollEl: (document.scrollingElement as HTMLElement | null) ?? document.documentElement,
     contentEl: docEl,
+    onJump: (el) => {
+      const entryHolder = el.closest('[data-diff-entry]') as HTMLElement | null;
+      const entryId = entryHolder?.getAttribute('data-diff-entry');
+      if (entryId) jumpPill.setActiveEntry(entryId);
+      scrollDiffTargetIntoView(el);
+    },
   });
 
   const jumpPill = createJumpPillController(rootEl, {
     onJump: (entryId) => {
       const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
-      revealIfSectionHidden(target?.closest('.sb-block') as HTMLElement | null);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollDiffTargetIntoView(target);
+    },
+    resolveJumpIndex: (delta, entries, currentIndex) => {
+      const rects = entries.map((entry) => {
+        const raw = docEl.querySelector(`[data-diff-entry="${CSS.escape(entry.id)}"]`) as HTMLElement | null;
+        if (!raw) return null;
+        const el = raw.classList.contains('sb-diff-header')
+          ? ((raw.closest('.sb-block.sb-diff-block') as HTMLElement | null) ?? raw)
+          : raw;
+        const r = el.getBoundingClientRect();
+        return r.height > 0 || r.width > 0 ? { top: r.top, bottom: r.bottom } : null;
+      });
+      return pickNextDiffIndex(delta, rects, window.innerHeight || 800, currentIndex);
     },
     onAcceptAll: () => {
       if (compareSession) compareSession.baseText = currentText;
@@ -2245,7 +2262,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  let pendingHeadingJump: { target: HTMLElement; offset: number; expiresAt: number } | null = null;
+  let pendingHeadingJump: {
+    target: HTMLElement;
+    offset: number;
+    align: 'start' | 'center';
+    expiresAt: number;
+  } | null = null;
   const clearPendingHeadingJump = () => {
     pendingHeadingJump = null;
   };
@@ -2265,19 +2287,55 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }, { passive: true });
 
-  function scrollHeadingIntoView(target: HTMLElement) {
+  function currentJumpOffset(): number {
     const toolbarH = toolbarEl.getBoundingClientRect().height;
     const breadcrumbH = hideHeadingBar
       ? 0
       : breadcrumbsEl.getBoundingClientRect().height || STICKY_BREADCRUMB_HEIGHT;
-    const { jumpOffset } = computeHeadingJumpOffsets(toolbarH, breadcrumbH, !hideHeadingBar);
+    return computeHeadingJumpOffsets(toolbarH, breadcrumbH, !hideHeadingBar).jumpOffset;
+  }
+
+  function computeJumpTargetTop(
+    rectHeight: number,
+    offset: number,
+    align: 'start' | 'center',
+    viewportHeight: number
+  ): number {
+    if (align === 'start') return offset;
+    if (rectHeight > viewportHeight * 0.65) return offset;
+    return Math.max(offset, (viewportHeight - rectHeight) / 2);
+  }
+
+  function scrollHeadingIntoView(target: HTMLElement) {
+    const jumpOffset = currentJumpOffset();
     pendingHeadingJump = {
       target,
       offset: jumpOffset,
+      align: 'start',
       expiresAt: Date.now() + 1500,
     };
     target.style.scrollMarginTop = `${jumpOffset}px`;
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scheduleStickyUpdate();
+  }
+
+  function scrollDiffTargetIntoView(rawTarget: HTMLElement | null) {
+    if (!rawTarget) return;
+    const target = rawTarget.classList.contains('sb-diff-header')
+      ? ((rawTarget.closest('.sb-block.sb-diff-block') as HTMLElement | null) ?? rawTarget)
+      : rawTarget;
+    revealIfSectionHidden(target.closest('.sb-block') as HTMLElement | null);
+    const jumpOffset = currentJumpOffset();
+    pendingHeadingJump = {
+      target,
+      offset: jumpOffset,
+      align: 'center',
+      expiresAt: Date.now() + 1500,
+    };
+    const rect = target.getBoundingClientRect();
+    const desiredTop = computeJumpTargetTop(rect.height, jumpOffset, 'center', window.innerHeight || 800);
+    const nextY = Math.max(0, Math.round(window.scrollY + rect.top - desiredTop));
+    window.scrollTo({ top: nextY, behavior: 'smooth' });
     scheduleStickyUpdate();
   }
 
@@ -4556,7 +4614,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       lastObservedDocHeight = curHeight;
       if (pendingHeadingJump) {
         if (Date.now() < pendingHeadingJump.expiresAt && pendingHeadingJump.target.isConnected) {
-          const delta = pendingHeadingJump.target.getBoundingClientRect().top - pendingHeadingJump.offset;
+          const rect = pendingHeadingJump.target.getBoundingClientRect();
+          const desiredTop = computeJumpTargetTop(
+            rect.height,
+            pendingHeadingJump.offset,
+            pendingHeadingJump.align,
+            window.innerHeight || 800
+          );
+          const delta = rect.top - desiredTop;
           if (Math.abs(delta) > 1) {
             window.scrollTo(0, Math.max(0, window.scrollY + delta));
           }
@@ -12515,13 +12580,55 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }, true);
 
-  async function openFileWithCompareHead(nextPath: string, headingSlug?: string | null) {
+  async function openFileWithCompareHead(
+    nextPath: string,
+    headingSlug?: string | null,
+    opts?: { compareHead?: boolean; compareBaseText?: string; compareLabel?: string }
+  ) {
     if (nextPath !== activePath) {
       await loadFile(nextPath, headingSlug ?? null);
-    } else if (headingSlug) {
-      scrollToHeadingSlug(headingSlug);
+    } else {
+      if (!isDirty) {
+        try {
+          const fresh = await adapter.readFile(nextPath);
+          if (activePath === nextPath && !isDirty && fresh !== currentText) {
+            applyDiskVersion(fresh);
+          }
+        } catch {
+          // Keep current buffer if disk read fails.
+        }
+      }
+      if (headingSlug) {
+        scrollToHeadingSlug(headingSlug);
+      }
     }
-    if (activePath === nextPath && adapter.git) {
+    if (activePath !== nextPath) return;
+    if (typeof opts?.compareBaseText === 'string') {
+      const label = opts.compareLabel || 'Before AI edit';
+      ++compareSeq;
+      settleActiveEditor();
+      clearFlashTimer();
+      compareSession = {
+        hash: 'chat-snapshot',
+        shortHash: 'AI edit',
+        label,
+        baseText: opts.compareBaseText,
+        targetText: undefined,
+        isCommitCompare: false,
+      };
+      jumpPill.setMode('compare');
+      jumpPill.setCompareInfo({
+        shortHash: compareSession.shortHash,
+        label: compareSession.label,
+      });
+      jumpPill.setLeftOffset(bottomLeftOffset());
+      changes?.setSuspended(true);
+      recomputeDiffs();
+      renderDocument();
+      renderNotices();
+      return;
+    }
+    if (adapter.git) {
       let headCommit: GitCommitInfo = {
         hash: 'HEAD',
         shortHash: 'HEAD',
@@ -12543,8 +12650,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   adapter.onSwitchFile?.((nextPath, headingSlug, opts) => {
-    if (nextPath && opts?.compareHead && isMarkdownFile(nextPath)) {
-      void openFileWithCompareHead(nextPath, headingSlug);
+    if (nextPath && (opts?.compareHead || typeof opts?.compareBaseText === 'string') && isMarkdownFile(nextPath)) {
+      void openFileWithCompareHead(nextPath, headingSlug, opts);
       return;
     }
     if (nextPath && nextPath !== activePath) {
@@ -12692,8 +12799,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openFile: (path) => loadFile(path),
     jumpTo: (entryId) => {
       const target = docEl.querySelector(`[data-diff-entry="${CSS.escape(entryId)}"]`) as HTMLElement | null;
-      revealIfSectionHidden(target?.closest('.sb-block') as HTMLElement | null);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      jumpPill.setActiveEntry(entryId);
+      scrollDiffTargetIntoView(target);
     },
     acceptInPage: (entryId) => {
       lastReviewedText = entryId ? acceptBlockDiff(lastReviewedText, currentText, entryId) : currentText;

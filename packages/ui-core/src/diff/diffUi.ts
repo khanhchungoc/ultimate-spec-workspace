@@ -21,6 +21,7 @@ export interface JumpPillCallbacks {
   onAcceptAll: () => void;
   onRejectAll: () => void;
   onExitCompare?: () => void;
+  resolveJumpIndex?: (delta: 1 | -1, entries: BlockDiffEntry[], currentIndex: number) => number;
 }
 
 export interface CompareBarInfo {
@@ -88,6 +89,7 @@ export interface JumpPillController {
   setMode: (mode: DiffUiMode) => void;
   setCompareInfo: (info: CompareBarInfo | null) => void;
   setLeftOffset: (px: number) => void;
+  setActiveEntry: (entryId: string) => void;
   getActiveIndex: () => number;
   destroy: () => void;
 }
@@ -738,9 +740,12 @@ export function createJumpPillController(
     }
   }
 
-  function stepJump(delta: number) {
+  function stepJump(delta: 1 | -1) {
     if (currentEntries.length === 0) return;
-    if (activeIndex < 0 || activeIndex >= currentEntries.length) {
+    const resolved = callbacks.resolveJumpIndex?.(delta, currentEntries, activeIndex);
+    if (typeof resolved === 'number' && resolved >= 0 && resolved < currentEntries.length) {
+      activeIndex = resolved;
+    } else if (activeIndex < 0 || activeIndex >= currentEntries.length) {
       activeIndex = delta >= 0 ? 0 : currentEntries.length - 1;
     } else {
       activeIndex = (activeIndex + delta + currentEntries.length) % currentEntries.length;
@@ -796,10 +801,50 @@ export function createJumpPillController(
       const v = Number.isFinite(px) && px > 0 ? Math.round(px) : 0;
       pillEl.style.setProperty?.('--sb-changes-left-offset', `${v}px`);
     },
+    setActiveEntry(entryId: string) {
+      const idx = currentEntries.findIndex((e) => e.id === entryId);
+      if (idx >= 0) activeIndex = idx;
+    },
     getActiveIndex: () => activeIndex,
     destroy() {
       pillEl.removeEventListener('click', onClick);
       pillEl.remove();
     },
   };
+}
+
+/**
+ * Picks the next or previous diff index relative to the current viewport.
+ * Keeps sequential stepping while `currentIndex` is visible in the viewport,
+ * and re-anchors to the next change below (or previous change above) the viewport
+ * midpoint after manual scrolling.
+ */
+export function pickNextDiffIndex(
+  delta: 1 | -1,
+  rects: ReadonlyArray<{ top: number; bottom: number } | null>,
+  viewportHeight: number,
+  currentIndex: number
+): number {
+  const n = rects.length;
+  if (n === 0) return -1;
+  const vh = viewportHeight > 0 ? viewportHeight : 800;
+  if (currentIndex >= 0 && currentIndex < n) {
+    const cur = rects[currentIndex];
+    if (cur && cur.bottom > 0 && cur.top < vh) {
+      return (currentIndex + delta + n) % n;
+    }
+  }
+  const mid = vh / 2;
+  if (delta > 0) {
+    for (let i = 0; i < n; i++) {
+      const r = rects[i];
+      if (r && r.top > mid + 8) return i;
+    }
+    return 0;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const r = rects[i];
+    if (r && r.bottom < mid - 8) return i;
+  }
+  return n - 1;
 }

@@ -345,7 +345,13 @@ export interface StorageAdapter {
   /** Batched file activity events with parent directories affected by creations/deletions. */
   onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
-  onSwitchFile?(callback: (path: string, headingSlug?: string | null, opts?: { compareHead?: boolean }) => void): () => void;
+  onSwitchFile?(
+    callback: (
+      path: string,
+      headingSlug?: string | null,
+      opts?: { compareHead?: boolean; compareBaseText?: string; compareLabel?: string }
+    ) => void
+  ): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
   /** Folders opened or closed in another file list (VS Code sidebar or another tab). */
   onExpandedDirsChanged?(callback: (dirs: string[]) => void): () => void;
