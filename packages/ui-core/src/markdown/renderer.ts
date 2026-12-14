@@ -9,7 +9,7 @@ import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
 import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
-import { parseDateValue } from './frontmatter.ts';
+import { isYamlBlockScalarHeader, parseDateValue } from './frontmatter.ts';
 
 const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
@@ -636,8 +636,9 @@ export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
 
     const key = unquoteYamlScalar(match[1]);
     const rest = (match[2] ?? '').trim();
+    const isBlockScalar = isYamlBlockScalarHeader(rest);
 
-    if (rest && rest !== '|' && rest !== '>') {
+    if (rest && !isBlockScalar) {
       if (rest.startsWith('[') && rest.endsWith(']')) {
         entries.push({ key, items: splitInlineList(rest.slice(1, -1)) });
       } else {
@@ -663,11 +664,16 @@ export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
     }
 
     const nonEmpty = childLines.filter((l) => l.trim() !== '');
-    if (nonEmpty.length > 0 && nonEmpty.every((l) => /^\s*-\s+/.test(l))) {
+    if (!isBlockScalar && nonEmpty.length > 0 && nonEmpty.every((l) => /^\s*-\s+/.test(l))) {
       const items = nonEmpty.map((l) => unquoteYamlScalar(l.replace(/^\s*-\s+/, '')));
       entries.push({ key, items });
     } else if (nonEmpty.length > 0) {
-      entries.push({ key, text: childLines.join('\n').trim(), multiline: true });
+      const minIndent = Math.min(...nonEmpty.map((l) => l.match(/^(\s*)/)?.[1].length ?? 0));
+      const dedented = childLines
+        .map((l) => (l.trim() === '' ? '' : l.slice(minIndent)))
+        .join('\n')
+        .replace(/^\n+|\n+$/g, '');
+      entries.push({ key, text: dedented, multiline: true });
     } else {
       entries.push({ key, text: '' });
     }
