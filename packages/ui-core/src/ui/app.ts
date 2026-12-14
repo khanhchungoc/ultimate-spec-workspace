@@ -4799,8 +4799,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     handle.bodyEl.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
     handle.bodyEl.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
-      const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
+      const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
       if (!anchor) return;
+      if (anchor.hasAttribute('data-img-link') && anchor.closest('.sb-editing')) {
+        e.preventDefault();
+        return;
+      }
       linkController.handleLinkClick(anchor, e);
     });
     handle.bodyEl.addEventListener('auxclick', (e) => {
@@ -10610,6 +10614,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
+    if (anchor.hasAttribute('data-img-link') && anchor.closest('.sb-editing')) {
+      e.preventDefault();
+      return;
+    }
     if (anchor.closest('.sb-editing') && !insideTable) return;
     if (insideTable && window.getSelection()?.toString().trim()) return;
     void linkController.handleLinkClick(anchor, e);

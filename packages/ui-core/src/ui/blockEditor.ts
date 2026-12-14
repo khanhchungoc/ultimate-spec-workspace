@@ -3,7 +3,7 @@ import { escapeHtml, renderInlineMarkdown, sanitizeLinkHref } from '../markdown/
 import { iconSvg } from './icons.ts';
 import { caretRangeNearPoint, fixCaretAfterClick, placeCaretNearPoint } from './caretFromPoint.ts';
 import type { HistoryPushOptions } from './documentHistory.ts';
-import { htmlToMarkdown } from '../markdown/richSerializer.ts';
+import { htmlToMarkdown, replaceInlineImagesWithEditableLinks } from '../markdown/richSerializer.ts';
 import {
   convertClipboardToMarkdown,
   extractClipboardImages,
@@ -1144,6 +1144,7 @@ export function mountVisualBlockEditor(
 
   targetEl.contentEditable = 'true';
   targetEl.classList.add('sb-seamless-editable');
+  replaceInlineImagesWithEditableLinks(targetEl);
   const collapseBtns = Array.from(targetEl.querySelectorAll('.sb-collapse-btn')) as HTMLElement[];
   collapseBtns.forEach((btn) => {
     btn.contentEditable = 'false';

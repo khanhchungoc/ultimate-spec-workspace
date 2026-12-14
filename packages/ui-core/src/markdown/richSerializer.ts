@@ -65,6 +65,21 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
       return inner ? `~~${inner}~~` : '';
     case 'a': {
       const href = el.getAttribute('href') ?? '';
+      if (el.getAttribute('data-img-link') === '1') {
+        const alt = inner === href ? '' : inner;
+        if (el.getAttribute('data-img-html') === '1') {
+          const attrs = [`src="${href}"`];
+          if (alt) attrs.push(`alt="${alt}"`);
+          const title = el.getAttribute('data-img-title');
+          if (title) attrs.push(`title="${title}"`);
+          const width = el.getAttribute('data-img-width');
+          if (width) attrs.push(`width="${width}"`);
+          const height = el.getAttribute('data-img-height');
+          if (height) attrs.push(`height="${height}"`);
+          return `<img ${attrs.join(' ')}>`;
+        }
+        return `![${alt}](${href})`;
+      }
       return `[${inner || href}](${href})`;
     }
     case 'img': {
@@ -93,6 +108,39 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
 
 function serializeInline(node: Node, inTable: boolean): string {
   return inlineNodeToMarkdown(node, inTable);
+}
+
+/**
+ * Replaces inline `<img>` elements inside an editing container with editable
+ * `<a data-img-link="1">` links so users can edit image labels and paths in
+ * edit mode while preserving the original image syntax on save.
+ */
+export function replaceInlineImagesWithEditableLinks(container: ParentNode): void {
+  const doc = (container as Node).ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof container.querySelectorAll !== 'function') return;
+  const imgs = Array.from(container.querySelectorAll('img.spec-inline-img, img[data-raw-src]'));
+  for (const node of imgs) {
+    const img = node as HTMLElement;
+    const parent = img.parentNode;
+    if (!parent) continue;
+    const src = img.getAttribute('data-raw-src') ?? img.getAttribute('src') ?? '';
+    if (!src) continue;
+    const alt = img.getAttribute('alt') ?? '';
+    const a = doc.createElement('a');
+    a.setAttribute('href', src);
+    a.setAttribute('data-img-link', '1');
+    a.className = 'sb-edit-img-link';
+    if (img.getAttribute('data-img-html') === '1') a.setAttribute('data-img-html', '1');
+    const title = img.getAttribute('title');
+    if (title) a.setAttribute('data-img-title', title);
+    const width = img.getAttribute('width');
+    if (width) a.setAttribute('data-img-width', width);
+    const height = img.getAttribute('height');
+    if (height) a.setAttribute('data-img-height', height);
+    a.textContent = alt || src;
+    parent.insertBefore(a, img);
+    parent.removeChild(img);
+  }
 }
 
 function parseBulletMarker(raw: string | null | undefined, fallback: '-' | '*' | '+' = '-'): '-' | '*' | '+' {
