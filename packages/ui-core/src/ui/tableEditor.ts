@@ -73,6 +73,8 @@ export interface TableEditorCallbacks {
   onWidthsChange?: (colWidths: number[]) => void;
   onPasteImage?: (image: ClipboardImagePayload, alt: string) => Promise<string | null>;
   onPasteWarning?: (message: string) => void;
+  /** Called after table cells are rendered or pasted so hosts can hydrate relative inline images. */
+  onContentRendered?: (container: ParentNode) => void;
 }
 
 const SVG_ATTRS =
@@ -928,6 +930,7 @@ export function mountTableEditor(
     });
 
     gridWrap.insertBefore(table, statusEl);
+    callbacks.onContentRendered?.(table);
     applyEditStickyOffsets();
     {
       let ranSync = false;
@@ -2227,6 +2230,7 @@ export function mountTableEditor(
       }
       if (lastInserted) {
         range.insertNode(frag);
+        callbacks.onContentRendered?.(inCell);
       } else {
         const txt = document.createTextNode(md);
         lastInserted = txt;
