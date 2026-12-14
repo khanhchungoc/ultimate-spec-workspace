@@ -1975,3 +1975,92 @@ test('tableEditor: detach() tears down editor UI and listeners and restores orig
   });
 });
 
+test('tableEditor: removes newly added empty row when clicking elsewhere or outside, but keeps it while editing same row or when filled', () => {
+  withMiniDom((doc) => {
+    const t = mountTestTable(doc, '| A | B |\n| :--- | :--- |\n| 1 | 2 |\n| 3 | 4 |');
+
+    // Insert empty row below row 0 -> rows: [1,2], ['',''], [3,4]
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-below"]')!.click();
+    assert.equal(t.readGrid().rows.length, 3);
+    assert.deepEqual(t.readGrid().rows[1], ['', '']);
+
+    // Clicking another cell in the SAME newly added empty row keeps it
+    const sameRowCol1 = t.cellAt(2, 1);
+    sameRowCol1.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    sameRowCol1.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+    assert.equal(t.readGrid().rows.length, 3);
+
+    // Clicking another row (row 2 -> "3 | 4") removes the empty row and selects the clicked row
+    const laterRowCell = t.cellAt(3, 0);
+    laterRowCell.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    laterRowCell.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['1', '2'],
+      ['3', '4'],
+    ]);
+
+    // Insert empty row again and click outside the table editor -> removes it
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-below"]')!.click();
+    assert.equal(t.readGrid().rows.length, 3);
+    doc.body.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['1', '2'],
+      ['3', '4'],
+    ]);
+
+    // Insert empty row, add data to it, then click another row -> keeps the row
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-below"]')!.click();
+    t.cellAt(2, 0).textContent = 'mid';
+    const firstRowCell = t.cellAt(1, 0);
+    firstRowCell.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    firstRowCell.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+    assert.deepEqual(t.readGrid().rows, [
+      ['1', '2'],
+      ['mid', ''],
+      ['3', '4'],
+    ]);
+
+    t.handle.cancel();
+  });
+});
+
+test('tableEditor: removes newly added empty row when moving to another row with Arrow or Tab keys', () => {
+  withMiniDom((doc) => {
+    const t = mountTestTable(doc, '| A | B |\n| :--- | :--- |\n| 1 | 2 |\n| 3 | 4 |');
+
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-below"]')!.click();
+    assert.equal(t.readGrid().rows.length, 3);
+
+    // ArrowDown moves to row below -> empty row is removed
+    t.gridWrap.dispatchEvent(keyEv('ArrowDown'));
+    assert.deepEqual(t.readGrid().rows, [
+      ['1', '2'],
+      ['3', '4'],
+    ]);
+
+    // Insert empty row again and Tab from its last column to next row -> empty row is removed
+    hoverCell(t.cellAt(1, 0), 1, 0);
+    t.rowHandleBtn.click();
+    t.ctxMenu.querySelector('[data-menu-act="row-insert-below"]')!.click();
+    const newRowCol1 = t.cellAt(2, 1);
+    newRowCol1.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    newRowCol1.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+    t.gridWrap.dispatchEvent(keyEv('Tab'));
+    assert.deepEqual(t.readGrid().rows, [
+      ['1', '2'],
+      ['3', '4'],
+    ]);
+
+    t.handle.cancel();
+  });
+});
+
+
