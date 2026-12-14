@@ -1199,6 +1199,22 @@ function openOrRevealPanel(
   });
 }
 
+function openNewHomePanel(context: vscode.ExtensionContext) {
+  const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+  const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : process.cwd();
+  startWorkspaceServices?.();
+  const panel = vscode.window.createWebviewPanel(
+    'baSpecBrowser.panel',
+    'Ultimate Spec Explorer',
+    { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+    { enableScripts: true, retainContextWhenHidden: true }
+  );
+  standalonePanel = panel;
+  bindSpecBrowserWebview(context, panel, fallbackRoot, '', true, () => {
+    if (standalonePanel === panel) standalonePanel = undefined;
+  });
+}
+
 /** Opens a file in the reusable spec tab (when enabled) or in its own tab when `forceNewTab` is set. */
 async function openSpecFileInNewTab(
   context: vscode.ExtensionContext,
@@ -3406,9 +3422,9 @@ export function activate(context: vscode.ExtensionContext) {
   });
 
   const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusBarItem.text = '$(book) Spec Browser';
-  statusBarItem.command = 'baSpecBrowser.open';
-  statusBarItem.tooltip = 'Open Ultimate Spec Explorer';
+  statusBarItem.text = '$(spec-browser) Spec Browser';
+  statusBarItem.command = 'baSpecBrowser.home';
+  statusBarItem.tooltip = 'Open Ultimate Spec Explorer in a new tab';
   statusBarItem.show();
   context.subscriptions.push(statusBarItem);
   // Bookmarks follow files and folders moved or renamed in a file list.
@@ -3804,16 +3820,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('baSpecBrowser.home', () => {
-      if (
-        standalonePanel &&
-        getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One &&
-        tryRevealPanel(standalonePanel, undefined, false)
-      ) {
-        standalonePanel.title = 'Ultimate Spec Explorer';
-        postToSpec(standalonePanel, { type: 'switchFile', path: '' });
-      } else {
-        openOrRevealPanel(context);
-      }
+      openNewHomePanel(context);
     })
   );
 
