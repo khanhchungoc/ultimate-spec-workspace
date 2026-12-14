@@ -68,8 +68,19 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
       return `[${inner || href}](${href})`;
     }
     case 'img': {
-      const src = el.getAttribute('src') ?? '';
+      const src = el.getAttribute('data-raw-src') ?? el.getAttribute('src') ?? '';
       const alt = el.getAttribute('alt') ?? '';
+      if (el.getAttribute('data-img-html') === '1') {
+        const attrs = [`src="${src}"`];
+        if (alt) attrs.push(`alt="${alt}"`);
+        const title = el.getAttribute('title');
+        if (title) attrs.push(`title="${title}"`);
+        const width = el.getAttribute('width');
+        if (width) attrs.push(`width="${width}"`);
+        const height = el.getAttribute('height');
+        if (height) attrs.push(`height="${height}"`);
+        return `<img ${attrs.join(' ')}>`;
+      }
       return `![${alt}](${src})`;
     }
     case 'div':

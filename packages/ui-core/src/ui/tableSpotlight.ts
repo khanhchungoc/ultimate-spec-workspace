@@ -31,6 +31,8 @@ const SPOTLIGHT_INTERACTIVE_SELECTOR = [
   '.sb-link-popover',
   '.sb-actionbar',
   '.sb-actionbar-popover',
+  '.sb-lightbox-backdrop',
+  '.sb-link-modal-backdrop',
 ].join(', ');
 
 function isInsideSpotlightContent(target: EventTarget | null): boolean {

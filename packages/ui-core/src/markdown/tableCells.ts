@@ -156,6 +156,7 @@ export interface AutoTableColumnWidthOptions {
 function visibleCellLineLength(cellMd: string): number {
   const cleaned = cellMd
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<img\s+[^>]*>/gi, '')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')

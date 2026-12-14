@@ -4727,6 +4727,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       containerWidth: spotlightWidth,
       toolbarHost: activeSpotlight.handle.toolbarHostEl,
     });
+    enhanceInlineImages(bodyEl);
     applyStickyOffsetsIn(bodyEl);
     scheduleStickyUpdate();
   }
@@ -4752,6 +4753,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onBeforeClose: (reason) => {
         if (reason === 'cancel') {
           const dlg = activeSpotlight?.handle.dialog;
+          if (dlg?.querySelector('.sb-lightbox-backdrop')) {
+            closeInlineLightbox?.();
+            closeInlineLightbox = null;
+            return false;
+          }
+          if (dlg?.querySelector('.sb-link-modal-backdrop')) {
+            linkController.closeAll();
+            return false;
+          }
           const openPopover = dlg?.querySelector('.sb-link-popover') as HTMLElement | null;
           if (openPopover) {
             openPopover.remove();
@@ -4787,6 +4797,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
     activeSpotlight = { blockId: block.id, startLine: block.startLine, handle };
     handle.bodyEl.addEventListener('scroll', scheduleStickyUpdate, { passive: true });
+    handle.bodyEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      linkController.handleLinkClick(anchor, e);
+    });
+    handle.bodyEl.addEventListener('auxclick', (e) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      linkController.handleLinkAuxClick(anchor, e);
+    });
     refreshActiveSpotlight();
   }
 
@@ -4887,7 +4909,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         target.closest('.sb-table-ctx-menu') ||
         target.closest('.sb-table-spotlight-btn') ||
         target.closest('.sb-comment-body-badge') ||
-        target.closest('a[data-spec-link="true"]') ||
+        target.closest('a') ||
+        target.closest('img.spec-inline-img') ||
         activeEditor?.el === wrapper
       ) {
         return;
@@ -9327,8 +9350,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function enhanceInlineImages() {
-    docEl.querySelectorAll('img.spec-inline-img').forEach((node) => {
+  function enhanceInlineImages(container: ParentNode = docEl) {
+    container.querySelectorAll('img.spec-inline-img').forEach((node) => {
       const img = node as HTMLImageElement;
       if (img.dataset.sbImgEnhanced === '1') return;
       img.dataset.sbImgEnhanced = '1';
@@ -9398,10 +9421,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       img.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!img.src || img.style.display === 'none') return;
+        const dialogHost = img.closest('dialog[open]') as HTMLElement | null;
         void openImageLightboxLazy(document, {
           src: img.src,
           alt: img.alt,
           title: rawSrc || img.alt,
+          ...(dialogHost ? { host: dialogHost } : {}),
           onOpenExternal:
             adapter.openExternal && rawSrc && !isRemoteOrData
               ? () => void adapter.openExternal?.(rawSrc, activePath)

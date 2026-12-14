@@ -237,6 +237,43 @@ export function renderInlineMarkdown(
     out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
   }
   out = out.replace(/&lt;u&gt;/gi, '<u>').replace(/&lt;\/u&gt;/gi, '</u>');
+  // Safe inline <img> tags (e.g. `<img src="diagram-snippets/start-event.png" alt="..." width="560">`)
+  // Stored in codeSpans placeholders so *, ~, [] regexes do not mutate URLs or attributes.
+  out = out.replace(/&lt;img\s+((?:(?!&lt;|&gt;)[\s\S])+?)\s*\/?&gt;/gi, (full, rawAttrs: string) => {
+    const decodeAttr = (v: string) =>
+      v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    const getAttr = (name: string): string => {
+      const m = new RegExp(
+        `(?:^|\\s)${name}\\s*=\\s*(?:&quot;([\\s\\S]*?)&quot;|&#39;([\\s\\S]*?)&#39;|([^\\s&]+))`,
+        'i'
+      ).exec(rawAttrs);
+      if (!m) return '';
+      return decodeAttr(m[1] ?? m[2] ?? m[3] ?? '').trim();
+    };
+    const rawSrc = getAttr('src');
+    const safeSrc = sanitizeImageSrc(rawSrc);
+    if (!safeSrc) return full;
+    const alt = getAttr('alt');
+    const title = getAttr('title');
+    const rawWidth = getAttr('width');
+    const rawHeight = getAttr('height');
+    const width = /^\d{1,5}%?$/.test(rawWidth) ? rawWidth : '';
+    const height = /^\d{1,5}%?$/.test(rawHeight) ? rawHeight : '';
+    const escapedSrc = escapeHtml(safeSrc);
+    const attrs = [
+      `src="${escapedSrc}"`,
+      `alt="${escapeHtml(alt)}"`,
+      ...(title ? [`title="${escapeHtml(title)}"`] : []),
+      ...(width ? [`width="${width}"`] : []),
+      ...(height ? [`height="${height}"`] : []),
+      `class="spec-inline-img"`,
+      `loading="lazy"`,
+      `data-raw-src="${escapedSrc}"`,
+      `data-img-html="1"`,
+    ];
+    const idx = codeSpans.push(`<img ${attrs.join(' ')} />`) - 1;
+    return `\u0000CODE${idx}\u0000`;
+  });
   // Autolinks: <https://...>, <http://...>, <mailto:...> (stored as placeholders so *, ~, [] don't mutate URLs)
   out = out.replace(/&lt;((?:https?:\/\/|mailto:)(?:(?!&lt;|&gt;)\S)+)&gt;/gi, (_m, rawHref: string) => {
     const safeHref = escapeHtml(sanitizeLinkHref(rawHref.replace(/&amp;/g, '&')));
