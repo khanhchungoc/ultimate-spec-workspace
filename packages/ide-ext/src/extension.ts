@@ -1205,7 +1205,7 @@ async function openSpecFileInNewTab(
   target: ResolvedWorkspacePath,
   fallbackRel: string,
   headingSlug: string | null,
-  opts?: { forceNewTab?: boolean }
+  opts?: { forceNewTab?: boolean; preserveFocus?: boolean }
 ): Promise<void> {
   const ext = path.extname(target.resolved).toLowerCase();
   const targetUri = vscode.Uri.file(target.resolved);
@@ -1215,21 +1215,22 @@ async function openSpecFileInNewTab(
     normalizeSlashes(fallbackRel);
   const fsKey = normalizeFsKey(target.resolved);
   const forceNewTab = Boolean(opts?.forceNewTab);
+  const preserveFocus = Boolean(opts?.preserveFocus);
 
   // A review session is open: previewable files load inside it, others open as usual plus a notice there.
   const owner = reviewOwner;
-  if (owner && tryRevealPanel(owner, undefined, false)) {
+  if (owner && tryRevealPanel(owner, undefined, preserveFocus)) {
     if (ext === '.md' || isPreviewableSpecFile(target.resolved)) {
       postToSpec(owner, { type: 'switchFile', path: targetRel, headingSlug });
     } else {
-      await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false });
+      await vscode.commands.executeCommand('vscode.open', targetUri, { preview: false, preserveFocus });
       postToSpec(owner, { type: 'reviewNotice', path: targetRel });
     }
     return;
   }
 
   const alreadyOpen = specTabRegistry.findByFile(fsKey);
-  if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, false)) {
+  if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, preserveFocus)) {
     if (headingSlug) {
       postToSpec(alreadyOpen, { type: 'switchFile', path: targetRel, headingSlug });
     }
@@ -1238,7 +1239,7 @@ async function openSpecFileInNewTab(
 
   if (!forceNewTab && isReuseSingleTabEnabled() && (ext === '.md' || isPreviewableSpecFile(target.resolved))) {
     const existing = getReusableSpecPanel(vscode.ViewColumn.One);
-    if (existing && tryRevealPanel(existing, undefined, false)) {
+    if (existing && tryRevealPanel(existing, undefined, preserveFocus)) {
       try {
         existing.title = path.basename(target.resolved);
       } catch {
@@ -1247,7 +1248,7 @@ async function openSpecFileInNewTab(
       postToSpec(existing, { type: 'switchFile', path: targetRel, headingSlug });
       return;
     }
-    openOrRevealPanel(context, targetUri, { headingSlug });
+    openOrRevealPanel(context, targetUri, { headingSlug, preserveFocus });
     return;
   }
 
@@ -1260,7 +1261,7 @@ async function openSpecFileInNewTab(
       'vscode.openWith',
       targetUri,
       'baSpecBrowser.editor',
-      { preview: false }
+      { preview: false, preserveFocus }
     );
     if (existingPanel && headingSlug) {
       pendingHeadingByPath.delete(fsKey);
@@ -1277,13 +1278,14 @@ async function openSpecFileInNewTab(
     const panel = vscode.window.createWebviewPanel(
       'baSpecBrowser.panel',
       path.basename(target.resolved),
-      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+      { viewColumn: vscode.ViewColumn.Active, preserveFocus },
       { enableScripts: true, retainContextWhenHidden: true }
     );
     bindSpecBrowserWebview(context, panel, target.rootDir, targetRel, true);
   } else {
     await vscode.commands.executeCommand('vscode.open', targetUri, {
       preview: false,
+      preserveFocus,
     });
   }
 }
@@ -3717,7 +3719,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (!target) return;
       const fsKey = normalizeFsKey(target.resolved);
       if (opts?.compareHead) externalMarkdownChanges.clear(fsKey);
-      await openSpecFileInNewTab(context, target, relPath, headingSlug);
+      await openSpecFileInNewTab(context, target, relPath, headingSlug, { preserveFocus: !headingSlug });
       if (opts?.compareHead) {
         const panel =
           (reviewOwner && aliveSpecPanels.has(reviewOwner) ? reviewOwner : undefined) ??
