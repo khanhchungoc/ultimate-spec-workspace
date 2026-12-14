@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderFrontmatterValueHtml } from '../src/markdown/renderer.ts';
+import { parseYamlFrontmatter, renderFrontmatterValueHtml } from '../src/markdown/renderer.ts';
 import { describeFieldNameProblem } from '../src/ui/frontmatterTable.ts';
 import {
   addFrontmatterField,
@@ -278,3 +278,58 @@ test('renameFrontmatterField renames a key in place and rejects invalid or dupli
   assert.equal(renameFrontmatterField(md, 'title', 'bad key!'), null);
   assert.equal(renameFrontmatterField(md, 'title', 'title'), md);
 });
+
+test('parseYamlFrontmatter reads body text for >-, >+, |-, |+, indent indicators, and inline comments', () => {
+  const yaml = [
+    'description: >-',
+    '  First folded line',
+    '  Second folded line',
+    'notes: |- # literal strip',
+    '  - bullet inside block scalar',
+    '  - second bullet',
+    'indented: >2-',
+    '  Explicit indent text',
+    'literalKeep: |+',
+    '  Line A',
+    '  Line B',
+    'status: draft',
+  ].join('\n');
+
+  const { entries } = parseYamlFrontmatter(yaml);
+  const byKey = new Map(entries.map((e) => [e.key, e]));
+
+  assert.deepEqual(byKey.get('description'), {
+    key: 'description',
+    text: 'First folded line\nSecond folded line',
+    multiline: true,
+  });
+  assert.deepEqual(byKey.get('notes'), {
+    key: 'notes',
+    text: '- bullet inside block scalar\n- second bullet',
+    multiline: true,
+  });
+  assert.deepEqual(byKey.get('indented'), {
+    key: 'indented',
+    text: 'Explicit indent text',
+    multiline: true,
+  });
+  assert.deepEqual(byKey.get('literalKeep'), {
+    key: 'literalKeep',
+    text: 'Line A\nLine B',
+    multiline: true,
+  });
+  assert.deepEqual(byKey.get('status'), { key: 'status', text: 'draft' });
+
+  const html = renderFrontmatterValueHtml(byKey.get('description')!);
+  assert.match(html, /First folded line\nSecond folded line/);
+  assert.doesNotMatch(html, /&gt;-/);
+});
+
+test('spliceFrontmatterMultiline preserves >- block scalar header when editing', () => {
+  const md = ['---', 'description: >-', '  Old line 1', '  Old line 2', 'status: draft', '---', '', '# Body'].join('\n');
+  assert.equal(
+    spliceFrontmatterMultiline(md, 'description', 'New line 1\nNew line 2'),
+    ['---', 'description: >-', '  New line 1', '  New line 2', 'status: draft', '---', '', '# Body'].join('\n')
+  );
+});
+
