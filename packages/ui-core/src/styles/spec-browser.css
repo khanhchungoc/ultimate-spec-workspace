@@ -5882,6 +5882,14 @@ tr.sb-diff-row-modified > :first-child {
   border-radius: var(--radius-sm);
 }
 
+.spec-table-wrap img.spec-inline-img,
+.sb-edit-table img.spec-inline-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: var(--space-4);
+}
+
 .sb-lightbox-backdrop {
   position: fixed;
   inset: 0;

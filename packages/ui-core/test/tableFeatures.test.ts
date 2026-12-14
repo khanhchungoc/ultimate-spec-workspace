@@ -214,6 +214,44 @@ test('renderTableCellHtml renders bullet lists, numbered lists, mixed prose, and
   );
 });
 
+test('renderTableCellHtml renders safe inline <img> tags inside table cells, blocks XSS, and preserves original attributes on round-trip', () => {
+  const cellMd =
+    'Confirm channels.<br><br><img src="diagram-snippets/start-event.png" alt="Diagram snippet: Start Shop Website" width="560">';
+  const rendered = renderTableCellHtml(cellMd, renderInlineMarkdown);
+  assert.equal(
+    rendered,
+    'Confirm channels.<br><br><img src="diagram-snippets/start-event.png" alt="Diagram snippet: Start Shop Website" width="560" class="spec-inline-img" loading="lazy" data-raw-src="diagram-snippets/start-event.png" data-img-html="1" />'
+  );
+
+  // Unsafe schemes stay escaped and event handlers are never emitted.
+  const xss = renderTableCellHtml(
+    '<img src="javascript:alert(1)" onerror="alert(2)">',
+    renderInlineMarkdown
+  );
+  assert.ok(!xss.includes('<img'));
+  assert.ok(!xss.includes('onerror="alert'));
+
+  // Inline <img> inside backtick code spans stays literal code.
+  const codeSpan = renderTableCellHtml(
+    'Use `<img src="a.png">` in HTML',
+    renderInlineMarkdown
+  );
+  assert.equal(codeSpan, 'Use <code>&lt;img src=&quot;a.png&quot;&gt;</code> in HTML');
+
+  // Round-trip via inlineNodeToMarkdown preserves relative data-raw-src even after blob URL hydration.
+  const hydratedImg = elem('img', [], {
+    src: 'blob:http://localhost/hydrated-123',
+    alt: 'Diagram snippet: Start Shop Website',
+    width: '560',
+    'data-raw-src': 'diagram-snippets/start-event.png',
+    'data-img-html': '1',
+  });
+  assert.equal(
+    inlineNodeToMarkdown(hydratedImg as unknown as Node),
+    '<img src="diagram-snippets/start-event.png" alt="Diagram snippet: Start Shop Website" width="560">'
+  );
+});
+
 test('serializeTableCellHtml round-trips renderTableCellHtml output losslessly without raw newlines', () => {
   const cases = [
     'Plain text',

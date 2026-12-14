@@ -328,7 +328,9 @@ export function createLinkActionController(
       );
 
       backdrop.appendChild(modal);
-      getOverlayHost().appendChild(backdrop);
+      const modalHost =
+        (explicitPrevFocus?.closest?.('dialog[open]') as HTMLElement | null) ?? getOverlayHost();
+      modalHost.appendChild(backdrop);
       activeModalBackdrop = backdrop;
       setModalScrollLock(true);
       // Force layout before adding .is-open so backdrop opacity and sheet transform transition in.
