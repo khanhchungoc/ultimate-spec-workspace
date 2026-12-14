@@ -12,6 +12,8 @@ export interface LightboxOptions {
   src: string;
   alt?: string;
   title?: string;
+  /** Optional host container (e.g. an open `<dialog>`) so the lightbox renders above top-layer dialogs. */
+  host?: HTMLElement;
   onOpenExternal?: () => void;
 }
 
@@ -334,7 +336,7 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   doc.addEventListener('keydown', onKeyDown);
   backdrop.addEventListener('click', onBackdropClick);
 
-  doc.body.appendChild(backdrop);
+  (opts.host ?? doc.body).appendChild(backdrop);
   return close;
 }
 
