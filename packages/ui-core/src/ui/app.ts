@@ -129,6 +129,7 @@ import {
 import { createBlankTableMarkdown } from '../markdown/richSerializer.ts';
 import {
   buildCommentMarkdown,
+  buildMultiBlockConversionEdits,
   buildSyntaxSnippet,
   isBlockMarkerPrefix,
   changeCalloutKind,
@@ -137,6 +138,7 @@ import {
   convertSelectedPartInBlock,
   type ConvertSyntaxKind,
   type InsertSyntaxKind,
+  type MultiBlockConvertItem,
   type SelectedBlockConversionInput,
 } from '../markdown/syntaxTransform.ts';
 import {
@@ -11136,6 +11138,54 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     deleteRange(range.startLine, range.endLine);
   }
 
+  function getSelectedListItemIndices(blockEl: HTMLElement, range: Range): number[] {
+    const listItems = Array.from(blockEl.querySelectorAll('li'));
+    const indices: number[] = [];
+    listItems.forEach((li, idx) => {
+      // Check only this <li>'s own content (ignore nested <ul>/<ol> so selecting a child item never selects its parent).
+      const ownIntersects = Array.from(li.childNodes).some((child) => {
+        if (child.nodeType === 1 && /^(UL|OL)$/i.test((child as Element).tagName)) {
+          return false;
+        }
+        try {
+          return range.intersectsNode(child);
+        } catch {
+          return false;
+        }
+      });
+      if (ownIntersects) indices.push(idx);
+    });
+    return indices;
+  }
+
+  function applyCrossBlockConvert(kind: ConvertSyntaxKind): boolean {
+    if (!activePath) return false;
+    const info = getActiveDocSelection();
+    if (!info || info.slices.length < 2) return false;
+    const { sel, range, slices } = info;
+    const eol = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const items: MultiBlockConvertItem[] = slices.map((slice) => ({
+      block: slice.block,
+      blockIdx: slice.blockIdx,
+      ...(slice.block.type === 'list'
+        ? { selectedListItemIndices: getSelectedListItemIndices(slice.blockEl, range) }
+        : {}),
+    }));
+    const edits = buildMultiBlockConversionEdits(items, kind, eol);
+    if (edits.length === 0) return false;
+
+    closeOrCommitActiveEditor();
+    const nextText = spliceMultipleBlocks(currentText, edits);
+    if (nextText === currentText) return false;
+
+    sel.removeAllRanges();
+    applyDocumentMutation(nextText);
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+    return true;
+  }
+
   let activeCalloutSlashCleanup: (() => void) | null = null;
   const actionBar = createActionBar(rootEl, {
     onInlineFormat: (cmd, triggerBtn) => {
@@ -11151,6 +11201,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       insertSyntaxBelow(actionBarAnchor.afterLine ?? 0, kind);
     },
     onConvertSyntax: (kind) => {
+      if (actionBar.getMode() === 'selection') {
+        const info = getActiveDocSelection();
+        if (info && info.slices.length >= 2) {
+          actionBar.close();
+          applyCrossBlockConvert(kind);
+          return;
+        }
+      }
       if (!actionBarAnchor.blockId) return;
       let selectionInput: SelectedBlockConversionInput | undefined;
       if (actionBar.getMode() === 'selection') {
@@ -11162,22 +11220,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             `[data-block-id="${CSS.escape(actionBarAnchor.blockId)}"]`
           ) as HTMLElement | null;
           if (blockEl) {
-            const listItems = Array.from(blockEl.querySelectorAll('li'));
-            const selectedListItemIndices: number[] = [];
-            listItems.forEach((li, idx) => {
-              // Check only this <li>'s own content (ignore nested <ul>/<ol> so selecting a child item never selects its parent).
-              const ownIntersects = Array.from(li.childNodes).some((child) => {
-                if (child.nodeType === 1 && /^(UL|OL)$/i.test((child as Element).tagName)) {
-                  return false;
-                }
-                try {
-                  return range.intersectsNode(child);
-                } catch {
-                  return false;
-                }
-              });
-              if (ownIntersects) selectedListItemIndices.push(idx);
-            });
+            const selectedListItemIndices = getSelectedListItemIndices(blockEl, range);
             selectionInput = {
               selectedText,
               ...(selectedListItemIndices.length > 0 ? { selectedListItemIndices } : {}),
@@ -11462,7 +11505,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const firstSlice = slices[0];
     const lastSlice = slices[slices.length - 1];
     const hasTextBlocks = slices.some(
-      (s) => isRichTextBlockType(s.block.type) && Boolean(getEditableContentRoot(s.blockEl, s.block.type))
+      (s) =>
+        !s.block.details &&
+        !s.block.isLinkDefinition &&
+        isRichTextBlockType(s.block.type) &&
+        Boolean(getEditableContentRoot(s.blockEl, s.block.type))
     );
     // Comment on text that runs across blocks: remember where it starts (first block) and the last
     // words (final block). The comment sits above the first block.

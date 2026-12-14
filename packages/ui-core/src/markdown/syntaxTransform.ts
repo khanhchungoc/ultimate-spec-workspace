@@ -223,24 +223,72 @@ export interface SelectedBlockConversionInput {
   selectedListItemIndices?: number[];
 }
 
-const LIST_ITEM_START_RE = /^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+)/;
+const LIST_ITEM_START_RE = /^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/;
 
 function normalizeWs(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
 const LIST_TARGET_KINDS = new Set<ConvertSyntaxKind>(['bulletList', 'orderedList', 'taskList']);
+const HEADING_TARGET_KINDS = new Set<ConvertSyntaxKind>([
+  'heading1',
+  'heading2',
+  'heading3',
+  'heading4',
+  'heading5',
+  'heading6',
+]);
+const CONTAINER_TARGET_KINDS = new Set<ConvertSyntaxKind>([
+  'code',
+  'mermaid',
+  'blockquote',
+  'alertNote',
+  'alertTip',
+  'alertImportant',
+  'alertWarning',
+  'alertCaution',
+]);
 
-function convertIndentedListItems(selectedRaw: string, target: ConvertSyntaxKind, eol: string): string {
+function splitListBlockItems(raw: string): string[][] {
+  const rawLines = raw.replace(/\r\n/g, '\n').split('\n');
+  const items: string[][] = [];
+  for (const line of rawLines) {
+    if (LIST_ITEM_START_RE.test(line) || items.length === 0) {
+      items.push([line]);
+    } else {
+      items[items.length - 1].push(line);
+    }
+  }
+  return items;
+}
+
+function convertIndentedListItems(
+  selectedRaw: string,
+  target: ConvertSyntaxKind,
+  eol: string,
+  orderedCounters?: Map<string, number>
+): string {
   const lines = selectedRaw.replace(/\r\n/g, '\n').split('\n');
-  let orderCounter = 0;
+  const counters = orderedCounters ?? new Map<string, number>();
+  let prevIndentLen = -1;
   return lines
     .map((line) => {
       const m = line.match(/^(\s*)(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)?(.*)$/);
       const indent = m?.[1] ?? '';
       const body = (m?.[2] ?? line).trim();
       if (target === 'bulletList') return `${indent}- ${body}`;
-      if (target === 'orderedList') return `${indent}${++orderCounter}. ${body}`;
+      if (target === 'orderedList') {
+        // Reset deeper nested counters when returning to a shallower indent level.
+        if (prevIndentLen >= 0 && indent.length < prevIndentLen) {
+          for (const key of Array.from(counters.keys())) {
+            if (key.length > indent.length) counters.delete(key);
+          }
+        }
+        prevIndentLen = indent.length;
+        const nextNum = (counters.get(indent) ?? 0) + 1;
+        counters.set(indent, nextNum);
+        return `${indent}${nextNum}. ${body}`;
+      }
       return `${indent}- [ ] ${body}`;
     })
     .join(eol);
@@ -259,15 +307,7 @@ export function convertSelectedPartInBlock(
   const eol = block.raw.includes('\r\n') ? '\r\n' : '\n';
 
   if (block.type === 'list' && opts.selectedListItemIndices && opts.selectedListItemIndices.length > 0) {
-    const rawLines = block.raw.replace(/\r\n/g, '\n').split('\n');
-    const items: string[][] = [];
-    for (const line of rawLines) {
-      if (LIST_ITEM_START_RE.test(line) || items.length === 0) {
-        items.push([line]);
-      } else {
-        items[items.length - 1].push(line);
-      }
-    }
+    const items = splitListBlockItems(block.raw);
     const valid = opts.selectedListItemIndices.filter((idx) => idx >= 0 && idx < items.length);
     if (valid.length > 0 && valid.length < items.length) {
       const minIdx = Math.min(...valid);
@@ -324,6 +364,278 @@ export function convertSelectedPartInBlock(
   }
 
   return convertBlockSyntax(block, target);
+}
+
+export interface MultiBlockConvertItem {
+  block: SpecBlock;
+  blockIdx: number;
+  /** When block.type === 'list', 0-based indices of touched list items in source order. */
+  selectedListItemIndices?: number[];
+}
+
+export interface MultiBlockLineEdit {
+  startLine: number;
+  endLine: number;
+  replacement: string;
+}
+
+function isConvertibleInMultiSelection(block: SpecBlock, target: ConvertSyntaxKind): boolean {
+  if (block.details || block.isLinkDefinition) return false;
+  if (block.type === 'paragraph' || block.type === 'list' || block.type === 'blockquote') {
+    return true;
+  }
+  if (block.type === 'heading') {
+    // Keep headings as section dividers for lists and paragraphs; include them for container blocks and heading-level changes.
+    return CONTAINER_TARGET_KINDS.has(target) || HEADING_TARGET_KINDS.has(target);
+  }
+  if (block.type === 'code') {
+    // Allow unwrapping adjacent code blocks when merging into a single code/mermaid block.
+    return target === 'code' || target === 'mermaid';
+  }
+  return false;
+}
+
+interface PreparedMultiEntry {
+  block: SpecBlock;
+  blockIdx: number;
+  selectedRaw: string;
+  beforeRaw: string;
+  afterRaw: string;
+}
+
+function prepareMultiEntry(item: MultiBlockConvertItem, eol: string): PreparedMultiEntry {
+  const { block, blockIdx, selectedListItemIndices } = item;
+  if (block.type === 'list' && selectedListItemIndices && selectedListItemIndices.length > 0) {
+    const listItems = splitListBlockItems(block.raw);
+    const valid = selectedListItemIndices.filter((idx) => idx >= 0 && idx < listItems.length);
+    if (valid.length > 0 && valid.length < listItems.length) {
+      const minIdx = Math.min(...valid);
+      const maxIdx = Math.max(...valid);
+      return {
+        block,
+        blockIdx,
+        beforeRaw: listItems.slice(0, minIdx).flat().join(eol),
+        selectedRaw: listItems.slice(minIdx, maxIdx + 1).flat().join(eol),
+        afterRaw: listItems.slice(maxIdx + 1).flat().join(eol),
+      };
+    }
+  }
+  return {
+    block,
+    blockIdx,
+    beforeRaw: '',
+    selectedRaw: block.raw,
+    afterRaw: '',
+  };
+}
+
+function convertGroupToLists(
+  entries: PreparedMultiEntry[],
+  target: ConvertSyntaxKind,
+  eol: string
+): string {
+  const orderedCounters = new Map<string, number>();
+  const parts: string[] = [];
+
+  for (const entry of entries) {
+    if (entry.block.type === 'list') {
+      parts.push(convertIndentedListItems(entry.selectedRaw, target, eol, orderedCounters));
+      continue;
+    }
+    const lines = stripBlockPrefixLines({ ...entry.block, raw: entry.selectedRaw }).filter(
+      (l) => l.trim().length > 0
+    );
+    const contentLines = lines.length > 0 ? lines : ['Text'];
+    // Reset deeper nested counters when returning to top-level items.
+    for (const key of Array.from(orderedCounters.keys())) {
+      if (key.length > 0) orderedCounters.delete(key);
+    }
+    const convertedLines = contentLines.map((line) => {
+      const text = line.trim();
+      if (target === 'bulletList') return `- ${text}`;
+      if (target === 'orderedList') {
+        const nextNum = (orderedCounters.get('') ?? 0) + 1;
+        orderedCounters.set('', nextNum);
+        return `${nextNum}. ${text}`;
+      }
+      return `- [ ] ${text}`;
+    });
+    parts.push(convertedLines.join(eol));
+  }
+
+  return parts.join(eol);
+}
+
+function convertGroupToCode(
+  entries: PreparedMultiEntry[],
+  target: 'code' | 'mermaid',
+  eol: string
+): string {
+  const sections = entries.map((entry) => {
+    if (entry.block.type === 'code') {
+      return (entry.block.value ?? '').replace(/\r\n/g, '\n');
+    }
+    if (entry.block.type === 'blockquote') {
+      return stripBlockPrefixLines({ ...entry.block, raw: entry.selectedRaw }).join('\n');
+    }
+    return entry.selectedRaw.replace(/\r\n/g, '\n');
+  });
+  const body = sections.join('\n\n');
+  const maxRun = Math.max(
+    3,
+    ...Array.from(body.matchAll(/`{3,}/g), (m) => m[0].length + 1)
+  );
+  const fence = '`'.repeat(maxRun);
+  const openFence = target === 'mermaid' ? `${fence}mermaid` : fence;
+  return [openFence, ...body.split('\n'), fence].join(eol);
+}
+
+function convertGroupToQuoteOrCallout(
+  entries: PreparedMultiEntry[],
+  target: ConvertSyntaxKind,
+  eol: string
+): string {
+  const quoteBlocks = entries.map((entry) => {
+    const rawLines =
+      entry.block.type === 'blockquote'
+        ? stripBlockPrefixLines({ ...entry.block, raw: entry.selectedRaw })
+        : entry.selectedRaw.replace(/\r\n/g, '\n').split('\n');
+    return rawLines.map((line) => (line.trim().length > 0 ? `> ${line}` : '>')).join(eol);
+  });
+  const body = quoteBlocks.join(`${eol}>${eol}`);
+  if (target.startsWith('alert')) {
+    const word = target.slice(5).toUpperCase();
+    return `> [!${word}]${eol}${body}`;
+  }
+  return body;
+}
+
+function convertGroupToParagraphs(entries: PreparedMultiEntry[], eol: string): string {
+  const parts: string[] = [];
+  for (const entry of entries) {
+    if (entry.block.type === 'list') {
+      const listItems = splitListBlockItems(entry.selectedRaw);
+      for (const itemLines of listItems) {
+        const cleaned = itemLines
+          .map((line, i) =>
+            i === 0
+              ? line.replace(/^\s*(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/, '').trimEnd()
+              : line.trimEnd()
+          )
+          .filter((l) => l.trim().length > 0);
+        if (cleaned.length > 0) parts.push(cleaned.join(eol));
+      }
+      continue;
+    }
+    if (entry.block.type === 'paragraph') {
+      parts.push(entry.selectedRaw.replace(/\r\n/g, '\n').split('\n').join(eol));
+      continue;
+    }
+    parts.push(convertBlockSyntax({ ...entry.block, raw: entry.selectedRaw }, 'paragraph'));
+  }
+  return parts.join(`${eol}${eol}`);
+}
+
+function convertGroupToHeadings(
+  entries: PreparedMultiEntry[],
+  target: ConvertSyntaxKind,
+  eol: string
+): string {
+  const parts: string[] = [];
+  for (const entry of entries) {
+    if (entry.block.type === 'list') {
+      const listItems = splitListBlockItems(entry.selectedRaw);
+      for (const itemLines of listItems) {
+        parts.push(
+          convertBlockSyntax({ ...entry.block, raw: itemLines.join(eol) }, target)
+        );
+      }
+      continue;
+    }
+    parts.push(convertBlockSyntax({ ...entry.block, raw: entry.selectedRaw }, target));
+  }
+  return parts.join(`${eol}${eol}`);
+}
+
+/**
+ * Builds line-range edits for converting a multi-block selection (including
+ * cross-section selections and partial list-item boundaries) into `target`.
+ *
+ * Rules:
+ * - Full blocks are converted for non-list blocks; partial list selections convert
+ *   only the touched list items while preserving untouched items around them.
+ * - Headings stay untouched as section dividers for lists and paragraphs, and are
+ *   included inside the converted block for code, quote, callout, and heading targets.
+ * - Non-convertible blocks (tables, diagrams, dividers, comments, details) and
+ *   hidden gaps between non-contiguous block indices stay untouched.
+ */
+export function buildMultiBlockConversionEdits(
+  items: MultiBlockConvertItem[],
+  target: ConvertSyntaxKind,
+  eol = '\n'
+): MultiBlockLineEdit[] {
+  const sorted = [...items].sort((a, b) => a.blockIdx - b.blockIdx);
+  const groups: PreparedMultiEntry[][] = [];
+  let currentGroup: PreparedMultiEntry[] = [];
+
+  const flushGroup = () => {
+    if (currentGroup.length > 0) {
+      groups.push(currentGroup);
+      currentGroup = [];
+    }
+  };
+
+  for (const item of sorted) {
+    if (!isConvertibleInMultiSelection(item.block, target)) {
+      flushGroup();
+      continue;
+    }
+    const prepared = prepareMultiEntry(item, eol);
+    const prev = currentGroup[currentGroup.length - 1];
+    if (prev && (prepared.blockIdx !== prev.blockIdx + 1 || prepared.beforeRaw.length > 0)) {
+      flushGroup();
+    }
+    currentGroup.push(prepared);
+    if (prepared.afterRaw.length > 0) {
+      flushGroup();
+    }
+  }
+  flushGroup();
+
+  const edits: MultiBlockLineEdit[] = [];
+  for (const group of groups) {
+    let converted: string;
+    if (LIST_TARGET_KINDS.has(target)) {
+      converted = convertGroupToLists(group, target, eol);
+    } else if (target === 'code' || target === 'mermaid') {
+      converted = convertGroupToCode(group, target, eol);
+    } else if (target === 'blockquote' || target.startsWith('alert')) {
+      converted = convertGroupToQuoteOrCallout(group, target, eol);
+    } else if (target === 'paragraph') {
+      converted = convertGroupToParagraphs(group, eol);
+    } else {
+      converted = convertGroupToHeadings(group, target, eol);
+    }
+
+    const beforeRaw = group[0].beforeRaw;
+    const afterRaw = group[group.length - 1].afterRaw;
+    const joiner = LIST_TARGET_KINDS.has(target) ? eol : `${eol}${eol}`;
+    const replacement = [beforeRaw, converted, afterRaw]
+      .filter((part) => part.trim().length > 0)
+      .join(joiner);
+
+    if (group.length === 1 && replacement === group[0].block.raw) {
+      continue;
+    }
+
+    edits.push({
+      startLine: group[0].block.startLine,
+      endLine: group[group.length - 1].block.endLine,
+      replacement,
+    });
+  }
+
+  return edits;
 }
 
 /**
