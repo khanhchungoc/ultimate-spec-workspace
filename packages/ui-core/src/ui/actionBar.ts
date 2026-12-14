@@ -508,6 +508,7 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           ariaLabel: 'Inline formatting',
           items: getInlineFormatItems(ctx.activeFormats, false, false),
         });
+        groups.push(getBlockTypeGroup(ctx));
       }
       groups.push({
         id: 'review',
