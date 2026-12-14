@@ -310,6 +310,7 @@ function createTreeHarness(
   const searched: string[] = [];
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
+    let active = 'spec.md';
     const ctrl = attachFileManagement({
       doc: doc as unknown as Document,
       hostEl: hostEl as unknown as HTMLElement,
@@ -319,7 +320,7 @@ function createTreeHarness(
         return { paths: [] };
       },
       selection,
-      activePath: () => 'spec.md',
+      activePath: () => active,
       render: () => { rendered++; },
       reload: async () => { reloaded++; },
       isExpanded: (d) => expanded.has(d),
@@ -332,7 +333,7 @@ function createTreeHarness(
       getWorkspaceRoot: workspaceRoot !== undefined ? () => workspaceRoot : undefined,
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
-    return { ctrl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
+    return { ctrl, doc, hostEl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, setActivePath: (p: string) => { active = p; }, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
   });
 }
 
@@ -505,6 +506,30 @@ test('Delete key deletes focused row and falls back to selection when treeEl has
     { op: 'delete', paths: ['docs/a.md'] },
     { op: 'delete', paths: ['docs/a.md'] },
   ]);
+});
+
+test('Delete key on sidebar host falls back to active file and ignores editable inputs', async () => {
+  const h = await createTreeHarness(true);
+  h.setActivePath('docs/a.md');
+  h.selection.clear();
+  h.hostEl.dispatch('keydown', {
+    key: 'Delete',
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(h.ops, [{ op: 'delete', paths: ['docs/a.md'] }]);
+
+  // Pressing Delete inside an input (for example the sidebar search box) must not delete files.
+  const searchInput = h.doc.createElement('input');
+  h.hostEl.append(searchInput);
+  searchInput.dispatch('keydown', {
+    key: 'Delete',
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(h.ops.length, 1);
 });
 
 test('toFileUri converts POSIX, Windows, and UNC paths and rejects non-absolute roots', () => {

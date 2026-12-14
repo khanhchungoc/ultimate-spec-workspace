@@ -795,16 +795,30 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   // ---- keyboard -------------------------------------------------------------
 
-  treeEl.addEventListener('keydown', (e) => {
-    if (editing || e.isComposing) return;
-    const row = rowOf(e.target) ?? (selection.size > 0 ? findRowByPath([...selection][0]) : null);
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    const el = target as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName?.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (el.isContentEditable) return true;
+    if (typeof el.closest !== 'function') return false;
+    return Boolean(el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+  };
+
+  const handleTreeKeyDown = (e: KeyboardEvent) => {
+    if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden) return;
+    const active = ctx.activePath();
+    const row =
+      rowOf(e.target) ??
+      (selection.size > 0 ? findRowByPath([...selection][0]) : null) ??
+      (active ? findRowByPath(active) : null);
     const mod = isMac ? e.metaKey : e.ctrlKey;
     const key = e.key.toLowerCase();
     let handled = true;
     if (e.key === 'Escape' && selection.size > 0) select([]);
     else if (!row) handled = false;
     else if (e.key === 'F2') actions.rename(row);
-    else if (e.key === 'Delete' || (isMac && e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey)) {
+    else if (e.key === 'Delete' || (isMac && e.metaKey && e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey)) {
       actions.delete(row);
     } else if (mod && !e.shiftKey && !e.altKey && key === 'c') actions.copy(row);
     else if (mod && !e.shiftKey && !e.altKey && key === 'x') actions.cut(row);
@@ -815,7 +829,22 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       e.preventDefault();
       e.stopPropagation();
     }
+  };
+
+  treeEl.addEventListener('keydown', handleTreeKeyDown);
+  ctx.hostEl.addEventListener?.('keydown', (e) => {
+    if (treeEl.contains?.(e.target as Node | null)) return;
+    handleTreeKeyDown(e);
   });
+  if (ctx.nativeContextMenu) {
+    // In the VS Code sidebar webview, focus can rest on document.body after a modal closes
+    // or when the view is refocused; forward non-editable keydown events to the file list.
+    doc.addEventListener?.('keydown', (e) => {
+      const target = e.target as Node | null;
+      if (treeEl.contains?.(target) || ctx.hostEl.contains?.(target)) return;
+      handleTreeKeyDown(e);
+    });
+  }
 
   // ---- drag and drop ------------------------------------------------------------
 
