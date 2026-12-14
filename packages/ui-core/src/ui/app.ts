@@ -6942,6 +6942,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           },
           onPasteImage: savePastedImageToMarkdown,
           onPasteWarning: (msg) => flashStatus(msg),
+          onContentRendered: (container) => enhanceInlineImages(container),
         },
         initialCell,
         initialWidths
@@ -8413,6 +8414,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                         mountNestedView(curTable);
                       },
                       onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
+                      onContentRendered: (container) => enhanceInlineImages(container),
                     },
                     initialCell
                   );
@@ -8420,6 +8422,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 })();
               });
               handle.bodyEl.appendChild(tableHost);
+              enhanceInlineImages(tableHost);
             };
             mountNestedView(nested.table);
           };
@@ -8532,6 +8535,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                       renderDocument();
                     },
                     onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
+                    onContentRendered: (container) => enhanceInlineImages(container),
                   },
                   initialCell
                 );

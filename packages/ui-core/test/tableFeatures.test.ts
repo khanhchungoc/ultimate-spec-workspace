@@ -2063,4 +2063,54 @@ test('tableEditor: removes newly added empty row when moving to another row with
   });
 });
 
+test('tableEditor: invokes onContentRendered so inline images hydrate in edit mode and preserve original src on save', () => {
+  withMiniDom((doc) => {
+    const blockEl = doc.createElement('div');
+    doc.body.appendChild(blockEl);
+    const md =
+      '| # | Assumption |\n| --- | --- |\n| A4 | Intro.<br><br><img src="diagram-snippets/ack.png" alt="Ack" width="560"> |';
+    const block = parseSpecBlocks(md)[0];
+
+    let renderedCount = 0;
+    let savedMd = '';
+    const handle = mountTableEditor(
+      blockEl as any,
+      block,
+      {
+        onSave: (nextMd) => {
+          savedMd = nextMd;
+        },
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onContentRendered: (container) => {
+          renderedCount++;
+          container.querySelectorAll('img.spec-inline-img').forEach((node) => {
+            const img = node as HTMLElement;
+            img.setAttribute('src', 'blob:http://localhost/hydrated-ack');
+          });
+        },
+      },
+      { row: 0, col: 1 }
+    );
+
+    assert.ok(renderedCount >= 1);
+    const img = blockEl.querySelector('img.spec-inline-img');
+    assert.ok(img);
+    assert.equal(img.getAttribute('src'), 'blob:http://localhost/hydrated-ack');
+    assert.equal(img.getAttribute('data-raw-src'), 'diagram-snippets/ack.png');
+
+    // Edit the cell and commit to verify hydrated blob URL serializes back to the original relative path.
+    const editCell = blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="1"]') as any;
+    assert.ok(editCell);
+    editCell.appendChild(doc.createTextNode(' Updated.'));
+    editCell.dispatchEvent(makeEvent('input'));
+
+    handle.commit();
+    assert.ok(savedMd.includes('<img src="diagram-snippets/ack.png" alt="Ack" width="560">'));
+    assert.ok(savedMd.includes('Updated.'));
+    assert.ok(!savedMd.includes('blob:http://localhost/hydrated-ack'));
+  });
+});
+
+
 
