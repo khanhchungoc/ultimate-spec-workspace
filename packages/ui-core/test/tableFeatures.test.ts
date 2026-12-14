@@ -392,6 +392,7 @@ test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, 
 
   assert.equal(handle.dialog.tagName, 'DIALOG');
   assert.equal(handle.dialog.getAttribute('aria-labelledby'), 'sb-table-spotlight-title');
+  assert.equal(handle.dialog.getAttribute('closedby'), 'any');
   assert.equal(handle.dialog.getAttribute('role'), null);
   assert.equal(handle.isOpen(), true);
 
@@ -411,6 +412,111 @@ test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, 
   handle.close();
   assert.equal(handle.isOpen(), false);
   assert.equal(afterClosed, true);
+});
+
+test('openTableSpotlightDialog closes on click outside the table and ignores clicks or drags starting inside the table', () => {
+  const makeEl = (tag: string): any => {
+    const attrs = new Map<string, string>();
+    const listeners = new Map<string, Array<(ev: any) => void>>();
+    const children: any[] = [];
+    const el: any = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      id: '',
+      className: '',
+      hidden: false,
+      open: false,
+      isConnected: true,
+      textContent: '',
+      innerHTML: '',
+      children,
+      parentElement: null,
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      getAttribute: (k: string) => attrs.get(k) ?? null,
+      closest: (selector: string) => {
+        const classes = selector.split(',').map((s) => s.trim().replace(/^\./, ''));
+        let cur: any = el;
+        while (cur) {
+          const curClasses = String(cur.className || '').split(/\s+/);
+          if (classes.some((c) => curClasses.includes(c))) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      append: (...nodes: any[]) => {
+        for (const n of nodes) {
+          n.parentElement = el;
+          children.push(n);
+        }
+      },
+      appendChild: (node: any) => {
+        node.parentElement = el;
+        children.push(node);
+        return node;
+      },
+      addEventListener: (ev: string, fn: (ev: any) => void) => {
+        const list = listeners.get(ev) ?? [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+      dispatchEvent: (ev: any) => {
+        for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+      },
+      showModal: () => {
+        el.open = true;
+      },
+      close: () => {
+        el.open = false;
+      },
+      remove: () => {
+        el.isConnected = false;
+      },
+      focus: () => {},
+    };
+    return el;
+  };
+
+  const body = makeEl('body');
+  const mockDoc: any = {
+    body,
+    documentElement: body,
+    createElement: (tag: string) => makeEl(tag),
+  };
+
+  const handle = openTableSpotlightDialog(mockDoc, {
+    title: 'Matrix',
+    meta: '2 rows × 2 cols',
+  });
+
+  const tableWrap = makeEl('div');
+  tableWrap.className = 'spec-table-wrap';
+  const cell = makeEl('td');
+  tableWrap.appendChild(cell);
+  handle.bodyEl.appendChild(tableWrap);
+
+  // Clicking inside the table keeps spotlight open.
+  handle.dialog.dispatchEvent({ type: 'pointerdown', target: cell } as unknown as Event);
+  handle.dialog.dispatchEvent({ type: 'click', target: cell } as unknown as Event);
+  assert.equal(handle.isOpen(), true);
+
+  // Dragging from inside the table and releasing outside keeps spotlight open.
+  handle.dialog.dispatchEvent({ type: 'pointerdown', target: cell } as unknown as Event);
+  handle.dialog.dispatchEvent({ type: 'click', target: handle.dialog } as unknown as Event);
+  assert.equal(handle.isOpen(), true);
+
+  // Clicking on transparent padding outside the table closes spotlight.
+  handle.dialog.dispatchEvent({ type: 'pointerdown', target: handle.bodyEl } as unknown as Event);
+  handle.dialog.dispatchEvent({ type: 'click', target: handle.bodyEl } as unknown as Event);
+  assert.equal(handle.isOpen(), false);
+
+  // Clicking directly on the dialog backdrop closes spotlight.
+  const handle2 = openTableSpotlightDialog(mockDoc, {
+    title: 'Matrix 2',
+    meta: '2 rows × 2 cols',
+  });
+  handle2.dialog.dispatchEvent({ type: 'pointerdown', target: handle2.dialog } as unknown as Event);
+  handle2.dialog.dispatchEvent({ type: 'click', target: handle2.dialog } as unknown as Event);
+  assert.equal(handle2.isOpen(), false);
 });
 
 test('pruneBlankTableRows removes completely blank rows on commit while keeping at least one row', () => {
