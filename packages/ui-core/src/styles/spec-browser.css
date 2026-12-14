@@ -4122,19 +4122,19 @@ a[data-spec-link]:focus-visible,
 }
 
 .sb-table-spotlight-dialog {
-  /* Spans nearly the whole window; the table's columns stretch to fill it. Short tables keep a short dialog. */
+  /* Frameless full-width overlay: only the table and its floating close button appear over the backdrop. */
   width: 96vw;
   height: fit-content;
   max-width: 96vw;
   max-height: 94vh;
   margin: auto;
   padding: 0;
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-lg);
-  background: var(--sb-bg);
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--sb-fg);
-  box-shadow: var(--sb-shadow-xl);
-  overflow: hidden;
+  box-shadow: none;
+  overflow: visible;
 }
 
 .sb-table-spotlight-dialog[open] {
@@ -4158,47 +4158,29 @@ a[data-spec-link]:focus-visible,
   width: 100%;
   max-height: 94vh;
   min-height: 0;
+  gap: var(--space-8);
+  background: transparent;
 }
 
-.sb-table-spotlight-header {
+.sb-table-spotlight-actions {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-  padding: var(--space-8) var(--space-16);
-  background: var(--sb-surface);
-  border-bottom: 1px solid var(--sb-border);
-}
-
-.sb-table-spotlight-heading {
-  display: flex;
-  align-items: baseline;
+  justify-content: flex-end;
   gap: var(--space-8);
-  min-width: 0;
-}
-
-.sb-table-spotlight-title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--sb-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sb-table-spotlight-meta {
-  flex-shrink: 0;
-  font-size: var(--text-xs);
-  color: var(--sb-muted);
+  pointer-events: none;
 }
 
 .sb-table-spotlight-toolbar {
   display: flex;
   align-items: center;
   gap: var(--space-6, 6px);
-  margin-left: auto;
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-surface);
+  box-shadow: var(--sb-shadow-md);
+  pointer-events: auto;
 }
 
 .sb-table-spotlight-toolbar[hidden] {
@@ -4207,19 +4189,40 @@ a[data-spec-link]:focus-visible,
 
 .sb-table-spotlight-close {
   flex-shrink: 0;
+  pointer-events: auto;
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  box-shadow: var(--sb-shadow-md);
+}
+
+.sb-table-spotlight-close:hover {
+  background: var(--sb-hover);
+  border-color: var(--sb-muted);
 }
 
 .sb-table-spotlight-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-20) var(--space-24) var(--space-32) var(--space-32);
-  background: var(--sb-bg);
+  padding: 0 0 var(--space-4) 32px;
+  background: transparent;
 }
 
 .sb-spotlight-table-block {
   margin: 0;
   padding: 0;
+}
+
+.sb-table-spotlight-body .spec-table-wrap,
+.sb-table-spotlight-body .sb-edit-table-wrap {
+  width: 100%;
+  margin: 0;
+  box-shadow: var(--sb-shadow-xl);
+}
+
+.sb-table-spotlight-body .spec-table-wrap table,
+.sb-table-spotlight-body .sb-edit-table {
+  min-width: 100%;
 }
 
 .spec-table-wrap th,
