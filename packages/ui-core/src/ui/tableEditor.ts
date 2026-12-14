@@ -156,6 +156,7 @@ export function mountTableEditor(
   let activeInsertMarker: { axis: 'row' | 'col'; index: number; pos: number } | null = null;
   let isCurrentlyDirty = false;
   let cleanedUp = false;
+  let pendingEmptyRow: string[] | null = null;
 
   interface TableSnapshot {
     headers: string[];
@@ -355,6 +356,7 @@ export function mountTableEditor(
   });
 
   const applyTableData = (next: TableData) => {
+    pendingEmptyRow = null;
     headers = [...next.headers];
     alignments = [...next.alignments];
     rows = next.rows.map((r) => [...r]);
@@ -944,6 +946,7 @@ export function mountTableEditor(
   };
 
   const restoreSnapshot = (snap: TableSnapshot) => {
+    pendingEmptyRow = null;
     const prevActive = activeCell ? { ...activeCell } : null;
     headers = [...snap.headers];
     alignments = [...snap.alignments];
@@ -1337,6 +1340,90 @@ export function mountTableEditor(
     }
   };
 
+  const isRowBlank = (row: readonly string[]): boolean =>
+    row.every((cell) => cell.replace(/\u00a0/g, ' ').trim() === '');
+
+  const prunePendingEmptyRowIfLeft = (nextGridRow?: number): number => {
+    if (!pendingEmptyRow) return -1;
+    const idx = rows.indexOf(pendingEmptyRow);
+    if (idx < 0) {
+      pendingEmptyRow = null;
+      return -1;
+    }
+    syncActiveCellFromDom();
+    const pendingTr = gridWrap.querySelector('tbody')?.children[idx];
+    if (pendingTr) {
+      Array.from(pendingTr.querySelectorAll('td .sb-cell-editable')).forEach((el, colIdx) => {
+        if (colIdx < rows[idx].length) {
+          rows[idx][colIdx] = serializeTableCellHtml(el as HTMLElement, inlineNodeToMarkdown);
+        }
+      });
+    }
+    if (!isRowBlank(rows[idx])) {
+      pendingEmptyRow = null;
+      return -1;
+    }
+    if (nextGridRow !== undefined && nextGridRow - 1 === idx) {
+      return -1;
+    }
+    if (rows.length <= 1) {
+      pendingEmptyRow = null;
+      return -1;
+    }
+    rows.splice(idx, 1);
+    freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
+    pendingEmptyRow = null;
+    const tbody = gridWrap.querySelector('tbody');
+    if (tbody) {
+      const tr = tbody.children[idx];
+      if (tr) {
+        if (editingCell && tr.contains(editingCell)) {
+          editingCell = null;
+          editStartSnapshot = null;
+          editStartCellVal = '';
+        }
+        tr.remove();
+      }
+      reindexBodyRows(tbody, idx);
+      gridWrap.setAttribute('data-freeze-rows', String(freezeRows));
+    } else {
+      renderGrid(activeCell ? { row: activeCell.row - 1, col: activeCell.col } : undefined);
+    }
+    if (activeRowIdx !== null) {
+      if (activeRowIdx === idx) activeRowIdx = Math.min(idx, rows.length - 1);
+      else if (activeRowIdx > idx) activeRowIdx -= 1;
+    }
+    if (activeCell) {
+      const bodyRow = activeCell.row - 1;
+      if (bodyRow === idx) {
+        activeCell = { row: Math.min(idx, rows.length - 1) + 1, col: activeCell.col };
+      } else if (bodyRow > idx) {
+        activeCell = { row: activeCell.row - 1, col: activeCell.col };
+      }
+    }
+    if (rangeEnd) {
+      const bodyRow = rangeEnd.row - 1;
+      if (bodyRow === idx) {
+        rangeEnd = { row: Math.min(idx, rows.length - 1) + 1, col: rangeEnd.col };
+      } else if (bodyRow > idx) {
+        rangeEnd = { row: rangeEnd.row - 1, col: rangeEnd.col };
+      }
+    }
+    if (undoStack.length > 0) {
+      const top = undoStack[undoStack.length - 1];
+      if (
+        serializeTableMarkdown(top.headers, top.alignments, top.rows) ===
+          serializeTableMarkdown(headers, alignments, rows) &&
+        top.freezeCols === freezeCols &&
+        top.freezeRows === freezeRows
+      ) {
+        undoStack.pop();
+      }
+    }
+    checkDirty();
+    return idx;
+  };
+
   rowHandleBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     if (suppressHandleClick) {
@@ -1344,7 +1431,10 @@ export function mountTableEditor(
       return;
     }
     if (activeRowIdx !== null && activeRowIdx >= -1 && activeRowIdx < rows.length) {
-      onHandleClick('row', activeRowIdx, rowHandleBtn, e);
+      prunePendingEmptyRowIfLeft(activeRowIdx + 1);
+      if (activeRowIdx >= -1 && activeRowIdx < rows.length) {
+        onHandleClick('row', activeRowIdx, rowHandleBtn, e);
+      }
     }
   });
 
@@ -1362,10 +1452,15 @@ export function mountTableEditor(
   const insertRowAt = (insertIdx: number, focusCol = 0) => {
     stopEdit();
     syncActiveCellFromDom();
+    const prevRemovedIdx = prunePendingEmptyRowIfLeft();
+    if (prevRemovedIdx >= 0 && insertIdx > prevRemovedIdx) {
+      insertIdx -= 1;
+    }
     pushUndo();
     const idx = Math.max(0, Math.min(rows.length, insertIdx));
     const blankRow = headers.map(() => '');
     rows.splice(idx, 0, blankRow);
+    pendingEmptyRow = blankRow;
     const tbody = gridWrap.querySelector('tbody');
     if (!tbody) {
       renderGrid({ row: idx, col: focusCol });
@@ -1945,8 +2040,12 @@ export function mountTableEditor(
   gridWrap.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
-    const pos = cellPosOf(target);
-    if (!pos) return;
+    let pos = cellPosOf(target);
+    if (!pos) {
+      stopEdit();
+      prunePendingEmptyRowIfLeft();
+      return;
+    }
     const cell = target.closest('th, td') as HTMLElement;
     const editableEl = cell.querySelector('.sb-cell-editable') as HTMLElement | null;
 
@@ -1955,6 +2054,10 @@ export function mountTableEditor(
       editDragOrigin = null;
       pendingClickEdit = null;
       stopEdit();
+      const removedIdx = prunePendingEmptyRowIfLeft(pos.row);
+      if (removedIdx >= 0 && pos.row - 1 > removedIdx) {
+        pos = { row: pos.row - 1, col: pos.col };
+      }
       gridWrap.focus({ preventScroll: true });
       selectCell(pos, true);
       dragSelecting = true;
@@ -1970,6 +2073,10 @@ export function mountTableEditor(
     editDragOrigin = null;
     gridWrap.focus({ preventScroll: true });
     stopEdit();
+    const removedIdx = prunePendingEmptyRowIfLeft(pos.row);
+    if (removedIdx >= 0 && pos.row - 1 > removedIdx) {
+      pos = { row: pos.row - 1, col: pos.col };
+    }
     selectCell(pos, false);
     dragSelecting = true;
     pendingClickEdit =
@@ -2260,6 +2367,16 @@ export function mountTableEditor(
     ) {
       closeCtxMenu();
     }
+    if (
+      !wrap.contains(target) &&
+      !toolbar.contains(target) &&
+      !ctxMenu.contains(target) &&
+      !rowHandleBtn.contains(target) &&
+      !colHandleBtn.contains(target) &&
+      !insertMarkerBtn.contains(target)
+    ) {
+      prunePendingEmptyRowIfLeft();
+    }
   };
 
   const onDocKeyDown = (e: KeyboardEvent) => {
@@ -2409,7 +2526,14 @@ export function mountTableEditor(
 
       const moveSelectionBy = (dRow: number, dCol: number, extend: boolean) => {
         const from = (extend ? rangeEnd : null) ?? activeCell ?? { row: 1, col: 0 };
-        selectCell({ row: from.row + dRow, col: from.col + dCol }, extend);
+        let nextRow = from.row + dRow;
+        if (!extend && dRow !== 0) {
+          const removedIdx = prunePendingEmptyRowIfLeft(nextRow);
+          if (removedIdx >= 0 && nextRow - 1 > removedIdx) {
+            nextRow -= 1;
+          }
+        }
+        selectCell({ row: nextRow, col: from.col + dCol }, extend);
       };
 
       const editCell = target.closest('.sb-cell-editable') as HTMLElement | null;
@@ -2457,8 +2581,14 @@ export function mountTableEditor(
           commit();
           return;
         }
-        const nextPos = { row: Math.floor(nextIndex / cols), col: nextIndex % cols };
+        let nextPos = { row: Math.floor(nextIndex / cols), col: nextIndex % cols };
         stopEdit();
+        if (nextPos.row !== cur.row) {
+          const removedIdx = prunePendingEmptyRowIfLeft(nextPos.row);
+          if (removedIdx >= 0 && nextPos.row - 1 > removedIdx) {
+            nextPos = { row: nextPos.row - 1, col: nextPos.col };
+          }
+        }
         selectCell(nextPos);
         const nextCell = cellAt(nextPos);
         if (nextCell) startEdit(nextCell);
