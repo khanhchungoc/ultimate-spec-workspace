@@ -12,6 +12,12 @@ interface LineSegment {
 }
 
 const KEY_LINE_RE = /^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')(\s*:)(.*)$/;
+const BLOCK_SCALAR_HEADER_RE = /^[|>](?:[+-]|[1-9][+-]?|[+-][1-9])?(?:[ \t]+#.*)?$/;
+
+/** Matches YAML 1.2 block scalar headers (`|`, `>`, `|-`, `|+`, `>-`, `>+`, optional indent digit 1–9, optional `# comment`). */
+export function isYamlBlockScalarHeader(value: string): boolean {
+  return BLOCK_SCALAR_HEADER_RE.test(value.trim());
+}
 
 function splitLineSegments(markdown: string): LineSegment[] {
   const segments: LineSegment[] = [];
@@ -168,7 +174,7 @@ export function parseFrontmatterLineMeta(markdown: string): FrontmatterLineMeta[
 
     const key = unquoteYamlScalar(match[1]);
     const { rawValue } = splitValueAndComment(match[3]);
-    const isBlockScalar = /^[|>][+-]?$/.test(rawValue);
+    const isBlockScalar = isYamlBlockScalarHeader(rawValue);
     const isInlineList = rawValue.startsWith('[') && rawValue.endsWith(']');
 
     if (rawValue && !isBlockScalar) {
@@ -350,7 +356,7 @@ export function spliceFrontmatterMultiline(markdown: string, key: string, body: 
   const baseIndentLen = existingIndents.length > 0 ? Math.min(...existingIndents) : 2;
   const baseIndent = ' '.repeat(Math.max(2, baseIndentLen));
 
-  const isBlockScalar = /^[|>][+-]?$/.test(rawValue);
+  const isBlockScalar = isYamlBlockScalarHeader(rawValue);
   const headerLine = isBlockScalar
     ? `${rawKey}${colon}${afterColon}`
     : `${rawKey}${colon}${trailing.startsWith('#') ? ` ${trailing}` : trailing}`;
