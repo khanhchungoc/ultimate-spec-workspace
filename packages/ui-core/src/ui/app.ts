@@ -9916,6 +9916,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onClick: () => {
         reviewSnipSelection = null;
         if (target.kind === 'iframe') activeHtmlPage?.setSnipMode(false);
+        // Table cells hold small inline previews: a plain click opens the lightbox (drag still snips).
+        if (target.kind === 'img' && target.el.closest('td, th')) return target.el.click();
         const wholeEmbedNote = () => {
           if (blockEl) addReviewNoteFromClick(blockEl);
           else {
