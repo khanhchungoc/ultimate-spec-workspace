@@ -47,6 +47,15 @@
     "resources/**"
   ],
   "contributes": {
+    "icons": {
+      "spec-browser": {
+        "description": "Ultimate Spec Explorer icon",
+        "default": {
+          "fontPath": "resources/spec-browser-icons.woff",
+          "fontCharacter": "\\e001"
+        }
+      }
+    },
     "customEditors": [
       {
         "viewType": "baSpecBrowser.editor",
@@ -87,7 +96,7 @@
       {
         "command": "baSpecBrowser.home",
         "title": "Ultimate Spec Explorer: Home",
-        "icon": "$(home)"
+        "icon": "$(spec-browser)"
       },
       {
         "command": "baSpecBrowser.focusMode",
