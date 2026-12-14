@@ -4892,6 +4892,12 @@ th:focus-within .sb-col-handle-btn,
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 48px;
 }
+/* Keep true block heights while diff highlights are active so scrollbar ticks and jumps stay stable. */
+.sb-root.sb-diff-focus-mode .sb-cv-auto,
+.sb-root.sb-diff-focus-mode .sb-cv-auto-text {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
 @supports not (content-visibility: auto) {
   .sb-cv-auto-text {
     contain: layout style paint;
