@@ -433,8 +433,20 @@ test('openImageLightbox supports zoom/pan/reset, Escape cleanup, and external op
   lbExternal.click();
   assert.equal(externalCalls, 1);
 
-  // Escape closes and cleans up document listeners
-  doc.dispatchEvent('keydown', { key: 'Escape' });
+  // Escape closes, stops propagation, and cleans up document listeners
+  let prevented = false;
+  let stopped = false;
+  doc.dispatchEvent('keydown', {
+    key: 'Escape',
+    preventDefault: () => {
+      prevented = true;
+    },
+    stopPropagation: () => {
+      stopped = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
   assert.equal(doc.body.findAll((el) => el.classList.contains('sb-lightbox-backdrop')).length, 0);
   assert.equal(doc.listeners.get('keydown')?.length ?? 0, 0);
   close();

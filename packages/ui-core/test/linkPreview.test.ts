@@ -177,6 +177,9 @@ class MockDoc {
     const arr = this.listeners.get(type) ?? [];
     this.listeners.set(type, arr.filter((f) => f !== fn));
   }
+  querySelector(sel: string) {
+    return this.body.querySelector(sel);
+  }
 }
 
 test('createLinkActionController opens non-markdown reference links in a bottom sheet', async () => {
@@ -740,6 +743,59 @@ test('createLinkActionController routes local file:/// links to onOpenExternalUr
   assert.deepEqual(webErrors, ['Blocked external URL with unsupported scheme']);
   assert.equal(root.querySelector('.sb-link-modal'), null);
 });
+
+test('bottom sheet passes resolved targetPath to afterRender and ignores Escape while an image lightbox is open', async () => {
+  const doc = new MockDoc();
+  const root = new MockEl('div', doc);
+  root.className = 'sb-root';
+  const docEl = new MockEl('div', doc);
+  const anchor = new MockEl('a', doc);
+  anchor.setAttribute('href', './nested/gui-spec.md');
+  docEl.appendChild(anchor);
+  root.appendChild(docEl);
+  doc.body.appendChild(root);
+
+  const afterRenderCalls: Array<{ markdown: string; targetPath?: string }> = [];
+  const controller = createLinkActionController(
+    docEl as unknown as HTMLElement,
+    () => 'docs/index.md',
+    {
+      readFile: async () => '![Screen](./screen.png)',
+      renderMarkdown: (md) => `<figure class="spec-image-figure"><img class="spec-inline-img" src="./screen.png" alt="${md}"></figure>`,
+      afterRender: (_bodyEl, markdown, targetPath) => {
+        afterRenderCalls.push({ markdown, targetPath });
+      },
+      onOpenInTab: () => {},
+    }
+  );
+
+  await controller.handleLinkClick(
+    anchor as unknown as HTMLAnchorElement,
+    { preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(afterRenderCalls.length, 1);
+  assert.equal(afterRenderCalls[0].targetPath, 'docs/nested/gui-spec.md');
+  assert.ok(root.querySelector('.sb-link-modal'), 'expected bottom sheet to be open');
+
+  // Simulate an open image lightbox on top of the bottom sheet.
+  const lightbox = new MockEl('div', doc);
+  lightbox.className = 'sb-lightbox-backdrop';
+  doc.body.appendChild(lightbox);
+
+  const keyHandlers = [...(doc.listeners.get('keydown') ?? [])];
+  for (const fn of keyHandlers) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.ok(root.querySelector('.sb-link-modal'), 'Escape should not close bottom sheet while lightbox is open');
+
+  // Once the lightbox closes, Escape should dismiss the bottom sheet.
+  lightbox.remove();
+  for (const fn of [...(doc.listeners.get('keydown') ?? [])]) {
+    fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  }
+  assert.equal(root.querySelector('.sb-link-modal'), null);
+});
+
 
 
 

@@ -326,6 +326,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const discardAllBtnEl = el.querySelector('.sb-fb-discard-all-btn') as HTMLButtonElement;
   const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
   const focusCurrentBtnEl = el.querySelector('.sb-fb-focus-current') as HTMLButtonElement;
+  focusCurrentBtnEl.hidden = true;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const moreWrapEl = el.querySelector('.sb-fb-more-wrap') as HTMLElement;
   const moreBtnEl = el.querySelector('.sb-fb-more-btn') as HTMLButtonElement;
@@ -392,7 +393,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     knownPaths?: ReadonlySet<string>;
   } | null = null;
   let pinnedBookmarksMode = false;
-  let folderDrillDownMode = false;
+  let folderDrillDownMode = true;
   let currentBrowseDir = '';
   const browseHistory: string[] = [];
   const browseForward: string[] = [];

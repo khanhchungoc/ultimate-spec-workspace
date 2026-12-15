@@ -48,6 +48,7 @@ body,
 
 .sb-doc {
   --sb-scrollbar-thumb: var(--sb-scrollbar-active-thumb);
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
 }
 
 .sb-tree,
@@ -71,6 +72,10 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   body,
   .sb-root {
     --sb-scrollbar-active-thumb: CanvasText;
+  }
+
+  .spec-code {
+    --sb-scrollbar-thumb: CanvasText;
   }
 }
 
@@ -1923,7 +1928,7 @@ body::-webkit-scrollbar-button,
   color: var(--sb-fg);
 }
 
-/* Experimental Folder browser (Beta): single-folder drill-down breadcrumb bar. */
+/* Folder browser: single-folder drill-down breadcrumb bar. */
 .sb-fb-drill-bar {
   display: flex;
   align-items: center;
@@ -3382,6 +3387,9 @@ a[data-spec-link]:focus-visible,
   border-radius: var(--radius-sm);
   padding: var(--space-10) var(--space-12);
   overflow-x: auto;
+  --sb-scrollbar-thumb: var(--sb-muted);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-scrollbar-thumb) transparent;
   font-size: var(--sb-code-font-size);
   line-height: 1.5;
   font-family: var(--sb-font-mono);
@@ -4856,6 +4864,19 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-link-modal-body .spec-task-check {
   pointer-events: none;
+}
+
+.sb-link-modal-body:has(> .sb-image-preview) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-link-modal-body > .sb-image-preview {
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .sb-link-loading {
