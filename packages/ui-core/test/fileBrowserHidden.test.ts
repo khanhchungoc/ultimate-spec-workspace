@@ -246,7 +246,7 @@ test('isHiddenTreeNode detects OS-hidden entries only, not dot-prefixed entries'
   assert.equal(isHiddenTreeNode({ name: 'docs' }), false);
 });
 
-test('OS-hidden files and folders are collapsed under (show hidden) while dot-prefixed entries stay visible', async () => {
+test('OS-hidden files, folders, and dot-plumbing files are collapsed under (show hidden) while dot-prefixed folders stay visible', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
     readText: async () => '# Hi',
@@ -258,9 +258,9 @@ test('OS-hidden files and folders are collapsed under (show hidden) while dot-pr
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
 
-  // Root: visible items (including dot-prefixed .github, .gitignore) shown, OS-hidden items hidden behind (show hidden)
+  // Root: visible items (including dot-prefixed .github folder) shown; OS-hidden and dot-plumbing files tucked behind (show hidden)
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
-  assert.ok(treeEl.querySelector('[data-open-path=".gitignore"]'));
+  assert.equal(treeEl.querySelector('[data-open-path=".gitignore"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-dir=".github"]'));
   assert.ok(treeEl.querySelector('[data-toggle-dir="docs"]'));
   assert.equal(treeEl.querySelector('[data-open-path="desktop.ini"]'), null);
@@ -269,26 +269,28 @@ test('OS-hidden files and folders are collapsed under (show hidden) while dot-pr
   const rootToggle = treeEl.querySelector('[data-toggle-hidden=""]')!;
   assert.ok(rootToggle);
   assert.equal(rootToggle.getAttribute('aria-expanded'), 'false');
-  assert.ok(rootToggle.querySelector('.sb-label-head')!.textContent.includes('(show hidden)'));
+  assert.ok(rootToggle.querySelector('.sb-label-head')!.textContent.includes('(3 hidden)'));
 
   // Root (show hidden) sits at the bottom of the root list
   const inner = treeEl.querySelector('.sb-tree-inner')!;
   assert.equal(inner.children[inner.children.length - 1], rootToggle);
 
-  // Clicking root (show hidden) reveals .hidden-dir and desktop.ini under it
+  // Clicking root (show hidden) reveals .hidden-dir, .gitignore, and desktop.ini under it
   treeEl.fire('click', { target: rootToggle });
   assert.equal(treeEl.querySelector('[data-toggle-hidden=""]')!.getAttribute('aria-expanded'), 'true');
   const rootHiddenWrap = treeEl.querySelector('[data-hidden-children=""]')!;
   assert.ok(rootHiddenWrap.querySelector('[data-open-path="desktop.ini"]'));
+  assert.ok(rootHiddenWrap.querySelector('[data-open-path=".gitignore"]'));
   assert.ok(rootHiddenWrap.querySelector('[data-toggle-dir=".hidden-dir"]'));
 
   // Clicking again hides them
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-hidden=""]')! });
   assert.equal(treeEl.querySelector('[data-open-path="desktop.ini"]'), null);
+  assert.equal(treeEl.querySelector('[data-open-path=".gitignore"]'), null);
   assert.equal(treeEl.querySelector('[data-toggle-dir=".hidden-dir"]'), null);
 });
 
-test('each expanded subfolder has its own (show hidden) toggle when it contains OS-hidden items', async () => {
+test('each expanded subfolder has its own (show hidden) toggle when it contains OS-hidden or dot-plumbing items', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
     readText: async () => '# Hi',
@@ -300,19 +302,20 @@ test('each expanded subfolder has its own (show hidden) toggle when it contains 
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
 
-  // Expand "docs" (has os-hidden.md and visible .env) and "plain" (no hidden items)
+  // Expand "docs" (has os-hidden.md and dot-plumbing .env) and "plain" (no hidden items)
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="docs"]')! });
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="plain"]')! });
 
   assert.ok(treeEl.querySelector('[data-open-path="docs/guide.md"]'));
-  assert.ok(treeEl.querySelector('[data-open-path="docs/.env"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="docs/.env"]'), null);
   assert.equal(treeEl.querySelector('[data-open-path="docs/os-hidden.md"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-hidden="docs"]'));
   assert.equal(treeEl.querySelector('[data-toggle-hidden="plain"]'), null);
 
-  // Expanding docs's (show hidden) reveals docs/os-hidden.md without affecting root's hidden items
+  // Expanding docs's (show hidden) reveals docs/os-hidden.md and docs/.env without affecting root's hidden items
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-hidden="docs"]')! });
   assert.ok(treeEl.querySelector('[data-open-path="docs/os-hidden.md"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="docs/.env"]'));
   assert.equal(treeEl.querySelector('[data-open-path="desktop.ini"]'), null);
 });
 

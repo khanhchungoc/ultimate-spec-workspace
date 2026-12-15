@@ -492,6 +492,7 @@ test('Focus on current folder collapses all folders except the active file ances
     getGitStatus: async () => [{ path: 'guides/start.md', status: 'modified', staged: false }],
   });
 
+  browser.setFolderDrillDownMode?.(false);
   await browser.reload();
   const root = browser.el as unknown as DomStub;
   const focusBtn = root.querySelector('.sb-fb-focus-current')!;
@@ -711,7 +712,7 @@ test('hideFromView and unhideFromView toggle file and folder visibility into (sh
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
 });
 
-test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing files, and supports breadcrumb drops', async () => {
+test('Folder browser (default) drills down one folder at a time, hides dot-plumbing files, and supports breadcrumb drops', async () => {
   const ops: unknown[] = [];
   const tree: FileTreeNode[] = [
     {
@@ -752,15 +753,7 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   const focusBtn = root.querySelector('.sb-fb-focus-current')!;
   const collapseBtn = root.querySelector('.sb-fb-collapse-all')!;
 
-  // Flag OFF (default): no drill-down bar, both focus and collapse-all visible, dotfile visible.
-  assert.equal(treeEl.querySelector('.sb-fb-drill-bar'), null);
-  assert.equal(focusBtn.hidden, false);
-  assert.equal(collapseBtn.hidden, false);
-  assert.ok(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'));
-  assert.ok(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'));
-
-  // Turn flag ON: shows drill-down bar, hides focus-folder button, keeps collapse/expand-all visible, tucks dot-plumbing file.
-  browser.setFolderDrillDownMode?.(true);
+  // Default ON: shows drill-down bar, hides focus-folder button, keeps collapse/expand-all visible, tucks dot-plumbing file.
   assert.ok(treeEl.querySelector('.sb-fb-drill-bar'));
   assert.equal(focusBtn.hidden, true);
   assert.equal(collapseBtn.hidden, false);
@@ -905,7 +898,7 @@ test('middle click opens files in a new tab from both the file tree and bookmark
   ]);
 });
 
-test('clicking a bookmark in Folder browser (Beta) opens that folder or file in the browser view above', async () => {
+test('clicking a bookmark in Folder browser opens that folder or file in the browser view above', async () => {
   const openedBookmarks: string[] = [];
   const tree: FileTreeNode[] = [
     {

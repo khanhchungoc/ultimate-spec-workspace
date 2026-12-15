@@ -305,7 +305,11 @@ export function openImageLightbox(doc: Document, opts: LightboxOptions): () => v
   }
 
   const onKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') close();
+    if (ev.key === 'Escape') {
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
+      close();
+    }
   };
 
   const onBackdropClick = (ev: MouseEvent) => {

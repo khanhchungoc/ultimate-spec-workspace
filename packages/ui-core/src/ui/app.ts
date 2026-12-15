@@ -778,11 +778,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 <button class="sb-btn" data-pinned-bm-flag="off" type="button" title="Keep standard bookmarks behavior">Off</button>
                 <button class="sb-btn" data-pinned-bm-flag="on" type="button" title="Browse bookmarked folders in place and drag files onto them to move">On</button>
               </div>
-              <div style="font-weight:600;margin:10px 0 6px;font-size:12px;">Folder browser <span style="font-weight:400;color:var(--sb-muted);">(Beta)</span></div>
-              <div style="display:flex;gap:6px;">
-                <button class="sb-btn" data-folder-drill-flag="off" type="button" title="Show the standard expandable folder tree">Off</button>
-                <button class="sb-btn" data-folder-drill-flag="on" type="button" title="Browse one folder at a time with breadcrumbs and hide dot-plumbing files">On</button>
-              </div>
               ${
                 adapter.capabilities.hostShowsFilePath
                   ? `<div style="font-weight:600;margin:10px 0 6px;font-size:12px;">VS Code breadcrumbs</div>
@@ -1811,6 +1806,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const clampedWidth = Math.max(200, Math.min(600, Math.round(drawerWidth)));
     drawerWidth = clampedWidth;
     rootEl.style.setProperty('--sb-drawer-width', `${clampedWidth}px`);
+    if (hostFileList) {
+      drawerPinned = false;
+      rootEl.classList.remove('sb-drawer-pinned');
+      drawerEl.classList.remove('open');
+      drawerPinBtnEl?.setAttribute('aria-pressed', 'false');
+      syncBottomLeftBars();
+      return;
+    }
     if (dockedPanel) {
       const wasOpen = drawerEl.classList.contains('open');
       drawerEl.classList.toggle('open', drawerPinned);
@@ -1978,7 +1981,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffMode: s.diffMode ?? 'sticky',
       outsideChangeHighlights: s.outsideChangeHighlights ?? settings.outsideChangeHighlights ?? false,
       pinnedBookmarks: s.pinnedBookmarks ?? settings.pinnedBookmarks ?? false,
-      folderDrillDown: s.folderDrillDown ?? settings.folderDrillDown ?? false,
       fileSort: s.fileSort ?? settings.fileSort,
       hiddenPaths: s.hiddenPaths ?? settings.hiddenPaths,
       autoHideBreadcrumbs: s.autoHideBreadcrumbs ?? settings.autoHideBreadcrumbs,
@@ -2013,9 +2015,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedFolderIds: settings.collapsedBookmarkFolders,
     });
     fileBrowser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
-    fileBrowser.setFolderDrillDownMode?.(Boolean(settings.folderDrillDown));
     refreshBookmarksUi();
-    if (typeof settings.drawerPinned === 'boolean') drawerPinned = settings.drawerPinned;
+    if (typeof settings.drawerPinned === 'boolean') drawerPinned = hostFileList ? false : settings.drawerPinned;
     if (typeof settings.drawerWidth === 'number' && Number.isFinite(settings.drawerWidth)) {
       drawerWidth = settings.drawerWidth;
     }
@@ -2070,10 +2071,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const pinnedBmEnabled = Boolean(settings.pinnedBookmarks);
     settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === pinnedBmEnabled))
-    );
-    const folderDrillEnabled = Boolean(settings.folderDrillDown);
-    settingsPopEl.querySelectorAll('[data-folder-drill-flag]').forEach((b) =>
-      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.folderDrillFlag === 'on') === folderDrillEnabled))
     );
     changes?.setEnabled(diffEnabled);
     settingsPopEl.querySelectorAll('[data-crumb-opt]').forEach((b) =>
@@ -2365,7 +2362,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     readFile: (relPath) =>
       adapter.readTextFile ? adapter.readTextFile(relPath, activePath) : adapter.readFile(relPath),
     renderMarkdown: (md) => renderMarkdownDocument(md),
-    afterRender: sizePreviewTables,
+    afterRender: (bodyEl, markdown, targetPath) => {
+      sizePreviewTables(bodyEl, markdown);
+      enhanceInlineImages(bodyEl, targetPath);
+    },
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
     onOpenExternalUrl: adapter.openExternalUrl
       ? (url) => adapter.openExternalUrl!(url)
@@ -8336,8 +8336,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               meta: `${nested.table.rows.length} rows \u00d7 ${nested.table.headers.length} cols`,
               host: rootEl,
               onBeforeClose: (reason) => {
-                if (reason === 'cancel' && handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
-                  return false;
+                if (reason === 'cancel') {
+                  if (handle.dialog.querySelector('.sb-lightbox-backdrop')) {
+                    closeInlineLightbox?.();
+                    closeInlineLightbox = null;
+                    return false;
+                  }
+                  if (handle.dialog.querySelector('.sb-link-modal-backdrop')) {
+                    linkController.closeAll();
+                    return false;
+                  }
+                  if (handle.dialog.querySelector('.sb-cell-editing, .sb-raw-textarea:focus')) {
+                    return false;
+                  }
                 }
                 if (activeEditor && handle.dialog.contains(activeEditor.el)) {
                   if (activeEditorDirty) activeEditor.handle.commit();
@@ -8357,6 +8368,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               },
             });
 
+            handle.bodyEl.addEventListener('click', (e) => {
+              const target = e.target as HTMLElement | null;
+              const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
+              if (!anchor) return;
+              if (anchor.hasAttribute('data-img-link') && anchor.closest('.sb-editing')) {
+                e.preventDefault();
+                return;
+              }
+              linkController.handleLinkClick(anchor, e);
+            });
+            handle.bodyEl.addEventListener('auxclick', (e) => {
+              const target = e.target as HTMLElement | null;
+              const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
+              if (!anchor) return;
+              linkController.handleLinkAuxClick(anchor, e);
+            });
+
             const nestedBlock: SpecBlock = {
               id: `${block.id}-${nested.id}`,
               type: 'table',
@@ -8374,7 +8402,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               tableHost.innerHTML = renderBlockHtml(curBlock);
               tableHost.addEventListener('click', (ev) => {
                 const target = ev.target as HTMLElement;
-                if (activeEditor?.el === tableHost || window.getSelection()?.toString().trim()) return;
+                if (
+                  activeEditor?.el === tableHost ||
+                  window.getSelection()?.toString().trim() ||
+                  target.closest('a, img.spec-inline-img, button')
+                ) {
+                  return;
+                }
                 const cellEl = target.closest('th, td') as HTMLTableCellElement | null;
                 const trEl = cellEl?.closest('tr') as HTMLTableRowElement | null;
                 const isHeader = Boolean(trEl?.closest('thead'));
@@ -9360,7 +9394,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  function enhanceInlineImages(container: ParentNode = docEl) {
+  function enhanceInlineImages(container: ParentNode = docEl, basePath?: string) {
+    const resolvedBasePath = basePath || activePath;
     container.querySelectorAll('img.spec-inline-img').forEach((node) => {
       const img = node as HTMLImageElement;
       if (img.dataset.sbImgEnhanced === '1') return;
@@ -9403,10 +9438,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         showMissingCard();
       });
 
-      if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && activePath) {
+      if (rawSrc && !isRemoteOrData && adapter.getAssetUrl && resolvedBasePath) {
         resolvingAsset = true;
         void adapter
-          .getAssetUrl(rawSrc, activePath)
+          .getAssetUrl(rawSrc, resolvedBasePath)
           .then((resolvedUrl) => {
             resolvingAsset = false;
             if (!img.isConnected) return;
@@ -9439,7 +9474,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           ...(dialogHost ? { host: dialogHost } : {}),
           onOpenExternal:
             adapter.openExternal && rawSrc && !isRemoteOrData
-              ? () => void adapter.openExternal?.(rawSrc, activePath)
+              ? () => void adapter.openExternal?.(rawSrc, resolvedBasePath)
               : undefined,
         }).then((close) => {
           closeInlineLightbox?.();
@@ -11772,14 +11807,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setSettingsOpen(false);
     });
   });
-  settingsPopEl.querySelectorAll('[data-folder-drill-flag]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const enabled = (btn as HTMLElement).dataset.folderDrillFlag === 'on';
-      applySettings({ ...settings, folderDrillDown: enabled });
-      void adapter.saveSettings(settings);
-      setSettingsOpen(false);
-    });
-  });
   settingsPopEl.querySelectorAll('[data-diff-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextDiffMode = (btn as HTMLElement).dataset.diffOpt as DiffDisplayMode;
@@ -12569,6 +12596,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         else navigateForward();
       }
     } else if (e.key === 'Escape') {
+      if (e.defaultPrevented) return;
+      if (document.querySelector('.sb-lightbox-backdrop')) {
+        closeInlineLightbox?.();
+        closeInlineLightbox = null;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (reviewSnipSelection) {
         reviewSnipSelection.cancel();
         reviewSnipSelection = null;
@@ -12792,7 +12827,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       diffMode: next.diffMode ?? settings.diffMode,
       outsideChangeHighlights: next.outsideChangeHighlights ?? settings.outsideChangeHighlights,
       pinnedBookmarks: next.pinnedBookmarks ?? settings.pinnedBookmarks,
-      folderDrillDown: next.folderDrillDown ?? settings.folderDrillDown,
       bookmarks: next.bookmarks ?? settings.bookmarks,
       bookmarkFolders: next.bookmarkFolders ?? settings.bookmarkFolders,
       recentBookmarks: next.recentBookmarks ?? settings.recentBookmarks,
@@ -12835,10 +12869,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settingsPopEl.querySelectorAll('[data-pinned-bm-flag]').forEach((b) =>
       b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.pinnedBmFlag === 'on') === nextPinnedBmEnabled))
     );
-    const nextFolderDrillEnabled = Boolean(settings.folderDrillDown);
-    settingsPopEl.querySelectorAll('[data-folder-drill-flag]').forEach((b) =>
-      b.setAttribute('aria-pressed', String(((b as HTMLElement).dataset.folderDrillFlag === 'on') === nextFolderDrillEnabled))
-    );
     changes?.setEnabled(nextDiffEnabled);
     if (prevDiffEnabled && !nextDiffEnabled) {
       clearFlashTimer();
@@ -12868,7 +12898,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       collapsedFolderIds: settings.collapsedBookmarkFolders,
     });
     fileBrowser.setPinnedBookmarksMode?.(nextPinnedBmEnabled);
-    fileBrowser.setFolderDrillDownMode?.(nextFolderDrillEnabled);
     refreshBookmarksUi();
     // Another tab opened or closed the side panel: this one follows.
     if (typeof settings.rightPanelCollapsed === 'boolean') rightPanelCollapsed = settings.rightPanelCollapsed;
