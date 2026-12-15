@@ -490,6 +490,12 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
   assert.match(css, /\.sb-fb-more-item\[aria-checked="true"\] \.sb-fb-more-check\s*\{\s*opacity:\s*1;\s*\}/);
 });
 
+test('hovering a folder or its files does not tint the expanded folder contents background', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.sb-tree-dir:hover \+ \.sb-tree-children\s*[,{]/);
+  assert.doesNotMatch(css, /\.sb-tree-children:has\([^)]*:hover\)\s*\{[^}]*background:/);
+});
+
 
 
 
