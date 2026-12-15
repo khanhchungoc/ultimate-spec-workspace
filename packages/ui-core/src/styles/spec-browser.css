@@ -1219,6 +1219,12 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   white-space: normal;
 }
 
+/* "Single-line names" toggle in the sidebar menu. */
+.sb-tree-wrap.is-single-line .sb-label-head,
+.sb-tree-wrap.is-single-line .sb-label-mid {
+  -webkit-line-clamp: 1;
+}
+
 /* Keep full text visually hidden (not display:none) so screen readers, copy, and
    find-in-page still see the untruncated filename. */
 .sb-tree-item-label.is-middle-truncated .sb-label-head {

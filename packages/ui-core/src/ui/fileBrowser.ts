@@ -236,9 +236,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         <button class="sb-btn sb-btn-compact sb-fb-search-toggle" type="button" aria-label="Filter files" aria-pressed="false" title="Filter files">${iconSvg('search', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-focus-current" type="button" aria-label="Focus on current folder" title="Focus on current folder" disabled>${iconSvg('locate', 14)}</button>
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
-        <div class="sb-fb-more-wrap" hidden>
+        <div class="sb-fb-more-wrap">
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
           <div class="sb-fb-more-menu" role="menu" hidden>
+            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span>Single-line names</span></button>
             <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem">${iconSvg('folder-plus', 14)}<span>Add folder to workspace</span></button>
             <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem">${iconSvg('folder-minus', 14)}<span>Remove folder from workspace</span></button>
           </div>
@@ -374,7 +375,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   sortBtnEl.hidden = !host.getFileMtimes;
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
   removeWorkspaceFolderBtnEl.hidden = !host.removeWorkspaceFolder;
-  moreWrapEl.hidden = !host.addWorkspaceFolder && !host.removeWorkspaceFolder;
+  const namesToggleEl = el.querySelector('.sb-fb-names-toggle') as HTMLElement;
+  const NAMES_KEY = 'sb-fb-single-line-names';
+  const setSingleLineNames = (on: boolean) => {
+    treeWrapEl.classList.toggle('is-single-line', on);
+    namesToggleEl.setAttribute('aria-checked', String(on));
+    syncMiddleTruncation();
+    updateSticky();
+  };
+  namesToggleEl.addEventListener('click', () => {
+    const on = namesToggleEl.getAttribute('aria-checked') !== 'true';
+    try {
+      localStorage.setItem(NAMES_KEY, on ? '1' : '0');
+    } catch {
+      /* storage unavailable: setting lasts for this session */
+    }
+    moreMenuEl.hidden = true;
+    moreBtnEl.setAttribute('aria-expanded', 'false');
+    setSingleLineNames(on);
+  });
   moreBtnEl.addEventListener('click', (e) => {
     e.stopPropagation();
     const opening = moreMenuEl.hidden;
@@ -1433,6 +1452,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     for (const row of overflowing) {
       syncRowMiddleTruncation(row, query);
     }
+  }
+
+  try {
+    if (localStorage.getItem(NAMES_KEY) === '1') setSingleLineNames(true);
+  } catch {
+    /* storage unavailable */
   }
 
   const treeScrollbar =
