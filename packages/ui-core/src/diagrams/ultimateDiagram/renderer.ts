@@ -70,6 +70,8 @@ async function importTypeModule(kind: UltimateDiagramKind): Promise<UltimateType
       return (await import('./types/c4.js')) as UltimateTypeModule;
     case 'gantt':
       return (await import('./types/gantt.js')) as UltimateTypeModule;
+    case 'state':
+      return (await import('./types/state.js')) as UltimateTypeModule;
   }
 }
 

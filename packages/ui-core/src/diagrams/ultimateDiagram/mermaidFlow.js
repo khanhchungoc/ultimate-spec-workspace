@@ -13,7 +13,7 @@
 // A node that is only referenced gets shape 'rect' with label = id. The circ shapes (sm-circ, fr-circ, f-circ, dbl-circ)
 // get an empty label when none is written.
 
-const MMD_UNSUPPORTED_STRICT = /^(c4dynamic|c4deployment|classdiagram(?:-v2)?|statediagram(?:-v2)?|gitgraph|quadrantchart|requirementdiagram|sankey-beta|xychart-beta|block-beta|packet-beta|architecture-beta|zenuml|radar-beta|treemap-beta)(?:\s|$)/i;
+const MMD_UNSUPPORTED_STRICT = /^(c4dynamic|c4deployment|classdiagram(?:-v2)?|gitgraph|quadrantchart|requirementdiagram|sankey-beta|xychart-beta|block-beta|packet-beta|architecture-beta|zenuml|radar-beta|treemap-beta)(?:\s|$)/i;
 const MMD_UNSUPPORTED_WORD = /^(mindmap|timeline|journey|kanban)$/i;
 const MMD_UNSUPPORTED_PIE = /^pie(?:\s+(?:showdata|title\b.*))?$/i;
 
@@ -29,7 +29,7 @@ function mmdStripFence(text) {
 
 // Detect Mermaid diagram type from raw clipboard/input text.
 // Returns { kind, unsupported, text } where:
-//   kind: 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | ''
+//   kind: 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | 'state' | ''
 //   unsupported: matched unsupported Mermaid header token (e.g. 'classDiagram', 'C4Dynamic') or ''
 //   text: input with any outer Markdown code fence removed
 function mmdDetectType(text) {
@@ -50,6 +50,7 @@ function mmdDetectType(text) {
   if (/^gantt(?:\s|$)/.test(head) && (/^gantt$/.test(head) && (fenced || contentLines.length > 1))) {
     return { kind: 'gantt', unsupported: '', text: clean };
   }
+  if (/^statediagram(?:-v2)?(?:\s|;|$)/.test(head)) return { kind: 'state', unsupported: '', text: clean };
   const unsup = MMD_UNSUPPORTED_STRICT.exec(first);
   if (unsup) return { kind: '', unsupported: unsup[1], text: clean };
   if (fenced || contentLines.length > 1) {
