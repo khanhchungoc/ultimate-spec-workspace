@@ -225,12 +225,31 @@ export function computeAutoTableColumnWidths(
     }
   }
 
-  // Long columns split the rest by length; below the floor the table scrolls sideways.
-  let openSum = 0;
-  for (const i of open) openSum += desired[i];
-  for (const i of open) {
-    const floor = Math.min(desired[i], wrapFloorWidth);
-    widths[i] = Math.max(floor, Math.floor((desired[i] / openSum) * remaining));
+  // Long columns split the rest by length; lock columns that hit their floor first so
+  // remaining space goes to wider columns before triggering sideways scroll.
+  while (open.size > 0) {
+    let openSum = 0;
+    for (const i of open) openSum += desired[i];
+    if (openSum <= 0) break;
+
+    const iterRemaining = Math.max(0, remaining);
+    let clampedAny = false;
+    for (const i of Array.from(open)) {
+      const floor = Math.min(desired[i], wrapFloorWidth);
+      if ((desired[i] / openSum) * iterRemaining < floor) {
+        widths[i] = floor;
+        remaining -= floor;
+        open.delete(i);
+        clampedAny = true;
+      }
+    }
+    if (!clampedAny) {
+      for (const i of open) {
+        const floor = Math.min(desired[i], wrapFloorWidth);
+        widths[i] = Math.max(floor, Math.floor((desired[i] / openSum) * iterRemaining));
+      }
+      break;
+    }
   }
   return widths;
 }

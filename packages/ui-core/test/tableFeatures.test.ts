@@ -362,6 +362,13 @@ test('computeAutoTableColumnWidths keeps short tables compact, preserves 1-row s
   );
   assert.ok(narrowWidths[0] < 90, 'Short ID column stays compact');
   assert.ok(narrowWidths[2] < 220 && narrowWidths[3] < 220, 'Long columns shrink to wrap');
+
+  // When some medium columns clamp to wrapFloorWidth and total floors fit, wider columns absorb the rest without overflow.
+  const floorClamped = computeAutoTableColumnWidths(['A', 'B', 'C', 'D'], [['w', 'x', 'y', 'z']], 600, {
+    contentWidths: [160, 160, 160, 900],
+  });
+  assert.deepEqual(floorClamped, [140, 140, 140, 180]);
+  assert.ok(floorClamped.reduce((a, b) => a + b, 0) <= 600);
 });
 
 test('openTableSpotlightDialog mounts native <dialog>, toggles editing toolbar, and guards cancel when requested', () => {
