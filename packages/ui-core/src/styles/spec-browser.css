@@ -4881,6 +4881,13 @@ th:focus-within .sb-col-handle-btn,
   z-index: 5;
 }
 
+/* Keep the last column's resize grab inside the table so it never creates a 4px horizontal scrollbar. */
+.spec-table-wrap th:last-child .sb-col-resize-handle,
+.sb-edit-table th:last-child .sb-col-resize-handle {
+  right: 0;
+  width: 5px;
+}
+
 /* While a column's border is hovered or dragged, the whole column line lights up. */
 .sb-col-edge-hot {
   box-shadow: inset -2px 0 0 var(--sb-accent);

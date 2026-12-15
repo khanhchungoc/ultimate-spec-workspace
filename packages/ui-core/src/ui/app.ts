@@ -4276,11 +4276,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return resolved.widths;
   }
 
+  function getHostInnerWidth(el: HTMLElement): number {
+    if (el.clientWidth <= 0) return 0;
+    if (typeof getComputedStyle !== 'function') return el.clientWidth;
+    const style = getComputedStyle(el);
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    return Math.max(0, Math.floor(el.clientWidth - padX));
+  }
+
   /** Table output inputs that are not part of `raw`: saved widths and the container width used for auto widths. */
   function tableRenderExtraKey(blocks: SpecBlock[], blockIdx: number): string {
     const keys = getTableWidthKeys(blocks, blockIdx);
     const saved = settings.tableColWidths ?? {};
-    return JSON.stringify([keys.key, saved[keys.key] ?? null, saved[keys.legacyKey] ?? null, docEl.clientWidth || 0]);
+    return JSON.stringify([keys.key, saved[keys.key] ?? null, saved[keys.legacyKey] ?? null, getHostInnerWidth(docEl)]);
   }
 
   function saveTableColumnWidths(blocks: SpecBlock[], blockIdx: number, colWidths: number[]) {
@@ -4609,6 +4617,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const sampledRows = sampleTableRowsForMeasurement(block.table.headers, block.table.rows);
     const probe = document.createElement('div');
     probe.className = 'sb-block';
+    probe.setAttribute('data-block-type', 'table');
     probe.setAttribute('aria-hidden', 'true');
     probe.style.cssText = 'height:0;margin:0;overflow:hidden;visibility:hidden;contain:layout paint;';
     probe.innerHTML = renderBlockHtml({
@@ -4618,16 +4627,33 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const wrapEl = probe.querySelector('.spec-table-wrap') as HTMLElement | null;
     const tableEl = wrapEl?.querySelector('table') as HTMLTableElement | null;
     if (!wrapEl || !tableEl) return null;
+    // Span 100% of probe's content box (wrapEl defaults to fit-content) so we read the exact inner width.
+    wrapEl.style.width = '100%';
     tableEl.style.width = 'max-content';
     tableEl.querySelectorAll('th, td').forEach((cell) => {
       (cell as HTMLElement).style.whiteSpace = 'nowrap';
     });
     host.appendChild(probe);
-    if (host === docEl) tablesSizedForWidth = docEl.clientWidth;
+    if (host === docEl) tablesSizedForWidth = getHostInnerWidth(docEl);
     try {
-      // Read probe's content width (not fit-content wrapEl, which shrinks to narrow tables).
-      // Subtract 2px for .spec-table-wrap border and 2px for edit-mode frame.
-      const available = probe.clientWidth - 4;
+      const wrapStyle = typeof getComputedStyle === 'function' ? getComputedStyle(wrapEl) : null;
+      const wrapBorderX = wrapStyle
+        ? (parseFloat(wrapStyle.borderLeftWidth) || 0) + (parseFloat(wrapStyle.borderRightWidth) || 0)
+        : 2;
+      const wrapPadX = wrapStyle
+        ? (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.paddingRight) || 0)
+        : 0;
+      const wrapRectW = wrapEl.getBoundingClientRect().width;
+      let available: number;
+      if (wrapRectW > 0) {
+        available = Math.floor(wrapRectW - wrapBorderX - wrapPadX);
+      } else {
+        const probeStyle = typeof getComputedStyle === 'function' ? getComputedStyle(probe) : null;
+        const probePadX = probeStyle
+          ? (parseFloat(probeStyle.paddingLeft) || 0) + (parseFloat(probeStyle.paddingRight) || 0)
+          : 0;
+        available = Math.floor(probe.clientWidth - probePadX - (wrapBorderX || 2) - wrapPadX);
+      }
       if (available <= 0) return null;
       const natural = Array.from(tableEl.querySelectorAll('thead th')).map(
         (th) => Math.ceil(th.getBoundingClientRect().width) + 2
@@ -4667,10 +4693,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Re-sizes auto-width tables in place when the document column changes width. */
   function refitAutoTables() {
-    if (docEl.clientWidth <= 0) return;
-    tablesSizedForWidth = docEl.clientWidth;
+    const innerWidth = getHostInnerWidth(docEl);
+    if (innerWidth <= 0) return;
+    tablesSizedForWidth = innerWidth;
     const wrappers = docEl.querySelectorAll<HTMLElement>(
-      ':scope > .sb-block[data-block-type="table"]:not(.sb-editing)'
+      '.sb-block[data-block-type="table"]:not(.sb-editing)'
     );
     if (wrappers.length === 0) return;
     const blocks = getParsedBlocks(currentText);
@@ -4683,7 +4710,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const widths = resolveTableDisplayWidths(
         blocks,
         idx,
-        isDiffTable ? Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64)) : undefined
+        isDiffTable ? Math.max(260, Math.floor((docEl.clientWidth || 760) - 100 - 64)) : undefined,
+        wrapper.parentElement ?? docEl
       );
       const cols = tableEl.querySelectorAll('colgroup > col');
       const ths = tableEl.querySelectorAll('thead th');
@@ -4700,6 +4728,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
     // Frozen columns sit at offsets measured from the old widths.
     applyStickyOffsets();
+    scheduleStickyUpdate();
   }
 
   // Document width/height changes after initial render (panels, lazy-rendered diagrams, images).
@@ -4730,10 +4759,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       scheduleStickyUpdate();
     }
-    if (!hasDocTablesToFit || docEl.clientWidth <= 0 || docEl.clientWidth === tablesSizedForWidth) return;
+    const curDocInnerWidth = getHostInnerWidth(docEl);
+    if (!hasDocTablesToFit || curDocInnerWidth <= 0 || curDocInnerWidth === tablesSizedForWidth) return;
     if (refitTimer) clearTimeout(refitTimer);
     refitTimer = setTimeout(refitAutoTables, 80);
   }).observe(docEl);
+  if (typeof document.fonts?.ready?.then === 'function') {
+    void document.fonts.ready.then(() => {
+      if (hasDocTablesToFit && rootEl.isConnected) {
+        refitAutoTables();
+      }
+    });
+  }
 
   function resolveTableDisplayWidths(
     blocks: SpecBlock[],
@@ -4954,7 +4991,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadTableEditor();
     if (!opts.isSpotlight) {
       hasDocTablesToFit = true;
-      tablesSizedForWidth = docEl.clientWidth;
+      tablesSizedForWidth = getHostInnerWidth(docEl);
     }
     const pageWidths = resolveTableDisplayWidths(
       blocks,
@@ -5247,7 +5284,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const domW = thEls[colIdx]?.getBoundingClientRect().width || thEls[colIdx]?.offsetWidth || 0;
         return domW > 0 ? domW : savedWidths?.[colIdx] || liveBlock.table?.colWidths?.[colIdx] || 140;
       });
-      const containerWidth = Math.max(120, Math.floor((wrapEl.clientWidth || wrapper.clientWidth) - 2));
+      const wrapStyle = typeof getComputedStyle === 'function' ? getComputedStyle(wrapEl) : null;
+      const wrapBorderX = wrapStyle
+        ? (parseFloat(wrapStyle.borderLeftWidth) || 0) + (parseFloat(wrapStyle.borderRightWidth) || 0)
+        : 2;
+      const wrapPadX = wrapStyle
+        ? (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.paddingRight) || 0)
+        : 0;
+      const wrapperInner = getHostInnerWidth(wrapper);
+      const containerWidth = Math.max(
+        120,
+        wrapperInner > 0
+          ? Math.floor(wrapperInner - wrapBorderX - wrapPadX)
+          : Math.floor((wrapEl.clientWidth || wrapper.clientWidth) - 2)
+      );
       saveTableColumnWidths(liveBlocks, liveIdx, computeFitToWidthColumnWidths(measured, containerWidth));
       renderDocument();
     };
