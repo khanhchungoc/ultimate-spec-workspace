@@ -300,3 +300,67 @@ test('unwrapRepoRootNodes strips redundant leading repo folders while preserving
   // Does not unwrap when folder name does not match repoName.
   assert.deepEqual(unwrapRepoRootNodes(tree, 'frontend'), tree);
 });
+
+test('filterTreeBySearchQuery matches folders, paths, and fuzzy queries and caps large results', async () => {
+  const { filterTreeBySearchQuery } = await import('../src/ui/fileTreeFilter.ts');
+  const tree: FileTreeNode[] = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir',
+      children: [
+        { name: 'guide.md', path: 'docs/guide.md', kind: 'file' },
+        { name: 'password-rules.md', path: 'docs/password-rules.md', kind: 'file' },
+      ],
+    },
+    {
+      name: 'notes',
+      path: 'notes',
+      kind: 'dir',
+      children: [{ name: 'index.md', path: 'notes/index.md', kind: 'file' }],
+    },
+  ];
+
+  // Plain word matches folder by name without matching files inside by ancestor path
+  const byDir = filterTreeBySearchQuery(tree, 'docs');
+  assert.equal(byDir.totalMatches, 1);
+  assert.equal(byDir.matchedDirs.has('docs'), true);
+  assert.equal(byDir.nodes.length, 1);
+  assert.equal(byDir.nodes[0].path, 'docs');
+  assert.deepEqual(byDir.nodes[0].children, []);
+
+  // Slash switches to path-aware matching
+  const byPath = filterTreeBySearchQuery(tree, 'docs/guide');
+  assert.equal(byPath.totalMatches, 1);
+  assert.equal(byPath.matchedFiles.has('docs/guide.md'), true);
+  assert.equal(byPath.matchedDirs.has('docs'), false);
+  assert.equal(byPath.nodes[0].children?.[0].path, 'docs/guide.md');
+
+  // Fuzzy subsequence matches filenames across nested folders
+  const byFuzzy = filterTreeBySearchQuery(tree, 'pwrule');
+  assert.equal(byFuzzy.totalMatches, 1);
+  assert.equal(byFuzzy.matchedFiles.has('docs/password-rules.md'), true);
+
+  // Large result sets cap to maxMatches ranked by highest score
+  const many: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [
+        ...Array.from({ length: 80 }, (_, i) => ({
+          name: `other-item-${i}.md`,
+          path: `specs/other-item-${i}.md`,
+          kind: 'file' as const,
+        })),
+        { name: 'item.md', path: 'specs/item.md', kind: 'file' as const },
+      ],
+    },
+  ];
+  const capped = filterTreeBySearchQuery(many, 'item', 5);
+  assert.equal(capped.totalMatches, 81);
+  assert.equal(capped.shownMatches, 5);
+  assert.equal(capped.capped, true);
+  assert.equal(capped.matchedFiles.has('specs/item.md'), true);
+});
+

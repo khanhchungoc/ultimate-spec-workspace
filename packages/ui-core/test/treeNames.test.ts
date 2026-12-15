@@ -21,6 +21,14 @@ test('treeLabelHtml highlights matched filter text case-insensitively and escape
   );
   assert.equal(treeLabelHtml('README.md', '   '), '<span class="sb-label-head">README.md</span>');
   assert.equal(treeLabelHtml('README.md', 'missing'), '<span class="sb-label-head">README.md</span>');
+  assert.equal(
+    treeLabelHtml('guide.md', 'docs/guide'),
+    '<span class="sb-label-head"><mark class="sb-search-highlight">guide</mark>.md</span>',
+  );
+  assert.equal(
+    treeLabelHtml('guide.md', 'gd'),
+    '<span class="sb-label-head"><mark class="sb-search-highlight">g</mark>ui<mark class="sb-search-highlight">d</mark>e.md</span>',
+  );
 });
 
 test('middleTruncate keeps start and end with ellipsis and handles short names and Unicode safely', () => {

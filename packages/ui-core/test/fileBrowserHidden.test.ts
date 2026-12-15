@@ -348,7 +348,7 @@ test('filter search finds hidden items and setActivePath reveals hidden ancestor
   assert.ok(treeEl.querySelector('[data-open-path=".hidden-dir/secret.md"]'));
 });
 
-test('filter matches file names rather than folder path and highlights matched text', async () => {
+test('filter matches folders and files using navbar search rules and highlights matched text', async () => {
   const browser = createFileBrowser(makeDoc(), {
     listTree: async () => sampleTree,
     readText: async () => '# Hi',
@@ -360,14 +360,31 @@ test('filter matches file names rather than folder path and highlights matched t
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
   const searchEl = browser.searchEl as unknown as DomStub;
+  const filterNoteEl = root.querySelector('.sb-fb-filter-note')!;
 
-  // Filtering by folder name "docs" must not match "docs/guide.md" by its parent path
+  // Single character keeps tree unfiltered and shows the 2-character hint
+  searchEl.value = 'd';
+  searchEl.fire('input');
+  assert.equal(filterNoteEl.hidden, false);
+  assert.equal(filterNoteEl.textContent, 'Type at least 2 characters to search');
+  assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
+
+  // Filtering by folder name "docs" shows the collapsed matched folder with highlight, not its unmatched children
   searchEl.value = 'docs';
   searchEl.fire('input');
+  assert.equal(filterNoteEl.hidden, true);
   assert.equal(treeEl.querySelector('[data-open-path="docs/guide.md"]'), null);
-  assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]'), null);
+  const docsRow = treeEl.querySelector('[data-toggle-dir="docs"]')!;
+  assert.ok(docsRow);
+  assert.equal(docsRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(docsRow.querySelector('.sb-search-highlight')?.textContent, 'docs');
 
-  // Filtering by file name "guide" shows parent folder "docs" and highlights "guide" in the file label
+  // Clicking the matched folder expands its children inline during search
+  treeEl.fire('click', { target: docsRow });
+  assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="docs/guide.md"]'));
+
+  // Filtering by file name "guide" shows ancestor folder "docs" without highlighting it, and highlights "guide" in the file label
   searchEl.value = 'guide';
   searchEl.fire('input');
   assert.ok(treeEl.querySelector('[data-toggle-dir="docs"]'));
@@ -377,6 +394,49 @@ test('filter matches file names rather than folder path and highlights matched t
   assert.ok(highlight);
   assert.equal(highlight.textContent, 'guide');
   assert.equal(treeEl.querySelector('[data-toggle-dir="docs"]')!.querySelector('.sb-search-highlight'), null);
+
+  // Path query "docs/gd" matches nested file fuzzily across folder + file
+  searchEl.value = 'docs/gd';
+  searchEl.fire('input');
+  assert.ok(treeEl.querySelector('[data-open-path="docs/guide.md"]'));
+});
+
+test('filter debounces large trees and shows capped match status note', async () => {
+  const bigTree: FileTreeNode[] = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir',
+      children: Array.from({ length: 520 }, (_, i) => ({
+        name: `spec-entry-${i}.md`,
+        path: `docs/spec-entry-${i}.md`,
+        kind: 'file' as const,
+      })),
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => bigTree,
+    readText: async () => '# Hi',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const searchEl = browser.searchEl as unknown as DomStub;
+  const filterNoteEl = root.querySelector('.sb-fb-filter-note')!;
+
+  searchEl.value = 'spec';
+  searchEl.fire('input');
+  // Debounced for large trees: not yet filtered synchronously
+  assert.equal(treeEl.querySelectorAll('.sb-tree-item[data-open-path]').length, 0);
+
+  await new Promise((resolve) => setTimeout(resolve, 210));
+  const renderedFiles = treeEl.querySelectorAll('.sb-tree-item[data-open-path]');
+  assert.equal(renderedFiles.length, 60);
+  assert.equal(filterNoteEl.hidden, false);
+  assert.match(filterNoteEl.textContent, /Showing top 60 of 520 matches/);
 });
 
 test('folder rows include quick-copy Markdown link button with folder tooltip and copyText op', async () => {
