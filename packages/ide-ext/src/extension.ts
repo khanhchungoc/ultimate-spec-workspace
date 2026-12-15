@@ -2050,14 +2050,20 @@ function bindSpecBrowserWebview(
           reply(true);
           break;
         case 'gitSuggestCommitMessage':
-          reply(true, await suggestCommitMessageWorkspace(fallbackRootDir));
+          reply(
+            true,
+            await suggestCommitMessageWorkspace(
+              fallbackRootDir,
+              typeof msg.repoRoot === 'string' ? msg.repoRoot : undefined
+            )
+          );
           break;
         case 'gitCommitAndPush':
           reply(
             true,
             await commitAndPushWorkspace(
               fallbackRootDir,
-              msg as { generateMessage?: boolean; message?: string }
+              msg as { generateMessage?: boolean; message?: string; repoRoot?: string }
             )
           );
           break;
@@ -2066,7 +2072,8 @@ function bindSpecBrowserWebview(
             true,
             await discardChangesWorkspace(
               fallbackRootDir,
-              typeof msg.path === 'string' ? msg.path : undefined
+              typeof msg.path === 'string' ? msg.path : undefined,
+              typeof msg.repoRoot === 'string' ? msg.repoRoot : undefined
             )
           );
           break;
@@ -2759,7 +2766,7 @@ let lastBroadcastGitStatusKey: string | null = null;
 function serializeGitChangesKey(changes: readonly GitWorkingChange[]): string {
   if (changes.length === 0) return '';
   return changes
-    .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}`)
+    .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}\0${c.repoRoot ?? ''}\0${c.repoName ?? ''}`)
     .sort()
     .join('\n');
 }
@@ -2900,6 +2907,54 @@ async function collectWorkspaceGitTargets(
   return targets;
 }
 
+function filterTargetsByRepoRoot(
+  targets: readonly WorkspaceGitTarget[],
+  repoRoot?: string
+): { uniqueRepos: string[]; matchedTarget?: WorkspaceGitTarget } {
+  const cleanRepo = typeof repoRoot === 'string' && repoRoot.trim() ? path.resolve(repoRoot.trim()) : '';
+  if (!cleanRepo) {
+    return { uniqueRepos: Array.from(new Set(targets.map((t) => path.resolve(t.repoRoot)))) };
+  }
+  const repoKey = process.platform === 'win32' ? cleanRepo.toLowerCase() : cleanRepo;
+  const matched = targets.find((t) => {
+    const k = path.resolve(t.repoRoot);
+    return (process.platform === 'win32' ? k.toLowerCase() : k) === repoKey;
+  });
+  if (!matched) return { uniqueRepos: [] };
+  return { uniqueRepos: [path.resolve(matched.repoRoot)], matchedTarget: matched };
+}
+
+async function generateVsCodeCommitMessage(repoRoot: string): Promise<string> {
+  const gitExt = vscode.extensions.getExtension('vscode.git') as
+    | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }
+    | undefined;
+  const resolvedRoot = path.resolve(repoRoot);
+  const rootKey = process.platform === 'win32' ? resolvedRoot.toLowerCase() : resolvedRoot;
+  const repoObj = gitExt?.exports?.getAPI?.(1)?.repositories?.find((r) => {
+    const k = path.resolve(r.rootUri.fsPath);
+    return (process.platform === 'win32' ? k.toLowerCase() : k) === rootKey;
+  });
+  if (!repoObj) return '';
+
+  const previousInput = repoObj.inputBox.value;
+  try {
+    repoObj.inputBox.value = '';
+    const cmdResult = await Promise.race([
+      vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 10_000)),
+    ]);
+    const fromBox = repoObj.inputBox.value.trim();
+    if (fromBox) return fromBox;
+    if (typeof cmdResult === 'string' && cmdResult.trim()) return cmdResult.trim();
+    return '';
+  } catch {
+    // Ignore if no commit-message generator (e.g. Copilot) is installed.
+    return '';
+  } finally {
+    repoObj.inputBox.value = previousInput;
+  }
+}
+
 async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorkingChange[]> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return [];
@@ -2917,8 +2972,12 @@ async function readWorkspaceGitStatus(fallbackRootDir: string): Promise<GitWorki
   const byPath = new Map<string, GitWorkingChange>();
   for (const t of targets) {
     const raw = rawByRepo.get(t.repoRoot) ?? [];
+    const resolvedRepo = path.resolve(t.repoRoot);
+    const repoName = t.prefix || path.basename(resolvedRepo);
     for (const c of mapRepoChangesToWorkspaceRoot(raw, t.repoRoot, t.workspaceRoot, t.prefix)) {
-      if (!byPath.has(c.path)) byPath.set(c.path, c);
+      if (!byPath.has(c.path)) {
+        byPath.set(c.path, { ...c, repoRoot: resolvedRepo, repoName });
+      }
     }
   }
   return Array.from(byPath.values());
@@ -2938,20 +2997,21 @@ async function openNativeDiffForPath(relPath: string, fallbackRootDir: string): 
 }
 
 async function suggestCommitMessageWorkspace(
-  fallbackRootDir: string
+  fallbackRootDir: string,
+  repoRoot?: string
 ): Promise<{ message: string; error?: string }> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return { message: '', error: 'Git is not available' };
   const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
-  const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
+  const { uniqueRepos } = filterTargetsByRepoRoot(targets, repoRoot);
   if (uniqueRepos.length === 0) {
-    return { message: '', error: 'Workspace is not a Git repository' };
+    return { message: '', error: repoRoot ? 'Repository not found in workspace' : 'Workspace is not a Git repository' };
   }
 
   const repoEntries = await Promise.all(
-    uniqueRepos.map(async (repoRoot) => ({
-      repoRoot,
-      changes: await getGitWorkingChanges(gitPath, repoRoot),
+    uniqueRepos.map(async (root) => ({
+      repoRoot: root,
+      changes: await getGitWorkingChanges(gitPath, root),
     }))
   );
   const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
@@ -2964,27 +3024,7 @@ async function suggestCommitMessageWorkspace(
 
   const primaryRepoRoot = dirtyRepos[0].repoRoot;
   const allChanges = dirtyRepos.flatMap((r) => r.changes);
-  const gitExt = vscode.extensions.getExtension('vscode.git') as
-    | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }
-    | undefined;
-  const repoObj = gitExt?.exports?.getAPI?.(1)?.repositories?.find(
-    (r) => path.resolve(r.rootUri.fsPath) === path.resolve(primaryRepoRoot)
-  );
-
-  let suggested = '';
-  if (repoObj) {
-    try {
-      repoObj.inputBox.value = '';
-      await Promise.race([
-        vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri),
-        new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-      ]);
-      suggested = repoObj.inputBox.value.trim();
-      repoObj.inputBox.value = '';
-    } catch {
-      // Ignore if no commit-message generator (e.g. Copilot) is installed.
-    }
-  }
+  let suggested = await generateVsCodeCommitMessage(primaryRepoRoot);
   if (!suggested) {
     suggested = suggestCommitMessage(allChanges);
   }
@@ -2993,20 +3033,24 @@ async function suggestCommitMessageWorkspace(
 
 async function commitAndPushWorkspace(
   fallbackRootDir: string,
-  opts?: { generateMessage?: boolean; message?: string }
+  opts?: { generateMessage?: boolean; message?: string; repoRoot?: string }
 ): Promise<{ committed: boolean; pushed: boolean; noRemote?: boolean; message?: string; error?: string }> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return { committed: false, pushed: false, error: 'Git is not available' };
   const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
-  const uniqueRepos = Array.from(new Set(targets.map((t) => t.repoRoot)));
+  const { uniqueRepos } = filterTargetsByRepoRoot(targets, opts?.repoRoot);
   if (uniqueRepos.length === 0) {
-    return { committed: false, pushed: false, error: 'Workspace is not a Git repository' };
+    return {
+      committed: false,
+      pushed: false,
+      error: opts?.repoRoot ? 'Repository not found in workspace' : 'Workspace is not a Git repository',
+    };
   }
 
   const repoEntries = await Promise.all(
-    uniqueRepos.map(async (repoRoot) => ({
-      repoRoot,
-      changes: await getGitWorkingChanges(gitPath, repoRoot),
+    uniqueRepos.map(async (root) => ({
+      repoRoot: root,
+      changes: await getGitWorkingChanges(gitPath, root),
     }))
   );
   const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
@@ -3048,24 +3092,9 @@ async function commitAndPushWorkspace(
     | { exports?: { getAPI?(v: number): { repositories: Array<{ rootUri: vscode.Uri; inputBox: { value: string } }> } } }
     | undefined;
   const vscodeRepos = gitExt?.exports?.getAPI?.(1)?.repositories ?? [];
-  const repoObj = vscodeRepos.find(
-    (r) => path.resolve(r.rootUri.fsPath) === path.resolve(primaryRepoRoot)
-  );
 
   if (!message && opts?.generateMessage) {
-    let suggested = '';
-    if (repoObj) {
-      try {
-        repoObj.inputBox.value = '';
-        await Promise.race([
-          vscode.commands.executeCommand('git.generateCommitMessage', repoObj.rootUri),
-          new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-        ]);
-        suggested = repoObj.inputBox.value.trim();
-      } catch {
-        // Ignore if no commit-message generator (e.g. Copilot) is installed.
-      }
-    }
+    let suggested = await generateVsCodeCommitMessage(primaryRepoRoot);
     if (!suggested) {
       suggested = suggestCommitMessage(allChanges);
     }
@@ -3138,7 +3167,8 @@ async function commitAndPushWorkspace(
 
 async function discardChangesWorkspace(
   fallbackRootDir: string,
-  relPath?: string
+  relPath?: string,
+  targetRepoRoot?: string
 ): Promise<{ discarded: boolean; canceled?: boolean; error?: string }> {
   const gitPath = await resolveGitPath();
   if (!gitPath) return { discarded: false, error: 'Git is not available' };
@@ -3151,6 +3181,10 @@ async function discardChangesWorkspace(
     const dirAbs = target?.resolved ?? resolveWorkspaceDirOrPath(cleanRel, fallbackRootDir);
     if (!dirAbs) return { discarded: false, error: 'Path not found in workspace' };
 
+    const st = await statAsync(dirAbs);
+    const isDir = Boolean(st?.isDirectory());
+    const probeDir = isDir ? dirAbs : path.dirname(dirAbs);
+
     const matchingRoot =
       target?.rootDir ??
       roots.find((r) => {
@@ -3160,7 +3194,9 @@ async function discardChangesWorkspace(
       })?.rootPath ??
       fallbackRootDir;
 
-    const repoRoot = await resolveCachedGitRepoRoot(gitPath, matchingRoot);
+    const repoRoot =
+      (await resolveCachedGitRepoRoot(gitPath, probeDir)) ??
+      (await resolveCachedGitRepoRoot(gitPath, matchingRoot));
     if (!repoRoot) return { discarded: false, error: 'Folder is not in a Git repository' };
 
     const repoRel = normalizeSlashes(path.relative(repoRoot, dirAbs));
@@ -3168,8 +3204,6 @@ async function discardChangesWorkspace(
       return { discarded: false, error: 'Path is outside the Git repository' };
     }
 
-    const st = await statAsync(dirAbs);
-    const isDir = Boolean(st?.isDirectory());
     const name = path.basename(cleanRel) || cleanRel;
     const detail = isDir
       ? 'This will revert modified files and delete untracked files in this folder. This cannot be undone.'
@@ -3186,21 +3220,23 @@ async function discardChangesWorkspace(
     const res = await discardGitChanges(gitPath, repoRoot, repoRel);
     if (!res.discarded) return res;
   } else {
-    const seenRepos = new Set<string>();
-    const repoRoots: string[] = [];
-    for (const r of roots) {
-      const repoRoot = await resolveCachedGitRepoRoot(gitPath, r.rootPath);
-      if (repoRoot && !seenRepos.has(repoRoot)) {
-        seenRepos.add(repoRoot);
-        repoRoots.push(repoRoot);
-      }
-    }
+    const targets = await collectWorkspaceGitTargets(gitPath, fallbackRootDir);
+    const { uniqueRepos: repoRoots, matchedTarget } = filterTargetsByRepoRoot(targets, targetRepoRoot);
     if (repoRoots.length === 0) {
-      return { discarded: false, error: 'Workspace is not a Git repository' };
+      return {
+        discarded: false,
+        error: targetRepoRoot ? 'Repository not found in workspace' : 'Workspace is not a Git repository',
+      };
     }
 
+    const repoLabel = matchedTarget
+      ? matchedTarget.prefix || path.basename(path.resolve(matchedTarget.repoRoot))
+      : '';
+    const promptTitle = repoLabel
+      ? `Discard all uncommitted changes in "${repoLabel}"?`
+      : 'Discard all uncommitted changes?';
     const picked = await vscode.window.showWarningMessage(
-      'Discard all uncommitted changes?',
+      promptTitle,
       {
         modal: true,
         detail: 'This will revert all modified files and delete all untracked files. This cannot be undone.',
@@ -3840,9 +3876,9 @@ export function activate(context: vscode.ExtensionContext) {
     initGitFolders: (paths, dontAskAgain) => initGitFoldersWorkspace(sidebarRoot(), paths, dontAskAgain),
     setGitSetupDontAsk: (value) =>
       Promise.resolve(extensionContextRef?.globalState.update(GIT_SETUP_DONT_ASK_KEY, value)).then(() => undefined),
-    suggestCommitMessage: () => suggestCommitMessageWorkspace(sidebarRoot()),
+    suggestCommitMessage: (repoRoot) => suggestCommitMessageWorkspace(sidebarRoot(), repoRoot),
     commitAndPush: (opts) => commitAndPushWorkspace(sidebarRoot(), opts),
-    discardChanges: (relPath) => discardChangesWorkspace(sidebarRoot(), relPath),
+    discardChanges: (relPath, repoRoot) => discardChangesWorkspace(sidebarRoot(), relPath, repoRoot),
     getFileMtimes: () => collectFileMtimes(sidebarRoot()),
     openInNewTab: async (relPath, headingSlug) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
@@ -4075,9 +4111,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           gitStatusListeners.add(cb);
           return () => gitStatusListeners.delete(cb);
         },
-        suggestCommitMessage: () => callHost('gitSuggestCommitMessage'),
+        suggestCommitMessage: (repoRoot) => callHost('gitSuggestCommitMessage', { repoRoot }),
         commitAndPush: (opts) => callHost('gitCommitAndPush', opts),
-        discardChanges: (path) => callHost('gitDiscardChanges', { path }),
+        discardChanges: (path, repoRoot) => callHost('gitDiscardChanges', { path, repoRoot }),
       },
       gitComments: {
         getOrigin: (relativePath, commentId) => callHost('gitGetCommentOrigin', { relativePath, commentId }),

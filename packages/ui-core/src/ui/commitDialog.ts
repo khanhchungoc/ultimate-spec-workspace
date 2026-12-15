@@ -1,6 +1,7 @@
 export interface CommitDialogOptions {
   initialMessage: string;
   changeCount?: number;
+  repoName?: string;
 }
 
 let commitDialogCount = 0;
@@ -36,16 +37,17 @@ export function showCommitDialog(
   const title = doc.createElement('h2');
   title.className = 'sb-dialog-title';
   title.id = `${uid}-title`;
-  title.textContent = 'Commit & Push';
+  title.textContent = opts.repoName ? `Commit & Push — ${opts.repoName}` : 'Commit & Push';
   head.appendChild(title);
 
   const count = opts.changeCount ?? 0;
+  const repoSuffix = opts.repoName ? ` in ${opts.repoName}` : '';
   const subtitle = doc.createElement('p');
   subtitle.className = 'sb-dialog-message';
   subtitle.textContent =
     count > 0
-      ? `Stage ${count} uncommitted ${count === 1 ? 'change' : 'changes'}, commit, and push.`
-      : 'Stage all changes, commit, and push.';
+      ? `Stage ${count} uncommitted ${count === 1 ? 'change' : 'changes'}${repoSuffix}, commit, and push.`
+      : `Stage all changes${repoSuffix}, commit, and push.`;
 
   const field = doc.createElement('div');
   field.className = 'sb-dialog-field';
