@@ -2109,5 +2109,146 @@ test('tableEditor: renders inline images as editable links in edit mode and save
   });
 });
 
+test('tableEditor: auto-computed initialColWidths with hasExplicitWidths=false do not persist on cell edit or zero-delta handle click, but persist after actual resize', () => {
+  withMiniDom((doc) => {
+    const md = '| ID | Description |\n| --- | --- |\n| F-1 | Short |';
+
+    // 1. Editing a cell without dragging a column border must not freeze auto widths.
+    const blockEl1 = doc.createElement('div');
+    doc.body.appendChild(blockEl1);
+    const widthChanges1: number[][] = [];
+    let savedWidths1: number[] | undefined = [999];
+    const h1 = mountTableEditor(
+      blockEl1 as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: (_md, colWidths) => {
+          savedWidths1 = colWidths;
+        },
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onWidthsChange: (w) => widthChanges1.push(w),
+      },
+      { row: 0, col: 1 },
+      [110, 420],
+      { hasExplicitWidths: false }
+    );
+    assert.ok(blockEl1.querySelector('colgroup'), 'visual colgroup still matches view mode during edit');
+    const editCell = blockEl1.querySelector('.sb-cell-editable[data-row="0"][data-col="1"]') as any;
+    editCell.textContent = 'Much longer description text';
+    editCell.dispatchEvent(makeEvent('input'));
+    h1.commit();
+    assert.equal(widthChanges1.length, 0);
+    assert.equal(savedWidths1, undefined);
+
+    // 2. Clicking a resize handle without dragging must not freeze auto widths.
+    const blockEl2 = doc.createElement('div');
+    doc.body.appendChild(blockEl2);
+    const widthChanges2: number[][] = [];
+    let savedWidths2: number[] | undefined = [999];
+    const h2 = mountTableEditor(
+      blockEl2 as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: (_md, colWidths) => {
+          savedWidths2 = colWidths;
+        },
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onWidthsChange: (w) => widthChanges2.push(w),
+      },
+      { row: 0, col: 0 },
+      [110, 420],
+      { hasExplicitWidths: false }
+    );
+    const handle2 = blockEl2.querySelector('.sb-col-resize-handle[data-col="0"]')!;
+    handle2.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 200 }));
+    doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 200 }));
+    assert.equal(widthChanges2.length, 0);
+    const cell2 = blockEl2.querySelector('.sb-cell-editable[data-row="0"][data-col="0"]') as any;
+    cell2.textContent = 'F-2';
+    cell2.dispatchEvent(makeEvent('input'));
+    h2.commit();
+    assert.equal(savedWidths2, undefined);
+
+    // 3. Dragging a resize handle to a new width persists custom widths.
+    const blockEl3 = doc.createElement('div');
+    doc.body.appendChild(blockEl3);
+    const widthChanges3: number[][] = [];
+    let savedWidths3: number[] | undefined;
+    const h3 = mountTableEditor(
+      blockEl3 as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: (_md, colWidths) => {
+          savedWidths3 = colWidths;
+        },
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onWidthsChange: (w) => widthChanges3.push(w),
+      },
+      { row: 0, col: 0 },
+      [110, 420],
+      { hasExplicitWidths: false }
+    );
+    const handle3 = blockEl3.querySelector('.sb-col-resize-handle[data-col="0"]')!;
+    handle3.dispatchEvent(makeEvent('mousedown', { button: 0, clientX: 200 }));
+    doc.dispatchEvent(makeEvent('mousemove', { clientX: 250 }));
+    doc.dispatchEvent(makeEvent('mouseup', { button: 0, clientX: 250 }));
+    assert.equal(widthChanges3.length, 1);
+    assert.ok(widthChanges3[0][0] > 110);
+    const cell3 = blockEl3.querySelector('.sb-cell-editable[data-row="0"][data-col="0"]') as any;
+    cell3.textContent = 'F-3';
+    cell3.dispatchEvent(makeEvent('input'));
+    h3.commit();
+    assert.deepEqual(savedWidths3, widthChanges3[0]);
+  });
+});
+
+test('tableEditor: Reset column widths clears explicit widths, removes colgroup, and saves colWidths=undefined', () => {
+  withMiniDom((doc) => {
+    const md = '| ID | Description |\n| --- | --- |\n| F-1 | Short |';
+    const blockEl = doc.createElement('div');
+    doc.body.appendChild(blockEl);
+    let resetCalls = 0;
+    let savedWidths: number[] | undefined = [180, 220];
+    const handle = mountTableEditor(
+      blockEl as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: (_md, colWidths) => {
+          savedWidths = colWidths;
+        },
+        onCancel: () => {},
+        onCopyTsv: () => {},
+        onResetWidths: () => {
+          resetCalls += 1;
+        },
+      },
+      { row: 0, col: 0 },
+      [180, 220],
+      { hasExplicitWidths: true }
+    );
+
+    assert.ok(blockEl.querySelector('colgroup'));
+    hoverCell(blockEl.querySelector('.sb-cell-editable[data-row="-1"][data-col="0"]')!, -1, 0);
+    const colBtn = blockEl.querySelector('.sb-col-handle-btn')!;
+    colBtn.dispatchEvent(makeEvent('click', { button: 0 }));
+    const resetBtn = blockEl.querySelector('button[data-menu-act="table-reset-widths"]');
+    assert.ok(resetBtn, 'Reset column widths menu item must appear for explicit widths');
+    resetBtn!.dispatchEvent(makeEvent('click', { button: 0 }));
+
+    assert.equal(resetCalls, 1);
+    assert.equal(blockEl.querySelector('colgroup'), null, 'colgroup removed after reset');
+
+    const editCell = blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="0"]') as any;
+    editCell.textContent = 'F-2';
+    editCell.dispatchEvent(makeEvent('input'));
+    handle.commit();
+    assert.equal(savedWidths, undefined);
+  });
+});
+
+
 
 
