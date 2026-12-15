@@ -1039,17 +1039,58 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         return copies.map((c) => c.to);
       }
 
-      async function writeNew(dir: string, files: { name: string; data: Uint8Array }[]): Promise<string[]> {
+      function checkRelSegments(relPath: string): string[] {
+        if (!relPath || relPath.startsWith('/') || relPath.includes('\\')) {
+          throw new Error(`"${relPath}" is not a valid relative path`);
+        }
+        const parts = relPath.split('/');
+        if (!parts.length || parts.some((p) => !p)) {
+          throw new Error(`"${relPath}" is not a valid relative path`);
+        }
+        return parts.map((p) => checkName(p));
+      }
+
+      async function writeNew(
+        dir: string,
+        files: { name: string; data: Uint8Array }[],
+        dirs: string[] = []
+      ): Promise<string[]> {
         const out: string[] = [];
+        const createdFiles: string[] = [];
+        const rootDirMap = new Map<string, string>();
+        const resolveTopDir = async (top: string): Promise<string> => {
+          const existing = rootDirMap.get(top);
+          if (existing) return existing;
+          const mapped = await freeName(dir, top, '');
+          rootDirMap.set(top, mapped);
+          out.push(mapped);
+          return mapped;
+        };
+
+        for (const dirRel of dirs) {
+          const segs = checkRelSegments(dirRel);
+          const mappedTop = await resolveTopDir(segs[0]);
+          const destDir = segs.length === 1 ? mappedTop : `${mappedTop}/${segs.slice(1).join('/')}`;
+          await store.createDir(destDir);
+        }
+
         for (const f of files) {
-          const dest = await freeName(dir, checkName(f.name), '');
+          const segs = checkRelSegments(f.name);
+          let dest: string;
+          if (segs.length === 1) {
+            dest = await freeName(dir, segs[0], '');
+            out.push(dest);
+          } else {
+            const mappedTop = await resolveTopDir(segs[0]);
+            dest = `${mappedTop}/${segs.slice(1).join('/')}`;
+          }
           await store.writeBytes(dest, f.data);
           await remember(dest);
           lastTree?.add(dest);
-          out.push(dest);
+          createdFiles.push(dest);
         }
         treeChanged.emit();
-        for (const p of out) activity.emit(p, 'created');
+        for (const p of createdFiles) activity.emit(p, 'created');
         return out;
       }
 
@@ -1165,7 +1206,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
               }
               decoded.push({ name: f.name, data });
             }
-            return { paths: await writeNew(target, decoded) };
+            return { paths: await writeNew(target, decoded, op.dirs ?? []) };
           }
           case 'importUris':
             return { paths: [] };

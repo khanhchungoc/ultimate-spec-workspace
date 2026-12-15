@@ -237,6 +237,12 @@ export interface FileManageContext {
   canReveal?: boolean;
   /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
   getWorkspaceRoot?: () => string;
+  /** Folder currently shown in folder browser mode ('' in regular mode or at workspace root). */
+  getCurrentDir?: () => string;
+  /** True when folder browser (drill-down) mode is active. */
+  isDrillDown?: () => boolean;
+  /** Surface a short status or error message to the user. */
+  showNotice?: (message: string) => void;
 }
 
 export interface FileManageController {
@@ -276,6 +282,109 @@ async function fileToBase64(file: File): Promise<string> {
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(bin);
+}
+
+export interface DropFsEntry {
+  readonly isFile: boolean;
+  readonly isDirectory: boolean;
+  readonly name: string;
+  file?(success: (file: File) => void, error?: (err: unknown) => void): void;
+  createReader?(): {
+    readEntries(success: (entries: DropFsEntry[]) => void, error?: (err: unknown) => void): void;
+  };
+}
+
+export interface SyncDropPayload {
+  entries: DropFsEntry[];
+  plainFiles: File[];
+  uris: string[];
+}
+
+/**
+ * Snapshot all OS drop sources synchronously during the `drop` event before any
+ * `await`, because Chromium clears `DataTransferItemList` after dispatch.
+ */
+export function collectDropPayload(dt: DataTransfer): SyncDropPayload {
+  const rawUriList = dt.getData?.('text/uri-list') || dt.getData?.('application/vnd.code.uri-list') || '';
+  const uris = parseFileUriList(rawUriList);
+  const entries: DropFsEntry[] = [];
+  const plainFiles: File[] = [];
+
+  const fileItems = dt.items ? Array.from(dt.items).filter((item) => item.kind === 'file') : [];
+  if (fileItems.length > 0) {
+    for (const item of fileItems) {
+      const entry = (item as DataTransferItem & { webkitGetAsEntry?: () => DropFsEntry | null }).webkitGetAsEntry?.();
+      if (entry) {
+        entries.push(entry);
+        continue;
+      }
+      const file = item.getAsFile?.();
+      if (file) plainFiles.push(file);
+    }
+  } else {
+    plainFiles.push(...Array.from(dt.files ?? []));
+  }
+
+  return { entries, plainFiles, uris };
+}
+
+function readAllDirectoryEntries(entry: DropFsEntry): Promise<DropFsEntry[]> {
+  return new Promise((resolve, reject) => {
+    const reader = entry.createReader?.();
+    if (!reader) return resolve([]);
+    const out: DropFsEntry[] = [];
+    const nextBatch = () => {
+      reader.readEntries(
+        (batch) => {
+          if (!batch.length) return resolve(out);
+          out.push(...batch);
+          nextBatch();
+        },
+        (err) => reject(err)
+      );
+    };
+    nextBatch();
+  });
+}
+
+function readEntryFile(entry: DropFsEntry): Promise<File> {
+  return new Promise((resolve, reject) => {
+    if (!entry.file) return reject(new Error(`Cannot read dropped file "${entry.name}"`));
+    entry.file(resolve, reject);
+  });
+}
+
+/** Recursively expand dropped file and folder entries into relative paths. */
+export async function resolveDroppedItems(
+  entries: DropFsEntry[],
+  plainFiles: File[]
+): Promise<{ files: { name: string; file: File }[]; dirs: string[] }> {
+  const files: { name: string; file: File }[] = [];
+  const dirs: string[] = [];
+
+  async function walk(entry: DropFsEntry, prefix: string): Promise<void> {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory) {
+      dirs.push(rel);
+      const children = await readAllDirectoryEntries(entry);
+      for (const child of children) {
+        await walk(child, rel);
+      }
+      return;
+    }
+    if (entry.isFile) {
+      const file = await readEntryFile(entry);
+      files.push({ name: rel, file });
+    }
+  }
+
+  for (const entry of entries) {
+    await walk(entry, '');
+  }
+  for (const file of plainFiles) {
+    files.push({ name: file.name, file });
+  }
+  return { files, dirs };
 }
 
 export function attachFileManagement(ctx: FileManageContext): FileManageController {
@@ -377,10 +486,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const result = await fileOp(op).catch(() => ({ paths: [] as string[] }));
     await ctx.reload();
     if (result.paths.length) {
-      result.paths.forEach((p) => {
-        const dir = parentDir(p);
-        if (dir && !ctx.isExpanded(dir)) ctx.expandDir(dir);
-      });
+      if (!ctx.isDrillDown?.()) {
+        result.paths.forEach((p) => {
+          const dir = parentDir(p);
+          if (dir && !ctx.isExpanded(dir)) ctx.expandDir(dir);
+        });
+      }
       select(result.paths);
       after?.(result.paths);
     }
@@ -891,13 +1002,15 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     return next;
   }
 
+  const defaultDir = () => ctx.getCurrentDir?.() ?? '';
+
   function setDropTarget(el: HTMLElement | null, dir: string) {
     if (dropEl !== el) {
       dropEl?.classList.remove('is-drop-target');
       el?.classList.add('is-drop-target');
       dropEl = el;
     }
-    treeEl.classList.toggle('is-drop-root', el === null && dir === '');
+    treeEl.classList.toggle('is-drop-root', el === null && dir === defaultDir());
   }
 
   function clearDrop() {
@@ -911,22 +1024,31 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const isFileDrag = (dt: DataTransfer | null) => {
     if (!dt) return false;
     const types = Array.from(dt.types ?? []);
-    return (
+    if (
       types.includes('Files') ||
       types.includes('text/uri-list') ||
       types.includes('application/vnd.code.uri-list')
-    );
+    ) {
+      return true;
+    }
+    if (dt.items && Array.from(dt.items).some((item) => item.kind === 'file')) return true;
+    return Boolean(dt.files && dt.files.length > 0);
   };
   const isListDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types ?? []).includes(DRAG_TYPE));
 
   /** Folder a drop lands in, and the row to highlight for it. */
   function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
-    const crumb = (target as HTMLElement | null)?.closest?.('[data-drill-drop-dir]') as HTMLElement | null;
+    const targetEl = target as HTMLElement | null;
+    const crumb = targetEl?.closest?.('[data-drill-drop-dir]') as HTMLElement | null;
     if (crumb && crumb.dataset.drillDropDir !== undefined) {
       return { dir: crumb.dataset.drillDropDir, el: crumb };
     }
+    const stickyRow = targetEl?.closest?.('[data-sticky-dir]') as HTMLElement | null;
+    if (stickyRow && stickyRow.dataset.stickyDir !== undefined) {
+      return { dir: stickyRow.dataset.stickyDir, el: stickyRow };
+    }
     const row = rowOf(target);
-    if (!row) return { dir: '', el: null };
+    if (!row) return { dir: defaultDir(), el: null };
     if (row.isDir) return { dir: row.path, el: row.el };
     const dir = parentDir(row.path);
     const dirEl = dir ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null) : null;
@@ -937,6 +1059,106 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const canDropInto = (dir: string, paths: string[], copying: boolean) =>
     paths.every((p) => dir !== p && !dir.startsWith(`${p}/`)) &&
     (copying || paths.some((p) => parentDir(p) !== dir));
+
+  function handleDragEnter(e: DragEvent, externalOnly: boolean) {
+    const dt = e.dataTransfer;
+    const fromList = isListDrag(dt);
+    if (externalOnly ? fromList || !isFileDrag(dt) : !fromList && !isFileDrag(dt)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (dt && !fromList) dt.dropEffect = 'copy';
+  }
+
+  function handleDragOver(e: DragEvent, externalOnly: boolean) {
+    const dt = e.dataTransfer;
+    const fromList = isListDrag(dt);
+    if (externalOnly ? fromList || !isFileDrag(dt) : !fromList && !isFileDrag(dt)) return;
+    const scrollStep = externalOnly ? 0 : updateDragScroll(e.clientY);
+    const { dir, el } = externalOnly ? { dir: defaultDir(), el: null } : dropTargetAt(e.target);
+    const copying = !fromList || e.altKey;
+    if (fromList && dragPaths.length && !canDropInto(dir, dragPaths, copying)) {
+      clearDrop();
+      if (scrollStep !== 0) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (dt) dt.dropEffect = copying ? 'copy' : 'move';
+    setDropTarget(el, dir);
+    // Hovering a closed folder opens it in tree mode, so files can go deeper.
+    const row = externalOnly || ctx.isDrillDown?.() ? null : rowOf(e.target);
+    if (row?.isDir && !ctx.isExpanded(row.path)) {
+      if (expandFor !== row.path) {
+        if (expandTimer) clearTimeout(expandTimer);
+        expandFor = row.path;
+        expandTimer = setTimeout(() => ctx.expandDir(row.path), AUTO_EXPAND_MS);
+      }
+    } else if (expandTimer) {
+      clearTimeout(expandTimer);
+      expandTimer = null;
+      expandFor = '';
+    }
+  }
+
+  function handleDrop(e: DragEvent, externalOnly: boolean) {
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    const listData = dt.getData?.(DRAG_TYPE);
+    if (externalOnly && listData) return;
+    const { dir } = externalOnly ? { dir: defaultDir() } : dropTargetAt(e.target);
+    stopDragScroll();
+    clearDrop();
+    treeEl.classList.remove('is-dragging');
+    if (listData) {
+      e.preventDefault();
+      e.stopPropagation();
+      let paths: string[] = [];
+      try {
+        paths = (JSON.parse(listData) as unknown[]).map(String);
+      } catch {
+        return;
+      }
+      const copying = e.altKey;
+      if (!paths.length || !canDropInto(dir, paths, copying)) return;
+      void run({ op: copying ? 'copy' : 'move', paths, targetDir: dir });
+      return;
+    }
+    if (isFileDrag(dt)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const { entries, plainFiles, uris } = collectDropPayload(dt);
+      void (async () => {
+        try {
+          if (entries.length > 0 || plainFiles.length > 0) {
+            const { files, dirs } = await resolveDroppedItems(entries, plainFiles);
+            if (files.length > 0 || dirs.length > 0) {
+              const payload = await Promise.all(
+                files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f.file) }))
+              );
+              const op: FileOp =
+                dirs.length > 0
+                  ? { op: 'import', targetDir: dir, files: payload, dirs }
+                  : { op: 'import', targetDir: dir, files: payload };
+              await run(op);
+              return;
+            }
+          }
+          if (uris.length > 0) {
+            await run({ op: 'importUris', targetDir: dir, uris });
+          }
+        } catch (err) {
+          if (uris.length > 0) {
+            await run({ op: 'importUris', targetDir: dir, uris });
+            return;
+          }
+          ctx.showNotice?.(err instanceof Error ? err.message : 'Could not import dropped items.');
+        }
+      })();
+    }
+  }
 
   treeEl.addEventListener('dragstart', (e) => {
     const row = rowOf(e.target);
@@ -967,121 +1189,42 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     clearDrop();
   });
 
-  treeEl.addEventListener('dragenter', (e) => {
-    const dt = e.dataTransfer;
-    if (!isListDrag(dt) && !isFileDrag(dt)) return;
-    e.preventDefault();
-    e.stopPropagation();
-  });
-
-  treeEl.addEventListener('dragover', (e) => {
-    const dt = e.dataTransfer;
-    const fromList = isListDrag(dt);
-    if (!fromList && !isFileDrag(dt)) return;
-    const scrollStep = updateDragScroll(e.clientY);
-    const { dir, el } = dropTargetAt(e.target);
-    const copying = !fromList || e.altKey;
-    if (fromList && dragPaths.length && !canDropInto(dir, dragPaths, copying)) {
-      clearDrop();
-      if (scrollStep !== 0) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    if (dt) dt.dropEffect = copying ? 'copy' : 'move';
-    setDropTarget(el, dir);
-    // Hovering a closed folder opens it, so files can go deeper.
-    const row = rowOf(e.target);
-    if (row?.isDir && !ctx.isExpanded(row.path)) {
-      if (expandFor !== row.path) {
-        if (expandTimer) clearTimeout(expandTimer);
-        expandFor = row.path;
-        expandTimer = setTimeout(() => ctx.expandDir(row.path), AUTO_EXPAND_MS);
-      }
-    } else if (expandTimer) {
-      clearTimeout(expandTimer);
-      expandTimer = null;
-      expandFor = '';
-    }
-  });
-
+  treeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+  treeEl.addEventListener('dragover', (e) => handleDragOver(e, false));
   treeEl.addEventListener('dragleave', (e) => {
     const related = e.relatedTarget as Node | null;
-    if (!treeEl.contains(related)) {
+    if (!treeEl.contains(related) && !stickyEl?.contains(related)) {
       clearDrop();
-      if (!stickyEl?.contains(related)) stopDragScroll();
+      stopDragScroll();
     }
   });
+  treeEl.addEventListener('drop', (e) => handleDrop(e, false));
 
   if (stickyEl) {
-    stickyEl.addEventListener('dragover', (e) => {
-      const dt = e.dataTransfer;
-      if (!isListDrag(dt) && !isFileDrag(dt)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      clearDrop();
-      updateDragScroll(e.clientY);
-    });
+    stickyEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+    stickyEl.addEventListener('dragover', (e) => handleDragOver(e, false));
     stickyEl.addEventListener('dragleave', (e) => {
       const related = e.relatedTarget as Node | null;
-      if (!stickyEl.contains(related) && !treeEl.contains(related)) stopDragScroll();
+      if (!stickyEl.contains(related) && !treeEl.contains(related)) {
+        clearDrop();
+        stopDragScroll();
+      }
     });
-    stickyEl.addEventListener('drop', () => {
-      stopDragScroll();
-      clearDrop();
-    });
+    stickyEl.addEventListener('drop', (e) => handleDrop(e, false));
   }
 
-  treeEl.addEventListener('drop', (e) => {
-    const dt = e.dataTransfer;
-    if (!dt) return;
-    const { dir } = dropTargetAt(e.target);
-    stopDragScroll();
-    clearDrop();
-    treeEl.classList.remove('is-dragging');
-    const listData = dt.getData?.(DRAG_TYPE);
-    if (listData) {
-      e.preventDefault();
-      e.stopPropagation();
-      let paths: string[] = [];
-      try {
-        paths = (JSON.parse(listData) as unknown[]).map(String);
-      } catch {
-        return;
+  if (ctx.hostEl && ctx.hostEl !== treeEl) {
+    ctx.hostEl.addEventListener('dragenter', (e) => handleDragEnter(e, true));
+    ctx.hostEl.addEventListener('dragover', (e) => handleDragOver(e, true));
+    ctx.hostEl.addEventListener('dragleave', (e) => {
+      const related = e.relatedTarget as Node | null;
+      if (!ctx.hostEl.contains(related)) {
+        clearDrop();
+        stopDragScroll();
       }
-      const copying = e.altKey;
-      if (!paths.length || !canDropInto(dir, paths, copying)) return;
-      void run({ op: copying ? 'copy' : 'move', paths, targetDir: dir });
-      return;
-    }
-    if (isFileDrag(dt)) {
-      e.preventDefault();
-      e.stopPropagation();
-      // Prefer DataTransferItemList so folders can be skipped; fall back to dt.files when items is empty.
-      const fromItems = dt.items
-        ? Array.from(dt.items)
-            .filter((item) => item.kind === 'file' && !item.webkitGetAsEntry?.()?.isDirectory)
-            .map((item) => item.getAsFile())
-            .filter((f): f is File => f !== null)
-        : [];
-      const files = fromItems.length > 0 ? fromItems : Array.from(dt.files ?? []);
-      if (files.length > 0) {
-        void (async () => {
-          const payload = await Promise.all(files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f) })));
-          await run({ op: 'import', targetDir: dir, files: payload });
-        })();
-        return;
-      }
-      const rawUriList = dt.getData?.('text/uri-list') || dt.getData?.('application/vnd.code.uri-list') || '';
-      const uris = parseFileUriList(rawUriList);
-      if (uris.length > 0) {
-        void run({ op: 'importUris', targetDir: dir, uris });
-      }
-    }
-  });
+    });
+    ctx.hostEl.addEventListener('drop', (e) => handleDrop(e, true));
+  }
 
   return {
     handleClick,

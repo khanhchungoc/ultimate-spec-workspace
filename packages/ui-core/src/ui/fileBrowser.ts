@@ -253,6 +253,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       <span class="sb-sr-only sb-fb-index-status" role="status" aria-live="polite"></span>
       <div class="sb-tree-sticky" aria-hidden="true" hidden><div class="sb-tree-sticky-inner"></div></div>
       <div class="sb-tree"></div>
+      <div class="sb-tree-scrollbar" aria-hidden="true" hidden><div class="sb-tree-scrollbar-thumb"></div></div>
     </div>`;
   const outline = createOutlinePane(doc, {
     open: (slug) => activateFile(activePath, slug),
@@ -339,6 +340,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const stickyInnerEl = el.querySelector('.sb-tree-sticky-inner') as HTMLElement;
   const treeEl = el.querySelector('.sb-tree') as HTMLElement;
   const treeWrapEl = el.querySelector('.sb-tree-wrap') as HTMLElement;
+  const scrollbarEl = el.querySelector('.sb-tree-scrollbar') as HTMLElement | null;
+  const scrollbarThumbEl = el.querySelector('.sb-tree-scrollbar-thumb') as HTMLElement | null;
   const searchBusyEl = el.querySelector('.sb-fb-search-busy') as HTMLElement;
   const indexStatusEl = el.querySelector('.sb-fb-index-status') as HTMLElement | null;
 
@@ -1071,7 +1074,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           for (const attr of ['tabindex', 'role', 'aria-expanded', 'title', 'data-toggle-dir', 'draggable']) copy.removeAttribute(attr);
           copy.dataset.stickyDir = r.path;
           copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path, parentsOf(r.path).length));
-          const stickyCopy = copyPathBtnHtml(r.path, true);
+          const stickyCopy = hoverActionsHtml(copyPathBtnHtml(r.path, true));
           if (stickyCopy) copy.insertAdjacentHTML('beforeend', badgesHtml(stickyCopy));
           return copy.outerHTML;
         })
@@ -1101,6 +1104,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Trailing badges stay pinned to the right edge of the visible pane when the list scrolls sideways. */
   function badgesHtml(inner: string): string {
     return inner ? `<span class="sb-tree-badges">${groupNoteSlot(inner)}</span>` : '';
+  }
+
+  /** Hover-only action buttons float over the right edge so row labels never shift or re-truncate on hover. */
+  function hoverActionsHtml(inner: string): string {
+    return inner ? `<span class="sb-tree-hover-actions">${inner}</span>` : '';
   }
 
   function reviewCountHtml(path: string, isDir: boolean): string {
@@ -1196,7 +1204,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         timeMeta.titleText,
         review.active && host.onAddFileNote ? 'Press N to add a note on this folder' : '',
       ]);
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, true) + copyPathBtnHtml(n.path, true) + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      const dirHoverActions = hoverActionsHtml(discardBtnHtml(n.path, true) + copyPathBtnHtml(n.path, true));
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + dirHoverActions + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     if (q && matchRanges(n.name, filter).length === 0) return '';
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
@@ -1223,7 +1232,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       review.active && host.onAddFileNote ? 'Press N to add a note on this whole file' : '',
     ]);
     const fileManage = manageAttrs(n.path);
-    return `<div class="sb-tree-item${activeCls}${symlinkCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + discardBtnHtml(n.path, false) + copyPathBtnHtml(n.path) + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
+    const fileHoverActions = hoverActionsHtml(discardBtnHtml(n.path, false) + copyPathBtnHtml(n.path));
+    return `<div class="sb-tree-item${activeCls}${symlinkCls}${gitDeletedCls}${marker.cls}${fileManage.cls}" role="button" tabindex="0"${ariaCurrent}${fileTitle}${fileManage.attrs} data-open-path="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${fileIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + fileHoverActions + reviewCountHtml(n.path, false) + reviewAddBtnHtml(n.path) + marker.html)}</div>`;
   }
 
   function renderTree(nodes: FileTreeNode[], filter: string, depth = 0, parentPath = ''): string {
@@ -1279,6 +1289,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     );
   }
 
+  function syncRowNativeTitle(row: HTMLElement, truncatedName: string | null) {
+    if (row.dataset.baseTitle === undefined) {
+      row.dataset.baseTitle = row.getAttribute?.('title') ?? '';
+    }
+    const base = row.dataset.baseTitle;
+    const next = truncatedName ? (base ? `${truncatedName} · ${base}` : truncatedName) : base;
+    if (next) row.setAttribute?.('title', next);
+    else row.removeAttribute?.('title');
+  }
+
   function syncRowMiddleTruncation(row: HTMLElement, query = searchEl.value.trim()) {
     if (row.classList.contains('sb-tree-sticky-more') || row.classList.contains('sb-tree-hidden-toggle')) return;
     const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
@@ -1289,10 +1309,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       delete label.dataset.truncated;
       label.querySelector('.sb-label-mid')?.remove();
     }
-    if (!isLabelOverflowing(head)) return;
+    if (!isLabelOverflowing(head)) {
+      syncRowNativeTitle(row, null);
+      return;
+    }
     const fullName = head.textContent ?? '';
     const totalChars = Array.from(fullName).length;
-    if (totalChars <= 4) return;
+    if (totalChars <= 4) {
+      syncRowNativeTitle(row, null);
+      return;
+    }
     const maxHeight = head.clientHeight;
     const maxWidth = label.clientWidth || head.clientWidth;
     const midEl = doc.createElement('span');
@@ -1317,12 +1343,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
     }
     midEl.innerHTML = treeMiddleLabelHtml(fullName, best, query || undefined);
+    syncRowNativeTitle(row, fullName.trim() || null);
   }
 
   /**
    * Names wrap up to 2 lines in CSS. If a name still overflows 2 lines, render a
    * middle-truncated view (`.sb-label-mid`) while keeping the full text in
-   * `.sb-label-head` for screen readers, copy, find-in-page, and the tooltip.
+   * `.sb-label-head` for screen readers, copy, find-in-page, and native tooltips.
    */
   function syncMiddleTruncation() {
     const query = searchEl.value.trim();
@@ -1343,140 +1370,85 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const overflowing: HTMLElement[] = [];
     for (const { row, head } of candidates) {
       if (isLabelOverflowing(head)) overflowing.push(row);
+      else syncRowNativeTitle(row, null);
     }
     for (const row of overflowing) {
       syncRowMiddleTruncation(row, query);
     }
   }
 
-  let hoverRow: HTMLElement | null = null;
-  let tipRow: HTMLElement | null = null;
-  let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  // ---- VS Code-style transparent overlay scrollbar (zero reserved horizontal width) ----
+  let scrollHideTimer: ReturnType<typeof setTimeout> | null = null;
+  const MIN_SCROLL_THUMB_PX = 24;
 
-  const nameTipEl = doc.createElement('div');
-  nameTipEl.className = 'sb-tree-name-tip';
-  nameTipEl.setAttribute('aria-hidden', 'true');
-  nameTipEl.hidden = true;
-  const supportsNameTipPopover = typeof nameTipEl.showPopover === 'function';
-  if (supportsNameTipPopover) nameTipEl.setAttribute('popover', 'manual');
-  treeWrapEl.appendChild(nameTipEl);
-
-  function hideNameTip() {
-    tipRow = null;
-    if (supportsNameTipPopover) {
-      try {
-        if (nameTipEl.matches(':popover-open')) nameTipEl.hidePopover();
-      } catch {
-        // Ignore if element is detached or popover state is unavailable.
-      }
+  function syncOverlayScrollbar() {
+    if (!scrollbarEl || !scrollbarThumbEl) return;
+    const viewH = treeEl.clientHeight;
+    const contentH = treeEl.scrollHeight;
+    if (viewH <= 0 || contentH <= viewH + 1) {
+      scrollbarEl.hidden = true;
+      return;
     }
-    nameTipEl.hidden = true;
+    scrollbarEl.hidden = false;
+    const thumbH = Math.max(MIN_SCROLL_THUMB_PX, Math.round((viewH / contentH) * viewH));
+    const maxScroll = Math.max(1, contentH - viewH);
+    const maxTop = Math.max(0, viewH - thumbH);
+    const thumbTop = Math.round((treeEl.scrollTop / maxScroll) * maxTop);
+    scrollbarThumbEl.style.height = `${thumbH}px`;
+    scrollbarThumbEl.style.transform = `translateY(${thumbTop}px)`;
   }
 
-  function showNameTip(row: HTMLElement) {
-    if (row.classList.contains('sb-tree-sticky-more') || row.classList.contains('sb-tree-hidden-toggle')) {
-      hideNameTip();
-      return;
-    }
-    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
-    const head = row.querySelector<HTMLElement>('.sb-label-head');
-    if (!label || !head || label.querySelector('input')) {
-      hideNameTip();
-      return;
-    }
-    if (label.dataset.truncated !== '1' && !isLabelOverflowing(head)) {
-      hideNameTip();
-      return;
-    }
-    const fullName = head.textContent?.trim();
-    if (!fullName) {
-      hideNameTip();
-      return;
-    }
-    tipRow = row;
-    nameTipEl.textContent = fullName;
-    nameTipEl.hidden = false;
-    if (supportsNameTipPopover) {
-      try {
-        if (!nameTipEl.matches(':popover-open')) nameTipEl.showPopover();
-      } catch {
-        // Fallback to fixed positioning without top-layer promotion.
-      }
-    }
-    const win = doc.defaultView ?? window;
-    const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
-    const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
-    const anchorRect = label.getBoundingClientRect();
-    const tipRect = nameTipEl.getBoundingClientRect();
-    const left = Math.max(8, Math.min(anchorRect.left, vw - tipRect.width - 8));
-    const spaceBelow = vh - anchorRect.bottom;
-    const top =
-      spaceBelow >= tipRect.height + 10
-        ? anchorRect.bottom + 4
-        : Math.max(8, anchorRect.top - tipRect.height - 4);
-    nameTipEl.style.left = `${Math.round(left)}px`;
-    nameTipEl.style.top = `${Math.round(top)}px`;
+  function flashOverlayScrollbar() {
+    syncOverlayScrollbar();
+    if (!scrollbarEl || scrollbarEl.hidden) return;
+    scrollbarEl.classList.add('is-scrolling');
+    if (scrollHideTimer) clearTimeout(scrollHideTimer);
+    scrollHideTimer = setTimeout(() => {
+      scrollHideTimer = null;
+      scrollbarEl.classList.remove('is-scrolling');
+    }, 800);
   }
 
-  function clearHover() {
-    if (hoverTimer) clearTimeout(hoverTimer);
-    hoverTimer = null;
-    const prev = hoverRow;
-    hoverRow = null;
-    hideNameTip();
-    if (prev) syncRowMiddleTruncation(prev);
+  if (scrollbarEl && scrollbarThumbEl) {
+    let dragStartY = 0;
+    let dragStartScrollTop = 0;
+    let draggingThumb = false;
+    scrollbarThumbEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      draggingThumb = true;
+      dragStartY = e.clientY;
+      dragStartScrollTop = treeEl.scrollTop;
+      scrollbarEl.classList.add('is-dragging');
+      scrollbarThumbEl.setPointerCapture?.(e.pointerId);
+    });
+    scrollbarThumbEl.addEventListener('pointermove', (e) => {
+      if (!draggingThumb) return;
+      const viewH = treeEl.clientHeight;
+      const contentH = treeEl.scrollHeight;
+      const thumbH = Math.max(MIN_SCROLL_THUMB_PX, Math.round((viewH / contentH) * viewH));
+      const maxTop = Math.max(1, viewH - thumbH);
+      const maxScroll = Math.max(0, contentH - viewH);
+      const deltaY = e.clientY - dragStartY;
+      treeEl.scrollTop = Math.max(0, Math.min(maxScroll, dragStartScrollTop + (deltaY / maxTop) * maxScroll));
+    });
+    const endThumbDrag = (e: PointerEvent) => {
+      if (!draggingThumb) return;
+      draggingThumb = false;
+      scrollbarEl.classList.remove('is-dragging');
+      scrollbarThumbEl.releasePointerCapture?.(e.pointerId);
+    };
+    scrollbarThumbEl.addEventListener('pointerup', endThumbDrag);
+    scrollbarThumbEl.addEventListener('pointercancel', endThumbDrag);
   }
 
-  const rowOf = (target: EventTarget | null) =>
-    (target as HTMLElement | null)?.closest?.('.sb-tree-item') as HTMLElement | null;
-  treeEl.addEventListener('mouseover', (e) => {
-    const row = rowOf(e.target);
-    if (!row || row === hoverRow) return;
-    clearHover();
-    hoverRow = row;
-    syncRowMiddleTruncation(row);
-    // A short pause first, so sweeping the pointer across rows does not flash tooltips.
-    hoverTimer = setTimeout(() => {
-      showNameTip(row);
-    }, 120);
-  });
-  treeEl.addEventListener('mouseout', (e) => {
-    const row = rowOf(e.target);
-    const related = e.relatedTarget as Node | null;
-    if (row && row === hoverRow && !row.contains(related) && !nameTipEl.contains(related)) clearHover();
-  });
-  nameTipEl.addEventListener('mouseleave', (e) => {
-    const related = e.relatedTarget as Node | null;
-    if (!hoverRow || !hoverRow.contains(related)) {
-      clearHover();
-    }
-  });
-  treeWrapEl.addEventListener('mouseleave', (e) => {
-    if (nameTipEl.contains(e.relatedTarget as Node | null)) return;
-    clearHover();
-  });
-  // Keyboard focus (not a click) reveals the full-name tooltip for truncated rows.
-  treeEl.addEventListener('focusin', (e) => {
-    const row = rowOf(e.target);
-    if (row?.matches(':focus-visible')) {
-      showNameTip(row);
-    } else {
-      hideNameTip();
-    }
-  });
-  treeEl.addEventListener('focusout', (e) => {
-    if (!treeEl.contains(e.relatedTarget as Node | null) && !treeWrapEl.matches(':hover')) {
-      hideNameTip();
-    }
-  });
-  doc.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && tipRow) hideNameTip();
-  });
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       applyIndent();
       syncMiddleTruncation();
       updateSticky();
+      syncOverlayScrollbar();
     }).observe(treeEl);
   }
 
@@ -1608,7 +1580,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           ? noMatchHtml(searchEl.value)
           : treeHtml;
     const prevScrollTop = treeEl.scrollTop;
-    clearHover();
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     if (treeEl.scrollTop !== prevScrollTop) treeEl.scrollTop = prevScrollTop;
     if (isDrillDown) hideSticky();
@@ -1628,6 +1599,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     lastStickyKey = '';
     updateSticky();
+    syncOverlayScrollbar();
   }
 
   /** Reads an opened lazy folder (dependency / build folder) one level, then redraws. */
@@ -2104,8 +2076,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     'scroll',
     () => {
       stickyAll = false;
-      hideNameTip();
       updateSticky();
+      flashOverlayScrollbar();
     },
     { passive: true }
   );
@@ -2216,6 +2188,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         nativeContextMenu: host.nativeContextMenu,
         canReveal: host.canReveal,
         getWorkspaceRoot: () => host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '',
+        getCurrentDir: () => (folderDrillDownMode && !changesOnly && !searchEl.value.trim() ? currentBrowseDir : ''),
+        isDrillDown: () => folderDrillDownMode && !changesOnly && !searchEl.value.trim(),
+        showNotice: host.showNotice,
         isPathHidden: (p) => userHiddenPaths.has(p),
         onToggleHide: toggleHidePath,
       })
