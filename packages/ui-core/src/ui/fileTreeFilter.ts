@@ -1,4 +1,5 @@
 import type { FileTreeNode, GitChangeStatus, GitWorkingChange } from '../adapter.ts';
+import { basenameOf, fuzzyScore, matchTarget } from '../search.ts';
 import type { FileMarkerKind } from './fileBrowserChrome.ts';
 
 export interface GitRepoChangeGroup {
@@ -189,3 +190,125 @@ export function formatCompactMtime(mtimeMs: number, now: number = Date.now()): s
   const monthDay = `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}`;
   return d.getFullYear() === nowDate.getFullYear() ? monthDay : `${monthDay}, ${d.getFullYear()}`;
 }
+
+export const DEFAULT_TREE_SEARCH_LIMIT = 60;
+
+export interface TreeSearchResult {
+  nodes: FileTreeNode[];
+  matchedDirs: ReadonlySet<string>;
+  matchedFiles: ReadonlySet<string>;
+  totalMatches: number;
+  shownMatches: number;
+  capped: boolean;
+}
+
+function addAncestorDirs(filePath: string, keep: Set<string>): void {
+  const normalized = filePath.replace(/\\/g, '/');
+  let slash = normalized.indexOf('/');
+  while (slash !== -1) {
+    keep.add(normalized.slice(0, slash));
+    slash = normalized.indexOf('/', slash + 1);
+  }
+}
+
+/**
+ * Filter a tree using navbar-search parity (`matchTarget` + `fuzzyScore`) across
+ * all folders and files, preserving ancestor folders and capping rendered matches.
+ */
+export function filterTreeBySearchQuery(
+  nodes: FileTreeNode[],
+  query: string,
+  maxMatches = DEFAULT_TREE_SEARCH_LIMIT
+): TreeSearchResult {
+  const q = query.trim();
+  if (!q) {
+    return {
+      nodes,
+      matchedDirs: new Set(),
+      matchedFiles: new Set(),
+      totalMatches: 0,
+      shownMatches: 0,
+      capped: false,
+    };
+  }
+  const matches: Array<{ path: string; kind: 'dir' | 'file'; score: number }> = [];
+  const scoreNode = (node: FileTreeNode): number | null => {
+    const target = matchTarget(q, node.path);
+    const primary = fuzzyScore(q, target);
+    if (primary) return primary.score;
+    // Compacted folders combine segments in `node.name` ("a/b"); allow matching the combined name too.
+    if (node.kind === 'dir' && node.name !== basenameOf(node.path)) {
+      const compactMatch = fuzzyScore(q, node.name);
+      if (compactMatch) return compactMatch.score;
+    }
+    return null;
+  };
+  const visit = (list: FileTreeNode[]) => {
+    for (const node of list) {
+      const score = scoreNode(node);
+      if (score !== null) {
+        matches.push({ path: node.path, kind: node.kind, score });
+      }
+      if (node.kind === 'dir' && node.children?.length) {
+        visit(node.children);
+      }
+    }
+  };
+  visit(nodes);
+
+  const totalMatches = matches.length;
+  if (totalMatches === 0) {
+    return {
+      nodes: [],
+      matchedDirs: new Set(),
+      matchedFiles: new Set(),
+      totalMatches: 0,
+      shownMatches: 0,
+      capped: false,
+    };
+  }
+
+  const limit = Math.max(1, maxMatches);
+  const capped = totalMatches > limit;
+  if (capped) {
+    matches.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.path.length !== b.path.length) return a.path.length - b.path.length;
+      return NAME_COLLATOR.compare(a.path, b.path);
+    });
+  }
+  const keptMatches = capped ? matches.slice(0, limit) : matches;
+  const matchedDirs = new Set<string>();
+  const matchedFiles = new Set<string>();
+  const keepPaths = new Set<string>();
+  for (const m of keptMatches) {
+    keepPaths.add(m.path);
+    addAncestorDirs(m.path, keepPaths);
+    if (m.kind === 'dir') matchedDirs.add(m.path);
+    else matchedFiles.add(m.path);
+  }
+
+  const prune = (list: FileTreeNode[]): FileTreeNode[] => {
+    const out: FileTreeNode[] = [];
+    for (const node of list) {
+      if (!keepPaths.has(node.path)) continue;
+      if (node.kind === 'dir') {
+        const children = node.children ? prune(node.children) : [];
+        out.push({ ...node, children });
+      } else {
+        out.push(node);
+      }
+    }
+    return out;
+  };
+
+  return {
+    nodes: prune(nodes),
+    matchedDirs,
+    matchedFiles,
+    totalMatches,
+    shownMatches: keptMatches.length,
+    capped,
+  };
+}
+
