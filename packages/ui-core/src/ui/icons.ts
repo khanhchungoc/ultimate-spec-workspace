@@ -362,7 +362,21 @@ export function treeChevronHtml(expanded: boolean): string {
 /** Empty 16px box so file icons line up under folder icons. */
 export const TREE_SPACER_HTML = '<span class="sb-tree-chevron sb-tree-spacer" aria-hidden="true"></span>';
 
-/** Tinted file-type icon for file and ghost rows. */
+/** Bare symbols (no page outline) for tree rows. Icons without an entry keep their normal shape. */
+const TREE_GLYPHS: Partial<Record<IconName, string>> = {
+  files: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  'file-word': '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  'file-pdf': '<path d="M6 3h8l4 4v14H6z"/><path d="M9 14h6M9 17h4"/>',
+  'file-code': '<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>',
+  'file-ppt': '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M12 16v4M8 20h8"/>',
+};
+
+/** Tinted file-type symbol for file and ghost rows. Stroke 1.5 on a 24 grid is 1px at 16px, so lines stay sharp. */
 export function treeFileIconHtml(path: string): string {
-  return `<span class="sb-tree-type-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(path), TREE_ICON)}</span>`;
+  const name = getFileTreeIconName(path);
+  const glyph = TREE_GLYPHS[name];
+  const svg = glyph
+    ? `<svg width="${TREE_ICON}" height="${TREE_ICON}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision" aria-hidden="true" class="sb-icon">${glyph}</svg>`
+    : iconSvg(name, TREE_ICON);
+  return `<span class="sb-tree-type-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(path)}" aria-hidden="true">${svg}</span>`;
 }
