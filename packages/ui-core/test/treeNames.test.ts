@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { foldSticky, hoverSlidePx, stickyChain, treeLabelHtml } from '../src/ui/treeNames.ts';
+import { foldSticky, middleTruncate, stickyChain, treeLabelHtml, treeMiddleLabelHtml } from '../src/ui/treeNames.ts';
 
-test('label markup holds the full name, escaped, cut at the end (no middle cut)', () => {
+test('label markup holds the full name, escaped', () => {
   const name = 'update-adjustment-proposal-api-specification.md';
   assert.equal(treeLabelHtml(name), `<span class="sb-label-head">${name}</span>`);
   const html = treeLabelHtml('<b>x</b>.md');
@@ -23,32 +23,27 @@ test('treeLabelHtml highlights matched filter text case-insensitively and escape
   assert.equal(treeLabelHtml('README.md', 'missing'), '<span class="sb-label-head">README.md</span>');
 });
 
-const row = (depth: number, textWidth: number, step = 13) => ({
-  depth,
-  textWidth,
-  iconLeft: 8 + 4 + depth * step + 20,
-  room: 300 - (8 + 4 + depth * step + 40),
+test('middleTruncate keeps start and end with ellipsis and handles short names and Unicode safely', () => {
+  assert.equal(middleTruncate('short.md', 20), 'short.md');
+  assert.equal(
+    middleTruncate('03-payment-checkout-flow-edge-cases-v2.md', 21),
+    '03-payment…ases-v2.md',
+  );
+  // Clamps very small limits to at least 3 chars (1 head + ellipsis + 1 tail).
+  assert.equal(middleTruncate('abcdef.md', 1), 'a…d');
+  // Surrogate pairs (emoji) are not split in half.
+  assert.equal(middleTruncate('🚀🎉alpha-beta-gamma🔥✨', 7), '🚀🎉a…a🔥✨');
 });
 
-test('hover side scroll: nothing moves while the row fits', () => {
-  assert.equal(hoverSlidePx(row(3, 100), 0, 13), 0);
-  // Already scrolled and still in view: stays where it is.
-  assert.equal(hoverSlidePx(row(6, 120), 39, 13), 39);
-});
-
-test('hover side scroll: moves by whole levels, as little as needed', () => {
-  // Room at depth 7 is 300 - 143 = 157; a 165px name needs one level (13px).
-  assert.equal(hoverSlidePx(row(7, 165), 0, 13), 13);
-  assert.equal(hoverSlidePx(row(7, 190), 0, 13), 39);
-});
-
-test('hover side scroll: never past the row level, so folders one level up stay in view', () => {
-  assert.equal(hoverSlidePx(row(7, 900), 0, 13), 7 * 13);
-});
-
-test('hover side scroll: a row whose icon is off the left edge brings the tree back', () => {
-  // Depth 1 icon sits at 45px; scrolled by 91px it is hidden, and it fits unscrolled.
-  assert.equal(hoverSlidePx(row(1, 80), 91, 13), 0);
+test('treeMiddleLabelHtml escapes HTML and preserves search highlights in visible segments', () => {
+  assert.equal(
+    treeMiddleLabelHtml('auth-very-long-middle-section-spec.md', 21, 'spec'),
+    'auth-very-…on-<mark class="sb-search-highlight">spec</mark>.md',
+  );
+  assert.equal(
+    treeMiddleLabelHtml('<alpha>-middle-part-<beta>.md', 17),
+    '&lt;alpha&gt;-…beta&gt;.md',
+  );
 });
 
 test('frozen rows: parents whose own row scrolled up behind the frozen rows', () => {

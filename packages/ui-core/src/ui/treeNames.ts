@@ -2,55 +2,59 @@ import { escapeHtml } from '../markdown/renderer.ts';
 import { matchRanges } from '../search.ts';
 
 /**
- * Pure helpers for deep file trees: the row label, how far the tree scrolls
- * sideways for a hovered row, and which folder rows stay frozen at the top.
+ * Pure helpers for file trees: row labels (with optional middle truncation when
+ * a wrapped 2-line name still overflows) and frozen parent folder rows.
  */
 
-/**
- * Label content: the name is cut at the end with an ellipsis (CSS) when it does not fit.
- * On hover this box scrolls left to show the rest of a long name.
- */
-export function treeLabelHtml(name: string, query?: string): string {
-  const ranges = query ? matchRanges(name, query) : [];
-  if (ranges.length === 0) {
-    return `<span class="sb-label-head">${escapeHtml(name)}</span>`;
-  }
+function highlightSegment(text: string, query?: string): string {
+  const ranges = query ? matchRanges(text, query) : [];
+  if (ranges.length === 0) return escapeHtml(text);
   let cursor = 0;
   let html = '';
   for (const { start, end } of ranges) {
-    html += `${escapeHtml(name.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(name.slice(start, end))}</mark>`;
+    html += `${escapeHtml(text.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(text.slice(start, end))}</mark>`;
     cursor = end;
   }
-  html += escapeHtml(name.slice(cursor));
-  return `<span class="sb-label-head">${html}</span>`;
-}
-
-/** What `hoverSlidePx` needs to know about the hovered row, measured as if the tree were not scrolled. */
-export interface HoverRowMetrics {
-  /** Left edge of the row's icon, from the tree's left edge, with no sideways scroll. */
-  iconLeft: number;
-  /** Width of the whole name. */
-  textWidth: number;
-  /** Room the name has with no sideways scroll. */
-  room: number;
-  /** Folder depth of the row (0 at the top level). */
-  depth: number;
+  html += escapeHtml(text.slice(cursor));
+  return html;
 }
 
 /**
- * Sideways scroll (px) for a hovered row, moving only when needed: the row is in view when
- * its icon is not past the left edge and its whole name fits. If it is in view at `current`,
- * nothing moves. Otherwise the tree scrolls by whole folder levels, as little as possible,
- * and never further than putting the row's own level at the left edge, so the folders one
- * level up stay in view. A name still too long then scrolls by itself.
+ * Label content: wraps up to 2 lines in CSS; full name stays in the DOM for
+ * assistive tech, copy, find-in-page, and the hover tooltip.
  */
-export function hoverSlidePx(row: HoverRowMetrics, current: number, step: number): number {
-  const inView = (x: number) => row.iconLeft - x >= 0 && row.textWidth <= row.room + x + 0.5;
-  if (inView(current)) return current;
-  for (let level = 0; level <= row.depth; level++) {
-    if (inView(level * step)) return level * step;
-  }
-  return row.depth * step;
+export function treeLabelHtml(name: string, query?: string): string {
+  return `<span class="sb-label-head">${highlightSegment(name, query)}</span>`;
+}
+
+/**
+ * Truncate a name in the middle with an ellipsis (`…`) to at most `maxChars`
+ * code points, preserving both the beginning and the end (including extension).
+ */
+export function middleTruncate(name: string, maxChars: number): string {
+  const chars = Array.from(name);
+  if (chars.length <= maxChars) return name;
+  const limit = Math.max(3, Math.floor(maxChars));
+  const keep = limit - 1;
+  const headLen = Math.ceil(keep / 2);
+  const tailLen = Math.floor(keep / 2);
+  return `${chars.slice(0, headLen).join('')}…${chars.slice(chars.length - tailLen).join('')}`;
+}
+
+/**
+ * HTML for a middle-truncated label, preserving search filter highlights on the
+ * visible start and end segments.
+ */
+export function treeMiddleLabelHtml(name: string, maxChars: number, query?: string): string {
+  const chars = Array.from(name);
+  if (chars.length <= maxChars) return highlightSegment(name, query);
+  const limit = Math.max(3, Math.floor(maxChars));
+  const keep = limit - 1;
+  const headLen = Math.ceil(keep / 2);
+  const tailLen = Math.floor(keep / 2);
+  const head = chars.slice(0, headLen).join('');
+  const tail = chars.slice(chars.length - tailLen).join('');
+  return `${highlightSegment(head, query)}…${highlightSegment(tail, query)}`;
 }
 
 export interface StickyCandidate {
