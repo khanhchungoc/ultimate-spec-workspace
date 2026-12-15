@@ -1218,6 +1218,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   white-space: normal;
   color: var(--sb-fg);
   font-weight: 400;
+  contain: layout style;
 }
 
 /* Long names wrap up to 2 lines (indented beside the icon); names still too long
@@ -2085,7 +2086,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-tree-children {
   position: relative;
-  will-change: height, opacity;
 }
 
 /* Indent guide: one faint line per open folder, under its chevron centre.

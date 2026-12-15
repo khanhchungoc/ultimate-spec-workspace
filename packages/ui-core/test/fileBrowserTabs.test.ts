@@ -1155,5 +1155,84 @@ test('expanding a folder below preserves scrollTop and compensates any vertical 
   assert.equal(treeEl.querySelector('[data-drill-nav="beta"]'), null);
 });
 
+test('expanding and collapsing a child folder updates only that folder subtree without rebuilding sibling DOM', async () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'big',
+      path: 'big',
+      kind: 'dir',
+      children: [
+        {
+          name: 'nested',
+          path: 'big/nested',
+          kind: 'dir',
+          children: [{ name: 'leaf.md', path: 'big/nested/leaf.md', kind: 'file' }],
+        },
+        { name: 'sibling.md', path: 'big/sibling.md', kind: 'file' },
+      ],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
 
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const attachAfter = (node: DomStub) => {
+    Object.defineProperty(node, 'nextElementSibling', {
+      get() {
+        if (!this.parentElement) return null;
+        const idx = this.parentElement.children.indexOf(this);
+        return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;
+      },
+      configurable: true,
+    });
+    (node as unknown as { after: (el: DomStub) => void }).after = (el: DomStub) => {
+      if (!node.parentElement) return;
+      const idx = node.parentElement.children.indexOf(node);
+      el.parentElement = node.parentElement;
+      node.parentElement.children.splice(idx + 1, 0, el);
+    };
+  };
 
+  const renderCountBefore = treeEl.innerHtmlSetCount;
+  const bigRow = treeEl.querySelector('[data-toggle-dir="big"]')!;
+  attachAfter(bigRow);
+
+  // Expand parent folder incrementally without replacing treeEl.innerHTML.
+  treeEl.fire('click', { target: bigRow });
+  assert.equal(treeEl.innerHtmlSetCount, renderCountBefore);
+  assert.equal(bigRow.getAttribute('aria-expanded'), 'true');
+  const siblingEl = treeEl.querySelector('[data-open-path="big/sibling.md"]')!;
+  const nestedRow = treeEl.querySelector('[data-toggle-dir="big/nested"]')!;
+  assert.ok(siblingEl);
+  assert.ok(nestedRow);
+
+  // Expand child folder incrementally; sibling node identity is preserved and treeEl.innerHTML is untouched.
+  attachAfter(nestedRow);
+  treeEl.fire('click', { target: nestedRow });
+  assert.equal(treeEl.innerHtmlSetCount, renderCountBefore);
+  assert.equal(nestedRow.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="big/nested/leaf.md"]'));
+  assert.equal(treeEl.querySelector('[data-open-path="big/sibling.md"]'), siblingEl);
+
+  // Collapse child folder incrementally (advance clock past DIR_DBLCLICK_MS so it is a single click, not drill-down);
+  // leaf disappears while sibling and treeEl.innerHTML stay intact.
+  const realDateNow = Date.now;
+  let now = realDateNow();
+  Date.now = () => now;
+  try {
+    now += 500;
+    treeEl.fire('click', { target: nestedRow });
+  } finally {
+    Date.now = realDateNow;
+  }
+  assert.equal(treeEl.innerHtmlSetCount, renderCountBefore);
+  assert.equal(nestedRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(treeEl.querySelector('[data-open-path="big/nested/leaf.md"]'), null);
+  assert.equal(treeEl.querySelector('[data-open-path="big/sibling.md"]'), siblingEl);
+});

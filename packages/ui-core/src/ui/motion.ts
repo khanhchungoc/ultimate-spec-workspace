@@ -35,6 +35,7 @@ export function pulseElement(
 }
 
 const folderAnimations = new WeakMap<HTMLElement, Animation>();
+const MAX_HEIGHT_ANIM_PX = 480;
 
 export function animateFolderExpand(
   el: HTMLElement | null | undefined,
@@ -51,25 +52,36 @@ export function animateFolderExpand(
     return;
   }
 
-  const duration = opts?.durationMs ?? 190;
-  el.style.overflow = 'hidden';
+  const largeSubtree = targetHeight > MAX_HEIGHT_ANIM_PX;
+  const duration = opts?.durationMs ?? (largeSubtree ? 150 : 190);
+  if (!largeSubtree) {
+    el.style.overflow = 'hidden';
+  }
+  el.style.willChange = largeSubtree ? 'opacity, transform' : 'height, opacity';
   try {
-    const anim = el.animate(
-      {
-        height: ['0px', `${targetHeight}px`],
-        opacity: [0, 1],
-      },
-      { duration, easing: ENTER_EASING },
-    );
+    const keyframes = largeSubtree
+      ? {
+          opacity: [0, 1],
+          transform: ['translateY(-4px)', 'translateY(0px)'],
+        }
+      : {
+          height: ['0px', `${targetHeight}px`],
+          opacity: [0, 1],
+        };
+    const anim = el.animate(keyframes, { duration, easing: ENTER_EASING });
     folderAnimations.set(el, anim);
     let done = false;
+    const cleanup = () => {
+      el.style.overflow = '';
+      el.style.willChange = '';
+    };
     const finish = () => {
       if (done) return;
       done = true;
       if (folderAnimations.get(el) === anim) {
         folderAnimations.delete(el);
       }
-      el.style.overflow = '';
+      cleanup();
       opts?.onComplete?.();
     };
     anim.onfinish = finish;
@@ -77,10 +89,11 @@ export function animateFolderExpand(
       if (folderAnimations.get(el) === anim) {
         folderAnimations.delete(el);
       }
-      el.style.overflow = '';
+      cleanup();
     };
   } catch {
     el.style.overflow = '';
+    el.style.willChange = '';
     opts?.onComplete?.();
   }
 }
@@ -96,13 +109,14 @@ export function animateFolderCollapse(
   }
   folderAnimations.get(el)?.cancel();
   const startHeight = el.scrollHeight;
-  if (startHeight <= 0) {
+  if (startHeight <= 0 || startHeight > MAX_HEIGHT_ANIM_PX) {
     onComplete();
     return;
   }
 
   const duration = opts?.durationMs ?? 170;
   el.style.overflow = 'hidden';
+  el.style.willChange = 'height, opacity';
   try {
     const anim = el.animate(
       {
@@ -113,13 +127,17 @@ export function animateFolderCollapse(
     );
     folderAnimations.set(el, anim);
     let finished = false;
+    const cleanup = () => {
+      el.style.overflow = '';
+      el.style.willChange = '';
+    };
     const finish = () => {
       if (finished) return;
       finished = true;
       if (folderAnimations.get(el) === anim) {
         folderAnimations.delete(el);
       }
-      el.style.overflow = '';
+      cleanup();
       onComplete();
     };
     anim.onfinish = finish;
@@ -127,10 +145,11 @@ export function animateFolderCollapse(
       if (folderAnimations.get(el) === anim) {
         folderAnimations.delete(el);
       }
-      el.style.overflow = '';
+      cleanup();
     };
   } catch {
     el.style.overflow = '';
+    el.style.willChange = '';
     onComplete();
   }
 }
