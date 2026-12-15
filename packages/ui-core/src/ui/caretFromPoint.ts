@@ -5,6 +5,32 @@ export interface CharRect {
   right: number;
 }
 
+export type BlockRectCandidate = CharRect;
+
+/**
+ * Picks the block closest to a click point: smallest vertical distance first,
+ * then smallest horizontal distance, keeping the earlier block on exact ties.
+ */
+export function nearestBlockIndex(
+  rects: BlockRectCandidate[],
+  x: number,
+  y: number
+): number {
+  let best = -1;
+  let bestDy = Infinity;
+  let bestDx = Infinity;
+  rects.forEach((r, i) => {
+    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    if (dy < bestDy || (dy === bestDy && dx < bestDx)) {
+      best = i;
+      bestDy = dy;
+      bestDx = dx;
+    }
+  });
+  return best;
+}
+
 /**
  * Picks the character closest to a point: the nearest line first (vertical
  * distance), then the nearest character on that line. `after` says whether the
