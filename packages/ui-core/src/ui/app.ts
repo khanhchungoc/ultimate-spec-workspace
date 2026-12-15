@@ -1500,7 +1500,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setBookmarksData: noop,
       setBookmarksState: noop,
       revealFolder: noop,
-      setExpandedDirs: noop,
+      setExpandedDirs: () => false,
       recordActivity(path, kind = 'changed', ageMs = 0) {
         activity.record(path, activePath, kind, Date.now() - ageMs);
         updateFileActivityUi();
@@ -13033,8 +13033,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   adapter.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
-    fileBrowser.setExpandedDirs(dirs);
-    fileBrowser.render();
+    if (fileBrowser.setExpandedDirs(dirs)) {
+      fileBrowser.render();
+    }
   });
   adapter.onSearchInFolder?.(searchInFolder);
   adapter.onSettingsChanged?.((next) => {

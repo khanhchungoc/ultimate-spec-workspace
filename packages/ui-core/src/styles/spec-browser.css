@@ -803,13 +803,33 @@ body:has(.sb-root:not(.sb-file-browser-view)),
 
 /* VS Code sidebar view: the same component, filling the view. */
 .sb-root.sb-file-browser-view {
-  --sb-fg: var(--sb-surface-fg);
+  --sb-fg: color-mix(in oklab, var(--sb-surface-fg) 72%, #000000);
   font-feature-settings: normal;
   -webkit-font-smoothing: auto;
   height: 100vh;
   display: flex;
   flex-direction: column;
   background: var(--sb-surface);
+}
+
+.sb-root.sb-file-browser-view[data-theme="dark"] {
+  --sb-fg: var(--sb-surface-fg);
+}
+
+.sb-file-browser {
+  --sb-muted: color-mix(in oklab, var(--sb-ide-muted, #59677b) 68%, var(--sb-fg));
+}
+
+.sb-root[data-theme="dark"] .sb-file-browser {
+  --sb-muted: color-mix(in oklab, var(--sb-ide-muted, #94949c) 64%, var(--sb-fg));
+}
+
+.sb-drawer .sb-file-browser {
+  --sb-fg: color-mix(in oklab, var(--sb-surface-fg) 72%, #000000);
+}
+
+.sb-root[data-theme="dark"] .sb-drawer .sb-file-browser {
+  --sb-fg: var(--sb-surface-fg);
 }
 
 .sb-drawer-header {
@@ -1266,10 +1286,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-item.active .sb-tree-item-label {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--sb-accent) 62%, transparent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  font-weight: 600;
 }
 
 /* The open file's folder: accent icon, no tinted bar (only the open file gets one). */
@@ -2094,17 +2111,17 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 /* Hovering a file or folder highlights its owning folder's vertical guide line
-   clearly (2px accent) and tints the parent folder's icon/chevron so the user
-   can trace ownership at a glance. */
+   in the accent color (keeping 1px width) and tints the parent folder's
+   icon/chevron so the user can trace ownership at a glance. */
 .sb-tree-dir:hover + .sb-tree-children::before,
 .sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover)::before {
-  width: 2px;
+  width: 1px;
   background: var(--sb-accent);
   opacity: 1;
 }
 
 .sb-tree-children:has(> .sb-tree-dir:hover)::before {
-  width: 2px;
+  width: 1px;
   background: color-mix(in srgb, var(--sb-accent) 65%, var(--sb-tree-guide));
   opacity: 1;
 }

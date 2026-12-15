@@ -141,12 +141,18 @@ test('animateFolderExpand and animateFolderCollapse animate height/opacity and c
     },
   } as unknown as HTMLElement;
 
+  let expanded = 0;
   let completed = 0;
   withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
-    animateFolderExpand(el);
+    animateFolderExpand(el, {
+      onComplete: () => {
+        expanded += 1;
+      },
+    });
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].keyframes, { height: ['0px', '96px'], opacity: [0, 1] });
     fakeAnim.onfinish?.();
+    assert.equal(expanded, 1);
     assert.equal(el.style.overflow, '');
 
     animateFolderCollapse(el, () => {
@@ -159,12 +165,18 @@ test('animateFolderExpand and animateFolderCollapse animate height/opacity and c
     assert.equal(el.style.overflow, '');
   });
 
-  // Under reduced motion, collapse invokes onComplete immediately without animating
+  // Under reduced motion, expand and collapse invoke onComplete immediately without animating
   withMockWindow({ matchMedia: () => ({ matches: true }) }, () => {
+    animateFolderExpand(el, {
+      onComplete: () => {
+        expanded += 1;
+      },
+    });
     animateFolderCollapse(el, () => {
       completed += 1;
     });
     assert.equal(calls.length, 2);
+    assert.equal(expanded, 2);
     assert.equal(completed, 2);
   });
 });
