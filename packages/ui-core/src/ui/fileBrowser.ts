@@ -18,7 +18,7 @@ import {
   treeIndentStep,
   iconSvg,
 } from './icons.ts';
-import { foldSticky, hoverSlidePx, stickyChain, treeLabelHtml } from './treeNames.ts';
+import { foldSticky, middleTruncate, stickyChain, treeLabelHtml, treeMiddleLabelHtml } from './treeNames.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
   getDirectParentDir,
@@ -1022,13 +1022,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const top = rowBelow(viewTop + shown * STICKY_ROW);
       if (!top) return hideSticky();
       chain = stickyChain(
-        parentsOf(rowPath(top)).map((path, depth) => {
+        parentsOf(rowPath(top)).map((path) => {
           const d = dirEls.get(path);
           return {
             path,
             top: d ? d.getBoundingClientRect().top : Number.POSITIVE_INFINITY,
-            // Worked out, not measured: the side scroll may still be easing in.
-            offLeft: iconLeftAt(depth) - slidePx < 0,
           };
         }),
         viewTop,
@@ -1063,6 +1061,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           if (!src) return '';
           const copy = src.cloneNode(true) as HTMLElement;
           copy.querySelector('.sb-tree-badges')?.remove();
+          const copyLabel = copy.querySelector<HTMLElement>('.sb-tree-item-label');
+          if (copyLabel) {
+            copyLabel.classList.remove('is-middle-truncated');
+            delete copyLabel.dataset.truncated;
+            copyLabel.querySelector('.sb-label-mid')?.remove();
+          }
           for (const attr of ['tabindex', 'role', 'aria-expanded', 'title', 'data-toggle-dir', 'draggable']) copy.removeAttribute(attr);
           copy.dataset.stickyDir = r.path;
           copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path, parentsOf(r.path).length));
@@ -1247,13 +1251,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     );
   }
 
-  // ---- deep trees: indent step, side scroll on hover, long names --------------
+  // ---- deep trees: indent step, 2-line middle truncation, hover tooltip ------
 
   let indentStep = 16;
   let appliedIndentStep = -1;
   let lastIndentClientWidth = -1;
   let lastIndentMaxDepth = -1;
-  let slidePx = 0;
 
   /** One indent step for the whole tree; rows, frozen rows and guides read it from `--sb-indent`. */
   function applyIndent() {
@@ -1268,44 +1271,86 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
-  /** Where a row's icon sits with no side scroll: tree padding + row padding + chevron + gap. */
-  function iconLeftAt(depth: number): number {
-    const padLeft = parseFloat(getComputedStyle(treeEl).paddingLeft) || 0;
-    return padLeft + TREE_BASE_PAD + depth * indentStep + TREE_ICON + 4;
-  }
-
-  /** The list and the frozen rows move sideways together (CSS reads `--sb-slide`, in px). */
-  function setSlide(px: number) {
-    if (px === slidePx) return;
-    slidePx = px;
-    treeWrapEl.style.setProperty('--sb-slide', String(px));
-    lastStickyKey = '';
-    updateSticky();
-  }
-
-  /** Side scroll only when the hovered (or focused) row is not fully in view; see `hoverSlidePx`. */
-  function slideFor(row: HTMLElement) {
-    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
-    const head = row.querySelector<HTMLElement>('.sb-label-head');
-    if (!label || !head || label.querySelector('input')) return;
-    const depth = Number(row.style.getPropertyValue('--sb-depth') || 0);
-    setSlide(
-      hoverSlidePx(
-        { iconLeft: iconLeftAt(depth), textWidth: head.scrollWidth, room: label.clientWidth - slidePx, depth },
-        slidePx,
-        indentStep
-      )
+  function isLabelOverflowing(head: HTMLElement): boolean {
+    return (
+      (head.clientHeight > 0 && head.scrollHeight > head.clientHeight + 1) ||
+      (head.clientWidth > 0 && head.scrollWidth > head.clientWidth + 1)
     );
   }
 
-  // A long name scrolls left after a short pause on hover to show its end, and returns on leave.
-  let runningHead: HTMLElement | null = null;
+  function syncRowMiddleTruncation(row: HTMLElement, query = searchEl.value.trim()) {
+    if (row.classList.contains('sb-tree-sticky-more') || row.classList.contains('sb-tree-hidden-toggle')) return;
+    const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
+    const head = row.querySelector<HTMLElement>('.sb-label-head');
+    if (!label || !head || label.querySelector('input')) return;
+    if (label.classList.contains('is-middle-truncated')) {
+      label.classList.remove('is-middle-truncated');
+      delete label.dataset.truncated;
+      label.querySelector('.sb-label-mid')?.remove();
+    }
+    if (!isLabelOverflowing(head)) return;
+    const fullName = head.textContent ?? '';
+    const totalChars = Array.from(fullName).length;
+    if (totalChars <= 4) return;
+    const maxHeight = head.clientHeight;
+    const maxWidth = label.clientWidth || head.clientWidth;
+    const midEl = doc.createElement('span');
+    midEl.className = 'sb-label-mid';
+    midEl.setAttribute('aria-hidden', 'true');
+    label.classList.add('is-middle-truncated');
+    label.dataset.truncated = '1';
+    label.appendChild(midEl);
+    let lo = 4;
+    let hi = totalChars - 1;
+    let best = 4;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      midEl.textContent = middleTruncate(fullName, mid);
+      const fitsHeight = maxHeight <= 0 || !(midEl.scrollHeight > maxHeight + 1);
+      const fitsWidth = maxWidth <= 0 || !(midEl.scrollWidth > maxWidth + 1);
+      if (fitsHeight && fitsWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    midEl.innerHTML = treeMiddleLabelHtml(fullName, best, query || undefined);
+  }
+
+  /**
+   * Names wrap up to 2 lines in CSS. If a name still overflows 2 lines, render a
+   * middle-truncated view (`.sb-label-mid`) while keeping the full text in
+   * `.sb-label-head` for screen readers, copy, find-in-page, and the tooltip.
+   */
+  function syncMiddleTruncation() {
+    const query = searchEl.value.trim();
+    const rows = treeEl.querySelectorAll<HTMLElement>('.sb-tree-item');
+    const candidates: Array<{ row: HTMLElement; label: HTMLElement; head: HTMLElement }> = [];
+    for (const row of rows) {
+      if (row.classList.contains('sb-tree-sticky-more') || row.classList.contains('sb-tree-hidden-toggle')) continue;
+      const label = row.querySelector<HTMLElement>('.sb-tree-item-label');
+      const head = row.querySelector<HTMLElement>('.sb-label-head');
+      if (!label || !head || label.querySelector('input')) continue;
+      if (label.classList.contains('is-middle-truncated')) {
+        label.classList.remove('is-middle-truncated');
+        delete label.dataset.truncated;
+        label.querySelector('.sb-label-mid')?.remove();
+      }
+      candidates.push({ row, label, head });
+    }
+    const overflowing: HTMLElement[] = [];
+    for (const { row, head } of candidates) {
+      if (isLabelOverflowing(head)) overflowing.push(row);
+    }
+    for (const row of overflowing) {
+      syncRowMiddleTruncation(row, query);
+    }
+  }
+
   let hoverRow: HTMLElement | null = null;
   let tipRow: HTMLElement | null = null;
   let hoverTimer: ReturnType<typeof setTimeout> | null = null;
-  let runTimer: ReturnType<typeof setTimeout> | null = null;
-
-  let runFrame = 0;
 
   const nameTipEl = doc.createElement('div');
   nameTipEl.className = 'sb-tree-name-tip';
@@ -1338,7 +1383,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       hideNameTip();
       return;
     }
-    if (head.scrollWidth <= head.clientWidth + 1) {
+    if (label.dataset.truncated !== '1' && !isLabelOverflowing(head)) {
       hideNameTip();
       return;
     }
@@ -1372,46 +1417,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     nameTipEl.style.top = `${Math.round(top)}px`;
   }
 
-  function stopNameRun() {
-    if (runTimer) clearTimeout(runTimer);
-    runTimer = null;
-    if (runFrame) cancelAnimationFrame(runFrame);
-    runFrame = 0;
-    if (!runningHead) return;
-    runningHead.classList.remove('is-running');
-    runningHead.scrollLeft = 0;
-    runningHead = null;
-  }
-
-  // The name box itself is scrolled (not the text moved), so the "…" of a cut name stays plain CSS.
-  function startNameRun(row: HTMLElement) {
-    const head = row.querySelector<HTMLElement>('.sb-label-head');
-    if (!head) return;
-    const over = head.scrollWidth - head.clientWidth;
-    if (over <= 1) return;
-    runningHead = head;
-    head.classList.add('is-running');
-    const win = doc.defaultView ?? window;
-    if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      head.scrollLeft = over;
-      return;
-    }
-    const ms = Math.max(400, (over / 60) * 1000);
-    const start = performance.now();
-    const tick = (now: number) => {
-      if (runningHead !== head) return;
-      head.scrollLeft = over * Math.min(1, (now - start) / ms);
-      runFrame = now - start < ms ? requestAnimationFrame(tick) : 0;
-    };
-    runFrame = requestAnimationFrame(tick);
-  }
-
   function clearHover() {
     if (hoverTimer) clearTimeout(hoverTimer);
     hoverTimer = null;
+    const prev = hoverRow;
     hoverRow = null;
     hideNameTip();
-    stopNameRun();
+    if (prev) syncRowMiddleTruncation(prev);
   }
 
   const rowOf = (target: EventTarget | null) =>
@@ -1421,11 +1433,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (!row || row === hoverRow) return;
     clearHover();
     hoverRow = row;
-    // A short pause first, so sweeping the pointer across rows does not move anything.
+    syncRowMiddleTruncation(row);
+    // A short pause first, so sweeping the pointer across rows does not flash tooltips.
     hoverTimer = setTimeout(() => {
-      slideFor(row);
       showNameTip(row);
-      runTimer = setTimeout(() => startNameRun(row), 260);
     }, 120);
   });
   treeEl.addEventListener('mouseout', (e) => {
@@ -1437,20 +1448,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const related = e.relatedTarget as Node | null;
     if (!hoverRow || !hoverRow.contains(related)) {
       clearHover();
-      if (!treeWrapEl.matches(':hover')) setSlide(0);
     }
   });
-  // Pointer away from the files: scroll back to the start.
   treeWrapEl.addEventListener('mouseleave', (e) => {
     if (nameTipEl.contains(e.relatedTarget as Node | null)) return;
     clearHover();
-    setSlide(0);
   });
-  // Keyboard focus (not a click) brings the focused row into view the same way.
+  // Keyboard focus (not a click) reveals the full-name tooltip for truncated rows.
   treeEl.addEventListener('focusin', (e) => {
     const row = rowOf(e.target);
     if (row?.matches(':focus-visible')) {
-      slideFor(row);
       showNameTip(row);
     } else {
       hideNameTip();
@@ -1459,7 +1466,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   treeEl.addEventListener('focusout', (e) => {
     if (!treeEl.contains(e.relatedTarget as Node | null) && !treeWrapEl.matches(':hover')) {
       hideNameTip();
-      setSlide(0);
     }
   });
   doc.addEventListener('keydown', (e) => {
@@ -1468,6 +1474,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       applyIndent();
+      syncMiddleTruncation();
       updateSticky();
     }).observe(treeEl);
   }
@@ -1603,6 +1610,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     if (isDrillDown) hideSticky();
     applyIndent();
+    syncMiddleTruncation();
     if (focusKey !== null) {
       const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
         (node) => focusKeyOf(node) === focusKey
@@ -2074,7 +2082,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     () => {
       stickyAll = false;
       hideNameTip();
-      stopNameRun();
       updateSticky();
     },
     { passive: true }

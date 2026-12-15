@@ -28,7 +28,6 @@ const RUNTIME_ONLY_SB_VARS = new Set([
   '--sb-drawer-width',
   '--sb-indent',
   '--sb-right-panel-width',
-  '--sb-slide',
   // Dynamically injected by packages/ide-ext/src/syntaxTheme.ts
   '--sb-ide-syn-bold',
   '--sb-ide-syn-code',

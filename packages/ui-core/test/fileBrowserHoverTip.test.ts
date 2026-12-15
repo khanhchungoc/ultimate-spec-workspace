@@ -117,6 +117,13 @@ class DomStub {
     return child;
   }
 
+  remove() {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx >= 0) this.parentElement.children.splice(idx, 1);
+    this.parentElement = null;
+  }
+
   addEventListener(type: string, cb: (e: unknown) => void) {
     const list = this.listeners.get(type) ?? [];
     list.push(cb);
@@ -304,7 +311,7 @@ class DomStub {
       return;
     }
 
-    // Parse rendered tree items
+    // Parse rendered tree items (simulate 2-line wrap: 18px line-height, ~20 chars per line => 40 chars fit in 2 lines)
     const itemRe = /<div class="([^"]*sb-tree-item[^"]*)"[^>]*data-open-path="([^"]*)"[^>]*>[\s\S]*?<span class="sb-label-head">([^<]*)<\/span>/g;
     let m: RegExpExecArray | null;
     while ((m = itemRe.exec(html)) !== null) {
@@ -318,7 +325,10 @@ class DomStub {
       head.classList.add('sb-label-head');
       head.textContent = m[3];
       head.clientWidth = 140;
-      head.scrollWidth = m[3].length * 8;
+      head.scrollWidth = 140;
+      const lines = Math.max(1, Math.ceil(m[3].length / 20));
+      head.clientHeight = Math.min(2, lines) * 18;
+      (head as unknown as { scrollHeight: number }).scrollHeight = lines * 18;
       label.appendChild(head);
       row.appendChild(label);
       this.appendChild(row);
@@ -336,7 +346,22 @@ function createDocStub() {
       innerWidth: 400,
       innerHeight: 600,
     },
-    createElement: (tag: string) => new DomStub(tag),
+    createElement: (tag: string) => {
+      const el = new DomStub(tag);
+      // Dynamically compute wrapped height for `.sb-label-mid` during binary search
+      Object.defineProperty(el, 'scrollHeight', {
+        get() {
+          if (this._scrollHeight !== undefined) return this._scrollHeight;
+          const len = Array.from(this.textContent || '').length;
+          return Math.max(1, Math.ceil(len / 20)) * 18;
+        },
+        set(v: number) {
+          this._scrollHeight = v;
+        },
+        configurable: true,
+      });
+      return el;
+    },
     addEventListener: (type: string, cb: (e: unknown) => void) => {
       const list = listeners.get(type) ?? [];
       list.push(cb);
@@ -349,13 +374,14 @@ function createDocStub() {
   return doc;
 }
 
-test('hovering or focusing an overflowing sidebar file shows full filename tooltip and hides on short names, Escape, or scroll', async () => {
+test('2-line wrapping fits medium names without tooltip, middle-truncates >2-line names with tooltip, and never auto-scrolls or slides sideways', async () => {
   const doc = createDocStub();
   const tree: FileTreeNode[] = [
     { name: 'short.md', path: 'short.md', kind: 'file' },
+    { name: 'two-line-wrapping-spec-filename.md', path: 'two-line-wrapping-spec-filename.md', kind: 'file' },
     {
-      name: 'very-long-specification-filename-that-exceeds-sidebar-width.md',
-      path: 'very-long-specification-filename-that-exceeds-sidebar-width.md',
+      name: 'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md',
+      path: 'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md',
       kind: 'file',
     },
   ];
@@ -368,31 +394,60 @@ test('hovering or focusing an overflowing sidebar file shows full filename toolt
   await fb.reload();
 
   const root = fb.el as unknown as DomStub;
+  const treeWrapEl = root.querySelector('.sb-tree-wrap')!;
   const treeEl = root.querySelector('.sb-tree')!;
   const tipEl = root.querySelector('.sb-tree-name-tip')!;
   const rows = treeEl.querySelectorAll('.sb-tree-item');
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
   assert.equal(tipEl.hidden, true);
   assert.equal(tipEl.getAttribute('aria-hidden'), 'true');
 
   const shortRow = rows[0];
-  const longRow = rows[1];
+  const twoLineRow = rows[1];
+  const longRow = rows[2];
 
-  // Short filename does not show tooltip on hover
+  // Short and 2-line-fitting filenames are not middle-truncated
+  assert.equal(shortRow.querySelector('.sb-tree-item-label')!.classList.contains('is-middle-truncated'), false);
+  assert.equal(twoLineRow.querySelector('.sb-tree-item-label')!.classList.contains('is-middle-truncated'), false);
+
+  // >2-line filename is middle-truncated while preserving full text in .sb-label-head
+  const longLabel = longRow.querySelector('.sb-tree-item-label')!;
+  const longHead = longRow.querySelector('.sb-label-head')!;
+  const longMid = longRow.querySelector('.sb-label-mid')!;
+  assert.equal(longLabel.classList.contains('is-middle-truncated'), true);
+  assert.ok(longMid, 'expected .sb-label-mid element for >2-line overflowing filename');
+  assert.equal(longMid.getAttribute('aria-hidden'), 'true');
+  assert.ok(longMid.textContent.includes('…'), 'expected middle ellipsis in .sb-label-mid');
+  assert.ok(longMid.textContent.startsWith('very-long'), 'expected start of filename preserved');
+  assert.ok(longMid.textContent.endsWith('v2.md'), 'expected end/extension of filename preserved');
+  assert.equal(
+    longHead.textContent,
+    'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md',
+  );
+
+  // Short and 2-line-fitting filenames do not show tooltip on hover
   treeEl.dispatch('mouseover', { target: shortRow });
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(tipEl.hidden, true);
   assert.equal(tipEl.popoverOpen, false);
 
-  // Long overflowing filename shows full name on hover
-  treeEl.dispatch('mouseover', { target: longRow });
+  treeEl.dispatch('mouseover', { target: twoLineRow });
   await new Promise((r) => setTimeout(r, 150));
+  assert.equal(tipEl.hidden, true);
+  assert.equal(tipEl.popoverOpen, false);
+
+  // >2-line truncated filename shows full name on hover without sideways slide or text auto-scroll
+  treeEl.dispatch('mouseover', { target: longRow });
+  await new Promise((r) => setTimeout(r, 420));
   assert.equal(tipEl.hidden, false);
   assert.equal(tipEl.popoverOpen, true);
   assert.equal(
     tipEl.textContent,
-    'very-long-specification-filename-that-exceeds-sidebar-width.md'
+    'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md'
   );
+  assert.equal(treeWrapEl.style.getPropertyValue('--sb-slide'), '');
+  assert.equal(longHead.classList.contains('is-running'), false);
+  assert.equal(longHead.scrollLeft, 0);
 
   // Moving pointer onto the tooltip itself keeps it open (WCAG 1.4.13 hoverable)
   treeEl.dispatch('mouseout', { target: longRow, relatedTarget: tipEl });
@@ -404,7 +459,7 @@ test('hovering or focusing an overflowing sidebar file shows full filename toolt
   assert.equal(tipEl.hidden, true);
   assert.equal(tipEl.popoverOpen, false);
 
-  // Keyboard focus-visible also reveals tooltip for overflowing filename
+  // Keyboard focus-visible also reveals tooltip for truncated filename
   longRow.focusVisible = true;
   treeEl.dispatch('focusin', { target: longRow });
   assert.equal(tipEl.hidden, false);
