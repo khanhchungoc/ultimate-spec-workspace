@@ -768,6 +768,14 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
   collapseBtn.fire('click');
   assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
 
+  // Menu toggle switches file names between 2 lines and 1 line.
+  const namesToggle = root.querySelector('.sb-fb-names-toggle')!;
+  const treeWrap = root.querySelector('.sb-tree-wrap')!;
+  namesToggle.fire('click');
+  assert.equal(treeWrap.classList.contains('is-single-line'), true);
+  namesToggle.fire('click');
+  assert.equal(treeWrap.classList.contains('is-single-line'), false);
+
   // Single click folder icon on specs -> expands specs inline without drilling into it.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);

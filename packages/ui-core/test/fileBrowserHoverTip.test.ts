@@ -276,6 +276,9 @@ class DomStub {
       addWs.classList.add('sb-fb-add-workspace-folder');
       const remWs = new DomStub('button');
       remWs.classList.add('sb-fb-remove-workspace-folder');
+      const namesToggle = new DomStub('button');
+      namesToggle.classList.add('sb-fb-names-toggle');
+      moreMenu.appendChild(namesToggle);
       moreMenu.appendChild(addWs);
       moreMenu.appendChild(remWs);
       moreWrap.appendChild(moreBtn);
