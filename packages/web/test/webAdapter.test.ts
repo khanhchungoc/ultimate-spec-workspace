@@ -894,3 +894,65 @@ test('searchText skips .msg files and preserves exact ordered hits across parall
     Array.from({ length: 5 }, (_, i) => `docs/f${String(i).padStart(2, '0')}.md`)
   );
 });
+
+test('import op creates nested folders and empty directories, renames colliding root once, and rejects traversal', async () => {
+  const { adapter, store } = setup({
+    'specs/existing/old.md': '# Old',
+  });
+
+  // Drop a new folder with nested file + empty subfolder into specs
+  const res1 = await adapter.fileOp!({
+    op: 'import',
+    targetDir: 'specs',
+    dirs: ['pack', 'pack/empty-sub', 'pack/nested'],
+    files: [
+      { name: 'pack/readme.md', base64: btoa('# Pack') },
+      { name: 'pack/nested/spec.md', base64: btoa('# Nested') },
+      { name: 'loose.md', base64: btoa('# Loose') },
+    ],
+  });
+  assert.deepEqual(res1.paths, ['specs/pack', 'specs/loose.md']);
+  assert.equal(await adapter.readFile('specs/pack/readme.md'), '# Pack');
+  assert.equal(await adapter.readFile('specs/pack/nested/spec.md'), '# Nested');
+  assert.equal(await adapter.readFile('specs/loose.md'), '# Loose');
+  assert.deepEqual(await store.list('specs/pack/empty-sub'), []);
+
+  // Dropping a folder whose top-level name collides renames the root folder once for all children
+  const res2 = await adapter.fileOp!({
+    op: 'import',
+    targetDir: 'specs',
+    dirs: ['existing', 'existing/sub'],
+    files: [{ name: 'existing/sub/new.md', base64: btoa('# New') }],
+  });
+  assert.deepEqual(res2.paths, ['specs/existing 2']);
+  assert.equal(await adapter.readFile('specs/existing/old.md'), '# Old');
+  assert.equal(await adapter.readFile('specs/existing 2/sub/new.md'), '# New');
+
+  // Path traversal and invalid segments are rejected
+  await assert.rejects(
+    adapter.fileOp!({
+      op: 'import',
+      targetDir: 'specs',
+      files: [{ name: '../escape.md', base64: btoa('x') }],
+    }),
+    /not a valid/i
+  );
+  await assert.rejects(
+    adapter.fileOp!({
+      op: 'import',
+      targetDir: 'specs',
+      dirs: ['ok', 'bad/../../escape'],
+      files: [],
+    }),
+    /not a valid/i
+  );
+  await assert.rejects(
+    adapter.fileOp!({
+      op: 'import',
+      targetDir: 'specs',
+      files: [{ name: 'a\\b.md', base64: btoa('x') }],
+    }),
+    /not a valid/i
+  );
+});
+

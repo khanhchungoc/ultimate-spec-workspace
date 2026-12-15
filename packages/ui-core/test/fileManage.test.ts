@@ -223,6 +223,9 @@ class StubElement {
       if (s === '.sb-tree-item[data-open-path]') {
         return this.classes.has('sb-tree-item') && this.dataset.openPath !== undefined;
       }
+      if (s === '.sb-tree-sticky') return this.classes.has('sb-tree-sticky');
+      if (s === '[data-drill-drop-dir]') return this.dataset.drillDropDir !== undefined;
+      if (s === '[data-sticky-dir]') return this.dataset.stickyDir !== undefined;
       const dirMatch = s.match(/^\.sb-tree-dir\[data-toggle-dir="(.+)"\]$/);
       if (dirMatch) return this.classes.has('sb-tree-dir') && this.dataset.toggleDir === dirMatch[1];
       const childMatch = s.match(/^\.sb-tree-children\[data-dir-children="(.+)"\]$/);
@@ -261,7 +264,8 @@ function createTreeHarness(
   nativeContextMenu: boolean,
   withOpenInNewTab = false,
   canReveal?: boolean,
-  workspaceRoot?: string
+  workspaceRoot?: string,
+  opts?: { currentDir?: string; isDrillDown?: boolean; withSticky?: boolean }
 ) {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
@@ -273,11 +277,24 @@ function createTreeHarness(
     addEventListener: () => {},
   };
   const hostEl = new StubElement('div');
+  const treeWrapEl = new StubElement('div');
+  treeWrapEl.className = 'sb-tree-wrap';
+  const stickyEl = new StubElement('div');
+  stickyEl.className = 'sb-tree-sticky';
+  const stickyDirRow = new StubElement('div');
+  stickyDirRow.className = 'sb-tree-item sb-tree-dir';
+  stickyDirRow.dataset.stickyDir = 'docs';
+  stickyEl.appendChild(stickyDirRow);
   const treeEl = new StubElement('div');
   const innerEl = new StubElement('div');
   innerEl.className = 'sb-tree-inner';
   treeEl.appendChild(innerEl);
-  hostEl.appendChild(treeEl);
+  if (opts?.withSticky) {
+    treeWrapEl.append(stickyEl, treeEl);
+    hostEl.appendChild(treeWrapEl);
+  } else {
+    hostEl.appendChild(treeEl);
+  }
 
   const makeRow = (path: string, isDir: boolean) => {
     const row = new StubElement('div');
@@ -303,6 +320,7 @@ function createTreeHarness(
   const ops: unknown[] = [];
   const expanded = new Set<string>(['docs']);
   const selection = new Set<string>();
+  const notices: string[] = [];
   let rendered = 0;
   let reloaded = 0;
   const opened: string[] = [];
@@ -311,6 +329,7 @@ function createTreeHarness(
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
     let active = 'spec.md';
+    let currentDir = opts?.currentDir ?? '';
     const ctrl = attachFileManagement({
       doc: doc as unknown as Document,
       hostEl: hostEl as unknown as HTMLElement,
@@ -331,9 +350,36 @@ function createTreeHarness(
       nativeContextMenu,
       canReveal,
       getWorkspaceRoot: workspaceRoot !== undefined ? () => workspaceRoot : undefined,
+      getCurrentDir: opts?.currentDir !== undefined || opts?.isDrillDown ? () => currentDir : undefined,
+      isDrillDown: opts?.isDrillDown ? () => true : undefined,
+      showNotice: (msg) => { notices.push(msg); },
     });
     const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
-    return { ctrl, doc, hostEl, treeEl, innerEl, dirRow, dirChildren, fileA, fileB, menuEl, selection, ops, expanded, setActivePath: (p: string) => { active = p; }, getRendered: () => rendered, getReloaded: () => reloaded, opened, openedInNewTab, searched };
+    return {
+      ctrl,
+      doc,
+      hostEl,
+      treeEl,
+      stickyEl,
+      stickyDirRow,
+      innerEl,
+      dirRow,
+      dirChildren,
+      fileA,
+      fileB,
+      menuEl,
+      selection,
+      ops,
+      expanded,
+      notices,
+      setActivePath: (p: string) => { active = p; },
+      setCurrentDir: (d: string) => { currentDir = d; },
+      getRendered: () => rendered,
+      getReloaded: () => reloaded,
+      opened,
+      openedInNewTab,
+      searched,
+    };
   });
 }
 
@@ -706,6 +752,206 @@ test('dragging near top or bottom of file tree auto-scrolls treeEl and stops on 
     globalThis.cancelAnimationFrame = prevCancel;
   }
 });
+
+test('drop from OS folder recursively imports nested files and empty dirs via webkitGetAsEntry', async () => {
+  const h = await createTreeHarness(true);
+  const makeFileEntry = (name: string, body: string) => ({
+    isFile: true,
+    isDirectory: false,
+    name,
+    file: (ok: (f: File) => void) => ok(new File([body], name, { type: 'text/markdown' })),
+  });
+  const makeDirEntry = (name: string, batches: unknown[][]) => ({
+    isFile: false,
+    isDirectory: true,
+    name,
+    createReader: () => {
+      let idx = 0;
+      return {
+        readEntries: (ok: (entries: unknown[]) => void) => {
+          ok(idx < batches.length ? batches[idx++] : []);
+        },
+      };
+    },
+  });
+
+  const subDir = makeDirEntry('sub', [[makeFileEntry('b.md', 'beta')]]);
+  const emptyDir = makeDirEntry('empty', [[]]);
+  // Split across two batches to verify Chromium multi-batch readEntries looping
+  const rootDir = makeDirEntry('dropped', [[makeFileEntry('a.md', 'alpha')], [subDir, emptyDir]]);
+
+  const dt = {
+    types: ['Files'],
+    items: [
+      {
+        kind: 'file',
+        webkitGetAsEntry: () => rootDir,
+        getAsFile: () => new File([], 'dropped'),
+      },
+    ],
+    // Chromium also includes a pseudo-File for the folder in dt.files; must NOT fall back to it
+    files: [new File([], 'dropped')],
+    getData: () => '',
+  };
+
+  const dropRes = h.dirRow.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropRes.prevented, true);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(h.ops, [
+    {
+      op: 'import',
+      targetDir: 'docs',
+      dirs: ['dropped', 'dropped/sub', 'dropped/empty'],
+      files: [
+        { name: 'dropped/a.md', base64: Buffer.from('alpha').toString('base64') },
+        { name: 'dropped/sub/b.md', base64: Buffer.from('beta').toString('base64') },
+      ],
+    },
+  ]);
+});
+
+test('folder browser mode drops onto empty space and file rows target currentBrowseDir and highlight tree', async () => {
+  const h = await createTreeHarness(true, false, undefined, undefined, {
+    currentDir: 'specs/auth',
+    isDrillDown: true,
+  });
+  const file = new File(['hi'], 'flow.md', { type: 'text/markdown' });
+  const dt = {
+    types: ['Files'],
+    items: [],
+    files: [file],
+    dropEffect: '',
+    getData: () => '',
+  };
+
+  // Hovering empty space inside specs/auth highlights treeEl.is-drop-root
+  const overEmpty = h.innerEl.dispatch('dragover', { dataTransfer: dt });
+  assert.equal(overEmpty.prevented, true);
+  assert.equal(h.treeEl.classes.has('is-drop-root'), true);
+  assert.equal(dt.dropEffect, 'copy');
+
+  // Dropping on empty space imports into specs/auth (not workspace root '')
+  const dropEmpty = h.innerEl.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropEmpty.prevented, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.ops, [
+    {
+      op: 'import',
+      targetDir: 'specs/auth',
+      files: [{ name: 'flow.md', base64: Buffer.from('hi').toString('base64') }],
+    },
+  ]);
+
+  // Dropping on a breadcrumb highlights .is-drop-target on the crumb and imports into that ancestor
+  const crumb = new StubElement('button');
+  crumb.className = 'sb-fb-drill-crumb';
+  crumb.dataset.drillDropDir = 'specs';
+  h.innerEl.appendChild(crumb);
+
+  const overCrumb = crumb.dispatch('dragover', { dataTransfer: dt });
+  assert.equal(overCrumb.prevented, true);
+  assert.equal(crumb.classes.has('is-drop-target'), true);
+  assert.equal(h.treeEl.classes.has('is-drop-root'), false);
+
+  crumb.dispatch('drop', { dataTransfer: dt });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((h.ops[1] as { targetDir: string }).targetDir, 'specs');
+});
+
+test('regular mode drop onto sticky parent folder row highlights and imports into that folder', async () => {
+  const h = await createTreeHarness(true, false, undefined, undefined, { withSticky: true });
+  const file = new File(['sticky'], 'note.md', { type: 'text/markdown' });
+  const dt = {
+    types: ['Files'],
+    items: [],
+    files: [file],
+    dropEffect: '',
+    getData: () => '',
+  };
+
+  const overRes = h.stickyDirRow.dispatch('dragover', { dataTransfer: dt });
+  assert.equal(overRes.prevented, true);
+  assert.equal(h.stickyDirRow.classes.has('is-drop-target'), true);
+
+  const dropRes = h.stickyDirRow.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropRes.prevented, true);
+  assert.equal(h.stickyDirRow.classes.has('is-drop-target'), false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.ops, [
+    {
+      op: 'import',
+      targetDir: 'docs',
+      files: [{ name: 'note.md', base64: Buffer.from('sticky').toString('base64') }],
+    },
+  ]);
+});
+
+test('OS file drop onto sidebar header chrome outside treeEl imports into current folder', async () => {
+  const h = await createTreeHarness(true, false, undefined, undefined, {
+    currentDir: 'specs/auth',
+    isDrillDown: true,
+  });
+  const headerEl = new StubElement('div');
+  headerEl.className = 'sb-fb-head';
+  h.hostEl.appendChild(headerEl);
+
+  const file = new File(['chrome'], 'header.md', { type: 'text/markdown' });
+  const dt = {
+    types: ['Files'],
+    items: [],
+    files: [file],
+    dropEffect: '',
+    getData: () => '',
+  };
+
+  const overRes = headerEl.dispatch('dragover', { dataTransfer: dt });
+  assert.equal(overRes.prevented, true);
+  assert.equal(h.treeEl.classes.has('is-drop-root'), true);
+
+  const dropRes = headerEl.dispatch('drop', { dataTransfer: dt });
+  assert.equal(dropRes.prevented, true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.ops, [
+    {
+      op: 'import',
+      targetDir: 'specs/auth',
+      files: [{ name: 'header.md', base64: Buffer.from('chrome').toString('base64') }],
+    },
+  ]);
+});
+
+test('drop falls back to importUris when entry read fails and surfaces notice when no fallback exists', async () => {
+  const h = await createTreeHarness(true);
+  const brokenEntry = {
+    isFile: true,
+    isDirectory: false,
+    name: 'locked.md',
+    file: (_ok: (f: File) => void, fail?: (e: unknown) => void) => fail?.(new Error('Permission denied')),
+  };
+
+  // With text/uri-list available, falls back to importUris
+  const dtWithUri = {
+    types: ['Files', 'text/uri-list'],
+    items: [{ kind: 'file', webkitGetAsEntry: () => brokenEntry, getAsFile: () => null }],
+    files: [],
+    getData: (t: string) => (t === 'text/uri-list' ? 'file:///tmp/locked.md' : ''),
+  };
+  h.dirRow.dispatch('drop', { dataTransfer: dtWithUri });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.ops, [{ op: 'importUris', targetDir: 'docs', uris: ['file:///tmp/locked.md'] }]);
+
+  // Without URI fallback, reports error via showNotice instead of silent rejection
+  const dtNoUri = {
+    types: ['Files'],
+    items: [{ kind: 'file', webkitGetAsEntry: () => brokenEntry, getAsFile: () => null }],
+    files: [],
+    getData: () => '',
+  };
+  h.dirRow.dispatch('drop', { dataTransfer: dtNoUri });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(h.notices, ['Permission denied']);
+});
+
 
 
 
