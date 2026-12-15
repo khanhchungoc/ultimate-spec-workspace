@@ -293,6 +293,7 @@ import {
   type ViewState,
 } from './viewState.ts';
 import { createFileBrowser, isMarkdownFile, type FileBrowserController } from './fileBrowser.ts';
+import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 import { createFileActivityTracker, UPDATING_WINDOW_MS } from './fileActivity.ts';
 import { applyRootTheme, resolveEffectiveTheme as resolveRootTheme } from './rootTheme.ts';
 import { createFindBar } from './findReplace.ts';
@@ -809,6 +810,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-doc" id="sb-doc"></div>
         <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details, outline, and comments" hidden></aside>
       </div>
+      <div class="sb-main-scrollbar sb-overlay-scrollbar" aria-hidden="true" hidden><div class="sb-main-scrollbar-thumb sb-overlay-scrollbar-thumb"></div></div>
     </div>
   `;
 
@@ -1650,6 +1652,54 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
   const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
+  const mainScrollbarEl = rootEl.querySelector('.sb-main-scrollbar') as HTMLElement;
+  const mainScrollbarThumbEl = rootEl.querySelector('.sb-main-scrollbar-thumb') as HTMLElement;
+  const containerCs = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
+  const isContainerScroller = Boolean(
+    containerCs &&
+      (containerCs.overflowY === 'auto' || containerCs.overflowY === 'scroll') &&
+      container !== document.body &&
+      container !== document.documentElement
+  );
+  if (isContainerScroller) {
+    container.classList.add('sb-has-overlay-scrollbar');
+  }
+  const mainScrollbar = attachOverlayScrollbar({
+    scroller: isContainerScroller ? container : window,
+    trackEl: mainScrollbarEl,
+    thumbEl: mainScrollbarThumbEl,
+    topOffsetPx: () => {
+      const tbRect = toolbarEl.getBoundingClientRect();
+      return Math.max(0, Math.round(tbRect.height > 0 ? tbRect.bottom : toolbarEl.offsetHeight || 0));
+    },
+    ...(isContainerScroller
+      ? {
+          trackRect: () => {
+            const rect = container.getBoundingClientRect();
+            const tbRect = toolbarEl.getBoundingClientRect();
+            if (rect.height <= 0 && container.clientHeight > 0) {
+              const top = Math.max(0, Math.round(toolbarEl.offsetHeight || 0));
+              return { top, height: Math.max(0, container.clientHeight - top) };
+            }
+            const top = Math.max(
+              rect.top,
+              tbRect.height > 0 ? tbRect.bottom : rect.top + (toolbarEl.offsetHeight || 0)
+            );
+            const innerRight =
+              container.clientWidth > 0
+                ? rect.left + (container.clientLeft || 0) + container.clientWidth
+                : rect.right;
+            return {
+              top,
+              right: innerRight,
+              bottom: rect.bottom,
+              height: Math.max(0, rect.bottom - top),
+            };
+          },
+        }
+      : {}),
+    observeTargets: [docEl, mainLayoutEl],
+  });
   // The Home page search box shows the same suggestions, right under itself.
   addressBar.bindSearchRoot(docEl, '[data-home-search]');
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
@@ -7625,6 +7675,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   function renderDocument() {
+    try {
+      renderDocumentCore();
+    } finally {
+      mainScrollbar.sync();
+    }
+  }
+
+  function renderDocumentCore() {
     scheduleViewStateSave();
     clearReviewHover();
     queueMicrotask(paintReviewMarks);
@@ -8718,6 +8776,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applyStickyOffsets();
       updateStickyHeaders();
       if (prevHeight > 0) diffOverview.refresh();
+      mainScrollbar.sync();
     });
   }
 
@@ -13188,11 +13247,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   window.addEventListener('scroll', () => {
     pendingHeadingSlug = null;
     scheduleViewStateSave();
+    if (isContainerScroller) mainScrollbar.sync();
+    else mainScrollbar.flash();
   }, { passive: true });
+  if (isContainerScroller) {
+    container.addEventListener(
+      'scroll',
+      () => {
+        scheduleStickyUpdate();
+        pendingHeadingSlug = null;
+        scheduleViewStateSave();
+        mainScrollbar.flash();
+      },
+      { passive: true }
+    );
+  }
   window.addEventListener(
     'resize',
     () => {
       scheduleStickyUpdate();
+      mainScrollbar.sync();
       if (settingsPopEl.classList.contains('open')) positionSettingsPopover();
     },
     { passive: true }
