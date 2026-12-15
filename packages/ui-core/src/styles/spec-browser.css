@@ -1273,15 +1273,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   background: var(--sb-hover);
 }
 
-/* Keep folder context visible while scanning its expanded contents. The tint stays
-   behind child rows, while each row still gets its own hover treatment. */
-/* Only the innermost group: tinting every open ancestor stacks into a solid block in deep trees. */
-.sb-tree-dir:hover + .sb-tree-children,
-.sb-tree-children:has(> .sb-tree-item:not(.sb-tree-dir):hover) {
-  background: color-mix(in srgb, var(--sb-accent) 4%, transparent);
-  border-radius: var(--radius-sm);
-}
-
 .sb-tree-item.active {
   --sb-row-tint: color-mix(in srgb, var(--sb-accent) 16%, transparent);
   background: var(--sb-row-tint);
