@@ -1010,6 +1010,7 @@ body::-webkit-scrollbar-button,
   overflow: hidden;
   background: var(--sb-surface);
   box-shadow: 0 1px 0 var(--sb-border), var(--sb-shadow-sm);
+  font-size: var(--text-md);
 }
 
 .sb-tree-sticky[hidden] {
@@ -1082,10 +1083,65 @@ body::-webkit-scrollbar-button,
   overflow-x: hidden;
   overflow-y: auto;
   overflow-anchor: none;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
   scroll-padding-top: 52px;
   padding: var(--space-4) var(--space-4) var(--space-16);
   font-size: var(--text-md);
+}
+
+@supports not (scrollbar-width: none) {
+  .sb-tree::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+.sb-tree-scrollbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.sb-tree-scrollbar[hidden] {
+  display: none;
+}
+
+.sb-tree-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  min-height: 24px;
+  pointer-events: auto;
+  background: var(--sb-ide-scrollbar-slider, color-mix(in srgb, var(--sb-fg) 22%, transparent));
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 120ms ease;
+}
+
+.sb-tree-wrap:hover .sb-tree-scrollbar-thumb,
+.sb-tree-scrollbar.is-scrolling .sb-tree-scrollbar-thumb,
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb {
+  opacity: 1;
+}
+
+.sb-tree-scrollbar-thumb:hover {
+  background: var(--sb-ide-scrollbar-slider-hover, color-mix(in srgb, var(--sb-fg) 38%, transparent));
+}
+
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb {
+  background: var(--sb-ide-scrollbar-slider-active, color-mix(in srgb, var(--sb-fg) 50%, transparent));
+}
+
+@media (prefers-contrast: more) {
+  .sb-tree-scrollbar-thumb {
+    background: CanvasText;
+    opacity: 1;
+  }
 }
 
 .sb-tree-inner {
@@ -1146,34 +1202,6 @@ body::-webkit-scrollbar-button,
   overflow: hidden;
   overflow-wrap: anywhere;
   white-space: normal;
-}
-
-.sb-tree-name-tip {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  z-index: 60;
-  max-width: min(360px, calc(100vw - 16px));
-  padding: var(--space-4) var(--space-8);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-surface);
-  color: var(--sb-fg);
-  box-shadow: var(--sb-shadow-md);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-  white-space: normal;
-  word-break: break-word;
-}
-
-.sb-tree-name-tip[popover]:not(:popover-open) {
-  display: none;
-}
-
-@media (forced-colors: active) {
-  .sb-tree-name-tip {
-    border: 1px solid CanvasText;
-  }
 }
 
 .sb-tree-item:hover {
@@ -1470,8 +1498,28 @@ body::-webkit-scrollbar-button,
   background: transparent;
 }
 
+.sb-tree-hover-actions {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 8px;
+  background: linear-gradient(to right, transparent, var(--sb-row-tint, var(--sb-hover)) 8px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sb-tree-item:hover .sb-tree-hover-actions,
+.sb-tree-item:focus-within .sb-tree-hover-actions,
+.sb-tree-hover-actions:has(.is-copied) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .sb-tree-copy-btn {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
@@ -1482,12 +1530,6 @@ body::-webkit-scrollbar-button,
   background: transparent;
   color: var(--sb-fg);
   cursor: pointer;
-}
-
-.sb-tree-item:hover .sb-tree-copy-btn,
-.sb-tree-item:focus-within .sb-tree-copy-btn,
-.sb-tree-copy-btn.is-copied {
-  display: inline-flex;
 }
 
 .sb-tree-copy-btn:hover {
@@ -1833,7 +1875,7 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-tree-discard-btn {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
@@ -1844,11 +1886,6 @@ body::-webkit-scrollbar-button,
   background: transparent;
   color: var(--sb-fg);
   cursor: pointer;
-}
-
-.sb-tree-item:hover .sb-tree-discard-btn,
-.sb-tree-item:focus-within .sb-tree-discard-btn {
-  display: inline-flex;
 }
 
 .sb-tree-discard-btn:hover {
@@ -2116,7 +2153,8 @@ body::-webkit-scrollbar-button,
   cursor: default;
 }
 
-.sb-fb-drill-crumb.is-drag-over {
+.sb-fb-drill-crumb.is-drag-over,
+.sb-fb-drill-crumb.is-drop-target {
   background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
   color: var(--sb-fg);
   outline: 1px dashed var(--sb-accent);

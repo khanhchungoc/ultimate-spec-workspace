@@ -22,7 +22,7 @@ export type FileOp =
   | { op: 'delete'; paths: string[] }
   | { op: 'newFile'; dir: string; name: string }
   | { op: 'newFolder'; dir: string; name: string }
-  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[] }
+  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[]; dirs?: string[] }
   | { op: 'importUris'; targetDir: string; uris: string[] }
   | { op: 'pickImport'; targetDir: string }
   | { op: 'copyPath'; paths: string[] }
@@ -334,13 +334,60 @@ export function createFileOps(deps: FileOpsDeps) {
     deps.afterChange([]);
   }
 
-  async function writeNew(dirAbs: string, files: { name: string; data: Uint8Array }[]): Promise<string[]> {
+  function checkRelSegments(relPath: string): string[] {
+    if (!relPath || relPath.startsWith('/') || relPath.includes('\\')) {
+      throw new Error(`"${relPath}" is not a valid relative path`);
+    }
+    const parts = relPath.split('/');
+    if (!parts.length || parts.some((p) => !p)) {
+      throw new Error(`"${relPath}" is not a valid relative path`);
+    }
+    return parts.map((p) => checkName(p));
+  }
+
+  async function writeNew(
+    dirAbs: string,
+    files: { name: string; data: Uint8Array }[],
+    dirs: string[] = []
+  ): Promise<string[]> {
     const out: string[] = [];
+    const rootDirMap = new Map<string, string>();
+    const resolveTopDir = (top: string): string => {
+      const existing = rootDirMap.get(top);
+      if (existing) return existing;
+      const mapped = freeName(dirAbs, top, '');
+      if (!isInside(mapped, dirAbs)) throw new Error(`Outside the target folder: ${top}`);
+      rootDirMap.set(top, mapped);
+      out.push(deps.toRel(mapped));
+      return mapped;
+    };
+
+    for (const dirRel of dirs) {
+      const segs = checkRelSegments(dirRel);
+      const mappedTop = resolveTopDir(segs[0]);
+      const destDir = segs.length === 1 ? mappedTop : path.join(mappedTop, ...segs.slice(1));
+      if (!isInside(destDir, dirAbs)) throw new Error(`Outside the target folder: ${dirRel}`);
+      deps.markOwnChange(destDir);
+      await vscode.workspace.fs.createDirectory(vscode.Uri.file(destDir));
+    }
+
     for (const f of files) {
-      const dest = freeName(dirAbs, checkName(f.name), '');
+      const segs = checkRelSegments(f.name);
+      let dest: string;
+      if (segs.length === 1) {
+        dest = freeName(dirAbs, segs[0], '');
+        out.push(deps.toRel(dest));
+      } else {
+        const mappedTop = resolveTopDir(segs[0]);
+        dest = path.join(mappedTop, ...segs.slice(1));
+        const parentAbs = path.dirname(dest);
+        if (!isInside(parentAbs, dirAbs)) throw new Error(`Outside the target folder: ${f.name}`);
+        deps.markOwnChange(parentAbs);
+        await vscode.workspace.fs.createDirectory(vscode.Uri.file(parentAbs));
+      }
+      if (!isInside(dest, dirAbs)) throw new Error(`Outside the target folder: ${f.name}`);
       deps.markOwnChange(dest);
       await vscode.workspace.fs.writeFile(vscode.Uri.file(dest), f.data);
-      out.push(deps.toRel(dest));
     }
     deps.afterChange([]);
     return out;
@@ -420,7 +467,7 @@ export function createFileOps(deps: FileOpsDeps) {
           decoded.push({ name: f.name, data });
         }
         return {
-          paths: await writeNew(mustResolve(op.targetDir), decoded),
+          paths: await writeNew(mustResolve(op.targetDir), decoded, op.dirs ?? []),
         };
       }
       case 'importUris': {
