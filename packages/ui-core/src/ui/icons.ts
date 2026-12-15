@@ -157,9 +157,9 @@ const ICON_PATHS: Record<IconName, string> = {
   minus: '<path d="M5 12h14"/>',
   diagram: '<rect width="7" height="5" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="16" rx="1"/><path d="M6.5 8v4a2 2 0 0 0 2 2h9v2"/>',
   folder:
-    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" fill="currentColor" stroke="none"/>',
   'folder-open':
-    '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+    '<path d="M2 5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.67.9l.8 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v1.5H7.2a2.5 2.5 0 0 0-2.3 1.52L2.35 17.1A1.9 1.9 0 0 1 2 16V5Z" fill="currentColor" fill-opacity="0.55" stroke="none"/><path d="M3.7 20a1.5 1.5 0 0 1-1.38-2.08l2.58-6.1A2 2 0 0 1 6.74 10.6H20.6a1.4 1.4 0 0 1 1.36 1.74l-1.56 6.18A2 2 0 0 1 18.46 20H3.7Z" fill="currentColor" stroke="none"/>',
   file:
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   'file-code':
