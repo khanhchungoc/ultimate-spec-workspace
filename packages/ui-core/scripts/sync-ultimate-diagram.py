@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 REPO_URL = "https://github.com/khanhchungoc/ultimate-diagraming-skill.git"
-KINDS = ("flowchart", "usecase", "sequence", "erd", "c4", "gantt")
+KINDS = ("flowchart", "usecase", "sequence", "erd", "c4", "gantt", "state")
 
 
 def resolve_source(explicit: str | None, repo_root: Path) -> tuple[Path, tempfile.TemporaryDirectory[str] | None]:
@@ -75,7 +75,7 @@ def main() -> None:
             encoding="utf8",
         )
         (out_dir / "mermaidFlow.d.ts").write_text(
-            "export type UltimateDiagramKind = 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt';\n"
+            "export type UltimateDiagramKind = 'flowchart' | 'usecase' | 'sequence' | 'erd' | 'c4' | 'gantt' | 'state';\n"
             "export interface MermaidDetectResult {\n"
             "  kind: UltimateDiagramKind | '';\n"
             "  unsupported: string;\n"
