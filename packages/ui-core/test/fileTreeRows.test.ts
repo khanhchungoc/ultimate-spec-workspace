@@ -45,13 +45,13 @@ test('folder chevron reflects expanded state, file spacer is empty with same cla
   assert.doesNotMatch(TREE_SPACER_HTML, /<svg/);
 });
 
-test('indent step stays locked at fixed 10px across all tree depths and sidebar widths', () => {
-  assert.equal(treeIndentStep(0, 330), 10);
-  assert.equal(treeIndentStep(3, 330), 10);
-  assert.equal(treeIndentStep(8, 330), 10);
-  assert.equal(treeIndentStep(8, 280), 10);
-  assert.equal(treeIndentStep(8, 240), 10);
-  assert.equal(treeIndentStep(8, 600), 10);
-  assert.equal(treeIndentStep(8, 0), 10);
+test('indent step stays locked at fixed 12px across all tree depths and sidebar widths', () => {
+  assert.equal(treeIndentStep(0, 330), 12);
+  assert.equal(treeIndentStep(3, 330), 12);
+  assert.equal(treeIndentStep(8, 330), 12);
+  assert.equal(treeIndentStep(8, 280), 12);
+  assert.equal(treeIndentStep(8, 240), 12);
+  assert.equal(treeIndentStep(8, 600), 12);
+  assert.equal(treeIndentStep(8, 0), 12);
 });
 
