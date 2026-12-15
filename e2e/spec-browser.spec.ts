@@ -415,4 +415,65 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(hoverActions).toHaveCSS('opacity', '0');
     await expect(hoverActions).toHaveCSS('pointer-events', 'none');
   });
+
+  test('l. @viewer @tables @layout fitting and wrapped tables have no horizontal scrollbar in view, resize, edit, or fit-to-width', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.locator(`${SIDEBAR_SELECTOR} [data-bookmark-id="bm-3"]`).first().click();
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('glossary.md');
+
+    const tableBlock = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="table"]`).first();
+    const wrap = tableBlock.locator('.spec-table-wrap');
+    await expect(wrap).toBeVisible();
+
+    const readScrollDelta = () =>
+      wrap.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+
+    // 1. Compact table on wide viewport must not overflow from the last column resize handle.
+    const compact = await readScrollDelta();
+    expect(compact.scrollWidth).toBeLessThanOrEqual(compact.clientWidth);
+
+    // 2. Long description forces wrapping inside a 2-column table and must still fit without a scrollbar.
+    const cell = tableBlock.locator('tbody tr').first().locator('td').nth(1);
+    await cell.click();
+    await expect(tableBlock).toHaveClass(/sb-editing/);
+    await tableBlock
+      .locator('.sb-cell-editable[contenteditable="true"]')
+      .fill(
+        'Has AC, but at least one of: user-story statement derived from the title, AC not in Given/When/Then form, references to PBIs outside this set, an image removed, or very long fused lines.'
+      );
+    await page.locator(`${HOST_SELECTOR} h1`).click();
+    await expect(tableBlock).not.toHaveClass(/sb-editing/);
+
+    const wrappedWide = await readScrollDelta();
+    expect(wrappedWide.scrollWidth).toBeLessThanOrEqual(wrappedWide.clientWidth);
+
+    // 3. Narrower viewport re-fits the wrapped table without creating a horizontal scrollbar.
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await expect
+      .poll(async () => {
+        const { scrollWidth, clientWidth } = await readScrollDelta();
+        return clientWidth < wrappedWide.clientWidth && scrollWidth <= clientWidth;
+      })
+      .toBe(true);
+
+    // 4. Edit mode grid must also fit without horizontal overflow.
+    await tableBlock.locator('tbody tr').first().locator('td').nth(0).click();
+    await expect(tableBlock).toHaveClass(/sb-editing/);
+    const editOverflow = await tableBlock.locator('.sb-table-grid-wrap').evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(editOverflow.scrollWidth).toBeLessThanOrEqual(editOverflow.clientWidth);
+    await page.locator(`${HOST_SELECTOR} h1`).click();
+    await expect(tableBlock).not.toHaveClass(/sb-editing/);
+
+    // 5. Explicit Fit table to width must match the container without overflow.
+    await tableBlock.locator('thead th').first().hover();
+    await tableBlock.locator('.sb-col-handle-btn').click();
+    await tableBlock.locator('.sb-table-ctx-menu [data-menu-act="table-fit"]').click();
+    const fitted = await readScrollDelta();
+    expect(fitted.scrollWidth).toBeLessThanOrEqual(fitted.clientWidth);
+  });
 });
