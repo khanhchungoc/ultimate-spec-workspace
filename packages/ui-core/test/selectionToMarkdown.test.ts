@@ -1163,8 +1163,7 @@ test('UI chrome elements inside a block are stripped during single-block extract
       pText,
       h(doc, 'span', { class: 'sb-comment-body-badge' }, '3 comments'),
       h(doc, 'div', { class: 'sb-editor-toolbar' }, 'Toolbar')
-    ),
-    h(doc, 'div', { class: 'sb-insert-line' }, '+ Insert')
+    )
   );
   doc.body.appendChild(blockEl);
   const block = makeBlock({ type: 'paragraph', raw: 'Visible text' });

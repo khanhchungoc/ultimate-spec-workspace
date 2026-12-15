@@ -167,9 +167,9 @@
 
   --sb-bg: var(--sb-ide-bg, #141415);
   --sb-surface: var(--sb-ide-surface, #19191b);
-  --sb-surface-fg: var(--sb-ide-surface-fg, var(--sb-ide-fg, #ededed));
+  --sb-surface-fg: color-mix(in oklab, var(--sb-ide-surface-fg, var(--sb-ide-fg, #ededed)) 56%, #ffffff);
   --sb-raised: var(--sb-ide-raised, #232325);
-  --sb-fg: var(--sb-ide-fg, #ededed);
+  --sb-fg: color-mix(in oklab, var(--sb-ide-fg, #ededed) 60%, #ffffff);
   --sb-secondary: var(--sb-ide-muted, #a1a1a6);
   --sb-muted: var(--sb-ide-muted, #94949c);
   --sb-border: var(--sb-ide-border, rgba(237, 237, 237, 0.12));

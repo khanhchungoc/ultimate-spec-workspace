@@ -161,3 +161,30 @@ test('primitives.css and fonts.css default --sb-font-mono to OpenMono and decoup
   assert.match(primitivesCss, /:root\[data-code-font="vscode"\][\s\S]*--sb-font-mono:\s*var\(--sb-font-mono-vscode/);
   assert.doesNotMatch(primitivesCss, /:root\[data-font="vscode"\][^{]*\{[^}]*--sb-font-mono:/);
 });
+
+test('dark theme lifts --sb-surface-fg and --sb-fg toward #ffffff via color-mix while light theme does not', () => {
+  const semanticCss = stripComments(readFileSync(join(STYLES_DIR, 'tokens/semantic.css'), 'utf8'));
+  const lightBlockMatch = semanticCss.match(/:root,\s*\.sb-root\s*\{([^}]*)\}/);
+  const darkBlockMatch = semanticCss.match(/:root\[data-theme="dark"\],\s*\.sb-root\[data-theme="dark"\]\s*\{([^}]*)\}/);
+
+  assert.ok(lightBlockMatch, 'Expected light theme :root, .sb-root block in semantic.css');
+  assert.ok(darkBlockMatch, 'Expected dark theme block in semantic.css');
+
+  const lightBlock = lightBlockMatch[1];
+  const darkBlock = darkBlockMatch[1];
+
+  const lightSurfaceFg = lightBlock.match(/--sb-surface-fg:\s*([^;]+);/)?.[1];
+  const lightFg = lightBlock.match(/--sb-fg:\s*([^;]+);/)?.[1];
+  assert.ok(lightSurfaceFg, 'Expected --sb-surface-fg in light theme block');
+  assert.ok(lightFg, 'Expected --sb-fg in light theme block');
+  assert.doesNotMatch(lightSurfaceFg, /color-mix\(/);
+  assert.doesNotMatch(lightFg, /color-mix\(/);
+
+  const darkSurfaceFg = darkBlock.match(/--sb-surface-fg:\s*([^;]+);/)?.[1];
+  const darkFg = darkBlock.match(/--sb-fg:\s*([^;]+);/)?.[1];
+  assert.ok(darkSurfaceFg, 'Expected --sb-surface-fg in dark theme block');
+  assert.ok(darkFg, 'Expected --sb-fg in dark theme block');
+  assert.match(darkSurfaceFg, /^color-mix\(in oklab,[\s\S]*#ffffff\)$/);
+  assert.match(darkFg, /^color-mix\(in oklab,[\s\S]*#ffffff\)$/);
+  assert.doesNotMatch(darkSurfaceFg, /var\(--sb-fg\)/);
+});

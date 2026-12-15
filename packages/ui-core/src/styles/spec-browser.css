@@ -6515,78 +6515,9 @@ tr.sb-diff-row-modified > :first-child {
   pointer-events: none;
 }
 
-/* "Add here" line in the gap under each block: invisible until the pointer is on it. */
-.sb-insert-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(-1 * var(--space-8) - var(--space-4));
-  height: 16px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  opacity: 0;
-  z-index: 5;
-  transition: opacity var(--dur-fast) var(--curve-out);
-}
-
-.sb-insert-line::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  background: var(--sb-accent);
-}
-
-.sb-insert-line-plus {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin-top: -8px;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-round);
-  background: var(--sb-accent);
-  color: var(--sb-accent-fg);
-}
-
-.sb-insert-line-plus::before {
-  content: '';
-  position: absolute;
-  inset: -6px;
-}
-
-.sb-insert-line:hover,
-.sb-insert-line:focus-visible {
-  opacity: 1;
-  transition-delay: 40ms;
-}
-
-.sb-insert-line:focus-visible {
-  outline: none;
-  transition-delay: 0ms;
-}
-
-.sb-grabbing .sb-insert-line,
-.sb-review-mode .sb-insert-line {
-  display: none;
-}
-
 @media (hover: none) {
   .sb-block > .sb-block-gutter {
     opacity: 0.85;
-    pointer-events: auto;
-  }
-
-  .sb-insert-line {
-    opacity: 0.7;
     pointer-events: auto;
   }
 }
@@ -7282,10 +7213,6 @@ tr.sb-diff-row-modified > :first-child {
   .sb-actionbar-btn {
     min-inline-size: 36px;
     min-block-size: 36px;
-  }
-
-  .sb-insert-line-plus::before {
-    inset: -14px;
   }
 
   .sb-left-tab::before {
