@@ -21,7 +21,6 @@ import { matchRanges } from '../search.ts';
 import {
   TREE_BASE_PAD,
   TREE_ICON,
-  TREE_SPACER_HTML,
   treeChevronHtml,
   treeFileIconHtml,
   treeIndentStep,
@@ -1139,7 +1138,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           if ('more' in r) {
             const depth = parentsOf(r.more[0]).length;
             const names = r.more.map((m) => m.split('/').pop()).join(' / ');
-            return `<div class="sb-tree-item sb-tree-sticky-more" data-sticky-more="1" title="${escapeHtml(names)}" style="--sb-depth:${depth}">${guidesHtml(r.more[0], depth)}${TREE_SPACER_HTML}<span class="sb-tree-item-label">${treeLabelHtml(`⋯ ${r.more.length} more folders`)}</span></div>`;
+            return `<div class="sb-tree-item sb-tree-sticky-more" data-sticky-more="1" title="${escapeHtml(names)}" style="--sb-depth:${depth}">${guidesHtml(r.more[0], depth)}<span class="sb-tree-item-label">${treeLabelHtml(`⋯ ${r.more.length} more folders`)}</span></div>`;
           }
           const src = dirEls.get(r.path);
           if (!src) return '';
@@ -1268,7 +1267,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       // Every folder on the open file's path keeps its guide line visible (others show on hover).
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
       const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
-      const folderIcon = `${treeChevronHtml(!isCollapsed)}<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
+      const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
       const symlinkCls = n.symlink ? ' is-symlink' : '';
       const symlinkIcon = n.symlink
         ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
@@ -1293,14 +1292,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeCls = isActive ? ' active' : '';
     const marker = fileActivityMarker(n.path, false);
     const gitDeletedCls = gitChangesMap.get(n.path)?.status === 'deleted' ? ' is-git-deleted' : '';
-    const spacer = omitSpacer ? '' : TREE_SPACER_HTML;
     if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
       // Ghost row: the file is gone from disk; click dismisses it.
-      const ghostIcon = spacer + treeFileIconHtml(n.path);
+      const ghostIcon = treeFileIconHtml(n.path);
       return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
-    const fileIcon = spacer + treeFileIconHtml(n.path);
+    const fileIcon = treeFileIconHtml(n.path);
     const symlinkCls = n.symlink ? ' is-symlink' : '';
     const symlinkIcon = n.symlink
       ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
