@@ -328,8 +328,8 @@ export function iconSvg(name: IconName, size = 16): string {
   return `<svg width="${safeSize}" height="${safeSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon">${body}</svg>`;
 }
 
-/** Tree geometry in px: fixed 10px per depth level, 16px icon, 4px gaps. */
-export const TREE_INDENT = 10;
+/** Tree geometry in px: fixed 12px per depth level, 16px icon, 4px gaps. */
+export const TREE_INDENT = 12;
 export const TREE_BASE_PAD = 4;
 export const TREE_ICON = 16;
 
@@ -339,7 +339,7 @@ export const TREE_MIN_INDENT = TREE_INDENT;
 export const TREE_MIN_NAME = 140;
 
 /**
- * Fixed 10px indent step for the whole tree across all sidebar widths and depths.
+ * Fixed 12px indent step for the whole tree across all sidebar widths and depths.
  */
 export function treeIndentStep(_maxDepth?: number, _panelWidth?: number): number {
   return TREE_INDENT;
