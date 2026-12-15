@@ -1461,7 +1461,8 @@ body::-webkit-scrollbar-button,
 
 .sb-tree-type-icon .sb-icon {
   display: block;
-  stroke-width: 2;
+  stroke-width: 1.5;
+  shape-rendering: geometricPrecision;
 }
 
 /* Folder chevron box; files get an empty spacer of the same width. */
