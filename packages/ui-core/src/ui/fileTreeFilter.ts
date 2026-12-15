@@ -1,5 +1,66 @@
-import type { FileTreeNode, GitChangeStatus } from '../adapter.ts';
+import type { FileTreeNode, GitChangeStatus, GitWorkingChange } from '../adapter.ts';
 import type { FileMarkerKind } from './fileBrowserChrome.ts';
+
+export interface GitRepoChangeGroup {
+  repoRoot: string;
+  repoName: string;
+  conflictPaths: Set<string>;
+  normalPaths: Set<string>;
+  totalCount: number;
+}
+
+export function groupGitChangesByRepo(
+  changes: Iterable<GitWorkingChange>
+): GitRepoChangeGroup[] {
+  const byRepo = new Map<string, GitRepoChangeGroup>();
+  for (const c of changes) {
+    const repoRoot = c.repoRoot ?? '';
+    let group = byRepo.get(repoRoot);
+    if (!group) {
+      const fallbackName = repoRoot
+        ? repoRoot.split(/[\\/]/).filter(Boolean).pop() || repoRoot
+        : '';
+      group = {
+        repoRoot,
+        repoName: c.repoName || fallbackName,
+        conflictPaths: new Set<string>(),
+        normalPaths: new Set<string>(),
+        totalCount: 0,
+      };
+      byRepo.set(repoRoot, group);
+    }
+    if (c.status === 'conflicted') group.conflictPaths.add(c.path);
+    else group.normalPaths.add(c.path);
+    group.totalCount++;
+  }
+  return Array.from(byRepo.values()).sort((a, b) => {
+    const cmp = NAME_COLLATOR.compare(a.repoName, b.repoName);
+    return cmp !== 0 ? cmp : NAME_COLLATOR.compare(a.repoRoot, b.repoRoot);
+  });
+}
+
+/**
+ * Removes redundant leading directory wrapper nodes that duplicate the
+ * repository section header (e.g. `backend/docs/a.md` inside `backend` section).
+ */
+export function unwrapRepoRootNodes(nodes: FileTreeNode[], repoName: string): FileTreeNode[] {
+  const segments = repoName.split('/').filter(Boolean);
+  let current = nodes;
+  for (const seg of segments) {
+    if (
+      current.length === 1 &&
+      current[0].kind === 'dir' &&
+      current[0].name === seg &&
+      current[0].children &&
+      current[0].children.length > 0
+    ) {
+      current = current[0].children;
+    } else {
+      break;
+    }
+  }
+  return current;
+}
 
 export function gitStatusToMarkerKind(status: GitChangeStatus): FileMarkerKind {
   if (status === 'conflicted') return 'conflicted';
