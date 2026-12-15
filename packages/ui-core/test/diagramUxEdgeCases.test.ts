@@ -599,8 +599,8 @@ test('mountDiagramCard pickItemAt picks elements from regular Mermaid SVG while 
   try {
     const handle = mountDiagramCard(
       host as unknown as HTMLElement,
-      { kind: 'mermaid', source: 'fence', title: 'State', code: 'stateDiagram-v2\n  Idle --> Active' },
-      'stateDiagram-v2\n  Idle --> Active',
+      { kind: 'mermaid', source: 'fence', title: 'State', code: 'classDiagram\n  Idle <|-- Active' },
+      'classDiagram\n  Idle <|-- Active',
       { theme: 'light' }
     );
     await new Promise((r) => setTimeout(r, 15));
