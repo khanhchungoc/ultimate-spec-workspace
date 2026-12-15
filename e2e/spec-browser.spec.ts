@@ -388,4 +388,31 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const resetWidths = await readColWidths();
     expect(resetWidths).toEqual(widthsAfterEdit);
   });
+
+  test('k. @sidebar folder copy markdown button only shows on hover, not indefinitely after selecting folder', async ({
+    page,
+  }) => {
+    const folderRow = page.locator(`${SIDEBAR_SELECTOR} .sb-tree-dir[data-toggle-dir="specs/reference"]`);
+    await expect(folderRow).toBeVisible();
+
+    const hoverActions = folderRow.locator('.sb-tree-hover-actions');
+    const copyBtn = folderRow.locator('.sb-tree-copy-btn');
+    await expect(copyBtn).toBeAttached();
+
+    // Select the folder and move the pointer away; copy button must hide instead of staying visible on focus.
+    await folderRow.click();
+    await page.mouse.move(4, 4);
+    await expect(folderRow).toHaveClass(/is-selected/);
+    await expect(hoverActions).toHaveCSS('opacity', '0');
+    await expect(hoverActions).toHaveCSS('pointer-events', 'none');
+
+    // Hovering the selected folder reveals the copy button; leaving hides it again.
+    await folderRow.hover();
+    await expect(hoverActions).toHaveCSS('opacity', '1');
+    await expect(hoverActions).toHaveCSS('pointer-events', 'auto');
+
+    await page.mouse.move(4, 4);
+    await expect(hoverActions).toHaveCSS('opacity', '0');
+    await expect(hoverActions).toHaveCSS('pointer-events', 'none');
+  });
 });
