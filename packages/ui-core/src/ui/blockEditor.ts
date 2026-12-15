@@ -831,9 +831,8 @@ export function mountVisualBlockEditor(
     const lang = block.lang ?? '';
     const wrapValue = (val: string) => (isFrontmatter ? `---\n${val}\n---` : `\`\`\`${lang}\n${val}\n\`\`\``);
     const initialVal = block.value ?? '';
-    let initialOffset: number | null =
-      callbacks.initialCaret === 'start' ? 0 : callbacks.initialCaret === 'end' ? initialVal.length : null;
-    if (initialOffset === null && callbacks.initialPoint) {
+    let initialOffset: number | null = null;
+    if (callbacks.initialPoint) {
       const codeEl = blockEl.querySelector('.spec-code')?.querySelector('code') as HTMLElement | null;
       if (codeEl && !codeEl.closest('.spec-gherkin')) {
         const hit = caretRangeNearPoint(codeEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
@@ -844,6 +843,10 @@ export function mountVisualBlockEditor(
           initialOffset = Math.min(initialVal.length, before.toString().length);
         }
       }
+    }
+    if (initialOffset === null) {
+      initialOffset =
+        callbacks.initialCaret === 'start' ? 0 : callbacks.initialCaret === 'end' ? initialVal.length : null;
     }
     let cleanedUp = false;
 
@@ -890,8 +893,13 @@ export function mountVisualBlockEditor(
 
     codeTextarea.focus({ preventScroll: true });
     if (isGherkin) {
-      if (callbacks.initialPoint) placeCaretNearPoint(codeTextarea, callbacks.initialPoint.x, callbacks.initialPoint.y);
-      else if (callbacks.initialCaret) placeCaretAtEdge(codeTextarea, callbacks.initialCaret);
+      if (callbacks.initialPoint) {
+        if (!placeCaretNearPoint(codeTextarea, callbacks.initialPoint.x, callbacks.initialPoint.y) && callbacks.initialCaret) {
+          placeCaretAtEdge(codeTextarea, callbacks.initialCaret);
+        }
+      } else if (callbacks.initialCaret) {
+        placeCaretAtEdge(codeTextarea, callbacks.initialCaret);
+      }
     } else if (initialOffset !== null) {
       codeTextarea.setSelectionRange?.(initialOffset, initialOffset);
     }
@@ -1153,8 +1161,13 @@ export function mountVisualBlockEditor(
   const toolbar = createEditorToolbar('', blockEl, callbacks.toolbarHost);
 
   targetEl.focus();
-  if (callbacks.initialPoint) placeCaretNearPoint(targetEl, callbacks.initialPoint.x, callbacks.initialPoint.y);
-  else if (callbacks.initialCaret) placeCaretAtEdge(targetEl, callbacks.initialCaret);
+  if (callbacks.initialPoint) {
+    if (!placeCaretNearPoint(targetEl, callbacks.initialPoint.x, callbacks.initialPoint.y) && callbacks.initialCaret) {
+      placeCaretAtEdge(targetEl, callbacks.initialCaret);
+    }
+  } else if (callbacks.initialCaret) {
+    placeCaretAtEdge(targetEl, callbacks.initialCaret);
+  }
   requestAnimationFrame(() => positionFloatingToolbar(toolbar, targetEl));
 
   const updatePos = () => {

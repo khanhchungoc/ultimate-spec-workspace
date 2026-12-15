@@ -60,6 +60,7 @@ import { createAddressBar } from './addressBar.ts';
 import { findDirNode } from './treeScroll.ts';
 import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
 import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
+import { nearestBlockIndex } from './caretFromPoint.ts';
 import { LruCache } from './lruCache.ts';
 import { mountHomePage, type HomePageData } from './homePage.ts';
 import { renderMissingFilePrompt } from './missingFilePrompt.ts';
@@ -1647,6 +1648,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const noticeHostEl = container.querySelector('#sb-notice-host') as HTMLElement;
   const breadcrumbsEl = container.querySelector('#sb-heading-breadcrumbs') as HTMLElement;
   const breadcrumbsInnerEl = breadcrumbsEl.querySelector('.sb-heading-breadcrumbs-inner') as HTMLElement;
+  const mainLayoutEl = container.querySelector('#sb-main-layout') as HTMLElement;
   const docEl = container.querySelector('#sb-doc') as HTMLElement;
   // The Home page search box shows the same suggestions, right under itself.
   addressBar.bindSearchRoot(docEl, '[data-home-search]');
@@ -4404,19 +4406,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ) as HTMLElement | null) ?? anchorEl;
       actionBar.openAtElement(refreshedBtn, buildBlockActionContext(liveBlock, 'block'));
     };
-
-    // Thin "add here" line under the block: hover shows it, click opens the insert menu.
-    const insertLine = document.createElement('button');
-    insertLine.type = 'button';
-    insertLine.className = 'sb-insert-line';
-    insertLine.setAttribute('aria-label', 'Add content here');
-    insertLine.title = 'Add content here';
-    insertLine.innerHTML = `<span class="sb-insert-line-plus" aria-hidden="true">${iconSvg('plus', 12)}</span>`;
-    insertLine.addEventListener('click', (e) => {
-      e.stopPropagation();
-      addBtn.click();
-    });
-    wrapper.appendChild(insertLine);
 
     gutterEl.append(tabBtn, addBtn);
     wrapper.appendChild(gutterEl);
@@ -8645,7 +8634,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         pendingDiagramMoves.push({
           wrapper,
           card: reusedCard,
-          beforeNode: wrapper.querySelector('.sb-insert-line, .sb-left-gutter'),
+          beforeNode: wrapper.querySelector('.sb-block-gutter'),
         });
       }
 
@@ -10623,33 +10612,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
     const anchor = target?.closest('a[data-spec-link="true"], .spec-table-wrap a, .sb-table-editor a') as HTMLAnchorElement | null;
     if (!anchor) {
-      if (
-        target &&
-        target.isConnected &&
-        docEl.classList.contains('sb-doc-markdown') &&
-        activePath &&
-        !reviewMode &&
-        !isRawDocMode &&
-        !compareSession &&
-        !target.closest(
-          '.sb-block, .sb-doc-top-accordions, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-insert-line, .sb-home, .sb-floating-bar, .sb-move-menu, button, a, input, textarea, select, summary'
-        ) &&
-        !(window.getSelection()?.toString().trim())
-      ) {
-        if (insertDraft) {
-          insertDraft.input.focus();
-        } else {
-          const emptyWrap = docEl.querySelector('.sb-empty-add-wrap') as HTMLElement | null;
-          if (emptyWrap) {
-            openInsertDraft(0, emptyWrap, { openMenu: false });
-          } else {
-            const allBlockEls = docEl.querySelectorAll('.sb-block[data-block-id]:not(.sb-diff-block)');
-            const lastBlockEl = allBlockEls.length > 0 ? (allBlockEls[allBlockEls.length - 1] as HTMLElement) : null;
-            const totalLines = currentText.split(/\r?\n/).length;
-            openInsertDraft(totalLines, lastBlockEl, { openMenu: false });
-          }
-        }
-      }
+      handleEmptyMarkdownAreaClick(target, e.clientX, e.clientY);
       return;
     }
     const insideTable = Boolean(anchor.closest('.spec-table-wrap, .sb-table-editor'));
@@ -10662,6 +10625,88 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void linkController.handleLinkClick(anchor, e);
     if (activeEditor && !activeEditor.el.contains(anchor)) {
       closeOrCommitActiveEditor();
+    }
+  });
+
+  function isInlineCursorEditableBlock(block: SpecBlock): boolean {
+    if (block.type === 'paragraph') {
+      return !/^!\[([^\]]*)\]\(([^)]+)\)$/.test(block.raw.trim());
+    }
+    return (
+      block.type === 'heading' ||
+      block.type === 'list' ||
+      block.type === 'blockquote' ||
+      block.type === 'code'
+    );
+  }
+
+  function focusNearestEditableBlockEnd(clientX: number, clientY: number): boolean {
+    const candidateEls = Array.from(
+      docEl.querySelectorAll('.sb-block[data-block-id]:not(.sb-diff-block):not(.sb-section-hidden)')
+    ) as HTMLElement[];
+    const entries: Array<{ el: HTMLElement; idx: number; rect: DOMRect }> = [];
+    for (const el of candidateEls) {
+      const idx = Number(el.dataset.blockIdx ?? '-1');
+      const block = renderedBlocks[idx];
+      if (!block || !isInlineCursorEditableBlock(block)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      entries.push({ el, idx, rect });
+    }
+    if (entries.length === 0) return false;
+    const bestIdx = nearestBlockIndex(
+      entries.map((entry) => entry.rect),
+      clientX,
+      clientY
+    );
+    if (bestIdx < 0) return false;
+    const picked = entries[bestIdx];
+    if (insertDraft) discardInsertDraft();
+    void openBlockEditor(
+      picked.el,
+      renderedBlocks,
+      picked.idx,
+      undefined,
+      undefined,
+      'end',
+      undefined,
+      false,
+      { x: picked.rect.right + 1000, y: clientY }
+    );
+    return true;
+  }
+
+  function handleEmptyMarkdownAreaClick(target: HTMLElement | null, clientX: number, clientY: number): void {
+    if (
+      !target ||
+      !target.isConnected ||
+      !docEl.classList.contains('sb-doc-markdown') ||
+      !activePath ||
+      reviewMode ||
+      isRawDocMode ||
+      compareSession ||
+      target.closest(
+        '.sb-block, .sb-doc-top-accordions, .sb-insert-draft, .sb-empty-add-wrap, .sb-actionbar, .sb-block-gutter, .sb-home, .sb-floating-bar, .sb-move-menu, .sb-right-panel, button, a, input, textarea, select, summary'
+      ) ||
+      window.getSelection()?.toString().trim()
+    ) {
+      return;
+    }
+    const emptyWrap = docEl.querySelector('.sb-empty-add-wrap') as HTMLElement | null;
+    if (emptyWrap) {
+      if (insertDraft) {
+        insertDraft.input.focus();
+      } else {
+        openInsertDraft(0, emptyWrap, { openMenu: false });
+      }
+      return;
+    }
+    focusNearestEditableBlockEnd(clientX, clientY);
+  }
+
+  mainLayoutEl?.addEventListener('click', (e) => {
+    if (e.target === mainLayoutEl) {
+      handleEmptyMarkdownAreaClick(mainLayoutEl, e.clientX, e.clientY);
     }
   });
 
@@ -11613,7 +11658,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const target = e.target as HTMLElement | null;
     if (
       target?.closest(
-        '.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
+        '.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn, .sb-left-tab, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-collapse-btn, .sb-diagram-bar, .sb-comment-body-badge'
       )
     ) {
       return;
@@ -11627,7 +11672,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       if (actionBar.isOpen() && !actionBar.contains(document.activeElement)) {
         const activeTarget = document.activeElement as HTMLElement | null;
-        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-link-popover')) {
+        if (!activeTarget?.closest('.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn, .sb-link-popover')) {
           hideSelectionBar();
         }
       }
@@ -12011,15 +12056,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (
       actionBar.isOpen() &&
       !actionBar.contains(target) &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn, .sb-insert-draft, .sb-link-popover')
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn, .sb-insert-draft, .sb-link-popover')
     ) {
       actionBar.close();
     }
 
     // Click away from an untouched new line: drop it after the click lands, so the page does not shift under the pointer.
-    // Clicking white space inside the markdown page keeps the draft line active and focused instead.
+    // On an empty document, clicking white space keeps the draft line active and focused instead.
     const draft = insertDraft;
-    const isMarkdownWhiteArea =
+    const isEmptyDocWhiteArea =
+      Boolean(docEl.querySelector('.sb-empty-add-wrap')) &&
       docEl.classList.contains('sb-doc-markdown') &&
       docEl.contains(target) &&
       !target.closest('.sb-block, .sb-doc-top-accordions, .sb-home');
@@ -12027,8 +12073,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       draft &&
       !draft.el.contains(target) &&
       !actionBar.contains(target) &&
-      !isMarkdownWhiteArea &&
-      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn')
+      !isEmptyDocWhiteArea &&
+      !target.closest('.sb-block-gutter, .sb-section-add-btn, .sb-empty-add-btn')
     ) {
       const dropLater = () => setTimeout(() => {
         if (insertDraft === draft) discardInsertDraft();
@@ -12077,7 +12123,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       !saveBtnEl.contains(target) &&
       !actionBar.contains(target) &&
       !target.closest('.sb-block-gutter') &&
-      !target.closest('.sb-section-add-btn, .sb-insert-line, .sb-empty-add-btn') &&
+      !target.closest('.sb-section-add-btn, .sb-empty-add-btn') &&
       !target.closest('.sb-floating-bar') &&
       !target.closest('.sb-link-popover') &&
       !target.closest('.sb-link-action-popover') &&
@@ -12093,7 +12139,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const clickedLink = target.closest('a[data-spec-link="true"], .spec-table-wrap a') as HTMLAnchorElement | null;
       const isInteractiveSkip = Boolean(
         clickedLink ||
-          target.closest('.sb-collapse-btn, .sb-heading-copy-btn, .sb-left-tab, .sb-section-add-btn, .sb-insert-line, .sb-comment-body-badge, .sb-diagram-bar')
+          target.closest('.sb-collapse-btn, .sb-heading-copy-btn, .sb-left-tab, .sb-section-add-btn, .sb-comment-body-badge, .sb-diagram-bar')
       );
 
       // Shift+Click from an active editor into another block extends selection across blocks.
