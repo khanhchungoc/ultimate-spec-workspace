@@ -1566,15 +1566,26 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-tree-hover-actions {
   position: absolute;
-  top: 0;
+  top: -1px;
   right: 100%;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 8px;
-  background: linear-gradient(to right, transparent, var(--sb-row-tint, var(--sb-hover)) 8px);
+  min-height: 20px;
+  padding: 0 2px 0 20px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  /* Composite the row tint over the opaque surface so characters behind the icon never bleed through. */
+  background:
+    linear-gradient(to right, transparent, var(--sb-row-tint, transparent) 18px),
+    linear-gradient(to right, transparent, var(--sb-surface) 18px);
   opacity: 0;
   pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .sb-tree-hover-actions {
+    background: Canvas;
+  }
 }
 
 .sb-tree-item:hover .sb-tree-hover-actions,
