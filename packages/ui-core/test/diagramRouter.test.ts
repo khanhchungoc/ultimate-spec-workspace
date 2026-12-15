@@ -350,7 +350,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
     const handle = mountDiagramCard(
       host,
       { kind: 'mermaid', source: 'embed', title: 'State Diagram', path: './state.mmd' },
-      'stateDiagram-v2\n[*] --> Active',
+      'classDiagram\nA <|-- B',
       { theme: 'dark' }
     );
 
@@ -368,7 +368,7 @@ test('mountDiagramCard initializes global mermaid with strict securityLevel and 
     );
 
     const stage = hostMock.findAll((el) => el.className.includes('sb-diagram-stage'))[0];
-    assert.equal(stage.innerHTML, '<svg data-code="30"></svg>');
+    assert.equal(stage.innerHTML, '<svg data-code="21"></svg>');
 
     buttons[0].click(); // Zoom +
     assert.equal(stage.style.transform, 'translate(0px, 0px) scale(1)');
@@ -429,7 +429,7 @@ test('isMermaidFile detects .mmd and .mermaid paths', () => {
   assert.equal(isMermaidFile('diagrams/flow.html'), false);
 });
 
-test('detectUltimateDiagram and buildUltimateDiagramHtml support all 6 Ultimate Diagram types and reject unsupported ones', async () => {
+test('detectUltimateDiagram and buildUltimateDiagramHtml support all 7 Ultimate Diagram types and reject unsupported ones', async () => {
   assert.equal(detectUltimateDiagram('flowchart LR\nA-->B').kind, 'flowchart');
   assert.equal(detectUltimateDiagram('%% @type usecase\nflowchart LR\nA([User])-->uc1((Login))').kind, 'usecase');
   assert.equal(detectUltimateDiagram('sequenceDiagram\nAlice->>Bob: Hi').kind, 'sequence');
@@ -437,7 +437,7 @@ test('detectUltimateDiagram and buildUltimateDiagramHtml support all 6 Ultimate 
   assert.equal(detectUltimateDiagram('C4Context\nPerson(u, "User")').kind, 'c4');
   assert.equal(detectUltimateDiagram('gantt\ntitle Roadmap\nsection S\nTask :t1, 2026-01-01, 3d').kind, 'gantt');
 
-  assert.equal(detectUltimateDiagram('stateDiagram-v2\n[*] --> Active').kind, '');
+  assert.equal(detectUltimateDiagram('stateDiagram-v2\n[*] --> Active').kind, 'state');
   assert.equal(detectUltimateDiagram('classDiagram\nClass01 <|-- Class02').kind, '');
   assert.equal(detectUltimateDiagram('pie\n"A": 50\n"B": 50').kind, '');
 
@@ -507,7 +507,7 @@ test('mountDiagramCard omits .sb-diagram-bar on all diagram kinds and shows .sb-
 
   for (const [descriptor, content, standalone] of [
     [{ kind: 'html', source: 'embed', title: 'Seq', path: './seq.html' }, '<html><body>Hi</body></html>', false],
-    [{ kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' }, 'stateDiagram-v2\n[*] --> Active', false],
+    [{ kind: 'mermaid', source: 'embed', title: 'Flow', path: './flow.mmd' }, 'classDiagram\nA <|-- B', false],
     [{ kind: 'drawio', source: 'embed', title: 'Arch', path: './arch.drawio.svg' }, '<svg></svg>', false],
   ] as const) {
     const host = doc.createElement('div') as unknown as HTMLElement;
@@ -942,8 +942,8 @@ test('mountDiagramCard renders Mermaid inside a scoped offscreen container and r
   try {
     const handle = mountDiagramCard(
       host,
-      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'stateDiagram-v2\n  broken ->' },
-      'stateDiagram-v2\n  broken ->',
+      { kind: 'mermaid', source: 'fence', title: 'Mermaid Diagram', code: 'classDiagram\n  broken ->' },
+      'classDiagram\n  broken ->',
       { theme: 'light' }
     );
 
@@ -984,7 +984,7 @@ test('mountDiagramCard reuses cached Mermaid SVG for identical theme and source 
   };
 
   try {
-    const code = 'stateDiagram-v2\n  Idle --> Active';
+    const code = 'classDiagram\n  Idle <|-- Active';
     const h1 = mountDiagramCard(
       host1,
       { kind: 'mermaid', source: 'fence', title: 'State', code },
