@@ -762,9 +762,24 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]')?.querySelector('.sb-tree-spacer'), null);
 
-  // Collapse/Expand all toggle works in file browser mode too.
+  // Collapse button stays disabled when nothing is open (never blindly expands all folders).
+  assert.equal(collapseBtn.disabled, true);
+  collapseBtn.fire('click');
+  assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
+
+  // When a folder is open, clicking collapses it and clicking again restores only previously opened folders.
+  browser.setExpandedDirs(['specs']);
+  browser.render();
+  assert.equal(collapseBtn.disabled, false);
+  assert.equal(collapseBtn.title, 'Collapse all folders');
+  assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
+  collapseBtn.fire('click');
+  assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
+  assert.equal(collapseBtn.disabled, false);
+  assert.equal(collapseBtn.title, 'Restore previously opened folders');
   collapseBtn.fire('click');
   assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
+  // Collapse back so the single-click/double-click checks below start from collapsed state.
   collapseBtn.fire('click');
   assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
 

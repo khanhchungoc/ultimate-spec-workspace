@@ -159,7 +159,7 @@ const ICON_PATHS: Record<IconName, string> = {
   folder:
     '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" fill="currentColor" stroke="none"/>',
   'folder-open':
-    '<path d="M2 5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.67.9l.8 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v1.5H7.2a2.5 2.5 0 0 0-2.3 1.52L2.35 17.1A1.9 1.9 0 0 1 2 16V5Z" fill="currentColor" fill-opacity="0.55" stroke="none"/><path d="M3.7 20a1.5 1.5 0 0 1-1.38-2.08l2.58-6.1A2 2 0 0 1 6.74 10.6H20.6a1.4 1.4 0 0 1 1.36 1.74l-1.56 6.18A2 2 0 0 1 18.46 20H3.7Z" fill="currentColor" stroke="none"/>',
+    '<path d="M2 5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.67.9l.8 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v1.2H6.4a2.4 2.4 0 0 0-2.2 1.45L2 15.8V5Z" fill="currentColor" fill-opacity="0.45" stroke="none"/><path d="M3.4 20a1.3 1.3 0 0 1-1.24-1.7l2.15-5.35A1.9 1.9 0 0 1 6.08 11.8H21a1.2 1.2 0 0 1 1.16 1.5l-1.56 5.4A1.9 1.9 0 0 1 18.77 20H3.4Z" fill="currentColor" stroke="none"/>',
   file:
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   'file-code':
@@ -328,8 +328,8 @@ export function iconSvg(name: IconName, size = 16): string {
   return `<svg width="${safeSize}" height="${safeSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon">${body}</svg>`;
 }
 
-/** Tree geometry in px: fixed 16px per depth level (matches 16px folder icon), 16px icon, 4px gaps. */
-export const TREE_INDENT = 16;
+/** Tree geometry in px: fixed 10px per depth level, 16px icon, 4px gaps. */
+export const TREE_INDENT = 10;
 export const TREE_BASE_PAD = 4;
 export const TREE_ICON = 16;
 
@@ -339,7 +339,7 @@ export const TREE_MIN_INDENT = TREE_INDENT;
 export const TREE_MIN_NAME = 140;
 
 /**
- * Fixed 16px indent step for the whole tree across all sidebar widths and depths.
+ * Fixed 10px indent step for the whole tree across all sidebar widths and depths.
  */
 export function treeIndentStep(_maxDepth?: number, _panelWidth?: number): number {
   return TREE_INDENT;

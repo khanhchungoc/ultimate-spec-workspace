@@ -1093,7 +1093,7 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 10px));
   width: 1px;
   pointer-events: none;
   background: var(--sb-tree-guide);
@@ -1211,7 +1211,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   width: 100%;
   box-sizing: border-box;
   min-height: 22px;
-  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 10px));
   line-height: 18px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -1239,10 +1239,13 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   white-space: normal;
 }
 
-/* "Single-line names" toggle in the sidebar menu. */
-.sb-tree-wrap.is-single-line .sb-label-head,
-.sb-tree-wrap.is-single-line .sb-label-mid {
-  -webkit-line-clamp: 1;
+/* "Single-line names" toggle in the sidebar menu: truncate at the end with ellipsis. */
+.sb-tree-wrap.is-single-line .sb-label-head {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Keep full text visually hidden (not display:none) so screen readers, copy, and
@@ -1736,6 +1739,18 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: none;
 }
 
+.sb-fb-more-item .sb-fb-more-check {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--sb-accent);
+  opacity: 0;
+}
+
+.sb-fb-more-item[aria-checked="true"] .sb-fb-more-check {
+  opacity: 1;
+}
+
 .sb-fb-changes-count {
   font-size: var(--text-2xs);
   font-weight: 700;
@@ -2039,6 +2054,14 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-folder-icon {
+  color: color-mix(in oklab, var(--sb-ft-folder) 82%, var(--sb-muted));
+}
+
+.sb-tree-dir[aria-expanded="true"]:not(.is-active-parent) .sb-tree-folder-icon {
+  color: color-mix(in oklab, var(--sb-ft-folder) 78%, #ffffff);
+}
+
+.sb-root:not([data-theme="dark"]) .sb-tree-dir[aria-expanded="true"]:not(.is-active-parent) .sb-tree-folder-icon {
   color: var(--sb-ft-folder);
 }
 
@@ -2082,7 +2105,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   position: absolute;
   top: -3px;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 10px));
   width: 1px;
   pointer-events: none;
   z-index: 1;
@@ -2140,19 +2163,23 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 /* Folder browser: single-folder drill-down breadcrumb bar. */
+.sb-tree:has(.sb-fb-drill-bar) {
+  padding-top: 0;
+}
+
 .sb-fb-drill-bar {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
-  margin-bottom: var(--space-4);
+  padding: 4px var(--space-6);
+  margin: 0 calc(-1 * var(--space-4)) var(--space-4);
   border-bottom: 1px solid var(--sb-border);
   background: var(--sb-surface);
   min-height: 28px;
-  /* Keep the folder path visible while the list scrolls. */
+  /* Keep the folder path pinned flush at top while the list scrolls. */
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: 4;
 }
 
 .sb-fb-drill-back {
@@ -2183,10 +2210,12 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 2px;
+  row-gap: 0;
+  column-gap: 2px;
   min-width: 0;
   flex: 1 1 auto;
   font-size: var(--text-xs);
+  line-height: 1.25;
   color: var(--sb-muted);
 }
 
@@ -2196,7 +2225,8 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   background: transparent;
   color: var(--sb-muted);
   font: inherit;
-  padding: 2px 5px;
+  line-height: 1.25;
+  padding: 1px 4px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   max-width: 140px;

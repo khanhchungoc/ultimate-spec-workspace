@@ -472,6 +472,22 @@ test('selected sidebar file uses semi-bold label without underline', () => {
   assert.doesNotMatch(match[1], /text-decoration:\s*underline/);
 });
 
+test('drill-down breadcrumb bar prevents top scroll bleed and tightens wrapped line spacing', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sb-tree:has\(\.sb-fb-drill-bar\)\s*\{\s*padding-top:\s*0;\s*\}/);
+  assert.match(css, /\.sb-fb-drill-crumbs\s*\{[^}]*row-gap:\s*0;[^}]*line-height:\s*1\.25;/);
+});
+
+test('sidebar menu shows single-line icon/check, uses end ellipsis in single-line mode, and shortens workspace labels', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
+  assert.match(fbTs, /sb-fb-names-toggle"[^>]*>\$\{iconSvg\('minus', 14\)\}<span>Single-line names<\/span><span class="sb-fb-more-check"/);
+  assert.match(fbTs, /sb-fb-add-workspace-folder"[^>]*>\$\{iconSvg\('folder-plus', 14\)\}<span>Add to workspace<\/span>/);
+  assert.match(fbTs, /sb-fb-remove-workspace-folder"[^>]*>\$\{iconSvg\('folder-minus', 14\)\}<span>Remove from workspace<\/span>/);
+  assert.match(css, /\.sb-tree-wrap\.is-single-line \.sb-label-head\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.sb-fb-more-item\[aria-checked="true"\] \.sb-fb-more-check\s*\{\s*opacity:\s*1;\s*\}/);
+});
+
 
 
 
