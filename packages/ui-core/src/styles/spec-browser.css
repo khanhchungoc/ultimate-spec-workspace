@@ -136,6 +136,22 @@ body::-webkit-scrollbar-button,
   }
 }
 
+html:has(.sb-root:not(.sb-file-browser-view)),
+body:has(.sb-root:not(.sb-file-browser-view)),
+.sb-has-overlay-scrollbar {
+  scrollbar-width: none;
+}
+
+@supports not (scrollbar-width: none) {
+  html:has(.sb-root:not(.sb-file-browser-view))::-webkit-scrollbar,
+  body:has(.sb-root:not(.sb-file-browser-view))::-webkit-scrollbar,
+  .sb-has-overlay-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
 /* Top Toolbar */
 .sb-toolbar {
   position: sticky;
@@ -1097,21 +1113,33 @@ body::-webkit-scrollbar-button,
   }
 }
 
-.sb-tree-scrollbar {
-  position: absolute;
-  top: 0;
+.sb-tree-scrollbar,
+.sb-main-scrollbar {
   right: 0;
   bottom: 0;
   width: 10px;
-  z-index: 4;
   pointer-events: none;
 }
 
-.sb-tree-scrollbar[hidden] {
+.sb-tree-scrollbar {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+}
+
+.sb-main-scrollbar {
+  position: fixed;
+  top: var(--sb-toolbar-height, 44px);
+  z-index: var(--sb-z-sticky);
+}
+
+.sb-tree-scrollbar[hidden],
+.sb-main-scrollbar[hidden] {
   display: none;
 }
 
-.sb-tree-scrollbar-thumb {
+.sb-tree-scrollbar-thumb,
+.sb-main-scrollbar-thumb {
   position: absolute;
   top: 0;
   right: 0;
@@ -1125,20 +1153,27 @@ body::-webkit-scrollbar-button,
 
 .sb-tree-wrap:hover .sb-tree-scrollbar-thumb,
 .sb-tree-scrollbar.is-scrolling .sb-tree-scrollbar-thumb,
-.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb {
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb,
+html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view)) .sb-main-scrollbar-thumb,
+.sb-has-overlay-scrollbar:hover .sb-main-scrollbar-thumb,
+.sb-main-scrollbar.is-scrolling .sb-main-scrollbar-thumb,
+.sb-main-scrollbar.is-dragging .sb-main-scrollbar-thumb {
   opacity: 1;
 }
 
-.sb-tree-scrollbar-thumb:hover {
+.sb-tree-scrollbar-thumb:hover,
+.sb-main-scrollbar-thumb:hover {
   background: var(--sb-ide-scrollbar-slider-hover, color-mix(in srgb, var(--sb-fg) 38%, transparent));
 }
 
-.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb {
+.sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb,
+.sb-main-scrollbar.is-dragging .sb-main-scrollbar-thumb {
   background: var(--sb-ide-scrollbar-slider-active, color-mix(in srgb, var(--sb-fg) 50%, transparent));
 }
 
 @media (prefers-contrast: more) {
-  .sb-tree-scrollbar-thumb {
+  .sb-tree-scrollbar-thumb,
+  .sb-main-scrollbar-thumb {
     background: CanvasText;
     opacity: 1;
   }
