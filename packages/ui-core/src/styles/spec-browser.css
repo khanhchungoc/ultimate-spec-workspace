@@ -1093,7 +1093,7 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 20px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   width: 1px;
   pointer-events: none;
   background: var(--sb-tree-guide);
@@ -1211,7 +1211,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   width: 100%;
   box-sizing: border-box;
   min-height: 22px;
-  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 20px));
+  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   line-height: 18px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -2082,7 +2082,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   position: absolute;
   top: -3px;
   bottom: 0;
-  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 20px));
+  left: calc(12px + var(--sb-depth, 0) * var(--sb-indent, 16px));
   width: 1px;
   pointer-events: none;
   z-index: 1;
