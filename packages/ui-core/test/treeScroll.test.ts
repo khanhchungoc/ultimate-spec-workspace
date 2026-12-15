@@ -24,7 +24,7 @@ test('getFileTreeIconName maps folders and file types to crisp icons', () => {
   assert.equal(getFileTreeIconName('src/app.ts'), 'file-code');
   assert.equal(getFileTreeIconName('README'), 'file');
   assert.match(iconSvg('folder', 13), /<svg [^>]*><path [^>]*fill="currentColor" stroke="none"\/>/);
-  assert.match(iconSvg('folder-open', 13), /<svg [^>]*><path [^>]*fill="currentColor" fill-opacity="0\.55" stroke="none"\/><path [^>]*fill="currentColor" stroke="none"\/>/);
+  assert.match(iconSvg('folder-open', 13), /<svg [^>]*><path [^>]*fill="currentColor" fill-opacity="0\.45" stroke="none"\/><path [^>]*fill="currentColor" stroke="none"\/>/);
 });
 
 test('getDirectParentDir returns direct parent folder path or empty for root files', () => {

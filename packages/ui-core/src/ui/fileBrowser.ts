@@ -241,9 +241,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         <div class="sb-fb-more-wrap">
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
           <div class="sb-fb-more-menu" role="menu" hidden>
-            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span>Single-line names</span></button>
-            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem">${iconSvg('folder-plus', 14)}<span>Add folder to workspace</span></button>
-            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem">${iconSvg('folder-minus', 14)}<span>Remove folder from workspace</span></button>
+            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false">${iconSvg('minus', 14)}<span>Single-line names</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
+            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem">${iconSvg('folder-plus', 14)}<span>Add to workspace</span></button>
+            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem">${iconSvg('folder-minus', 14)}<span>Remove from workspace</span></button>
           </div>
         </div>
       </div>
@@ -1034,18 +1034,27 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return folderDrillDownMode && !changesOnly && !searchEl.value.trim();
   }
 
+  let lastCollapsedDirs: string[] = [];
+
   function activeCollapseDirPaths(): string[] {
     if (!isDrillDownActive() || !currentBrowseDir) return cachedDirPaths;
     const prefix = `${currentBrowseDir}/`;
     return cachedDirPaths.filter((d) => d.startsWith(prefix));
   }
 
+  function restorableCollapsedDirs(scopeDirs: readonly string[]): string[] {
+    if (lastCollapsedDirs.length === 0) return [];
+    const allowed = new Set(scopeDirs);
+    return lastCollapsedDirs.filter((d) => allowed.has(d));
+  }
+
   function updateCollapseAllButton() {
     const dirs = activeCollapseDirPaths();
     const anyExpanded = dirs.some((d) => expandedDirs.has(d));
-    collapseAllBtnEl.innerHTML = iconSvg(anyExpanded ? 'chevrons-down-up' : 'chevrons-up-down', 14);
-    collapseAllBtnEl.disabled = dirs.length === 0;
-    collapseAllBtnEl.title = anyExpanded ? 'Collapse all folders' : 'Expand all folders';
+    const canRestore = !anyExpanded && restorableCollapsedDirs(dirs).length > 0;
+    collapseAllBtnEl.innerHTML = iconSvg(canRestore ? 'chevrons-up-down' : 'chevrons-down-up', 14);
+    collapseAllBtnEl.disabled = !anyExpanded && !canRestore;
+    collapseAllBtnEl.title = canRestore ? 'Restore previously opened folders' : 'Collapse all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
     updateFocusCurrentButton();
   }
@@ -1072,22 +1081,32 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
   };
 
+  function getDrillBarHeight(): number {
+    const drillBar = treeEl.querySelector<HTMLElement>('.sb-fb-drill-bar');
+    return drillBar ? drillBar.offsetHeight : 0;
+  }
+
   function hideSticky() {
     if (stickyEl.hidden) return;
     stickyEl.hidden = true;
+    stickyEl.style.top = '';
     stickyInnerEl.innerHTML = '';
     lastStickyKey = '';
-    treeEl.style.scrollPaddingTop = '';
+    const drillOffset = getDrillBarHeight();
+    treeEl.style.scrollPaddingTop = drillOffset > 0 ? `${drillOffset + 4}px` : '';
   }
 
   function updateSticky() {
     if (treeEl.scrollTop <= 0) return hideSticky();
     const rowEls = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item'));
     if (!rowEls.length) return hideSticky();
-    const viewTop = treeEl.getBoundingClientRect().top;
+    const drillOffset = getDrillBarHeight();
+    const viewTop = treeEl.getBoundingClientRect().top + drillOffset;
     const dirEls = new Map<string, HTMLElement>();
     treeEl.querySelectorAll<HTMLElement>('.sb-tree-dir').forEach((d) => dirEls.set(d.dataset.toggleDir ?? '', d));
-    const cap = Math.max(3, Math.floor((treeEl.clientHeight * 0.4) / STICKY_ROW));
+    const visibleParentsOf = (path: string) => parentsOf(path).filter((p) => dirEls.has(p));
+    const availableHeight = Math.max(0, treeEl.clientHeight - drillOffset);
+    const cap = Math.max(3, Math.floor((availableHeight * 0.4) / STICKY_ROW));
     // First row whose bottom is below `y` (rows are in list order, so search by halves).
     const rowBelow = (y: number) => {
       let lo = 0;
@@ -1105,7 +1124,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const top = rowBelow(viewTop + shown * STICKY_ROW);
       if (!top) return hideSticky();
       chain = stickyChain(
-        parentsOf(rowPath(top)).map((path) => {
+        visibleParentsOf(rowPath(top)).map((path) => {
           const d = dirEls.get(path);
           return {
             path,
@@ -1118,16 +1137,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     if (!chain.length) return hideSticky();
     const rows = foldSticky(chain, stickyAll ? Number.POSITIVE_INFINITY : cap);
+    stickyEl.style.top = drillOffset > 0 ? `${drillOffset}px` : '';
     stickyEl.style.right = `${treeEl.offsetWidth - treeEl.clientWidth}px`;
-    const key = `${rows.map((r) => ('path' in r ? r.path : `+${r.more.length}`)).join('\u0000')}|${activePath}`;
+    const key = `${rows.map((r) => ('path' in r ? r.path : `+${r.more.length}`)).join('\u0000')}|${activePath}|${currentBrowseDir}`;
     if (key !== lastStickyKey) {
       lastStickyKey = key;
       const activeDirs = new Set(parentsOf(activePath));
       const activeParent = getDirectParentDir(activePath);
-      const guidesHtml = (path: string, depth: number) => {
-        const parents = parentsOf(`${path}/x`);
+      const guidesHtml = (path: string) => {
+        const parents = visibleParentsOf(path);
         let html = '';
-        for (let k = 0; k < depth; k++) {
+        for (let k = 0; k < parents.length; k++) {
           const cls = `${activeDirs.has(parents[k]) ? ' is-on' : ''}${parents[k] === activeParent ? ' is-parent' : ''}`;
           html += `<i class="sb-sticky-guide${cls}" style="--sb-depth:${k}"></i>`;
         }
@@ -1136,9 +1156,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       stickyInnerEl.innerHTML = rows
         .map((r) => {
           if ('more' in r) {
-            const depth = parentsOf(r.more[0]).length;
+            const depth = visibleParentsOf(r.more[0]).length;
             const names = r.more.map((m) => m.split('/').pop()).join(' / ');
-            return `<div class="sb-tree-item sb-tree-sticky-more" data-sticky-more="1" title="${escapeHtml(names)}" style="--sb-depth:${depth}">${guidesHtml(r.more[0], depth)}<span class="sb-tree-item-label">${treeLabelHtml(`⋯ ${r.more.length} more folders`)}</span></div>`;
+            return `<div class="sb-tree-item sb-tree-sticky-more" data-sticky-more="1" title="${escapeHtml(names)}" style="--sb-depth:${depth}">${guidesHtml(r.more[0])}<span class="sb-tree-item-label">${treeLabelHtml(`⋯ ${r.more.length} more folders`)}</span></div>`;
           }
           const src = dirEls.get(r.path);
           if (!src) return '';
@@ -1152,7 +1172,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           }
           for (const attr of ['tabindex', 'role', 'aria-expanded', 'title', 'data-toggle-dir', 'draggable']) copy.removeAttribute(attr);
           copy.dataset.stickyDir = r.path;
-          copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path, parentsOf(r.path).length));
+          copy.insertAdjacentHTML('afterbegin', guidesHtml(r.path));
           const stickyCopy = hoverActionsHtml(copyPathBtnHtml(r.path, true));
           if (stickyCopy) copy.insertAdjacentHTML('beforeend', badgesHtml(stickyCopy));
           return copy.outerHTML;
@@ -1160,7 +1180,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         .join('');
     }
     stickyEl.hidden = false;
-    treeEl.style.scrollPaddingTop = `${stickyEl.offsetHeight + 4}px`;
+    treeEl.style.scrollPaddingTop = `${drillOffset + stickyEl.offsetHeight + 4}px`;
   }
 
   stickyEl.addEventListener('click', (e) => {
@@ -1175,9 +1195,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const target = row.dataset.stickyDir ? findDirEl(row.dataset.stickyDir) : undefined;
     if (!target) return;
-    // Scroll so the folder's own row sits where its frozen copy is.
+    // Scroll so the folder's own row sits where its frozen copy is (below the drill bar).
     const index = Array.from(stickyInnerEl.children).indexOf(row);
-    treeEl.scrollTop += target.getBoundingClientRect().top - (treeEl.getBoundingClientRect().top + index * STICKY_ROW);
+    const drillOffset = getDrillBarHeight();
+    treeEl.scrollTop += target.getBoundingClientRect().top - (treeEl.getBoundingClientRect().top + drillOffset + index * STICKY_ROW);
   });
 
   /** Trailing badges stay pinned to the right edge of the visible pane when the list scrolls sideways. */
@@ -1392,6 +1413,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return;
     }
     const fullName = head.textContent ?? '';
+    if (treeWrapEl.classList.contains('is-single-line')) {
+      syncRowNativeTitle(row, fullName.trim() || null);
+      return;
+    }
     const totalChars = Array.from(fullName).length;
     if (totalChars <= 4) {
       syncRowNativeTitle(row, null);
@@ -1428,9 +1453,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
    * Names wrap up to 2 lines in CSS. If a name still overflows 2 lines, render a
    * middle-truncated view (`.sb-label-mid`) while keeping the full text in
    * `.sb-label-head` for screen readers, copy, find-in-page, and native tooltips.
+   * In single-line mode, CSS truncates the end with ellipsis instead of middle truncation.
    */
   function syncMiddleTruncation() {
     const query = searchEl.value.trim();
+    const singleLine = treeWrapEl.classList.contains('is-single-line');
     const rows = treeEl.querySelectorAll<HTMLElement>('.sb-tree-item');
     const candidates: Array<{ row: HTMLElement; label: HTMLElement; head: HTMLElement }> = [];
     for (const row of rows) {
@@ -1447,8 +1474,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const overflowing: HTMLElement[] = [];
     for (const { row, head } of candidates) {
-      if (isLabelOverflowing(head)) overflowing.push(row);
-      else syncRowNativeTitle(row, null);
+      if (isLabelOverflowing(head)) {
+        if (singleLine) syncRowNativeTitle(row, (head.textContent ?? '').trim() || null);
+        else overflowing.push(row);
+      } else {
+        syncRowNativeTitle(row, null);
+      }
     }
     for (const row of overflowing) {
       syncRowMiddleTruncation(row, query);
@@ -1745,7 +1776,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
     applyCollapseMinHeight();
     if (treeEl.scrollTop !== prevScrollTop) treeEl.scrollTop = prevScrollTop;
-    if (isDrillDown) hideSticky();
     applyIndent();
     syncMiddleTruncation();
     if (focusKey !== null) {
@@ -2143,10 +2173,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirs = activeCollapseDirPaths();
     const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
+      lastCollapsedDirs = dirs.filter((d) => expandedDirs.has(d));
       if (dirs === cachedDirPaths) expandedDirs.clear();
       else dirs.forEach((d) => expandedDirs.delete(d));
     } else {
-      dirs.forEach((d) => expandedDirs.add(d));
+      const restorable = restorableCollapsedDirs(dirs);
+      if (restorable.length === 0) return;
+      restorable.forEach((d) => expandedDirs.add(d));
+      lastCollapsedDirs = [];
     }
     persistExpandedDirs();
     updateCollapseAllButton();
