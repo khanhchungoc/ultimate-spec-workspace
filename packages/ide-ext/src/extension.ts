@@ -2505,12 +2505,23 @@ function hasOpenSpecTab() {
 /** Root for paths when no workspace folder is open (shared by the sidebar and file operations). */
 const primaryRoot = () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
 
+/** Reuses the cached workspace tree (which respects .gitignore and files.exclude) for link scanning. */
+async function listCachedWorkspaceFiles(fallbackRootDir: string): Promise<string[]> {
+  const tree = await ensureFullWorkspaceTree(fallbackRootDir);
+  const files: string[] = [];
+  for (const rel of flattenTreeFiles(tree)) {
+    const target = resolveWorkspacePath(rel, fallbackRootDir);
+    if (target) files.push(target.resolved);
+  }
+  return files;
+}
+
 /** File management for every file list (drawer and sidebar). */
 const runFileOp = createFileOps({
   resolve: (rel) => resolveWorkspaceDirOrPath(rel, primaryRoot()),
   toRel: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()),
   rootOf: (abs) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(abs))?.uri.fsPath ?? primaryRoot(),
-  listWorkspaceFiles: () => listWorkspaceFiles(primaryRoot()),
+  listWorkspaceFiles: () => listCachedWorkspaceFiles(primaryRoot()),
   markOwnChange,
   afterChange: afterFileOp,
   async updateReviewedCopies(files) {
