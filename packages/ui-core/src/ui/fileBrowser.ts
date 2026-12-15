@@ -1606,8 +1606,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         : !treeHtml && searchEl.value.trim()
           ? noMatchHtml(searchEl.value)
           : treeHtml;
+    const prevScrollTop = treeEl.scrollTop;
     clearHover();
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
+    if (treeEl.scrollTop !== prevScrollTop) treeEl.scrollTop = prevScrollTop;
     if (isDrillDown) hideSticky();
     applyIndent();
     syncMiddleTruncation();
@@ -1728,6 +1730,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const inChangesTree = changesOnly && !searchEl.value.trim();
     const expanding = inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath);
     if (expanding) {
+      const anchorEl = dirEl ?? findDirEl(dirPath);
+      const anchorTopBefore = anchorEl
+        ? anchorEl.getBoundingClientRect().top - treeEl.getBoundingClientRect().top
+        : null;
       if (inChangesTree) {
         changesCollapsedDirs.delete(dirPath);
       } else {
@@ -1736,6 +1742,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         updateCollapseAllButton();
       }
       render(dirPath);
+      if (anchorTopBefore !== null) {
+        const afterEl = findDirEl(dirPath);
+        if (afterEl) {
+          const delta =
+            afterEl.getBoundingClientRect().top - treeEl.getBoundingClientRect().top - anchorTopBefore;
+          if (Math.abs(delta) > 0.5) {
+            treeEl.scrollTop += delta;
+            updateSticky();
+          }
+        }
+      }
       return;
     }
     if (inChangesTree) {
@@ -1839,6 +1856,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   let lastDirClickPath = '';
   let lastDirClickAt = 0;
+  let lastDirFocusPath = '';
+  let lastDirFocusAt = 0;
   const DIR_DBLCLICK_MS = 380;
 
   function activateFromEvent(rawTarget: HTMLElement): boolean {
@@ -1863,20 +1882,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
-      if (folderDrillDownMode && !changesOnly && !searchEl.value.trim()) {
-        lastDirClickPath = '';
-        lastDirClickAt = 0;
-        if (rawTarget.closest('.sb-tree-chevron, .sb-tree-folder-icon')) {
-          toggleFolderNode(dirPath, dirTarget);
-        } else {
-          focusFolder(dirPath);
-        }
-        return true;
-      }
       const now = Date.now();
       if (!changesOnly && dirPath === lastDirClickPath && now - lastDirClickAt <= DIR_DBLCLICK_MS) {
         lastDirClickPath = '';
         lastDirClickAt = 0;
+        lastDirFocusPath = dirPath;
+        lastDirFocusAt = now;
         focusFolder(dirPath);
         return true;
       }
@@ -1938,18 +1949,29 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   treeEl.addEventListener('dblclick', (e) => {
-    if (changesOnly || (folderDrillDownMode && !searchEl.value.trim())) return;
+    if (changesOnly) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (!dirTarget?.dataset.toggleDir) return;
-    focusFolder(dirTarget.dataset.toggleDir);
+    const dirPath = dirTarget.dataset.toggleDir;
+    const now = Date.now();
+    if (dirPath === lastDirFocusPath && now - lastDirFocusAt <= DIR_DBLCLICK_MS) return;
+    lastDirClickPath = '';
+    lastDirClickAt = 0;
+    lastDirFocusPath = dirPath;
+    lastDirFocusAt = now;
+    focusFolder(dirPath);
   });
 
   treeEl.addEventListener('mousedown', (e) => {
-    if (e.button !== 1) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    if (e.button === 0 && e.detail >= 2 && rawTarget.closest('[data-toggle-dir]')) {
+      e.preventDefault();
+      return;
+    }
+    if (e.button !== 1) return;
     if (rawTarget.closest('[data-open-path]')) e.preventDefault();
   });
 

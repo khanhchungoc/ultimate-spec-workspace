@@ -775,20 +775,15 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   collapseBtn.fire('click');
   assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
 
-  // Click folder icon on specs -> expands specs inline without drilling into it.
+  // Single click folder icon on specs -> expands specs inline without drilling into it.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
   assert.ok(treeEl.querySelector('[data-dir-children="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
 
-  // Click chevron on specs -> collapses specs inline without drilling into it.
+  // Double click specs (second click on chevron within double-click window) -> drills into specs.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
-  assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
-  assert.equal(treeEl.querySelector('[data-dir-children="specs"]'), null);
-
-  // Single click specs name -> drills into specs.
-  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
@@ -805,7 +800,10 @@ test('Folder browser (Beta) drills down one folder at a time, hides dot-plumbing
   root.fire('mouseup', { button: 4, target: treeEl, preventDefault() {}, stopPropagation() {} });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
 
-  // Single click auth name -> drills into specs/auth, hides .gitkeep under hidden toggle.
+  // Single click auth name -> expands auth inline; second click -> drills into specs/auth, hides .gitkeep under hidden toggle.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="specs/auth"]'), null);
+  assert.ok(treeEl.querySelector('[data-dir-children="specs/auth"]'));
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
@@ -1018,13 +1016,25 @@ test('Changes tab allows collapsing and re-expanding folders without hiding them
   assert.ok(treeEl.querySelector('[data-open-path="specs/changed.md"]'));
 });
 
-test('File Browser mode dives into folder on name click and expands inline on chevron click', async () => {
+test('File Browser mode expands inline on single click and dives into folder on double click for chevron, icon, and name', async () => {
   const nestedTree: FileTreeNode[] = [
     {
       name: 'specs',
       path: 'specs',
       kind: 'dir',
       children: [{ name: 'a.md', path: 'specs/a.md', kind: 'file' }],
+    },
+    {
+      name: 'guides',
+      path: 'guides',
+      kind: 'dir',
+      children: [{ name: 'b.md', path: 'guides/b.md', kind: 'file' }],
+    },
+    {
+      name: 'notes',
+      path: 'notes',
+      kind: 'dir',
+      children: [{ name: 'c.md', path: 'notes/c.md', kind: 'file' }],
     },
   ];
   const browser = createFileBrowser(makeDoc(), {
@@ -1040,19 +1050,90 @@ test('File Browser mode dives into folder on name click and expands inline on ch
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
 
-  // Click chevron -> expands inline without diving into the folder.
-  const specsRow = treeEl.querySelector('[data-toggle-dir="specs"]')!;
-  const chevron = specsRow.querySelector('.sb-tree-chevron')!;
-  treeEl.fire('click', { target: chevron });
+  // Single click on chevron -> expands inline without diving into the folder.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="specs"]'), null);
   assert.equal(treeEl.querySelector('[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
   assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
 
-  // Click folder name -> dives into the folder.
-  const label = treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-item-label')!;
-  treeEl.fire('click', { target: label });
+  // Single click on folder icon -> expands inline without diving into the folder.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="guides"]')!.querySelector('.sb-tree-folder-icon')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="guides"]'), null);
+  assert.equal(treeEl.querySelector('[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="guides/b.md"]'));
+
+  // Single click on folder name -> expands inline without diving into the folder.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="notes"]')!.querySelector('.sb-tree-item-label')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="notes"]'), null);
+  assert.equal(treeEl.querySelector('[data-toggle-dir="notes"]')?.getAttribute('aria-expanded'), 'true');
+  assert.ok(treeEl.querySelector('[data-open-path="notes/c.md"]'));
+
+  // Double click on folder name -> dives into notes.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="notes"]')!.querySelector('.sb-tree-item-label')! });
+  assert.ok(treeEl.querySelector('[data-drill-nav="notes"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="notes/c.md"]'));
+
+  // Go back to root, double click on folder icon -> dives into guides.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-drill-back]')! });
+  assert.equal(treeEl.querySelector('[data-drill-nav="notes"]'), null);
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="guides"]')!.querySelector('.sb-tree-folder-icon')! });
+  assert.ok(treeEl.querySelector('[data-drill-nav="guides"]'));
+  assert.ok(treeEl.querySelector('[data-open-path="guides/b.md"]'));
+
+  // Go back to root, double click on chevron -> dives into specs.
+  treeEl.fire('click', { target: treeEl.querySelector('[data-drill-back]')! });
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-chevron')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
+});
+
+test('expanding a folder below preserves scrollTop and compensates any vertical shift so the folder stays under the cursor', async () => {
+  const tree: FileTreeNode[] = [
+    { name: 'alpha', path: 'alpha', kind: 'dir', children: [{ name: 'a.md', path: 'alpha/a.md', kind: 'file' }] },
+    { name: 'beta', path: 'beta', kind: 'dir', children: [{ name: 'b.md', path: 'beta/b.md', kind: 'file' }] },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+  browser.setFolderDrillDownMode?.(true);
+
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  treeEl.scrollTop = 120;
+
+  // Simulate a 18px downward shift after redraw; toggleFolderNode must compensate scrollTop by +18.
+  let expandPhase = 0;
+  const origInnerHtmlDesc = Object.getOwnPropertyDescriptor(DomStub.prototype, 'innerHTML')!;
+  Object.defineProperty(treeEl, 'innerHTML', {
+    get() {
+      return origInnerHtmlDesc.get!.call(this);
+    },
+    set(v: string) {
+      origInnerHtmlDesc.set!.call(this, v);
+      // Simulate a browser resetting scrollTop on innerHTML replacement.
+      treeEl.scrollTop = 0;
+      expandPhase++;
+      const beta = treeEl.querySelector('[data-toggle-dir="beta"]');
+      if (beta) {
+        beta.getBoundingClientRect = () => ({ top: 100 + (expandPhase > 0 ? 18 : 0), left: 0, bottom: 122, right: 200, width: 200, height: 22 });
+      }
+    },
+    configurable: true,
+  });
+
+  const betaBefore = treeEl.querySelector('[data-toggle-dir="beta"]')!;
+  betaBefore.getBoundingClientRect = () => ({ top: 100, left: 0, bottom: 122, right: 200, width: 200, height: 22 });
+  treeEl.getBoundingClientRect = () => ({ top: 40, left: 0, bottom: 300, right: 240, width: 240, height: 260 });
+
+  treeEl.fire('click', { target: betaBefore.querySelector('.sb-tree-item-label')! });
+  // Preserved original scrollTop (120) + compensated 18px shift = 138.
+  assert.equal(treeEl.scrollTop, 138);
+  assert.ok(treeEl.querySelector('[data-dir-children="beta"]'));
+  assert.equal(treeEl.querySelector('[data-drill-nav="beta"]'), null);
 });
 
 
