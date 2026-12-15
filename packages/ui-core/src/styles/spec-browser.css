@@ -1027,6 +1027,18 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   gap: var(--space-8);
 }
 
+.sb-fb-filter-note {
+  padding: 2px var(--space-8) var(--space-4);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  color: var(--sb-muted);
+  border-bottom: 1px solid var(--sb-border);
+}
+
+.sb-fb-filter-note[hidden] {
+  display: none;
+}
+
 .sb-tree-wrap {
   position: relative;
   flex: 1;
