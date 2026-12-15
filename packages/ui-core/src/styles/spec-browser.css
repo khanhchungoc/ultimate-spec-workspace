@@ -1012,13 +1012,30 @@ body::-webkit-scrollbar-button,
 }
 
 .sb-tree-sticky-inner {
-  width: calc(100% + var(--sb-slide, 0) * 1px);
-  margin-left: calc(var(--sb-slide, 0) * -1px);
-  transition: margin-left 150ms ease;
+  width: 100%;
 }
 
 .sb-tree-sticky .sb-tree-item {
   background: var(--sb-surface);
+  height: 22px;
+  min-height: 22px;
+  padding-top: 0;
+  padding-bottom: 0;
+  align-items: center;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.sb-tree-sticky .sb-tree-chevron,
+.sb-tree-sticky .sb-tree-type-icon {
+  margin-top: 0;
+}
+
+.sb-tree-sticky .sb-label-head {
+  display: block;
+  -webkit-line-clamp: unset;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sb-tree-sticky .sb-tree-item:hover {
@@ -1064,50 +1081,64 @@ body::-webkit-scrollbar-button,
   font-size: var(--text-md);
 }
 
-/* No sideways scrollbar. When a hovered row needs room, the tree scrolls sideways (JS sets --sb-slide, in px, on the wrap),
-   the inner box moves left and grows by the same amount: rows still end at the panel's right edge and
-   nothing overflows to the right (a transform would leave a scrollable overflow). */
 .sb-tree-inner {
-  width: calc(100% + var(--sb-slide, 0) * 1px);
-  margin-left: calc(var(--sb-slide, 0) * -1px);
-  transition: margin-left 150ms ease;
+  width: 100%;
 }
 
 .sb-tree-item {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-4);
   width: 100%;
   box-sizing: border-box;
-  height: 22px;
-  padding: 0 var(--space-4) 0 calc(4px + var(--sb-depth, 0) * var(--sb-indent, 20px));
-  line-height: 22px;
+  min-height: 22px;
+  padding: 2px var(--space-4) 2px calc(4px + var(--sb-depth, 0) * var(--sb-indent, 20px));
+  line-height: 18px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  white-space: nowrap;
+  white-space: normal;
   color: var(--sb-fg);
   font-weight: 400;
 }
 
-/* Long names are cut at the end; on hover the name box scrolls left to show the rest (JS sets scrollLeft). */
+/* Long names wrap up to 2 lines (indented beside the icon); names still too long
+   use middle truncation (.sb-label-mid) while keeping the full text in .sb-label-head. */
 .sb-tree-item-label {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
-  display: flex;
+  display: block;
   overflow: hidden;
 }
 
 .sb-label-head {
-  flex: 0 1 auto;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Keep full text visually hidden (not display:none) so screen readers, copy, and
+   find-in-page still see the untruncated filename. */
+.sb-tree-item-label.is-middle-truncated .sb-label-head {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.sb-label-head.is-running {
-  text-overflow: clip;
+.sb-label-mid {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .sb-tree-name-tip {
@@ -1390,6 +1421,7 @@ body::-webkit-scrollbar-button,
   color: var(--sb-muted);
   width: 16px;
   height: 16px;
+  margin-top: 1px;
 }
 
 .sb-tree-type-icon .sb-icon {
@@ -1405,6 +1437,7 @@ body::-webkit-scrollbar-button,
   flex-shrink: 0;
   width: 16px;
   height: 16px;
+  margin-top: 1px;
   color: var(--sb-muted);
 }
 
@@ -1424,7 +1457,8 @@ body::-webkit-scrollbar-button,
   align-items: center;
   flex-shrink: 0;
   margin-left: auto;
-  align-self: stretch;
+  align-self: flex-start;
+  min-height: 18px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: transparent;
 }
@@ -1845,9 +1879,7 @@ body::-webkit-scrollbar-button,
 
 @media (prefers-reduced-motion: reduce) {
   .sb-tree-children::before,
-  .sb-sticky-guide,
-  .sb-tree-inner,
-  .sb-tree-sticky-inner {
+  .sb-sticky-guide {
     transition: none;
   }
 }
