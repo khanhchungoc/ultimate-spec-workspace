@@ -55,6 +55,7 @@ export function reviewCountPillHtml(n: number): string {
  * replaces the count on hover instead of sitting beside it (no width change).
  */
 export function groupNoteSlot(inner: string): string {
+  if (!inner.includes('sb-tree-note-btn')) return inner;
   const btn = /<button class="sb-tree-note-btn"[\s\S]*?<\/button>/.exec(inner);
   if (!btn) return inner;
   const count = /<span class="sb-tree-note-count"[^>]*>\d+<\/span>/.exec(inner);
