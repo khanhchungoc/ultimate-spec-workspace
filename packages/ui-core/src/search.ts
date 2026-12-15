@@ -114,6 +114,31 @@ export function matchRanges(text: string, query: string): SearchMatchRange[] {
   return ranges;
 }
 
+/** Return literal substring ranges when found, otherwise merged fuzzy subsequence ranges. */
+export function matchFuzzyRanges(text: string, query: string): SearchMatchRange[] {
+  const needle = query.trim();
+  if (!needle) return [];
+  const literal = matchRanges(text, needle);
+  if (literal.length > 0) return literal;
+  const fuzzy = fuzzyScore(needle, text);
+  if (!fuzzy || fuzzy.indices.length === 0) return [];
+  const sorted = [...new Set(fuzzy.indices)].sort((a, b) => a - b);
+  const ranges: SearchMatchRange[] = [];
+  let start = sorted[0];
+  let end = start + 1;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === end) {
+      end++;
+    } else {
+      ranges.push({ start, end });
+      start = sorted[i];
+      end = start + 1;
+    }
+  }
+  ranges.push({ start, end });
+  return ranges;
+}
+
 function normalizeSearchPath(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   return normalized === '.' ? '' : normalized;
@@ -354,14 +379,14 @@ export function sortSuggestGroups(groups: readonly SuggestGroup[]): SuggestGroup
   return [...groups].sort((a, b) => SUGGEST_GROUP_ORDER.indexOf(a.kind) - SUGGEST_GROUP_ORDER.indexOf(b.kind));
 }
 
-function basenameOf(filePath: string): string {
+export function basenameOf(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/');
   const idx = normalized.lastIndexOf('/');
   return idx === -1 ? normalized : normalized.slice(idx + 1);
 }
 
 /** A typed path ("specs/ref") matches the whole path; a plain word matches the name only. */
-function matchTarget(query: string, filePath: string): string {
+export function matchTarget(query: string, filePath: string): string {
   return /[\\/]/.test(query) ? filePath : basenameOf(filePath);
 }
 

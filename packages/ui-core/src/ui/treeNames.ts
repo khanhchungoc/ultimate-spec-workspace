@@ -1,5 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
-import { matchRanges } from '../search.ts';
+import { matchFuzzyRanges } from '../search.ts';
 
 /**
  * Pure helpers for file trees: row labels (with optional middle truncation when
@@ -7,7 +7,12 @@ import { matchRanges } from '../search.ts';
  */
 
 function highlightSegment(text: string, query?: string): string {
-  const ranges = query ? matchRanges(text, query) : [];
+  const needle = query?.trim();
+  let ranges = needle ? matchFuzzyRanges(text, needle) : [];
+  if (ranges.length === 0 && needle && /[\\/]/.test(needle)) {
+    const tail = needle.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? '';
+    if (tail) ranges = matchFuzzyRanges(text, tail);
+  }
   if (ranges.length === 0) return escapeHtml(text);
   let cursor = 0;
   let html = '';
