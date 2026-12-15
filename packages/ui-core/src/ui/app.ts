@@ -1545,10 +1545,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       setGitSetupDontAsk: adapter.git?.setSetupDontAsk ? (v) => adapter.git!.setSetupDontAsk!(v) : undefined,
       onGitStatusChanged: adapter.git?.onStatusChanged ? (cb) => adapter.git!.onStatusChanged!(cb) : undefined,
       suggestCommitMessage: adapter.git?.suggestCommitMessage
-        ? () => adapter.git!.suggestCommitMessage!()
+        ? (repoRoot) => adapter.git!.suggestCommitMessage!(repoRoot)
         : undefined,
       commitAndPush: adapter.git?.commitAndPush ? (opts) => adapter.git!.commitAndPush!(opts) : undefined,
-      discardChanges: adapter.git?.discardChanges ? (path) => adapter.git!.discardChanges!(path) : undefined,
+      discardChanges: adapter.git?.discardChanges ? (path, repoRoot) => adapter.git!.discardChanges!(path, repoRoot) : undefined,
       getFileMtimes: adapter.getFileMtimes ? () => adapter.getFileMtimes!() : undefined,
       saveFileSort: (fileSort) => {
         settings = { ...settings, fileSort };

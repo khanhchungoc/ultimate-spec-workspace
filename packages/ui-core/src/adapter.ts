@@ -142,6 +142,8 @@ export interface GitWorkingChange {
   path: string;
   status: GitChangeStatus;
   staged: boolean;
+  repoRoot?: string;
+  repoName?: string;
 }
 
 export interface GitCommitAndPushResult {
@@ -180,9 +182,9 @@ export interface GitHistoryAccess {
   ): Promise<GitSelectionLogResult>;
   getStatus?(): Promise<GitWorkingChange[]>;
   onStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
-  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
-  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
-  discardChanges?(path?: string): Promise<GitDiscardResult>;
+  suggestCommitMessage?(repoRoot?: string): Promise<{ message: string; error?: string }>;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string; repoRoot?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string, repoRoot?: string): Promise<GitDiscardResult>;
   getSetupState?(): Promise<GitSetupState>;
   initFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setSetupDontAsk?(value: boolean): Promise<void>;

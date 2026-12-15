@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../src/adapter.ts';
-import { compactSingleChildDirs, filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from '../src/ui/fileTreeFilter.ts';
+import {
+  compactSingleChildDirs,
+  filterTreeByGitChanges,
+  formatCompactMtime,
+  gitStatusToMarkerKind,
+  groupGitChangesByRepo,
+  sortTreeNodes,
+  unwrapRepoRootNodes,
+} from '../src/ui/fileTreeFilter.ts';
 import { isLikelyMediaFolder } from '../src/ui/gitSetupDialog.ts';
 
 test('gitStatusToMarkerKind maps all GitChangeStatus values', () => {
@@ -230,4 +238,65 @@ test('compactSingleChildDirs stops at branches and symlinks but compacts nested 
   assert.equal(compacted[0].children?.[1].path, 'a/b/c');
   assert.equal(compacted[1].name, 'link-dir');
   assert.equal(compacted[1].children?.[0].name, 'inner');
+});
+
+test('groupGitChangesByRepo groups changes per repo in sorted order and separates conflicts', () => {
+  const groups = groupGitChangesByRepo([
+    { path: 'web/src/a.md', status: 'modified', staged: false, repoRoot: '/repos/web', repoName: 'web' },
+    { path: 'api/spec.md', status: 'conflicted', staged: false, repoRoot: '/repos/api', repoName: 'api' },
+    { path: 'api/readme.md', status: 'untracked', staged: false, repoRoot: '/repos/api', repoName: 'api' },
+  ]);
+
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].repoName, 'api');
+  assert.equal(groups[0].totalCount, 2);
+  assert.deepEqual([...groups[0].conflictPaths], ['api/spec.md']);
+  assert.deepEqual([...groups[0].normalPaths], ['api/readme.md']);
+
+  assert.equal(groups[1].repoName, 'web');
+  assert.equal(groups[1].totalCount, 1);
+  assert.deepEqual([...groups[1].conflictPaths], []);
+  assert.deepEqual([...groups[1].normalPaths], ['web/src/a.md']);
+});
+
+test('groupGitChangesByRepo derives fallback repoName from repoRoot and handles ungrouped changes', () => {
+  const groups = groupGitChangesByRepo([
+    { path: 'a.md', status: 'modified', staged: false, repoRoot: '/work/my-repo' },
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].repoName, 'my-repo');
+
+  const ungrouped = groupGitChangesByRepo([
+    { path: 'a.md', status: 'modified', staged: false },
+  ]);
+  assert.equal(ungrouped.length, 1);
+  assert.equal(ungrouped[0].repoRoot, '');
+  assert.equal(ungrouped[0].repoName, '');
+});
+
+test('unwrapRepoRootNodes strips redundant leading repo folders while preserving file paths', () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'backend',
+      path: 'backend',
+      kind: 'dir',
+      children: [
+        {
+          name: 'docs',
+          path: 'backend/docs',
+          kind: 'dir',
+          children: [{ name: 'api.md', path: 'backend/docs/api.md', kind: 'file' }],
+        },
+      ],
+    },
+  ];
+
+  const unwrapped = unwrapRepoRootNodes(tree, 'backend');
+  assert.equal(unwrapped.length, 1);
+  assert.equal(unwrapped[0].name, 'docs');
+  assert.equal(unwrapped[0].path, 'backend/docs');
+  assert.equal(unwrapped[0].children?.[0].path, 'backend/docs/api.md');
+
+  // Does not unwrap when folder name does not match repoName.
+  assert.deepEqual(unwrapRepoRootNodes(tree, 'frontend'), tree);
 });
