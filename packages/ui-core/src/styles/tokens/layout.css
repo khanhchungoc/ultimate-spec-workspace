@@ -8,9 +8,9 @@
   --sb-scroll-offset: 78px; /* mirrors HEADING_JUMP_OFFSET in stickyHeaders.ts */
   --sb-gutter-width: 20px;
   --sb-doc-pad-top: var(--space-16);
-  --sb-doc-pad-right: var(--space-12);
+  --sb-doc-pad-right: 14px;
   --sb-doc-pad-bottom: var(--space-48);
-  --sb-doc-pad-left: var(--sb-gutter-width);
+  --sb-doc-pad-left: var(--space-24);
   --sb-doc-max-width: 1100px;
   --sb-layout-max-width: 1420px;
   --sb-drawer-width-default: 280px;
@@ -19,7 +19,7 @@
 
 /* Review mode hides the left block gutter, reclaiming extra horizontal space. */
 .sb-root.sb-review-mode {
-  --sb-doc-pad-left: var(--space-12);
+  --sb-doc-pad-left: 14px;
 }
 
 :root {

@@ -99,8 +99,9 @@ test('Markdown viewer uses compact horizontal side padding tokens and unified bl
   const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');
 
   assert.match(layoutCss, /--sb-gutter-width:\s*20px;/);
-  assert.match(layoutCss, /--sb-doc-pad-right:\s*var\(--space-12\);/);
-  assert.match(layoutCss, /--sb-doc-pad-left:\s*var\(--sb-gutter-width\);/);
+  assert.match(layoutCss, /--sb-doc-pad-right:\s*14px;/);
+  assert.match(layoutCss, /--sb-doc-pad-left:\s*var\(--space-24\);/);
+  assert.match(layoutCss, /\.sb-root\.sb-review-mode\s*\{[\s\S]*--sb-doc-pad-left:\s*14px;/);
   assert.match(specCss, /\.sb-doc\s*\{[\s\S]*padding:\s*var\(--sb-doc-pad-top\)\s+var\(--sb-doc-pad-right\)\s+var\(--sb-doc-pad-bottom\)\s+var\(--sb-doc-pad-left\);/);
   assert.match(specCss, /\.sb-block-gutter\s*\{[\s\S]*left:\s*calc\(-1 \* var\(--sb-gutter-width\)\);[\s\S]*width:\s*var\(--sb-gutter-width\);/);
 });
