@@ -62,7 +62,7 @@ function renderTooLargePanel(
  */
 export async function openImageLightboxLazy(
   doc: Document,
-  opts: { src: string; alt?: string; title?: string; onOpenExternal?: () => void }
+  opts: { src: string; alt?: string; title?: string; host?: HTMLElement; onOpenExternal?: () => void }
 ): Promise<() => void> {
   const { openImageLightbox } = await import('./imagePreview.ts');
   return openImageLightbox(doc, opts);
