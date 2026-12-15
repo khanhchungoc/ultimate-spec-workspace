@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createExternalChangeTracker, isChatEditingDiffScheme } from './chatDiffIntercept';
+import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTargetPath } from './sourceControlRedirect';
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
 import { createSpecTabRegistry, selectReusablePanel } from './tabRegistry';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
@@ -3555,8 +3556,80 @@ export function activate(context: vscode.ExtensionContext) {
   );
   syncActiveDefaultViewer();
 
+  const sourceControlRedirect = createSourceControlRedirectTracker();
+  const openSourceControlTargetInNewTab = async (
+    gitUri: vscode.Uri,
+    targetFsPath: string,
+    fsKey: string
+  ): Promise<void> => {
+    try {
+      const diskStat = await statAsync(targetFsPath);
+      if (!diskStat?.isFile()) {
+        sourceControlRedirect.clear(fsKey);
+        await vscode.commands.executeCommand('vscode.openWith', gitUri, 'default', {
+          preview: false,
+          preserveFocus: false,
+        });
+        return;
+      }
+
+      const fileUri = vscode.Uri.file(targetFsPath);
+      const workspaceFolder = vscode.workspace.getWorkspaceFolder(fileUri);
+      const isExternal = !workspaceFolder && (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+      const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(targetFsPath);
+      const relPath = isExternal
+        ? externalFileToken(targetFsPath)
+        : toWorkspaceRelPath(fileUri, fallbackRoot);
+      const isMd = !isExternal && relPath.toLowerCase().endsWith('.md');
+
+      externalMarkdownChanges.clear(fsKey);
+
+      const alreadyOpen = specTabRegistry.findByFile(fsKey);
+      if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && tryRevealPanel(alreadyOpen, undefined, false)) {
+        sourceControlRedirect.clear(fsKey);
+        if (isMd) {
+          postToSpec(alreadyOpen, {
+            type: 'switchFile',
+            path: relPath,
+            headingSlug: null,
+            opts: { compareHead: true },
+          });
+        }
+        return;
+      }
+
+      sourceControlRedirect.beginOpeningTarget(fsKey);
+      await vscode.commands.executeCommand('vscode.openWith', fileUri, 'baSpecBrowser.editor', {
+        preview: false,
+        preserveFocus: false,
+      });
+    } catch {
+      sourceControlRedirect.clear(fsKey);
+    }
+  };
+
   const specEditorProvider: vscode.CustomTextEditorProvider = {
     resolveCustomTextEditor(document, webviewPanel) {
+      if (isGitUriScheme(document.uri.scheme)) {
+        const targetFsPath = resolveGitUriTargetPath(document.uri);
+        const fsKey = normalizeFsKey(targetFsPath);
+        if (sourceControlRedirect.beginClosingDiff(fsKey)) {
+          let opened = false;
+          const finishRedirect = () => {
+            if (opened) return;
+            opened = true;
+            clearTimeout(fallbackTimer);
+            disposeSub.dispose();
+            // Let VS Code finish disposing both halves of the side-by-side diff before opening the tab.
+            setTimeout(() => void openSourceControlTargetInNewTab(document.uri, targetFsPath, fsKey), 50);
+          };
+          const disposeSub = webviewPanel.onDidDispose(finishRedirect);
+          const fallbackTimer = setTimeout(finishRedirect, 150);
+        }
+        setTimeout(() => webviewPanel.dispose(), 0);
+        return;
+      }
+
       const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
       const isExternal = !workspaceFolder && (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
       const fallbackRoot = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(document.uri.fsPath);
@@ -3566,10 +3639,17 @@ export function activate(context: vscode.ExtensionContext) {
         : toWorkspaceRelPath(document.uri, fallbackRoot);
       const fsKey = normalizeFsKey(document.uri.fsPath);
 
+      if (sourceControlRedirect.isClosingDiff(fsKey)) {
+        setTimeout(() => webviewPanel.dispose(), 0);
+        return;
+      }
+
+      const fromSourceControl = sourceControlRedirect.consumeOpeningTarget(fsKey);
+
       // Redirect into active review session or an already-open tab for this file.
       // Files opened from outside Spec Explorer (such as agent chat, IDE Explorer, or Quick Open)
       // open in a new tab when not already open, even when single-tab reuse is enabled.
-      const owner = isExternal ? undefined : reviewOwner;
+      const owner = isExternal || fromSourceControl ? undefined : reviewOwner;
       const shouldCompareExternal =
         !isExternal && relPath.toLowerCase().endsWith('.md') && externalMarkdownChanges.has(fsKey);
       if (owner && owner !== webviewPanel && tryRevealPanel(owner, undefined, false)) {
@@ -3588,9 +3668,11 @@ export function activate(context: vscode.ExtensionContext) {
         if (alreadyOpen && aliveSpecPanels.has(alreadyOpen) && alreadyOpen !== webviewPanel && tryRevealPanel(alreadyOpen, undefined, false)) {
           const headingSlug = pendingHeadingByPath.get(fsKey) ?? null;
           pendingHeadingByPath.delete(fsKey);
-          const compareOpts = shouldCompareExternal && externalMarkdownChanges.consume(fsKey)
+          const compareOpts = fromSourceControl && !isExternal && relPath.toLowerCase().endsWith('.md')
             ? { compareHead: true }
-            : undefined;
+            : shouldCompareExternal && externalMarkdownChanges.consume(fsKey)
+              ? { compareHead: true }
+              : undefined;
           if (headingSlug || compareOpts) {
             postToSpec(alreadyOpen, {
               type: 'switchFile',
@@ -3618,6 +3700,14 @@ export function activate(context: vscode.ExtensionContext) {
         },
         externalFilePath
       );
+      if (fromSourceControl && !isExternal && relPath.toLowerCase().endsWith('.md')) {
+        postToSpec(webviewPanel, {
+          type: 'switchFile',
+          path: relPath,
+          headingSlug: null,
+          opts: { compareHead: true },
+        });
+      }
     },
   };
   // Markdown opens here by default; HTML is opt-in through "Open With", hence the second view type.
