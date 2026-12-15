@@ -452,11 +452,24 @@ test('narrow sidebar hides commit button label and discard button stays icon-onl
   assert.match(fbTs, /sb-fb-discard-all-btn"[^>]*aria-label="Discard all uncommitted changes"[^>]*>\$\{iconSvg\('undo', 13\)\}<\/button>/);
 });
 
-test('hovering a file or folder highlights its owning vertical guide line', () => {
+test('hovering a file or folder highlights its owning vertical guide line at 1px width', () => {
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
-  assert.match(css, /\.sb-tree-dir:hover \+ \.sb-tree-children::before,\s*\.sb-tree-children:has\(> \.sb-tree-item:not\(\.sb-tree-dir\):hover\)::before\s*\{[^}]*width:\s*2px;[^}]*background:\s*var\(--sb-accent\);/);
-  assert.match(css, /\.sb-tree-children:has\(> \.sb-tree-dir:hover\)::before\s*\{[^}]*width:\s*2px;/);
+  assert.match(css, /\.sb-tree-dir:hover \+ \.sb-tree-children::before,\s*\.sb-tree-children:has\(> \.sb-tree-item:not\(\.sb-tree-dir\):hover\)::before\s*\{[^}]*width:\s*1px;[^}]*background:\s*var\(--sb-accent\);/);
+  assert.match(css, /\.sb-tree-children:has\(> \.sb-tree-dir:hover\)::before\s*\{[^}]*width:\s*1px;/);
   assert.match(css, /\.sb-tree-dir:has\(\+ \.sb-tree-children > \.sb-tree-item:hover\) \.sb-tree-folder-icon/);
+});
+
+test('fileBrowserView skips redundant render when expandedDirs echo matches current state', () => {
+  const fbViewTs = readFileSync(new URL('../src/ui/fileBrowserView.ts', import.meta.url), 'utf8');
+  assert.match(fbViewTs, /if\s*\(browser\.setExpandedDirs\(dirs\)\)\s*\{\s*browser\.render\(\);/);
+});
+
+test('selected sidebar file uses semi-bold label without underline', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const match = css.match(/\.sb-tree-item\.active \.sb-tree-item-label\s*\{([^}]*)\}/);
+  assert.ok(match, 'Expected .sb-tree-item.active .sb-tree-item-label rule');
+  assert.match(match[1], /font-weight:\s*600;/);
+  assert.doesNotMatch(match[1], /text-decoration:\s*underline/);
 });
 
 

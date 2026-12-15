@@ -278,8 +278,9 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   host.onRevealFolder?.((relPath) => browser.revealFolder(relPath));
   host.onExpandedDirsChanged?.((dirs) => {
     settings = { ...settings, expandedDirs: dirs };
-    browser.setExpandedDirs(dirs);
-    browser.render();
+    if (browser.setExpandedDirs(dirs)) {
+      browser.render();
+    }
   });
   host.onThemeChanged?.((theme) => {
     ideTheme = theme;

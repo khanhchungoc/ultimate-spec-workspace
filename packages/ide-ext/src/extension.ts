@@ -1044,11 +1044,11 @@ async function updateReviewedScanPath(relPath: string, deleted: boolean, baselin
   }, { baselineIfMissing });
 }
 
-function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview) {
+function broadcastExpandedDirs(dirs: unknown, except?: vscode.Webview, excludeSidebar = false) {
   for (const webview of specBrowserWebviews) {
     if (webview !== except) postToSpec(webview, { type: 'expandedDirs', dirs });
   }
-  specFilesView?.expandedDirsChanged(dirs);
+  if (!excludeSidebar) specFilesView?.expandedDirsChanged(dirs);
 }
 
 function broadcastSettingsChanged(settings: Record<string, unknown>, excludeWebview?: vscode.Webview) {
@@ -1058,10 +1058,10 @@ function broadcastSettingsChanged(settings: Record<string, unknown>, excludeWebv
   specFilesView?.settingsChanged();
 }
 
-async function saveExpandedDirs(context: vscode.ExtensionContext, dirs: string[]) {
+async function saveExpandedDirs(context: vscode.ExtensionContext, dirs: string[], excludeSidebar = false) {
   const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {});
   await context.globalState.update('baSpecBrowser.settings', { ...stored, expandedDirs: dirs });
-  broadcastExpandedDirs(dirs);
+  broadcastExpandedDirs(dirs, undefined, excludeSidebar);
 }
 
 async function saveUserSettings(
@@ -3913,7 +3913,7 @@ export function activate(context: vscode.ExtensionContext) {
       return readSettings(context);
     },
     saveSettings: (settings) => saveUserSettings(context, settings),
-    saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
+    saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs, true),
     getWorkspaceRoot: () => sidebarRoot(),
     copyToClipboard: async (text) => {
       await vscode.env.clipboard.writeText(text);

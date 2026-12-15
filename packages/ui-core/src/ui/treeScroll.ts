@@ -45,3 +45,41 @@ export function findDirNode(nodes: FileTreeNode[], dirPath: string): FileTreeNod
   }
   return undefined;
 }
+
+/**
+ * Computes the temporary `.sb-tree-inner` min-height needed so collapsing a folder
+ * does not let the browser clamp `scrollTop` and shift the collapsed folder downward.
+ * Returns `currentMinHeight` unchanged when the remaining tree still fills the viewport.
+ */
+export function computeCollapseMinHeight(params: {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+  collapsedHeight: number;
+  treePaddingY: number;
+  currentMinHeight: number;
+}): number {
+  const { scrollTop, clientHeight, scrollHeight, collapsedHeight, treePaddingY, currentMinHeight } = params;
+  if (scrollTop <= 0 || clientHeight <= 0 || collapsedHeight <= 0) return currentMinHeight;
+  const remainingHeight = scrollHeight - collapsedHeight;
+  if (remainingHeight >= scrollTop + clientHeight) return currentMinHeight;
+  const required = Math.ceil(scrollTop + clientHeight - Math.max(0, treePaddingY));
+  return required > currentMinHeight ? required : currentMinHeight;
+}
+
+/**
+ * Shrinks the temporary collapse bottom space as the user scrolls back up,
+ * clearing it completely once scrolled to the top or once natural content fills the view.
+ */
+export function shrinkCollapseMinHeight(params: {
+  scrollTop: number;
+  clientHeight: number;
+  treePaddingY: number;
+  currentMinHeight: number;
+}): number {
+  const { scrollTop, clientHeight, treePaddingY, currentMinHeight } = params;
+  if (currentMinHeight <= 0 || scrollTop <= 0 || clientHeight <= 0) return 0;
+  const needed = Math.ceil(scrollTop + clientHeight - Math.max(0, treePaddingY));
+  if (needed <= 0) return 0;
+  return needed < currentMinHeight ? needed : currentMinHeight;
+}

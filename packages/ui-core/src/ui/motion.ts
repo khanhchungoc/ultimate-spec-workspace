@@ -38,14 +38,18 @@ const folderAnimations = new WeakMap<HTMLElement, Animation>();
 
 export function animateFolderExpand(
   el: HTMLElement | null | undefined,
-  opts?: { durationMs?: number },
+  opts?: { durationMs?: number; onComplete?: () => void },
 ): void {
   if (!el || !isMotionEnabled() || typeof el.animate !== 'function') {
+    opts?.onComplete?.();
     return;
   }
   folderAnimations.get(el)?.cancel();
   const targetHeight = el.scrollHeight;
-  if (targetHeight <= 0) return;
+  if (targetHeight <= 0) {
+    opts?.onComplete?.();
+    return;
+  }
 
   const duration = opts?.durationMs ?? 190;
   el.style.overflow = 'hidden';
@@ -58,16 +62,26 @@ export function animateFolderExpand(
       { duration, easing: ENTER_EASING },
     );
     folderAnimations.set(el, anim);
-    const cleanup = () => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (folderAnimations.get(el) === anim) {
+        folderAnimations.delete(el);
+      }
+      el.style.overflow = '';
+      opts?.onComplete?.();
+    };
+    anim.onfinish = finish;
+    anim.oncancel = () => {
       if (folderAnimations.get(el) === anim) {
         folderAnimations.delete(el);
       }
       el.style.overflow = '';
     };
-    anim.onfinish = cleanup;
-    anim.oncancel = cleanup;
   } catch {
     el.style.overflow = '';
+    opts?.onComplete?.();
   }
 }
 
