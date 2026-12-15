@@ -334,4 +334,58 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await addBtn.click({ force: true });
     await expect(page.locator(`${HOST_SELECTOR} .sb-insert-draft`)).toHaveCount(1);
   });
+
+  test('j. @viewer @tables preserves auto column widths across cell edits and resets fitted widths back to auto', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openSidebarFile(page, 'specs/password-rules.md');
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
+
+    const tableBlock = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="table"]`).first();
+    await expect(tableBlock).toBeVisible();
+    await tableBlock.scrollIntoViewIfNeeded();
+
+    const readColWidths = () =>
+      tableBlock.evaluate((el) =>
+        Array.from(el.querySelectorAll('thead th')).map((th) => Math.round(th.getBoundingClientRect().width))
+      );
+
+    const initialWidths = await readColWidths();
+    expect(initialWidths.length).toBe(4);
+    expect(initialWidths[0]).toBeLessThan(initialWidths[3]);
+
+    // Click into the Check cell (col 1, row 0), add much longer text, and commit outside.
+    const targetCell = tableBlock.locator('tbody tr').first().locator('td').nth(1);
+    await targetCell.click();
+    await expect(tableBlock).toHaveClass(/sb-editing/);
+    const activeEdit = tableBlock.locator('.sb-cell-editable[contenteditable="true"]');
+    await activeEdit.fill('Minimum length check with additional verification details for customer passwords');
+    await page.locator(`${HOST_SELECTOR} h1`).click();
+    await expect(tableBlock).not.toHaveClass(/sb-editing/);
+
+    const widthsAfterEdit = await readColWidths();
+    expect(widthsAfterEdit[1]).toBeGreaterThan(initialWidths[1]);
+
+    // Open view-mode column menu: Reset column widths must not appear while auto-sized.
+    const header0 = tableBlock.locator('thead th').first();
+    await header0.hover();
+    await tableBlock.locator('.sb-col-handle-btn').click();
+    const ctxMenu = tableBlock.locator('.sb-table-ctx-menu');
+    await expect(ctxMenu).toBeVisible();
+    await expect(ctxMenu.locator('[data-menu-act="table-reset-widths"]')).toHaveCount(0);
+
+    // Click Fit table to width -> scales table to container width and enables Reset column widths.
+    await ctxMenu.locator('[data-menu-act="table-fit"]').click();
+    const fittedWidths = await readColWidths();
+    expect(fittedWidths).not.toEqual(widthsAfterEdit);
+
+    await header0.hover();
+    await tableBlock.locator('.sb-col-handle-btn').click();
+    await expect(ctxMenu.locator('[data-menu-act="table-reset-widths"]')).toHaveCount(1);
+    await ctxMenu.locator('[data-menu-act="table-reset-widths"]').click();
+
+    const resetWidths = await readColWidths();
+    expect(resetWidths).toEqual(widthsAfterEdit);
+  });
 });

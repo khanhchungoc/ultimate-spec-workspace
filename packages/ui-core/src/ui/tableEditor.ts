@@ -75,10 +75,16 @@ export interface TableEditorCallbacks {
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
   onWidthsChange?: (colWidths: number[]) => void;
+  onResetWidths?: () => void;
   onPasteImage?: (image: ClipboardImagePayload, alt: string) => Promise<string | null>;
   onPasteWarning?: (message: string) => void;
   /** Called after table cells are rendered or pasted so hosts can hydrate relative inline images. */
   onContentRendered?: (container: ParentNode) => void;
+}
+
+export interface TableEditorOptions {
+  /** True when initialColWidths came from explicit/saved user widths rather than auto-sizing. */
+  hasExplicitWidths?: boolean;
 }
 
 const SVG_ATTRS =
@@ -108,7 +114,8 @@ export function mountTableEditor(
   block: SpecBlock,
   callbacks: TableEditorCallbacks,
   initialCell?: { row: number; col: number; x?: number; y?: number },
-  initialColWidths?: number[]
+  initialColWidths?: number[],
+  options?: TableEditorOptions
 ): EditorHandle {
   const savedChildren = document.createDocumentFragment();
   while (blockEl.firstChild) {
@@ -136,6 +143,7 @@ export function mountTableEditor(
       })
     : [];
   let hasColWidths = normalizedInitialWidths.length > 0;
+  let widthsPersisted = options?.hasExplicitWidths ?? hasColWidths;
   let colWidths: number[] = [...normalizedInitialWidths];
   let activeResizeCleanup: (() => void) | null = null;
   let handleDragCleanup: (() => void) | null = null;
@@ -169,6 +177,7 @@ export function mountTableEditor(
     alignments: TableAlignment[];
     rows: string[][];
     colWidths: number[];
+    widthsPersisted?: boolean;
     freezeCols: number;
     freezeRows: number;
   }
@@ -344,6 +353,7 @@ export function mountTableEditor(
     alignments: [...alignments],
     rows: rows.map((r) => [...r]),
     colWidths: [...colWidths],
+    widthsPersisted,
     freezeCols,
     freezeRows,
   });
@@ -806,9 +816,10 @@ export function mountTableEditor(
           colWidths.some((w, i) => w !== resizeStartSnap.colWidths[i]);
         if (widthsChanged) {
           pushUndo(resizeStartSnap);
-        }
-        if (hasColWidths && colWidths.length > 0) {
-          callbacks.onWidthsChange?.([...colWidths]);
+          widthsPersisted = true;
+          if (hasColWidths && colWidths.length > 0) {
+            callbacks.onWidthsChange?.([...colWidths]);
+          }
         }
         checkDirty();
       };
@@ -961,6 +972,9 @@ export function mountTableEditor(
     rows = snap.rows.map((r) => [...r]);
     colWidths = [...snap.colWidths];
     hasColWidths = colWidths.length > 0;
+    if (snap.widthsPersisted !== undefined) {
+      widthsPersisted = snap.widthsPersisted;
+    }
     freezeCols = Math.max(1, Math.min(snap.freezeCols, Math.max(1, headers.length)));
     freezeRows = Math.max(1, Math.min(snap.freezeRows, rows.length + 1));
     const focusTarget = prevActive
@@ -1075,6 +1089,10 @@ export function mountTableEditor(
         freezeCols > 1
           ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${ICON_PIN}<span>Unfreeze columns</span></button>`
           : '';
+      const resetWidthsHtml =
+        widthsPersisted && callbacks.onResetWidths
+          ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
+          : '';
       ctxMenu.innerHTML = `
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${ICON_PLUS}<span>Insert Left</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
@@ -1086,6 +1104,7 @@ export function mountTableEditor(
         ${unfreezeBtnHtml}
         <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
+        ${resetWidthsHtml}
         <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${!callbacks.onDelete && headers.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
         ${deleteTableHtml}
       `;
@@ -1863,6 +1882,16 @@ export function mountTableEditor(
         checkDirty();
       }
       closeCtxMenu();
+    } else if (act === 'table-reset-widths') {
+      stopEdit();
+      syncActiveCellFromDom();
+      pushUndo();
+      widthsPersisted = false;
+      hasColWidths = false;
+      colWidths = [];
+      callbacks.onResetWidths?.();
+      renderGrid({ row: -1, col: lo });
+      announce('Reset column widths to auto');
     } else if (act === 'col-del') {
       deleteSelectedCols(sel);
     } else if (act === 'table-del') {
@@ -2331,7 +2360,7 @@ export function mountTableEditor(
     rows = pruneBlankTableRows(rows);
     freezeRows = Math.max(1, Math.min(freezeRows, rows.length + 1));
     const md = serializeTableMarkdown(headers, alignments, rows);
-    if (hasColWidths && haveWidthsChanged()) {
+    if (widthsPersisted && hasColWidths && haveWidthsChanged()) {
       callbacks.onWidthsChange?.([...colWidths]);
     }
     const freezeChanged = haveFreezeChanged();
@@ -2340,7 +2369,7 @@ export function mountTableEditor(
     if (changed) {
       callbacks.onSave(
         md,
-        hasColWidths ? colWidths : undefined,
+        widthsPersisted && hasColWidths ? colWidths : undefined,
         { freezeCols, freezeRows }
       );
     } else {
