@@ -396,21 +396,21 @@ test('2-line wrapping fits medium names without tooltip, middle-truncates >2-lin
   const root = fb.el as unknown as DomStub;
   const treeWrapEl = root.querySelector('.sb-tree-wrap')!;
   const treeEl = root.querySelector('.sb-tree')!;
-  const tipEl = root.querySelector('.sb-tree-name-tip')!;
   const rows = treeEl.querySelectorAll('.sb-tree-item');
   assert.equal(rows.length, 3);
-  assert.equal(tipEl.hidden, true);
-  assert.equal(tipEl.getAttribute('aria-hidden'), 'true');
+  assert.equal(root.querySelector('.sb-tree-name-tip'), null);
 
   const shortRow = rows[0];
   const twoLineRow = rows[1];
   const longRow = rows[2];
 
-  // Short and 2-line-fitting filenames are not middle-truncated
+  // Short and 2-line-fitting filenames are not middle-truncated and do not get redundant native title tooltips
   assert.equal(shortRow.querySelector('.sb-tree-item-label')!.classList.contains('is-middle-truncated'), false);
   assert.equal(twoLineRow.querySelector('.sb-tree-item-label')!.classList.contains('is-middle-truncated'), false);
+  assert.equal(shortRow.getAttribute('title'), null);
+  assert.equal(twoLineRow.getAttribute('title'), null);
 
-  // >2-line filename is middle-truncated while preserving full text in .sb-label-head
+  // >2-line filename is middle-truncated while preserving full text in .sb-label-head and native title attribute
   const longLabel = longRow.querySelector('.sb-tree-item-label')!;
   const longHead = longRow.querySelector('.sb-label-head')!;
   const longMid = longRow.querySelector('.sb-label-mid')!;
@@ -424,49 +424,23 @@ test('2-line wrapping fits medium names without tooltip, middle-truncates >2-lin
     longHead.textContent,
     'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md',
   );
-
-  // Short and 2-line-fitting filenames do not show tooltip on hover
-  treeEl.dispatch('mouseover', { target: shortRow });
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(tipEl.hidden, true);
-  assert.equal(tipEl.popoverOpen, false);
-
-  treeEl.dispatch('mouseover', { target: twoLineRow });
-  await new Promise((r) => setTimeout(r, 150));
-  assert.equal(tipEl.hidden, true);
-  assert.equal(tipEl.popoverOpen, false);
-
-  // >2-line truncated filename shows full name on hover without sideways slide or text auto-scroll
-  treeEl.dispatch('mouseover', { target: longRow });
-  await new Promise((r) => setTimeout(r, 420));
-  assert.equal(tipEl.hidden, false);
-  assert.equal(tipEl.popoverOpen, true);
   assert.equal(
-    tipEl.textContent,
-    'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md'
+    longRow.getAttribute('title'),
+    'very-long-specification-filename-that-exceeds-two-lines-in-sidebar-v2.md',
   );
   assert.equal(treeWrapEl.style.getPropertyValue('--sb-slide'), '');
   assert.equal(longHead.classList.contains('is-running'), false);
   assert.equal(longHead.scrollLeft, 0);
 
-  // Moving pointer onto the tooltip itself keeps it open (WCAG 1.4.13 hoverable)
-  treeEl.dispatch('mouseout', { target: longRow, relatedTarget: tipEl });
-  assert.equal(tipEl.hidden, false);
-  assert.equal(tipEl.popoverOpen, true);
+  // Copy-link hover button lives inside floating .sb-tree-hover-actions so hover does not shift text
+  assert.ok(
+    treeEl.innerHTML.includes('<span class="sb-tree-hover-actions"><button class="sb-tree-copy-btn"'),
+    'expected copy button inside floating .sb-tree-hover-actions wrapper'
+  );
 
-  // Escape dismisses tooltip without moving pointer (WCAG 1.4.13 dismissible)
-  doc.dispatch('keydown', { key: 'Escape' });
-  assert.equal(tipEl.hidden, true);
-  assert.equal(tipEl.popoverOpen, false);
-
-  // Keyboard focus-visible also reveals tooltip for truncated filename
-  longRow.focusVisible = true;
-  treeEl.dispatch('focusin', { target: longRow });
-  assert.equal(tipEl.hidden, false);
-  assert.equal(tipEl.popoverOpen, true);
-
-  // Scrolling the tree hides the tooltip
-  treeEl.dispatch('scroll', {});
-  assert.equal(tipEl.hidden, true);
-  assert.equal(tipEl.popoverOpen, false);
+  // Transparent overlay scrollbar markup is rendered inside .sb-tree-wrap
+  assert.ok(
+    root.innerHTML.includes('<div class="sb-tree-scrollbar" aria-hidden="true" hidden><div class="sb-tree-scrollbar-thumb"></div></div>'),
+    'expected .sb-tree-scrollbar overlay element'
+  );
 });

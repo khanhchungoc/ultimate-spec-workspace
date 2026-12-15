@@ -262,7 +262,7 @@ export type FileOp =
   | { op: 'delete'; paths: string[] }
   | { op: 'newFile'; dir: string; name: string }
   | { op: 'newFolder'; dir: string; name: string }
-  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[] }
+  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[]; dirs?: string[] }
   | { op: 'importUris'; targetDir: string; uris: string[] }
   | { op: 'pickImport'; targetDir: string }
   | { op: 'copyPath'; paths: string[] }

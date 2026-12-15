@@ -92,6 +92,11 @@
   --sb-ide-ft-diagram: var(--vscode-charts-orange);
   --sb-ide-ft-code: var(--vscode-charts-purple);
   --sb-ide-ft-image: var(--vscode-terminal-ansiCyan);
+
+  /* Overlay scrollbar slider */
+  --sb-ide-scrollbar-slider: var(--vscode-scrollbarSlider-background);
+  --sb-ide-scrollbar-slider-hover: var(--vscode-scrollbarSlider-hoverBackground);
+  --sb-ide-scrollbar-slider-active: var(--vscode-scrollbarSlider-activeBackground);
 }
 
 /* Explicit Settings override: drop all VS Code colours so the chosen app theme wins. */
@@ -163,4 +168,7 @@
   --sb-ide-ft-diagram: initial;
   --sb-ide-ft-code: initial;
   --sb-ide-ft-image: initial;
+  --sb-ide-scrollbar-slider: initial;
+  --sb-ide-scrollbar-slider-hover: initial;
+  --sb-ide-scrollbar-slider-active: initial;
 }
