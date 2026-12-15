@@ -3,7 +3,6 @@ import {
   TREE_BASE_PAD,
   TREE_ICON,
   TREE_INDENT,
-  TREE_SPACER_HTML,
   getFileTreeIconName,
   iconSvg,
   type IconName,
@@ -580,7 +579,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     row.style.paddingLeft = `calc(${TREE_BASE_PAD}px + ${depth} * var(--sb-indent, ${TREE_INDENT}px))`;
     row.style.setProperty('--sb-depth', String(depth));
     const icon = kind === 'folder' ? 'folder' : getFileTreeIconName('new.md');
-    row.innerHTML = `${TREE_SPACER_HTML}<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, TREE_ICON)}</span><span class="sb-tree-item-label"></span>`;
+    row.innerHTML = `<span class="sb-tree-type-icon" aria-hidden="true">${iconSvg(icon, TREE_ICON)}</span><span class="sb-tree-item-label"></span>`;
     editing = true;
     const input = nameInput('', (value) => {
       if (!value) {

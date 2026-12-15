@@ -328,30 +328,21 @@ export function iconSvg(name: IconName, size = 16): string {
   return `<svg width="${safeSize}" height="${safeSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon">${body}</svg>`;
 }
 
-/** Tree geometry in px: 20px per depth level, 16px icon, 16px chevron box, 4px gaps. */
-export const TREE_INDENT = 20;
+/** Tree geometry in px: fixed 16px per depth level (matches 16px folder icon), 16px icon, 4px gaps. */
+export const TREE_INDENT = 16;
 export const TREE_BASE_PAD = 4;
 export const TREE_ICON = 16;
-const TREE_GAP = 4;
 
-/** Shrunk steps never go below this. */
-export const TREE_MIN_INDENT = 8;
-/** The deepest open row keeps at least this much room for its name. */
+/** Minimum indent equals TREE_INDENT because sidebar indentation stays fixed across resizes. */
+export const TREE_MIN_INDENT = TREE_INDENT;
+/** Kept for callers expecting the named constant. */
 export const TREE_MIN_NAME = 140;
-/** Width besides indent and name: tree side padding (8), row padding (4 + 4), chevron + icon + gaps (40). */
-const TREE_CHROME = 8 + TREE_BASE_PAD + 4 + 2 * TREE_ICON + 2 * TREE_GAP;
-
-function treeIndentRoom(maxDepth: number, panelWidth: number): number {
-  return (panelWidth - TREE_CHROME - TREE_MIN_NAME) / Math.max(1, maxDepth);
-}
 
 /**
- * One indent step (8-16px) for the whole tree, so the deepest open row keeps
- * `TREE_MIN_NAME` for its name. Shallow trees keep the full 16px.
+ * Fixed 16px indent step for the whole tree across all sidebar widths and depths.
  */
-export function treeIndentStep(maxDepth: number, panelWidth: number): number {
-  if (maxDepth <= 0 || !(panelWidth > 0)) return TREE_INDENT;
-  return Math.max(TREE_MIN_INDENT, Math.min(TREE_INDENT, Math.floor(treeIndentRoom(maxDepth, panelWidth))));
+export function treeIndentStep(_maxDepth?: number, _panelWidth?: number): number {
+  return TREE_INDENT;
 }
 
 /** Folder chevron (right when collapsed, down when expanded) in a 16px box. */
