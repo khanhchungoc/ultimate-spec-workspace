@@ -1571,7 +1571,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-item:hover .sb-tree-hover-actions,
-.sb-tree-item:focus-within .sb-tree-hover-actions,
 .sb-tree-hover-actions:has(.is-copied) {
   opacity: 1;
   pointer-events: auto;
@@ -2000,7 +1999,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-item:hover .sb-tree-mtime,
-.sb-tree-item:focus-within .sb-tree-mtime {
+.sb-tree-item:has(.sb-tree-hover-actions .is-copied) .sb-tree-mtime {
   display: none;
 }
 
