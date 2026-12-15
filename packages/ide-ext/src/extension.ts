@@ -59,6 +59,12 @@ import {
 } from './workspaceWatcher';
 import { migrateFlashDiffModeToSticky, migrateOutsideChangeHighlightsOff, SETTINGS_KEY } from './settingsMigration';
 import {
+  clearWorkspaceBookmarks,
+  migrateWorkspaceBookmarks,
+  readMergedSettings,
+  saveSplitSettings,
+} from './workspaceBookmarks';
+import {
   areFileTreesEqual,
   clearPersistedWorkspaceIndex,
   loadPersistedWorkspaceIndex,
@@ -197,13 +203,10 @@ let syncBreadcrumbs: (() => void) | undefined;
 let settingsMigrationReady: Promise<unknown> = Promise.resolve();
 
 function readSettings(context: vscode.ExtensionContext): Record<string, unknown> {
-  const stored = context.globalState.get<Record<string, unknown>>(SETTINGS_KEY, {});
-  return {
-    ...DEFAULT_SETTINGS,
-    ...(stored && typeof stored === 'object' ? stored : {}),
+  return readMergedSettings(context.globalState, context.workspaceState, SETTINGS_KEY, DEFAULT_SETTINGS, {
     ideTheme: getIdeThemeKind(),
     ideContrast: getIdeContrastKind(),
-  };
+  });
 }
 
 const DEFAULT_SETTINGS = {
@@ -1066,8 +1069,9 @@ async function saveUserSettings(
   nextSettings: Record<string, unknown>,
   excludeWebview?: vscode.Webview
 ) {
+  await settingsMigrationReady;
   const before = JSON.stringify(readSettings(context).expandedDirs ?? []);
-  await context.globalState.update('baSpecBrowser.settings', nextSettings);
+  await saveSplitSettings(context.globalState, context.workspaceState, SETTINGS_KEY, nextSettings);
   const dirs = nextSettings?.expandedDirs ?? [];
   if (JSON.stringify(dirs) !== before) broadcastExpandedDirs(dirs, excludeWebview);
   broadcastSettingsChanged(readSettings(context), excludeWebview);
@@ -2541,7 +2545,8 @@ async function clearAllLocalData(context: vscode.ExtensionContext): Promise<void
   invalidateWorkspaceTree();
   reviewedScanCache.invalidate();
   await saveAccessHistory(context, []);
-  await context.globalState.update('baSpecBrowser.settings', undefined);
+  await clearWorkspaceBookmarks(context.workspaceState);
+  await context.globalState.update(SETTINGS_KEY, undefined);
   broadcastExpandedDirs([]);
   broadcastSettingsChanged(readSettings(context));
   syncBreadcrumbs?.();
@@ -3402,13 +3407,19 @@ export function activate(context: vscode.ExtensionContext) {
   extensionContextRef = context;
   coldDiskCacheConsumed = false;
   cachedCanSendToChatPromise = null;
-  settingsMigrationReady = Promise.all([
-    migrateFlashDiffModeToSticky(context.globalState),
-    migrateOutsideChangeHighlightsOff(context.globalState),
-  ]).then(
-    () => true,
-    () => false
-  );
+  const workspaceRoots = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [];
+  settingsMigrationReady = (async () => {
+    await migrateFlashDiffModeToSticky(context.globalState);
+    await migrateOutsideChangeHighlightsOff(context.globalState);
+    await migrateWorkspaceBookmarks(
+      context.globalState,
+      context.workspaceState,
+      SETTINGS_KEY,
+      workspaceRoots,
+      process.platform === 'win32'
+    );
+    return true;
+  })().catch(() => false);
   void resolveGitPath().then((gitPath) => {
     if (gitPath !== syncGitPath) {
       syncGitPath = gitPath;
@@ -3466,10 +3477,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(statusBarItem);
   // Bookmarks follow files and folders moved or renamed in a file list.
   const followBookmarks = (moves: { from: string; to: string }[]) => {
-    const stored = context.globalState.get<Record<string, unknown>>('baSpecBrowser.settings', {}) ?? {};
-    const slashed = moves.map((m) => ({ from: m.from.replace(/\\/g, '/'), to: m.to.replace(/\\/g, '/') }));
-    const bookmarks = followMovesInBookmarks(stored.bookmarks, makeMover(slashed, process.platform === 'win32'));
-    if (bookmarks) void saveUserSettings(context, { ...stored, bookmarks });
+    void settingsMigrationReady.then(() => {
+      const current = readSettings(context);
+      const slashed = moves.map((m) => ({ from: m.from.replace(/\\/g, '/'), to: m.to.replace(/\\/g, '/') }));
+      const bookmarks = followMovesInBookmarks(current.bookmarks, makeMover(slashed, process.platform === 'win32'));
+      if (bookmarks) void saveUserSettings(context, { ...current, bookmarks });
+    });
   };
   moveFollowers.add(followBookmarks);
   context.subscriptions.push({ dispose: () => moveFollowers.delete(followBookmarks) });
@@ -3884,7 +3897,10 @@ export function activate(context: vscode.ExtensionContext) {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (target) await openSpecFileInNewTab(context, target, relPath, headingSlug, { forceNewTab: true });
     },
-    getSettings: () => readSettings(context),
+    getSettings: async () => {
+      await settingsMigrationReady;
+      return readSettings(context);
+    },
     saveSettings: (settings) => saveUserSettings(context, settings),
     saveExpandedDirs: (dirs) => saveExpandedDirs(context, dirs),
     getWorkspaceRoot: () => sidebarRoot(),
