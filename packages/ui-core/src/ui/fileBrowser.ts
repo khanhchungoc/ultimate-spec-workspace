@@ -30,11 +30,13 @@ import {
 import { foldSticky, middleTruncate, stickyChain, treeLabelHtml, treeMiddleLabelHtml } from './treeNames.ts';
 import { animateFolderCollapse, animateFolderExpand } from './motion.ts';
 import {
+  computeCollapseMinHeight,
   getDirectParentDir,
   findDirNode,
   isTreeDirCollapsed,
   maxTreeDepth,
   restoreExpandedDirs,
+  shrinkCollapseMinHeight,
 } from './treeScroll.ts';
 import {
   UPDATING_WINDOW_MS,
@@ -160,7 +162,8 @@ export interface FileBrowserController {
   setFolderDrillDownMode?(enabled: boolean): void;
   /** Expand a folder and its ancestors, persist, re-render, and scroll it into view. */
   revealFolder(relPath: string): void;
-  setExpandedDirs(dirs: readonly string[] | undefined): void;
+  /** Returns true if the expanded folder set actually changed. */
+  setExpandedDirs(dirs: readonly string[] | undefined): boolean;
   setFileSort?(sort: 'name' | 'updated'): void;
   setHiddenPaths?(paths: readonly string[] | undefined): void;
   setGitChanges?(changes: readonly GitWorkingChange[]): void;
@@ -1488,6 +1491,65 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }).observe(treeEl);
   }
 
+  // Temporary bottom min-height on `.sb-tree-inner` so collapsing a long folder
+  // while scrolled down does not let the browser clamp `scrollTop` and pull the
+  // collapsed folder downward. Shrinks and clears as the user scrolls back up.
+  let collapseMinHeight = 0;
+
+  function getTreePaddingY(): number {
+    const view = doc.defaultView;
+    if (!view || typeof view.getComputedStyle !== 'function') return 0;
+    const cs = view.getComputedStyle(treeEl);
+    const top = Number.parseFloat(cs.paddingTop) || 0;
+    const bottom = Number.parseFloat(cs.paddingBottom) || 0;
+    return top + bottom;
+  }
+
+  function applyCollapseMinHeight() {
+    const innerEl = treeEl.firstElementChild as HTMLElement | null;
+    if (!innerEl) return;
+    innerEl.style.minHeight = collapseMinHeight > 0 ? `${collapseMinHeight}px` : '';
+  }
+
+  function clearCollapseMinHeight() {
+    if (collapseMinHeight === 0) return;
+    collapseMinHeight = 0;
+    applyCollapseMinHeight();
+  }
+
+  function pinScrollBeforeCollapse(childrenEl: HTMLElement | null) {
+    const collapsedHeight = childrenEl
+      ? Math.max(childrenEl.scrollHeight || 0, childrenEl.getBoundingClientRect?.().height || 0)
+      : 0;
+    const next = computeCollapseMinHeight({
+      scrollTop: treeEl.scrollTop,
+      clientHeight: treeEl.clientHeight,
+      scrollHeight: treeEl.scrollHeight,
+      collapsedHeight,
+      treePaddingY: getTreePaddingY(),
+      currentMinHeight: collapseMinHeight,
+    });
+    if (next !== collapseMinHeight) {
+      collapseMinHeight = next;
+      applyCollapseMinHeight();
+    }
+  }
+
+  function syncCollapseMinHeightOnScroll() {
+    if (collapseMinHeight <= 0) return;
+    const next = shrinkCollapseMinHeight({
+      scrollTop: treeEl.scrollTop,
+      clientHeight: treeEl.clientHeight,
+      treePaddingY: getTreePaddingY(),
+      currentMinHeight: collapseMinHeight,
+    });
+    if (next !== collapseMinHeight) {
+      collapseMinHeight = next;
+      applyCollapseMinHeight();
+      treeScrollbar?.sync();
+    }
+  }
+
   function render(expandedDirPath?: string) {
     // While a name is typed in the list, wait: re-rendering would drop it (it re-renders when done).
     if (manage?.isEditing()) return;
@@ -1683,6 +1745,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           : treeHtml;
     const prevScrollTop = treeEl.scrollTop;
     treeEl.innerHTML = `<div class="sb-tree-inner">${body}</div>`;
+    applyCollapseMinHeight();
     if (treeEl.scrollTop !== prevScrollTop) treeEl.scrollTop = prevScrollTop;
     if (isDrillDown) hideSticky();
     applyIndent();
@@ -1697,7 +1760,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const childrenEl = treeEl.querySelector(
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
       ) as HTMLElement | null;
-      animateFolderExpand(childrenEl);
+      animateFolderExpand(childrenEl, {
+        onComplete: () => {
+          updateSticky();
+          treeScrollbar?.sync();
+        },
+      });
     }
     lastStickyKey = '';
     updateSticky();
@@ -1847,6 +1915,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const childrenEl = treeEl.querySelector(
       `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
     ) as HTMLElement | null;
+    pinScrollBeforeCollapse(childrenEl);
     animateFolderCollapse(childrenEl, () => {
       if (inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath)) {
         render();
@@ -1862,7 +1931,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const childrenEl = treeEl.querySelector(
         `.sb-tree-children[data-hidden-children="${CSS.escape(dirPath)}"]`
       ) as HTMLElement | null;
-      animateFolderExpand(childrenEl);
+      animateFolderExpand(childrenEl, {
+        onComplete: () => {
+          updateSticky();
+          treeScrollbar?.sync();
+        },
+      });
       return;
     }
     shownHiddenDirs.delete(dirPath);
@@ -1874,6 +1948,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const childrenEl = treeEl.querySelector(
       `.sb-tree-children[data-hidden-children="${CSS.escape(dirPath)}"]`
     ) as HTMLElement | null;
+    pinScrollBeforeCollapse(childrenEl);
     animateFolderCollapse(childrenEl, () => {
       if (!shownHiddenDirs.has(dirPath)) {
         render();
@@ -1897,6 +1972,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       browseForward.length = 0;
     }
     currentBrowseDir = clean;
+    clearCollapseMinHeight();
     updateCollapseAllButton();
     render();
     treeEl.scrollTop = 0;
@@ -2065,6 +2141,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   collapseAllBtnEl.addEventListener('click', () => {
+    clearCollapseMinHeight();
     const dirs = activeCollapseDirPaths();
     const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
@@ -2138,6 +2215,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     nodes.reduce((n, node) => n + 1 + countNodes(node.children ?? []), 0);
 
   function onFilterChanged() {
+    clearCollapseMinHeight();
     filterClearEl.hidden = searchEl.value === '';
     if (filterTimer) clearTimeout(filterTimer);
     if (countNodes(cachedTree) < SLOW_TREE_NODES) {
@@ -2178,6 +2256,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     'scroll',
     () => {
       stickyAll = false;
+      syncCollapseMinHeightOnScroll();
       updateSticky();
     },
     { passive: true }
@@ -2484,9 +2563,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
     },
     setExpandedDirs(dirs) {
+      const next = restoreExpandedDirs(dirs);
+      let changed = next.size !== expandedDirs.size;
+      if (!changed) {
+        for (const dir of next) {
+          if (!expandedDirs.has(dir)) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) return false;
       expandedDirs.clear();
-      for (const dir of restoreExpandedDirs(dirs)) expandedDirs.add(dir);
+      for (const dir of next) expandedDirs.add(dir);
       updateCollapseAllButton();
+      return true;
     },
     recordActivity,
     recordActivityBatch,

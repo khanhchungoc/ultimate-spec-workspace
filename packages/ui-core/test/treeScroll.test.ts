@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeCollapseMinHeight,
   findDirNode,
   getDirectParentDir,
   isTreeDirCollapsed,
   maxTreeDepth,
   restoreExpandedDirs,
+  shrinkCollapseMinHeight,
 } from '../src/ui/treeScroll.ts';
 import type { FileTreeNode } from '../src/adapter.ts';
 import { getFileTreeIconName, iconSvg } from '../src/ui/icons.ts';
@@ -21,8 +23,8 @@ test('getFileTreeIconName maps folders and file types to crisp icons', () => {
   assert.equal(getFileTreeIconName('mail/thread.eml'), 'mail');
   assert.equal(getFileTreeIconName('src/app.ts'), 'file-code');
   assert.equal(getFileTreeIconName('README'), 'file');
-  assert.match(iconSvg('folder', 13), /<svg /);
-  assert.match(iconSvg('folder-open', 13), /<svg /);
+  assert.match(iconSvg('folder', 13), /<svg [^>]*><path [^>]*fill="currentColor" stroke="none"\/>/);
+  assert.match(iconSvg('folder-open', 13), /<svg [^>]*><path [^>]*fill="currentColor" fill-opacity="0\.55" stroke="none"\/><path [^>]*fill="currentColor" stroke="none"\/>/);
 });
 
 test('getDirectParentDir returns direct parent folder path or empty for root files', () => {
@@ -76,4 +78,77 @@ test('findDirNode finds nested and lazy folders, not files or missing paths', ()
   assert.equal(findDirNode(lazyTree, 'node_modules')?.lazy, true);
   assert.equal(findDirNode(lazyTree, 'readme.md'), undefined);
   assert.equal(findDirNode(lazyTree, 'docs/missing'), undefined);
+});
+
+test('computeCollapseMinHeight reserves temporary bottom space only when collapse would clamp scrollTop', () => {
+  // Scrolled to 1000 in a 500px viewport; collapsing an 800px folder shrinks 2000 -> 1200 (< 1500).
+  assert.equal(
+    computeCollapseMinHeight({
+      scrollTop: 1000,
+      clientHeight: 500,
+      scrollHeight: 2000,
+      collapsedHeight: 800,
+      treePaddingY: 20,
+      currentMinHeight: 0,
+    }),
+    1480
+  );
+
+  // Plenty of tree remains below (2000 - 300 = 1700 >= 1500): no temporary space needed.
+  assert.equal(
+    computeCollapseMinHeight({
+      scrollTop: 1000,
+      clientHeight: 500,
+      scrollHeight: 2000,
+      collapsedHeight: 300,
+      treePaddingY: 20,
+      currentMinHeight: 0,
+    }),
+    0
+  );
+
+  // At scrollTop 0, nothing can clamp upward.
+  assert.equal(
+    computeCollapseMinHeight({
+      scrollTop: 0,
+      clientHeight: 500,
+      scrollHeight: 2000,
+      collapsedHeight: 800,
+      treePaddingY: 20,
+      currentMinHeight: 0,
+    }),
+    0
+  );
+});
+
+test('shrinkCollapseMinHeight releases temporary bottom space as the user scrolls up', () => {
+  assert.equal(
+    shrinkCollapseMinHeight({
+      scrollTop: 900,
+      clientHeight: 500,
+      treePaddingY: 20,
+      currentMinHeight: 1480,
+    }),
+    1380
+  );
+  // Scrolling down or staying put never expands the spacer.
+  assert.equal(
+    shrinkCollapseMinHeight({
+      scrollTop: 1000,
+      clientHeight: 500,
+      treePaddingY: 20,
+      currentMinHeight: 1380,
+    }),
+    1380
+  );
+  // Reaching the top clears the temporary space completely.
+  assert.equal(
+    shrinkCollapseMinHeight({
+      scrollTop: 0,
+      clientHeight: 500,
+      treePaddingY: 20,
+      currentMinHeight: 1380,
+    }),
+    0
+  );
 });
