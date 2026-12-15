@@ -287,4 +287,51 @@ test.describe('Ultimate Spec Browser E2E', () => {
 
     await expect(page.locator(`${HOST_SELECTOR} .sb-comments-all-resolved`)).toBeVisible();
   });
+
+  test('i. @viewer @editor removes add-new-row bar, moves empty-area clicks to nearest line end, and adds lines via (+) or Enter', async ({
+    page,
+  }) => {
+    await expect(page.locator(`${HOST_SELECTOR} .sb-insert-line`)).toHaveCount(0);
+
+    const firstParagraph = page
+      .locator(`${HOST_SELECTOR} .sb-block[data-block-type="paragraph"]:not(.sb-diff-block)`)
+      .first();
+    await firstParagraph.scrollIntoViewIfNeeded();
+    const docBox = await page.locator(`${HOST_SELECTOR} #sb-doc`).boundingBox();
+    const paraBox = await firstParagraph.boundingBox();
+    expect(docBox).not.toBeNull();
+    expect(paraBox).not.toBeNull();
+    if (!docBox || !paraBox) return;
+
+    // Click in the empty right padding of #sb-doc aligned with the last line of the first paragraph.
+    const emptyX = Math.min(docBox.x + docBox.width - 4, paraBox.x + paraBox.width + 8);
+    const emptyY = paraBox.y + paraBox.height - 6;
+    await page.mouse.click(emptyX, emptyY);
+
+    await expect(page.locator(`${HOST_SELECTOR} .sb-insert-draft`)).toHaveCount(0);
+    await expect(firstParagraph).toHaveClass(/sb-editing/);
+
+    const caretAtEnd = await firstParagraph.evaluate((el) => {
+      const editable = el.querySelector('.sb-seamless-editable');
+      const sel = window.getSelection();
+      if (!editable || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+      const range = sel.getRangeAt(0);
+      if (!editable.contains(range.startContainer)) return false;
+      const after = document.createRange();
+      after.setStart(range.startContainer, range.startOffset);
+      after.setEnd(editable, editable.childNodes.length);
+      return after.toString().trim().length === 0;
+    });
+    expect(caretAtEnd).toBe(true);
+
+    // Pressing Enter from the end of the line opens a new draft line below.
+    await page.keyboard.press('Enter');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-insert-draft`)).toHaveCount(1);
+
+    // Clicking the left (+) button also opens a new draft line.
+    await firstParagraph.hover();
+    const addBtn = firstParagraph.locator('.sb-section-add-btn');
+    await addBtn.click({ force: true });
+    await expect(page.locator(`${HOST_SELECTOR} .sb-insert-draft`)).toHaveCount(1);
+  });
 });

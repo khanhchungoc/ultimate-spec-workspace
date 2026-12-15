@@ -4,7 +4,6 @@ const UI_CHROME_CLASSES = [
   'sb-collapse-btn',
   'sb-left-tab',
   'sb-left-tab-grip',
-  'sb-insert-line',
   'sb-raw-textarea',
   'sb-editor-toolbar',
   'sb-diagram-bar',

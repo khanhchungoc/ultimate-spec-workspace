@@ -4,7 +4,7 @@ import type { CrossBlockBoundaryEdit } from '../markdown/crossBlockEdit.ts';
 import type { ActiveInlineFormats, InlineFormatCommand } from './actionBar.ts';
 
 export const UI_CHROME_SELECTOR =
-  '.sb-block-gutter, .sb-insert-line, .sb-collapse-btn, .sb-heading-copy-btn, .sb-comment-body-badge, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-table-insert-marker, .sb-diagram-floating-toolbar, .sb-raw-textarea, .sb-editor-toolbar, .sb-diff-header, .sb-gherkin-actions, .sb-diagram-lazy-header';
+  '.sb-block-gutter, .sb-collapse-btn, .sb-heading-copy-btn, .sb-comment-body-badge, .sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-table-insert-marker, .sb-diagram-floating-toolbar, .sb-raw-textarea, .sb-editor-toolbar, .sb-diff-header, .sb-gherkin-actions, .sb-diagram-lazy-header';
 
 const START_TO_START = 0;
 const START_TO_END = 1;
