@@ -63,6 +63,7 @@ import {
   noMatchHtml,
   reviewCountPillHtml,
 } from './fileBrowserChrome.ts';
+import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 
 /**
  * The file browser: header, filter, frozen folder rows, tree, outline pane
@@ -1434,78 +1435,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
-  // ---- VS Code-style transparent overlay scrollbar (zero reserved horizontal width) ----
-  let scrollHideTimer: ReturnType<typeof setTimeout> | null = null;
-  const MIN_SCROLL_THUMB_PX = 24;
-
-  function syncOverlayScrollbar() {
-    if (!scrollbarEl || !scrollbarThumbEl) return;
-    const viewH = treeEl.clientHeight;
-    const contentH = treeEl.scrollHeight;
-    if (viewH <= 0 || contentH <= viewH + 1) {
-      scrollbarEl.hidden = true;
-      return;
-    }
-    scrollbarEl.hidden = false;
-    const thumbH = Math.max(MIN_SCROLL_THUMB_PX, Math.round((viewH / contentH) * viewH));
-    const maxScroll = Math.max(1, contentH - viewH);
-    const maxTop = Math.max(0, viewH - thumbH);
-    const thumbTop = Math.round((treeEl.scrollTop / maxScroll) * maxTop);
-    scrollbarThumbEl.style.height = `${thumbH}px`;
-    scrollbarThumbEl.style.transform = `translateY(${thumbTop}px)`;
-  }
-
-  function flashOverlayScrollbar() {
-    syncOverlayScrollbar();
-    if (!scrollbarEl || scrollbarEl.hidden) return;
-    scrollbarEl.classList.add('is-scrolling');
-    if (scrollHideTimer) clearTimeout(scrollHideTimer);
-    scrollHideTimer = setTimeout(() => {
-      scrollHideTimer = null;
-      scrollbarEl.classList.remove('is-scrolling');
-    }, 800);
-  }
-
-  if (scrollbarEl && scrollbarThumbEl) {
-    let dragStartY = 0;
-    let dragStartScrollTop = 0;
-    let draggingThumb = false;
-    scrollbarThumbEl.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      draggingThumb = true;
-      dragStartY = e.clientY;
-      dragStartScrollTop = treeEl.scrollTop;
-      scrollbarEl.classList.add('is-dragging');
-      scrollbarThumbEl.setPointerCapture?.(e.pointerId);
-    });
-    scrollbarThumbEl.addEventListener('pointermove', (e) => {
-      if (!draggingThumb) return;
-      const viewH = treeEl.clientHeight;
-      const contentH = treeEl.scrollHeight;
-      const thumbH = Math.max(MIN_SCROLL_THUMB_PX, Math.round((viewH / contentH) * viewH));
-      const maxTop = Math.max(1, viewH - thumbH);
-      const maxScroll = Math.max(0, contentH - viewH);
-      const deltaY = e.clientY - dragStartY;
-      treeEl.scrollTop = Math.max(0, Math.min(maxScroll, dragStartScrollTop + (deltaY / maxTop) * maxScroll));
-    });
-    const endThumbDrag = (e: PointerEvent) => {
-      if (!draggingThumb) return;
-      draggingThumb = false;
-      scrollbarEl.classList.remove('is-dragging');
-      scrollbarThumbEl.releasePointerCapture?.(e.pointerId);
-    };
-    scrollbarThumbEl.addEventListener('pointerup', endThumbDrag);
-    scrollbarThumbEl.addEventListener('pointercancel', endThumbDrag);
-  }
+  const treeScrollbar =
+    scrollbarEl && scrollbarThumbEl
+      ? attachOverlayScrollbar({
+          scroller: treeEl,
+          trackEl: scrollbarEl,
+          thumbEl: scrollbarThumbEl,
+        })
+      : null;
 
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       applyIndent();
       syncMiddleTruncation();
       updateSticky();
-      syncOverlayScrollbar();
+      treeScrollbar?.sync();
     }).observe(treeEl);
   }
 
@@ -1722,7 +1666,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     lastStickyKey = '';
     updateSticky();
-    syncOverlayScrollbar();
+    treeScrollbar?.sync();
   }
 
   /** Reads an opened lazy folder (dependency / build folder) one level, then redraws. */
@@ -2200,7 +2144,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     () => {
       stickyAll = false;
       updateSticky();
-      flashOverlayScrollbar();
     },
     { passive: true }
   );
