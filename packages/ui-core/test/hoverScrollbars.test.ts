@@ -21,3 +21,15 @@ test('file browser sidebar, spec viewer tab, and right outline sidebar hide scro
   );
   assert.doesNotMatch(css, /transition[^;]*scrollbar-color/);
 });
+
+test('wide code blocks inside .sb-doc always show a visible horizontal scrollbar', () => {
+  assert.match(
+    css,
+    /\.sb-doc\s*\{[^}]*--sb-scrollbar-thumb:\s*var\(--sb-scrollbar-active-thumb\);[^}]*scrollbar-color:\s*var\(--sb-scrollbar-thumb\)\s+transparent;/
+  );
+  assert.match(
+    css,
+    /\.spec-code\s*\{[^}]*overflow-x:\s*auto;[^}]*--sb-scrollbar-thumb:\s*var\(--sb-muted\);[^}]*scrollbar-width:\s*thin;[^}]*scrollbar-color:\s*var\(--sb-scrollbar-thumb\)\s+transparent;/
+  );
+});
+

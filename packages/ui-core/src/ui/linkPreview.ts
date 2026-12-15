@@ -23,8 +23,8 @@ export interface LinkPreviewCallbacks {
   onPreviewBinaryInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   onPreviewDiagramInModal?: (bodyEl: HTMLElement, relPath: string) => Promise<(() => void) | void>;
   mountDiagrams?: (containerEl: HTMLElement, markdown: string, basePath: string) => (() => void) | void;
-  /** Runs after rendered Markdown lands in a preview body (e.g. to size tables like the main view). */
-  afterRender?: (containerEl: HTMLElement, markdown: string) => void;
+  /** Runs after rendered Markdown lands in a preview body (e.g. to size tables and enhance images). */
+  afterRender?: (containerEl: HTMLElement, markdown: string, targetPath?: string) => void;
   /** Lets the toolbar's Edit Link button open the host's link editor for this anchor. */
   onEditLink?: (anchor: HTMLAnchorElement) => void;
   /** Copies text (e.g. bottom-sheet file path) to the clipboard. */
@@ -85,7 +85,7 @@ async function mountLinkPreviewBody(
     bodyEl.querySelectorAll<HTMLInputElement>('input.spec-task-check').forEach((box) => {
       box.disabled = true;
     });
-    callbacks.afterRender?.(bodyEl, sourceMarkdown);
+    callbacks.afterRender?.(bodyEl, sourceMarkdown, parsed.targetPath);
     return callbacks.mountDiagrams?.(bodyEl, sourceMarkdown, parsed.targetPath);
   }
 
@@ -349,6 +349,7 @@ export function createLinkActionController(
 
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
+          if (doc.querySelector?.('.sb-lightbox-backdrop')) return;
           closeModal(true);
           return;
         }
