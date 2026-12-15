@@ -13,6 +13,8 @@ export interface GitWorkingChange {
   path: string;
   status: GitChangeStatus;
   staged: boolean;
+  repoRoot?: string;
+  repoName?: string;
 }
 
 const CONFLICT_CODES = new Set(['UU', 'AA', 'DD', 'AU', 'UA', 'DU', 'UD']);

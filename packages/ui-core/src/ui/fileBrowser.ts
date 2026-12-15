@@ -1,5 +1,14 @@
 import type { FileOp, FileOpResult, FileTreeNode, GitCommitAndPushResult, GitDiscardResult, GitSetupState, GitWorkingChange } from '../adapter.ts';
-import { compactSingleChildDirs, filterTreeByGitChanges, formatCompactMtime, gitStatusToMarkerKind, sortTreeNodes } from './fileTreeFilter.ts';
+import {
+  compactSingleChildDirs,
+  filterTreeByGitChanges,
+  formatCompactMtime,
+  gitStatusToMarkerKind,
+  groupGitChangesByRepo,
+  sortTreeNodes,
+  unwrapRepoRootNodes,
+  type GitRepoChangeGroup,
+} from './fileTreeFilter.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
 import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
@@ -84,9 +93,9 @@ export interface FileBrowserHost {
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
-  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
-  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
-  discardChanges?(path?: string): Promise<GitDiscardResult>;
+  suggestCommitMessage?(repoRoot?: string): Promise<{ message: string; error?: string }>;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string; repoRoot?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string, repoRoot?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
   saveFileSort?(sort: 'name' | 'updated'): void;
   saveHiddenPaths?(paths: string[]): void;
@@ -243,8 +252,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-tree-wrap">
       <div class="sb-fb-changes-bar" hidden>
         <div class="sb-fb-changes-bar-actions">
+          <span class="sb-fb-repos-summary" hidden></span>
           <button class="sb-btn sb-btn-compact primary sb-fb-commit-push-btn" type="button" title="Auto-generate commit message (via Source Control), stage all, commit & push" aria-label="Commit & Push">${iconSvg('upload', 13)}<span>Commit &amp; Push</span></button>
-          <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}<span>Discard</span></button>
+          <button class="sb-btn sb-btn-compact sb-fb-discard-all-btn" type="button" title="Discard all uncommitted changes" aria-label="Discard all uncommitted changes">${iconSvg('undo', 13)}</button>
           <button class="sb-btn sb-btn-compact sb-fb-sort-btn" type="button" aria-label="Order by updated time" aria-pressed="false" title="Order by updated time">${iconSvg('clock', 14)}</button>
         </div>
         <div class="sb-fb-conflict-notice" role="status" hidden>${iconSvg('git-conflict', 13)}<span></span></div>
@@ -322,6 +332,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const changesCountEl = el.querySelector('.sb-fb-changes-count') as HTMLElement;
   const sortBtnEl = el.querySelector('.sb-fb-sort-btn') as HTMLButtonElement;
   const changesBarEl = el.querySelector('.sb-fb-changes-bar') as HTMLElement;
+  const reposSummaryEl = el.querySelector('.sb-fb-repos-summary') as HTMLElement;
   const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
   const discardAllBtnEl = el.querySelector('.sb-fb-discard-all-btn') as HTMLButtonElement;
   const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
@@ -537,9 +548,19 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return n;
   }
 
+  const collapsedRepos = new Set<string>();
+  let gitRepoGroups: GitRepoChangeGroup[] = [];
+  let commitRepoInFlight: string | null = null;
+  let discardRepoInFlight: string | null = null;
+
+  function isMultiRepoChanges(): boolean {
+    return gitRepoGroups.length >= 2;
+  }
+
   function syncChangesUi() {
     const count = gitChangesMap.size;
     const conflicts = conflictCount();
+    const multiRepo = isMultiRepoChanges();
     changesCountEl.textContent = String(count);
     changesCountEl.dataset.zero = String(count === 0);
     allBtnEl.setAttribute('aria-pressed', String(!changesOnly));
@@ -550,13 +571,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     changesBarEl.hidden =
       !changesOnly ||
       count === 0 ||
-      (!host.commitAndPush && !host.discardChanges && !host.getFileMtimes && conflicts === 0);
-    commitPushBtnEl.hidden = conflicts > 0 || !host.commitAndPush;
+      (!multiRepo && !host.commitAndPush && !host.discardChanges && !host.getFileMtimes && conflicts === 0);
+    reposSummaryEl.hidden = !multiRepo;
+    if (multiRepo) {
+      reposSummaryEl.textContent = `${gitRepoGroups.length} repositories`;
+    }
+    commitPushBtnEl.hidden = multiRepo || conflicts > 0 || !host.commitAndPush;
     commitPushBtnEl.disabled = commitInFlight || discardInFlight || conflicts > 0;
-    discardAllBtnEl.hidden = !host.discardChanges;
+    discardAllBtnEl.hidden = multiRepo || !host.discardChanges;
     discardAllBtnEl.disabled = commitInFlight || discardInFlight;
-    conflictNoticeEl.hidden = conflicts === 0;
-    if (conflicts > 0) {
+    discardAllBtnEl.setAttribute('aria-busy', String(discardInFlight && !discardRepoInFlight));
+    conflictNoticeEl.hidden = multiRepo || conflicts === 0;
+    if (!multiRepo && conflicts > 0) {
       const span = conflictNoticeEl.querySelector('span');
       if (span) span.textContent = `Resolve ${conflicts} ${conflicts === 1 ? 'conflict' : 'conflicts'} to commit`;
     }
@@ -565,7 +591,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function gitChangesKey(changes: readonly GitWorkingChange[]): string {
     if (changes.length === 0) return '';
     return changes
-      .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}`)
+      .map((c) => `${c.path}\0${c.status}\0${c.staged ? '1' : '0'}\0${c.repoRoot ?? ''}\0${c.repoName ?? ''}`)
       .sort()
       .join('\n');
   }
@@ -584,6 +610,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         gitDirSet.add(parts.slice(0, i).join('/'));
       }
     }
+    gitRepoGroups = groupGitChangesByRepo(gitChangesMap.values());
     syncChangesUi();
     if (changesOnly) {
       render();
@@ -715,8 +742,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   });
 
-  function fallbackCommitMessage(): string {
-    const paths = Array.from(gitChangesMap.keys());
+  function fallbackCommitMessage(repoRoot?: string): string {
+    const paths = repoRoot
+      ? Array.from(gitChangesMap.values())
+          .filter((c) => (c.repoRoot ?? '') === repoRoot)
+          .map((c) => c.path)
+      : Array.from(gitChangesMap.keys());
     if (paths.length === 0) return 'Update specs';
     if (paths.length === 1) {
       const name = paths[0].split('/').pop() || paths[0];
@@ -725,17 +756,22 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return `Update ${paths.length} files`;
   }
 
-  commitPushBtnEl.addEventListener('click', () => {
-    if (!host.commitAndPush || commitInFlight) return;
+  function runCommitAndPush(repoRoot?: string, repoName?: string) {
+    if (!host.commitAndPush || commitInFlight || discardInFlight) return;
     commitInFlight = true;
-    commitPushBtnEl.disabled = true;
-    const labelEl = commitPushBtnEl.querySelector('span');
+    commitRepoInFlight = repoRoot ?? null;
+    syncChangesUi();
+    if (isMultiRepoChanges()) render();
+    const labelEl = !repoRoot ? commitPushBtnEl.querySelector('span') : null;
     if (labelEl) labelEl.textContent = 'Preparing…';
+    const changeCount = repoRoot
+      ? (gitRepoGroups.find((g) => g.repoRoot === repoRoot)?.totalCount ?? gitChangesMap.size)
+      : gitChangesMap.size;
     void (async () => {
       try {
-        let initialMessage = fallbackCommitMessage();
+        let initialMessage = fallbackCommitMessage(repoRoot);
         if (host.suggestCommitMessage) {
-          const suggested = await host.suggestCommitMessage().catch(() => null);
+          const suggested = await host.suggestCommitMessage(repoRoot).catch(() => null);
           if (suggested?.error) {
             host.showNotice?.(suggested.error);
             return;
@@ -746,19 +782,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         }
         const message = await showCommitDialog(el, {
           initialMessage,
-          changeCount: gitChangesMap.size,
+          changeCount,
+          repoName,
         });
         if (!message) return;
         if (labelEl) labelEl.textContent = 'Committing…';
-        const res = await host.commitAndPush!({ message });
+        const res = await host.commitAndPush!({ message, ...(repoRoot ? { repoRoot } : {}) });
+        const scopeSuffix = repoName ? ` (${repoName})` : '';
         if (res.committed && res.pushed) {
-          host.showNotice?.(`Committed & pushed${res.message ? `: ${res.message}` : ''}`);
+          host.showNotice?.(`Committed & pushed${scopeSuffix}${res.message ? `: ${res.message}` : ''}`);
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.committed && res.noRemote) {
-          host.showNotice?.(`Saved version locally${res.message ? `: ${res.message}` : ''} (no remote connected)`);
+          host.showNotice?.(
+            `Saved version locally${scopeSuffix}${res.message ? `: ${res.message}` : ''} (no remote connected)`
+          );
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.committed && !res.pushed) {
-          host.showNotice?.(`Committed locally, push failed: ${res.error ?? 'unknown error'}`);
+          host.showNotice?.(`Committed locally${scopeSuffix}, push failed: ${res.error ?? 'unknown error'}`);
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
         } else if (res.error) {
           host.showNotice?.(res.error);
@@ -767,23 +807,36 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         host.showNotice?.(`Commit & Push failed: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         commitInFlight = false;
+        commitRepoInFlight = null;
         syncChangesUi();
         if (labelEl) labelEl.textContent = 'Commit & Push';
+        if (isMultiRepoChanges() && changesOnly) render();
       }
     })();
+  }
+
+  commitPushBtnEl.addEventListener('click', () => {
+    const singleRepo = gitRepoGroups.length === 1 && gitRepoGroups[0].repoRoot ? gitRepoGroups[0].repoRoot : undefined;
+    runCommitAndPush(singleRepo);
   });
 
-  function runDiscardChanges(targetPath?: string) {
+  function runDiscardChanges(targetPath?: string, repoRoot?: string, repoName?: string) {
     if (!host.discardChanges || discardInFlight || commitInFlight) return;
     discardInFlight = true;
+    discardRepoInFlight = repoRoot ?? null;
     syncChangesUi();
-    const labelEl = discardAllBtnEl.querySelector('span');
-    if (!targetPath && labelEl) labelEl.textContent = 'Discarding…';
+    if (isMultiRepoChanges()) render();
     void host
-      .discardChanges(targetPath)
+      .discardChanges(targetPath, repoRoot)
       .then((res) => {
         if (res.discarded) {
-          host.showNotice?.(targetPath ? `Discarded changes in ${targetPath}` : 'Discarded all uncommitted changes');
+          host.showNotice?.(
+            targetPath
+              ? `Discarded changes in ${targetPath}`
+              : repoName
+                ? `Discarded all uncommitted changes in ${repoName}`
+                : 'Discarded all uncommitted changes'
+          );
           if (host.getGitStatus) void host.getGitStatus().then(applyGitChanges).catch(() => {});
           void reload();
         } else if (res.error) {
@@ -795,12 +848,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       })
       .finally(() => {
         discardInFlight = false;
+        discardRepoInFlight = null;
         syncChangesUi();
-        if (labelEl) labelEl.textContent = 'Discard';
+        if (isMultiRepoChanges() && changesOnly) render();
       });
   }
 
-  discardAllBtnEl.addEventListener('click', () => runDiscardChanges());
+  discardAllBtnEl.addEventListener('click', () => {
+    const singleRepo = gitRepoGroups.length === 1 && gitRepoGroups[0].repoRoot ? gitRepoGroups[0].repoRoot : undefined;
+    runDiscardChanges(undefined, singleRepo);
+  });
 
   if (host.getGitSetupState) void refreshGitSetupState();
   if (host.getGitStatus) {
@@ -1503,7 +1560,68 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     let viewTree = mergeDeletedFiles(cachedTree, [...deletedSet]);
     let conflictsHtml = '';
     let hasNonConflictChanges = false;
-    if (changesOnly) {
+    let multiRepoHtml = '';
+    if (changesOnly && isMultiRepoChanges()) {
+      const sections: string[] = [];
+      for (const group of gitRepoGroups) {
+        const isCollapsed = collapsedRepos.has(group.repoRoot);
+        const repoLabel = group.repoName || group.repoRoot || 'Repository';
+        const escRoot = escapeHtml(group.repoRoot);
+        const escName = escapeHtml(repoLabel);
+        let groupConflictsHtml = '';
+        if (group.conflictPaths.size > 0) {
+          const conflictNodes: FileTreeNode[] = [];
+          for (const p of group.conflictPaths) {
+            const name = p.split('/').pop() || p;
+            conflictNodes.push({ name, path: p, kind: 'file' });
+          }
+          const sortedConflicts =
+            sortMode === 'updated'
+              ? sortTreeNodes(conflictNodes, 'updated', fileMtimes, renderedMtimes)
+              : conflictNodes;
+          const rowsHtml = renderTree(sortedConflicts, searchEl.value);
+          if (rowsHtml) {
+            groupConflictsHtml = `<div class="sb-fb-conflicts-group"><div class="sb-fb-section-header is-conflict">Merge Conflicts (${group.conflictPaths.size})</div>${rowsHtml}</div>`;
+          }
+        }
+        let repoTree = filterTreeByGitChanges(viewTree, group.normalPaths);
+        repoTree = unwrapRepoRootNodes(repoTree, group.repoName);
+        if (sortMode === 'updated') {
+          repoTree = sortTreeNodes(repoTree, 'updated', fileMtimes, renderedMtimes);
+        }
+        repoTree = compactSingleChildDirs(repoTree);
+        const rowsHtml = renderTree(repoTree, searchEl.value);
+        const bodyHtml = `${groupConflictsHtml}${rowsHtml}`;
+        if (searchEl.value.trim() && !bodyHtml) continue;
+
+        const busy = commitInFlight || discardInFlight;
+        const isCommittingThis = commitInFlight && commitRepoInFlight === group.repoRoot;
+        const isDiscardingThis = discardInFlight && discardRepoInFlight === group.repoRoot;
+        const commitBtnHtml =
+          group.conflictPaths.size > 0
+            ? `<span class="sb-fb-repo-conflict" title="Resolve ${group.conflictPaths.size} ${group.conflictPaths.size === 1 ? 'conflict' : 'conflicts'} in ${escName} to commit">${iconSvg('git-conflict', 12)}<span>${group.conflictPaths.size}</span></span>`
+            : host.commitAndPush
+              ? `<button class="sb-btn sb-btn-compact primary sb-fb-repo-commit-btn" type="button" data-repo-commit="${escRoot}" data-repo-name="${escName}" title="Commit &amp; Push ${escName}" aria-label="Commit &amp; Push ${escName}"${busy ? ' disabled' : ''}>${iconSvg('upload', 12)}<span>${isCommittingThis ? '…' : 'Commit'}</span></button>`
+              : '';
+        const discardBtnHtml = host.discardChanges
+          ? `<button class="sb-btn sb-btn-compact sb-fb-repo-discard-btn" type="button" data-repo-discard="${escRoot}" data-repo-name="${escName}" title="Discard all uncommitted changes in ${escName}" aria-label="Discard changes in ${escName}" aria-busy="${String(isDiscardingThis)}"${busy ? ' disabled' : ''}>${iconSvg('undo', 12)}</button>`
+          : '';
+        sections.push(
+          `<div class="sb-fb-repo-group" data-repo-group="${escRoot}">` +
+            `<div class="sb-fb-repo-header">` +
+              `<button class="sb-fb-repo-toggle" type="button" data-repo-toggle="${escRoot}" aria-expanded="${String(!isCollapsed)}">` +
+                `${treeChevronHtml(!isCollapsed)}` +
+                `<span class="sb-fb-repo-name" title="${escName}">${escName}</span>` +
+                `<span class="sb-fb-repo-count">${group.totalCount}</span>` +
+              `</button>` +
+              `<div class="sb-fb-repo-actions">${commitBtnHtml}${discardBtnHtml}</div>` +
+            `</div>` +
+            `<div class="sb-fb-repo-body"${isCollapsed ? ' hidden' : ''}>${bodyHtml}</div>` +
+          `</div>`
+        );
+      }
+      multiRepoHtml = sections.join('');
+    } else if (changesOnly) {
       const conflictPaths = new Set<string>();
       const normalPaths = new Set<string>();
       for (const [p, c] of gitChangesMap) {
@@ -1589,7 +1707,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return `${barHtml}${rowsHtml || '<div class="sb-tree-empty" role="status">This folder is empty.</div>'}`;
     }
 
-    let treeHtml = isDrillDown ? renderDrillDownView(viewTree) : renderTree(viewTree, searchEl.value);
+    let treeHtml =
+      changesOnly && isMultiRepoChanges()
+        ? multiRepoHtml
+        : isDrillDown
+          ? renderDrillDownView(viewTree)
+          : renderTree(viewTree, searchEl.value);
     if (conflictsHtml) {
       const changesSection =
         treeHtml && hasNonConflictChanges
@@ -2142,16 +2265,38 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   treeEl.addEventListener('click', (e) => {
+    const rawTarget = e.target as HTMLElement;
+    const repoToggleBtn = rawTarget.closest('[data-repo-toggle]') as HTMLElement | null;
+    if (repoToggleBtn && repoToggleBtn.dataset.repoToggle !== undefined) {
+      e.stopPropagation();
+      const repoRoot = repoToggleBtn.dataset.repoToggle;
+      if (collapsedRepos.has(repoRoot)) collapsedRepos.delete(repoRoot);
+      else collapsedRepos.add(repoRoot);
+      render();
+      return;
+    }
+    const repoCommitBtn = rawTarget.closest('[data-repo-commit]') as HTMLElement | null;
+    if (repoCommitBtn && repoCommitBtn.dataset.repoCommit !== undefined) {
+      e.stopPropagation();
+      runCommitAndPush(repoCommitBtn.dataset.repoCommit, repoCommitBtn.dataset.repoName);
+      return;
+    }
+    const repoDiscardBtn = rawTarget.closest('[data-repo-discard]') as HTMLElement | null;
+    if (repoDiscardBtn && repoDiscardBtn.dataset.repoDiscard !== undefined) {
+      e.stopPropagation();
+      runDiscardChanges(undefined, repoDiscardBtn.dataset.repoDiscard, repoDiscardBtn.dataset.repoName);
+      return;
+    }
     if (handleDiscardClick(e)) return;
     if (handleCopyMdClick(e)) return;
-    const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
+    const noteBtn = rawTarget.closest('[data-add-file-note]') as HTMLElement | null;
     if (noteBtn?.dataset.addFileNote) {
       e.stopPropagation();
       requestFileNote(noteBtn.dataset.addFileNote, noteBtn.closest('.sb-tree-item') ?? noteBtn);
       return;
     }
     if (manage?.handleClick(e)) return;
-    activateFromEvent(e.target as HTMLElement);
+    activateFromEvent(rawTarget);
   });
   treeEl.addEventListener('keydown', (e) => {
     if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2163,6 +2308,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         return;
       }
     }
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();
   });

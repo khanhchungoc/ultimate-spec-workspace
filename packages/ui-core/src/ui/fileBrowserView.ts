@@ -45,9 +45,9 @@ export interface FileBrowserViewHost {
   initGitFolders?(paths: string[], dontAskAgain?: boolean): Promise<{ initialized: string[]; error?: string }>;
   setGitSetupDontAsk?(value: boolean): Promise<void>;
   onGitStatusChanged?(callback: (changes: GitWorkingChange[]) => void): () => void;
-  suggestCommitMessage?(): Promise<{ message: string; error?: string }>;
-  commitAndPush?(opts?: { generateMessage?: boolean; message?: string }): Promise<GitCommitAndPushResult>;
-  discardChanges?(path?: string): Promise<GitDiscardResult>;
+  suggestCommitMessage?(repoRoot?: string): Promise<{ message: string; error?: string }>;
+  commitAndPush?(opts?: { generateMessage?: boolean; message?: string; repoRoot?: string }): Promise<GitCommitAndPushResult>;
+  discardChanges?(path?: string, repoRoot?: string): Promise<GitDiscardResult>;
   getFileMtimes?(): Promise<Record<string, number>>;
   /** Open the file in a new spec browser tab (optionally at a heading). */
   openInNewTab?(relativePath: string, headingSlug: string | null): Promise<void>;
@@ -160,9 +160,9 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     initGitFolders: host.initGitFolders ? (paths, dontAsk) => host.initGitFolders!(paths, dontAsk) : undefined,
     setGitSetupDontAsk: host.setGitSetupDontAsk ? (v) => host.setGitSetupDontAsk!(v) : undefined,
     onGitStatusChanged: host.onGitStatusChanged ? (cb) => host.onGitStatusChanged!(cb) : undefined,
-    suggestCommitMessage: host.suggestCommitMessage ? () => host.suggestCommitMessage!() : undefined,
+    suggestCommitMessage: host.suggestCommitMessage ? (repoRoot) => host.suggestCommitMessage!(repoRoot) : undefined,
     commitAndPush: host.commitAndPush ? (opts) => host.commitAndPush!(opts) : undefined,
-    discardChanges: host.discardChanges ? (path) => host.discardChanges!(path) : undefined,
+    discardChanges: host.discardChanges ? (path, repoRoot) => host.discardChanges!(path, repoRoot) : undefined,
     getFileMtimes: host.getFileMtimes ? () => host.getFileMtimes!() : undefined,
     saveFileSort: (fileSort) => updateSettings({ fileSort }),
     saveHiddenPaths: (hiddenPaths) => updateSettings({ hiddenPaths }),

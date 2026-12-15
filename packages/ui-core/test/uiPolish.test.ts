@@ -442,12 +442,13 @@ test('sidebar hides folder change dot when expanded and shows mtime pill at rest
   assert.match(css, /\.sb-fb-menu-sub\s*\{/);
 });
 
-test('narrow sidebar hides commit and discard button labels while preserving accessible labels', () => {
+test('narrow sidebar hides commit button label and discard button stays icon-only with accessible labels', () => {
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
   const fbTs = readFileSync(new URL('../src/ui/fileBrowser.ts', import.meta.url), 'utf8');
   assert.match(css, /\.sb-fb-changes-bar\s*\{[^}]*container-type:\s*inline-size;/);
-  assert.match(css, /@container\s*\(max-width:\s*220px\)\s*\{[\s\S]*?\.sb-fb-commit-push-btn\s*>\s*span,\s*\.sb-fb-discard-all-btn\s*>\s*span\s*\{[^}]*display:\s*none;/);
+  assert.match(css, /@container\s*\(max-width:\s*220px\)\s*\{[\s\S]*?\.sb-fb-commit-push-btn\s*>\s*span\s*\{[^}]*display:\s*none;/);
   assert.match(fbTs, /sb-fb-commit-push-btn"[^>]*aria-label="Commit & Push"/);
+  assert.match(fbTs, /sb-fb-discard-all-btn"[^>]*aria-label="Discard all uncommitted changes"[^>]*>\$\{iconSvg\('undo', 13\)\}<\/button>/);
 });
 
 test('hovering a file or folder highlights its owning vertical guide line', () => {

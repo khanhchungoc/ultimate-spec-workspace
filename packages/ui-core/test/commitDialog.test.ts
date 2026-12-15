@@ -165,3 +165,23 @@ test('showCommitDialog cancels on Escape and resolves to null', async () => {
   assert.equal(await promise, null);
   assert.equal(container.children.length, 0);
 });
+
+test('showCommitDialog includes repoName in title and subtitle when provided', async () => {
+  const doc = new StubDoc();
+  const container = doc.createElement('div');
+
+  const promise = showCommitDialog(container as unknown as HTMLElement, {
+    initialMessage: 'Update api spec',
+    changeCount: 3,
+    repoName: 'backend',
+  });
+
+  const backdrop = container.children[0];
+  const titleEl = backdrop.find((el) => el.className === 'sb-dialog-title')!;
+  const msgEl = backdrop.find((el) => el.className === 'sb-dialog-message')!;
+  assert.equal(titleEl.textContent, 'Commit & Push — backend');
+  assert.equal(msgEl.textContent, 'Stage 3 uncommitted changes in backend, commit, and push.');
+
+  doc.dispatch('keydown', { key: 'Escape' });
+  assert.equal(await promise, null);
+});
