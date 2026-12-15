@@ -180,3 +180,47 @@ test('animateFolderExpand and animateFolderCollapse animate height/opacity and c
     assert.equal(completed, 2);
   });
 });
+
+test('animateFolderExpand uses compositor-only animation and animateFolderCollapse completes immediately for tall folders', () => {
+  const calls: Array<{ keyframes: unknown; options: unknown }> = [];
+  const fakeAnim: { onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void } = {
+    onfinish: null,
+    oncancel: null,
+    cancel() {},
+  };
+  const el = {
+    scrollHeight: 1600,
+    style: { overflow: '', willChange: '' },
+    animate(keyframes: unknown, options: unknown) {
+      calls.push({ keyframes, options });
+      return fakeAnim as unknown as Animation;
+    },
+  } as unknown as HTMLElement;
+
+  let expanded = 0;
+  let collapsed = 0;
+  withMockWindow({ matchMedia: () => ({ matches: false }) }, () => {
+    animateFolderExpand(el, {
+      onComplete: () => {
+        expanded += 1;
+      },
+    });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].keyframes, {
+      opacity: [0, 1],
+      transform: ['translateY(-4px)', 'translateY(0px)'],
+    });
+    assert.equal(el.style.overflow, '');
+    assert.equal(el.style.willChange, 'opacity, transform');
+    fakeAnim.onfinish?.();
+    assert.equal(expanded, 1);
+    assert.equal(el.style.willChange, '');
+
+    animateFolderCollapse(el, () => {
+      collapsed += 1;
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(collapsed, 1);
+  });
+});
+
