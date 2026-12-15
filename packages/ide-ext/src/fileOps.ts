@@ -2,7 +2,14 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { makeMover, rewriteLinks, type Move } from './linkRewrite';
-import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES, type ScanFile } from './linkScan';
+import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES } from './linkScan';
+import {
+  collectLinkingFiles,
+  listLinkingFilesUnder,
+  readTextIfSmall,
+  streamLinkingFiles,
+  writeFilesAsync,
+} from './linkScanIO';
 
 /**
  * File management for both file lists (the spec browser's Files drawer and
@@ -139,36 +146,20 @@ export function createFileOps(deps: FileOpsDeps) {
     mentioned: string[];
   }
 
-  /** Reads a file as text, or null for binary, huge or unreadable files. */
-  async function readText(file: string): Promise<string | null> {
-    if (isBinaryExtension(file)) return null;
-    try {
-      const buf = await fs.promises.readFile(file);
-      if (buf.length > MAX_SCAN_BYTES || looksBinary(buf)) return null;
-      return buf.toString('utf8');
-    } catch {
-      return null;
-    }
-  }
+  const isLinkingFile = (file: string) => LINKING_EXTENSIONS.has(path.extname(file).toLowerCase());
 
-  /** Reads files with bounded concurrency and feeds each to `onFile` without holding all text in RAM. */
-  async function streamFiles(files: string[], onFile: (file: ScanFile) => void, limit = 32): Promise<void> {
-    let next = 0;
-    const worker = async () => {
-      while (next < files.length) {
-        const file = files[next++];
-        const text = await readText(file);
-        if (text !== null) onFile({ file: slash(file), text });
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(limit, files.length) }, worker));
+  interface LinkScanProgress {
+    isCancelled?: () => boolean;
+    onProgress?: (done: number, total: number) => void;
   }
 
   /**
-   * Search first (which files name a moved item, or are moved), then rewrite
-   * links only in those. Other files that merely mention the name are listed.
+   * Filters to linking files (.md / .html), searches for references to moved items
+   * (or files inside moved folders), and rewrites links only in those.
+   * Returns null if cancelled.
    */
-  async function planLinkUpdates(moves: Move[]): Promise<LinkCheck> {
+  async function planLinkUpdates(moves: Move[], opts?: LinkScanProgress): Promise<LinkCheck | null> {
+    if (opts?.isCancelled?.()) return null;
     const slashed = moves.map((m) => ({ from: slash(m.from), to: slash(m.to), isDir: isDir(m.from) }));
     const mover = makeMover(slashed, isWin);
     const seen = new Map<string, boolean>();
@@ -180,13 +171,29 @@ export function createFileOps(deps: FileOpsDeps) {
     const scanner = createLinkScanner(slashed, {
       caseInsensitive: isWin,
       mover,
-      isLinking: (f) => LINKING_EXTENSIONS.has(path.extname(f).toLowerCase()),
+      isLinking: isLinkingFile,
       rewrite: (f) => {
         const newS = mover(f.file) ?? f.file;
         return rewriteLinks(f.text, f.file, newS, mover, { root: slash(deps.rootOf(f.file)), exists: cachedExists });
       },
     });
-    await streamFiles(await deps.listWorkspaceFiles(), (f) => scanner.scanFile(f));
+    const [workspaceFiles, movedFiles] = await Promise.all([
+      deps.listWorkspaceFiles(),
+      listLinkingFilesUnder(
+        moves.map((m) => m.from),
+        isLinkingFile,
+        opts?.isCancelled
+      ),
+    ]);
+    if (opts?.isCancelled?.()) return null;
+    const candidates = collectLinkingFiles(workspaceFiles, movedFiles, isLinkingFile, isWin);
+    const streamResult = await streamLinkingFiles(candidates, {
+      readFile: (file) => readTextIfSmall(file, MAX_SCAN_BYTES, isBinaryExtension, looksBinary),
+      onFile: (file, text) => scanner.scanFile({ file: slash(file), text }),
+      onProgress: opts?.onProgress,
+      isCancelled: opts?.isCancelled,
+    });
+    if (streamResult.cancelled) return null;
     const found = scanner.finish();
     const rel = (abs: string) => deps.toRel(abs) || path.basename(abs);
     return {
@@ -210,10 +217,34 @@ export function createFileOps(deps: FileOpsDeps) {
     verb: 'Moving' | 'Renaming',
     confirm: ConfirmFn
   ): Promise<LinkPlan | null> {
-    const { plan, mentioned } = await planLinkUpdates(moves);
+    const what = moves.length === 1 ? `"${path.basename(moves[0].from)}"` : `${moves.length} items`;
+    const linkCheck = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Checking links for ${what}…`,
+        cancellable: true,
+      },
+      async (progress, token) => {
+        let lastPct = 0;
+        let lastReportAt = 0;
+        return planLinkUpdates(moves, {
+          isCancelled: () => token.isCancellationRequested,
+          onProgress: (done, total) => {
+            const now = Date.now();
+            if (done !== 1 && done !== total && now - lastReportAt < 60) return;
+            lastReportAt = now;
+            const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+            const delta = Math.max(0, pct - lastPct);
+            lastPct = Math.max(lastPct, pct);
+            progress.report({ message: `${done} / ${total} files`, increment: delta });
+          },
+        });
+      }
+    );
+    if (!linkCheck) return null;
+    const { plan, mentioned } = linkCheck;
     if (plan.length === 0 && mentioned.length === 0) return plan;
     const names = plan.map((p) => deps.toRel(p.newAbs) || path.basename(p.newAbs));
-    const what = moves.length === 1 ? `"${path.basename(moves[0].from)}"` : `${moves.length} items`;
     const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
     const also = mentioned.length ? [{ heading: 'Also mentioned in (not changed)', items: mentioned }] : [];
     if (plan.length === 0) {
@@ -239,8 +270,11 @@ export function createFileOps(deps: FileOpsDeps) {
     return null;
   }
 
-  function writeLinkPlan(plan: LinkPlan) {
-    for (const p of plan) fs.writeFileSync(p.newAbs, p.text, 'utf8');
+  async function writeLinkPlan(plan: LinkPlan, onProgress?: (done: number, total: number) => void) {
+    await writeFilesAsync(
+      plan.map((p) => ({ path: p.newAbs, text: p.text })),
+      { onProgress }
+    );
   }
 
   // ---- operations -------------------------------------------------------------
@@ -261,14 +295,40 @@ export function createFileOps(deps: FileOpsDeps) {
     if (moves.length === 0) return [];
     const plan = await confirmLinkUpdates(moves, verb, confirm);
     if (!plan) return [];
-    // Before anything moves: link checks look at the files where they are now.
-    if (plan.length) await deps.updateReviewedCopies?.(plan).catch(() => undefined);
-    for (const m of moves) {
-      deps.markOwnChange(m.from);
-      deps.markOwnChange(m.to);
-      await vscode.workspace.fs.rename(vscode.Uri.file(m.from), vscode.Uri.file(m.to), { overwrite: false });
+    const runMoveAndWrite = async (report?: (done: number, total: number) => void) => {
+      // Before anything moves: link checks look at the files where they are now.
+      if (plan.length) await deps.updateReviewedCopies?.(plan).catch(() => undefined);
+      for (const m of moves) {
+        deps.markOwnChange(m.from);
+        deps.markOwnChange(m.to);
+        await vscode.workspace.fs.rename(vscode.Uri.file(m.from), vscode.Uri.file(m.to), { overwrite: false });
+      }
+      if (plan.length) await writeLinkPlan(plan, report);
+    };
+    if (plan.length > 0) {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Updating links in ${plan.length} ${plan.length === 1 ? 'file' : 'files'}…`,
+          cancellable: false,
+        },
+        async (progress) => {
+          let lastPct = 0;
+          let lastReportAt = 0;
+          await runMoveAndWrite((done, total) => {
+            const now = Date.now();
+            if (done !== 1 && done !== total && now - lastReportAt < 60) return;
+            lastReportAt = now;
+            const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+            const delta = Math.max(0, pct - lastPct);
+            lastPct = Math.max(lastPct, pct);
+            progress.report({ message: `${done} / ${total} files`, increment: delta });
+          });
+        }
+      );
+    } else {
+      await runMoveAndWrite();
     }
-    writeLinkPlan(plan);
     deps.afterChange(moves, plan.map((p) => p.newAbs));
     return moves.map((m) => deps.toRel(m.to));
   }
