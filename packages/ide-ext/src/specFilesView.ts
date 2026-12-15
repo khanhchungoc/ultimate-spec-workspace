@@ -76,7 +76,7 @@ export interface SpecFilesViewDeps {
   discardChanges?(path?: string, repoRoot?: string): Promise<unknown>;
   getFileMtimes?(): Promise<Record<string, number>>;
   openInNewTab(relPath: string, headingSlug: string | null): Promise<void>;
-  getSettings(): Record<string, unknown>;
+  getSettings(): Record<string, unknown> | Promise<Record<string, unknown>>;
   saveSettings(settings: Record<string, unknown>): Promise<void>;
   saveExpandedDirs(dirs: string[]): Promise<void>;
   getWorkspaceRoot(): string;
@@ -195,7 +195,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               return text === null ? reply(false, undefined, 'File not found') : reply(true, text);
             }
             case 'getSettings':
-              return reply(true, deps.getSettings());
+              return reply(true, await deps.getSettings());
             case 'saveSettings':
               await deps.saveSettings(
                 msg.settings && typeof msg.settings === 'object'
@@ -355,7 +355,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       post({ type: 'activeFile', path: '', shown: false });
     },
     settingsChanged() {
-      post({ type: 'settingsChanged', settings: deps.getSettings() });
+      void Promise.resolve(deps.getSettings()).then((settings) => {
+        post({ type: 'settingsChanged', settings });
+      });
     },
     expandedDirsChanged(dirs) {
       post({ type: 'expandedDirs', dirs });
