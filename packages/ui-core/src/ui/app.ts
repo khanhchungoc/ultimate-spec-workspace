@@ -4247,6 +4247,58 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void adapter.saveSettings(settings);
   }
 
+  function hasExplicitTableWidths(blocks: SpecBlock[], blockIdx: number): boolean {
+    return Boolean(pickTableWidths(getPersonalTableWidths(blocks, blockIdx), blocks[blockIdx]?.table?.colWidths)?.length);
+  }
+
+  function clearTableColumnWidths(blocks: SpecBlock[], blockIdx: number) {
+    if (!activePath) return;
+    const keys = getTableWidthKeys(blocks, blockIdx);
+    const existing = settings.tableColWidths;
+    if (!existing || (!(keys.key in existing) && !(keys.legacyKey in existing))) return;
+    const next = { ...existing };
+    delete next[keys.key];
+    delete next[keys.legacyKey];
+    settings = {
+      ...settings,
+      tableColWidths: Object.keys(next).length > 0 ? next : undefined,
+    };
+    void adapter.saveSettings(settings);
+  }
+
+  function stripLegacyTableWidthsConfig(blocks: SpecBlock[], blockIdx: number): boolean {
+    const block = blocks[blockIdx];
+    if (!block?.table?.colWidths?.length) return false;
+    const prev = blockIdx > 0 ? blocks[blockIdx - 1] : null;
+    const hasPrevConfig =
+      Boolean(prev) &&
+      prev!.type === 'htmlComment' &&
+      prev!.endLine === block.startLine - 1 &&
+      /table-config:/i.test(prev!.raw);
+    if (!hasPrevConfig || !prev) return false;
+    const curCols = Math.max(1, Math.min(block.table.freezeCols ?? 1, block.table.headers.length));
+    const curRows = Math.max(1, Math.min(block.table.freezeRows ?? 1, block.table.rows.length + 1));
+    const configLine = serializeTableConfigComment({ freezeCols: curCols, freezeRows: curRows });
+    const replacement = configLine ? `${configLine}\n${block.raw}` : block.raw;
+    const nextText = spliceBlockLines(currentText, prev.startLine, block.endLine, replacement);
+    if (nextText === currentText) return false;
+    applyDocumentMutation(nextText);
+    return true;
+  }
+
+  function resetTableToAutoWidth(blocks: SpecBlock[], blockIdx: number) {
+    clearTableColumnWidths(blocks, blockIdx);
+    const stripped = stripLegacyTableWidthsConfig(blocks, blockIdx);
+    if (stripped) {
+      recomputeDiffs();
+      updateSaveUi();
+    }
+    renderDocument();
+    if (activeSpotlight?.handle.isOpen()) {
+      refreshActiveSpotlight();
+    }
+  }
+
   function saveTableReplacement(
     blocks: SpecBlock[],
     blockIdx: number,
@@ -4503,7 +4555,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function measureTableLayout(block: SpecBlock, host: HTMLElement): { natural: number[]; available: number } | null {
-    if (!block.table || !host.isConnected) return null;
+    if (!block.table || !host.isConnected || host.clientWidth <= 0) return null;
     const sampledRows = sampleTableRowsForMeasurement(block.table.headers, block.table.rows);
     const probe = document.createElement('div');
     probe.className = 'sb-block';
@@ -4523,11 +4575,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     host.appendChild(probe);
     if (host === docEl) tablesSizedForWidth = docEl.clientWidth;
     try {
+      // Read probe's content width (not fit-content wrapEl, which shrinks to narrow tables).
+      // Subtract 2px for .spec-table-wrap border and 2px for edit-mode frame.
+      const available = probe.clientWidth - 4;
+      if (available <= 0) return null;
       const natural = Array.from(tableEl.querySelectorAll('thead th')).map(
         (th) => Math.ceil(th.getBoundingClientRect().width) + 2
       );
-      // Edit mode adds a 1px frame on each side.
-      return { natural, available: wrapEl.clientWidth - 2 };
+      return { natural, available };
     } finally {
       probe.remove();
     }
@@ -4562,6 +4617,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   /** Re-sizes auto-width tables in place when the document column changes width. */
   function refitAutoTables() {
+    if (docEl.clientWidth <= 0) return;
+    tablesSizedForWidth = docEl.clientWidth;
     const wrappers = docEl.querySelectorAll<HTMLElement>(
       ':scope > .sb-block[data-block-type="table"]:not(.sb-editing)'
     );
@@ -4597,6 +4654,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Document width/height changes after initial render (panels, lazy-rendered diagrams, images).
   let tablesSizedForWidth = 0;
+  let hasDocTablesToFit = false;
   let lastObservedDocHeight = 0;
   let refitTimer: ReturnType<typeof setTimeout> | null = null;
   new ResizeObserver(() => {
@@ -4622,7 +4680,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       scheduleStickyUpdate();
     }
-    if (!tablesSizedForWidth || docEl.clientWidth === tablesSizedForWidth) return;
+    if (!hasDocTablesToFit || docEl.clientWidth <= 0 || docEl.clientWidth === tablesSizedForWidth) return;
     if (refitTimer) clearTimeout(refitTimer);
     refitTimer = setTimeout(refitAutoTables, 80);
   }).observe(docEl);
@@ -4645,7 +4703,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!block.table) return [];
     const measured = measureTableLayout(block, host);
     const available =
-      containerWidth ?? (measured?.available || Math.max(320, Math.floor((docEl.clientWidth || 760) - 100)));
+      containerWidth ??
+      (measured && measured.available > 0
+        ? measured.available
+        : Math.max(320, Math.floor((docEl.clientWidth || 760) - 100)));
     return computeAutoTableColumnWidths(block.table.headers, block.table.rows, available, {
       contentWidths: measured?.natural,
     });
@@ -4841,6 +4902,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   ) {
     if (!block.table) return;
     void loadTableEditor();
+    if (!opts.isSpotlight) {
+      hasDocTablesToFit = true;
+      tablesSizedForWidth = docEl.clientWidth;
+    }
     const pageWidths = resolveTableDisplayWidths(
       blocks,
       blockIdx,
@@ -5034,8 +5099,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         tableEl.prepend(colgroup);
       }
 
+      let didResize = false;
       const onMouseMove = (moveEv: MouseEvent) => {
         const nextWidth = Math.max(40, Math.round(startWidth + (moveEv.clientX - startX)));
+        if (nextWidth !== colWidths[colIdx]) didResize = true;
         colWidths[colIdx] = nextWidth;
         th.style.width = `${nextWidth}px`;
         th.style.minWidth = `${nextWidth}px`;
@@ -5056,8 +5123,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         document.removeEventListener('mouseup', onMouseUp);
         resizingColIdx = null;
         setColumnEdgeHot(tableEl, colIdx, false);
-        const { liveBlocks, liveIdx } = resolveLiveTable();
-        saveTableColumnWidths(liveBlocks, liveIdx, [...colWidths]);
+        if (didResize) {
+          const { liveBlocks, liveIdx } = resolveLiveTable();
+          saveTableColumnWidths(liveBlocks, liveIdx, [...colWidths]);
+        }
         scheduleStickyUpdate();
       };
 
@@ -5438,6 +5507,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           freezeCols > 1
             ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
             : '';
+        const { liveBlocks: menuLiveBlocks, liveIdx: menuLiveIdx } = resolveLiveTable();
+        const resetWidthsHtml = hasExplicitTableWidths(menuLiveBlocks, menuLiveIdx)
+          ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
+          : '';
         ctxMenu.innerHTML = `
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
@@ -5451,6 +5524,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
+          ${resetWidthsHtml}
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
           <div class="sb-ctx-sep" role="separator"></div>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
@@ -6094,6 +6168,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       } else if (act === 'table-fit') {
         closeMenu();
         fitTable();
+      } else if (act === 'table-reset-widths') {
+        closeMenu();
+        const { liveBlocks, liveIdx } = resolveLiveTable();
+        resetTableToAutoWidth(liveBlocks, liveIdx);
       } else if (act === 'table-del') {
         closeMenu();
         const { liveBlocks, liveIdx } = resolveLiveTable();
@@ -6883,6 +6961,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const spotlightWidth = isSpotlight
         ? Math.max(320, Math.floor((blockEl.clientWidth || docEl.clientWidth || 760) - 48))
         : undefined;
+      const hasExplicitWidths = hasExplicitTableWidths(blocks, blockIdx);
+      let resetWidthsInEditor = false;
       const initialWidths = resolveTableDisplayWidths(
         blocks,
         blockIdx,
@@ -6908,6 +6988,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             activeEditorDirty = false;
             setEditingToolbar(false);
             saveTableReplacement(blocks, blockIdx, md, freezeConfig, colWidths);
+            if (resetWidthsInEditor && !colWidths?.length) {
+              const afterBlocks = getParsedBlocks(currentText);
+              const tableOrd = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
+              let seen = 0;
+              const afterIdx = afterBlocks.findIndex((b) => b.type === 'table' && seen++ === tableOrd);
+              if (afterIdx >= 0 && stripLegacyTableWidthsConfig(afterBlocks, afterIdx)) {
+                recomputeDiffs();
+                updateSaveUi();
+                renderDocument();
+              }
+            }
           },
           onCancel: () => {
             const hadUnrestoredWrap = Boolean(blockEl.querySelector(':scope > .sb-table-editor'));
@@ -6919,7 +7010,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             activeEditorDirty = false;
             setEditingToolbar(false);
             updateSaveUi();
-            if (hadUnrestoredWrap && blockEl.querySelector(':scope > .sb-table-editor')) {
+            if (resetWidthsInEditor) {
+              const stripped = stripLegacyTableWidthsConfig(blocks, blockIdx);
+              if (stripped) {
+                recomputeDiffs();
+                updateSaveUi();
+              }
+              renderDocument();
+              if (activeSpotlight?.handle.isOpen()) {
+                refreshActiveSpotlight();
+              }
+            } else if (hadUnrestoredWrap && blockEl.querySelector(':scope > .sb-table-editor')) {
               renderDocument();
             }
           },
@@ -6933,14 +7034,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             void deleteRange(r.startLine, r.endLine);
           },
           onWidthsChange: (nextWidths) => {
+            resetWidthsInEditor = false;
             saveTableColumnWidths(blocks, blockIdx, nextWidths);
+          },
+          onResetWidths: () => {
+            resetWidthsInEditor = true;
+            clearTableColumnWidths(blocks, blockIdx);
           },
           onPasteImage: savePastedImageToMarkdown,
           onPasteWarning: (msg) => flashStatus(msg),
           onContentRendered: (container) => enhanceInlineImages(container),
         },
         initialCell,
-        initialWidths
+        initialWidths,
+        { hasExplicitWidths }
       );
       activeEditor = { el: blockEl, handle };
       commentsController.refreshBodyHighlights();
@@ -7983,12 +8090,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
 
+    hasDocTablesToFit = false;
     let prevVisibleEndLine = 0;
     let diagramMountOrdinal = 0;
     let needsMermaidWarmup = false;
     const neededUltimateKinds = new Set<UltimateDiagramKind>();
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
+      if (block.type === 'table') hasDocTablesToFit = true;
       const activeDiff = diffByNewId.get(block.id);
       pushRemoved(removedBefore.get(block.id));
 
