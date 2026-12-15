@@ -1445,11 +1445,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       : null;
 
   if (typeof ResizeObserver !== 'undefined') {
+    // Resizing fires this every frame. Cheap work runs once per frame; the per-row
+    // truncation scan (forces layout for every row) waits until resizing pauses.
+    let resizeFrame = 0;
+    let truncationTimer: ReturnType<typeof setTimeout> | undefined;
     new ResizeObserver(() => {
       applyIndent();
-      syncMiddleTruncation();
-      updateSticky();
-      treeScrollbar?.sync();
+      if (!resizeFrame) {
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = 0;
+          updateSticky();
+          treeScrollbar?.sync();
+        });
+      }
+      clearTimeout(truncationTimer);
+      truncationTimer = setTimeout(syncMiddleTruncation, 100);
     }).observe(treeEl);
   }
 

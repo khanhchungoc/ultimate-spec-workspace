@@ -10479,11 +10479,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   drawerResizerEl.addEventListener('mousedown', (e) => {
     e.preventDefault();
     drawerEl.classList.add('is-resizing');
+    let moveFrame = 0;
     const onMove = (ev: MouseEvent) => {
       drawerWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.65), ev.clientX));
-      applyDrawerLayout();
+      if (moveFrame) return;
+      moveFrame = requestAnimationFrame(() => {
+        moveFrame = 0;
+        applyDrawerLayout();
+      });
     };
     const onUp = () => {
+      cancelAnimationFrame(moveFrame);
+      applyDrawerLayout();
       drawerEl.classList.remove('is-resizing');
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
