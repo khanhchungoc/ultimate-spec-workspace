@@ -21,6 +21,29 @@ test('outline lists H1-H3 from the left edge, 12px per level', () => {
   assert.doesNotMatch(html, /Four/);
 });
 
+test('outline skips YAML frontmatter and fenced code blocks', () => {
+  const md = [
+    '---',
+    'title: # Not a heading',
+    '---',
+    '# Real',
+    '```md',
+    '## Inside fence',
+    '```',
+    '~~~',
+    '### Inside tilde',
+    '~~~',
+    '## Also Real ##',
+  ].join('\n');
+  assert.deepEqual(
+    extractHeadingsUpToH3(md).map((h) => ({ depth: h.depth, text: h.text })),
+    [
+      { depth: 1, text: 'Real' },
+      { depth: 2, text: 'Also Real' },
+    ]
+  );
+});
+
 test('outline without headings shows the empty message', () => {
   assert.match(outlineListHtml([]), /No headings in this file\./);
 });
