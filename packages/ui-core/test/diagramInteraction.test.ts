@@ -308,13 +308,13 @@ test('iframeFitSize sizes portrait diagrams into vertical containers and scales 
   const tall = iframeFitSize(400, 1200, 0, { maxWidth: 900, viewportHeight: 900 });
   assert.equal(tall.isPortrait, true);
   assert.equal(tall.height, 720);
-  assert.equal(tall.width, 360);
+  assert.equal(tall.width, 540);
   assert.ok(tall.width! < tall.height);
 
-  // Medium vertical diagram fits at default 80% zoom
+  // Medium vertical diagram keeps at least MIN_FRAME_WIDTH (540px) for balanced framing
   const mediumPortrait = iframeFitSize(500, 800, 0, { maxWidth: 900, viewportHeight: 900 });
   assert.equal(mediumPortrait.isPortrait, true);
-  assert.equal(mediumPortrait.width, 480);
+  assert.equal(mediumPortrait.width, 540);
   assert.equal(mediumPortrait.height, 720);
 
   // Wide horizontal diagram scales down to column width and trims unused height
@@ -322,6 +322,18 @@ test('iframeFitSize sizes portrait diagrams into vertical containers and scales 
   assert.equal(wide.isPortrait, false);
   assert.equal(wide.width, 900);
   assert.equal(wide.height, 432);
+
+  // Very wide shallow diagram keeps at least MIN_FRAME_HEIGHT (400px)
+  const veryWide = iframeFitSize(1600, 180, 0, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(veryWide.isPortrait, false);
+  assert.equal(veryWide.width, 900);
+  assert.equal(veryWide.height, 400);
+
+  // Small diagram uses balanced minimum dimensions (540x400)
+  const small = iframeFitSize(200, 150, 0, { maxWidth: 900, viewportHeight: 900 });
+  assert.equal(small.isPortrait, false);
+  assert.equal(small.width, 540);
+  assert.equal(small.height, 400);
 
   // Small viewport clamps vertical diagram strictly below viewport height
   const smallVp = iframeFitSize(400, 1000, 0, { maxWidth: 600, viewportHeight: 450 });
@@ -333,7 +345,7 @@ test('iframeFitSize sizes portrait diagrams into vertical containers and scales 
   const legacy = iframeFitSize(undefined, 124, 54, { maxWidth: 900, viewportHeight: 900 });
   assert.equal(legacy.width, undefined);
   assert.equal(legacy.isPortrait, false);
-  assert.equal(legacy.height, 240);
+  assert.equal(legacy.height, 400);
 });
 
 test('hostScript reports both contentW and contentH in sb-diagram-size', () => {
@@ -439,7 +451,7 @@ test('attachDiagramInteraction fits portrait frame and clamps again on window re
   for (const fn of winListeners.get('message') ?? []) {
     fn({ source: frameWin, data: { type: 'sb-diagram-size', contentW: 400, contentH: 1200, chrome: 0 } });
   }
-  assert.equal(card.style.maxWidth, '360px');
+  assert.equal(card.style.maxWidth, '540px');
   assert.equal(iframe.style.height, '720px');
   assert.equal(classSet.has('sb-diagram-fitted'), true);
   assert.equal(classSet.has('sb-diagram-portrait'), true);

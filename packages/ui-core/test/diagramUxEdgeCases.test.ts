@@ -318,7 +318,7 @@ test('hostScript auto-sizes small Gantt custom-viewport diagrams instead of stay
     sizeMsg!.chrome as number,
     { maxWidth: 900, viewportHeight: 900, unscaled: true }
   );
-  assert.equal(fit.height, 290);
+  assert.equal(fit.height, 400);
   assert.equal(fit.width, undefined);
 });
 
@@ -433,17 +433,17 @@ test('attachDiagramInteraction supports pointer drag-to-resize, userResized pres
   handle.dispatch('keydown', { key: 'ArrowUp', shiftKey: true });
   assert.equal(target.style.height, '620px');
 
-  // Double-click resets userResized and restores auto-fit height
+  // Double-click resets userResized and restores auto-fit height (clamped to MIN_FRAME_HEIGHT)
   handle.dispatch('dblclick');
   assert.equal(card.classList.contains('is-user-resized'), false);
   assert.equal(target.style.maxHeight, '');
-  assert.equal(target.style.height, '320px'); // 300*0.8 + 80 = 320
+  assert.equal(target.style.height, '400px'); // 300*0.8 + 80 = 320 -> min 400
 
   // Keyboard Home also resets after manual resize
   handle.dispatch('keydown', { key: 'ArrowDown', shiftKey: true });
-  assert.equal(target.style.height, '400px');
+  assert.equal(target.style.height, '480px');
   handle.dispatch('keydown', { key: 'Home' });
-  assert.equal(target.style.height, '320px');
+  assert.equal(target.style.height, '400px');
 
   // While active, sb-diagram-size updates height without firing sb-diagram-refit
   const shield = card.children.find((c) => c.classList.contains('sb-diagram-shield'));

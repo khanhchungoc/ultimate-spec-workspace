@@ -294,8 +294,8 @@ const FIT_PADDING = 80;
 /** Default height caps for inline Ultimate Diagram previews (always further clamped below viewport height). */
 export const MAX_LANDSCAPE_FRAME_HEIGHT = 540;
 export const MAX_PORTRAIT_FRAME_HEIGHT = 720;
-export const MIN_FRAME_WIDTH = 360;
-export const MIN_FRAME_HEIGHT = 240;
+export const MIN_FRAME_WIDTH = 540;
+export const MIN_FRAME_HEIGHT = 400;
 const VIEWPORT_HEIGHT_RATIO = 0.8;
 const VIEWPORT_HEIGHT_MARGIN = 80;
 
