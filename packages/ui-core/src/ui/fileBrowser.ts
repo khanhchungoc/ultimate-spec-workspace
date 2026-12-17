@@ -454,10 +454,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     moreMenuEl.hidden = !opening;
     moreBtnEl.setAttribute('aria-expanded', String(opening));
   });
+  let drillBreadcrumbsExpanded = false;
   doc.addEventListener('click', (e) => {
-    if (!moreMenuEl.hidden && !moreWrapEl.contains(e.target as Node)) {
+    const target = e.target as HTMLElement | null;
+    if (!moreMenuEl.hidden && !moreWrapEl.contains(target as Node)) {
       moreMenuEl.hidden = true;
       moreBtnEl.setAttribute('aria-expanded', 'false');
+    }
+    if (drillBreadcrumbsExpanded && !target?.closest?.('.sb-fb-drill-crumbs')) {
+      drillBreadcrumbsExpanded = false;
+      render();
     }
   });
   addWorkspaceFolderBtnEl.addEventListener('click', () => {
@@ -1965,21 +1971,37 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const crumbs: string[] = [];
       const rootCurrent = parts.length === 0 ? ' is-current' : '';
       crumbs.push(
-        `<button type="button" class="sb-fb-drill-crumb${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" title="Workspace root">Home</button>`
+        `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
       );
-      parts.forEach((seg, idx) => {
-        const segPath = parts.slice(0, idx + 1).join('/');
-        const isLast = idx === parts.length - 1;
-        crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">/</span>`);
+      const segments = parts.map((name, idx) => ({
+        name,
+        path: parts.slice(0, idx + 1).join('/'),
+        isLast: idx === parts.length - 1,
+      }));
+      const collapseMiddle = !drillBreadcrumbsExpanded && segments.length > 5;
+      const headSegments = collapseMiddle ? segments.slice(0, 1) : segments;
+      const tailSegments = collapseMiddle ? segments.slice(segments.length - 4) : [];
+      const renderCrumb = (item: { name: string; path: string; isLast: boolean }) => {
+        crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`);
         crumbs.push(
-          `<button type="button" class="sb-fb-drill-crumb${isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(segPath)}" data-drill-drop-dir="${escapeHtml(segPath)}" title="${escapeHtml(segPath)}">${escapeHtml(seg)}</button>`
+          `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`
         );
-      });
+      };
+      headSegments.forEach(renderCrumb);
+      if (collapseMiddle) {
+        crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`);
+        crumbs.push(
+          `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>`
+        );
+      }
+      tailSegments.forEach(renderCrumb);
       const canGoBack = Boolean(dir) || browseHistory.length > 0;
       const barHtml =
         `<div class="sb-fb-drill-bar" role="navigation" aria-label="Folder path">` +
+        `<div class="sb-fb-drill-row">` +
         `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 14)}</button>` +
         `<div class="sb-fb-drill-crumbs">${crumbs.join('')}</div>` +
+        `</div>` +
         `</div>`;
 
       if (dirNode?.lazy) {
@@ -2353,6 +2375,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (browseHistory.length > 40) browseHistory.shift();
       browseForward.length = 0;
     }
+    drillBreadcrumbsExpanded = false;
     currentBrowseDir = clean;
     clearCollapseMinHeight();
     updateCollapseAllButton();
@@ -2387,6 +2410,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return true;
   }
 
+  let prevDirClickPath = '';
   let lastDirClickPath = '';
   let lastDirClickAt = 0;
   let lastDirFocusPath = '';
@@ -2398,6 +2422,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const backBtn = rawTarget.closest('[data-drill-back]') as HTMLElement | null;
     if (backBtn) {
       stepDrillBack();
+      return true;
+    }
+    const ellipsisBtn = rawTarget.closest('[data-drill-ellipsis]') as HTMLElement | null;
+    if (ellipsisBtn) {
+      drillBreadcrumbsExpanded = true;
+      render();
       return true;
     }
     const navCrumb = rawTarget.closest('[data-drill-nav]') as HTMLElement | null;
@@ -2417,6 +2447,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const dirPath = dirTarget.dataset.toggleDir;
       const now = Date.now();
       if (!changesOnly && dirPath === lastDirClickPath && now - lastDirClickAt <= DIR_DBLCLICK_MS) {
+        prevDirClickPath = '';
         lastDirClickPath = '';
         lastDirClickAt = 0;
         lastDirFocusPath = dirPath;
@@ -2424,11 +2455,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         focusFolder(dirPath);
         return true;
       }
+      prevDirClickPath = lastDirClickPath;
       lastDirClickPath = dirPath;
       lastDirClickAt = now;
       toggleFolderNode(dirPath, dirTarget);
       return true;
     }
+    prevDirClickPath = '';
     lastDirClickPath = '';
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
@@ -2490,6 +2523,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirPath = dirTarget.dataset.toggleDir;
     const now = Date.now();
     if (dirPath === lastDirFocusPath && now - lastDirFocusAt <= DIR_DBLCLICK_MS) return;
+    // Ignore browser dblclick when the two clicks landed on different rows (e.g. layout shift after collapsing a folder).
+    if (lastDirClickPath === dirPath && now - lastDirClickAt <= DIR_DBLCLICK_MS && prevDirClickPath !== dirPath) return;
+    prevDirClickPath = '';
     lastDirClickPath = '';
     lastDirClickAt = 0;
     lastDirFocusPath = dirPath;
