@@ -4776,14 +4776,32 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-block[data-block-type="table"] > .sb-block-gutter {
-  left: -46px;
-  padding-right: var(--space-24);
+  left: calc(-1 * var(--sb-gutter-width));
+  top: -24px;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  padding: 0 0 var(--space-6) 0;
+  flex-direction: row;
+  align-items: center;
+}
+
+.sb-block[data-block-type="table"] > .sb-block-gutter .sb-section-tab::before,
+.sb-block[data-block-type="table"] > .sb-block-gutter .sb-section-add-btn::before {
+  top: -4px;
+  right: -2px;
+  bottom: -8px;
+  left: -2px;
 }
 
 .sb-block[data-block-type="table"]:hover > .sb-block-gutter,
 .sb-block[data-block-type="table"] > .sb-block-gutter:hover,
 .sb-block[data-block-type="table"] > .sb-block-gutter:focus-within,
-.sb-block[data-block-type="table"] > .sb-block-gutter:has([aria-expanded="true"]) {
+.sb-block[data-block-type="table"] > .sb-block-gutter:has([aria-expanded="true"]),
+.sb-block[data-block-type="table"].sb-editing:hover > .sb-block-gutter,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:hover,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:focus-within,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -4867,38 +4885,6 @@ th:focus-within .sb-col-handle-btn,
 .sb-table-ctx-menu button:hover {
   background: var(--sb-hover);
   color: var(--sb-fg);
-}
-
-.sb-table-ctx-align-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-}
-
-.sb-table-ctx-menu .sb-table-ctx-align-btn {
-  flex: 1 1 0;
-  width: auto;
-  justify-content: center;
-  gap: 4px;
-  padding: var(--space-4) var(--space-6);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-secondary);
-  font-size: var(--text-xs);
-  line-height: 1.2;
-}
-
-.sb-table-ctx-menu .sb-table-ctx-align-btn:hover {
-  background: var(--sb-hover);
-  color: var(--sb-fg);
-}
-
-.sb-table-ctx-menu .sb-table-ctx-align-btn.is-active {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
-  border-color: color-mix(in srgb, var(--sb-accent) 55%, var(--sb-border));
 }
 
 .sb-table-ctx-menu .sb-ctx-sep {

@@ -865,3 +865,13 @@ test('buildMultiBlockConversionEdits preserves CRLF, avoids nested backticks, an
   );
 });
 
+test('getActionBarGroups exposes Copy table and Delete table when a whole table is selected', () => {
+  const groups = getActionBarGroups({ mode: 'selection', target: 'table' });
+  const ids = collectIds(groups);
+  assert.ok(ids.includes('table:copy-markdown'));
+  assert.ok(ids.includes('block:delete'));
+  assert.ok(ids.includes('submenu:comment'));
+  assert.ok(ids.includes('action:quote'));
+});
+
+
