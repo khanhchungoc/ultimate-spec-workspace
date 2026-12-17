@@ -5220,7 +5220,7 @@ th:focus-within .sb-col-handle-btn,
 }
 
 .sb-diagram-lazy-placeholder {
-  min-height: 240px;
+  min-height: 400px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5370,7 +5370,7 @@ th:focus-within .sb-col-handle-btn,
 
 .sb-diagram-card iframe {
   width: 100%;
-  height: 280px;
+  height: 400px;
   border: none;
   background: transparent;
   color-scheme: normal;
@@ -5471,10 +5471,15 @@ th:focus-within .sb-col-handle-btn,
   box-sizing: border-box;
   position: relative;
   overflow: hidden;
+  min-height: 400px;
   max-height: 480px;
   padding: var(--space-16);
   background: var(--sb-bg);
   cursor: grab;
+}
+
+.sb-diagram-card.is-user-resized .sb-diagram-viewport {
+  min-height: 0;
 }
 
 /* Box height hugs the diagram at its default zoom (set inline from JS); max-height caps large ones. */

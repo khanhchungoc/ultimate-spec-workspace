@@ -18,7 +18,7 @@ export interface LazyDiagramMountOptions {
   rootMargin?: string;
 }
 
-const DEFAULT_PLACEHOLDER_HEIGHT_PX = 240;
+const DEFAULT_PLACEHOLDER_HEIGHT_PX = 400;
 const DEFAULT_PRELOAD_ROOT_MARGIN = '1200px 0px';
 
 function measureHostHeightPx(hostEl: HTMLElement): number {
