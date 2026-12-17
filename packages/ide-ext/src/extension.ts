@@ -16,7 +16,7 @@ import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExter
 import { SAFE_EXTERNAL_EXTENSIONS, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
-import { safePostMessage } from './webviewPost';
+import { createMessageRetryQueue, safePostMessage } from './webviewPost';
 import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import {
@@ -791,6 +791,13 @@ function getPanelViewColumn(panel: vscode.WebviewPanel): vscode.ViewColumn | und
   }
 }
 
+function isCustomEditorPanel(panel: vscode.WebviewPanel): boolean {
+  for (const candidate of openCustomEditorPanels.values()) {
+    if (candidate === panel) return true;
+  }
+  return false;
+}
+
 function getReusableSpecPanel(
   targetViewColumn: vscode.ViewColumn | undefined,
   excludePanel?: vscode.WebviewPanel
@@ -798,7 +805,7 @@ function getReusableSpecPanel(
   return selectReusablePanel({
     standalonePanel,
     lastActivePanel: lastActiveSpecPanel,
-    customEditorPanels: openCustomEditorPanels.values(),
+    isCustomEditor: isCustomEditorPanel,
     isAlive: (panel) => aliveSpecPanels.has(panel),
     getViewColumn: getPanelViewColumn,
     targetViewColumn,
@@ -836,7 +843,7 @@ function tryRevealPanel(
 }
 
 function isReuseSingleTabEnabled(): boolean {
-  return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('reuseSingleTab', true);
+  return vscode.workspace.getConfiguration('baSpecBrowser').get<boolean>('reuseSingleTab', false);
 }
 
 /** Posts to a spec browser tab, holding or dropping the message while its page is not running. */
@@ -1334,12 +1341,20 @@ function bindSpecBrowserWebview(
   // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
   const panelWebview = webviewPanel.webview;
   let searchAbort: AbortController | null = null;
-  // The page starts "not ready" and says so itself (`viewReady`). A tab that is not kept loaded while
-  // hidden is not ready again whenever it is hidden, because VS Code reloads its page on return.
-  const outbox = createWebviewOutbox((message) => safePostMessage(webviewPanel, message));
-  specOutboxes.set(panelWebview, outbox);
   let disposed = false;
   let readyFallback: ReturnType<typeof setTimeout> | undefined;
+  let pendingInitialHeading: string | null = null;
+  const retryQueue = createMessageRetryQueue((message) => sendReliable(message));
+  const sendReliable = (message: unknown): void => {
+    if (disposed) return;
+    safePostMessage(webviewPanel, message, () => {
+      if (!disposed) retryQueue.enqueue(message);
+    });
+  };
+  // The page starts "not ready" and says so itself (`viewReady`). A tab that is not kept loaded while
+  // hidden is not ready again whenever it is hidden, because VS Code reloads its page on return.
+  const outbox = createWebviewOutbox(sendReliable);
+  specOutboxes.set(panelWebview, outbox);
   // Each panel saves review snips in its own app-data session folder so sessions never clear each other's images.
   const snipSessionId = `s-${process.pid}-${++snipSessionCounter}`;
   const removeSnipFolder = () => {
@@ -1365,7 +1380,6 @@ function bindSpecBrowserWebview(
     localResourceRoots,
   };
 
-  webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
   specBrowserWebviews.add(webviewPanel.webview);
   aliveSpecPanels.add(webviewPanel);
   const initialTarget = initialRelPath ? resolvePanelPath(initialRelPath) : null;
@@ -1497,12 +1511,15 @@ function bindSpecBrowserWebview(
   const msgSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
     const id = msg.id;
     const reply = (ok: boolean, data?: unknown, error?: string) => {
-      safePostMessage(webviewPanel, { type: 'response', id, ok, data, error });
+      sendReliable({ type: 'response', id, ok, data, error });
     };
 
     try {
       switch (msg.type) {
         case 'getBootstrap': {
+          // If the page requests bootstrap again after previously becoming ready (e.g. after moving windows),
+          // hold state messages until the reloaded page sends `viewReady`.
+          if (outbox.isReady()) outbox.setNotReady();
           const canSendToChatPending = getCanSendToChat();
           await settingsMigrationReady;
           const settings = readSettings(context);
@@ -1522,8 +1539,11 @@ function bindSpecBrowserWebview(
           }
           const target = activePath ? resolvePanelPath(activePath) : null;
           const fsKey = target ? normalizeFsKey(target.resolved) : '';
-          const initialHeading = fsKey ? (pendingHeadingByPath.get(fsKey) ?? null) : null;
-          if (fsKey) pendingHeadingByPath.delete(fsKey);
+          if (fsKey && pendingHeadingByPath.has(fsKey)) {
+            pendingInitialHeading = pendingHeadingByPath.get(fsKey) ?? null;
+            pendingHeadingByPath.delete(fsKey);
+          }
+          const initialHeading = pendingInitialHeading;
           if (activePath && fsKey) {
             webviewPanel.title = path.basename(activePath);
             specFilesView?.setActiveFile(activePath);
@@ -1743,6 +1763,7 @@ function bindSpecBrowserWebview(
             break;
           }
           currentRelPath = normalizeSlashes(rel);
+          pendingInitialHeading = null;
           lastHtmlDiagramDoc = '';
           lastHtmlDiagramPaths = [];
           webviewPanel.title = path.basename(currentRelPath);
@@ -1998,6 +2019,7 @@ function bindSpecBrowserWebview(
         }
         case 'viewReady':
           clearTimeout(readyFallback);
+          pendingInitialHeading = null;
           outbox.setReady();
           break;
         case 'reviewStateChanged': {
@@ -2377,6 +2399,8 @@ function bindSpecBrowserWebview(
     }
   });
 
+  webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
@@ -2393,6 +2417,7 @@ function bindSpecBrowserWebview(
       }
     }
     if (e.webviewPanel.active || e.webviewPanel.visible) {
+      retryQueue.flush();
       lastActiveSpecPanel = webviewPanel;
       specTabRegistry.touch(webviewPanel);
       if (gitStatusDirtyWhileHidden) {
@@ -2416,6 +2441,7 @@ function bindSpecBrowserWebview(
     searchAbort?.abort();
     searchAbort = null;
     clearTimeout(readyFallback);
+    retryQueue.clear();
     specOutboxes.delete(panelWebview);
     specBrowserWebviews.delete(panelWebview);
     aliveSpecPanels.delete(webviewPanel);
@@ -4108,6 +4134,52 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       });
     }
 
+    function callBootstrap() {
+      const delays = [1000, 2000, 4000, 8000];
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        let attempt = 0;
+        let timer;
+        const activeIds = new Set();
+        const cleanup = () => {
+          clearTimeout(timer);
+          document.removeEventListener('visibilitychange', onRecover);
+          window.removeEventListener('focus', onRecover);
+          for (const id of activeIds) pending.delete(id);
+          activeIds.clear();
+        };
+        const finish = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          fn(value);
+        };
+        const send = () => {
+          if (settled) return;
+          const id = ++reqId;
+          activeIds.add(id);
+          pending.set(id, {
+            resolve: (data) => finish(resolve, data),
+            reject: (err) => finish(reject, err),
+          });
+          vscode.postMessage({ type: 'getBootstrap', id });
+          clearTimeout(timer);
+          if (attempt < delays.length) {
+            timer = setTimeout(send, delays[attempt]);
+            attempt += 1;
+          }
+        };
+        const onRecover = () => {
+          if (!settled && document.visibilityState === 'visible') {
+            send();
+          }
+        };
+        document.addEventListener('visibilitychange', onRecover);
+        window.addEventListener('focus', onRecover);
+        send();
+      });
+    }
+
     function decodeBase64ToBytes(b64) {
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
@@ -4153,7 +4225,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         reviewedCopyListeners.add(cb);
         return () => reviewedCopyListeners.delete(cb);
       },
-      getBootstrap: () => callHost('getBootstrap'),
+      getBootstrap: () => callBootstrap(),
       getActivePath: () => callHost('getActivePath'),
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
