@@ -1750,6 +1750,8 @@ function bindSpecBrowserWebview(
           const rel = String(msg.relativePath ?? msg.path ?? '');
           if (!rel) {
             currentRelPath = '';
+            unsavedState = null;
+            pendingInitialHeading = null;
             lastHtmlDiagramDoc = '';
             lastHtmlDiagramPaths = [];
             webviewPanel.title = 'Ultimate Spec Explorer';
@@ -1762,7 +1764,11 @@ function bindSpecBrowserWebview(
             reply(false, undefined, 'Path outside workspace');
             break;
           }
-          currentRelPath = normalizeSlashes(rel);
+          const nextRel = normalizeSlashes(rel);
+          if (nextRel !== currentRelPath) {
+            unsavedState = null;
+          }
+          currentRelPath = nextRel;
           pendingInitialHeading = null;
           lastHtmlDiagramDoc = '';
           lastHtmlDiagramPaths = [];
@@ -2029,12 +2035,19 @@ function bindSpecBrowserWebview(
         }
         case 'dirtyStateChanged': {
           const dirty = msg.dirty === true;
-          const relPath = typeof msg.path === 'string' ? msg.path : '';
+          const relPath = typeof msg.path === 'string' ? normalizeSlashes(msg.path) : '';
           if (dirty && relPath) {
+            if (currentRelPath && relPath !== normalizeSlashes(currentRelPath)) {
+              break;
+            }
             unsavedState = {
               path: relPath,
               content: typeof msg.content === 'string' ? msg.content : null,
             };
+            // Take an active preview tab out of preview mode so single-clicking another file does not close it.
+            if (!disposed && webviewPanel.active && vscode.window.tabGroups.activeTabGroup?.activeTab?.isPreview) {
+              void Promise.resolve(vscode.commands.executeCommand('workbench.action.keepEditor')).catch(() => undefined);
+            }
           } else {
             unsavedState = null;
           }
