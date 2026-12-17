@@ -536,6 +536,19 @@ test('Focus on current folder collapses all folders except the active file ances
   assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')?.getAttribute('aria-expanded'), 'true');
   assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/auth"]')?.getAttribute('aria-expanded'), 'false');
   assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'false');
+
+  // Clicking two different folders rapidly (triggering a browser dblclick on the second folder)
+  // must NOT collapse other expanded folders.
+  browser.setExpandedDirs(['specs', 'specs/auth']);
+  browser.render();
+  const authRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/auth"]')!;
+  const guidesRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')!;
+  treeEl.fire('click', { target: authRow });
+  treeEl.fire('click', { target: guidesRow });
+  treeEl.fire('dblclick', { target: guidesRow });
+  assert.deepEqual([...(savedDirs.at(-1) ?? [])].sort(), ['guides', 'specs']);
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
+  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'true');
 });
 
 test('Changes tab renders Discard All button and per-file/folder hover discard buttons', async () => {
@@ -1235,4 +1248,94 @@ test('expanding and collapsing a child folder updates only that folder subtree w
   assert.equal(nestedRow.getAttribute('aria-expanded'), 'false');
   assert.equal(treeEl.querySelector('[data-open-path="big/nested/leaf.md"]'), null);
   assert.equal(treeEl.querySelector('[data-open-path="big/sibling.md"]'), siblingEl);
+});
+
+test('Folder browser collapses deep middle breadcrumb segments into an ellipsis popover and shows current folder on its own line', async () => {
+  const deepTree: FileTreeNode[] = [
+    {
+      name: 'nto-source',
+      path: 'nto-source',
+      kind: 'dir',
+      children: [
+        {
+          name: '.workspace',
+          path: 'nto-source/.workspace',
+          kind: 'dir',
+          children: [
+            {
+              name: 'cp-rework-project-base',
+              path: 'nto-source/.workspace/cp-rework-project-base',
+              kind: 'dir',
+              children: [
+                {
+                  name: 'specs',
+                  path: 'nto-source/.workspace/cp-rework-project-base/specs',
+                  kind: 'dir',
+                  children: [
+                    {
+                      name: 'user-stories',
+                      path: 'nto-source/.workspace/cp-rework-project-base/specs/user-stories',
+                      kind: 'dir',
+                      children: [
+                        {
+                          name: 'published',
+                          path: 'nto-source/.workspace/cp-rework-project-base/specs/user-stories/published',
+                          kind: 'dir',
+                          children: [
+                            {
+                              name: '337556-pricing-complete',
+                              path: 'nto-source/.workspace/cp-rework-project-base/specs/user-stories/published/337556-pricing-complete',
+                              kind: 'dir',
+                              children: [
+                                {
+                                  name: '337556-progress.md',
+                                  path: 'nto-source/.workspace/cp-rework-project-base/specs/user-stories/published/337556-pricing-complete/337556-progress.md',
+                                  kind: 'file',
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => deepTree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  await browser.reload();
+  const treeEl = (browser.el as unknown as DomStub).querySelector('.sb-tree')!;
+  browser.revealFolder('nto-source/.workspace/cp-rework-project-base/specs/user-stories/published/337556-pricing-complete');
+
+  // Home icon, first segment, ellipsis, last 4 segments (including bold current folder).
+  assert.ok(treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]'));
+  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source"]'));
+  const ellipsisBtn = treeEl.querySelector('[data-drill-ellipsis="1"]')!;
+  assert.ok(ellipsisBtn);
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace"]'), null);
+  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace/cp-rework-project-base/specs"]'));
+  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace/cp-rework-project-base/specs/user-stories"]'));
+  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace/cp-rework-project-base/specs/user-stories/published"]'));
+  const currentCrumb = treeEl.querySelector('.sb-fb-drill-crumb.is-current')!;
+  assert.equal(currentCrumb.textContent, '337556-pricing-complete');
+
+  // Clicking … expands the hidden folders inline in the breadcrumb trail; clicking one navigates there.
+  treeEl.fire('click', { target: ellipsisBtn });
+  assert.equal(treeEl.querySelector('[data-drill-ellipsis="1"]'), null);
+  const midCrumb = treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace"]')!;
+  assert.ok(midCrumb);
+  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="nto-source/.workspace/cp-rework-project-base"]'));
+  treeEl.fire('click', { target: midCrumb });
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '.workspace');
+  assert.equal(treeEl.querySelector('[data-drill-ellipsis="1"]'), null);
 });
