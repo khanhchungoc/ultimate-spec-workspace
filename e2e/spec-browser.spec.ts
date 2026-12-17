@@ -476,4 +476,72 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const fitted = await readScrollDelta();
     expect(fitted.scrollWidth).toBeLessThanOrEqual(fitted.clientWidth);
   });
+
+  test('m. @viewer @tables table controls omit Move Left/Right and alignments, keep table gutter visible, and support Select/Move whole table', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 960, height: 800 });
+    await openSidebarFile(page, 'specs/password-rules.md');
+    await expect(page.locator('#ide-active-tab-name')).toHaveText('password-rules.md');
+
+    const tableBlock = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="table"]`).first();
+    await expect(tableBlock).toBeVisible();
+    await tableBlock.scrollIntoViewIfNeeded();
+
+    // 1. Left table gutter stays inside #spec-editor-host bounds on narrower viewports
+    await tableBlock.hover();
+    const gutter = tableBlock.locator(':scope > .sb-block-gutter');
+    await assertWithinHostBounds(page, gutter, 'Table block gutter');
+    await expect(gutter).toHaveCSS('opacity', '1');
+
+    // 2. View-mode column menu omits Move Left/Right and alignments, includes Select table and Move table up/down
+    await tableBlock.locator('thead th').first().hover();
+    await tableBlock.locator('.sb-col-handle-btn').click();
+    const ctxMenu = tableBlock.locator('.sb-table-ctx-menu');
+    await expect(ctxMenu).toBeVisible();
+    await expect(ctxMenu.locator('[data-menu-act="col-move-left"]')).toHaveCount(0);
+    await expect(ctxMenu.locator('[data-menu-act="col-move-right"]')).toHaveCount(0);
+    await expect(ctxMenu.locator('[data-menu-act="col-align"]')).toHaveCount(0);
+    await expect(ctxMenu.locator('[data-menu-act="table-select"]')).toHaveCount(1);
+    await expect(ctxMenu.locator('[data-menu-act="table-move-up"]')).toHaveCount(1);
+    await expect(ctxMenu.locator('[data-menu-act="table-move-down"]')).toHaveCount(1);
+
+    // 3. Select table in view mode selects the table and opens the selection action bar with Copy & Delete
+    await ctxMenu.locator('[data-menu-act="table-select"]').click();
+    const actionBar = page.locator(`${HOST_SELECTOR} .sb-actionbar`);
+    await expect(actionBar).toBeVisible();
+    await expect(actionBar.locator('[data-act-id="table:copy-markdown"]')).toHaveCount(1);
+    await expect(actionBar.locator('[data-act-id="block:delete"]')).toHaveCount(1);
+
+    // 4. Move table up reorders the table above its preceding block
+    const beforeId = await tableBlock.getAttribute('data-block-id');
+    const beforeStart = Number(await tableBlock.getAttribute('data-start-line'));
+    await tableBlock.locator('thead th').first().hover();
+    await tableBlock.locator('.sb-col-handle-btn').click();
+    await ctxMenu.locator('[data-menu-act="table-move-up"]').click();
+    const movedTable = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="table"]`).first();
+    const afterStart = Number(await movedTable.getAttribute('data-start-line'));
+    expect(afterStart).toBeLessThan(beforeStart);
+    expect(beforeId).not.toBeNull();
+
+    // 5. Edit-mode column menu also omits Move Left/Right & alignments, keeps gutter visible on hover, and Select table selects all cells
+    await movedTable.locator('tbody tr').first().locator('td').first().click();
+    await expect(movedTable).toHaveClass(/sb-editing/);
+    await movedTable.hover();
+    await assertWithinHostBounds(page, movedTable.locator(':scope > .sb-block-gutter'), 'Edit table block gutter');
+
+    await movedTable.locator('thead th').first().hover();
+    await movedTable.locator('.sb-col-handle-btn').click();
+    const editMenu = movedTable.locator('.sb-table-ctx-menu');
+    await expect(editMenu).toBeVisible();
+    await expect(editMenu.locator('[data-menu-act="col-move-left"]')).toHaveCount(0);
+    await expect(editMenu.locator('[data-menu-act="col-move-right"]')).toHaveCount(0);
+    await expect(editMenu.locator('[data-menu-act="col-align-left"]')).toHaveCount(0);
+    await expect(editMenu.locator('[data-menu-act="col-align-center"]')).toHaveCount(0);
+    await expect(editMenu.locator('[data-menu-act="col-align-right"]')).toHaveCount(0);
+    await editMenu.locator('[data-menu-act="table-select"]').click();
+    const cellCount = await movedTable.locator('th, td').count();
+    await expect(movedTable.locator('.sb-table-cell-selected')).toHaveCount(cellCount);
+  });
 });
+

@@ -45,7 +45,6 @@ import {
   moveTableRows,
   computeRowHandlePosition,
   setColumnEdgeHot,
-  setTableColumnAlignment,
   shiftTableCols,
   shiftTableRows,
   normalizeRect,
@@ -72,6 +71,10 @@ export interface TableEditorCallbacks {
   onCancel: () => void;
   onCopyTsv: (tsv: string, label: string) => void;
   onDelete?: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: () => boolean;
+  canMoveDown?: () => boolean;
   onDirtyChange?: (dirty: boolean) => void;
   toolbarHost?: HTMLElement;
   onWidthsChange?: (colWidths: number[]) => void;
@@ -117,9 +120,14 @@ export function mountTableEditor(
   initialColWidths?: number[],
   options?: TableEditorOptions
 ): EditorHandle {
+  const gutterEl = Array.from(blockEl.childNodes).find(
+    (node) => node.nodeType === 1 && (node as HTMLElement).classList?.contains('sb-block-gutter')
+  ) as HTMLElement | undefined;
   const savedChildren = document.createDocumentFragment();
-  while (blockEl.firstChild) {
-    savedChildren.appendChild(blockEl.firstChild);
+  for (const child of Array.from(blockEl.childNodes)) {
+    if (child !== gutterEl) {
+      savedChildren.appendChild(child);
+    }
   }
   blockEl.classList.add('sb-editing');
 
@@ -262,7 +270,11 @@ export function mountTableEditor(
     ctxMenu
   );
   makeInsertLineClickable(insertLineEl, insertMarkerBtn);
-  blockEl.appendChild(wrap);
+  if (gutterEl && gutterEl.parentNode === blockEl) {
+    blockEl.insertBefore(wrap, gutterEl);
+  } else {
+    blockEl.appendChild(wrap);
+  }
   {
     let ranSync = false;
     const id = requestAnimationFrame(() => {
@@ -450,6 +462,7 @@ export function mountTableEditor(
   const stopEdit = () => {
     if (!editingCell) return;
     const cell = editingCell;
+    const hadImgLink = Boolean(cell.querySelector('a[data-img-link="1"]'));
     const afterVal = syncCellFromDom(cell);
     const snap = editStartSnapshot;
     const prevVal = editStartCellVal;
@@ -458,6 +471,10 @@ export function mountTableEditor(
     editingCell = null;
     cell.contentEditable = 'false';
     cell.parentElement?.classList.remove('sb-cell-editing');
+    if (hadImgLink || afterVal.includes('![') || afterVal.includes('<img')) {
+      cell.innerHTML = renderTableCellHtml(afterVal, renderInlineMarkdown);
+      callbacks.onContentRendered?.(cell);
+    }
     gridWrap.focus({ preventScroll: true });
     if (afterVal !== prevVal) {
       if (!isCurrentlyDirty) {
@@ -477,7 +494,11 @@ export function mountTableEditor(
     editingCell = cell;
     cell.contentEditable = 'true';
     cell.parentElement?.classList.add('sb-cell-editing');
-    if (replace) cell.innerHTML = '';
+    if (replace) {
+      cell.innerHTML = '';
+    } else {
+      replaceInlineImagesWithEditableLinks(cell);
+    }
     cell.focus({ preventScroll: true });
     const sel = window.getSelection();
     if (sel) {
@@ -945,7 +966,6 @@ export function mountTableEditor(
     });
 
     gridWrap.insertBefore(table, statusEl);
-    replaceInlineImagesWithEditableLinks(table);
     callbacks.onContentRendered?.(table);
     applyEditStickyOffsets();
     {
@@ -1026,10 +1046,22 @@ export function mountTableEditor(
     clearCellSelection();
     menuState = { kind, idx, sel };
     const { lo, hi, n } = selSummary(sel);
-    const deleteTableHtml = callbacks.onDelete
-      ? `<div class="sb-ctx-sep" role="separator"></div>
-        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${ICON_TRASH}<span>Delete table</span></button>`
+    const moveTableUpHtml = callbacks.onMoveUp
+      ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-up" ${callbacks.canMoveUp?.() === false ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>`
       : '';
+    const moveTableDownHtml = callbacks.onMoveDown
+      ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-down" ${callbacks.canMoveDown?.() === false ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
+      : '';
+    const deleteTableHtml = callbacks.onDelete
+      ? `<button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${ICON_TRASH}<span>Delete table</span></button>`
+      : '';
+    const tableSectionHtml = `
+      <div class="sb-ctx-sep" role="separator"></div>
+      <button type="button" class="sb-ctx-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
+      ${moveTableUpHtml}
+      ${moveTableDownHtml}
+      ${deleteTableHtml}
+    `;
     if (kind === 'row') {
       rowHandleBtn.setAttribute('aria-expanded', 'true');
       colHandleBtn.setAttribute('aria-expanded', 'false');
@@ -1060,6 +1092,7 @@ export function mountTableEditor(
         <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
         <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
+        ${tableSectionHtml}
       `;
     } else {
       colHandleBtn.setAttribute('aria-expanded', 'true');
@@ -1069,17 +1102,6 @@ export function mountTableEditor(
           .querySelectorAll(`thead th[data-col-idx="${i}"], tbody td[data-col-idx="${i}"]`)
           .forEach((cell) => cell.classList.add('sb-table-col-selected'))
       );
-      const firstAlign = alignments[sel[0]] ?? 'left';
-      const uniformAlign = sel.every((i) => (alignments[i] ?? 'left') === firstAlign)
-        ? firstAlign
-        : null;
-      const alignRowHtml = `
-        <div class="sb-table-ctx-align-row" role="group" aria-label="Column alignment">
-          <button type="button" class="sb-table-ctx-align-btn${uniformAlign === 'left' ? ' is-active' : ''}" data-menu-act="col-align-left" aria-pressed="${uniformAlign === 'left' ? 'true' : 'false'}" title="Align left" aria-label="Align left">Left</button>
-          <button type="button" class="sb-table-ctx-align-btn${uniformAlign === 'center' ? ' is-active' : ''}" data-menu-act="col-align-center" aria-pressed="${uniformAlign === 'center' ? 'true' : 'false'}" title="Align center" aria-label="Align center">Center</button>
-          <button type="button" class="sb-table-ctx-align-btn${uniformAlign === 'right' ? ' is-active' : ''}" data-menu-act="col-align-right" aria-pressed="${uniformAlign === 'right' ? 'true' : 'false'}" title="Align right" aria-label="Align right">Right</button>
-        </div>
-      `;
       const targetFreezeCols = hi + 1;
       const freezeBtnHtml =
         freezeCols !== targetFreezeCols
@@ -1096,17 +1118,14 @@ export function mountTableEditor(
       ctxMenu.innerHTML = `
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${ICON_PLUS}<span>Insert Left</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${ICON_PLUS}<span>Insert Right</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="col-move-left" ${lo <= 0 ? 'disabled' : ''}>${iconSvg('arrow-left', 14)}<span>Move Left</span></button>
-        <button type="button" class="sb-ctx-item" data-menu-act="col-move-right" ${hi >= headers.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-right', 14)}<span>Move Right</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${ICON_COPY}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
-        ${alignRowHtml}
         ${freezeBtnHtml}
         ${unfreezeBtnHtml}
         <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${ICON_COPY}<span>Copy as CSV</span></button>
         <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${ICON_COPY}<span>Copy as Markdown</span></button>
         ${resetWidthsHtml}
         <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${!callbacks.onDelete && headers.length - n < 1 ? 'disabled' : ''}>${ICON_TRASH}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
-        ${deleteTableHtml}
+        ${tableSectionHtml}
       `;
     }
 
@@ -1839,10 +1858,6 @@ export function mountTableEditor(
     } else if (act === 'col-insert-right') {
       insertColAt(hi + 1, -1);
       announce('Inserted column right');
-    } else if (act === 'col-move-left') {
-      shiftSelectedCols(-1, sel, false);
-    } else if (act === 'col-move-right') {
-      shiftSelectedCols(1, sel, false);
     } else if (act === 'col-dup') {
       stopEdit();
       syncActiveCellFromDom();
@@ -1852,16 +1867,6 @@ export function mountTableEditor(
       renderGrid({ row: -1, col: res.selected[0] ?? hi });
       checkDirty();
       announce(n > 1 ? `Duplicated ${n} columns` : 'Duplicated column');
-    } else if (act === 'col-align-left' || act === 'col-align-center' || act === 'col-align-right') {
-      const align: TableAlignment =
-        act === 'col-align-left' ? 'left' : act === 'col-align-center' ? 'center' : 'right';
-      stopEdit();
-      syncActiveCellFromDom();
-      pushUndo();
-      applyTableData(setTableColumnAlignment(currentTableData(), sel, align));
-      renderGrid({ row: -1, col: lo });
-      checkDirty();
-      announce(`Aligned ${n > 1 ? `${n} columns` : 'column'} ${align}`);
     } else if (act === 'col-freeze') {
       stopEdit();
       syncActiveCellFromDom();
@@ -1894,6 +1899,25 @@ export function mountTableEditor(
       announce('Reset column widths to auto');
     } else if (act === 'col-del') {
       deleteSelectedCols(sel);
+    } else if (act === 'table-select') {
+      stopEdit();
+      closeCtxMenu();
+      selectCell({ row: 0, col: 0 });
+      selectCell({ row: gridRowCount() - 1, col: headers.length - 1 }, true);
+      gridWrap.focus({ preventScroll: true });
+      announce(`Selected table (${gridRowCount()} rows, ${headers.length} columns)`);
+    } else if (act === 'table-move-up') {
+      if (callbacks.onMoveUp && (callbacks.canMoveUp?.() ?? true)) {
+        closeCtxMenu();
+        commit();
+        callbacks.onMoveUp();
+      }
+    } else if (act === 'table-move-down') {
+      if (callbacks.onMoveDown && (callbacks.canMoveDown?.() ?? true)) {
+        closeCtxMenu();
+        commit();
+        callbacks.onMoveDown();
+      }
     } else if (act === 'table-del') {
       closeCtxMenu();
       cleanup();
@@ -1911,7 +1935,7 @@ export function mountTableEditor(
       hideInsertMarker();
       return;
     }
-    if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+    if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-block-gutter')) {
       cancelHideHandles();
       hideInsertMarker();
       return;
@@ -2386,10 +2410,16 @@ export function mountTableEditor(
     if (cleanedUp) return;
     cleanup();
     wrap.remove();
-    while (blockEl.firstChild) {
-      blockEl.removeChild(blockEl.firstChild);
+    for (const child of Array.from(blockEl.childNodes)) {
+      if (child !== gutterEl) {
+        blockEl.removeChild(child);
+      }
     }
-    blockEl.appendChild(savedChildren);
+    if (gutterEl && gutterEl.parentNode === blockEl) {
+      blockEl.insertBefore(savedChildren, gutterEl);
+    } else {
+      blockEl.appendChild(savedChildren);
+    }
   };
 
   const onWindowResize = () => {

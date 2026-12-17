@@ -263,13 +263,10 @@ import {
   rangeIndices,
   resolveInsertTargetFast,
   setColumnEdgeHot,
-  setTableColumnAlignment,
-  shiftTableCols,
   shiftTableRows,
   selectionToCsv,
   selectionToMarkdown,
   toggleIndex,
-  type TableAlignment,
   type TableData,
 } from './tableSelection.ts';
 import {
@@ -4546,12 +4543,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       canMoveUp: () => resolveLiveState().liveTargets.upAfterLine !== null,
       canMoveDown: () => resolveLiveState().liveTargets.downAfterLine !== null,
       onMoveUp: () => {
+        closeOrCommitActiveEditor();
         const { liveSectionRange, liveTargets } = resolveLiveState();
         if (liveTargets.upAfterLine !== null) {
           moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, liveTargets.upAfterLine);
         }
       },
       onMoveDown: () => {
+        closeOrCommitActiveEditor();
         const { liveSectionRange, liveTargets } = resolveLiveState();
         if (liveTargets.downAfterLine !== null) {
           moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, liveTargets.downAfterLine);
@@ -4572,8 +4571,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             return afterLine < liveSectionRange.startLine - 1 || afterLine > liveSectionRange.endLine;
           },
           onDropSlot: (slotIdx) => {
-            const afterLine = slotTargetAfterLine(liveBlocks, candidates, slotIdx);
-            moveRangeAfter(liveSectionRange.startLine, liveSectionRange.endLine, afterLine);
+            const targetId = slotIdx < candidates.length ? candidates[slotIdx]?.dataset.blockId : null;
+            const prevId = slotIdx > 0 ? candidates[slotIdx - 1]?.dataset.blockId : null;
+            closeOrCommitActiveEditor();
+            const { liveBlocks: nextBlocks, liveSectionRange: nextRange } = resolveLiveState();
+            const nextCandidates = resolveCandidates();
+            let resolvedSlot = Math.min(slotIdx, nextCandidates.length);
+            if (targetId) {
+              const foundIdx = nextCandidates.findIndex((el) => el.dataset.blockId === targetId);
+              if (foundIdx >= 0) resolvedSlot = foundIdx;
+            } else if (prevId) {
+              const foundIdx = nextCandidates.findIndex((el) => el.dataset.blockId === prevId);
+              if (foundIdx >= 0) resolvedSlot = foundIdx + 1;
+            }
+            const afterLine = slotTargetAfterLine(nextBlocks, nextCandidates, resolvedSlot);
+            if (afterLine < nextRange.startLine - 1 || afterLine > nextRange.endLine) {
+              moveRangeAfter(nextRange.startLine, nextRange.endLine, afterLine);
+            }
           },
         };
       },
@@ -5308,12 +5322,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let suppressRowHandleClick = false;
     let suppressColHandleClick = false;
 
-    const ALIGN_ICONS: Record<'left' | 'center' | 'right', string> = {
-      left: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M2.5 8h7"/><path d="M2.5 12h9"/></svg>',
-      center: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M4.5 8h7"/><path d="M3.5 12h9"/></svg>',
-      right: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11"/><path d="M6.5 8h7"/><path d="M4.5 12h9"/></svg>',
-    };
-
     const currentTableData = (): TableData => ({
       headers: [...headers],
       alignments: [...alignments],
@@ -5546,6 +5554,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const hi = sortedSel[sortedSel.length - 1];
       const n = sortedSel.length;
 
+      const { liveBlocks: menuLiveBlocks, liveIdx: menuLiveIdx } = resolveLiveTable();
+      const moveTargets = !isSpotlight ? getSectionMoveTargets(menuLiveBlocks, menuLiveIdx) : null;
+      const moveTableHtml = !isSpotlight
+        ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-up" ${moveTargets?.upAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>
+          <button type="button" class="sb-ctx-item" data-menu-act="table-move-down" ${moveTargets?.downAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
+        : '';
+      const tableSectionHtml = `
+        <div class="sb-ctx-sep" role="separator"></div>
+        <button type="button" class="sb-ctx-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
+        ${moveTableHtml}
+        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
+      `;
+
       if (kind === 'row') {
         rowHandleBtn.setAttribute('aria-expanded', 'true');
         colHandleBtn.setAttribute('aria-expanded', 'false');
@@ -5576,6 +5597,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
+          ${tableSectionHtml}
         `;
       } else {
         colHandleBtn.setAttribute('aria-expanded', 'true');
@@ -5585,15 +5607,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             (tr.children[i] as HTMLElement | undefined)?.classList.add('sb-table-col-selected');
           });
         });
-        const alignOf = (i: number): 'left' | 'center' | 'right' =>
-          alignments[i] === 'center' || alignments[i] === 'right' ? alignments[i] : 'left';
-        const alignButtonsHtml = (['left', 'center', 'right'] as const)
-          .map((align) => {
-            const active = sortedSel.every((i) => alignOf(i) === align);
-            const label = align === 'left' ? 'Left' : align === 'center' ? 'Center' : 'Right';
-            return `<button type="button" class="sb-table-ctx-align-btn${active ? ' is-active' : ''}" data-menu-act="col-align" data-align="${align}" aria-pressed="${active ? 'true' : 'false'}" title="Align ${label}">${ALIGN_ICONS[align]}<span>${label}</span></button>`;
-          })
-          .join('');
         const targetFreezeCols = hi + 1;
         const freezeHtml =
           freezeCols !== targetFreezeCols
@@ -5603,17 +5616,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           freezeCols > 1
             ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
             : '';
-        const { liveBlocks: menuLiveBlocks, liveIdx: menuLiveIdx } = resolveLiveTable();
         const resetWidthsHtml = hasExplicitTableWidths(menuLiveBlocks, menuLiveIdx)
           ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
           : '';
         ctxMenu.innerHTML = `
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-move-left" ${lo <= 0 ? 'disabled' : ''}>${iconSvg('arrow-left', 14)}<span>Move Left</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-move-right" ${hi >= headers.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-right', 14)}<span>Move Right</span></button>
           <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
-          <div class="sb-table-ctx-align-row" role="group" aria-label="Column alignment">${alignButtonsHtml}</div>
           ${freezeHtml}
           ${unfreezeHtml}
           <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
@@ -5622,8 +5631,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           ${resetWidthsHtml}
           <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
-          <div class="sb-ctx-sep" role="separator"></div>
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
+          ${tableSectionHtml}
         `;
       }
 
@@ -5660,7 +5668,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         hideInsertMarker();
         return;
       }
-      if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu')) {
+      if (target.closest('.sb-col-handle-btn, .sb-row-handle-btn, .sb-table-ctx-menu, .sb-block-gutter')) {
         cancelHideHandles();
         hideInsertMarker();
         return;
@@ -6204,24 +6212,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           undefined,
           nextWidths
         );
-      } else if (act === 'col-move-left' || act === 'col-move-right') {
-        const baseWidths = getEffectiveWidths();
-        const shifted = shiftTableCols(
-          { ...currentTableData(), ...(baseWidths ? { colWidths: baseWidths } : {}) },
-          sel,
-          act === 'col-move-left' ? -1 : 1
-        );
-        closeMenu();
-        if (shifted) {
-          const { liveBlocks, liveIdx } = resolveLiveTable();
-          saveTableReplacement(
-            liveBlocks,
-            liveIdx,
-            serializeTableMarkdown(shifted.data.headers, shifted.data.alignments, shifted.data.rows),
-            undefined,
-            shifted.data.colWidths
-          );
-        }
       } else if (act === 'col-dup') {
         const baseWidths = getEffectiveWidths();
         const duped = duplicateTableCols(
@@ -6237,18 +6227,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           undefined,
           duped.data.colWidths
         );
-      } else if (act === 'col-align') {
-        const align = btn.dataset.align as TableAlignment | undefined;
-        if (align === 'left' || align === 'center' || align === 'right') {
-          const aligned = setTableColumnAlignment(currentTableData(), sel, align);
-          closeMenu();
-          const { liveBlocks, liveIdx } = resolveLiveTable();
-          saveTableReplacement(
-            liveBlocks,
-            liveIdx,
-            serializeTableMarkdown(aligned.headers, aligned.alignments, aligned.rows)
-          );
-        }
       } else if (act === 'col-freeze') {
         closeMenu();
         const { liveBlock } = resolveLiveTable();
@@ -6268,6 +6246,43 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         closeMenu();
         const { liveBlocks, liveIdx } = resolveLiveTable();
         resetTableToAutoWidth(liveBlocks, liveIdx);
+      } else if (act === 'table-select') {
+        closeMenu();
+        const { liveBlock } = resolveLiveTable();
+        const selObj = window.getSelection();
+        if (selObj) {
+          const range = document.createRange();
+          range.selectNodeContents(tableEl);
+          selObj.removeAllRanges();
+          selObj.addRange(range);
+        }
+        if (!isSpotlight) {
+          if (selObj && selObj.toString().trim()) {
+            updateSelectionBar();
+          } else {
+            actionBarAnchor = {
+              blockId: liveBlock.id,
+              afterLine: liveBlock.endLine,
+              target: {
+                kind: 'table',
+                quote: liveBlock.table?.headers.filter(Boolean).join(' | '),
+                line: liveBlock.startLine,
+              },
+            };
+            actionBar.openAtElement(wrapEl, buildBlockActionContext(liveBlock, 'block'));
+          }
+        }
+      } else if (act === 'table-move-up' || act === 'table-move-down') {
+        closeMenu();
+        if (!isSpotlight) {
+          const { liveBlocks, liveIdx } = resolveLiveTable();
+          const range = getSectionLineRange(liveBlocks, liveIdx);
+          const targets = getSectionMoveTargets(liveBlocks, liveIdx);
+          const afterLine = act === 'table-move-up' ? targets.upAfterLine : targets.downAfterLine;
+          if (afterLine !== null) {
+            moveRangeAfter(range.startLine, range.endLine, afterLine);
+          }
+        }
       } else if (act === 'table-del') {
         closeMenu();
         const { liveBlocks, liveIdx } = resolveLiveTable();
@@ -7071,6 +7086,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         while (inner.firstChild) parent.insertBefore(inner.firstChild, inner);
         inner.remove();
       });
+      const tableOrdinal = blocks.slice(0, blockIdx).filter((b) => b.type === 'table').length;
+      const resolveLiveTableByOrdinal = () => {
+        const liveBlocks = getParsedBlocks(currentText);
+        let seen = 0;
+        const liveIdx = liveBlocks.findIndex((b) => b.type === 'table' && seen++ === tableOrdinal);
+        return liveIdx >= 0 ? { liveBlocks, liveIdx } : null;
+      };
       const handle = mountTableEditor(
         blockEl,
         block,
@@ -7121,6 +7143,36 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             }
           },
           onCopyTsv: (tsv, label) => void adapter.copyToClipboard(tsv, label),
+          ...(!isSpotlight
+            ? {
+                canMoveUp: () => {
+                  const found = resolveLiveTableByOrdinal();
+                  return found ? getSectionMoveTargets(found.liveBlocks, found.liveIdx).upAfterLine !== null : false;
+                },
+                canMoveDown: () => {
+                  const found = resolveLiveTableByOrdinal();
+                  return found ? getSectionMoveTargets(found.liveBlocks, found.liveIdx).downAfterLine !== null : false;
+                },
+                onMoveUp: () => {
+                  const found = resolveLiveTableByOrdinal();
+                  if (!found) return;
+                  const range = getSectionLineRange(found.liveBlocks, found.liveIdx);
+                  const targets = getSectionMoveTargets(found.liveBlocks, found.liveIdx);
+                  if (targets.upAfterLine !== null) {
+                    moveRangeAfter(range.startLine, range.endLine, targets.upAfterLine);
+                  }
+                },
+                onMoveDown: () => {
+                  const found = resolveLiveTableByOrdinal();
+                  if (!found) return;
+                  const range = getSectionLineRange(found.liveBlocks, found.liveIdx);
+                  const targets = getSectionMoveTargets(found.liveBlocks, found.liveIdx);
+                  if (targets.downAfterLine !== null) {
+                    moveRangeAfter(range.startLine, range.endLine, targets.downAfterLine);
+                  }
+                },
+              }
+            : {}),
           onDelete: () => {
             editingBlockId = null;
             activeEditor = null;
@@ -9656,8 +9708,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         showMissingCard();
       }
 
-      img.style.cursor = 'zoom-in';
+      if (!img.closest('.sb-editing, .sb-table-editor')) {
+        img.style.cursor = 'zoom-in';
+      }
       img.addEventListener('click', (e) => {
+        if (img.closest('.sb-editing, .sb-table-editor')) return;
         e.stopPropagation();
         if (!img.src || img.style.display === 'none') return;
         const dialogHost = img.closest('dialog[open]') as HTMLElement | null;
@@ -12949,6 +13004,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           window.getSelection()?.removeAllRanges();
           e.preventDefault();
           e.stopPropagation();
+        } else if (
+          !compareSession &&
+          !reviewMode &&
+          info.slices.length === 1 &&
+          info.slices[0].block.type === 'table'
+        ) {
+          const tableEl = info.slices[0].blockEl.querySelector('table');
+          const trs = tableEl ? Array.from(tableEl.querySelectorAll('tr')) : [];
+          const wholeTableSelected = Boolean(
+            tableEl &&
+              (info.range.startContainer === tableEl ||
+                (info.range.commonAncestorContainer === tableEl &&
+                  trs.length > 0 &&
+                  trs.every((tr) => info.range.intersectsNode(tr))))
+          );
+          if (wholeTableSelected) {
+            const tableRange = getTableLineRange(info.blocks, info.slices[0].blockIdx);
+            hideSelectionBar();
+            window.getSelection()?.removeAllRanges();
+            deleteRange(tableRange.startLine, tableRange.endLine);
+            e.preventDefault();
+            e.stopPropagation();
+          }
         } else if (applyCrossBlockReplace('')) {
           e.preventDefault();
           e.stopPropagation();

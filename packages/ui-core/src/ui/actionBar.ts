@@ -557,6 +557,15 @@ export function getActionBarGroups(ctx: ActionBarContext): ActionBarGroup[] {
           { id: 'block:delete', label: 'Delete', ariaLabel: 'Delete block', icon: 'trash', iconOnly: true, danger: true },
         ],
       });
+    } else if (ctx.target === 'table') {
+      groups.push({
+        id: 'table-selection',
+        ariaLabel: 'Table actions',
+        items: [
+          { id: 'table:copy-markdown', label: 'Copy table', ariaLabel: 'Copy table as Markdown', icon: 'copy', iconOnly: true },
+          { id: 'block:delete', label: 'Delete table', ariaLabel: 'Delete table', icon: 'trash', iconOnly: true, danger: true },
+        ],
+      });
     }
 
     if (isTextEditable) {

@@ -65,9 +65,26 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
     case 'a': {
       const href = el.getAttribute('href') ?? '';
       if (el.getAttribute('data-img-link') === '1') {
-        const alt = inner === href ? '' : inner;
+        const origSrc = el.getAttribute('data-img-src');
+        const origAlt = el.getAttribute('data-img-alt') ?? '';
+        const trimmedInner = inner.trim();
+        let src = href;
+        let alt = origAlt;
+        if (origSrc !== null) {
+          if (href === origSrc) {
+            if (!trimmedInner) return '';
+            src = trimmedInner;
+          } else {
+            src = href;
+            if (trimmedInner && trimmedInner !== origSrc && trimmedInner !== href) {
+              alt = trimmedInner;
+            }
+          }
+        } else {
+          alt = inner === href ? origAlt : inner;
+        }
         if (el.getAttribute('data-img-html') === '1') {
-          const attrs = [`src="${href}"`];
+          const attrs = [`src="${src}"`];
           if (alt) attrs.push(`alt="${alt}"`);
           const title = el.getAttribute('data-img-title');
           if (title) attrs.push(`title="${title}"`);
@@ -77,7 +94,7 @@ export function inlineNodeToMarkdown(node: Node, inTable = true, inCode = false)
           if (height) attrs.push(`height="${height}"`);
           return `<img ${attrs.join(' ')}>`;
         }
-        return `![${alt}](${href})`;
+        return `![${alt}](${src})`;
       }
       return `[${inner || href}](${href})`;
     }
@@ -128,6 +145,8 @@ export function replaceInlineImagesWithEditableLinks(container: ParentNode): voi
     const a = doc.createElement('a');
     a.setAttribute('href', src);
     a.setAttribute('data-img-link', '1');
+    a.setAttribute('data-img-src', src);
+    if (alt) a.setAttribute('data-img-alt', alt);
     a.className = 'sb-edit-img-link';
     if (img.getAttribute('data-img-html') === '1') a.setAttribute('data-img-html', '1');
     const title = img.getAttribute('title');
@@ -136,7 +155,7 @@ export function replaceInlineImagesWithEditableLinks(container: ParentNode): voi
     if (width) a.setAttribute('data-img-width', width);
     const height = img.getAttribute('height');
     if (height) a.setAttribute('data-img-height', height);
-    a.textContent = alt || src;
+    a.textContent = src;
     parent.insertBefore(a, img);
     parent.removeChild(img);
   }

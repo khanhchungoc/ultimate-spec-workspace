@@ -420,3 +420,98 @@ test('htmlToMarkdown serializes nested ordered/bullet lists and multi-level inde
   );
 });
 
+test('htmlToMarkdown serializes editable image links from raw link text while preserving alt text', () => {
+  type FakeNode =
+    | { nodeType: 3; textContent: string }
+    | {
+        nodeType: 1;
+        tagName: string;
+        classList: { contains: () => boolean };
+        childNodes: FakeNode[];
+        getAttribute: (name: string) => string | null;
+        querySelector: () => null;
+      };
+
+  const text = (value: string): FakeNode => ({ nodeType: 3, textContent: value });
+  const link = (attrs: Record<string, string>, label: string): FakeNode => ({
+    nodeType: 1,
+    tagName: 'A',
+    classList: { contains: () => false },
+    childNodes: label ? [text(label)] : [],
+    getAttribute: (name) => attrs[name] ?? null,
+    querySelector: () => null,
+  });
+  const blockOf = (childNodes: FakeNode[]): HTMLElement =>
+    ({
+      nodeType: 1,
+      tagName: 'DIV',
+      classList: { contains: () => false },
+      childNodes,
+      querySelector: () => null,
+    }) as unknown as HTMLElement;
+
+  // Unedited raw link preserves alt
+  assert.equal(
+    htmlToMarkdown(
+      blockOf([
+        link(
+          { href: './a.png', 'data-img-link': '1', 'data-img-src': './a.png', 'data-img-alt': 'Diagram' },
+          './a.png'
+        ),
+      ]),
+      'paragraph'
+    ),
+    '![Diagram](./a.png)'
+  );
+
+  // Direct text edit updates src while keeping alt
+  assert.equal(
+    htmlToMarkdown(
+      blockOf([
+        link(
+          { href: './a.png', 'data-img-link': '1', 'data-img-src': './a.png', 'data-img-alt': 'Diagram' },
+          './b.png'
+        ),
+      ]),
+      'paragraph'
+    ),
+    '![Diagram](./b.png)'
+  );
+
+  // Updating href via link popover while keeping raw link text updates src and preserves alt
+  assert.equal(
+    htmlToMarkdown(
+      blockOf([
+        link(
+          { href: './b.png', 'data-img-link': '1', 'data-img-src': './a.png', 'data-img-alt': 'Diagram' },
+          './a.png'
+        ),
+      ]),
+      'paragraph'
+    ),
+    '![Diagram](./b.png)'
+  );
+
+  // Updating both href and text updates both src and alt
+  assert.equal(
+    htmlToMarkdown(
+      blockOf([
+        link(
+          {
+            href: './b.png',
+            'data-img-link': '1',
+            'data-img-src': './a.png',
+            'data-img-alt': 'Diagram',
+            'data-img-html': '1',
+            'data-img-width': '480',
+          },
+          'New Label'
+        ),
+      ]),
+      'paragraph'
+    ),
+    '<img src="./b.png" alt="New Label" width="480">'
+  );
+});
+
+

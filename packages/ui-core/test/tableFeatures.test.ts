@@ -1669,28 +1669,14 @@ test('table controls: row and column Move, Duplicate, Alignment, and Delete key 
       ],
     });
 
-    // 3. Column Move Right / Move Left via menu and Alt+ArrowRight / Alt+ArrowLeft
+    // 3. Column Move Left/Right & alignment buttons are omitted from the menu; Alt+ArrowRight / Alt+ArrowLeft still reorder
     hoverCell(t.cellAt(0, 0), 0, 0);
     t.colHandleBtn.click();
-    t.ctxMenu.querySelector('[data-menu-act="col-move-right"]')!.click();
-    assert.deepEqual(t.readGrid(), {
-      headers: ['H2', 'H1'],
-      rows: [
-        ['B1', 'A1'],
-        ['B2', 'A2'],
-      ],
-    });
-
-    hoverCell(t.cellAt(0, 1), 0, 1);
-    t.colHandleBtn.click();
-    t.ctxMenu.querySelector('[data-menu-act="col-move-left"]')!.click();
-    assert.deepEqual(t.readGrid(), {
-      headers: ['H1', 'H2'],
-      rows: [
-        ['A1', 'B1'],
-        ['A2', 'B2'],
-      ],
-    });
+    assert.equal(t.ctxMenu.querySelector('[data-menu-act="col-move-left"]'), null);
+    assert.equal(t.ctxMenu.querySelector('[data-menu-act="col-move-right"]'), null);
+    assert.equal(t.ctxMenu.querySelector('[data-menu-act="col-align-left"]'), null);
+    assert.equal(t.ctxMenu.querySelector('[data-menu-act="col-align-center"]'), null);
+    assert.equal(t.ctxMenu.querySelector('[data-menu-act="col-align-right"]'), null);
 
     clickCellToEdit(doc, t.cellAt(0, 0));
     t.gridWrap.dispatchEvent(keyEv('Escape'));
@@ -1756,7 +1742,7 @@ test('table controls: row and column Move, Duplicate, Alignment, and Delete key 
       ],
     });
 
-    // Undo back to 2 columns, duplicate single col, then align left/center/right
+    // Undo back to 2 columns, duplicate single col
     t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
     t.gridWrap.dispatchEvent(keyEv('z', { ctrlKey: true }));
     assert.deepEqual(t.readGrid(), {
@@ -1781,21 +1767,8 @@ test('table controls: row and column Move, Duplicate, Alignment, and Delete key 
     t.colHandleBtn.click();
     t.ctxMenu.querySelector('[data-menu-act="col-dup"]')!.click();
 
-    // 6. Column alignment buttons update alignment in saved Markdown
-    hoverCell(t.cellAt(0, 0), 0, 0);
-    t.colHandleBtn.click();
-    t.ctxMenu.querySelector('[data-menu-act="col-align-center"]')!.click();
-
-    hoverCell(t.cellAt(0, 1), 0, 1);
-    t.colHandleBtn.click();
-    t.ctxMenu.querySelector('[data-menu-act="col-align-right"]')!.click();
-
-    hoverCell(t.cellAt(0, 2), 0, 2);
-    t.colHandleBtn.click();
-    t.ctxMenu.querySelector('[data-menu-act="col-align-left"]')!.click();
-
     t.handle.commit();
-    assert.equal(saved[0], '| H1 | H1 | H2 |\n| :---: | ---: | :--- |\n| A1 | A1 | B1 |\n| A2 | A2 | B2 |');
+    assert.equal(saved[0], '| H1 | H1 | H2 |\n| :--- | :--- | :--- |\n| A1 | A1 | B1 |\n| A2 | A2 | B2 |');
   });
 });
 
@@ -2070,15 +2043,19 @@ test('tableEditor: removes newly added empty row when moving to another row with
   });
 });
 
-test('tableEditor: renders inline images as editable links in edit mode and saves edited image syntax cleanly', () => {
+test('tableEditor: renders inline images as raw-link editable links only in the active editing cell and restores img on leave', () => {
   withMiniDom((doc) => {
     const blockEl = doc.createElement('div');
     doc.body.appendChild(blockEl);
     const md =
-      '| # | Assumption |\n| --- | --- |\n| A4 | Intro.<br><br><img src="diagram-snippets/ack.png" alt="Ack" width="560"><br>![Flow](diagram-snippets/flow.png) |';
+      '| # | Assumption |\n' +
+      '| --- | --- |\n' +
+      '| A4 | Intro.<br><br><img src="diagram-snippets/ack.png" alt="Ack" width="560"><br>![Flow](diagram-snippets/flow.png) |\n' +
+      '| A5 | ![Other](diagram-snippets/other.png) |';
     const block = parseSpecBlocks(md)[0];
 
     let savedMd = '';
+    const dirtyStates: boolean[] = [];
     const handle = mountTableEditor(
       blockEl as any,
       block,
@@ -2088,31 +2065,65 @@ test('tableEditor: renders inline images as editable links in edit mode and save
         },
         onCancel: () => {},
         onCopyTsv: () => {},
+        onDirtyChange: (d) => dirtyStates.push(d),
       },
       { row: 0, col: 1 }
     );
 
-    // No raw <img> tags remain in edit mode; both images render as editable links.
-    assert.equal(blockEl.querySelectorAll('img').length, 0);
-    const links = Array.from(blockEl.querySelectorAll('a[data-img-link="1"]')) as any[];
+    const cell01 = blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="1"]') as any;
+    const cell11 = blockEl.querySelector('.sb-cell-editable[data-row="1"][data-col="1"]') as any;
+    assert.ok(cell01);
+    assert.ok(cell11);
+
+    // Only the active cell (0, 1) turns its images into editable links showing raw links; cell (1, 1) keeps its <img>.
+    assert.equal(cell01.querySelectorAll('img').length, 0);
+    assert.equal(cell11.querySelectorAll('img').length, 1);
+    assert.equal(cell11.querySelectorAll('a[data-img-link="1"]').length, 0);
+
+    const links = Array.from(cell01.querySelectorAll('a[data-img-link="1"]')) as any[];
     assert.equal(links.length, 2);
     assert.equal(links[0].getAttribute('href'), 'diagram-snippets/ack.png');
-    assert.equal(links[0].textContent, 'Ack');
+    assert.equal(links[0].textContent, 'diagram-snippets/ack.png');
+    assert.equal(links[0].getAttribute('data-img-alt'), 'Ack');
     assert.equal(links[0].getAttribute('data-img-html'), '1');
     assert.equal(links[0].getAttribute('data-img-width'), '560');
     assert.equal(links[1].getAttribute('href'), 'diagram-snippets/flow.png');
-    assert.equal(links[1].textContent, 'Flow');
+    assert.equal(links[1].textContent, 'diagram-snippets/flow.png');
+    assert.equal(links[1].getAttribute('data-img-alt'), 'Flow');
 
-    // Edit the first link's label and path (as done by typing or openLinkPopover), then commit.
-    links[0].textContent = 'Updated Ack';
-    links[0].setAttribute('href', 'diagram-snippets/ack-v2.png');
-    const editCell = blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="1"]') as any;
-    assert.ok(editCell);
-    editCell.dispatchEvent(makeEvent('input'));
+    // Moving to cell (1, 1) without editing restores rendered <img> in (0, 1) without marking dirty.
+    cell11.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    cell11.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+    assert.equal(dirtyStates.length, 0);
+    assert.equal(cell01.querySelectorAll('img').length, 2);
+    assert.equal(cell01.querySelectorAll('a[data-img-link="1"]').length, 0);
+    assert.equal(cell11.querySelectorAll('img').length, 0);
+    const cell11Links = Array.from(cell11.querySelectorAll('a[data-img-link="1"]')) as any[];
+    assert.equal(cell11Links.length, 1);
+    assert.equal(cell11Links[0].textContent, 'diagram-snippets/other.png');
+
+    // Edit raw link directly by typing into cell (1, 1)'s link text, then move back to (0, 1).
+    cell11Links[0].textContent = 'diagram-snippets/other-v2.png';
+    cell11.dispatchEvent(makeEvent('input'));
+    cell01.dispatchEvent(makeEvent('mousedown', { button: 0 }));
+    cell01.dispatchEvent(makeEvent('mouseup', { button: 0 }));
+
+    // Cell (1, 1) renders back as <img> with the updated path, and cell (0, 1) is now editable again.
+    const cell11Img = cell11.querySelector('img') as any;
+    assert.ok(cell11Img);
+    assert.equal(cell11Img.getAttribute('src'), 'diagram-snippets/other-v2.png');
+    assert.equal(cell11Img.getAttribute('alt'), 'Other');
+
+    // Edit the first link's label and path (as done via openLinkPopover), then commit.
+    const cell01Links = Array.from(cell01.querySelectorAll('a[data-img-link="1"]')) as any[];
+    cell01Links[0].textContent = 'Updated Ack';
+    cell01Links[0].setAttribute('href', 'diagram-snippets/ack-v2.png');
+    cell01.dispatchEvent(makeEvent('input'));
 
     handle.commit();
     assert.ok(savedMd.includes('<img src="diagram-snippets/ack-v2.png" alt="Updated Ack" width="560">'));
     assert.ok(savedMd.includes('![Flow](diagram-snippets/flow.png)'));
+    assert.ok(savedMd.includes('![Other](diagram-snippets/other-v2.png)'));
   });
 });
 
@@ -2255,6 +2266,113 @@ test('tableEditor: Reset column widths clears explicit widths, removes colgroup,
     assert.equal(savedWidths, undefined);
   });
 });
+
+test('tableEditor: Select table selects all cells and Move table up/down commits and invokes callbacks', () => {
+  withMiniDom((doc) => {
+    const md = '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |\n| A2 | B2 |';
+    const blockEl = doc.createElement('div');
+    doc.body.appendChild(blockEl);
+    const events: string[] = [];
+    let allowUp = false;
+    let allowDown = true;
+
+    const handle = mountTableEditor(
+      blockEl as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: (nextMd) => events.push(`save:${nextMd}`),
+        onCancel: () => events.push('cancel'),
+        onCopyTsv: () => {},
+        canMoveUp: () => allowUp,
+        canMoveDown: () => allowDown,
+        onMoveUp: () => events.push('move-up'),
+        onMoveDown: () => events.push('move-down'),
+      },
+      { row: 0, col: 0 }
+    );
+
+    // 1. Select table from column menu exits cell editing and selects every cell in the table
+    const colBtn = blockEl.querySelector('.sb-col-handle-btn')!;
+    const ctxMenu = blockEl.querySelector('.sb-table-ctx-menu')!;
+    hoverCell(blockEl.querySelector('.sb-cell-editable[data-row="-1"][data-col="0"]')!, -1, 0);
+    colBtn.dispatchEvent(makeEvent('click', { button: 0 }));
+
+    const moveUpBtn = ctxMenu.querySelector('[data-menu-act="table-move-up"]')!;
+    const moveDownBtn = ctxMenu.querySelector('[data-menu-act="table-move-down"]')!;
+    assert.equal(moveUpBtn.disabled, true);
+    assert.equal(moveDownBtn.disabled, false);
+
+    ctxMenu.querySelector('[data-menu-act="table-select"]')!.click();
+    assert.equal(blockEl.querySelectorAll('.sb-table-cell-selected').length, 6);
+    assert.equal(blockEl.querySelector('.sb-cell-editing'), null);
+
+    // 2. Move table down commits pending edits and invokes onMoveDown
+    const editCell = blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="0"]') as any;
+    editCell.textContent = 'A1-edited';
+    editCell.dispatchEvent(makeEvent('input'));
+
+    hoverCell(blockEl.querySelector('.sb-cell-editable[data-row="0"][data-col="0"]')!, 0, 0);
+    const rowBtn = blockEl.querySelector('.sb-row-handle-btn')!;
+    rowBtn.dispatchEvent(makeEvent('click', { button: 0 }));
+    ctxMenu.querySelector('[data-menu-act="table-move-down"]')!.click();
+    assert.equal(events.length, 2);
+    assert.ok(events[0].startsWith('save:'));
+    assert.ok(events[0].includes('A1-edited'));
+    assert.equal(events[1], 'move-down');
+
+    // 3. Remount with canMoveUp=true and trigger Move table up without edits
+    const blockEl2 = doc.createElement('div');
+    doc.body.appendChild(blockEl2);
+    allowUp = true;
+    events.length = 0;
+    mountTableEditor(
+      blockEl2 as any,
+      parseSpecBlocks(md)[0],
+      {
+        onSave: () => events.push('save'),
+        onCancel: () => events.push('cancel'),
+        onCopyTsv: () => {},
+        canMoveUp: () => allowUp,
+        canMoveDown: () => allowDown,
+        onMoveUp: () => events.push('move-up'),
+        onMoveDown: () => events.push('move-down'),
+      }
+    );
+    hoverCell(blockEl2.querySelector('.sb-cell-editable[data-row="-1"][data-col="0"]')!, -1, 0);
+    blockEl2.querySelector('.sb-col-handle-btn')!.dispatchEvent(makeEvent('click', { button: 0 }));
+    blockEl2.querySelector('[data-menu-act="table-move-up"]')!.click();
+    assert.deepEqual(events, ['cancel', 'move-up']);
+    handle.cancel();
+  });
+});
+
+test('tableEditor: preserves .sb-block-gutter across mount and detach', () => {
+  withMiniDom((doc) => {
+    const md = '| H1 | H2 |\n| --- | --- |\n| A1 | B1 |';
+    const blockEl = doc.createElement('div');
+    const wrap = doc.createElement('div');
+    wrap.className = 'spec-table-wrap';
+    const gutter = doc.createElement('div');
+    gutter.className = 'sb-block-gutter';
+    blockEl.append(wrap, gutter);
+    doc.body.appendChild(blockEl);
+
+    const handle = mountTableEditor(blockEl as any, parseSpecBlocks(md)[0], {
+      onSave: () => {},
+      onCancel: () => {},
+      onCopyTsv: () => {},
+    });
+
+    assert.equal(gutter.parentNode, blockEl, 'gutter stays mounted during edit mode');
+    assert.ok(blockEl.querySelector('.sb-table-editor'));
+
+    handle.detach!();
+    assert.equal(gutter.parentNode, blockEl, 'gutter stays mounted after detach');
+    assert.equal(wrap.parentNode, blockEl, 'original view table wrap is restored');
+    assert.equal(blockEl.querySelector('.sb-table-editor'), null);
+  });
+});
+
 
 
 
