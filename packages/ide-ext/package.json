@@ -398,8 +398,8 @@
       "properties": {
         "baSpecBrowser.reuseSingleTab": {
           "type": "boolean",
-          "default": true,
-          "description": "Reuse a single Spec Browser tab when opening files from Spec Explorer or inside a spec. Files opened from outside (such as agent chat, IDE Explorer, or Quick Open) open in a new tab if not already open."
+          "default": false,
+          "description": "Reuse a single standalone Spec Browser tab when opening files from Spec Explorer or inside a spec. When disabled, files open in a new tab unless already open."
         },
         "baSpecBrowser.promptDiagramSkillInstall": {
           "type": "boolean",

@@ -192,16 +192,17 @@ describe('Property tests: IDE extension pure logic (PRs #104, #173, #177, #180, 
         const copyPaths = sent.filter((m) => m.type === 'reviewedCopyChanged').map((m) => m.path);
         assert.deepEqual(copyPaths, [f2, f1]);
 
-        type Panel = { id: string; alive: boolean; col?: number };
+        type Panel = { id: string; alive: boolean; col?: number; custom?: boolean };
         const wrongCol: Panel = { id: 'other-group', alive: true, col: otherCol };
         const dead: Panel = { id: 'dead', alive: false, col: targetCol };
         const excluded: Panel = { id: 'excl', alive: true, col: targetCol };
+        const custom: Panel = { id: 'custom', alive: true, col: targetCol, custom: true };
         const good: Panel = { id: 'good', alive: true, col: targetCol };
 
         const picked = selectReusablePanel({
           standalonePanel: wrongCol,
-          lastActivePanel: dead,
-          customEditorPanels: [wrongCol, excluded, good],
+          lastActivePanel: good,
+          isCustomEditor: (p) => Boolean(p.custom),
           isAlive: (p) => p.alive,
           getViewColumn: (p) => p.col,
           targetViewColumn: targetCol,
@@ -209,10 +210,19 @@ describe('Property tests: IDE extension pure logic (PRs #104, #173, #177, #180, 
         });
         assert.equal(picked, good);
 
+        const skippedCustom = selectReusablePanel({
+          standalonePanel: dead,
+          lastActivePanel: custom,
+          isCustomEditor: (p) => Boolean(p.custom),
+          isAlive: (p) => p.alive,
+          getViewColumn: (p) => p.col,
+          targetViewColumn: targetCol,
+        });
+        assert.equal(skippedCustom, undefined);
+
         const undefinedTarget = selectReusablePanel({
           standalonePanel: good,
           lastActivePanel: good,
-          customEditorPanels: [good],
           isAlive: (p) => p.alive,
           getViewColumn: (p) => p.col,
           targetViewColumn: undefined,

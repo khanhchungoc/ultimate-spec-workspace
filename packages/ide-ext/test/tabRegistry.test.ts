@@ -69,8 +69,13 @@ describe('createSpecTabRegistry', () => {
 });
 
 describe('selectReusablePanel', () => {
-  type FakePanel = { id: string; viewColumn?: number; alive: boolean };
-  const make = (id: string, viewColumn?: number, alive = true): FakePanel => ({ id, viewColumn, alive });
+  type FakePanel = { id: string; viewColumn?: number; alive: boolean; custom?: boolean };
+  const make = (id: string, viewColumn?: number, alive = true, custom = false): FakePanel => ({
+    id,
+    viewColumn,
+    alive,
+    custom,
+  });
 
   it('does not reuse a panel moved to another group such as a floating window', () => {
     const floatingMd = make('md-floating', 2);
@@ -79,7 +84,7 @@ describe('selectReusablePanel', () => {
     const picked = selectReusablePanel({
       standalonePanel: undefined,
       lastActivePanel: floatingMd,
-      customEditorPanels: [floatingMd],
+      isCustomEditor: (p) => Boolean(p.custom),
       isAlive: (p) => p.alive,
       getViewColumn: (p) => p.viewColumn,
       targetViewColumn: 1,
@@ -89,41 +94,80 @@ describe('selectReusablePanel', () => {
     assert.equal(picked, undefined);
   });
 
-  it('reuses a panel in the same group while ignoring floating-window panels', () => {
+  it('never reuses a custom-editor panel bound to a document URI', () => {
     const floatingStandalone = make('standalone-floating', 2);
-    const floatingLastActive = make('md-floating', 2);
-    const mainCustom = make('html-main', 1);
+    const mainCustom = make('md-main', 1, true, true);
     const incoming = make('new-main', 1);
 
     const picked = selectReusablePanel({
       standalonePanel: floatingStandalone,
-      lastActivePanel: floatingLastActive,
-      customEditorPanels: [floatingLastActive, mainCustom],
+      lastActivePanel: mainCustom,
+      isCustomEditor: (p) => Boolean(p.custom),
       isAlive: (p) => p.alive,
       getViewColumn: (p) => p.viewColumn,
       targetViewColumn: 1,
       excludePanel: incoming,
     });
 
-    assert.equal(picked, mainCustom);
+    assert.equal(picked, undefined);
+  });
+
+  it('reuses a non-custom-editor panel in the target group while ignoring floating-window panels', () => {
+    const floatingStandalone = make('standalone-floating', 2);
+    const mainLastActive = make('panel-main', 1, true, false);
+    const incoming = make('new-main', 1);
+
+    const picked = selectReusablePanel({
+      standalonePanel: floatingStandalone,
+      lastActivePanel: mainLastActive,
+      isCustomEditor: (p) => Boolean(p.custom),
+      isAlive: (p) => p.alive,
+      getViewColumn: (p) => p.viewColumn,
+      targetViewColumn: 1,
+      excludePanel: incoming,
+    });
+
+    assert.equal(picked, mainLastActive);
   });
 
   it('preserves priority order within the target group and skips excluded or dead panels', () => {
     const deadStandalone = make('dead', 1, false);
-    const excludedLastActive = make('excluded', 1, true);
-    const fallbackCustom = make('custom', 1, true);
+    const liveLastActive = make('last-active', 1, true);
+    const liveStandalone = make('standalone', 1, true);
 
-    const picked = selectReusablePanel({
-      standalonePanel: deadStandalone,
-      lastActivePanel: excludedLastActive,
-      customEditorPanels: [excludedLastActive, fallbackCustom],
-      isAlive: (p) => p.alive,
-      getViewColumn: (p) => p.viewColumn,
-      targetViewColumn: 1,
-      excludePanel: excludedLastActive,
-    });
+    assert.equal(
+      selectReusablePanel({
+        standalonePanel: liveStandalone,
+        lastActivePanel: liveLastActive,
+        isAlive: (p) => p.alive,
+        getViewColumn: (p) => p.viewColumn,
+        targetViewColumn: 1,
+      }),
+      liveStandalone
+    );
 
-    assert.equal(picked, fallbackCustom);
+    assert.equal(
+      selectReusablePanel({
+        standalonePanel: deadStandalone,
+        lastActivePanel: liveLastActive,
+        isAlive: (p) => p.alive,
+        getViewColumn: (p) => p.viewColumn,
+        targetViewColumn: 1,
+      }),
+      liveLastActive
+    );
+
+    assert.equal(
+      selectReusablePanel({
+        standalonePanel: deadStandalone,
+        lastActivePanel: liveLastActive,
+        isAlive: (p) => p.alive,
+        getViewColumn: (p) => p.viewColumn,
+        targetViewColumn: 1,
+        excludePanel: liveLastActive,
+      }),
+      undefined
+    );
   });
 
   it('returns undefined when targetViewColumn is undefined or candidate columns are unknown', () => {
@@ -134,7 +178,6 @@ describe('selectReusablePanel', () => {
       selectReusablePanel({
         standalonePanel: mainPanel,
         lastActivePanel: mainPanel,
-        customEditorPanels: [mainPanel],
         isAlive: (p) => p.alive,
         getViewColumn: (p) => p.viewColumn,
         targetViewColumn: undefined,
@@ -146,7 +189,6 @@ describe('selectReusablePanel', () => {
       selectReusablePanel({
         standalonePanel: unknownCol,
         lastActivePanel: unknownCol,
-        customEditorPanels: [unknownCol],
         isAlive: (p) => p.alive,
         getViewColumn: (p) => p.viewColumn,
         targetViewColumn: 1,
