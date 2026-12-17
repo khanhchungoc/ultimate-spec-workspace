@@ -1020,8 +1020,9 @@ function mountMermaidDiagram(
       const naturalH = rect.height / appliedScale;
       if (naturalH > 0) {
         tx = centerOffset(viewport.clientWidth - viewportPadding(), naturalW, scale);
-        // Padding comes from CSS; max-height there caps large diagrams.
+        // Padding comes from CSS; min-height and max-height there bound the box.
         viewport.style.height = `calc(${scaledContentHeight(naturalH, scale)}px + 2 * var(--space-16))`;
+        ty = centerOffset(viewport.clientHeight - viewportPadding(), naturalH, scale);
       }
     } else {
       viewport.style.height = '';
