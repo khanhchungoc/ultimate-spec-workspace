@@ -66,6 +66,7 @@ import { mountHomePage, type HomePageData } from './homePage.ts';
 import { renderMissingFilePrompt } from './missingFilePrompt.ts';
 import {
   classifyDiagramEmbed,
+  clearMermaidSvgCache,
   isMermaidFile,
   mountDiagramCard,
   preloadDiagramRuntimes,
@@ -76,7 +77,11 @@ import { mountLazyDiagramCard, type LazyDiagramMountHandle } from '../diagrams/l
 import { createDiagramPark, getNavWindowPaths } from '../diagrams/diagramPark.ts';
 import { computeBlockRenderKey, reconcileContainerChildren } from './blockReuse.ts';
 import { isUltimateDiagramHtml } from '../diagrams/ultimateDiagram/detectHtml.ts';
-import { detectUltimateDiagram, type UltimateDiagramKind } from '../diagrams/ultimateDiagram/renderer.ts';
+import {
+  clearUltimateLayoutCache,
+  detectUltimateDiagram,
+  type UltimateDiagramKind,
+} from '../diagrams/ultimateDiagram/renderer.ts';
 import {
   locateTextLines,
   mountHtmlPage,
@@ -223,17 +228,6 @@ import {
   createCommentsController,
 } from './commentsPanel.ts';
 import DOMPurify from 'dompurify';
-import {
-  collectLoadedDocumentCss,
-  exportMarkdownToHtml,
-} from '../export/htmlExporter.ts';
-import {
-  applyHtmlCommentImport,
-  checkImportSourceMatch,
-  extractExportPayloadFromHtml,
-  formatImportedCommentsForChat,
-  planHtmlCommentImport,
-} from '../export/htmlCommentImport.ts';
 import {
   describeLineChanges,
   describeRemovedNotes,
@@ -532,7 +526,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let showExternalReview = false;
   let removedNotice: { notes: RemovedNote[]; unplaced: RemovedNote[] } | null = null;
   let suppressNextClickBlockId: string | null = null;
-  let diagramEntries: Array<{ iframe: HTMLIFrameElement; relativePath: string }> = [];
   let diagramHandles: DiagramMountHandle[] = [];
   let lazyDiagramHandles: LazyDiagramMountHandle[] = [];
   let renderedBlocks: SpecBlock[] = [];
@@ -667,7 +660,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let viewStateReady = false;
   let startupSettled = false;
   let viewStateTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastViewStateJson = '';
+  let lastViewStateSig = '';
   let pendingHeadingSlug: string | null = null;
 
   container.innerHTML = `
@@ -1468,9 +1461,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleTreeRefresh = () => {
       treeStale = true;
+      if (document.visibilityState === 'hidden') return;
       if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
       treeRefreshTimer = setTimeout(() => {
         treeRefreshTimer = null;
+        if (document.visibilityState === 'hidden') return;
         void refreshWorkspaceTree().catch(() => {});
       }, 300);
     };
@@ -1487,6 +1482,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const noop = () => {};
     fileBrowser = {
       async reload() {
+        if (document.visibilityState === 'hidden') {
+          treeStale = true;
+          return;
+        }
         await refreshWorkspaceTree().catch(() => {});
       },
       render: noop,
@@ -2629,7 +2628,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function destroyAllDiagrams() {
-    diagramEntries = [];
     diagramHandles.forEach((h) => h.destroy());
     diagramHandles = [];
     lazyDiagramHandles = [];
@@ -2661,7 +2659,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       for (const h of diagramHandles) {
         if (!parkedSet.has(h)) h.destroy();
       }
-      diagramEntries = [];
       diagramHandles = [];
       lazyDiagramHandles = [];
       renderedDiagrams = [];
@@ -3367,7 +3364,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     diffEntries = [];
     syncFocusModeClasses();
     htmlDiagrams = {};
-    diagramEntries = [];
     diagramHandles.forEach((h) => h.destroy());
     diagramHandles = [];
     renderedDiagrams = [];
@@ -8087,7 +8083,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       diagramHandles = [];
       lazyDiagramHandles = [];
-      diagramEntries = [];
       renderedDiagrams = [];
     } else {
       releaseCurrentDiagramsForNavigation();
@@ -8444,10 +8439,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           cached.path = block.diagramPath;
           cached.makeKey = makeKey;
           renderedDiagrams.push(cached);
-          const iframe = cached.handle.getIframe();
-          if (iframe && block.diagramPath) {
-            diagramEntries.push({ iframe, relativePath: block.diagramPath });
-          }
           if (
             block.type === 'diagram' &&
             block.diagram.source === 'embed' &&
@@ -8478,10 +8469,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             makeKey,
           };
           renderedDiagrams.push(entry);
-          const iframe = handle.getIframe();
-          if (iframe && block.diagramPath) {
-            diagramEntries.push({ iframe, relativePath: block.diagramPath });
-          }
           if (
             block.type === 'diagram' &&
             block.diagram.source === 'embed' &&
@@ -10356,6 +10343,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     flashStatus('Building HTML export…');
     try {
+      const { collectLoadedDocumentCss, exportMarkdownToHtml } = await import('../export/htmlExporter.ts');
       const docPath = activePath;
       const exported = await exportMarkdownToHtml({
         markdown: currentText,
@@ -10403,6 +10391,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor.handle.commit();
     }
 
+    const {
+      applyHtmlCommentImport,
+      checkImportSourceMatch,
+      extractExportPayloadFromHtml,
+      formatImportedCommentsForChat,
+      planHtmlCommentImport,
+    } = await import('../export/htmlCommentImport.ts');
     const extracted = extractExportPayloadFromHtml(htmlContent);
     if (!extracted.ok) {
       await showConfirmDialog(container, {
@@ -13249,6 +13244,18 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!h.isDirty()) h.hibernate();
     }
     diagramPark.clear();
+    clearMermaidSvgCache();
+    clearUltimateLayoutCache();
+    persistedReviewed.clear();
+    headingCache.clear();
+    if (hostFileList && document.visibilityState === 'hidden') {
+      workspaceTree = [];
+      knownFiles = [];
+      knownFolders = [];
+      knownPaths = new Set(['']);
+      lazyDirCache.clear();
+      treeStale = true;
+    }
   }
   const OFFSCREEN_HIBERNATE_MARGIN_PX = 2400;
   function hibernateFarOffscreenDiagrams() {
@@ -13462,13 +13469,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
+  function viewStateSignature(text: string): string {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+    }
+    return `${text.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  }
+
   function writeViewState() {
     viewStateTimer = null;
     if (!viewStateReady || !adapter.saveViewState) return;
     const state = captureViewState();
-    const json = JSON.stringify(state);
-    if (json === lastViewStateJson) return;
-    lastViewStateJson = json;
+    const sig = viewStateSignature(JSON.stringify(state));
+    if (sig === lastViewStateSig) return;
+    lastViewStateSig = sig;
     adapter.saveViewState(state);
   }
 

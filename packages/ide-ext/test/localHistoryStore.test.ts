@@ -88,3 +88,33 @@ test('localHistoryStore persists across instances and clears on commit', async (
     await fs.promises.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('localHistoryStore evicts cached files by count and bytes while reloading from disk', async () => {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'spec-local-history-cap-'));
+  try {
+    const store = createLocalHistoryStore(tmpDir, { maxCachedFiles: 2, maxCachedBytes: 25 });
+    const a = await store.record('specs/a.md', '1234567890', 'save');
+    const aFiles = new Set(await fs.promises.readdir(tmpDir));
+    const b = await store.record('specs/b.md', 'abcdefghij', 'save');
+    const abFiles = new Set(await fs.promises.readdir(tmpDir));
+    const c = await store.record('specs/c.md', 'klmnopqrst', 'save');
+    await store.flush();
+
+    const allFiles = await fs.promises.readdir(tmpDir);
+    assert.equal(allFiles.length, 3);
+    // All three remain readable from disk even though a was evicted from the 2-file cache.
+    assert.equal(await store.getContent('specs/b.md', b!.id), 'abcdefghij');
+    assert.equal(await store.getContent('specs/c.md', c!.id), 'klmnopqrst');
+    assert.equal(await store.getContent('specs/a.md', a!.id), '1234567890');
+
+    // Now b is oldest (c, a are cached). Deleting b's file on disk should yield null, while c stays cached.
+    const bFile = Array.from(abFiles).find((f) => !aFiles.has(f))!;
+    const cFile = allFiles.find((f) => !abFiles.has(f))!;
+    await fs.promises.unlink(path.join(tmpDir, bFile));
+    await fs.promises.unlink(path.join(tmpDir, cFile));
+    assert.equal(await store.getContent('specs/b.md', b!.id), null);
+    assert.equal(await store.getContent('specs/c.md', c!.id), 'klmnopqrst');
+  } finally {
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});
