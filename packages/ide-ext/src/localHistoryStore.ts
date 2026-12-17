@@ -33,12 +33,16 @@ export interface LocalHistoryStoreOptions {
   maxEntries?: number;
   maxBytes?: number;
   maxFileBytes?: number;
+  maxCachedFiles?: number;
+  maxCachedBytes?: number;
   now?: () => number;
 }
 
 export const DEFAULT_LOCAL_HISTORY_MAX_ENTRIES = 20;
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_CACHED_FILES = 50;
+const DEFAULT_MAX_CACHED_BYTES = 16 * 1024 * 1024;
 const SNAPSHOT_ID_PREFIX = 'local:';
 
 /**
@@ -85,6 +89,14 @@ function toInfo(entry: LocalSnapshotEntry): LocalSnapshotInfo {
   };
 }
 
+function entriesByteLength(entries: LocalSnapshotEntry[]): number {
+  let total = 0;
+  for (const entry of entries) {
+    total += Buffer.byteLength(entry.content, 'utf8');
+  }
+  return total;
+}
+
 function trimEntries(
   entries: LocalSnapshotEntry[],
   maxEntries: number,
@@ -112,15 +124,47 @@ export function createLocalHistoryStore(
   const maxEntries = opts?.maxEntries ?? DEFAULT_LOCAL_HISTORY_MAX_ENTRIES;
   const maxBytes = opts?.maxBytes ?? DEFAULT_MAX_BYTES;
   const maxFileBytes = opts?.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const maxCachedFiles = Math.max(0, Math.floor(opts?.maxCachedFiles ?? DEFAULT_MAX_CACHED_FILES));
+  const maxCachedBytes = Math.max(0, Math.floor(opts?.maxCachedBytes ?? DEFAULT_MAX_CACHED_BYTES));
   const now = opts?.now ?? (() => Date.now());
 
-  const cache = new Map<string, LocalSnapshotEntry[]>();
+  const cache = new Map<string, { entries: LocalSnapshotEntry[]; bytes: number }>();
+  let cacheBytes = 0;
   const pendingWrites = new Map<string, Promise<void>>();
+
+  const deleteCached = (key: string): void => {
+    const existing = cache.get(key);
+    if (!existing) return;
+    cache.delete(key);
+    cacheBytes -= existing.bytes;
+  };
+
+  const getCached = (key: string): LocalSnapshotEntry[] | undefined => {
+    const existing = cache.get(key);
+    if (!existing) return undefined;
+    cache.delete(key);
+    cache.set(key, existing);
+    return existing.entries;
+  };
+
+  const setCached = (key: string, entries: LocalSnapshotEntry[]): void => {
+    deleteCached(key);
+    if (maxCachedFiles === 0 || maxCachedBytes === 0) return;
+    const bytes = entriesByteLength(entries);
+    if (bytes > maxCachedBytes) return;
+    cache.set(key, { entries, bytes });
+    cacheBytes += bytes;
+    while (cache.size > maxCachedFiles || cacheBytes > maxCachedBytes) {
+      const oldest = cache.keys().next();
+      if (oldest.done) break;
+      deleteCached(oldest.value);
+    }
+  };
 
   const filePathFor = (key: string): string => path.join(dir, keyToFileName(key));
 
   const readFromDisk = async (key: string): Promise<LocalSnapshotEntry[]> => {
-    const cached = cache.get(key);
+    const cached = getCached(key);
     if (cached) return cached;
     try {
       const raw = await fs.promises.readFile(filePathFor(key), 'utf8');
@@ -146,7 +190,7 @@ export function createLocalHistoryStore(
         }
       }
       const trimmed = trimEntries(entries, maxEntries, maxBytes);
-      cache.set(key, trimmed);
+      setCached(key, trimmed);
       return trimmed;
     } catch {
       return [];
@@ -196,7 +240,7 @@ export function createLocalHistoryStore(
           content,
         };
         const next = trimEntries([entry, ...current], maxEntries, maxBytes);
-        cache.set(key, next);
+        setCached(key, next);
         await writeToDisk(key, next);
         recorded = toInfo(entry);
       });
@@ -226,7 +270,7 @@ export function createLocalHistoryStore(
       const key = normalizeKey(relativePath);
       if (!key) return;
       await enqueue(key, async () => {
-        cache.delete(key);
+        deleteCached(key);
         try {
           await fs.promises.unlink(filePathFor(key));
         } catch {
@@ -238,6 +282,7 @@ export function createLocalHistoryStore(
     async clearAll(): Promise<void> {
       await Promise.allSettled(Array.from(pendingWrites.values()));
       cache.clear();
+      cacheBytes = 0;
       try {
         await fs.promises.rm(dir, { recursive: true, force: true });
       } catch {

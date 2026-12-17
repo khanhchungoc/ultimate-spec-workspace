@@ -8,7 +8,7 @@ import {
   type BookmarkTreeNode,
   type DeleteFolderMode,
 } from '../bookmarks.ts';
-import { escapeHtml } from '../markdown/renderer.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { getFileTreeIconName, iconSvg } from './icons.ts';
 
 export interface BookmarksPaneState {
