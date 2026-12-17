@@ -13,14 +13,8 @@ import { isYamlBlockScalarHeader, parseDateValue } from './frontmatter.ts';
 
 const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
-export function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { escapeHtml } from './escapeHtml.ts';
+export { escapeHtml };
 
 const ALLOWED_LINK_SCHEMES = new Set(['https', 'http', 'mailto', 'tel']);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)(?:;[^,]*)?,/i;

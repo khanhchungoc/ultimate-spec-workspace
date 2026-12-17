@@ -99,6 +99,10 @@ const KIND_LABELS: Record<DiagramKind, string> = {
 const MAX_CACHED_SVG_CHARS = 256 * 1024;
 const mermaidSvgCache = new LruCache<string, string>(25);
 
+export function clearMermaidSvgCache(): void {
+  mermaidSvgCache.clear();
+}
+
 let mermaidRenderSeq = 0;
 let mermaidRuntimePromise: Promise<MermaidRuntime | null> | null = null;
 
@@ -900,6 +904,7 @@ function mountHtmlDiagram(
       iframe.removeEventListener('load', bridge.onLoad);
       iframe.removeEventListener('focus', markIframeInteraction);
       iframe.removeEventListener('pointerdown', markIframeInteraction);
+      iframe.srcdoc = '';
       card.remove();
     },
   };
@@ -1369,6 +1374,11 @@ function mountMermaidDiagram(
       viewport.removeEventListener('pointermove', onPointerMove);
       viewport.removeEventListener('pointerup', onPointerUp);
       viewport.removeEventListener('pointercancel', onPointerUp);
+      if (ultimateIframe) {
+        ultimateIframe.removeEventListener('load', bridge.onLoad);
+        ultimateIframe.srcdoc = '';
+      }
+      renderedSvg = '';
       card.remove();
     },
   };

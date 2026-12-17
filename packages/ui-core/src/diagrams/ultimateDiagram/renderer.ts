@@ -45,6 +45,10 @@ const runtimeCache = new Map<UltimateDiagramKind, CachedRuntime>();
 const layoutCache = new LruCache<string, CachedLayout>(20);
 let tokensCache: Record<string, unknown> | null = null;
 
+export function clearUltimateLayoutCache(): void {
+  layoutCache.clear();
+}
+
 async function loadTokens(): Promise<Record<string, unknown>> {
   if (tokensCache) return tokensCache;
   // Node requires JSON import attributes; Vite serves JSON as a JavaScript module.

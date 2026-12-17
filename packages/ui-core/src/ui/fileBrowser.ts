@@ -17,8 +17,8 @@ import { showCommitDialog } from './commitDialog.ts';
 import { showGitSetupDialog } from './gitSetupDialog.ts';
 import { attachFileManagement, workspaceMarkdownLink, type FileMenuAction } from './fileManage.ts';
 export type { FileMenuAction };
-import { extractMarkdownHeadings } from '../markdown/parser.ts';
-import { escapeHtml } from '../markdown/renderer.ts';
+import { extractAtxHeadings } from '../markdown/headings.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { slugifyHeading } from '../markdown/linkSlicer.ts';
 import {
   TREE_BASE_PAD,
@@ -192,7 +192,7 @@ export function isHiddenTreeNode(node: Pick<FileTreeNode, 'name' | 'hidden'>): b
 }
 
 export function extractHeadingsUpToH3(md: string): Heading[] {
-  return extractMarkdownHeadings(md, 3).map(({ depth, text }) => ({
+  return extractAtxHeadings(md, 3).map(({ depth, text }) => ({
     depth,
     text,
     slug: slugifyHeading(text),

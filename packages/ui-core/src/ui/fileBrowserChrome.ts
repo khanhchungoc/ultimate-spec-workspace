@@ -1,4 +1,4 @@
-import { escapeHtml } from '../markdown/renderer.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { FileActivityKind } from './fileActivity.ts';
 import { iconSvg, type IconName } from './icons.ts';
 
