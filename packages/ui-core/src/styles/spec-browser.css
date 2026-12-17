@@ -2182,9 +2182,9 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-fb-drill-bar {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: 4px var(--space-6);
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px var(--space-6) 6px;
   margin: 0 calc(-1 * var(--space-4)) var(--space-4);
   border-bottom: 1px solid var(--sb-border);
   background: var(--sb-surface);
@@ -2195,13 +2195,20 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   z-index: 4;
 }
 
+.sb-fb-drill-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .sb-fb-drill-back {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 22px;
-  height: 22px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -2257,6 +2264,41 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   color: var(--sb-fg);
   font-weight: 600;
   cursor: default;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.sb-fb-drill-home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+}
+
+.sb-fb-drill-sep {
+  color: var(--sb-muted);
+  opacity: 0.65;
+  font-size: 11px;
+  line-height: 1;
+  user-select: none;
+}
+
+.sb-fb-drill-ellipsis {
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sb-fg) 7%, transparent);
+  color: var(--sb-muted);
+  font-weight: 600;
+  line-height: 1.25;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.sb-fb-drill-ellipsis:hover {
+  background: color-mix(in srgb, var(--sb-fg) 13%, transparent);
+  color: var(--sb-fg);
 }
 
 .sb-fb-drill-crumb.is-drag-over,
