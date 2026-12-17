@@ -496,6 +496,26 @@ test('hovering a folder or its files does not tint the expanded folder contents 
   assert.doesNotMatch(css, /\.sb-tree-children:has\([^)]*:hover\)\s*\{[^}]*background:/);
 });
 
+test('table gutter stays inside doc left padding, remains reachable in edit mode, and view table menu swaps column move/align for table select/move', () => {
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+
+  assert.match(
+    css,
+    /\.sb-block\[data-block-type="table"\]\s*>\s*\.sb-block-gutter\s*\{[\s\S]*?left:\s*calc\(-1 \* var\(--sb-gutter-width\)\);/
+  );
+  assert.doesNotMatch(css, /\.sb-block\[data-block-type="table"\]\s*>\s*\.sb-block-gutter\s*\{[^}]*left:\s*-46px/);
+  assert.match(css, /\.sb-block\[data-block-type="table"\]\.sb-editing:hover\s*>\s*\.sb-block-gutter/);
+
+  assert.doesNotMatch(appTs, /data-menu-act="col-move-left"/);
+  assert.doesNotMatch(appTs, /data-menu-act="col-move-right"/);
+  assert.doesNotMatch(appTs, /data-menu-act="col-align"/);
+  assert.match(appTs, /data-menu-act="table-select"/);
+  assert.match(appTs, /data-menu-act="table-move-up"/);
+  assert.match(appTs, /data-menu-act="table-move-down"/);
+});
+
+
 
 
 
