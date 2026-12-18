@@ -338,8 +338,8 @@ test('vertical table separators span full row height and buttons are medium-weig
   const res = renderWireframeSvg(src, { palette: resolveWireframePalette('light'), filterIdPrefix: 'v' });
   const linesGroup = res.svg.match(/<g class="wf-lines">([\s\S]*?)<\/g>/)?.[1] ?? '';
   const ys = [...linesGroup.matchAll(/ d="M[\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
-  // Row 2 is a short spacer (10), so header row 3 starts at y=30+16+32+10=88; the separator must start at its top edge, not mid-row.
-  assert.ok(ys.some((y) => Math.abs(y - 88) < 3), `separator should start at row top, got ${ys.join(',')}`);
+  // Row 2 is a short spacer (10), so header row 3 starts at y=18+16+32+10=76; the separator must start at its top edge, not mid-row.
+  assert.ok(ys.some((y) => Math.abs(y - 76) < 3), `separator should start at row top, got ${ys.join(',')}`);
   assert.match(res.svg, /font-weight="500"[^>]*>Create</);
   assert.match(res.svg, /font-weight="400"[^>]*>Search___/);
 });
@@ -402,7 +402,7 @@ test('draws blank spacer rows shorter than text rows', () => {
   assert.equal(height(spaced) - height(tight), 10);
 });
 
-const edge = 2 * (30 + 16); // outer top and bottom border rows incl. their margin
+const edge = 2 * (18 + 16); // outer top and bottom border rows incl. their margin
 
 test('draws inner border-only rows shorter but keeps the outer first and last rows full height', () => {
   const height = (src: string): number => Number(renderWireframeSvg(src, { filterIdPrefix: 'i' }).svg.match(/ height="(\d+)"/)?.[1]);

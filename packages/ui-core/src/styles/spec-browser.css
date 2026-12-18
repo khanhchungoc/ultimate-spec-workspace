@@ -3913,9 +3913,6 @@ a[data-spec-link]:focus-visible,
   margin-inline: auto;
   max-width: 100%;
   height: auto;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--sb-border);
-  background: var(--sb-bg);
 }
 .gh-comment { color: var(--sb-syn-comment); font-style: italic; }
 .sb-doc .sb-raw-textarea.sb-gherkin-edit { overflow-x: hidden; white-space: pre-wrap; cursor: text; }
