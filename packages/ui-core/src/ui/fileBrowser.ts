@@ -955,8 +955,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   /** Row class and marker for a file-list row (file or folder). */
   function fileActivityMarker(path: string, isDir: boolean): { cls: string; html: string; kindKey: string } {
+    // Inside a git repo, git is the single source of truth for change dots (matches the Changes tab).
+    const gitOwned = isDirGitTracked(isDir ? path : path.slice(0, Math.max(path.lastIndexOf('/'), 0)));
     if (isDir) {
-      const activity = fileActivity.stateUnder(path);
+      const activity = gitOwned ? null : fileActivity.stateUnder(path);
       if (gitDirSet.has(path)) {
         const marker = changeMarkerHtml(true, { updating: activity?.updating ?? false });
         return { ...marker, kindKey: 'folder' };
@@ -974,7 +976,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       });
       return { ...marker, kindKey: kind };
     }
-    const marker = changeMarkerHtml(false, activity);
+    const shown = gitOwned && activity?.kind !== 'deleted' ? null : activity;
+    const marker = changeMarkerHtml(false, shown);
     const kindKey = marker.html ? (activity?.kind ?? 'changed') : '';
     return { ...marker, kindKey };
   }
@@ -1978,9 +1981,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         path: parts.slice(0, idx + 1).join('/'),
         isLast: idx === parts.length - 1,
       }));
-      const collapseMiddle = !drillBreadcrumbsExpanded && segments.length > 5;
-      const headSegments = collapseMiddle ? segments.slice(0, 1) : segments;
-      const tailSegments = collapseMiddle ? segments.slice(segments.length - 4) : [];
+      const collapseMiddle = !drillBreadcrumbsExpanded && segments.length > 2;
+      const headSegments = collapseMiddle ? [] : segments;
+      const tailSegments = collapseMiddle ? segments.slice(-2) : [];
       const renderCrumb = (item: { name: string; path: string; isLast: boolean }) => {
         crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`);
         crumbs.push(
@@ -1999,8 +2002,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const barHtml =
         `<div class="sb-fb-drill-bar" role="navigation" aria-label="Folder path">` +
         `<div class="sb-fb-drill-row">` +
-        `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 14)}</button>` +
-        `<div class="sb-fb-drill-crumbs">${crumbs.join('')}</div>` +
+        `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>` +
+        `<div class="sb-fb-drill-crumbs${drillBreadcrumbsExpanded ? ' is-expanded' : ''}">${crumbs.join('')}</div>` +
         `</div>` +
         `</div>`;
 

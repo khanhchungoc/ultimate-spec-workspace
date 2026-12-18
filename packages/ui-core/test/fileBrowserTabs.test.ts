@@ -1317,14 +1317,13 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   const treeEl = (browser.el as unknown as DomStub).querySelector('.sb-tree')!;
   browser.revealFolder('app-source/.workspace/demo-shop-project-base/specs/user-stories/published/100001-search-complete');
 
-  // Home icon, first segment, ellipsis, last 4 segments (including bold current folder).
+  // Home icon, ellipsis, last 2 segments (parent and bold current folder).
   assert.ok(treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]'));
-  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source"]'));
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source"]'), null);
   const ellipsisBtn = treeEl.querySelector('[data-drill-ellipsis="1"]')!;
   assert.ok(ellipsisBtn);
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace"]'), null);
-  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace/demo-shop-project-base/specs"]'));
-  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace/demo-shop-project-base/specs/user-stories"]'));
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace/demo-shop-project-base/specs/user-stories"]'), null);
   assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace/demo-shop-project-base/specs/user-stories/published"]'));
   const currentCrumb = treeEl.querySelector('.sb-fb-drill-crumb.is-current')!;
   assert.equal(currentCrumb.textContent, '100001-search-complete');
