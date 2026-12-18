@@ -157,20 +157,14 @@ test('splits multi-screen block and keeps nested tables intact', () => {
   assert.equal(singleWithTable.length, 1);
 });
 
-test('renders deterministic wiggly sketch paths and unique shadow filter IDs', () => {
+test('renders deterministic wiggly sketch paths and never emits shadows or filters', () => {
   const a = renderWireframeSvg(PRESET_CONFIRM_REJECT, { filterIdPrefix: 'fixed' });
   const b = renderWireframeSvg(PRESET_CONFIRM_REJECT, { filterIdPrefix: 'fixed' });
   assert.equal(a.svg, b.svg);
   assert.ok(a.svg.includes('<path d="M'), 'expected wiggly sketch <path> elements');
   assert.ok(a.svg.includes('Q'), 'expected quadratic Bezier wobble segments');
-  assert.ok(a.svg.includes('id="fixed"'), 'expected floating modal shadow filter');
   assert.ok(a.stats.floatingBoxes >= 1);
-
-  const u1 = renderWireframeSvg(PRESET_CONFIRM_REJECT);
-  const u2 = renderWireframeSvg(PRESET_CONFIRM_REJECT);
-  const id1 = u1.svg.match(/id="(wf-shadow-\d+)"/)?.[1];
-  const id2 = u2.svg.match(/id="(wf-shadow-\d+)"/)?.[1];
-  assert.ok(id1 && id2 && id1 !== id2, `expected unique filter IDs, got ${id1} vs ${id2}`);
+  assert.doesNotMatch(a.svg, /<filter|filter=|feDropShadow/, 'no shadows');
 });
 
 test('renders controls, charts, sliders, progress bars, and sparklines', () => {
@@ -262,9 +256,9 @@ test('resolveWireframePalette emits concrete portable colors without var() or co
   assert.equal(block.combinedSvg.includes('var('), false);
 });
 
-test('does not stack drop shadows on table cells or nested modal inputs', () => {
+test('draws no shadows: modals, cards and table cells use the subtle fill instead', () => {
   const modal = renderWireframeSvg(PRESET_CONFIRM_REJECT, { filterIdPrefix: 'm' });
-  assert.equal((modal.svg.match(/filter="url\(#m\)"/g) ?? []).length, 1);
+  assert.doesNotMatch(modal.svg, /filter=|<filter/);
 
   const tableOnly = `+----------------------------------------+
 | +------+--------+--------+             |
@@ -277,8 +271,8 @@ test('does not stack drop shadows on table cells or nested modal inputs', () => 
     palette: resolveWireframePalette('light'),
     filterIdPrefix: 't',
   });
-  assert.equal((tbl.svg.match(/filter="url\(#t\)"/g) ?? []).length, 0);
-  assert.ok(tbl.svg.includes('fill="#f8fafc"'), 'expected subtle insetFill on table header cells');
+  assert.doesNotMatch(tbl.svg, /filter=/);
+  assert.ok(tbl.svg.includes('fill="#f8fafc" fill-opacity="0.5"'), 'expected a light subtle fill on table cells');
 });
 
 test('renders tab bars with active accent underline and no stray vertical stub', () => {
@@ -296,7 +290,7 @@ test('renders tab bars with active accent underline and no stray vertical stub',
   assert.equal((linesGroup.match(/<path /g) ?? []).length, 5);
 });
 
-test('vertical table separators span full row height and buttons are semi-bold', () => {
+test('vertical table separators span full row height and buttons are medium-weight', () => {
   const src = `+------------------------------+
 | [ Create ]  [ Search___ ]    |
 |                              |
@@ -308,9 +302,9 @@ test('vertical table separators span full row height and buttons are semi-bold',
   const res = renderWireframeSvg(src, { palette: resolveWireframePalette('light'), filterIdPrefix: 'v' });
   const linesGroup = res.svg.match(/<g class="wf-lines">([\s\S]*?)<\/g>/)?.[1] ?? '';
   const ys = [...linesGroup.matchAll(/ d="M[\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
-  // Header row 3 centre is y=24+3*28+14=122; the separator must start at its top edge (108), not mid-row.
-  assert.ok(ys.some((y) => Math.abs(y - 108) < 3), `separator should start at row top, got ${ys.join(',')}`);
-  assert.match(res.svg, /font-weight="600"[^>]*>Create</);
+  // Row 2 is a short spacer (10), so header row 3 starts at y=30+16+32+10=88; the separator must start at its top edge, not mid-row.
+  assert.ok(ys.some((y) => Math.abs(y - 88) < 3), `separator should start at row top, got ${ys.join(',')}`);
+  assert.match(res.svg, /font-weight="500"[^>]*>Create</);
   assert.match(res.svg, /font-weight="400"[^>]*>Search___/);
 });
 
@@ -352,8 +346,307 @@ test('draws a lone x inside a button as a cross but leaves other x text alone', 
 | [ x ]  [Hoverboard x]  Size 3 x 4  [X] |
 +----------------------------------------+`;
   const svg = renderWireframeSvg(src, { palette: resolveWireframePalette('light'), filterIdPrefix: 'x' }).svg;
-  assert.equal((svg.match(/stroke-width="1.6" stroke-linecap="round" \/>/g) ?? []).length, 3, 'three close crosses');
+  assert.equal((svg.match(/stroke-width="1.25" stroke-linecap="round" \/>/g) ?? []).length, 3, 'three close crosses');
   assert.ok(svg.includes('Size 3 x 4'), 'x in plain text stays text');
   assert.ok(!svg.includes('>x<') && !svg.includes('>X<'), 'button x is not left as text');
   assert.ok(svg.includes('>Hoverboard<'), 'chip label still drawn');
+});
+
+test('draws blank spacer rows shorter than text rows', () => {
+  const height = (src: string): number => Number(renderWireframeSvg(src, { filterIdPrefix: 'b' }).svg.match(/ height="(\d+)"/)?.[1]);
+  const tight = `+------+
+| Hi   |
+| Yo   |
++------+`;
+  const spaced = `+------+
+| Hi   |
+|      |
+| Yo   |
++------+`;
+  assert.equal(height(spaced) - height(tight), 10);
+});
+
+const edge = 2 * (30 + 16); // outer top and bottom border rows incl. their margin
+
+test('draws inner border-only rows shorter but keeps the outer first and last rows full height', () => {
+  const height = (src: string): number => Number(renderWireframeSvg(src, { filterIdPrefix: 'i' }).svg.match(/ height="(\d+)"/)?.[1]);
+  const flat = `+----------+
+| Hello    |
+| World    |
++----------+`;
+  const inner = `+----------+
+| Hello    |
+| +------+ |
+| | Box  | |
+| +------+ |
+| World    |
++----------+`;
+  // 7 rows: 2 outer edges (16 + 12 extra margin each) + 3 plain-text rows (20) + 2 inner border rows (16)
+  assert.equal(height(inner), edge + 3 * 20 + 2 * 16);
+  assert.equal(height(flat), edge + 2 * 20);
+});
+
+test('draws {placeholders} in italics on the grid and tints buttons but not inputs', () => {
+  const palette = resolveWireframePalette('light');
+  const src = `+------------------------------------+
+| Hi {Scheme} and {{Part Name}} done |
+| [ Go {Client} ]  [ Name___ ]       |
++------------------------------------+`;
+  const svg = renderWireframeSvg(src, { palette, filterIdPrefix: 'p' }).svg;
+  const italics = [...svg.matchAll(/font-style="italic"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(italics, ['{Scheme}', '{{Part Name}}', '{Client}']);
+  assert.match(svg, />Hi</);
+  assert.match(svg, />and</);
+  const tinted = svg.split(`fill="${palette.mutedText}" fill-opacity="0.08"`).length - 1;
+  assert.equal(tinted, 1, 'only the button is tinted');
+});
+
+test('keeps button, input and table-separator rows at full height while plain text rows are tighter', () => {
+  const height = (src: string): number => Number(renderWireframeSvg(src, { filterIdPrefix: 't' }).svg.match(/ height="(\d+)"/)?.[1]);
+  const wrap = (row: string): string => `+----------+\n${row}\n+----------+`;
+  const text = height(wrap('| Hello    |'));
+  assert.equal(text, edge + 20);
+  assert.equal(height(wrap('| [ OK ]   |')), edge + 32, 'button rows are taller than text rows');
+  const table = `+----+-----+
+| a  | b   |
+| c  | d   |
++----+-----+`;
+  assert.equal(height(table), edge + 2 * 28);
+});
+
+test('styles the screen header and footer in bold on a light fill, not the body', () => {
+  const palette = resolveWireframePalette('light');
+  const src = `+------------------------+
+| Top title              |
++------------------------+
+| Body text              |
+| More body              |
+| Even more body         |
++------------------------+
+| Footer note            |
++------------------------+`;
+  const svg = renderWireframeSvg(src, { palette, filterIdPrefix: 'c' }).svg;
+  assert.match(svg, /font-weight="600"[^>]*>Top title</);
+  assert.match(svg, /font-weight="400"[^>]*>Body text</);
+  assert.match(svg, /font-weight="600"[^>]*>Footer note</);
+  assert.equal(svg.split(`fill="${palette.insetFill}"`).length - 1, 2, 'one fill for the header, one for the footer');
+});
+
+test('styles only the header when there is one divider, and nothing without a divider', () => {
+  const palette = resolveWireframePalette('light');
+  const one = `+------------------------+
+| Top title              |
++------------------------+
+| Body text              |
++------------------------+`;
+  const svgOne = renderWireframeSvg(one, { palette, filterIdPrefix: 'c1' }).svg;
+  assert.match(svgOne, /font-weight="600"[^>]*>Top title</);
+  assert.match(svgOne, /font-weight="400"[^>]*>Body text</);
+  const none = `+------------------------+
+| Body text              |
++------------------------+`;
+  assert.doesNotMatch(renderWireframeSvg(none, { palette, filterIdPrefix: 'c0' }).svg, /font-weight="600"/);
+});
+
+test('does not treat an inner card border as a screen divider', () => {
+  const src = `+------------------------+
+| Body text              |
+| +--------------------+ |
+| | Card text          | |
+| +--------------------+ |
++------------------------+`;
+  assert.doesNotMatch(renderWireframeSvg(src, { filterIdPrefix: 'd' }).svg, /font-weight="600"/);
+});
+
+test('keeps a white body for a screen with a header divider but tints a modal backdrop frame', () => {
+  const palette = resolveWireframePalette('light');
+  const card = `| +--------+ |
+| | Card   | |
+| +--------+ |`;
+  const withHeader = `+--------------+
+| Title        |
++--------------+
+${card}
++--------------+`;
+  const modal = `+--------------+
+${card}
++--------------+`;
+  const count = (src: string, id: string): number =>
+    renderWireframeSvg(src, { palette, filterIdPrefix: id }).svg.split(`fill="${palette.backdropFill}"`).length - 1;
+  assert.equal(count(withHeader, 'w1'), 0);
+  assert.equal(count(modal, 'w2'), 1);
+});
+
+const buttonBox = (label: string): string => `+${'-'.repeat(38)}+\n${`| [ ${label} ]`.padEnd(39)}|\n+${'-'.repeat(38)}+`;
+test('colours buttons by their wording and makes unmatched buttons neutral grey', () => {
+  const palette = resolveWireframePalette('light');
+  const tone = (label: string): string =>
+    renderWireframeSvg(buttonBox(label), { palette, filterIdPrefix: 'bt' }).svg;
+  const has = (svg: string, color: string): boolean => svg.includes(`fill="${color}" fill-opacity="0.12"`);
+  assert.ok(has(tone('Save'), palette.success), 'positive');
+  assert.ok(has(tone('Delete'), palette.danger), 'negative');
+  assert.ok(has(tone('Retry'), palette.warning), 'warning');
+  assert.ok(tone('Cancel').includes(`fill="${palette.mutedText}" fill-opacity="0.08"`), 'neutral');
+  assert.ok(tone('Plans').includes(`fill="${palette.mutedText}" fill-opacity="0.08"`), 'no match is neutral grey');
+  assert.ok(has(tone('!'), palette.warning), '[!] is a warning');
+  assert.ok(!tone('Name___').includes('fill-opacity'), 'inputs are not coloured');
+});
+
+test('gives every card and modal a subtle fill and no shadow', () => {
+  const card = `+--------------------------+
+| Title                    |
++--------------------------+
+| +----------------------+ |
+| | MODAL DIALOG         | |
+| |                      | |
+| +----------------------+ |
+| [ Toast: Saved! (Undo) ] |
++--------------------------+`;
+  const svg = renderWireframeSvg(card, { palette: resolveWireframePalette('light'), filterIdPrefix: 'k' }).svg;
+  assert.match(svg, /fill="#f8fafc" fill-opacity="0.5"/, 'a card gets the subtle fill');
+  assert.doesNotMatch(svg, /filter=|<filter/, 'no shadows, not even for a modal or toast');
+});
+
+test('does not style a tall last section as a footer', () => {
+  const src = `+------------------------+
+| Top title              |
++------------------------+
+| Body text              |
+| More body              |
++------------------------+
+| Form field one         |
+| Form field two         |
+| Form field three       |
++------------------------+`;
+  const svg = renderWireframeSvg(src, { filterIdPrefix: 'f' }).svg;
+  assert.match(svg, /font-weight="600"[^>]*>Top title</);
+  assert.match(svg, /font-weight="400"[^>]*>Form field one</);
+});
+
+test('matches button words exactly and treats field-like brackets as inputs, not buttons', () => {
+  const palette = resolveWireframePalette('light');
+  const svgOf = (label: string): string =>
+    renderWireframeSvg(buttonBox(label), { palette, filterIdPrefix: 'ex' }).svg;
+  const tone = (svg: string): string | null =>
+    svg.includes(`fill="${palette.danger}" fill-opacity`) ? 'negative'
+    : svg.includes(`fill="${palette.success}" fill-opacity`) ? 'positive'
+    : svg.includes(`fill="${palette.warning}" fill-opacity`) ? 'warning'
+    : svg.includes(`fill="${palette.mutedText}" fill-opacity`) ? 'neutral'
+    : null;
+  assert.equal(tone(svgOf('Del')), 'negative');
+  assert.equal(tone(svgOf('x Delete')), 'negative');
+  assert.equal(tone(svgOf('+ Create')), 'positive');
+  assert.equal(tone(svgOf('Delivery date')), 'neutral', 'a word that only starts with del is not Del');
+  assert.equal(tone(svgOf('Resave')), 'neutral', 'keyword must be the first word');
+  for (const field of ['Search...', 'Add tag...', 'Select a role (v)', '2026-12-16 (cal)', 'Name______', 'Role v', 'Search     (Q)', 'Jane Doe       ']) {
+    assert.equal(tone(svgOf(field)), null, `${field} is a field, not a button`);
+  }
+});
+
+test('draws a trailing (v) inside a bracket as a dropdown chevron but leaves prose (v) as text', () => {
+  const chevrons = (src: string): number =>
+    (renderWireframeSvg(src, { filterIdPrefix: 'dv' }).svg.match(/stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/g) ?? []).length;
+  const field = `+------------------------+\n| [ Select a role... (v) ] |\n+------------------------+`;
+  assert.equal(chevrons(field), 1);
+  assert.match(renderWireframeSvg(field, { filterIdPrefix: 'dv1' }).svg, />Select a role\.\.\.</);
+  const prose = `+------------------------+\n| Item (v) of the list     |\n+------------------------+`;
+  assert.equal(chevrons(prose), 0);
+  assert.match(renderWireframeSvg(prose, { filterIdPrefix: 'dv2' }).svg, /\(v\)/);
+});
+
+test('styles padded { text } and ( text ) as buttons, leaves tight {placeholders} and (badges) alone', () => {
+  const palette = resolveWireframePalette('light');
+  const render = (row: string): string =>
+    renderWireframeSvg(`+------------------------------------+\n${`| ${row}`.padEnd(37)}|\n+------------------------------------+`, { palette, filterIdPrefix: 'bb' }).svg;
+  const brace = render('{ Save }  {Scheme}');
+  assert.ok(brace.includes(`fill="${palette.success}" fill-opacity="0.12"`), '{ Save } is a positive button');
+  assert.match(brace, /font-style="italic"[^>]*>\{Scheme\}</, 'tight braces stay italic placeholders');
+  assert.ok(!/>\{ ?Save/.test(brace), 'braces are not drawn as text');
+  const paren = render('( Secondary )  (Active)  (A)');
+  assert.ok(paren.includes(`stroke="${palette.mutedText}" stroke-opacity="0.7"`), '( text ) is an outlined button');
+  assert.ok(!paren.includes('fill-opacity="0.08"'), 'outline has no fill tint');
+  assert.match(paren, />\(Active\)</, 'tight (Active) stays text');
+  assert.match(paren, />\(A\)</, 'tight (A) stays text');
+  const disabled = render('~Disab~');
+  assert.match(disabled, /stroke-dasharray="3 2.5"/);
+  assert.match(disabled, />Disab</);
+});
+
+test('draws (eye) and (cal) as field icons and tints nested chips like buttons', () => {
+  const palette = resolveWireframePalette('light');
+  const svg = renderWireframeSvg(`+----------------------------+\n| [ ************     (eye) ] |\n| [ 2026-12-16     (cal) ]   |\n+----------------------------+`, { palette, filterIdPrefix: 'ic' }).svg;
+  assert.ok(!svg.includes('(eye)') && !svg.includes('(cal)'), 'icon words are not drawn as text');
+  const chips = renderWireframeSvg(`+--------------------------+\n| [ [UI x] [Design x] Add ] |\n+--------------------------+`, { palette, filterIdPrefix: 'nc' }).svg;
+  assert.ok(!chips.includes(palette.chipStroke), 'nested chips are no longer accent blue');
+});
+
+test('padded ( text ), { text } and ~text~ inside a sentence stay plain text', () => {
+  const svg = renderWireframeSvg(`+------------------------------------------+
+| See ( optional ) fields and { a, b } or ~x~ here |
++------------------------------------------+`, { filterIdPrefix: 'ps' }).svg;
+  assert.ok(!svg.includes('stroke-dasharray'), 'no disabled outline');
+  assert.ok(!svg.includes('stroke-opacity="0.7"'), 'no button outline or tint');
+  assert.match(svg, /\( optional \)/);
+});
+
+test('field vs button: a button keyword beats padding, and Label: before a bracket marks a field', () => {
+  const palette = resolveWireframePalette('light');
+  const render = (row: string): string =>
+    renderWireframeSvg(`+------------------------------------------+\n${`| ${row}`.padEnd(43)}|\n+------------------------------------------+`, { palette, filterIdPrefix: 'fb' }).svg;
+  const tinted = (svg: string): boolean => /fill-opacity="0\.(08|12)"/.test(svg);
+  assert.ok(tinted(render('[ Save changes      ]')), 'wide left-aligned Save button stays a button');
+  assert.ok(!tinted(render('Name:   [ Jane Doe ]')), 'a bracket after "Label:" is a field');
+  assert.ok(tinted(render('Buttons:   [ Primary ]')), '"Buttons:" announces buttons');
+  assert.ok(tinted(render('Plate:   [____]  [ Look up ]')), 'a second bracket after a bracket is still a button');
+  assert.ok(!render('[ Search...      ]').includes('fill-opacity'), 'explicit field marks still win');
+  const long = render('[ Start the whole thing over now ]');
+  assert.ok(long.includes(`fill="${palette.mutedText}" fill-opacity="0.08"`) && !long.includes(`fill="${palette.success}"`), 'long text is not coloured');
+});
+
+test('a tight (Cancel) touching a control is a secondary button; alone it stays a badge', () => {
+  const palette = resolveWireframePalette('light');
+  const render = (row: string): string =>
+    renderWireframeSvg(`+------------------------------------------+\n${`| ${row}`.padEnd(43)}|\n+------------------------------------------+`, { palette, filterIdPrefix: 'tp' }).svg;
+  assert.ok(
+    render('(Cancel) [Confirm]').includes(`fill="${palette.rectFill}" stroke="${palette.mutedText}" stroke-opacity="0.7"`),
+    '(Cancel) is an outlined neutral button'
+  );
+  assert.doesNotMatch(render('(Cancel) [Confirm]'), />\(Cancel\)</, 'touching a control: drawn as a button, not text');
+  assert.match(render('(Active)  [Edit]'), />\(Active\)</, 'two spaces apart: stays a badge');
+  assert.match(render('Status (Active) here'), />Status \(Active\) here</, 'inside prose: stays text');
+});
+
+test('draws (search), (Q), (bell) and (star) as field icons', () => {
+  for (const icon of ['(search)', '(Q)', '(bell)', '(star)']) {
+    const svg = renderWireframeSvg(`+--------------------------+\n| [ Find stuff     ${icon} ] |\n+--------------------------+`, { filterIdPrefix: 'ci' }).svg;
+    assert.ok(!svg.includes(icon), `${icon} is not drawn as text`);
+  }
+});
+
+test('checkboxes after a Label: look the same as the other checkboxes in the row', () => {
+  const svg = renderWireframeSvg(`+------------------------------------------+
+| Cover types:   [x] A   [x] B   [ ] C      |
++------------------------------------------+`, { palette: resolveWireframePalette('light'), filterIdPrefix: 'cb' }).svg;
+  const tinted = (svg.match(/fill-opacity="0\.08"/g) ?? []).length;
+  assert.equal(tinted, 3, 'all three checkboxes are tinted chips');
+});
+
+test('draws arrows of any length as arrows, with heads on the right ends', () => {
+  const arrowPaths = (svg: string): number =>
+    (svg.match(/stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/g) ?? []).length;
+  const src = `+--------------------------------------------+
+| A ----> B   C ====> D   E <-- F   G <==== H |
+| I <---> J   K <===> L   M --> N   O ==> P   |
++--------------------------------------------+`;
+  const svg = renderWireframeSvg(src, { filterIdPrefix: 'ar' }).svg;
+  assert.equal(arrowPaths(svg), 8, 'eight arrows');
+  for (const raw of ['----', '====', '--&gt;', '==&gt;', '&lt;--', '&lt;==']) {
+    assert.ok(!svg.includes(raw), `${raw} is not drawn as text`);
+  }
+  // A plain dash rule, a box border and an in-bracket progress bar are not arrows.
+  const notArrows = `+--------------------+
+| ------------------ |
+| [====>      ]      |
++--------------------+`;
+  assert.equal(arrowPaths(renderWireframeSvg(notArrows, { filterIdPrefix: 'na' }).svg), 0);
 });
