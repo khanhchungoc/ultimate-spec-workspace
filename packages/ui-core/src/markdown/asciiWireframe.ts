@@ -26,11 +26,6 @@ export interface WireframeDetection {
   signals: WireframeSignals;
 }
 
-export interface WireframeScreen {
-  title: string;
-  ascii: string;
-}
-
 export interface WireframePalette {
   bg: string;
   backdropFill: string;
@@ -74,17 +69,6 @@ export interface WireframeStats {
 export interface WireframeRenderResult {
   svg: string;
   stats: WireframeStats;
-}
-
-export interface RenderedWireframeScreen {
-  title: string;
-  svg: string;
-  stats: WireframeStats;
-}
-
-export interface WireframeBlockResult {
-  screens: RenderedWireframeScreen[];
-  combinedSvg: string;
 }
 
 const DEFAULT_MONO_FONT =
@@ -212,12 +196,12 @@ export function resolveWireframePalette(
 // =========================================================================
 
 const DETECTION_PATTERNS = {
-  horizontal: /^[ \t]*[+┌┬┐├┼┤└┴┘╔╦╗╠╬╣╚╩╝][-=─━═+┬┴┼╦╩╬]{3,}/m,
+  horizontal: /^[ \t]*[+┌┬┐├┼┤└┴┘╔╦╗╠╬╣╚╩╝╭╮╰╯][-=─━═+┬┴┼╦╩╬]{3,}/m,
   vertical: /^\s*[|│┃║].*[|│┃║]\s*$/m,
-  boxDrawing: /[┌┐└┘├┤┬┴┼─│╔╗╚╝═║]/,
+  boxDrawing: /[┌┐└┘├┤┬┴┼─│╔╗╚╝═║╭╮╰╯]/,
   controls: /\[[^\]\n]{1,65}\]/g,
   columns: /^.*\|.*\|.*$/m,
-  checks: /\[[ xX\-]\]|\([ oO*]\)/g,
+  checks: /\[[ xX\-]\]|\([ oO*●◉]\)/g,
 };
 
 /** Only untagged fences and `text` fences are eligible for wireframe auto-detection. */
@@ -268,87 +252,24 @@ export function detectWireframe(
   };
 }
 
+/** Rows that begin and end on a curve stroke (`,-'` `;` `/` `\`), as in hand-drawn round shapes. */
+const ART_ROW_RE = /^[\s]*[,.'`;/\\][^\n]*[,.'`;/\\]\s*$/;
+const MAX_ART_ROW_SHARE = 0.25;
+
+/** Free-form text art (dials, faces, maps) has no boxes to draw, so a wireframe preview would only scramble it. */
+function isMostlyFreeFormArt(text: string): boolean {
+  const rows = text.split('\n').filter((l) => l.trim());
+  return rows.length > 0 && rows.filter((l) => ART_ROW_RE.test(l)).length / rows.length > MAX_ART_ROW_SHARE;
+}
+
 /** Single-source guard deciding whether a Markdown fenced code block renders as a wireframe preview. */
 export function isWireframeCodeBlock(code: string, lang: string | null | undefined): boolean {
   if (!isWireframeFenceLang(lang)) return false;
   if (!code || !code.trim()) return false;
   if (isGherkinBlock(code, lang)) return false;
   if (!isWithinWireframeLimits(code)) return false;
+  if (isMostlyFreeFormArt(code)) return false;
   return detectWireframe(code).isWireframe;
-}
-
-function isOuterHorizontalBorder(line: string): boolean {
-  const t = line.trim();
-  return /^[+┌┐└┘╔╗╚╝├┤][-─━═=┬┴┼╦╩╬+]{3,}[+┌┐└┘╔╗╚╝├┤]$/.test(t);
-}
-
-function isFramedLine(line: string): boolean {
-  const t = line.trim();
-  if (isOuterHorizontalBorder(t)) return true;
-  return /^[|│┃║├╠].*[|│┃║┤╣]$/.test(t);
-}
-
-export function splitIntoScreens(rawText: string): WireframeScreen[] {
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
-  const screens: WireframeScreen[] = [];
-  let currentLines: string[] = [];
-  let pendingTitle = '';
-  let insideOuterBox = false;
-
-  const isTopBorder = (t: string): boolean => /^[+┌╔][-─━═=┬╦+]{3,}[+┐╗]$/.test(t);
-  const isBottomBorder = (t: string): boolean => /^[+└╚][-─━═=┴╩+]{3,}[+┘╝]$/.test(t);
-
-  const flush = () => {
-    while (currentLines.length && !currentLines[0].trim()) currentLines.shift();
-    while (currentLines.length && !currentLines[currentLines.length - 1].trim()) currentLines.pop();
-    if (currentLines.length > 0) {
-      screens.push({ title: pendingTitle, ascii: currentLines.join('\n') });
-      currentLines = [];
-      pendingTitle = '';
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      if (!insideOuterBox && currentLines.length > 0) {
-        flush();
-      } else if (insideOuterBox) {
-        currentLines.push(line);
-      }
-      continue;
-    }
-
-    if (!insideOuterBox && !isFramedLine(trimmed)) {
-      if (currentLines.length > 0) flush();
-      pendingTitle = pendingTitle ? `${pendingTitle} — ${trimmed}` : trimmed;
-      continue;
-    }
-
-    if (!insideOuterBox && isTopBorder(trimmed)) {
-      insideOuterBox = true;
-      currentLines.push(line);
-      continue;
-    }
-
-    currentLines.push(line);
-
-    if (insideOuterBox && isBottomBorder(trimmed)) {
-      const nextLine = i + 1 < lines.length ? lines[i + 1].trim() : '';
-      if (!nextLine || !isFramedLine(nextLine) || isTopBorder(nextLine)) {
-        insideOuterBox = false;
-        flush();
-      }
-    }
-  }
-  flush();
-
-  if (screens.length === 0) {
-    return [{ title: '', ascii: rawText.trim() }];
-  }
-  return screens;
 }
 
 // =========================================================================
@@ -409,60 +330,169 @@ function appendSketchSegment(
   }
 }
 
-const MAX_EDGE_DRIFT = 2;
+const MAX_MARKER_DRIFT = 3;
+/** A row's closing edge may be this far off: it is fitted to the width of the row above. */
+const MAX_CLOSING_DRIFT = 6;
+/** Runs of these stretch or shrink like blank space (image placeholders, progress fills). */
+const FILL_CHARS = new Set(['▒', '░', '▓', '█']);
+
+/** `┌─ Title ──┐`: a border row that carries a label. Group 3 is the label with the spaces around it. */
+const WIDE_EMOJI_RE = /\p{Emoji_Presentation}/u;
 
 /**
- * Hand-typed wireframes often leave a row's closing `|` a space or two off the box edge. Within a run of
- * consecutive rows that end on a border character, snap such outliers onto the column most rows agree on
- * by trimming or adding the blank space just before the `|`. Mutates `lines`.
+ * Authors line text up as if a colour emoji fills two columns, but it is one character. Per block of lines, give
+ * an emoji row a blank cell after each emoji when that makes the row as wide as the block's other rows.
  */
-function alignRightEdges(lines: string[]): void {
-  const cells = lines.map((l) => Array.from(l));
-  const lastCol = cells.map((c) => {
-    let e = c.length - 1;
-    while (e >= 0 && c[e] === ' ') e--;
-    return e;
-  });
-  const isEdge = (r: number): boolean => lastCol[r] >= 0 && EDGE_END_CHARS.has(cells[r][lastCol[r]]);
-
-  let r = 0;
-  while (r < lines.length) {
-    if (!isEdge(r)) {
-      r++;
-      continue;
-    }
-    let end = r;
-    while (end + 1 < lines.length && isEdge(end + 1)) end++;
-    const runLen = end - r + 1;
-    if (runLen >= 3) {
-      // Corner rows (`+----+`) are the box's true edge; without two of them, go with the majority of rows.
-      const rows = Array.from({ length: runLen }, (_, k) => r + k);
-      const corners = rows.filter((k) => !V_SET.has(cells[k][lastCol[k]]));
-      const mode = (ks: number[]): [number, number] => {
-        const freq = new Map<number, number>();
-        for (const k of ks) freq.set(lastCol[k], (freq.get(lastCol[k]) ?? 0) + 1);
-        return [...freq.entries()].sort((a, b) => b[1] - a[1])[0];
-      };
-      const [cornerCol, cornerCount] = corners.length >= 2 ? mode(corners) : [-1, 0];
-      const [rowCol, rowCount] = mode(rows);
-      const target = cornerCount >= 2 ? cornerCol : rowCount * 2 > runLen ? rowCol : -1;
-      if (target >= 0) {
-        for (const k of rows) {
-          const e = lastCol[k];
-          const drift = e - target;
-          if (drift === 0 || Math.abs(drift) > MAX_EDGE_DRIFT || !V_SET.has(cells[k][e])) continue;
-          if (drift > 0) {
-            if (!cells[k].slice(e - drift, e).every((ch) => ch === ' ')) continue;
-            cells[k].splice(e - drift, drift);
-          } else {
-            cells[k].splice(e, 0, ...Array<string>(-drift).fill(' '));
-          }
-          lines[k] = cells[k].join('');
-        }
+function widenEmojiRows(lines: string[]): void {
+  const width = (l: string): number => Array.from(l.trimEnd()).length;
+  let start = 0;
+  for (let end = 0; end <= lines.length; end++) {
+    if (end < lines.length && lines[end].trim()) continue;
+    const rows = lines.slice(start, end).map((l, k) => ({ k: start + k, wide: WIDE_EMOJI_RE.test(l) }));
+    const freq = new Map<number, number>();
+    for (const { k, wide } of rows) if (!wide) freq.set(width(lines[k]), (freq.get(width(lines[k])) ?? 0) + 1);
+    const target = [...freq.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (target !== undefined) {
+      for (const { k, wide } of rows) {
+        if (!wide) continue;
+        const spread = Array.from(lines[k]).flatMap((ch) => (WIDE_EMOJI_RE.test(ch) ? [ch, ' '] : [ch])).join('');
+        if (Math.abs(width(spread) - target) <= Math.abs(width(lines[k]) - target)) lines[k] = spread;
       }
     }
-    r = end + 1;
+    start = end + 1;
   }
+}
+
+const TITLED_BORDER_RE = /([┌└├╔╚╠╭╰+])([─━═-]+)( \S(?:[^\n]*?\S)? )([─━═-]+)([┐┘┤╗╝╣╮╯+])/g;
+
+/** Column spans (c1..c2, spaces included) of the labels in titled borders on one row. */
+function findTitledBorders(cells: string[]): Array<{ c1: number; c2: number }> {
+  const line = cells.join('');
+  const map = line.length !== cells.length ? buildUtf16ToColMap(cells) : null;
+  const col = (i: number): number => (map ? map[i] : i);
+  return [...line.matchAll(TITLED_BORDER_RE)].map((m) => {
+    const start = (m.index ?? 0) + m[1].length + m[2].length;
+    return { c1: col(start), c2: col(start + m[3].length) - 1 };
+  });
+}
+
+/** Cells that are text, not structure: inside `[...]` and inside a border label. */
+function protectedCols(cells: string[]): boolean[] {
+  const out = Array<boolean>(cells.length).fill(false);
+  let depth = 0;
+  cells.forEach((ch, c) => {
+    if (ch === '[') depth++;
+    if (depth > 0) out[c] = true;
+    if (ch === ']' && depth > 0) depth--;
+  });
+  for (const { c1, c2 } of findTitledBorders(cells)) for (let c = c1; c <= c2; c++) out[c] = true;
+  return out;
+}
+
+/** Columns and characters of the box edges in one row (`|` `│` corners and junctions). */
+function rowMarkers(cells: string[]): Array<{ c: number; ch: string }> {
+  const skip = protectedCols(cells);
+  let last = cells.length - 1;
+  while (last >= 0 && cells[last] === ' ') last--;
+  const first = cells.findIndex((ch) => ch !== ' ');
+  const out: Array<{ c: number; ch: string }> = [];
+  cells.forEach((ch, c) => {
+    if (skip[c] || !(V_SET.has(ch) || J_SET.has(ch))) return;
+    // A lone `+` inside text ("Total + tax") is not a border.
+    if (ch === '+' && c !== first && c !== last && !H_SET.has(cells[c - 1]) && !H_SET.has(cells[c + 1])) return;
+    out.push({ c, ch });
+  });
+  return out;
+}
+
+/** Moves the blank space (or `-` run on a border row) just left of column `c` so the cell at `c` lands `d` columns over. */
+function shiftEdge(cells: string[], c: number, d: number, lo: number): boolean {
+  const filler = H_SET.has(cells[c - 1]) || FILL_CHARS.has(cells[c - 1]) ? cells[c - 1] : ' ';
+  if (d > 0) {
+    cells.splice(c, 0, ...Array<string>(d).fill(filler));
+    return true;
+  }
+  const need = -d;
+  const skip = protectedCols(cells);
+  let i = c - 1;
+  while (i >= lo) {
+    if (cells[i] !== filler || skip[i]) {
+      i--;
+      continue;
+    }
+    let j = i;
+    while (j - 1 >= lo && cells[j - 1] === filler && !skip[j - 1]) j--;
+    if (i - j + 1 >= need) {
+      cells.splice(i - need + 1, need);
+      return true;
+    }
+    i = j - 1;
+  }
+  return false;
+}
+
+/**
+ * Hand-typed wireframes are often ragged: a row's `|` sits a space or three off the edge of the row above (emoji and
+ * missing spaces cause this). Top to bottom, pair the edges that continue upward (`|`, `┘`, `┴` ...) with the edges
+ * that leave the row above downward, nearest first and in order, and move each paired edge onto its partner by
+ * trimming or adding blank space left of it. Edges that only start downward (`┌`, `┬`) stay put as the reference.
+ * Mutates `lines`.
+ */
+function alignBorders(lines: string[]): void {
+  const cells = lines.map((l) => Array.from(l));
+  for (let r = 1; r < cells.length; r++) {
+    const row = cells[r];
+    const marks = rowMarkers(row);
+    const ups = marks.filter((m) => UP_SET.has(m.ch));
+    const refs = rowMarkers(cells[r - 1])
+      .filter((m) => DOWN_SET.has(m.ch))
+      .map((m) => m.c);
+    if (ups.length === 0 || refs.length === 0) continue;
+
+    // best[i][j]: best score using the first i edges and first j partners; more pairs, then closer pairs, score higher.
+    const gain = (i: number, j: number): number => {
+      const d = Math.abs(ups[i].c - refs[j]);
+      // Every pair counts for more than any closeness, so pairing all edges beats one exact pair.
+      return d <= MAX_MARKER_DRIFT ? 2 * MAX_MARKER_DRIFT + 2 - d : -Infinity;
+    };
+    const best = Array.from({ length: ups.length + 1 }, () => Array<number>(refs.length + 1).fill(0));
+    for (let i = 1; i <= ups.length; i++) {
+      for (let j = 1; j <= refs.length; j++) {
+        best[i][j] = Math.max(best[i - 1][j], best[i][j - 1], best[i - 1][j - 1] + gain(i - 1, j - 1));
+      }
+    }
+    const target = new Map<number, number>();
+    for (let i = ups.length, j = refs.length; i > 0 && j > 0; ) {
+      if (best[i][j] === best[i - 1][j]) i--;
+      else if (best[i][j] === best[i][j - 1]) j--;
+      else {
+        target.set(ups[i - 1].c, refs[j - 1]);
+        i--;
+        j--;
+      }
+    }
+
+    // The closing edge of a row (its last character) is fitted to the row above, even when it is far off.
+    const lastUp = ups[ups.length - 1];
+    const lastCol = (cs: string[]): number => cs.map((ch) => ch !== ' ').lastIndexOf(true);
+    if (lastUp && lastUp.c === lastCol(row) && !target.has(lastUp.c)) {
+      const above = cells[r - 1];
+      const edge = lastCol(above);
+      if (refs.includes(edge) && Math.abs(edge - lastUp.c) <= MAX_CLOSING_DRIFT && !ups.some((u) => target.get(u.c) === edge)) {
+        target.set(lastUp.c, edge);
+      }
+    }
+
+    let delta = 0;
+    let lo = 0;
+    for (const m of marks) {
+      const want = target.get(m.c);
+      const at = m.c + delta;
+      if (want !== undefined && want !== at && shiftEdge(row, at, want - at, lo)) delta += want - at;
+      lo = m.c + delta + 1;
+    }
+  }
+  lines.forEach((_, r) => (lines[r] = cells[r].join('')));
 }
 
 function sketchLinePath(x1: number, y1: number, x2: number, y2: number, amplitude: number): string {
@@ -559,6 +589,8 @@ const MINOR_SIDE = 16;
 const SINGLE_CHAR_BRACKET_RE = /^[^[\](){}|]$/;
 const MINOR_BRACKET_RE = /^[^\w\s[\](){}|_]$/;
 const GLYPH_TOKEN_RE = /(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)|(?<=^|\s)\((v)\)$|(?<=^|\s)\((eye|cal|search|bell|star|Q)\)(?=\s|$)/g;
+/** Pictograms and symbol glyphs (🔒 🗑 ⚠ ⚙ ⌂ ✓ ‹ ▸ ...), each drawn on its own grid cell: emoji as emoji, other symbols in the accent colour. */
+const ICON_SPLIT_RE = /((?![©®™‼⁉])\p{Extended_Pictographic}|[⌂▤◎✓✔✕✗✘⤓⤒◈‹›▸▾▴◂])/u;
 /** `{name}` or `{{name}}` placeholder (captured so `split` keeps it). */
 const PLACEHOLDER_RE = /(\{\{[^{}\n]*\}\}|\{[^{}\n]*\})/;
 /**
@@ -605,7 +637,6 @@ function buttonTone(inner: string): ButtonTone {
 /** Rows holding a padded `( text )` or `{ text }` button, or a `~Disabled~` control, get the taller control height. */
 const BUTTONISH_RE = /\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)|\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}|(?:^|\s)~[^~\s]+~/;
 const V_SET = new Set(['|', '│', '┃', '║']);
-const EDGE_END_CHARS = new Set([...V_SET, '+', '┐', '┘', '┤', '╗', '╝', '╣', '╮', '╯']);
 const J_SET = new Set([
   '+',
   '┌',
@@ -626,12 +657,16 @@ const J_SET = new Set([
   '╦',
   '╩',
   '╬',
+  '╭',
+  '╮',
+  '╰',
+  '╯',
 ]);
 
-const LEFT_SET = new Set(['-', '=', '─', '━', '═', '+', '┐', '┘', '┤', '┬', '┴', '┼', '╗', '╝', '╣', '╦', '╩', '╬']);
-const RIGHT_SET = new Set(['-', '=', '─', '━', '═', '+', '┌', '└', '├', '┬', '┴', '┼', '╔', '╚', '╠', '╦', '╩', '╬']);
-const UP_SET = new Set(['|', '│', '┃', '║', '+', '└', '┘', '├', '┤', '┴', '┼', '╚', '╝', '╠', '╣', '╩', '╬']);
-const DOWN_SET = new Set(['|', '│', '┃', '║', '+', '┌', '┐', '├', '┤', '┬', '┼', '╔', '╗', '╠', '╣', '╦', '╬']);
+const LEFT_SET = new Set(['-', '=', '─', '━', '═', '+', '┐', '┘', '┤', '┬', '┴', '┼', '╗', '╝', '╣', '╦', '╩', '╬', '╮', '╯']);
+const RIGHT_SET = new Set(['-', '=', '─', '━', '═', '+', '┌', '└', '├', '┬', '┴', '┼', '╔', '╚', '╠', '╦', '╩', '╬', '╭', '╰']);
+const UP_SET = new Set(['|', '│', '┃', '║', '+', '└', '┘', '├', '┤', '┴', '┼', '╚', '╝', '╠', '╣', '╩', '╬', '╰', '╯']);
+const DOWN_SET = new Set(['|', '│', '┃', '║', '+', '┌', '┐', '├', '┤', '┬', '┼', '╔', '╗', '╠', '╣', '╦', '╬', '╭', '╮']);
 
 function buildUtf16ToColMap(chars: string[]): number[] {
   const map: number[] = [];
@@ -661,7 +696,8 @@ export function renderWireframeSvg(
   const rawLines = ascii.replace(/\r\n/g, '\n').split('\n');
   while (rawLines.length && !rawLines[0].trim()) rawLines.shift();
   while (rawLines.length && !rawLines[rawLines.length - 1].trim()) rawLines.pop();
-  alignRightEdges(rawLines);
+  widenEmojiRows(rawLines);
+  alignBorders(rawLines);
 
   const rows = rawLines.length;
   if (rows === 0) {
@@ -683,6 +719,15 @@ export function renderWireframeSvg(
     const chars = Array.from(l);
     while (chars.length < cols) chars.push(' ');
     return chars;
+  });
+
+  // Titled borders (`┌─ Title ─┐`): detect the box as if the label were more border, then draw the label as text.
+  const borderLabels: Array<{ r: number; c1: number; c2: number; text: string[] }> = [];
+  grid.forEach((row, r) => {
+    for (const { c1, c2 } of findTitledBorders(row)) {
+      borderLabels.push({ r, c1, c2, text: row.slice(c1, c2 + 1) });
+      row.fill('─', c1, c2 + 1);
+    }
   });
 
   const isGraphic = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
@@ -808,7 +853,7 @@ export function renderWireframeSvg(
     for (let c = 0; c < cols; c++) {
       if (isGraphic[r][c]) continue;
       const ch = grid[r][c];
-      if (ch === '█' || ch === '░') {
+      if (ch === '█' || ch === '░' || ch === '▒') {
         isVBarCell[r][c] = ch === '█' ? 'primary' : 'secondary';
         isGraphic[r][c] = true;
       }
@@ -900,7 +945,9 @@ export function renderWireframeSvg(
           !hasSide &&
           hasDownJ &&
           !continuesPastDownJ &&
-          ((c > 0 && isH(r + 1, c - 1)) || (c < cols - 1 && isH(r + 1, c + 1)));
+          ((c > 0 && isH(r + 1, c - 1)) || (c < cols - 1 && isH(r + 1, c + 1))) &&
+          // A row of nothing but bars is a connector between two shapes, not a tab edge beside tab text.
+          !grid[r].every((x) => x === ' ' || V_SET.has(x));
         if ((hasUp || hasDownV || hasDownJ || hasSide) && !isTabStub) {
           isStruct[r][c] = true;
         }
@@ -1013,13 +1060,23 @@ export function renderWireframeSvg(
     }
   }
 
+  // Titled borders: give the label back as text and leave a gap in the line behind it.
+  for (const { r, c1, c2, text } of borderLabels) {
+    text.forEach((ch, k) => {
+      grid[r][c1 + k] = ch;
+      isStruct[r][c1 + k] = false;
+    });
+    for (let c = c1 - 1; c <= c2; c++) linkR[r][c] = false;
+  }
+
   // Step 3: Relaxed density metrics
   const cellW = 7.9;
   const cellH = 28;
   const fontSize = 12.5;
   const rectPadY = 3.5;
-  const padX = 24;
-  const padY = 24;
+  // Small margin: just enough that the hand-drawn wobble of the outer frame is not clipped.
+  const padX = 12;
+  const padY = 12;
   // Spacer rows (only blank space or border bars) are drawn short so wireframes with many blank lines stay compact.
   const blankCellH = 10;
   // Screen chrome: with a full-width divider under the first section, that section is the screen header; with two or
@@ -1103,10 +1160,23 @@ export function renderWireframeSvg(
 
   const MAX_INSET_ROWS = 16;
   const SUBTLE_FILL_OPACITY = 0.5;
+  // Rounded corners (`╭ ╮ ╰ ╯`) bend the border; they only count when both lines meeting at the corner exist.
+  const ROUND_R = 7;
+  const isRound = (r: number, c: number, ch: string): boolean => {
+    if (grid[r][c] !== ch) return false;
+    if (ch === '╭') return linkR[r][c] && linkD[r][c];
+    if (ch === '╮') return c > 0 && linkR[r][c - 1] && linkD[r][c];
+    if (ch === '╰') return r > 0 && linkR[r][c] && linkD[r - 1][c];
+    return r > 0 && c > 0 && grid[r][c] === '╯' && linkR[r][c - 1] && linkD[r - 1][c];
+  };
   const rectAt = (b: WireBox, fill: string, extra = ''): string => {
     const x = cx(b.c1);
     const y = cy(b.r1);
-    return `<rect x="${x}" y="${y}" width="${+(cx(b.c2) - x).toFixed(1)}" height="${+(cy(b.r2) - y).toFixed(1)}" fill="${fill}"${extra} />`;
+    const round =
+      isRound(b.r1, b.c1, '╭') && isRound(b.r1, b.c2, '╮') && isRound(b.r2, b.c1, '╰') && isRound(b.r2, b.c2, '╯')
+        ? ` rx="${ROUND_R}"`
+        : '';
+    return `<rect x="${x}" y="${y}" width="${+(cx(b.c2) - x).toFixed(1)}" height="${+(cy(b.r2) - y).toFixed(1)}"${round} fill="${fill}"${extra} />`;
   };
   // A frame that holds floating boxes and has no header/footer dividers is a modal backdrop and gets a tinted fill.
   const isBackdropFrame = (f: WireBox | null): boolean =>
@@ -1147,7 +1217,9 @@ export function renderWireframeSvg(
       if (linkR[r][c]) {
         const start = c;
         while (c < cols && linkR[r][c]) c++;
-        const d = sketchLinePath(cx(start), cy(r), cx(c), cy(r), STRUCT_WOBBLE);
+        const x0 = cx(start) + (isRound(r, start, '╭') || isRound(r, start, '╰') ? ROUND_R : 0);
+        const x1 = cx(c) - (isRound(r, c, '╮') || isRound(r, c, '╯') ? ROUND_R : 0);
+        const d = sketchLinePath(x0, cy(r), x1, cy(r), STRUCT_WOBBLE);
         lineParts.push(
           `<path d="${d}" fill="none" stroke="${palette.stroke}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />`
         );
@@ -1163,8 +1235,13 @@ export function renderWireframeSvg(
         const start = r;
         while (r < rows && linkD[r][c]) r++;
         // A run ending on a plain `|` (not a corner/junction) should span the whole row, not stop at its centre.
-        const topY = V_SET.has(grid[start][c]) ? rowTop[start] : cy(start);
-        const bottomY = r < rows && V_SET.has(grid[r][c]) ? rowTop[r + 1] : cy(r);
+        const topY = V_SET.has(grid[start][c])
+          ? rowTop[start]
+          : cy(start) + (isRound(start, c, '╭') || isRound(start, c, '╮') ? ROUND_R : 0);
+        const bottomY =
+          r < rows && V_SET.has(grid[r][c])
+            ? rowTop[r + 1]
+            : cy(r) - (r < rows && (isRound(r, c, '╰') || isRound(r, c, '╯')) ? ROUND_R : 0);
         const d = sketchLinePath(cx(c), topY, cx(c), bottomY, STRUCT_WOBBLE);
         lineParts.push(
           `<path d="${d}" fill="none" stroke="${palette.stroke}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />`
@@ -1175,8 +1252,46 @@ export function renderWireframeSvg(
     }
   }
 
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = grid[r][c];
+      if (!isRound(r, c, ch)) continue;
+      const sx = ch === '╭' || ch === '╰' ? 1 : -1;
+      const sy = ch === '╭' || ch === '╮' ? 1 : -1;
+      // From the point on the horizontal line, bending through the corner to the point on the vertical line.
+      const d = `M${fmt(cx(c) + sx * ROUND_R)} ${fmt(cy(r))}Q${fmt(cx(c))} ${fmt(cy(r))} ${fmt(cx(c))} ${fmt(cy(r) + sy * ROUND_R)}`;
+      lineParts.push(
+        `<path d="${d}" fill="none" stroke="${palette.stroke}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />`
+      );
+    }
+  }
+
   // Layer 2b: Vector Charts, Progress Bars, Sparklines & Range Sliders
   const graphicParts: string[] = [];
+
+  // A box whose rows start and end on ▒ is one image placeholder: fill the whole row, text included, so it reads as one block.
+  for (const b of rawBoxes) {
+    for (let r = b.r1 + 1; r < b.r2; r++) {
+      const l = b.c1 + 1;
+      const rt = b.c2 - 1;
+      if (rt <= l || grid[r][l] !== '▒' || grid[r][rt] !== '▒') continue;
+      for (let c = l; c <= rt; c++) isVBarCell[r][c] ??= 'secondary';
+    }
+  }
+
+  // A small box holding one action word (`Continue →`, `Pay £56.00`) is a primary button: accent border, tint and label.
+  const primaryBoxes: WireBox[] = [];
+  for (const b of rawBoxes) {
+    if (b.r2 - b.r1 !== 2 || rawBoxes.some((o) => o.parent === b)) continue;
+    const label = grid[b.r1 + 1].slice(b.c1 + 1, b.c2).join('').trim();
+    if (!label || /[\[\]|]/.test(label) || buttonTone(label) !== 'positive') continue;
+    primaryBoxes.push(b);
+    const x = cx(b.c1);
+    const y = cy(b.r1);
+    graphicParts.push(
+      `<path d="${sketchRectPath(x, y, +(cx(b.c2) - x).toFixed(1), +(cy(b.r2) - y).toFixed(1), 5, 0.5)}" fill="${palette.accent}" fill-opacity="0.12" stroke="${palette.accent}" stroke-width="2" stroke-linejoin="round" />`
+    );
+  }
 
   for (const s of sliders) {
     const x1 = +(padX + s.c1 * cellW + 4).toFixed(1);
@@ -1416,10 +1531,29 @@ export function renderWireframeSvg(
       );
     };
     // Placeholders such as {Scheme} and {{Part Name}} are drawn in italics; each piece keeps its own grid column.
+    // Colour emoji stay emoji (`\uFE0F`). Other symbols use `\uFE0E`, the plain text shape, so the accent colour applies.
+    const emitIcon = (ch: string, col: number) => {
+      const x = +(padX + col * cellW).toFixed(1);
+      if (WIDE_EMOJI_RE.test(ch) || (ch.codePointAt(0) ?? 0) > 0xffff) {
+        contentParts.push(
+          `<text x="${x}" y="${centerY}" dominant-baseline="central" font-family="'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif" font-size="${fSize}">${escapeHtml(ch)}\uFE0F</text>`
+        );
+        return;
+      }
+      contentParts.push(
+        `<text x="${x}" y="${centerY}" dominant-baseline="central" fill="${palette.accent}" font-family="${escapeHtml(palette.fontFamily)}" font-size="${fSize}">${escapeHtml(ch)}\uFE0E</text>`
+      );
+    };
     const emitText = (txt: string, col: number, fill: string, w: number) => {
       let offset = 0;
       for (const part of txt.split(PLACEHOLDER_RE)) {
-        if (part) emitPiece(part, col + offset, fill, w, PLACEHOLDER_RE.test(part) && /^\{/.test(part));
+        const italic = PLACEHOLDER_RE.test(part) && /^\{/.test(part);
+        let at = col + offset;
+        part.split(ICON_SPLIT_RE).forEach((piece, i) => {
+          if (i % 2 === 1) emitIcon(piece, at);
+          else if (piece) emitPiece(piece, at, fill, w, italic);
+          at += cpLen(piece);
+        });
         offset += cpLen(part);
       }
     };
@@ -1633,7 +1767,7 @@ export function renderWireframeSvg(
       }
       if (seg[i] === '(') {
         const sub = seg.slice(i);
-        const radioM = sub.match(/^\([ oO*]\)/);
+        const radioM = sub.match(/^\([ oO*●◉]\)/);
         if (radioM) {
           tokens.push({ type: 'radio', index: i, raw: radioM[0] });
           i += radioM[0].length;
@@ -1741,7 +1875,8 @@ export function renderWireframeSvg(
       const headerWeight = isChromeRow[r] ? 600 : 400;
       const drawSegText = (slice: string, startCol: number) => {
         if (!isTabSegment || !slice.includes('|')) {
-          drawPlainText(slice, startCol, centerY, isTabSegment ? palette.mutedText : undefined, undefined, headerWeight);
+          const primary = primaryBoxes.some((pb) => pb.r1 + 1 === r && segStart > pb.c1 && segStart < pb.c2);
+          drawPlainText(slice, startCol, centerY, isTabSegment ? palette.mutedText : primary ? palette.accent : undefined, undefined, primary ? 600 : headerWeight);
           return;
         }
         const chars = Array.from(slice);
@@ -1843,33 +1978,5 @@ export function renderWireframeSvg(
       progressBars: unicodeProgressBars.length + asciiProgressBars.length,
       sparklines: sparklines.length,
     },
-  };
-}
-
-export function renderWireframeBlock(
-  rawCode: string,
-  options: WireframeRenderOptions = {}
-): WireframeBlockResult {
-  const rawScreens = splitIntoScreens(rawCode);
-  const screens: RenderedWireframeScreen[] = [];
-
-  for (let i = 0; i < rawScreens.length; i++) {
-    const sc = rawScreens[i];
-    const screenOpts: WireframeRenderOptions = options.filterIdPrefix
-      ? { ...options, filterIdPrefix: `${options.filterIdPrefix}-${i + 1}` }
-      : options;
-    const res = renderWireframeSvg(sc.ascii, screenOpts);
-    if (res.svg) {
-      screens.push({
-        title: sc.title || (rawScreens.length > 1 ? `Screen ${i + 1}` : ''),
-        svg: res.svg,
-        stats: res.stats,
-      });
-    }
-  }
-
-  return {
-    screens,
-    combinedSvg: screens.map((s) => s.svg).join('\n\n'),
   };
 }
