@@ -1074,8 +1074,9 @@ export function renderWireframeSvg(
   const cellH = 28;
   const fontSize = 12.5;
   const rectPadY = 3.5;
-  const padX = 24;
-  const padY = 24;
+  // Small margin: just enough that the hand-drawn wobble of the outer frame is not clipped.
+  const padX = 12;
+  const padY = 12;
   // Spacer rows (only blank space or border bars) are drawn short so wireframes with many blank lines stay compact.
   const blankCellH = 10;
   // Screen chrome: with a full-width divider under the first section, that section is the screen header; with two or
