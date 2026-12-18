@@ -56,12 +56,12 @@
 }
 
 /* Keep diagrams and embedded images visually calmer too unless highlighted as noted or changed. */
-:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img):not(.sb-review-noted) {
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown :is(.sb-diagram-card, .sb-wireframe-preview, img.spec-inline-img, .spec-image-figure img):not(.sb-review-noted) {
   filter: saturate(0.28);
 }
 
-:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-diff-block :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img),
-:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-review-noted :is(.sb-diagram-card, img.spec-inline-img, .spec-image-figure img) {
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-diff-block :is(.sb-diagram-card, .sb-wireframe-preview, img.spec-inline-img, .spec-image-figure img),
+:is(.sb-review-mode, .sb-diff-focus-mode) .sb-doc-markdown .sb-review-noted :is(.sb-diagram-card, .sb-wireframe-preview, img.spec-inline-img, .spec-image-figure img) {
   filter: none;
 }
 

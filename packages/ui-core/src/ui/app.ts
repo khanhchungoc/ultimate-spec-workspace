@@ -91,6 +91,11 @@ import {
 } from '../diagrams/htmlPreview.ts';
 import type { CodeFileView } from './codeFileView.ts';
 import { isGherkinBlock } from '../markdown/gherkin.ts';
+import {
+  isWireframeCodeBlock,
+  renderWireframeBlock,
+  resolveWireframePalette,
+} from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
 import { pulseElement } from './motion.ts';
 import {
@@ -609,6 +614,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Version History: the older version the document is compared with (null = normal view). */
   let compareSession: CompareSession | null = null;
   const gherkinTableBlocks = new Set<string>();
+  const wireframeRawBlocks = new Set<string>();
   let activeSelectionHistory: { startLine: number; endLine: number; label: string } | null = null;
   let compareSeq = 0;
   let historyPanel: HistoryPanel | null = null;
@@ -7775,6 +7781,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (block.type === 'thematicBreak' || block.type === 'htmlComment') return;
     if (block.type === 'table' || block.type === 'diagram' || block.type === 'htmlDiagram') return;
     if (wrapper.classList.contains('sb-diff-block')) return;
+    if (wrapper.classList.contains('sb-wireframe-wrap')) return;
     if (suppressNextClickBlockId === block.id) {
       suppressNextClickBlockId = null;
       return;
@@ -7784,6 +7791,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       target?.closest('.sb-heading-copy-btn') ||
       target?.closest('.sb-left-tab') ||
       target?.closest('.sb-comment-body-badge') ||
+      target?.closest('.sb-wireframe-actions') ||
       target?.closest('.spec-frontmatter-summary') ||
       target?.closest('a[data-spec-link="true"]') ||
       activeEditor?.el === wrapper
@@ -8330,7 +8338,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             isCollapsed: collapsedHeadings.has(block.id),
             hasDiff: false,
             isEditing: false,
-            extraKey: block.type === 'table' ? tableRenderExtraKey(blocks, i) : undefined,
+            extraKey:
+              block.type === 'table'
+                ? tableRenderExtraKey(blocks, i)
+                : block.type === 'code' && wireframeRawBlocks.has(block.id)
+                  ? 'wf:raw'
+                  : undefined,
           })
         : null;
       if (sameFile && reuseKey) {
@@ -8833,6 +8846,100 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const ghPre = wrapper.querySelector('pre.spec-code.spec-gherkin') as HTMLElement | null;
             if (ghPre) {
               ghPre.appendChild(buildActionsBar());
+            }
+          }
+        } else if (block.type === 'code' && isWireframeCodeBlock(block.value ?? '', block.lang)) {
+          const isRawMode = wireframeRawBlocks.has(block.id);
+          const rawCode = block.value ?? '';
+
+          const buildWireframeActionsBar = () => {
+            const bar = document.createElement('div');
+            bar.className = 'sb-wireframe-actions';
+            const modeBtn = document.createElement('button');
+            modeBtn.type = 'button';
+            modeBtn.className = 'sb-btn sb-btn-compact sb-wireframe-mode-btn';
+            modeBtn.textContent = isRawMode ? 'Preview' : 'ASCII';
+            modeBtn.title = isRawMode ? 'Switch to wireframe preview' : 'Switch to raw ASCII view';
+            modeBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              if (isRawMode) wireframeRawBlocks.delete(block.id);
+              else wireframeRawBlocks.add(block.id);
+              renderDocument();
+            });
+            bar.appendChild(modeBtn);
+
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'sb-btn sb-btn-compact sb-btn-icon sb-wireframe-copy-btn';
+            copyBtn.title = 'Copy SVG';
+            copyBtn.setAttribute('aria-label', 'Copy SVG');
+            copyBtn.innerHTML = iconSvg('copy', 13);
+            copyBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const palette = resolveWireframePalette(resolveEffectiveTheme(), getComputedStyle(wrapper));
+              const { combinedSvg } = renderWireframeBlock(rawCode, { palette });
+              if (!combinedSvg) return;
+              if (adapter.copyToClipboard) void adapter.copyToClipboard(combinedSvg, 'SVG copied');
+              else void navigator.clipboard?.writeText(combinedSvg);
+              flashStatus('Copied SVG');
+            });
+            bar.appendChild(copyBtn);
+
+            if (!isRawMode) {
+              const editBtn = document.createElement('button');
+              editBtn.type = 'button';
+              editBtn.className = 'sb-btn sb-btn-compact sb-btn-icon sb-wireframe-edit-btn';
+              editBtn.title = 'Edit raw code block';
+              editBtn.setAttribute('aria-label', 'Edit raw code block');
+              editBtn.innerHTML = iconSvg('edit', 13);
+              editBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (reviewMode || wrapper.classList.contains('sb-diff-block') || activeEditor?.el === wrapper) return;
+                const liveIdx = Number(wrapper.dataset.blockIdx ?? '-1');
+                if (liveIdx < 0 || !renderedBlocks[liveIdx]) return;
+                openBlockEditor(wrapper, renderedBlocks, liveIdx);
+              });
+              bar.appendChild(editBtn);
+            }
+            return bar;
+          };
+
+          if (isRawMode) {
+            wrapper.innerHTML = renderBlockHtml(block);
+            const pre = wrapper.querySelector('pre.spec-code') as HTMLElement | null;
+            if (pre) {
+              pre.classList.add('sb-wireframe-raw');
+              pre.appendChild(buildWireframeActionsBar());
+            }
+          } else {
+            let rendered: ReturnType<typeof renderWireframeBlock> | null = null;
+            try {
+              rendered = renderWireframeBlock(rawCode, { theme: resolveEffectiveTheme() });
+            } catch {
+              rendered = null;
+            }
+            if (rendered && rendered.screens.length > 0) {
+              wrapper.classList.add('sb-wireframe-wrap');
+              const preview = document.createElement('div');
+              preview.className = 'sb-wireframe-preview';
+              for (const screen of rendered.screens) {
+                const screenEl = document.createElement('div');
+                screenEl.className = 'sb-wireframe-screen';
+                if (screen.title) {
+                  const titleEl = document.createElement('div');
+                  titleEl.className = 'sb-wireframe-screen-title';
+                  titleEl.textContent = screen.title;
+                  screenEl.appendChild(titleEl);
+                }
+                const svgHost = document.createElement('div');
+                svgHost.innerHTML = screen.svg;
+                const svgEl = svgHost.firstElementChild;
+                if (svgEl) screenEl.appendChild(svgEl);
+                preview.appendChild(screenEl);
+              }
+              wrapper.replaceChildren(preview, buildWireframeActionsBar());
+            } else {
+              wrapper.innerHTML = renderBlockHtml(block);
             }
           }
         } else {
@@ -10765,7 +10872,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes
   // instead of opening editors; links and section collapse still work.
-  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-diagram-shield.is-space-panning, .sb-diagram-shield.is-dragging, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
+  const REVIEW_PASSTHROUGH = 'a[href], .sb-collapse-btn, .sb-heading-copy-btn, .sb-wireframe-actions, input, textarea, [contenteditable="true"], .sb-html-page-toolbar, .sb-diagram-fullscreen-btn, .sb-diagram-floating-toolbar, .sb-diagram-shield.is-space-panning, .sb-diagram-shield.is-dragging, .sb-office-cite-btn, .sb-pdf-cite-btn, .sb-preview-header-actions, .sb-image-controls, .sb-viewer-floating-actions, .sb-image-stage.is-space-panning, .sb-image-stage.is-dragging, .sb-lightbox-stage.is-space-panning, .sb-lightbox-stage.is-dragging';
   const isReviewIntercept = (e: Event) =>
     reviewMode && !(e.target as HTMLElement | null)?.closest(REVIEW_PASSTHROUGH);
   docEl.addEventListener(
