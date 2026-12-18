@@ -66,3 +66,16 @@ export function groupNoteSlot(inner: string): string {
 export function noMatchHtml(query: string): string {
   return `<div class="sb-tree-empty" role="status">No files match &ldquo;${escapeHtml(query.trim())}&rdquo;</div>`;
 }
+
+/**
+ * Breadcrumb fit: how many trailing folders to keep (the rest collapse into "…").
+ * Returns null when the whole path fits, else the largest tail (at least 1) that fits.
+ * `fits(tail)` renders that candidate and reports whether it stays within the line limit.
+ */
+export function pickCrumbTail(segmentCount: number, fits: (tail: number | null) => boolean): number | null {
+  if (fits(null)) return null;
+  for (let tail = segmentCount - 1; tail > 1; tail--) {
+    if (fits(tail)) return tail;
+  }
+  return 1;
+}

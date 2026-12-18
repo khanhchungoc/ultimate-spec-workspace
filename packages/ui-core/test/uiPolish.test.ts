@@ -519,3 +519,10 @@ test('table gutter stays inside doc left padding, remains reachable in edit mode
 
 
 
+
+test('pickCrumbTail keeps the whole path when it fits and otherwise the longest tail that fits', async () => {
+  const { pickCrumbTail } = await import('../src/ui/fileBrowserChrome.ts');
+  assert.equal(pickCrumbTail(6, () => true), null);
+  assert.equal(pickCrumbTail(6, (t) => t !== null && t <= 3), 3);
+  assert.equal(pickCrumbTail(6, () => false), 1);
+});
