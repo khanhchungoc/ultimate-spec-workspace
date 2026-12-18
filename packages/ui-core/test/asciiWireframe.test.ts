@@ -177,7 +177,7 @@ test('renders controls, charts, sliders, progress bars, and sparklines', () => {
   const ctrl = renderWireframeSvg(PRESET_CONTROLS, { filterIdPrefix: 'c' });
   assert.equal(ctrl.stats.sliders, 1);
   assert.equal(ctrl.stats.progressBars, 2);
-  assert.ok(ctrl.svg.includes('Hoverboard x'));
+  assert.ok(ctrl.svg.includes('>Hoverboard<'), 'chip label is drawn; its trailing x becomes a close cross');
   assert.ok(ctrl.svg.includes('Jump Now'));
   assert.equal(ctrl.svg.includes('<circle '), false, 'expected radios, toggles, and sliders to use sketchy paths');
 
@@ -345,4 +345,15 @@ test('tolerates a closing border that is a character or two off', () => {
   const ragged = renderWireframeSvg(build([0, -1, 2]), opts).svg;
   assert.equal(ragged, aligned, 'ragged right edge renders like the aligned one');
   assert.ok(!ragged.includes('stroke-width="2.6"'), 'no accidental tab underline');
+});
+
+test('draws a lone x inside a button as a cross but leaves other x text alone', () => {
+  const src = `+----------------------------------------+
+| [ x ]  [Hoverboard x]  Size 3 x 4  [X] |
++----------------------------------------+`;
+  const svg = renderWireframeSvg(src, { palette: resolveWireframePalette('light'), filterIdPrefix: 'x' }).svg;
+  assert.equal((svg.match(/stroke-width="1.6" stroke-linecap="round" \/>/g) ?? []).length, 3, 'three close crosses');
+  assert.ok(svg.includes('Size 3 x 4'), 'x in plain text stays text');
+  assert.ok(!svg.includes('>x<') && !svg.includes('>X<'), 'button x is not left as text');
+  assert.ok(svg.includes('>Hoverboard<'), 'chip label still drawn');
 });
