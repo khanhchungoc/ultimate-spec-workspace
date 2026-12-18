@@ -93,7 +93,7 @@ import type { CodeFileView } from './codeFileView.ts';
 import { isGherkinBlock } from '../markdown/gherkin.ts';
 import {
   isWireframeCodeBlock,
-  renderWireframeBlock,
+  renderWireframeSvg,
   resolveWireframePalette,
 } from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
@@ -8877,10 +8877,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             copyBtn.addEventListener('click', (e) => {
               e.stopPropagation();
               const palette = resolveWireframePalette(resolveEffectiveTheme(), getComputedStyle(wrapper));
-              const { combinedSvg } = renderWireframeBlock(rawCode, { palette });
-              if (!combinedSvg) return;
-              if (adapter.copyToClipboard) void adapter.copyToClipboard(combinedSvg, 'SVG copied');
-              else void navigator.clipboard?.writeText(combinedSvg);
+              const { svg } = renderWireframeSvg(rawCode, { palette });
+              if (!svg) return;
+              if (adapter.copyToClipboard) void adapter.copyToClipboard(svg, 'SVG copied');
+              else void navigator.clipboard?.writeText(svg);
               flashStatus('Copied SVG');
             });
             bar.appendChild(copyBtn);
@@ -8912,31 +8912,20 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               pre.appendChild(buildWireframeActionsBar());
             }
           } else {
-            let rendered: ReturnType<typeof renderWireframeBlock> | null = null;
+            let svg = '';
             try {
-              rendered = renderWireframeBlock(rawCode, { theme: resolveEffectiveTheme() });
+              svg = renderWireframeSvg(rawCode, { theme: resolveEffectiveTheme() }).svg;
             } catch {
-              rendered = null;
+              svg = '';
             }
-            if (rendered && rendered.screens.length > 0) {
+            if (svg) {
               wrapper.classList.add('sb-wireframe-wrap');
               const preview = document.createElement('div');
               preview.className = 'sb-wireframe-preview';
-              for (const screen of rendered.screens) {
-                const screenEl = document.createElement('div');
-                screenEl.className = 'sb-wireframe-screen';
-                if (screen.title) {
-                  const titleEl = document.createElement('div');
-                  titleEl.className = 'sb-wireframe-screen-title';
-                  titleEl.textContent = screen.title;
-                  screenEl.appendChild(titleEl);
-                }
-                const svgHost = document.createElement('div');
-                svgHost.innerHTML = screen.svg;
-                const svgEl = svgHost.firstElementChild;
-                if (svgEl) screenEl.appendChild(svgEl);
-                preview.appendChild(screenEl);
-              }
+              const svgHost = document.createElement('div');
+              svgHost.innerHTML = svg;
+              const svgEl = svgHost.firstElementChild;
+              if (svgEl) preview.appendChild(svgEl);
               wrapper.replaceChildren(preview, buildWireframeActionsBar());
             } else {
               wrapper.innerHTML = renderBlockHtml(block);
