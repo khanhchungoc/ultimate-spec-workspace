@@ -39,9 +39,11 @@ The detector uses the 6 weighted signals from the `WireMD` prototype:
 - Multiple pipe columns (`|...|...|`): `+1`
 - Checkbox or radio token (`[ ]`, `[x]`, `[-]`, `(o)`, `( )`): `+1`
 
-### 3.2 Multi-Screen Blocks
+### 3.2 One Block, One Picture
 
-One fenced block can hold multiple stacked screens with optional title lines above each outer box (for example `Screen 1: Empty State Dialog`). The renderer splits the block with `splitIntoScreens` and stacks each rendered SVG inside the same preview wrapper with its title label.
+A fenced block always renders as one SVG. Blank lines and caption lines do not split it into screens. A titled border such as `┌─ Modal ─┐` keeps its box, and the label is drawn on the top line.
+
+Ragged input is tolerated. Top to bottom, each row edge (`|`, `┘`, `┴`) that continues a row above moves up to 3 columns onto its partner by trimming or adding blank space. Corners that only start downward (`┌`, `┬`) are the reference and do not move.
 
 ### 3.3 Wiggly Sketch Style and Visual Elements
 
@@ -117,7 +119,6 @@ All body and muted text pairs stay above `4.5:1` contrast (`--sb-fg` and `--sb-s
 | Prototype part | Decision | Target or reason |
 |---|---|---|
 | `DETECTION_PATTERNS`, `detectWireframe` | **Reuse** | Port to `packages/ui-core/src/markdown/asciiWireframe.ts`. Restrict to `text` and `''` fences via `isWireframeCodeBlock`. |
-| `isOuterHorizontalBorder`, `isFramedLine`, `splitIntoScreens` | **Reuse** | Port as pure helpers in `asciiWireframe.ts`. |
 | `renderGridSVG` | **Reuse and adapt** | Port to TypeScript. Replace dashed sketch mode with deterministic wiggly quadratic Bezier paths. Fix unique filter IDs, semantic theme tokens, `DOMPurify`, preset-specific `hl =` regex, size cap, multi-chart connected-component grouping, and UTF-16 offset mapping. |
 | `PRESETS` (6 sample wireframes) | **Reuse in tests only** | Store in `packages/ui-core/test/asciiWireframe.test.ts`. |
 | `escapeHtml` | **Discard** | Reuse `escapeHtml` from `packages/ui-core/src/markdown/renderer.ts`. |

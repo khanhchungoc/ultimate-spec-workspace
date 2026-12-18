@@ -7,10 +7,8 @@ import {
   isWireframeCodeBlock,
   isWireframeFenceLang,
   isWithinWireframeLimits,
-  renderWireframeBlock,
   renderWireframeSvg,
   resolveWireframePalette,
-  splitIntoScreens,
 } from '../src/markdown/asciiWireframe.ts';
 
 const PRESET_CONTROLS = `+------------------------------------------------------------------------------+
@@ -147,14 +145,50 @@ test('rejects plain text, Markdown tables, Gherkin, short blocks, and oversized 
   assert.equal(renderWireframeSvg(tooTall).svg, '');
 });
 
-test('splits multi-screen block and keeps nested tables intact', () => {
-  const multi = splitIntoScreens(PRESET_MULTI_SCREEN);
-  assert.equal(multi.length, 2);
-  assert.equal(multi[0].title, 'Screen 1: Empty State Dialog');
-  assert.equal(multi[1].title, 'Screen 2: Quick Settings');
+test('renders a block with several framed parts as one picture', () => {
+  const r = renderWireframeSvg(PRESET_MULTI_SCREEN, { filterIdPrefix: 'one' });
+  assert.equal(r.stats.boxes >= 2, true);
+  assert.equal((r.svg.match(/<svg/g) ?? []).length, 1);
+  assert.ok(r.svg.includes('Screen 1: Empty State Dialog'), 'caption lines stay in the picture as text');
+});
 
-  const singleWithTable = splitIntoScreens(PRESET_PRODUCER_SURVEY);
-  assert.equal(singleWithTable.length, 1);
+test('a titled border keeps its box: the label is text on the top line', () => {
+  const titled = [
+    '┌─ Modal: Export report ─────┐',
+    '│  Export report         ✕   │',
+    '│  Format   (●) PDF          │',
+    '└────────────────────────────┘',
+  ].join('\n');
+  const plain = titled.replace(' Modal: Export report ', '─'.repeat(21));
+  const a = renderWireframeSvg(titled, { filterIdPrefix: 't' });
+  const b = renderWireframeSvg(plain, { filterIdPrefix: 't' });
+  assert.equal(a.stats.boxes, 1);
+  assert.equal(a.stats.boxes, b.stats.boxes);
+  assert.ok(a.svg.includes('>Modal:<') || a.svg.includes('Modal: Export report'), 'label is drawn');
+});
+
+test('tolerates inner edges and corners that are a few columns off the row above', () => {
+  const tidy = [
+    '┌──────────┐ ┌────────┐',
+    '│ Revenue  │ │ Churn  │',
+    '│ £128.4k  │ │ 1.2%   │',
+    '└──────────┘ └────────┘',
+  ];
+  // Missing spaces and one extra: every row drifts differently, as in hand-typed or generated text.
+  const ragged = [
+    tidy[0],
+    '│ Revenue │ │ Churn   │',
+    '│ £128.4k   │ │ 1.2% │',
+    '└──────────┘ └────────┘',
+  ];
+  const opts = { palette: resolveWireframePalette('light'), filterIdPrefix: 'g' };
+  assert.equal(renderWireframeSvg(ragged.join('\n'), opts).svg, renderWireframeSvg(tidy.join('\n'), opts).svg);
+});
+
+test('a lone plus in text is not treated as a box edge', () => {
+  const rows = ['┌─────────────┐', '│ Total + tax │', '└─────────────┘'];
+  const opts = { palette: resolveWireframePalette('light'), filterIdPrefix: 'p' };
+  assert.ok(renderWireframeSvg(rows.join('\n'), opts).svg.includes('Total + tax'));
 });
 
 test('renders deterministic wiggly sketch paths and never emits shadows or filters', () => {
@@ -200,13 +234,13 @@ test('maps UTF-16 offsets accurately when a line contains surrogate-pair emoji',
 | 🚀 Status: [====--] ok           |
 +----------------------------------+`;
   const withoutEmoji = `+----------------------------------+
-| X Status: [====--] ok            |
+| XX Status: [====--] ok           |
 +----------------------------------+`;
   const r1 = renderWireframeSvg(withEmoji, { filterIdPrefix: 'e1' });
   const r2 = renderWireframeSvg(withoutEmoji, { filterIdPrefix: 'e2' });
   assert.equal(r1.stats.progressBars, 1);
   assert.equal(r2.stats.progressBars, 1);
-  // Both progress bars start at the exact same code-point column
+  // A colour emoji takes two columns, so the bar starts where it does after two plain letters
   const barX1 = r1.svg.match(/<g class="wf-graphics"><path d="M([\d.]+)/)?.[1];
   const barX2 = r2.svg.match(/<g class="wf-graphics"><path d="M([\d.]+)/)?.[1];
   assert.ok(barX1 && barX1 === barX2, `expected aligned progress bar x, got ${barX1} vs ${barX2}`);
@@ -254,9 +288,8 @@ test('resolveWireframePalette emits concrete portable colors without var() or co
   assert.equal(resolved.bg, '#101820');
   assert.equal(resolved.text, dark.text, 'color-mix() should fall back to portable hex');
 
-  const block = renderWireframeBlock(PRESET_MULTI_SCREEN, { palette: dark, filterIdPrefix: 'blk' });
-  assert.equal(block.screens.length, 2);
-  assert.equal(block.combinedSvg.includes('var('), false);
+  const block = renderWireframeSvg(PRESET_MULTI_SCREEN, { palette: dark, filterIdPrefix: 'blk' });
+  assert.equal(block.svg.includes('var('), false);
 });
 
 test('draws no shadows: modals, cards and table cells use the subtle fill instead', () => {
@@ -695,4 +728,96 @@ test('draws bars as hand-drawn paths and a run of == inside a button as a contin
   assert.equal(svg.includes('>===<'), false, '=== is not drawn as text');
   assert.equal(svg.includes('>==<'), false);
   assert.ok(/stroke-width="1.6" stroke-linecap="round"/.test(svg), 'the run is a line');
+});
+
+test('draws (●) as a selected radio, like (o) and (*)', () => {
+  const rows = ['┌──────────────────────┐', '│ Format (●) PDF ( ) CSV │', '└──────────────────────┘'];
+  const svg = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'rd' }).svg;
+  assert.ok(!svg.includes('(●)'), 'the bullet is drawn as a radio, not as text');
+});
+
+test('rounded corners ╭ ╮ ╰ ╯ make a box with bent corners; square corners stay square', () => {
+  const rounded = ['╭──────────╮', '│ Revenue  │', '│ £128.4k  │', '╰──────────╯'];
+  const square = rounded.map((l) => l.replace('╭', '┌').replace('╮', '┐').replace('╰', '└').replace('╯', '┘'));
+  const opts = { palette: resolveWireframePalette('light'), filterIdPrefix: 'rc' };
+  const a = renderWireframeSvg(rounded.join('\n'), opts);
+  const b = renderWireframeSvg(square.join('\n'), opts);
+  assert.equal(a.stats.boxes, 1);
+  assert.equal(b.stats.boxes, 1);
+  assert.ok(a.svg.includes(' rx="7"'), 'fill follows the rounded outline');
+  assert.equal(a.stats.lines - b.stats.lines, 4, 'one extra bend path per corner');
+  assert.ok(!b.svg.includes(' rx="7"'));
+});
+
+test('a row of bars above a corner is a connector line, not a stray tab stub', () => {
+  const rows = ['┌──────┐', '│ Step │', '└──────┘', '   │', '   └──── next ────►'];
+  const svg = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'cn' }).svg;
+  assert.ok(!svg.includes('>│<'), 'the connector bar is a drawn line, not text');
+});
+
+test('symbol icons and primary action boxes use the accent colour, emoji stay emoji', () => {
+  const rows = [
+    '┌───────────────┐ ┌───────────────┐',
+    '│ ⚙ Settings 🔒 │ │ Total  £56.00 │',
+    '└───────────────┘ └───────────────┘',
+    '┌───────────────┐ ┌───────────────┐',
+    '│  Continue  →  │ │   Pay £56.00  │',
+    '└───────────────┘ └───────────────┘',
+  ];
+  const palette = { ...resolveWireframePalette('light'), accent: '#123abc' };
+  const svg = renderWireframeSvg(rows.join('\n'), { palette, filterIdPrefix: 'ac' }).svg;
+  const texts = svg.match(/<text[^>]*>[^<]*<\/text>/g) ?? [];
+  const accentOf = (needle: string): boolean => texts.some((t) => t.includes(needle) && t.includes('fill="#123abc"'));
+  assert.ok(accentOf('⚙'), 'symbol glyphs are accent, in text shape');
+  const lock = texts.find((t) => t.includes('🔒')) ?? '';
+  assert.ok(lock.includes('\uFE0F') && !lock.includes('fill='), 'a colour emoji stays an emoji, not an accent glyph');
+  assert.ok(accentOf('Continue') && accentOf('Pay £56.00'), 'both action boxes are accent');
+  assert.ok(!accentOf('Total'), 'plain text keeps the text colour');
+});
+
+test('an emoji counts as two columns when that is how the rows line up', () => {
+  const rows = ['┌──────────────┐ ┌──────────┐', '│ 😀 😂 😍 👍  │ │ Reply    │', '│ Recent       │ │ Pin      │', '└──────────────┘ └──────────┘'];
+  const r = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'em' });
+  assert.equal(r.stats.boxes, 2);
+  assert.equal(r.stats.cols, 29);
+});
+
+test('a block that is mostly round text art is not previewed, even with one box in it', () => {
+  const dial = [
+    '   ,.-"""""""-.,',
+    "  ,-'   Thu 18:42 `-.",
+    ' /      21.5°      \\',
+    ';     current       ;',
+    ' \\     [ Edit ]    /',
+    "  `-..,,___,,..-'",
+    '┌────────────────┐',
+    '│ Rotary : turn  │',
+    '└────────────────┘',
+  ].join('\n');
+  assert.equal(isWireframeCodeBlock(dial, 'text'), false);
+  assert.equal(isWireframeCodeBlock(PRESET_PRODUCER_SURVEY, 'text'), true);
+});
+
+test('a block of ▒ is drawn as one light filled shape, not as text', () => {
+  const rows = ['┌──────────┐', '│▒▒▒▒▒▒▒▒▒▒│', '│▒▒▒▒▒▒▒▒▒▒│', '└──────────┘'];
+  const svg = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'ph' }).svg;
+  assert.ok(!svg.includes('▒'), 'no hatch characters are left as text');
+  assert.match(svg, /<g class="wf-graphics"><path /, 'the block is a drawn shape');
+});
+
+test('a row that is a few characters too long or short is fitted by trimming or adding blanks and ▒ runs', () => {
+  const tidy = ['┌────────────────────┐', '│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│', '│ Title        (art) │', '│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│', '└────────────────────┘'];
+  const ragged = [tidy[0], '│▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│', '│ Title        (art)      │', tidy[3], tidy[4]];
+  const opts = { palette: resolveWireframePalette('light'), filterIdPrefix: 'fit' };
+  const a = renderWireframeSvg(ragged.join('\n'), opts);
+  const b = renderWireframeSvg(tidy.join('\n'), opts);
+  assert.equal(a.stats.cols, b.stats.cols);
+  assert.equal(a.stats.boxes, 1);
+});
+
+test('rows of a box that start and end on ▒ become one block, text included', () => {
+  const rows = ['┌────────────┐', '│▒▒▒▒▒▒▒▒▒▒▒▒│', '│▒▒ Title   ▒▒│', '│▒▒▒▒▒▒▒▒▒▒▒▒│', '└────────────┘'];
+  const svg = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'bl' }).svg;
+  assert.equal((svg.match(/<g class="wf-graphics">(<path [^>]*\/>\s*)+/g)?.[0].match(/<path /g) ?? []).length, 1, 'one filled shape');
+  assert.ok(svg.includes('Title'));
 });
