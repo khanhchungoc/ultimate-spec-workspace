@@ -545,8 +545,8 @@ const SPARK_MAP: Record<string, number> = {
 };
 
 const H_SET = new Set(['-', '=', '─', '━', '═']);
-/** Inline glyph tokens: group 1 = arrow (`->` `=>` `<-` `<=`); a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 2). */
-const GLYPH_TOKEN_RE = /(?<![-=<>])(->|=>|<-|<=)(?![-=<>])|(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>])(?=\s|$)/g;
+/** Inline glyph tokens: group 1 = arrow (`->` `=>` `<-` `<=`); a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 2); `x`/`X` is a close cross, but only inside a button. */
+const GLYPH_TOKEN_RE = /(?<![-=<>])(->|=>|<-|<=)(?![-=<>])|(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)/g;
 const V_SET = new Set(['|', '│', '┃', '║']);
 const EDGE_END_CHARS = new Set([...V_SET, '+', '┐', '┘', '┤', '╗', '╝', '╣', '╮', '╯']);
 const J_SET = new Set([
@@ -1213,6 +1213,15 @@ export function renderWireframeSvg(
     );
   };
 
+  const drawCross = (col: number, centerY: number, color: string) => {
+    const mx = padX + col * cellW + cellW / 2;
+    const a = 3.4;
+    const pt = (u: number, v: number) => `${(mx + u).toFixed(1)} ${(centerY + v).toFixed(1)}`;
+    contentParts.push(
+      `<path d="M${pt(-a, -a)}L${pt(a, a)}M${pt(a, -a)}L${pt(-a, a)}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" />`
+    );
+  };
+
   const drawChevron = (dir: string, col: number, centerY: number, color: string) => {
     const mx = padX + col * cellW + cellW / 2;
     // Arm = half-width along the edge, depth = distance from the edge to the tip; `v` points down, `^` up, `>` right, `<` left.
@@ -1235,7 +1244,8 @@ export function renderWireframeSvg(
     centerY: number,
     customColor?: string,
     customSize?: number,
-    weight = 400
+    weight = 400,
+    inButton = false
   ) => {
     const chunkRe = /\S+(?: \S+)*/g;
     const fSize = customSize ?? fontSize;
@@ -1260,7 +1270,7 @@ export function renderWireframeSvg(
       const isMuted = /^(\d+\/\d+|~.*~)$/i.test(txt);
       const fill = customColor || (isMuted ? palette.mutedText : palette.text);
       // Split the chunk around glyph tokens (arrows, required `*`, dropdown `v`); the rest stays plain text.
-      const tokens = [...txt.matchAll(GLYPH_TOKEN_RE)];
+      const tokens = [...txt.matchAll(GLYPH_TOKEN_RE)].filter((m) => inButton || !/^[xX]$/.test(m[2] ?? ''));
       let last = 0;
       for (const tm of tokens) {
         const idx = tm.index ?? 0;
@@ -1268,6 +1278,7 @@ export function renderWireframeSvg(
         const col = startCol + offsetCol(cm.index + idx);
         if (tm[1]) drawArrow(tm[1], col, centerY, fill);
         else if (tm[0] === '*') emitText('*', col, palette.danger, 700);
+        else if (/^[xX]$/.test(tm[2])) drawCross(col, centerY, fill);
         else drawChevron(tm[2], col, centerY, fill);
         last = idx + tm[0].length;
       }
@@ -1369,7 +1380,7 @@ export function renderWireframeSvg(
       for (let k = 0; k <= innerChars.length; k++) {
         if (k === innerChars.length || innerChars[k] === '|') {
           if (k > segStart) {
-            drawPlainText(innerChars.slice(segStart, k).join(''), tokCol + 1 + segStart, centerY, undefined, textSize, textWeight);
+            drawPlainText(innerChars.slice(segStart, k).join(''), tokCol + 1 + segStart, centerY, undefined, textSize, textWeight, true);
           }
           if (k < innerChars.length && innerChars[k] === '|') {
             const sx = cx(tokCol + 1 + k);
@@ -1380,7 +1391,7 @@ export function renderWireframeSvg(
         }
       }
     } else {
-      drawPlainText(inner, tokCol + 1, centerY, undefined, textSize, textWeight);
+      drawPlainText(inner, tokCol + 1, centerY, undefined, textSize, textWeight, true);
     }
   };
 
