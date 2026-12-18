@@ -295,3 +295,54 @@ test('renders tab bars with active accent underline and no stray vertical stub',
   const linesGroup = res.svg.match(/<g class="wf-lines">([\s\S]*?)<\/g>/)?.[1] ?? '';
   assert.equal((linesGroup.match(/<path /g) ?? []).length, 5);
 });
+
+test('vertical table separators span full row height and buttons are semi-bold', () => {
+  const src = `+------------------------------+
+| [ Create ]  [ Search___ ]    |
+|                              |
+| ID   | Name                  |
+|------+-----------------------|
+| 1    | Group A               |
+| 2    | Group B               |
++------------------------------+`;
+  const res = renderWireframeSvg(src, { palette: resolveWireframePalette('light'), filterIdPrefix: 'v' });
+  const linesGroup = res.svg.match(/<g class="wf-lines">([\s\S]*?)<\/g>/)?.[1] ?? '';
+  const ys = [...linesGroup.matchAll(/ d="M[\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+  // Header row 3 centre is y=24+3*28+14=122; the separator must start at its top edge (108), not mid-row.
+  assert.ok(ys.some((y) => Math.abs(y - 108) < 3), `separator should start at row top, got ${ys.join(',')}`);
+  assert.match(res.svg, /font-weight="600"[^>]*>Create</);
+  assert.match(res.svg, /font-weight="400"[^>]*>Search___/);
+});
+
+test('draws arrows and dropdown chevrons as glyphs and marks required asterisks red', () => {
+  const src = `+------------------------------------+
+| [ <- ] Back   Step 1 -> Step 2     |
+| Result => Done   Undo <= Prev      |
+| Kill Date *   [ Select producer v ]|
+| Dashboard*   a-b  v1  Ver v        |
+| Home > Docs   [ < ] [ > ] ^ up     |
++------------------------------------+`;
+  const palette = resolveWireframePalette('light');
+  const svg = renderWireframeSvg(src, { palette, filterIdPrefix: 'g' }).svg;
+  for (const raw of ['-&gt;', '=&gt;', '&lt;-', '&lt;=']) assert.ok(!svg.includes(raw), `${raw} should not stay as text`);
+  assert.equal((svg.match(/stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/g) ?? []).length, 4, 'four arrows');
+  assert.equal((svg.match(/stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/g) ?? []).length, 6, 'v v > < > ^ chevrons');
+  for (const raw of ['>&gt;<', '>&lt;<', '>^<']) assert.ok(!svg.includes(raw), `${raw} should not stay as text`);
+  assert.match(svg, new RegExp(`fill="${palette.danger}"[^>]*>\\*</text>`));
+  assert.equal((svg.match(/>\*<\/text>/g) ?? []).length, 1, 'only the label asterisk is red; Dashboard* stays text');
+  assert.ok(svg.includes('>Dashboard*<'), 'attached asterisk is untouched');
+  assert.ok(svg.includes('>v1<'), 'v1 is not a chevron');
+});
+
+test('tolerates a closing border that is a character or two off', () => {
+  const inner = [' Orders          [ Create ] ', ' Page 1/3   [ < ]  [ > ]  ', ' Total 3                   '];
+  const width = Math.max(...inner.map((l) => l.length));
+  const bar = `+${'-'.repeat(width)}+`;
+  const build = (drift: number[]) =>
+    [bar, ...inner.map((l, k) => `|${l.padEnd(width + drift[k]).slice(0, width + drift[k])}|`), bar].join('\n');
+  const opts = { palette: resolveWireframePalette('light'), filterIdPrefix: 'r' };
+  const aligned = renderWireframeSvg(build([0, 0, 0]), opts).svg;
+  const ragged = renderWireframeSvg(build([0, -1, 2]), opts).svg;
+  assert.equal(ragged, aligned, 'ragged right edge renders like the aligned one');
+  assert.ok(!ragged.includes('stroke-width="2.6"'), 'no accidental tab underline');
+});

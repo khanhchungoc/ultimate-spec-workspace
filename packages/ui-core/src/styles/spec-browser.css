@@ -3848,11 +3848,12 @@ a[data-spec-link]:focus-visible,
   border: 1px solid var(--sb-border);
 }
 .sb-wireframe-actions {
+  /* Inside the block (like the Gherkin bar): an outside bar is clipped by the raw view's overflow
+     and is unreachable because the hover zone only exists once the pointer is over the block. */
   position: absolute;
-  top: -28px;
-  right: 0;
+  top: var(--space-8);
+  right: var(--space-12);
   left: auto;
-  padding-bottom: 4px;
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
@@ -3866,6 +3867,7 @@ a[data-spec-link]:focus-visible,
   background: linear-gradient(var(--sb-surface), var(--sb-surface)) var(--sb-bg);
   border: 1px solid var(--sb-border);
   box-shadow: var(--sb-shadow-sm);
+  cursor: pointer;
 }
 .sb-wireframe-actions .sb-btn:hover:not(:disabled) {
   background: linear-gradient(var(--sb-raised), var(--sb-raised)) var(--sb-bg);
@@ -3909,10 +3911,6 @@ a[data-spec-link]:focus-visible,
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  padding: var(--space-12);
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-md);
-  background: var(--sb-surface);
   overflow-x: auto;
   cursor: default;
 }
@@ -3937,6 +3935,7 @@ a[data-spec-link]:focus-visible,
 }
 .sb-wireframe-screen svg {
   display: block;
+  margin-inline: auto;
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-sm);
