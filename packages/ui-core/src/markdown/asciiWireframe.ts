@@ -46,11 +46,11 @@ export interface WireframePalette {
   chipStroke: string;
   accent: string;
   danger: string;
+  success: string;
+  warning: string;
   trackFill: string;
   barPrimaryFill: string;
   barSecondaryFill: string;
-  shadowColor: string;
-  shadowOpacity: string;
   fontFamily: string;
 }
 
@@ -105,11 +105,11 @@ const LIGHT_FALLBACK_PALETTE: WireframePalette = {
   chipStroke: 'rgba(37, 99, 235, 0.55)',
   accent: '#2563eb',
   danger: '#dc2626',
+  success: '#16a34a',
+  warning: '#d97706',
   trackFill: 'rgba(15, 23, 42, 0.08)',
   barPrimaryFill: '#475569',
   barSecondaryFill: 'rgba(15, 23, 42, 0.08)',
-  shadowColor: '#000000',
-  shadowOpacity: '0.09',
   fontFamily: DEFAULT_MONO_FONT,
 };
 
@@ -128,11 +128,11 @@ const DARK_FALLBACK_PALETTE: WireframePalette = {
   chipStroke: 'rgba(96, 165, 250, 0.6)',
   accent: '#3b82f6',
   danger: '#f87171',
+  success: '#4ade80',
+  warning: '#fbbf24',
   trackFill: 'rgba(237, 237, 237, 0.12)',
   barPrimaryFill: '#a1a1a6',
   barSecondaryFill: 'rgba(237, 237, 237, 0.12)',
-  shadowColor: '#000000',
-  shadowOpacity: '0.28',
   fontFamily: DEFAULT_MONO_FONT,
 };
 
@@ -153,11 +153,11 @@ function buildLiveTokenPalette(theme: WireframeTheme): WireframePalette {
     chipStroke: `var(--sb-toggle-border, ${fb.chipStroke})`,
     accent: `var(--sb-accent, ${fb.accent})`,
     danger: `var(--sb-danger, ${fb.danger})`,
+    success: `var(--sb-success, ${fb.success})`,
+    warning: `var(--sb-warning, ${fb.warning})`,
     trackFill: `var(--sb-badge-bg, ${fb.trackFill})`,
     barPrimaryFill: `var(--sb-secondary, ${fb.barPrimaryFill})`,
     barSecondaryFill: `var(--sb-badge-bg, ${fb.barSecondaryFill})`,
-    shadowColor: fb.shadowColor,
-    shadowOpacity: fb.shadowOpacity,
     fontFamily: `var(--sb-font-mono, ${DEFAULT_MONO_FONT})`,
   };
 }
@@ -198,11 +198,11 @@ export function resolveWireframePalette(
     chipStroke: pick('--sb-toggle-border', fb.chipStroke),
     accent: pick('--sb-accent', fb.accent),
     danger: pick('--sb-danger', fb.danger),
+    success: pick('--sb-success', fb.success),
+    warning: pick('--sb-warning', fb.warning),
     trackFill: badgeBg,
     barPrimaryFill: secondary,
     barSecondaryFill: badgeBg,
-    shadowColor: fb.shadowColor,
-    shadowOpacity: fb.shadowOpacity,
     fontFamily: pick('--sb-font-mono', fb.fontFamily),
   };
 }
@@ -472,6 +472,13 @@ function sketchLinePath(x1: number, y1: number, x2: number, y2: number, amplitud
   return parts.join(' ');
 }
 
+function sketchPolylinePath(pts: Array<{ x: number; y: number }>, amplitude: number): string {
+  const rand = makeRand(hashSeed(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y));
+  const parts = [`M${fmt(pts[0].x)} ${fmt(pts[0].y)}`];
+  for (let i = 1; i < pts.length; i++) appendSketchSegment(parts, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, amplitude, rand);
+  return parts.join(' ');
+}
+
 function sketchRectPath(
   x: number,
   y: number,
@@ -524,8 +531,6 @@ function sketchCirclePath(cxPos: number, cyPos: number, r: number, amplitude: nu
 // SVG Sanitization & Grid-to-SVG Geometry Engine
 // =========================================================================
 
-let filterIdCounter = 0;
-
 function sanitizeSvg(rawSvg: string): string {
   if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof DOMPurify?.sanitize === 'function') {
     return DOMPurify.sanitize(rawSvg, { USE_PROFILES: { svg: true, svgFilters: true } });
@@ -545,8 +550,60 @@ const SPARK_MAP: Record<string, number> = {
 };
 
 const H_SET = new Set(['-', '=', '─', '━', '═']);
-/** Inline glyph tokens: group 1 = arrow (`->` `=>` `<-` `<=`); a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 2); `x`/`X` is a close cross, but only inside a button. */
-const GLYPH_TOKEN_RE = /(?<![-=<>])(->|=>|<-|<=)(?![-=<>])|(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)/g;
+/** Inline glyph tokens: a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 1); `x`/`X` is a close cross, but only inside a button; group 2 = a trailing `(v)` dropdown mark; group 3 = an `(eye)`, `(cal)`, `(search)`, `(Q)`, `(bell)` or `(star)` field icon (the last two only inside a bracket). Arrows are handled earlier, in the grid pre-pass. */
+const ICON_GLYPH_RE = /^[+\-−?!<>*]$/;
+// Any tight one-character special bracket `[#]` `[=]` `[~]` is a minor button: it only sets the row height.
+// Side length in px of an icon-only button; padded `[ ? ]` buttons stay full size.
+const MINOR_SIDE = 16;
+// Every one-character bracket (`[ ]` `[x]` `[*]`) gets the same small square, so a column of them lines up.
+const SINGLE_CHAR_BRACKET_RE = /^[^[\](){}|]$/;
+const MINOR_BRACKET_RE = /^[^\w\s[\](){}|_]$/;
+const GLYPH_TOKEN_RE = /(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)|(?<=^|\s)\((v)\)$|(?<=^|\s)\((eye|cal|search|bell|star|Q)\)(?=\s|$)/g;
+/** `{name}` or `{{name}}` placeholder (captured so `split` keeps it). */
+const PLACEHOLDER_RE = /(\{\{[^{}\n]*\}\}|\{[^{}\n]*\})/;
+/**
+ * Button colour by wording, checked in this order. A keyword counts only as the first whole word of the label
+ * (after an optional `+` or `x` icon), so "Del" matches but "Delivery date" does not. No match is neutral grey.
+ */
+type ButtonTone = 'negative' | 'warning' | 'positive' | 'neutral';
+const BUTTON_TONES: Array<[Exclude<ButtonTone, 'neutral'>, RegExp]> = [
+  ['negative', /^(?:delete|del|remove|reject|abort|withdraw|decline|discard|deny|revoke|terminate|disable)\b/i],
+  ['warning', /^(?:warning|caution|retry|override|suspend|undo)\b/i],
+  ['positive', /^(?:save|submit|confirm|create|add|new|approve|accept|launch|pay|continue|publish|send|apply|sign in|log in|login|make available|ok|done|finish|jump|start|enable)\b/i],
+];
+/** Explicit field marks: `___` fill, trailing `...`, trailing `v`, or a trailing icon mark such as `(v)`, `(cal)`, `(eye)`, `(Q)`. */
+const FIELD_MARK_RE = /_{2,}|\.{2,}\s*$|…\s*$|\sv\s*$|\((?:v|cal|eye|date|time|q|search|bell|star)\)\s*$/i;
+/** Left-aligned text padded with 3+ trailing spaces reads as a fixed-width box. */
+const PADDED_FIELD_RE = /^ ?\S.*\s{3,}$/;
+/** A row label such as "Buttons:" announces buttons, so the `Label: [ ... ]` field rule does not apply. */
+const BUTTON_ROW_LABEL_RE = /\b(?:buttons?|actions?)\s*:\s*$/i;
+function buttonLabel(inner: string): string {
+  return inner.trim().replace(/^(?:[+>x×]\s+)+/i, '');
+}
+function hasButtonKeyword(inner: string): boolean {
+  const label = buttonLabel(inner);
+  return label === '!' || label === '?' || BUTTON_TONES.some(([, re]) => re.test(label));
+}
+/**
+ * Decides whether a bracket is an input or dropdown rather than a button. Checked in order: explicit field marks,
+ * then a button keyword (which wins over padding), then padding, then a `Label:` right before the bracket.
+ */
+function isFieldBracket(inner: string, textBefore: string): boolean {
+  if (FIELD_MARK_RE.test(inner)) return true;
+  if (inner.trim().length <= 1) return false; // `[x]`, `[ ]`, `[-]`: a checkbox or icon chip, never a text box
+  if (hasButtonKeyword(inner)) return false;
+  if (PADDED_FIELD_RE.test(inner)) return true;
+  const before = textBefore.trimEnd();
+  return before.endsWith(':') && !BUTTON_ROW_LABEL_RE.test(before);
+}
+function buttonTone(inner: string): ButtonTone {
+  const label = buttonLabel(inner);
+  if (label === '!' || label === '?') return 'warning';
+  if (label.split(/\s+/).length > 4) return 'neutral'; // long text is a sentence or a field, not a verb label
+  return BUTTON_TONES.find(([, re]) => re.test(label))?.[0] ?? 'neutral';
+}
+/** Rows holding a padded `( text )` or `{ text }` button, or a `~Disabled~` control, get the taller control height. */
+const BUTTONISH_RE = /\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)|\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}|(?:^|\s)~[^~\s]+~/;
 const V_SET = new Set(['|', '│', '┃', '║']);
 const EDGE_END_CHARS = new Set([...V_SET, '+', '┐', '┘', '┤', '╗', '╝', '╣', '╮', '╯']);
 const J_SET = new Set([
@@ -599,9 +656,7 @@ export function renderWireframeSvg(
     ...buildLiveTokenPalette(theme),
     ...(options.palette ?? {}),
   };
-  const filterId = options.filterIdPrefix
-    ? `${options.filterIdPrefix}`
-    : `wf-shadow-${++filterIdCounter}`;
+
 
   const rawLines = ascii.replace(/\r\n/g, '\n').split('\n');
   while (rawLines.length && !rawLines[0].trim()) rawLines.shift();
@@ -638,6 +693,7 @@ export function renderWireframeSvg(
   const unicodeProgressBars: Array<{ r: number; c1: number; c2: number; filledLen: number; totalLen: number }> = [];
   const asciiProgressBars: Array<{ r: number; c1: number; c2: number; ratio: number }> = [];
   const sparklines: Array<{ r: number; c1: number; c2: number; heights: number[] }> = [];
+  const arrows: Array<{ r: number; c1: number; c2: number; text: string }> = [];
 
   for (let r = 0; r < rows; r++) {
     const rowStr = grid[r].join('');
@@ -721,6 +777,28 @@ export function renderWireframeSvg(
         }
       }
       c++;
+    }
+
+    // 0f2. Arrows of any length: `->`, `---->`, `====>`, `<--`, `<====`, `<-->`. An arrowhead is required, so plain
+    // dash runs and box borders are not arrows. Inside a bracket only a short arrow after a space counts, so a
+    // progress bar such as `[====>   ]` is left alone; its characters are blanked so the button text skips them.
+    const arrowRe = /(?<![-=<>])(?:<(?:-+|=+)>?|(?:-+|=+)>)(?![-=<>])/g;
+    let am: RegExpExecArray | null;
+    while ((am = arrowRe.exec(rowStr)) !== null) {
+      const c1 = toCol(am.index);
+      const c2 = toCol(am.index + am[0].length) - 1;
+      let inside = 0;
+      let taken = false;
+      for (let k = c1; k <= c2; k++) {
+        if (inBracket[r][k]) inside++;
+        if (isGraphic[r][k]) taken = true;
+      }
+      if (taken || (inside > 0 && (inside < c2 - c1 + 1 || am[0].length > 3 || grid[r][c1 - 1] !== ' '))) continue;
+      arrows.push({ r, c1, c2, text: am[0] });
+      for (let k = c1; k <= c2; k++) {
+        if (inside > 0) grid[r][k] = ' ';
+        else isGraphic[r][k] = true;
+      }
     }
   }
 
@@ -942,10 +1020,66 @@ export function renderWireframeSvg(
   const rectPadY = 3.5;
   const padX = 24;
   const padY = 24;
+  // Spacer rows (only blank space or border bars) are drawn short so wireframes with many blank lines stay compact.
+  const blankCellH = 10;
+  // Screen chrome: with a full-width divider under the first section, that section is the screen header; with two or
+  // more dividers, the section under the last one is the footer. Both get bold text on a light fill.
+  const outer = rawBoxes.find((b) => b.depth === 0 && b.r1 === 0 && b.r2 === rows - 1);
+  const dividers: number[] = [];
+  if (outer) {
+    for (let r = 1; r < rows - 1; r++) {
+      const ruled = grid[r].some((ch, c) => isStruct[r][c] && H_SET.has(ch));
+      const borderOnly = grid[r].every((ch, c) => ch === ' ' || isStruct[r][c]);
+      if (ruled && borderOnly && hasHPath(r, outer.c1, outer.c2)) dividers.push(r);
+    }
+  }
+  const headerEnd = dividers.length >= 1 ? dividers[0] : -1;
+  // A footer is a short last section: at most half as tall as the section above it.
+  const lastDivider = dividers[dividers.length - 1];
+  const footerRows = rows - 2 - lastDivider;
+  const sectionAboveRows = lastDivider - dividers[dividers.length - 2] - 1;
+  const footerStart = dividers.length >= 2 && footerRows * 2 <= sectionAboveRows ? lastDivider : rows;
+  const isChromeRow = Array.from({ length: rows }, (_, r) => (r > 0 && r < headerEnd) || (r > footerStart && r < rows - 1));
+
+  // Inner border-only rows (box top/bottom edges, table rules) are also short; the outermost first/last rows keep full height.
+  const borderCellH = 16;
+  const textCellH = 20;
+  const controlCellH = 32;
+  const rowH = grid.map((row, r) => {
+    if (row.every((ch) => ch === ' ' || V_SET.has(ch))) return blankCellH;
+    const borderOnly = row.every((ch, c) => ch === ' ' || isStruct[r][c]);
+    if (borderOnly) return borderCellH;
+    // Rows with a `[...]` button, input or chip get extra height so the control has room. Plain-text rows are tighter.
+    // Minor icon buttons (`[+]` `(-)` `{>}`) are small, so a row with only those keeps the standard height.
+    const minor = row.map(() => false);
+    for (let c = 0; c + 2 < row.length; c++) {
+      const isMinorGlyph = (row[c] === '[' && row[c + 2] === ']' && MINOR_BRACKET_RE.test(row[c + 1])) || (/[({]/.test(row[c]) && ICON_GLYPH_RE.test(row[c + 1]) && /[)}]/.test(row[c + 2]));
+      if (isMinorGlyph && (c === 0 || row[c - 1] === ' ') && (c + 3 >= row.length || row[c + 3] === ' ')) {
+        minor[c] = minor[c + 1] = minor[c + 2] = true;
+        c += 2;
+      }
+    }
+    const hasMinor = minor.some(Boolean);
+    const rowStr = row.map((ch, c) => (minor[c] ? ' ' : ch)).join('');
+    if (row.some((_, c) => inBracket[r][c] && !minor[c]) || BUTTONISH_RE.test(rowStr)) return controlCellH;
+    if (hasMinor) return cellH;
+    const text = row.map((ch, c) => (ch !== ' ' && !isStruct[r][c] ? c : -1)).filter((c) => c >= 0);
+    const plain =
+      text.length > 0 &&
+      !row.some((_, c) => isGraphic[r][c] || inBracket[r][c]) &&
+      !/\([ oO*0●]\)|\(\s+[oO0●]\s*\)/.test(row.join('')) &&
+      !row.some((_, c) => c > text[0] && c < text[text.length - 1] && isStruct[r][c]);
+    return plain ? textCellH : cellH;
+  });
+  // A short outer edge row would pull the frame inward, so the margin grows by the height it lost.
+  const topPad = padY + (cellH - rowH[0]) / 2;
+  const bottomPad = padY + (cellH - rowH[rows - 1]) / 2;
+  const rowTop: number[] = [topPad];
+  for (let r = 0; r < rows; r++) rowTop.push(rowTop[r] + rowH[r]);
   const svgW = Math.round(cols * cellW + padX * 2);
-  const svgH = Math.round(rows * cellH + padY * 2);
+  const svgH = Math.round(rowTop[rows] + bottomPad);
   const cx = (c: number): number => +(padX + c * cellW + cellW / 2).toFixed(1);
-  const cy = (r: number): number => +(padY + r * cellH + cellH / 2).toFixed(1);
+  const cy = (r: number): number => +(rowTop[r] + rowH[r] / 2).toFixed(1);
 
   // Layer 1: Box Surfaces
   const boxParts: string[] = [];
@@ -964,67 +1098,43 @@ export function renderWireframeSvg(
     }
   }
 
-  const isSmallerOverlay = (box: WireBox): boolean =>
-    box.isFloating &&
-    rawBoxes.some(
-      (o) =>
-        o !== box &&
-        box.area < o.area &&
-        o.r1 < box.r2 &&
-        o.r2 > box.r1 &&
-        o.c1 < box.c2 &&
-        o.c2 > box.c1 &&
-        !(box.r1 >= o.r1 && box.c1 >= o.c1 && box.r2 <= o.r2 && box.c2 <= o.c2) &&
-        !(o.r1 >= box.r1 && o.c1 >= box.c1 && o.r2 <= box.r2 && o.c2 <= box.c2)
-    );
-
-  const hasFloatingAncestor = (box: WireBox): boolean => {
-    let p = box.parent;
-    while (p) {
-      if (p.isFloating) return true;
-      p = p.parent;
-    }
-    return false;
-  };
-
   const hasDirectFloatingChild = (parent: WireBox): boolean =>
     rawBoxes.some((b) => b.parent === parent && b.isFloating && !tableBoxes.has(b));
 
-  const isTableHeaderCell = (box: WireBox): boolean => {
-    let p = box.parent;
-    while (p) {
-      if (tableBoxes.has(p)) {
-        return box.r1 === p.r1 && box.r2 < p.r2;
-      }
-      p = p.parent;
-    }
-    return false;
-  };
-
-  let hasAnyFloating = false;
-  for (const b of rawBoxes) {
+  const MAX_INSET_ROWS = 16;
+  const SUBTLE_FILL_OPACITY = 0.5;
+  const rectAt = (b: WireBox, fill: string, extra = ''): string => {
     const x = cx(b.c1);
     const y = cy(b.r1);
-    const w = +(cx(b.c2) - x).toFixed(1);
-    const h = +(cy(b.r2) - y).toFixed(1);
+    return `<rect x="${x}" y="${y}" width="${+(cx(b.c2) - x).toFixed(1)}" height="${+(cy(b.r2) - y).toFixed(1)}" fill="${fill}"${extra} />`;
+  };
+  // A frame that holds floating boxes and has no header/footer dividers is a modal backdrop and gets a tinted fill.
+  const isBackdropFrame = (f: WireBox | null): boolean =>
+    f !== null && f.depth === 0 && hasDirectFloatingChild(f) && !(f === outer && dividers.length > 0);
+  for (const b of rawBoxes) {
+    // Cards, modals, table cells and fields share one subtle fill. Pane-sized boxes and full-width bands stay plain.
+    const isFullWidthBand = outer !== undefined && b !== outer && b.c1 === outer.c1 && b.c2 === outer.c2;
+    const isSubtle = b.depth >= 1 && !isFullWidthBand && b.r2 - b.r1 <= MAX_INSET_ROWS;
 
-    let fill = palette.surfaceFill;
-    let filterAttr = '';
-    const shouldShadow = isSmallerOverlay(b) || (b.isFloating && !tableBoxes.has(b) && !hasFloatingAncestor(b));
-
-    if (b.depth === 0 && hasDirectFloatingChild(b)) {
-      fill = palette.backdropFill;
-    } else if (shouldShadow) {
-      fill = palette.surfaceFill;
-      filterAttr = ` filter="url(#${filterId})"`;
-      hasAnyFloating = true;
-    } else if (isTableHeaderCell(b)) {
-      fill = palette.insetFill;
-    } else if (b.depth >= 2 && hasFloatingAncestor(b)) {
-      fill = palette.insetFill;
+    if (isBackdropFrame(b)) {
+      // A modal-style backdrop tints the frame; a screen with header/footer dividers keeps a white body instead.
+      boxParts.push(rectAt(b, palette.backdropFill));
+    } else if (isSubtle) {
+      boxParts.push(rectAt(b, palette.surfaceFill));
+      boxParts.push(rectAt(b, palette.insetFill, ` fill-opacity="${SUBTLE_FILL_OPACITY}"`));
+    } else {
+      boxParts.push(rectAt(b, palette.surfaceFill));
     }
+  }
 
-    boxParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"${filterAttr} />`);
+  // Screen header and footer get a light fill, from the frame edge to the nearest divider line.
+  if (outer) {
+    const band = (y1: number, y2: number) =>
+      boxParts.push(
+        `<rect x="${cx(outer.c1)}" y="${y1}" width="${+(cx(outer.c2) - cx(outer.c1)).toFixed(1)}" height="${+(y2 - y1).toFixed(1)}" fill="${palette.insetFill}" />`
+      );
+    if (headerEnd > 0) band(cy(0), cy(headerEnd));
+    if (footerStart < rows) band(cy(footerStart), cy(rows - 1));
   }
 
   // Layer 2a: Continuous Merged Structural Lines (wiggly sketch paths)
@@ -1053,8 +1163,8 @@ export function renderWireframeSvg(
         const start = r;
         while (r < rows && linkD[r][c]) r++;
         // A run ending on a plain `|` (not a corner/junction) should span the whole row, not stop at its centre.
-        const topY = V_SET.has(grid[start][c]) ? cy(start) - cellH / 2 : cy(start);
-        const bottomY = r < rows && V_SET.has(grid[r][c]) ? cy(r) + cellH / 2 : cy(r);
+        const topY = V_SET.has(grid[start][c]) ? rowTop[start] : cy(start);
+        const bottomY = r < rows && V_SET.has(grid[r][c]) ? rowTop[r + 1] : cy(r);
         const d = sketchLinePath(cx(c), topY, cx(c), bottomY, STRUCT_WOBBLE);
         lineParts.push(
           `<path d="${d}" fill="none" stroke="${palette.stroke}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />`
@@ -1094,10 +1204,10 @@ export function renderWireframeSvg(
     const y = +(cy(r) - h / 2).toFixed(1);
     const w = +((c2 - c1 + 1) * cellW - 2).toFixed(1);
     const fw = +(w * Math.max(0, Math.min(1, ratio))).toFixed(1);
-    graphicParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.5" fill="${palette.trackFill}" />`);
+    graphicParts.push(`<path d="${sketchRectPath(x, y, w, h, 3.5, 0.45)}" fill="${palette.trackFill}" stroke="${palette.trackFill}" stroke-width="1" stroke-linejoin="round" />`);
     if (fw > 0.5) {
       graphicParts.push(
-        `<rect x="${x}" y="${y}" width="${fw}" height="${h}" rx="3.5" fill="${palette.barPrimaryFill}" />`
+        `<path d="${sketchRectPath(x, y, fw, h, 3.5, 0.4)}" fill="${palette.accent}" stroke="${palette.accent}" stroke-width="1" stroke-linejoin="round" />`
       );
     }
   };
@@ -1128,12 +1238,12 @@ export function renderWireframeSvg(
       }
       const bx = +(padX + c * cellW + 1).toFixed(1);
       const bw = +((c2 - c + 1) * cellW - 2).toFixed(1);
-      const by = +(padY + r * cellH + 3).toFixed(1);
+      const by = +(rowTop[r] + 3).toFixed(1);
       const touchesAxisBelow = r2 + 1 < rows && isStruct[r2 + 1][c];
-      const bottomY = touchesAxisBelow ? cy(r2 + 1) : padY + (r2 + 1) * cellH - 3;
+      const bottomY = touchesAxisBelow ? cy(r2 + 1) : rowTop[r2 + 1] - 3;
       const bh = Math.max(4, +(bottomY - by).toFixed(1));
       const fill = kind === 'primary' ? palette.barPrimaryFill : palette.barSecondaryFill;
-      graphicParts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="2" fill="${fill}" />`);
+      graphicParts.push(`<path d="${sketchRectPath(bx, by, bw, bh, 2, 0.4)}" fill="${fill}" stroke="${fill}" stroke-width="1" stroke-linejoin="round" />`);
     }
   }
 
@@ -1145,8 +1255,25 @@ export function renderWireframeSvg(
       const bx = +(padX + (sp.c1 + idx) * cellW + 0.8).toFixed(1);
       const bw = +(cellW - 1.6).toFixed(1);
       const by = +(baseBottom - bh).toFixed(1);
-      graphicParts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="0.8" fill="${palette.barPrimaryFill}" />`);
+      graphicParts.push(`<path d="${sketchRectPath(bx, by, bw, bh, 0.8, 0.3)}" fill="${palette.barPrimaryFill}" stroke="${palette.barPrimaryFill}" stroke-width="0.8" stroke-linejoin="round" />`);
     });
+  }
+
+  for (const a of arrows) {
+    const x0 = padX + a.c1 * cellW + 1.5;
+    const x1 = padX + (a.c2 + 1) * cellW - 1.5;
+    const y = cy(a.r);
+    const headRight = a.text.endsWith('>');
+    const headLeft = a.text.startsWith('<');
+    const shafts = a.text.includes('=') ? [y - 1.7, y + 1.7] : [y];
+    const sx0 = headLeft ? x0 + 1 : x0;
+    const sx1 = headRight ? x1 - 1 : x1;
+    let d = shafts.map((sy) => `M${sx0.toFixed(1)} ${sy.toFixed(1)}H${sx1.toFixed(1)}`).join('');
+    if (headRight) d += `M${(x1 - 3.8).toFixed(1)} ${(y - 3.4).toFixed(1)}L${x1.toFixed(1)} ${y.toFixed(1)}L${(x1 - 3.8).toFixed(1)} ${(y + 3.4).toFixed(1)}`;
+    if (headLeft) d += `M${(x0 + 3.8).toFixed(1)} ${(y - 3.4).toFixed(1)}L${x0.toFixed(1)} ${y.toFixed(1)}L${(x0 + 3.8).toFixed(1)} ${(y + 3.4).toFixed(1)}`;
+    graphicParts.push(
+      `<path d="${d}" fill="none" stroke="${palette.text}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />`
+    );
   }
 
   // Connected Line Charts grouped by connected component
@@ -1178,15 +1305,14 @@ export function renderWireframeSvg(
 
       if (points.length >= 2) {
         points.sort((a, b) => a.col - b.col);
-        const polyPts = points.map((p) => `${p.x},${p.y}`).join(' ');
         graphicParts.push(
-          `<polyline points="${polyPts}" fill="none" stroke="${palette.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
+          `<path d="${sketchPolylinePath(points, 0.7)}" fill="none" stroke="${palette.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
         );
       }
       for (const p of points) {
         if (p.isDot) {
           graphicParts.push(
-            `<circle cx="${p.x}" cy="${p.y}" r="3.6" fill="${palette.surfaceFill}" stroke="${palette.accent}" stroke-width="2" />`
+            `<path d="${sketchCirclePath(p.x, p.y, 3.6, 0.35)}" fill="${palette.surfaceFill}" stroke="${palette.accent}" stroke-width="2" stroke-linejoin="round" />`
           );
         }
       }
@@ -1197,29 +1323,43 @@ export function renderWireframeSvg(
   const contentParts: string[] = [];
   const CONTROL_WOBBLE = 0.5;
 
-  const drawArrow = (tok: string, col: number, centerY: number, color: string) => {
-    const x0 = padX + col * cellW + 1.5;
-    const x1 = padX + (col + 2) * cellW - 1.5;
-    const pointsRight = tok.endsWith('>');
-    const tip = pointsRight ? x1 : x0;
-    const tail = pointsRight ? x0 : x1;
-    const back = pointsRight ? tip - 3.8 : tip + 3.8;
-    const shafts = tok.includes('=') ? [centerY - 1.7, centerY + 1.7] : [centerY];
-    const d =
-      shafts.map((y) => `M${tail.toFixed(1)} ${y.toFixed(1)}H${(pointsRight ? tip - 1 : tip + 1).toFixed(1)}`).join('') +
-      `M${back.toFixed(1)} ${(centerY - 3.4).toFixed(1)}L${tip.toFixed(1)} ${centerY.toFixed(1)}L${back.toFixed(1)} ${(centerY + 3.4).toFixed(1)}`;
+  const drawCross = (col: number, centerY: number, color: string) => {
+    const mx = padX + col * cellW + cellW / 2;
+    const a = 3;
+    const pt = (u: number, v: number) => `${(mx + u).toFixed(1)} ${(centerY + v).toFixed(1)}`;
     contentParts.push(
-      `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />`
+      `<path d="M${pt(-a, -a)}L${pt(a, a)}M${pt(a, -a)}L${pt(-a, a)}" fill="none" stroke="${color}" stroke-width="1.25" stroke-linecap="round" />`
     );
   };
 
-  const drawCross = (col: number, centerY: number, color: string) => {
-    const mx = padX + col * cellW + cellW / 2;
-    const a = 3.4;
+  const drawFieldIcon = (kind: string, col: number, centerY: number, color: string) => {
+    const mx = padX + (col + 2.5) * cellW;
     const pt = (u: number, v: number) => `${(mx + u).toFixed(1)} ${(centerY + v).toFixed(1)}`;
-    contentParts.push(
-      `<path d="M${pt(-a, -a)}L${pt(a, a)}M${pt(a, -a)}L${pt(-a, a)}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" />`
-    );
+    if (kind === 'eye') {
+      contentParts.push(
+        `<path d="M${pt(-6.5, 0)}Q${pt(0, -7)} ${pt(6.5, 0)}Q${pt(0, 7)} ${pt(-6.5, 0)}Z" fill="none" stroke="${color}" stroke-width="1.2" stroke-linejoin="round" />`
+      );
+      contentParts.push(`<path d="${sketchCirclePath(mx, centerY, 1.9, 0.2)}" fill="${color}" />`);
+    } else if (kind === 'search' || kind === 'Q') {
+      contentParts.push(
+        `<path d="${sketchCirclePath(mx - 1.5, centerY - 1.5, 4, 0.25)}" fill="none" stroke="${color}" stroke-width="1.3" stroke-linejoin="round" /><path d="M${pt(1.5, 1.5)}L${pt(5.5, 5.5)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" />`
+      );
+    } else if (kind === 'bell') {
+      contentParts.push(
+        `<path d="M${pt(-5, 4)}H${(mx + 5).toFixed(1)}L${pt(3.5, 1)}V${(centerY - 1.5).toFixed(1)}Q${pt(3.5, -5.5)} ${pt(0, -5.5)}Q${pt(-3.5, -5.5)} ${pt(-3.5, -1.5)}V${(centerY + 1).toFixed(1)}ZM${pt(-1.5, 6)}H${(mx + 1.5).toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />`
+      );
+    } else if (kind === 'star') {
+      const star = Array.from({ length: 10 }, (_, k) => {
+        const rad = k % 2 === 0 ? 5.8 : 2.4;
+        const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+        return pt(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      });
+      contentParts.push(`<path d="M${star.join('L')}Z" fill="none" stroke="${color}" stroke-width="1.2" stroke-linejoin="round" />`);
+    } else {
+      contentParts.push(
+        `<path d="M${pt(-5.5, -4)}H${pt(5.5, -4).split(' ')[0]}V${(centerY + 5.5).toFixed(1)}H${(mx - 5.5).toFixed(1)}ZM${pt(-5.5, -1)}H${(mx + 5.5).toFixed(1)}M${pt(-2.5, -6.5)}V${(centerY - 2.5).toFixed(1)}M${pt(2.5, -6.5)}V${(centerY - 2.5).toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />`
+      );
+    }
   };
 
   const drawChevron = (dir: string, col: number, centerY: number, color: string) => {
@@ -1247,6 +1387,17 @@ export function renderWireframeSvg(
     weight = 400,
     inButton = false
   ) => {
+    // Inside a button, a run of `==` is a continuous line (skeleton placeholder), not text.
+    if (inButton && /={2,}/.test(textSlice)) {
+      for (const m of textSlice.matchAll(/={2,}/g)) {
+        const lx0 = padX + (startCol + (m.index ?? 0)) * cellW + 1;
+        const lx1 = padX + (startCol + (m.index ?? 0) + m[0].length) * cellW - 1;
+        contentParts.push(
+          `<path d="${sketchLinePath(lx0, centerY, lx1, centerY, 0.4)}" fill="none" stroke="${palette.mutedText}" stroke-width="1.6" stroke-linecap="round" />`
+        );
+      }
+      textSlice = textSlice.replace(/={2,}/g, (m) => ' '.repeat(m.length));
+    }
     const chunkRe = /\S+(?: \S+)*/g;
     const fSize = customSize ?? fontSize;
     const sliceChars = Array.from(textSlice);
@@ -1254,14 +1405,23 @@ export function renderWireframeSvg(
     const offsetCol = (u16Idx: number): number => (sliceMap ? (sliceMap[u16Idx] ?? sliceChars.length) : u16Idx);
 
     // textLength pins text to the character grid so it lines up with the box lines and with glyphs drawn between pieces.
-    const emitText = (txt: string, col: number, fill: string, w: number) => {
+    const emitPiece = (txt: string, col: number, fill: string, w: number, italic: boolean) => {
       const body = txt.trim();
       if (!body) return;
       const x = +(padX + (col + (txt.length - txt.trimStart().length)) * cellW).toFixed(1);
       const fitAttr = ` textLength="${+(Array.from(body).length * cellW).toFixed(1)}" lengthAdjust="spacing"`;
+      const styleAttr = italic ? ' font-style="italic"' : '';
       contentParts.push(
-        `<text x="${x}" y="${centerY}" dominant-baseline="central" fill="${fill}" font-family="${escapeHtml(palette.fontFamily)}" font-size="${fSize}" font-weight="${w}"${fitAttr}>${escapeHtml(body)}</text>`
+        `<text x="${x}" y="${centerY}" dominant-baseline="central" fill="${fill}" font-family="${escapeHtml(palette.fontFamily)}" font-size="${fSize}" font-weight="${w}"${styleAttr}${fitAttr}>${escapeHtml(body)}</text>`
       );
+    };
+    // Placeholders such as {Scheme} and {{Part Name}} are drawn in italics; each piece keeps its own grid column.
+    const emitText = (txt: string, col: number, fill: string, w: number) => {
+      let offset = 0;
+      for (const part of txt.split(PLACEHOLDER_RE)) {
+        if (part) emitPiece(part, col + offset, fill, w, PLACEHOLDER_RE.test(part) && /^\{/.test(part));
+        offset += cpLen(part);
+      }
     };
 
     let cm: RegExpExecArray | null;
@@ -1270,16 +1430,17 @@ export function renderWireframeSvg(
       const isMuted = /^(\d+\/\d+|~.*~)$/i.test(txt);
       const fill = customColor || (isMuted ? palette.mutedText : palette.text);
       // Split the chunk around glyph tokens (arrows, required `*`, dropdown `v`); the rest stays plain text.
-      const tokens = [...txt.matchAll(GLYPH_TOKEN_RE)].filter((m) => inButton || !/^[xX]$/.test(m[2] ?? ''));
+      const tokens = [...txt.matchAll(GLYPH_TOKEN_RE)].filter((m) => inButton || (m[2] === undefined && m[3] === undefined && !/^[xX]$/.test(m[1] ?? '')));
       let last = 0;
       for (const tm of tokens) {
         const idx = tm.index ?? 0;
         emitText(txt.slice(last, idx), startCol + offsetCol(cm.index + last), fill, weight);
         const col = startCol + offsetCol(cm.index + idx);
-        if (tm[1]) drawArrow(tm[1], col, centerY, fill);
-        else if (tm[0] === '*') emitText('*', col, palette.danger, 700);
-        else if (/^[xX]$/.test(tm[2])) drawCross(col, centerY, fill);
-        else drawChevron(tm[2], col, centerY, fill);
+        if (tm[0] === '*') emitText('*', col, palette.danger, 700);
+        else if (tm[2]) drawChevron('v', col + 1, centerY, fill);
+        else if (tm[3]) drawFieldIcon(tm[3], col, centerY, fill);
+        else if (/^[xX]$/.test(tm[1])) drawCross(col, centerY, fill);
+        else drawChevron(tm[1], col, centerY, fill);
         last = idx + tm[0].length;
       }
       emitText(txt.slice(last), startCol + offsetCol(cm.index + last), fill, weight);
@@ -1306,24 +1467,53 @@ export function renderWireframeSvg(
     );
   };
 
+  // Icon glyph (+ - < > ? !) centred on a point: drawn as strokes, `?` and `!` as bold text.
+  const drawIconGlyph = (g: string, icx: number, icy: number, centerY: number, col: number) => {
+    const q = (u: number, v: number) => `${(icx + u).toFixed(1)} ${(icy + v).toFixed(1)}`;
+    const glyphPath =
+      g === '+' ? `M${q(-3, 0)}L${q(3, 0)}M${q(0, -3)}L${q(0, 3)}`
+      : g === '<' ? `M${q(1.5, -3)}L${q(-1.5, 0)}L${q(1.5, 3)}`
+      : g === '>' ? `M${q(-1.5, -3)}L${q(1.5, 0)}L${q(-1.5, 3)}`
+      : g === '-' || g === '−' ? `M${q(-3, 0)}L${q(3, 0)}`
+      : g === '*' ? `M${Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + (k * Math.PI) / 5; const rr = k % 2 ? 2 : 4.6; return q(rr * Math.cos(a), rr * Math.sin(a)); }).join('L')}Z`
+      : '';
+    if (glyphPath) {
+      contentParts.push(`<path d="${glyphPath}" fill="${g === '*' ? palette.text : 'none'}" stroke="${palette.text}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />`);
+    } else {
+      drawPlainText(g, col, centerY, palette.text, undefined, 600);
+    }
+  };
+
   const drawBracketRect = (
     rawTok: string,
     tokCol: number,
     r: number,
     centerY: number,
     isNested: boolean,
-    isActiveTab = false
+    isActiveTab = false,
+    outline = false
   ) => {
     const inner = rawTok.slice(1, -1);
     const tokCols = cpLen(rawTok);
-    const bx = +(padX + tokCol * cellW + 1).toFixed(1);
-    const bw = +(tokCols * cellW - 2).toFixed(1);
+    // A one-character special button (`[+]` `[#]`) is a square: its height shrinks to its width.
+    const isMinor = !isNested && SINGLE_CHAR_BRACKET_RE.test(inner);
+    let bx = +(padX + tokCol * cellW + 1).toFixed(1);
+    let bw = +(tokCols * cellW - 2).toFixed(1);
     const padTop = isNested ? rectPadY + 2.5 : rectPadY;
-    const by = +(padY + r * cellH + padTop).toFixed(1);
-    const bh = +(cellH - padTop * 2).toFixed(1);
+    let by = +(rowTop[r] + padTop).toFixed(1);
+    let bh = +(rowH[r] - padTop * 2).toFixed(1);
+    // `[ ? ]` (one space each side) is a square; wider padding like `[    +   ]` stays a rectangle.
+    const isPaddedMinor = !isNested && !isMinor && inner.length === 3 && inner[0] === ' ' && inner[2] === ' ' && MINOR_BRACKET_RE.test(inner[1]);
+    if (isMinor || isPaddedMinor) {
+      const side = isPaddedMinor ? bh : Math.min(bw, bh, MINOR_SIDE);
+      by = +(by + (bh - side) / 2).toFixed(1);
+      bx = +(bx + (bw - side) / 2).toFixed(1);
+      bh = bw = side;
+    }
     const textSize = isNested ? +(fontSize - 1).toFixed(1) : fontSize;
-    // Buttons/chips read semi-bold; inputs (`___` fill) and dropdowns (trailing `v`) stay regular.
-    const textWeight = /_{2,}|\sv\s*$/.test(inner) ? 400 : 600;
+    // Buttons/chips read medium-weight; inputs (`___` fill) and dropdowns (trailing `v`) stay regular.
+    const isButton = !isFieldBracket(inner, isNested ? '' : grid[r].slice(0, tokCol).join(''));
+    const textWeight = isButton ? 500 : 400;
 
     // 1. Toggle pattern: [  |O] (ON) or [O|  ] (OFF)
     if (/^\s+\|?\s*[oO0●]\s*$/.test(inner) && (inner.includes('|') || inner.length >= 3)) {
@@ -1358,19 +1548,31 @@ export function renderWireframeSvg(
     }
 
     // 3. Uniform rounded wiggly rectangle (or highlighted active tab)
-    const fill = isActiveTab ? palette.chipFill : isNested ? palette.chipFill : palette.rectFill;
-    const stroke = isActiveTab ? palette.accent : isNested ? palette.chipStroke : palette.rectStroke;
+    // Buttons get a light tint: a colour from their wording, else neutral grey. Inputs and dropdowns stay untinted.
+    const tone = isButton && !isActiveTab ? buttonTone(inner) : null;
+    const toneColor = tone === 'negative' ? palette.danger : tone === 'warning' ? palette.warning : tone === 'positive' ? palette.success : palette.mutedText;
+    const fill = outline ? palette.rectFill : tone ? toneColor : isActiveTab || isNested ? palette.chipFill : palette.rectFill;
+    const stroke = tone ? toneColor : isActiveTab ? palette.accent : isNested ? palette.chipStroke : palette.rectStroke;
     const strokeW = isActiveTab ? '1.35' : '1.2';
+    const fillOpacityAttr = tone && !outline ? ` fill-opacity="${tone === 'neutral' ? 0.08 : 0.12}"` : '';
+    const strokeOpacityAttr = tone ? ' stroke-opacity="0.7"' : '';
+
     const rx = isNested ? 4 : 5;
     const rectPath = sketchRectPath(bx, by, bw, bh, rx, isNested ? 0.35 : CONTROL_WOBBLE);
     contentParts.push(
-      `<path d="${rectPath}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" stroke-linejoin="round" />`
+      `<path d="${rectPath}" fill="${fill}"${fillOpacityAttr} stroke="${stroke}"${strokeOpacityAttr} stroke-width="${strokeW}" stroke-linejoin="round" />`
     );
     if (isActiveTab && r + 1 < rows) {
       const ruleY = cy(r + 1);
       contentParts.push(
         `<path d="${sketchLinePath(bx + 1, ruleY, bx + bw - 1, ruleY, 0.35)}" fill="none" stroke="${palette.accent}" stroke-width="2.6" stroke-linecap="round" />`
       );
+    }
+
+    // Icon button `[+]` `[-]` `[<]` `[>]` `[?]` `[!]` `[*]`: same box as any button, with the glyph drawn as a shape.
+    if (ICON_GLYPH_RE.test(inner)) {
+      drawIconGlyph(inner, bx + bw / 2, centerY, centerY, tokCol + 1);
+      return;
     }
 
     // 4. Internal vertical separator(s) `|`
@@ -1396,13 +1598,23 @@ export function renderWireframeSvg(
   };
 
   interface InlineToken {
-    type: 'bracket' | 'radio' | 'parenToggle';
+    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled';
     index: number;
     raw: string;
   }
 
+  // A padded `( text )`, `{ text }` or `~text~` is a control only when it stands apart: at the edge of its cell or
+  // with 2+ spaces on each side. Inline prose such as "see ( optional ) here" stays text.
+  const standsApart = (seg: string, index: number, length: number): boolean =>
+    /^\s*$|\s{2}$/.test(seg.slice(0, index)) && /^\s*$|^\s{2}/.test(seg.slice(index + length));
+
+  // A 3-char icon token (`(+)`, `{-}`) counts only with a space or the line edge on both sides.
+  const iconStandsAlone = (seg: string, i: number): boolean =>
+    (i === 0 || /\s/.test(seg[i - 1])) && (i + 3 >= seg.length || /\s/.test(seg[i + 3]));
+
   const scanTokens = (seg: string): InlineToken[] => {
     const tokens: InlineToken[] = [];
+    const candidates: InlineToken[] = [];
     let i = 0;
     while (i < seg.length) {
       if (seg[i] === '[') {
@@ -1427,16 +1639,67 @@ export function renderWireframeSvg(
           i += radioM[0].length;
           continue;
         }
+        // `(+)` `(-)` `(?)` `(!)` `(<)` `(>)` alone between spaces are round icon buttons. Prose like `f(x)` or `(i)` is not matched.
+        const iconM = sub.match(/^\([+\-−?!<>]\)/);
+        if (iconM && iconStandsAlone(seg, i)) {
+          tokens.push({ type: 'parenIcon', index: i, raw: iconM[0] });
+          i += iconM[0].length;
+          continue;
+        }
         const toggleM = sub.match(/^\(\s+[oO0●]\s*\)|^\(\s*[oO0●]\s+\)/);
         if (toggleM && toggleM[0].length >= 5) {
           tokens.push({ type: 'parenToggle', index: i, raw: toggleM[0] });
           i += toggleM[0].length;
           continue;
         }
+        // A tight `(Cancel)` directly next to another control (one space) is a secondary button; see the post-pass below.
+        const tightParen = sub.match(/^\((?=[A-Za-z])[^()\s][^()]{2,}\)/);
+        if (tightParen && !tokens.some((t) => t.index === i)) {
+          candidates.push({ type: 'parenButton', index: i, raw: tightParen[0] });
+        }
+        // Padded parentheses `( Secondary )` are an outlined button; tight `(Active)` and `(A)` stay text.
+        const parenBtn = sub.match(/^\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)/);
+        if (parenBtn && standsApart(seg, i, parenBtn[0].length)) {
+          tokens.push({ type: 'parenButton', index: i, raw: parenBtn[0] });
+          i += parenBtn[0].length;
+          continue;
+        }
+      }
+      // Padded braces `{ Save }` are a button; tight `{Scheme}` and `{{Name}}` are placeholders.
+      if (seg[i] === '{') {
+        const braceIcon = seg.slice(i).match(/^\{[+\-−?!<>*]\}/);
+        if (braceIcon && iconStandsAlone(seg, i)) {
+          tokens.push({ type: 'parenIcon', index: i, raw: braceIcon[0] });
+          i += braceIcon[0].length;
+          continue;
+        }
+        const braceBtn = seg.slice(i).match(/^\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}/);
+        if (braceBtn && standsApart(seg, i, braceBtn[0].length)) {
+          tokens.push({ type: 'braceButton', index: i, raw: braceBtn[0] });
+          i += braceBtn[0].length;
+          continue;
+        }
+      }
+      // `~Disabled~` marks a disabled control.
+      if (seg[i] === '~' && (i === 0 || seg[i - 1] === ' ')) {
+        const disabled = seg.slice(i).match(/^~[^~\s]+~/);
+        if (disabled && standsApart(seg, i, disabled[0].length)) {
+          tokens.push({ type: 'disabled', index: i, raw: disabled[0] });
+          i += disabled[0].length;
+          continue;
+        }
       }
       i++;
     }
-    return tokens;
+    // Tight `(Word)` candidates become buttons only when a real control touches them, e.g. `(Cancel) [Confirm]`.
+    const controls = tokens.filter((t) => t.type === 'bracket' || t.type === 'parenButton' || t.type === 'braceButton');
+    const touches = (cand: InlineToken): boolean =>
+      controls.some((t) => {
+        const gap = t.index >= cand.index + cand.raw.length ? seg.slice(cand.index + cand.raw.length, t.index) : seg.slice(t.index + t.raw.length, cand.index);
+        return gap.length <= 1 && /^\s*$/.test(gap) && (t.index >= cand.index + cand.raw.length || t.index + t.raw.length <= cand.index);
+      });
+    for (const cand of candidates) if (touches(cand)) tokens.push(cand);
+    return tokens.sort((a, b) => a.index - b.index);
   };
 
   for (let r = 0; r < rows; r++) {
@@ -1475,9 +1738,10 @@ export function renderWireframeSvg(
       const isTabSegment =
         hasRuleBelow && hasInnerPipe && tokens.some((t) => t.type === 'bracket');
 
+      const headerWeight = isChromeRow[r] ? 600 : 400;
       const drawSegText = (slice: string, startCol: number) => {
         if (!isTabSegment || !slice.includes('|')) {
-          drawPlainText(slice, startCol, centerY, isTabSegment ? palette.mutedText : undefined);
+          drawPlainText(slice, startCol, centerY, isTabSegment ? palette.mutedText : undefined, undefined, headerWeight);
           return;
         }
         const chars = Array.from(slice);
@@ -1485,7 +1749,7 @@ export function renderWireframeSvg(
         for (let k = 0; k <= chars.length; k++) {
           if (k === chars.length || chars[k] === '|') {
             if (k > runStart) {
-              drawPlainText(chars.slice(runStart, k).join(''), startCol + runStart, centerY, palette.mutedText);
+              drawPlainText(chars.slice(runStart, k).join(''), startCol + runStart, centerY, palette.mutedText, undefined, headerWeight);
             }
             if (k < chars.length && chars[k] === '|') {
               const tx = cx(startCol + k);
@@ -1517,13 +1781,39 @@ export function renderWireframeSvg(
           if (selected) {
             contentParts.push(`<path d="${sketchCirclePath(rcx, rcy, 3.2, 0.32)}" fill="${palette.accent}" />`);
           }
+        } else if (tok.type === 'parenIcon') {
+          const g = tok.raw[1];
+          const icx = cx(tokCol + 1);
+          const icy = cy(r);
+          // Same height as a `[+]` button. `(+)` is round, `{+}` is an outlined box.
+          const ibw = cpLen(tok.raw) * cellW - 2;
+          const ibh = rowH[r] - rectPadY * 2;
+          const side = Math.min(ibw, ibh, MINOR_SIDE); // same square as `[+]`
+          const iconColor = g === '?' || g === '!' ? palette.warning : palette.mutedText;
+          const shape = tok.raw[0] === '('
+            ? sketchCirclePath(icx, icy, side / 2, 0.45)
+            : sketchRectPath(icx - side / 2, icy - side / 2, side, side, 4, 0.35);
+          contentParts.push(
+            `<path d="${shape}" fill="${iconColor}" fill-opacity="${g === '?' || g === '!' ? 0.12 : 0.08}" stroke="${iconColor}" stroke-opacity="0.7" stroke-width="1.2" stroke-linejoin="round" />`
+          );
+          drawIconGlyph(g, icx, icy, centerY, tokCol + 1);
+        } else if (tok.type === 'braceButton' || tok.type === 'parenButton') {
+          drawBracketRect(`[${tok.raw.slice(1, -1)}]`, tokCol, r, centerY, false, false, tok.type === 'parenButton');
+        } else if (tok.type === 'disabled') {
+          const dx = +(padX + tokCol * cellW + 1).toFixed(1);
+          const dw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);
+          const dy = +(rowTop[r] + rectPadY).toFixed(1);
+          contentParts.push(
+            `<path d="${sketchRectPath(dx, dy, dw, +(rowH[r] - rectPadY * 2).toFixed(1), 5, CONTROL_WOBBLE)}" fill="none" stroke="${palette.mutedText}" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 2.5" stroke-linejoin="round" />`
+          );
+          drawPlainText(tok.raw.slice(1, -1), tokCol + 1, centerY, palette.mutedText);
         } else if (tok.type === 'parenToggle') {
           const inner = tok.raw.slice(1, -1);
           const isOn = /^\s+[oO0●]/.test(inner);
           const bx = +(padX + tokCol * cellW + 1).toFixed(1);
           const bw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);
-          const by = +(padY + r * cellH + rectPadY).toFixed(1);
-          drawToggle(bx, by, bw, cellH - rectPadY * 2, isOn);
+          const by = +(rowTop[r] + rectPadY).toFixed(1);
+          drawToggle(bx, by, bw, rowH[r] - rectPadY * 2, isOn);
         }
         cursor = tok.index + tok.raw.length;
       }
@@ -1533,11 +1823,7 @@ export function renderWireframeSvg(
     }
   }
 
-  const defs = hasAnyFloating
-    ? `\n  <defs>\n    <filter id="${filterId}" x="-25%" y="-25%" width="150%" height="150%">\n      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="${palette.shadowColor}" flood-opacity="${palette.shadowOpacity}" />\n    </filter>\n  </defs>`
-    : '';
-
-  const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="ASCII wireframe preview" style="max-width:100%; height:auto; background:${palette.bg};">${defs}
+  const rawSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="ASCII wireframe preview" style="max-width:100%; height:auto; background:${palette.bg};">
   <rect width="${svgW}" height="${svgH}" fill="${palette.bg}" />
   <g class="wf-boxes">${boxParts.join('\n    ')}</g>
   <g class="wf-lines">${lineParts.join('\n    ')}</g>
