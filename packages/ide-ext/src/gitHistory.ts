@@ -74,6 +74,19 @@ export type CommentOrigin =
 const RECORD = '\x1e';
 const FIELD = '\x1f';
 const LOG_FORMAT = `--format=${RECORD}%H${FIELD}%h${FIELD}%an${FIELD}%ae${FIELD}%aI${FIELD}%cn${FIELD}%ce${FIELD}%P${FIELD}%(trailers:key=Co-authored-by,valueonly)${FIELD}%s${FIELD}%b${FIELD}`;
+/** Repo-relative, forward-slash path of `fileAbs`. Git reports the root with long names, so a Windows 8.3 short path
+ *  (`C:\Users\JOHNDO~1\...`) must be resolved before it can be made relative. */
+function relativeToRoot(root: string, fileAbs: string): string {
+  let rel = path.relative(root, fileAbs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    try {
+      rel = path.relative(root, fs.realpathSync.native(fileAbs));
+    } catch {
+      // keep the first answer; git will report the missing path
+    }
+  }
+  return rel.split(path.sep).join('/');
+}
 const HASH_RE = /^[0-9a-f]{7,40}$/;
 const TIMEOUT_MS = 10_000;
 const MAX_BUFFER = 20 * 1024 * 1024;
@@ -339,7 +352,7 @@ export function createGitHistory(getGitPath: () => Promise<string>, opts?: GitHi
     // `--skip` is applied before `--follow` filters commits, so fetch from the top and slice.
     const safeSkip = Math.min(MAX_COMMITS, Math.max(0, Math.floor(skip)));
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
-    const currentPath = path.relative(root, fileAbs).split(path.sep).join('/');
+    const currentPath = relativeToRoot(root, fileAbs);
     const [log, diff, unpushed] = await Promise.all([
       run(gitPath, ['log', '--follow', LOG_FORMAT, '--name-only', '-n', String(safeSkip + safeLimit + 1), '--', fileAbs], cwd),
       run(gitPath, ['diff', '--quiet', 'HEAD', '--', fileAbs], cwd),
@@ -397,7 +410,7 @@ export function createGitHistory(getGitPath: () => Promise<string>, opts?: GitHi
 
     const safeSkip = Math.min(MAX_COMMITS, Math.max(0, Math.floor(skip)));
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
-    const currentPath = path.relative(root, fileAbs).split(path.sep).join('/');
+    const currentPath = relativeToRoot(root, fileAbs);
     const log = await run(
       gitPath,
       ['log', '-L', `${startLine},${endLine}:${currentPath}`, LOG_FORMAT, '-n', String(safeSkip + safeLimit + 1)],
