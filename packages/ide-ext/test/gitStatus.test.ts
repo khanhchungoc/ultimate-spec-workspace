@@ -1,3 +1,4 @@
+import './gitTestEnv.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -111,7 +112,7 @@ test('resolveGitRepoRoot and getGitWorkingChanges read status without optional l
     await fs.promises.writeFile(path.join(tmp, 'specs', 'b.md'), '# B\n', 'utf8');
 
     const root = await resolveGitRepoRoot('git', path.join(tmp, 'specs'));
-    assert.equal(root ? fs.realpathSync(root) : null, fs.realpathSync(tmp));
+    assert.equal(root ? fs.realpathSync.native(root) : null, fs.realpathSync.native(tmp));
 
     const changes = await getGitWorkingChanges('git', tmp);
     assert.deepEqual(changes, [
