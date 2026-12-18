@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { applyRootTheme, resolveEffectiveContrast } from '../src/ui/rootTheme.ts';
 
-const STYLES_DIR = new URL('../src/styles/', import.meta.url).pathname;
+const STYLES_DIR = fileURLToPath(new URL('../src/styles/', import.meta.url));
 
 function listCssFiles(dir: string): string[] {
   const out: string[] = [];
@@ -51,7 +52,7 @@ test('ultimate-tokens.css is removed and not imported by ui-core', () => {
 test('only tokens/vscode-bridge.css references --vscode-* CSS variables', () => {
   const leaks: string[] = [];
   for (const file of listCssFiles(STYLES_DIR)) {
-    const rel = relative(STYLES_DIR, file);
+    const rel = relative(STYLES_DIR, file).split(sep).join('/');
     if (rel === 'tokens/vscode-bridge.css') continue;
     const css = stripComments(readFileSync(file, 'utf8'));
     const matches = css.match(/--vscode-[a-zA-Z0-9_-]+/g);
@@ -82,7 +83,7 @@ test('every --sb-* variable referenced in CSS is defined and no removed ultimate
   const removedPattern = /var\(\s*--(font-ui|font-mono|bg-page|bg-panel|bg-soft|text-main|text-muted|text-soft|focus-ring|success|status-saved-text|status-unsaved-text|sw-\d+-[a-z-]+)\b/g;
 
   for (const file of listCssFiles(STYLES_DIR)) {
-    const rel = relative(STYLES_DIR, file);
+    const rel = relative(STYLES_DIR, file).split(sep).join('/');
     const css = stripComments(readFileSync(file, 'utf8'));
     for (const m of css.matchAll(/(--sb-[a-zA-Z0-9_-]+)\s*:/g)) defined.add(m[1]);
     for (const m of css.matchAll(/var\(\s*(--sb-[a-zA-Z0-9_-]+)/g)) used.add(m[1]);

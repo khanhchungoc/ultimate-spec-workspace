@@ -45,6 +45,7 @@ export interface WireframePalette {
   chipFill: string;
   chipStroke: string;
   accent: string;
+  danger: string;
   trackFill: string;
   barPrimaryFill: string;
   barSecondaryFill: string;
@@ -103,6 +104,7 @@ const LIGHT_FALLBACK_PALETTE: WireframePalette = {
   chipFill: 'rgba(37, 99, 235, 0.14)',
   chipStroke: 'rgba(37, 99, 235, 0.55)',
   accent: '#2563eb',
+  danger: '#dc2626',
   trackFill: 'rgba(15, 23, 42, 0.08)',
   barPrimaryFill: '#475569',
   barSecondaryFill: 'rgba(15, 23, 42, 0.08)',
@@ -125,6 +127,7 @@ const DARK_FALLBACK_PALETTE: WireframePalette = {
   chipFill: 'rgba(96, 165, 250, 0.18)',
   chipStroke: 'rgba(96, 165, 250, 0.6)',
   accent: '#3b82f6',
+  danger: '#f87171',
   trackFill: 'rgba(237, 237, 237, 0.12)',
   barPrimaryFill: '#a1a1a6',
   barSecondaryFill: 'rgba(237, 237, 237, 0.12)',
@@ -149,6 +152,7 @@ function buildLiveTokenPalette(theme: WireframeTheme): WireframePalette {
     chipFill: `var(--sb-toggle-bg, ${fb.chipFill})`,
     chipStroke: `var(--sb-toggle-border, ${fb.chipStroke})`,
     accent: `var(--sb-accent, ${fb.accent})`,
+    danger: `var(--sb-danger, ${fb.danger})`,
     trackFill: `var(--sb-badge-bg, ${fb.trackFill})`,
     barPrimaryFill: `var(--sb-secondary, ${fb.barPrimaryFill})`,
     barSecondaryFill: `var(--sb-badge-bg, ${fb.barSecondaryFill})`,
@@ -193,6 +197,7 @@ export function resolveWireframePalette(
     chipFill: pick('--sb-toggle-bg', fb.chipFill),
     chipStroke: pick('--sb-toggle-border', fb.chipStroke),
     accent: pick('--sb-accent', fb.accent),
+    danger: pick('--sb-danger', fb.danger),
     trackFill: badgeBg,
     barPrimaryFill: secondary,
     barSecondaryFill: badgeBg,
@@ -404,6 +409,62 @@ function appendSketchSegment(
   }
 }
 
+const MAX_EDGE_DRIFT = 2;
+
+/**
+ * Hand-typed wireframes often leave a row's closing `|` a space or two off the box edge. Within a run of
+ * consecutive rows that end on a border character, snap such outliers onto the column most rows agree on
+ * by trimming or adding the blank space just before the `|`. Mutates `lines`.
+ */
+function alignRightEdges(lines: string[]): void {
+  const cells = lines.map((l) => Array.from(l));
+  const lastCol = cells.map((c) => {
+    let e = c.length - 1;
+    while (e >= 0 && c[e] === ' ') e--;
+    return e;
+  });
+  const isEdge = (r: number): boolean => lastCol[r] >= 0 && EDGE_END_CHARS.has(cells[r][lastCol[r]]);
+
+  let r = 0;
+  while (r < lines.length) {
+    if (!isEdge(r)) {
+      r++;
+      continue;
+    }
+    let end = r;
+    while (end + 1 < lines.length && isEdge(end + 1)) end++;
+    const runLen = end - r + 1;
+    if (runLen >= 3) {
+      // Corner rows (`+----+`) are the box's true edge; without two of them, go with the majority of rows.
+      const rows = Array.from({ length: runLen }, (_, k) => r + k);
+      const corners = rows.filter((k) => !V_SET.has(cells[k][lastCol[k]]));
+      const mode = (ks: number[]): [number, number] => {
+        const freq = new Map<number, number>();
+        for (const k of ks) freq.set(lastCol[k], (freq.get(lastCol[k]) ?? 0) + 1);
+        return [...freq.entries()].sort((a, b) => b[1] - a[1])[0];
+      };
+      const [cornerCol, cornerCount] = corners.length >= 2 ? mode(corners) : [-1, 0];
+      const [rowCol, rowCount] = mode(rows);
+      const target = cornerCount >= 2 ? cornerCol : rowCount * 2 > runLen ? rowCol : -1;
+      if (target >= 0) {
+        for (const k of rows) {
+          const e = lastCol[k];
+          const drift = e - target;
+          if (drift === 0 || Math.abs(drift) > MAX_EDGE_DRIFT || !V_SET.has(cells[k][e])) continue;
+          if (drift > 0) {
+            if (!cells[k].slice(e - drift, e).every((ch) => ch === ' ')) continue;
+            cells[k].splice(e - drift, drift);
+          } else {
+            cells[k].splice(e, 0, ...Array<string>(-drift).fill(' '));
+          }
+          lines[k] = cells[k].join('');
+        }
+      }
+    }
+    r = end + 1;
+  }
+}
+
 function sketchLinePath(x1: number, y1: number, x2: number, y2: number, amplitude: number): string {
   const rand = makeRand(hashSeed(x1, y1, x2, y2));
   const parts = [`M${fmt(x1)} ${fmt(y1)}`];
@@ -484,7 +545,10 @@ const SPARK_MAP: Record<string, number> = {
 };
 
 const H_SET = new Set(['-', '=', '─', '━', '═']);
+/** Inline glyph tokens: group 1 = arrow (`->` `=>` `<-` `<=`); a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 2); `x`/`X` is a close cross, but only inside a button. */
+const GLYPH_TOKEN_RE = /(?<![-=<>])(->|=>|<-|<=)(?![-=<>])|(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)/g;
 const V_SET = new Set(['|', '│', '┃', '║']);
+const EDGE_END_CHARS = new Set([...V_SET, '+', '┐', '┘', '┤', '╗', '╝', '╣', '╮', '╯']);
 const J_SET = new Set([
   '+',
   '┌',
@@ -542,6 +606,7 @@ export function renderWireframeSvg(
   const rawLines = ascii.replace(/\r\n/g, '\n').split('\n');
   while (rawLines.length && !rawLines[0].trim()) rawLines.shift();
   while (rawLines.length && !rawLines[rawLines.length - 1].trim()) rawLines.pop();
+  alignRightEdges(rawLines);
 
   const rows = rawLines.length;
   if (rows === 0) {
@@ -987,7 +1052,10 @@ export function renderWireframeSvg(
       if (linkD[r][c]) {
         const start = r;
         while (r < rows && linkD[r][c]) r++;
-        const d = sketchLinePath(cx(c), cy(start), cx(c), cy(r), STRUCT_WOBBLE);
+        // A run ending on a plain `|` (not a corner/junction) should span the whole row, not stop at its centre.
+        const topY = V_SET.has(grid[start][c]) ? cy(start) - cellH / 2 : cy(start);
+        const bottomY = r < rows && V_SET.has(grid[r][c]) ? cy(r) + cellH / 2 : cy(r);
+        const d = sketchLinePath(cx(c), topY, cx(c), bottomY, STRUCT_WOBBLE);
         lineParts.push(
           `<path d="${d}" fill="none" stroke="${palette.stroke}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />`
         );
@@ -1129,22 +1197,92 @@ export function renderWireframeSvg(
   const contentParts: string[] = [];
   const CONTROL_WOBBLE = 0.5;
 
-  const drawPlainText = (textSlice: string, startCol: number, centerY: number, customColor?: string, customSize?: number) => {
+  const drawArrow = (tok: string, col: number, centerY: number, color: string) => {
+    const x0 = padX + col * cellW + 1.5;
+    const x1 = padX + (col + 2) * cellW - 1.5;
+    const pointsRight = tok.endsWith('>');
+    const tip = pointsRight ? x1 : x0;
+    const tail = pointsRight ? x0 : x1;
+    const back = pointsRight ? tip - 3.8 : tip + 3.8;
+    const shafts = tok.includes('=') ? [centerY - 1.7, centerY + 1.7] : [centerY];
+    const d =
+      shafts.map((y) => `M${tail.toFixed(1)} ${y.toFixed(1)}H${(pointsRight ? tip - 1 : tip + 1).toFixed(1)}`).join('') +
+      `M${back.toFixed(1)} ${(centerY - 3.4).toFixed(1)}L${tip.toFixed(1)} ${centerY.toFixed(1)}L${back.toFixed(1)} ${(centerY + 3.4).toFixed(1)}`;
+    contentParts.push(
+      `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  };
+
+  const drawCross = (col: number, centerY: number, color: string) => {
+    const mx = padX + col * cellW + cellW / 2;
+    const a = 3.4;
+    const pt = (u: number, v: number) => `${(mx + u).toFixed(1)} ${(centerY + v).toFixed(1)}`;
+    contentParts.push(
+      `<path d="M${pt(-a, -a)}L${pt(a, a)}M${pt(a, -a)}L${pt(-a, a)}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" />`
+    );
+  };
+
+  const drawChevron = (dir: string, col: number, centerY: number, color: string) => {
+    const mx = padX + col * cellW + cellW / 2;
+    // Arm = half-width along the edge, depth = distance from the edge to the tip; `v` points down, `^` up, `>` right, `<` left.
+    const arm = 3.6;
+    const depth = 2;
+    const sx = dir === '>' ? 1 : dir === '<' ? -1 : 0;
+    const sy = dir === 'v' ? 1 : dir === '^' ? -1 : 0;
+    const pt = (u: number, v: number) => `${(mx + u).toFixed(1)} ${(centerY + v).toFixed(1)}`;
+    const d = sx
+      ? `M${pt(-sx * depth * 0.9, -arm)}L${pt(sx * depth, 0)}L${pt(-sx * depth * 0.9, arm)}`
+      : `M${pt(-arm, -sy * depth * 0.9)}L${pt(0, sy * depth)}L${pt(arm, -sy * depth * 0.9)}`;
+    contentParts.push(
+      `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />`
+    );
+  };
+
+  const drawPlainText = (
+    textSlice: string,
+    startCol: number,
+    centerY: number,
+    customColor?: string,
+    customSize?: number,
+    weight = 400,
+    inButton = false
+  ) => {
     const chunkRe = /\S+(?: \S+)*/g;
     const fSize = customSize ?? fontSize;
     const sliceChars = Array.from(textSlice);
     const sliceMap = sliceChars.length !== textSlice.length ? buildUtf16ToColMap(sliceChars) : null;
     const offsetCol = (u16Idx: number): number => (sliceMap ? (sliceMap[u16Idx] ?? sliceChars.length) : u16Idx);
 
+    // textLength pins text to the character grid so it lines up with the box lines and with glyphs drawn between pieces.
+    const emitText = (txt: string, col: number, fill: string, w: number) => {
+      const body = txt.trim();
+      if (!body) return;
+      const x = +(padX + (col + (txt.length - txt.trimStart().length)) * cellW).toFixed(1);
+      const fitAttr = ` textLength="${+(Array.from(body).length * cellW).toFixed(1)}" lengthAdjust="spacing"`;
+      contentParts.push(
+        `<text x="${x}" y="${centerY}" dominant-baseline="central" fill="${fill}" font-family="${escapeHtml(palette.fontFamily)}" font-size="${fSize}" font-weight="${w}"${fitAttr}>${escapeHtml(body)}</text>`
+      );
+    };
+
     let cm: RegExpExecArray | null;
     while ((cm = chunkRe.exec(textSlice)) !== null) {
       const txt = cm[0];
-      const x = +(padX + (startCol + offsetCol(cm.index)) * cellW).toFixed(1);
       const isMuted = /^(\d+\/\d+|~.*~)$/i.test(txt);
       const fill = customColor || (isMuted ? palette.mutedText : palette.text);
-      contentParts.push(
-        `<text x="${x}" y="${centerY}" dominant-baseline="central" fill="${fill}" font-family="${escapeHtml(palette.fontFamily)}" font-size="${fSize}" font-weight="400">${escapeHtml(txt)}</text>`
-      );
+      // Split the chunk around glyph tokens (arrows, required `*`, dropdown `v`); the rest stays plain text.
+      const tokens = [...txt.matchAll(GLYPH_TOKEN_RE)].filter((m) => inButton || !/^[xX]$/.test(m[2] ?? ''));
+      let last = 0;
+      for (const tm of tokens) {
+        const idx = tm.index ?? 0;
+        emitText(txt.slice(last, idx), startCol + offsetCol(cm.index + last), fill, weight);
+        const col = startCol + offsetCol(cm.index + idx);
+        if (tm[1]) drawArrow(tm[1], col, centerY, fill);
+        else if (tm[0] === '*') emitText('*', col, palette.danger, 700);
+        else if (/^[xX]$/.test(tm[2])) drawCross(col, centerY, fill);
+        else drawChevron(tm[2], col, centerY, fill);
+        last = idx + tm[0].length;
+      }
+      emitText(txt.slice(last), startCol + offsetCol(cm.index + last), fill, weight);
     }
   };
 
@@ -1184,6 +1322,8 @@ export function renderWireframeSvg(
     const by = +(padY + r * cellH + padTop).toFixed(1);
     const bh = +(cellH - padTop * 2).toFixed(1);
     const textSize = isNested ? +(fontSize - 1).toFixed(1) : fontSize;
+    // Buttons/chips read semi-bold; inputs (`___` fill) and dropdowns (trailing `v`) stay regular.
+    const textWeight = /_{2,}|\sv\s*$/.test(inner) ? 400 : 600;
 
     // 1. Toggle pattern: [  |O] (ON) or [O|  ] (OFF)
     if (/^\s+\|?\s*[oO0●]\s*$/.test(inner) && (inner.includes('|') || inner.length >= 3)) {
@@ -1240,7 +1380,7 @@ export function renderWireframeSvg(
       for (let k = 0; k <= innerChars.length; k++) {
         if (k === innerChars.length || innerChars[k] === '|') {
           if (k > segStart) {
-            drawPlainText(innerChars.slice(segStart, k).join(''), tokCol + 1 + segStart, centerY, undefined, textSize);
+            drawPlainText(innerChars.slice(segStart, k).join(''), tokCol + 1 + segStart, centerY, undefined, textSize, textWeight, true);
           }
           if (k < innerChars.length && innerChars[k] === '|') {
             const sx = cx(tokCol + 1 + k);
@@ -1251,7 +1391,7 @@ export function renderWireframeSvg(
         }
       }
     } else {
-      drawPlainText(inner, tokCol + 1, centerY, undefined, textSize);
+      drawPlainText(inner, tokCol + 1, centerY, undefined, textSize, textWeight, true);
     }
   };
 
@@ -1330,8 +1470,10 @@ export function renderWireframeSvg(
         }
         return linked / Math.max(1, span - 1) >= 0.7;
       })();
+      // A `|` at the very edge of the segment is a stray/misaligned border, not a tab separator.
+      const hasInnerPipe = seg.trim().replace(/^\||\|$/g, '').includes('|');
       const isTabSegment =
-        hasRuleBelow && seg.includes('|') && tokens.some((t) => t.type === 'bracket');
+        hasRuleBelow && hasInnerPipe && tokens.some((t) => t.type === 'bracket');
 
       const drawSegText = (slice: string, startCol: number) => {
         if (!isTabSegment || !slice.includes('|')) {
