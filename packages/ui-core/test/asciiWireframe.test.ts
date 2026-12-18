@@ -650,3 +650,37 @@ test('draws arrows of any length as arrows, with heads on the right ends', () =>
 +--------------------+`;
   assert.equal(arrowPaths(renderWireframeSvg(notArrows, { filterIdPrefix: 'na' }).svg), 0);
 });
+
+test('draws standalone (+) (-) (<) (>) as round icon buttons, but not inside prose', () => {
+  const count = (src: string) => {
+    const svg = renderWireframeSvg(src).svg;
+    return (svg.match(/stroke-width="1.4" stroke-linecap="round"/g) ?? []).length;
+  };
+  const icons = `+----------------------+\n| (o) Qty  (-) (+) Go  |\n+----------------------+`;
+  const prose = `+----------------------+\n| Call f(+) or a(-)b   |\n+----------------------+`;
+  assert.ok(count(icons) >= 2);
+  assert.equal(count(prose), 0);
+  const svg = renderWireframeSvg(icons).svg;
+  assert.ok(!svg.includes('>(-)<') && !svg.includes('>(+)<'));
+});
+
+test('draws [+] [-] and {+} {-} as icon shapes, but keeps {x} placeholders and longer labels as text', () => {
+  const svgOf = (line: string) => renderWireframeSvg(`+------------------------+\n| ${line} |\n+------------------------+`).svg;
+  const strokes = (svg: string) => (svg.match(/stroke-width="1.4" stroke-linecap="round"/g) ?? []).length;
+  assert.equal(strokes(svgOf('Qty  [-] 2 [+]         ')), 2);
+  assert.equal(strokes(svgOf('Qty  {-} 2 {+}         ')), 2);
+  assert.equal(strokes(svgOf('Hi {x} [ Add + ] {name}')), 0);
+});
+
+test('rows with only minor icon buttons use the standard height; a CTA button makes the row taller', () => {
+  const h = (line: string) => {
+    const frame = (l: string) => `+------------------------+\n| ${l} |\n+------------------------+`;
+    const a = Number(/viewBox="0 0 \S+ (\S+)"/.exec(renderWireframeSvg(frame(line)).svg)?.[1]);
+    const b = Number(/viewBox="0 0 \S+ (\S+)"/.exec(renderWireframeSvg(frame('Qty only text here   ')).svg)?.[1]);
+    return a - b;
+  };
+  const std = h('Qty  [-] 2 [+]        ') ;
+  assert.equal(std, 8, 'standard 28 vs text 20');
+  assert.equal(h('Qty  (-) 2 (+)        '), 8);
+  assert.equal(h('Qty  [-] 2 [ Save ]   '), 12, 'CTA row is 32 vs text 20');
+});
