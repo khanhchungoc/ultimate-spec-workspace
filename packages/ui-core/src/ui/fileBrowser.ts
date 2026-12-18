@@ -65,6 +65,7 @@ import {
   groupNoteSlot,
   noMatchHtml,
   reviewCountPillHtml,
+  pickCrumbTail,
 } from './fileBrowserChrome.ts';
 import { attachOverlayScrollbar } from './overlayScrollbar.ts';
 
@@ -455,6 +456,22 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     moreBtnEl.setAttribute('aria-expanded', String(opening));
   });
   let drillBreadcrumbsExpanded = false;
+  let drillCrumbsBuild: ((tail: number | null) => string) | null = null;
+  let drillSegmentCount = 0;
+  /** Shows the whole path (up to 2 lines); collapses the middle into "…" only when it does not fit. */
+  function fitDrillCrumbs() {
+    const crumbsEl = treeEl.querySelector<HTMLElement>('.sb-fb-drill-crumbs');
+    const first = crumbsEl?.firstElementChild as HTMLElement | null | undefined;
+    if (!crumbsEl || !drillCrumbsBuild || drillBreadcrumbsExpanded || drillSegmentCount < 2) return;
+    const lineH = first?.offsetHeight;
+    if (typeof crumbsEl.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
+    const build = drillCrumbsBuild;
+    const tail = pickCrumbTail(drillSegmentCount, (t) => {
+      crumbsEl.innerHTML = build(t);
+      return crumbsEl.scrollHeight <= lineH * 2 + 2;
+    });
+    crumbsEl.innerHTML = build(tail);
+  }
   doc.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
     if (!moreMenuEl.hidden && !moreWrapEl.contains(target as Node)) {
@@ -1715,6 +1732,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         resizeFrame = requestAnimationFrame(() => {
           resizeFrame = 0;
           updateSticky();
+          fitDrillCrumbs();
           treeScrollbar?.sync();
         });
       }
@@ -1981,29 +1999,26 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         path: parts.slice(0, idx + 1).join('/'),
         isLast: idx === parts.length - 1,
       }));
-      const collapseMiddle = !drillBreadcrumbsExpanded && segments.length > 2;
-      const headSegments = collapseMiddle ? [] : segments;
-      const tailSegments = collapseMiddle ? segments.slice(-2) : [];
-      const renderCrumb = (item: { name: string; path: string; isLast: boolean }) => {
-        crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`);
-        crumbs.push(
-          `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`
+      const renderCrumb = (item: { name: string; path: string; isLast: boolean }) =>
+        `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
+        `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
+      // tail = number of trailing folders kept; null = whole path.
+      drillCrumbsBuild = (tail) => {
+        if (tail === null || tail >= segments.length) return crumbs.join('') + segments.map(renderCrumb).join('');
+        return (
+          crumbs.join('') +
+          `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
+          `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
+          segments.slice(-tail).map(renderCrumb).join('')
         );
       };
-      headSegments.forEach(renderCrumb);
-      if (collapseMiddle) {
-        crumbs.push(`<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`);
-        crumbs.push(
-          `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>`
-        );
-      }
-      tailSegments.forEach(renderCrumb);
+      drillSegmentCount = segments.length;
       const canGoBack = Boolean(dir) || browseHistory.length > 0;
       const barHtml =
         `<div class="sb-fb-drill-bar" role="navigation" aria-label="Folder path">` +
         `<div class="sb-fb-drill-row">` +
         `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>` +
-        `<div class="sb-fb-drill-crumbs${drillBreadcrumbsExpanded ? ' is-expanded' : ''}">${crumbs.join('')}</div>` +
+        `<div class="sb-fb-drill-crumbs">${drillCrumbsBuild(null)}</div>` +
         `</div>` +
         `</div>`;
 
@@ -2064,6 +2079,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (treeEl.scrollTop !== prevScrollTop) treeEl.scrollTop = prevScrollTop;
     applyIndent();
     syncMiddleTruncation();
+    fitDrillCrumbs();
     lastRenderedFilter = activeQ;
     lastSearchResult = searchResult;
     syncFilterNote(searchResult);
