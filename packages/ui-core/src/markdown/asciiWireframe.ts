@@ -544,6 +544,11 @@ const SPARK_MAP: Record<string, number> = {
 
 const H_SET = new Set(['-', '=', '─', '━', '═']);
 /** Inline glyph tokens: a lone ` *` after a label; a standalone `v` `^` `<` `>` (chevron, group 1); `x`/`X` is a close cross, but only inside a button; group 2 = a trailing `(v)` dropdown mark; group 3 = an `(eye)`, `(cal)`, `(search)`, `(Q)`, `(bell)` or `(star)` field icon (the last two only inside a bracket). Arrows are handled earlier, in the grid pre-pass. */
+const ICON_GLYPH_RE = /^[+\-−?!<>*]$/;
+// Any tight one-character special bracket `[#]` `[=]` `[~]` is a minor button: it only sets the row height.
+// Side length in px of an icon-only button; padded `[ ? ]` buttons stay full size.
+const MINOR_SIDE = 16;
+const MINOR_BRACKET_RE = /^[^\w\s[\](){}|_]$/;
 const GLYPH_TOKEN_RE = /(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)|(?<=^|\s)\((v)\)$|(?<=^|\s)\((eye|cal|search|bell|star|Q)\)(?=\s|$)/g;
 /** `{name}` or `{{name}}` placeholder (captured so `split` keeps it). */
 const PLACEHOLDER_RE = /(\{\{[^{}\n]*\}\}|\{[^{}\n]*\})/;
@@ -568,7 +573,7 @@ function buttonLabel(inner: string): string {
 }
 function hasButtonKeyword(inner: string): boolean {
   const label = buttonLabel(inner);
-  return label === '!' || BUTTON_TONES.some(([, re]) => re.test(label));
+  return label === '!' || label === '?' || BUTTON_TONES.some(([, re]) => re.test(label));
 }
 /**
  * Decides whether a bracket is an input or dropdown rather than a button. Checked in order: explicit field marks,
@@ -584,7 +589,7 @@ function isFieldBracket(inner: string, textBefore: string): boolean {
 }
 function buttonTone(inner: string): ButtonTone {
   const label = buttonLabel(inner);
-  if (label === '!') return 'warning';
+  if (label === '!' || label === '?') return 'warning';
   if (label.split(/\s+/).length > 4) return 'neutral'; // long text is a sentence or a field, not a verb label
   return BUTTON_TONES.find(([, re]) => re.test(label))?.[0] ?? 'neutral';
 }
@@ -1036,7 +1041,19 @@ export function renderWireframeSvg(
     const borderOnly = row.every((ch, c) => ch === ' ' || isStruct[r][c]);
     if (borderOnly) return borderCellH;
     // Rows with a `[...]` button, input or chip get extra height so the control has room. Plain-text rows are tighter.
-    if (row.some((_, c) => inBracket[r][c]) || BUTTONISH_RE.test(row.join(''))) return controlCellH;
+    // Minor icon buttons (`[+]` `(-)` `{>}`) are small, so a row with only those keeps the standard height.
+    const minor = row.map(() => false);
+    for (let c = 0; c + 2 < row.length; c++) {
+      const isMinorGlyph = (row[c] === '[' && row[c + 2] === ']' && MINOR_BRACKET_RE.test(row[c + 1])) || (/[({]/.test(row[c]) && ICON_GLYPH_RE.test(row[c + 1]) && /[)}]/.test(row[c + 2]));
+      if (isMinorGlyph && (c === 0 || row[c - 1] === ' ') && (c + 3 >= row.length || row[c + 3] === ' ')) {
+        minor[c] = minor[c + 1] = minor[c + 2] = true;
+        c += 2;
+      }
+    }
+    const hasMinor = minor.some(Boolean);
+    const rowStr = row.map((ch, c) => (minor[c] ? ' ' : ch)).join('');
+    if (row.some((_, c) => inBracket[r][c] && !minor[c]) || BUTTONISH_RE.test(rowStr)) return controlCellH;
+    if (hasMinor) return cellH;
     const text = row.map((ch, c) => (ch !== ' ' && !isStruct[r][c] ? c : -1)).filter((c) => c >= 0);
     const plain =
       text.length > 0 &&
@@ -1431,6 +1448,23 @@ export function renderWireframeSvg(
     );
   };
 
+  // Icon glyph (+ - < > ? !) centred on a point: drawn as strokes, `?` and `!` as bold text.
+  const drawIconGlyph = (g: string, icx: number, icy: number, centerY: number, col: number) => {
+    const q = (u: number, v: number) => `${(icx + u).toFixed(1)} ${(icy + v).toFixed(1)}`;
+    const glyphPath =
+      g === '+' ? `M${q(-3, 0)}L${q(3, 0)}M${q(0, -3)}L${q(0, 3)}`
+      : g === '<' ? `M${q(1.5, -3)}L${q(-1.5, 0)}L${q(1.5, 3)}`
+      : g === '>' ? `M${q(-1.5, -3)}L${q(1.5, 0)}L${q(-1.5, 3)}`
+      : g === '-' || g === '−' ? `M${q(-3, 0)}L${q(3, 0)}`
+      : g === '*' ? `M${Array.from({ length: 10 }, (_, k) => { const a = -Math.PI / 2 + (k * Math.PI) / 5; const rr = k % 2 ? 2 : 4.6; return q(rr * Math.cos(a), rr * Math.sin(a)); }).join('L')}Z`
+      : '';
+    if (glyphPath) {
+      contentParts.push(`<path d="${glyphPath}" fill="${g === '*' ? palette.text : 'none'}" stroke="${palette.text}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />`);
+    } else {
+      drawPlainText(g, col, centerY, palette.text, undefined, 600);
+    }
+  };
+
   const drawBracketRect = (
     rawTok: string,
     tokCol: number,
@@ -1442,11 +1476,20 @@ export function renderWireframeSvg(
   ) => {
     const inner = rawTok.slice(1, -1);
     const tokCols = cpLen(rawTok);
-    const bx = +(padX + tokCol * cellW + 1).toFixed(1);
-    const bw = +(tokCols * cellW - 2).toFixed(1);
+    // A one-character special button (`[+]` `[#]`) is a square: its height shrinks to its width.
+    const isMinor = !isNested && MINOR_BRACKET_RE.test(inner);
+    let bx = +(padX + tokCol * cellW + 1).toFixed(1);
+    let bw = +(tokCols * cellW - 2).toFixed(1);
     const padTop = isNested ? rectPadY + 2.5 : rectPadY;
-    const by = +(rowTop[r] + padTop).toFixed(1);
-    const bh = +(rowH[r] - padTop * 2).toFixed(1);
+    let by = +(rowTop[r] + padTop).toFixed(1);
+    let bh = +(rowH[r] - padTop * 2).toFixed(1);
+    const isPaddedMinor = !isNested && !isMinor && inner !== inner.trim() && MINOR_BRACKET_RE.test(inner.trim());
+    if (isMinor || isPaddedMinor) {
+      const side = isPaddedMinor ? bh : Math.min(bw, bh, MINOR_SIDE);
+      by = +(by + (bh - side) / 2).toFixed(1);
+      bx = +(bx + (bw - side) / 2).toFixed(1);
+      bh = bw = side;
+    }
     const textSize = isNested ? +(fontSize - 1).toFixed(1) : fontSize;
     // Buttons/chips read medium-weight; inputs (`___` fill) and dropdowns (trailing `v`) stay regular.
     const isButton = !isFieldBracket(inner, isNested ? '' : grid[r].slice(0, tokCol).join(''));
@@ -1506,6 +1549,12 @@ export function renderWireframeSvg(
       );
     }
 
+    // Icon button `[+]` `[-]` `[<]` `[>]` `[?]` `[!]` `[*]`: same box as any button, with the glyph drawn as a shape.
+    if (ICON_GLYPH_RE.test(inner)) {
+      drawIconGlyph(inner, bx + bw / 2, centerY, centerY, tokCol + 1);
+      return;
+    }
+
     // 4. Internal vertical separator(s) `|`
     if (inner.includes('|')) {
       let segStart = 0;
@@ -1529,7 +1578,7 @@ export function renderWireframeSvg(
   };
 
   interface InlineToken {
-    type: 'bracket' | 'radio' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled';
+    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled';
     index: number;
     raw: string;
   }
@@ -1538,6 +1587,10 @@ export function renderWireframeSvg(
   // with 2+ spaces on each side. Inline prose such as "see ( optional ) here" stays text.
   const standsApart = (seg: string, index: number, length: number): boolean =>
     /^\s*$|\s{2}$/.test(seg.slice(0, index)) && /^\s*$|^\s{2}/.test(seg.slice(index + length));
+
+  // A 3-char icon token (`(+)`, `{-}`) counts only with a space or the line edge on both sides.
+  const iconStandsAlone = (seg: string, i: number): boolean =>
+    (i === 0 || /\s/.test(seg[i - 1])) && (i + 3 >= seg.length || /\s/.test(seg[i + 3]));
 
   const scanTokens = (seg: string): InlineToken[] => {
     const tokens: InlineToken[] = [];
@@ -1566,6 +1619,13 @@ export function renderWireframeSvg(
           i += radioM[0].length;
           continue;
         }
+        // `(+)` `(-)` `(?)` `(!)` `(<)` `(>)` alone between spaces are round icon buttons. Prose like `f(x)` or `(i)` is not matched.
+        const iconM = sub.match(/^\([+\-−?!<>]\)/);
+        if (iconM && iconStandsAlone(seg, i)) {
+          tokens.push({ type: 'parenIcon', index: i, raw: iconM[0] });
+          i += iconM[0].length;
+          continue;
+        }
         const toggleM = sub.match(/^\(\s+[oO0●]\s*\)|^\(\s*[oO0●]\s+\)/);
         if (toggleM && toggleM[0].length >= 5) {
           tokens.push({ type: 'parenToggle', index: i, raw: toggleM[0] });
@@ -1587,6 +1647,12 @@ export function renderWireframeSvg(
       }
       // Padded braces `{ Save }` are a button; tight `{Scheme}` and `{{Name}}` are placeholders.
       if (seg[i] === '{') {
+        const braceIcon = seg.slice(i).match(/^\{[+\-−?!<>*]\}/);
+        if (braceIcon && iconStandsAlone(seg, i)) {
+          tokens.push({ type: 'parenIcon', index: i, raw: braceIcon[0] });
+          i += braceIcon[0].length;
+          continue;
+        }
         const braceBtn = seg.slice(i).match(/^\{\s+[^{}\s][^{}]*[^{}\s]\s+\}/);
         if (braceBtn && standsApart(seg, i, braceBtn[0].length)) {
           tokens.push({ type: 'braceButton', index: i, raw: braceBtn[0] });
@@ -1695,6 +1761,22 @@ export function renderWireframeSvg(
           if (selected) {
             contentParts.push(`<path d="${sketchCirclePath(rcx, rcy, 3.2, 0.32)}" fill="${palette.accent}" />`);
           }
+        } else if (tok.type === 'parenIcon') {
+          const g = tok.raw[1];
+          const icx = cx(tokCol + 1);
+          const icy = cy(r);
+          // Same height as a `[+]` button. `(+)` is round, `{+}` is an outlined box.
+          const ibw = cpLen(tok.raw) * cellW - 2;
+          const ibh = rowH[r] - rectPadY * 2;
+          const side = Math.min(ibw, ibh, MINOR_SIDE); // same square as `[+]`
+          const iconColor = g === '?' || g === '!' ? palette.warning : palette.mutedText;
+          const shape = tok.raw[0] === '('
+            ? sketchCirclePath(icx, icy, side / 2, 0.45)
+            : sketchRectPath(icx - side / 2, icy - side / 2, side, side, 4, 0.35);
+          contentParts.push(
+            `<path d="${shape}" fill="${iconColor}" fill-opacity="${g === '?' || g === '!' ? 0.12 : 0.08}" stroke="${iconColor}" stroke-opacity="0.7" stroke-width="1.2" stroke-linejoin="round" />`
+          );
+          drawIconGlyph(g, icx, icy, centerY, tokCol + 1);
         } else if (tok.type === 'braceButton' || tok.type === 'parenButton') {
           drawBracketRect(`[${tok.raw.slice(1, -1)}]`, tokCol, r, centerY, false, false, tok.type === 'parenButton');
         } else if (tok.type === 'disabled') {
