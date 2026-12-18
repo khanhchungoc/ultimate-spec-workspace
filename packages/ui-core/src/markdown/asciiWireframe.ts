@@ -472,6 +472,13 @@ function sketchLinePath(x1: number, y1: number, x2: number, y2: number, amplitud
   return parts.join(' ');
 }
 
+function sketchPolylinePath(pts: Array<{ x: number; y: number }>, amplitude: number): string {
+  const rand = makeRand(hashSeed(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y));
+  const parts = [`M${fmt(pts[0].x)} ${fmt(pts[0].y)}`];
+  for (let i = 1; i < pts.length; i++) appendSketchSegment(parts, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, amplitude, rand);
+  return parts.join(' ');
+}
+
 function sketchRectPath(
   x: number,
   y: number,
@@ -548,6 +555,8 @@ const ICON_GLYPH_RE = /^[+\-−?!<>*]$/;
 // Any tight one-character special bracket `[#]` `[=]` `[~]` is a minor button: it only sets the row height.
 // Side length in px of an icon-only button; padded `[ ? ]` buttons stay full size.
 const MINOR_SIDE = 16;
+// Every one-character bracket (`[ ]` `[x]` `[*]`) gets the same small square, so a column of them lines up.
+const SINGLE_CHAR_BRACKET_RE = /^[^[\](){}|]$/;
 const MINOR_BRACKET_RE = /^[^\w\s[\](){}|_]$/;
 const GLYPH_TOKEN_RE = /(?<=\S )\*(?=\s|$|:)|(?<=^|\s)([v^<>xX])(?=\s|$)|(?<=^|\s)\((v)\)$|(?<=^|\s)\((eye|cal|search|bell|star|Q)\)(?=\s|$)/g;
 /** `{name}` or `{{name}}` placeholder (captured so `split` keeps it). */
@@ -594,7 +603,7 @@ function buttonTone(inner: string): ButtonTone {
   return BUTTON_TONES.find(([, re]) => re.test(label))?.[0] ?? 'neutral';
 }
 /** Rows holding a padded `( text )` or `{ text }` button, or a `~Disabled~` control, get the taller control height. */
-const BUTTONISH_RE = /\(\s+[^()\s][^()]*[^()\s]\s+\)|\{\s+[^{}\s][^{}]*[^{}\s]\s+\}|(?:^|\s)~[^~\s]+~/;
+const BUTTONISH_RE = /\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)|\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}|(?:^|\s)~[^~\s]+~/;
 const V_SET = new Set(['|', '│', '┃', '║']);
 const EDGE_END_CHARS = new Set([...V_SET, '+', '┐', '┘', '┤', '╗', '╝', '╣', '╮', '╯']);
 const J_SET = new Set([
@@ -1195,10 +1204,10 @@ export function renderWireframeSvg(
     const y = +(cy(r) - h / 2).toFixed(1);
     const w = +((c2 - c1 + 1) * cellW - 2).toFixed(1);
     const fw = +(w * Math.max(0, Math.min(1, ratio))).toFixed(1);
-    graphicParts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.5" fill="${palette.trackFill}" />`);
+    graphicParts.push(`<path d="${sketchRectPath(x, y, w, h, 3.5, 0.45)}" fill="${palette.trackFill}" stroke="${palette.trackFill}" stroke-width="1" stroke-linejoin="round" />`);
     if (fw > 0.5) {
       graphicParts.push(
-        `<rect x="${x}" y="${y}" width="${fw}" height="${h}" rx="3.5" fill="${palette.accent}" />`
+        `<path d="${sketchRectPath(x, y, fw, h, 3.5, 0.4)}" fill="${palette.accent}" stroke="${palette.accent}" stroke-width="1" stroke-linejoin="round" />`
       );
     }
   };
@@ -1234,7 +1243,7 @@ export function renderWireframeSvg(
       const bottomY = touchesAxisBelow ? cy(r2 + 1) : rowTop[r2 + 1] - 3;
       const bh = Math.max(4, +(bottomY - by).toFixed(1));
       const fill = kind === 'primary' ? palette.barPrimaryFill : palette.barSecondaryFill;
-      graphicParts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="2" fill="${fill}" />`);
+      graphicParts.push(`<path d="${sketchRectPath(bx, by, bw, bh, 2, 0.4)}" fill="${fill}" stroke="${fill}" stroke-width="1" stroke-linejoin="round" />`);
     }
   }
 
@@ -1246,7 +1255,7 @@ export function renderWireframeSvg(
       const bx = +(padX + (sp.c1 + idx) * cellW + 0.8).toFixed(1);
       const bw = +(cellW - 1.6).toFixed(1);
       const by = +(baseBottom - bh).toFixed(1);
-      graphicParts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="0.8" fill="${palette.barPrimaryFill}" />`);
+      graphicParts.push(`<path d="${sketchRectPath(bx, by, bw, bh, 0.8, 0.3)}" fill="${palette.barPrimaryFill}" stroke="${palette.barPrimaryFill}" stroke-width="0.8" stroke-linejoin="round" />`);
     });
   }
 
@@ -1296,15 +1305,14 @@ export function renderWireframeSvg(
 
       if (points.length >= 2) {
         points.sort((a, b) => a.col - b.col);
-        const polyPts = points.map((p) => `${p.x},${p.y}`).join(' ');
         graphicParts.push(
-          `<polyline points="${polyPts}" fill="none" stroke="${palette.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
+          `<path d="${sketchPolylinePath(points, 0.7)}" fill="none" stroke="${palette.accent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />`
         );
       }
       for (const p of points) {
         if (p.isDot) {
           graphicParts.push(
-            `<circle cx="${p.x}" cy="${p.y}" r="3.6" fill="${palette.surfaceFill}" stroke="${palette.accent}" stroke-width="2" />`
+            `<path d="${sketchCirclePath(p.x, p.y, 3.6, 0.35)}" fill="${palette.surfaceFill}" stroke="${palette.accent}" stroke-width="2" stroke-linejoin="round" />`
           );
         }
       }
@@ -1379,6 +1387,17 @@ export function renderWireframeSvg(
     weight = 400,
     inButton = false
   ) => {
+    // Inside a button, a run of `==` is a continuous line (skeleton placeholder), not text.
+    if (inButton && /={2,}/.test(textSlice)) {
+      for (const m of textSlice.matchAll(/={2,}/g)) {
+        const lx0 = padX + (startCol + (m.index ?? 0)) * cellW + 1;
+        const lx1 = padX + (startCol + (m.index ?? 0) + m[0].length) * cellW - 1;
+        contentParts.push(
+          `<path d="${sketchLinePath(lx0, centerY, lx1, centerY, 0.4)}" fill="none" stroke="${palette.mutedText}" stroke-width="1.6" stroke-linecap="round" />`
+        );
+      }
+      textSlice = textSlice.replace(/={2,}/g, (m) => ' '.repeat(m.length));
+    }
     const chunkRe = /\S+(?: \S+)*/g;
     const fSize = customSize ?? fontSize;
     const sliceChars = Array.from(textSlice);
@@ -1477,13 +1496,14 @@ export function renderWireframeSvg(
     const inner = rawTok.slice(1, -1);
     const tokCols = cpLen(rawTok);
     // A one-character special button (`[+]` `[#]`) is a square: its height shrinks to its width.
-    const isMinor = !isNested && MINOR_BRACKET_RE.test(inner);
+    const isMinor = !isNested && SINGLE_CHAR_BRACKET_RE.test(inner);
     let bx = +(padX + tokCol * cellW + 1).toFixed(1);
     let bw = +(tokCols * cellW - 2).toFixed(1);
     const padTop = isNested ? rectPadY + 2.5 : rectPadY;
     let by = +(rowTop[r] + padTop).toFixed(1);
     let bh = +(rowH[r] - padTop * 2).toFixed(1);
-    const isPaddedMinor = !isNested && !isMinor && inner !== inner.trim() && MINOR_BRACKET_RE.test(inner.trim());
+    // `[ ? ]` (one space each side) is a square; wider padding like `[    +   ]` stays a rectangle.
+    const isPaddedMinor = !isNested && !isMinor && inner.length === 3 && inner[0] === ' ' && inner[2] === ' ' && MINOR_BRACKET_RE.test(inner[1]);
     if (isMinor || isPaddedMinor) {
       const side = isPaddedMinor ? bh : Math.min(bw, bh, MINOR_SIDE);
       by = +(by + (bh - side) / 2).toFixed(1);
@@ -1638,7 +1658,7 @@ export function renderWireframeSvg(
           candidates.push({ type: 'parenButton', index: i, raw: tightParen[0] });
         }
         // Padded parentheses `( Secondary )` are an outlined button; tight `(Active)` and `(A)` stay text.
-        const parenBtn = sub.match(/^\(\s+[^()\s][^()]*[^()\s]\s+\)/);
+        const parenBtn = sub.match(/^\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)/);
         if (parenBtn && standsApart(seg, i, parenBtn[0].length)) {
           tokens.push({ type: 'parenButton', index: i, raw: parenBtn[0] });
           i += parenBtn[0].length;
@@ -1653,7 +1673,7 @@ export function renderWireframeSvg(
           i += braceIcon[0].length;
           continue;
         }
-        const braceBtn = seg.slice(i).match(/^\{\s+[^{}\s][^{}]*[^{}\s]\s+\}/);
+        const braceBtn = seg.slice(i).match(/^\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}/);
         if (braceBtn && standsApart(seg, i, braceBtn[0].length)) {
           tokens.push({ type: 'braceButton', index: i, raw: braceBtn[0] });
           i += braceBtn[0].length;

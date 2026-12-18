@@ -167,6 +167,8 @@ test('renders deterministic wiggly sketch paths and never emits shadows or filte
   assert.doesNotMatch(a.svg, /<filter|filter=|feDropShadow/, 'no shadows');
 });
 
+const CHART_LINE_RE = /fill="none" stroke="[^"]+" stroke-width="2" stroke-linecap="round"/g;
+
 test('renders controls, charts, sliders, progress bars, and sparklines', () => {
   const ctrl = renderWireframeSvg(PRESET_CONTROLS, { filterIdPrefix: 'c' });
   assert.equal(ctrl.stats.sliders, 1);
@@ -179,7 +181,8 @@ test('renders controls, charts, sliders, progress bars, and sparklines', () => {
   assert.equal(analytics.stats.sparklines, 1);
   assert.equal(analytics.stats.sliders, 1);
   assert.ok(analytics.stats.progressBars >= 1);
-  assert.equal((analytics.svg.match(/<polyline /g) ?? []).length, 1);
+  assert.equal((analytics.svg.match(CHART_LINE_RE) ?? []).length, 1);
+  assert.equal(analytics.svg.includes('<polyline '), false, 'chart lines are hand-drawn paths');
 });
 
 test('keeps two separate line charts as two distinct polylines', () => {
@@ -189,7 +192,7 @@ test('keeps two separate line charts as two distinct polylines', () => {
 |   0 └─────────────   │   0 └─────────────     |
 +-----------------------------------------------+`;
   const res = renderWireframeSvg(twoCharts, { filterIdPrefix: 'tc' });
-  assert.equal((res.svg.match(/<polyline /g) ?? []).length, 2);
+  assert.equal((res.svg.match(CHART_LINE_RE) ?? []).length, 2);
 });
 
 test('maps UTF-16 offsets accurately when a line contains surrogate-pair emoji', () => {
@@ -204,8 +207,8 @@ test('maps UTF-16 offsets accurately when a line contains surrogate-pair emoji',
   assert.equal(r1.stats.progressBars, 1);
   assert.equal(r2.stats.progressBars, 1);
   // Both progress bars start at the exact same code-point column
-  const barX1 = r1.svg.match(/<g class="wf-graphics"><rect x="([\d.]+)"/)?.[1];
-  const barX2 = r2.svg.match(/<g class="wf-graphics"><rect x="([\d.]+)"/)?.[1];
+  const barX1 = r1.svg.match(/<g class="wf-graphics"><path d="M([\d.]+)/)?.[1];
+  const barX2 = r2.svg.match(/<g class="wf-graphics"><path d="M([\d.]+)/)?.[1];
   assert.ok(barX1 && barX1 === barX2, `expected aligned progress bar x, got ${barX1} vs ${barX2}`);
 });
 
@@ -683,4 +686,13 @@ test('rows with only minor icon buttons use the standard height; a CTA button ma
   assert.equal(std, 8, 'standard 28 vs text 20');
   assert.equal(h('Qty  (-) 2 (+)        '), 8);
   assert.equal(h('Qty  [-] 2 [ Save ]   '), 12, 'CTA row is 32 vs text 20');
+});
+
+test('draws bars as hand-drawn paths and a run of == inside a button as a continuous line', () => {
+  const svg = renderWireframeSvg(`+------------------------------+\n| [=== skeleton ==]  [====--]  |\n+------------------------------+`).svg;
+  const graphics = svg.match(/<g class="wf-graphics">([\s\S]*?)<\/g>/)?.[1] ?? '';
+  assert.equal(graphics.includes('<rect '), false, 'bars are sketch paths, not plain rectangles');
+  assert.equal(svg.includes('>===<'), false, '=== is not drawn as text');
+  assert.equal(svg.includes('>==<'), false);
+  assert.ok(/stroke-width="1.6" stroke-linecap="round"/.test(svg), 'the run is a line');
 });
