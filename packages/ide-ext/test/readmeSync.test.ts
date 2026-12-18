@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 test('extension README is generated from the root README', () => {
   const root = fs.readFileSync(path.resolve(here, '../../../README.md'), 'utf8');
   const ext = fs.readFileSync(path.resolve(here, '../README.md'), 'utf8');
-  assert.equal(ext, buildExtensionReadme(root), 'Run: node packages/ide-ext/scripts/sync-readme.mjs');
+  assert.equal(ext.replace(/\r\n/g, '\n'), buildExtensionReadme(root.replace(/\r\n/g, '\n')), 'Run: node packages/ide-ext/scripts/sync-readme.mjs');
 });
 
 test('drops developer sections and makes paths absolute', () => {
