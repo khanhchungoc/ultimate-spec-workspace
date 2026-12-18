@@ -388,7 +388,7 @@
       "baSpecBrowser": [
         {
           "id": "baSpecBrowser.files",
-          "name": "Spec Files",
+          "name": "Ultimate Spec Explorer",
           "type": "webview"
         }
       ]
