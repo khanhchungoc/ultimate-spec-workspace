@@ -1326,3 +1326,101 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   treeEl.fire('click', { target: midCrumb });
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '.workspace');
 });
+
+test('split sidebar opens a second independent folder pane via middle-click, context menu, and closes cleanly', async () => {
+  const opened: string[] = [];
+  const splitTree = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir' as const,
+      children: [
+        {
+          name: 'guides',
+          path: 'docs/guides',
+          kind: 'dir' as const,
+          children: [{ name: 'intro.md', path: 'docs/guides/intro.md', kind: 'file' as const }],
+        },
+        { name: 'readme.md', path: 'docs/readme.md', kind: 'file' as const },
+      ],
+    },
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir' as const,
+      children: [{ name: 'api.md', path: 'specs/api.md', kind: 'file' as const }],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => splitTree,
+    readText: async () => '',
+    open: (p) => opened.push(p),
+    saveExpandedDirs: () => {},
+    fileOp: async () => ({ ok: true }),
+  });
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const splitPaneEl = root.querySelector('.sb-fb-split-pane')!;
+  const splitTreeEl = root.querySelector('.sb-fb-split-tree')!;
+
+  assert.equal(splitPaneEl.hidden, true);
+  assert.equal(root.classList.contains('is-split'), false);
+
+  // Middle-click folder opens it in the split pane.
+  const docsRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs"]')!;
+  let mousedownPrevented = false;
+  treeEl.fire('mousedown', {
+    button: 1,
+    target: docsRow,
+    preventDefault: () => { mousedownPrevented = true; },
+  });
+  assert.equal(mousedownPrevented, true);
+  treeEl.fire('auxclick', { button: 1, target: docsRow });
+
+  assert.equal(splitPaneEl.hidden, false);
+  assert.equal(root.classList.contains('is-split'), true);
+  assert.ok(treeEl.querySelector('.sb-fb-drill-bar[aria-label="Folder path"]'));
+  assert.ok(splitTreeEl.querySelector('.sb-fb-drill-bar[aria-label="Split folder path"]'));
+  assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
+  assert.ok(splitTreeEl.querySelector('[data-open-path="docs/readme.md"]'));
+
+  // Navigating inside the split pane keeps the top pane independent.
+  const guidesRow = splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')!;
+  splitTreeEl.fire('click', { target: guidesRow });
+  assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'guides');
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', '');
+
+  // Clicking a file in the split pane opens it in the editor.
+  const introRow = splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]')!;
+  splitTreeEl.fire('click', { target: introRow });
+  assert.deepEqual(opened, ['docs/guides/intro.md']);
+
+  // Back button in split pane navigates back to docs.
+  const backBtn = splitTreeEl.querySelector('[data-drill-back="1"]')!;
+  splitTreeEl.fire('click', { target: backBtn });
+  assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
+
+  // Right-click menu action switches the split pane to another folder.
+  browser.runMenuAction('splitFolder', 'specs');
+  assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'specs');
+  assert.ok(splitTreeEl.querySelector('[data-open-path="specs/api.md"]'));
+
+  // Clicking empty header space collapses and expands the split pane without an extra button.
+  const splitBar = splitTreeEl.querySelector('.sb-fb-drill-bar')!;
+  assert.equal(splitBar.getAttribute('aria-expanded'), 'true');
+  splitTreeEl.fire('click', { target: splitBar });
+  assert.equal(splitPaneEl.classList.contains('is-collapsed'), true);
+  assert.equal(splitBar.getAttribute('aria-expanded'), 'false');
+  splitTreeEl.fire('dblclick', { target: splitBar });
+  assert.equal(splitPaneEl.classList.contains('is-collapsed'), false);
+  assert.equal(splitBar.getAttribute('aria-expanded'), 'true');
+
+  // Close button hides the split pane and clears its contents.
+  const closeBtn = splitTreeEl.querySelector('[data-split-close="1"]')!;
+  splitTreeEl.fire('click', { target: closeBtn });
+  assert.equal(splitPaneEl.hidden, true);
+  assert.equal(root.classList.contains('is-split'), false);
+  assert.equal(splitTreeEl.innerHTML, '');
+});
+

@@ -892,18 +892,23 @@ body:has(.sb-root:not(.sb-file-browser-view)),
 .sb-file-browser-view .sb-file-browser {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
   align-items: center;
 }
 
-.sb-file-browser-view .sb-fb-outline {
+.sb-file-browser-view .sb-fb-split-pane {
   grid-column: 1 / -1;
   grid-row: 4;
 }
 
-.sb-file-browser-view .sb-fb-bookmarks {
+.sb-file-browser-view .sb-fb-outline {
   grid-column: 1 / -1;
   grid-row: 5;
+}
+
+.sb-file-browser-view .sb-fb-bookmarks {
+  grid-column: 1 / -1;
+  grid-row: 6;
 }
 
 .sb-file-browser-view .sb-drawer-header {
@@ -2313,6 +2318,95 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-tree-item:hover .sb-tree-drill-chevron {
   opacity: 1;
+  color: var(--sb-fg);
+}
+
+/* Split folder pane: browse a second folder in parallel inside the sidebar. */
+.sb-fb-split-pane {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  min-inline-size: 0;
+  border-top: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+}
+
+.sb-fb-split-pane[hidden] {
+  display: none;
+}
+
+.sb-fb-split-pane .sb-fb-drill-bar {
+  cursor: pointer;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-split-bar {
+  display: none;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-split-tree {
+  flex: 0 0 auto;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-fb-drill-bar {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.sb-fb-split-pane.is-collapsed .sb-tree-item,
+.sb-fb-split-pane.is-collapsed .sb-tree-empty {
+  display: none;
+}
+
+.sb-fb-split-bar {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  z-index: 5;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.sb-fb-split-bar:hover,
+.sb-fb-split-bar:focus-visible,
+.sb-fb-split-pane.is-resizing .sb-fb-split-bar {
+  background: color-mix(in srgb, var(--sb-accent) 55%, transparent);
+  outline: none;
+}
+
+.sb-fb-split-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.sb-fb-split-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.sb-fb-split-close:hover,
+.sb-fb-split-close:focus-visible {
+  background: var(--sb-hover);
   color: var(--sb-fg);
 }
 

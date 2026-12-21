@@ -286,6 +286,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       <div class="sb-tree"></div>
       <div class="sb-tree-scrollbar" aria-hidden="true" hidden><div class="sb-tree-scrollbar-thumb"></div></div>
     </div>`;
+  const splitPaneEl = doc.createElement('div');
+  splitPaneEl.className = 'sb-fb-split-pane';
+  splitPaneEl.setAttribute('role', 'region');
+  splitPaneEl.setAttribute('aria-label', 'Split folder browser');
+  splitPaneEl.hidden = true;
+  splitPaneEl.innerHTML =
+    `<div class="sb-fb-split-bar" role="separator" aria-orientation="horizontal" aria-label="Resize split folder pane" tabindex="0"></div>` +
+    `<div class="sb-tree sb-fb-split-tree"></div>`;
+  const splitBarEl = splitPaneEl.querySelector('.sb-fb-split-bar') as HTMLElement;
+  const splitTreeEl = splitPaneEl.querySelector('.sb-fb-split-tree') as HTMLElement;
+  el.appendChild(splitPaneEl);
+
   const outline = createOutlinePane(doc, {
     open: (slug) => activateFile(activePath, slug),
     save: (state) => host.saveOutline?.(state),
@@ -336,12 +348,60 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       })
     : null;
   if (bookmarksPane) el.appendChild(bookmarksPane.el);
+  const SPLIT_MIN_HEIGHT = 110;
+  let splitRatio = 0.5;
+  let splitCollapsed = false;
+  let splitBrowseDir: string | null = null;
+  let splitBrowseHistory: string[] = [];
+  let splitBrowseForward: string[] = [];
+  let splitBreadcrumbsExpanded = false;
+  let splitCrumbsBuild: ((tail: number | null) => string) | null = null;
+  let splitSegmentCount = 0;
+  const splitShownHiddenDirs = new Set<string>();
+
+  function getSplitAvailableHeight(): number {
+    const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    const outlineH = outline.el.hidden ? 0 : outline.el.offsetHeight || 0;
+    const bookmarksH = bookmarksPane && !bookmarksPane.el.hidden ? bookmarksPane.el.offsetHeight || 0 : 0;
+    return Math.max(0, (el.clientHeight || 0) - top - outlineH - bookmarksH);
+  }
+
+  function layoutSplitPane() {
+    if (splitBrowseDir === null) {
+      splitPaneEl.hidden = true;
+      el.classList.remove('is-split');
+      splitPaneEl.classList.remove('is-collapsed');
+      splitPaneEl.style.height = '';
+      return;
+    }
+    splitPaneEl.hidden = false;
+    el.classList.add('is-split');
+    splitPaneEl.classList.toggle('is-collapsed', splitCollapsed);
+    if (splitCollapsed) {
+      splitPaneEl.style.height = '';
+      fitSplitCrumbs();
+      return;
+    }
+    const avail = getSplitAvailableHeight();
+    if (avail > 0) {
+      const minH = Math.min(SPLIT_MIN_HEIGHT, Math.floor(avail / 2));
+      const maxH = Math.max(minH, avail - minH);
+      const h = Math.round(Math.max(minH, Math.min(maxH, avail * splitRatio)));
+      splitPaneEl.style.height = `${h}px`;
+      splitBarEl.setAttribute('aria-valuemin', String(minH));
+      splitBarEl.setAttribute('aria-valuemax', String(maxH));
+      splitBarEl.setAttribute('aria-valuenow', String(h));
+    }
+    fitSplitCrumbs();
+  }
+
   /** The bottom panes' height limits depend on the room left under the filter row. */
   function layoutBottomPanes() {
     const top = treeWrapEl.getBoundingClientRect().top - el.getBoundingClientRect().top;
     const room = el.clientHeight - top;
     outline.layout(room);
     bookmarksPane?.layout(room);
+    layoutSplitPane();
   }
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
@@ -459,18 +519,28 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let drillCrumbsBuild: ((tail: number | null) => string) | null = null;
   let drillSegmentCount = 0;
   /** Shows the whole path (up to 2 lines); collapses the middle into "…" only when it does not fit. */
-  function fitDrillCrumbs() {
-    const crumbsEl = treeEl.querySelector<HTMLElement>('.sb-fb-drill-crumbs');
+  function fitCrumbsIn(
+    container: HTMLElement,
+    build: ((tail: number | null) => string) | null,
+    expanded: boolean,
+    segmentCount: number
+  ) {
+    const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-crumbs');
     const first = crumbsEl?.firstElementChild as HTMLElement | null | undefined;
-    if (!crumbsEl || !drillCrumbsBuild || drillBreadcrumbsExpanded || drillSegmentCount < 2) return;
+    if (!crumbsEl || !build || expanded || segmentCount < 2) return;
     const lineH = first?.offsetHeight;
     if (typeof crumbsEl.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
-    const build = drillCrumbsBuild;
-    const tail = pickCrumbTail(drillSegmentCount, (t) => {
+    const tail = pickCrumbTail(segmentCount, (t) => {
       crumbsEl.innerHTML = build(t);
       return crumbsEl.scrollHeight <= lineH * 2 + 2;
     });
     crumbsEl.innerHTML = build(tail);
+  }
+  function fitDrillCrumbs() {
+    fitCrumbsIn(treeEl, drillCrumbsBuild, drillBreadcrumbsExpanded, drillSegmentCount);
+  }
+  function fitSplitCrumbs() {
+    fitCrumbsIn(splitTreeEl, splitCrumbsBuild, splitBreadcrumbsExpanded, splitSegmentCount);
   }
   doc.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
@@ -1976,74 +2046,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
       viewTree = compactSingleChildDirs(viewTree);
     }
-    const isDrillDown = folderDrillDownMode && !changesOnly && !activeQ;
+    const isDrillDown = (folderDrillDownMode || splitBrowseDir !== null) && !changesOnly && !activeQ;
 
     function renderDrillDownView(nodes: FileTreeNode[]): string {
-      // Ensure currentBrowseDir still exists; otherwise walk up to nearest existing parent.
-      let dir = currentBrowseDir;
-      let dirNode: FileTreeNode | undefined = dir ? findDirNode(nodes, dir) : undefined;
-      while (dir && !dirNode) {
-        dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
-        dirNode = dir ? findDirNode(nodes, dir) : undefined;
-      }
-      currentBrowseDir = dir;
-
-      const parts = dir ? dir.split('/') : [];
-      const crumbs: string[] = [];
-      const rootCurrent = parts.length === 0 ? ' is-current' : '';
-      crumbs.push(
-        `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
-      );
-      const segments = parts.map((name, idx) => ({
-        name,
-        path: parts.slice(0, idx + 1).join('/'),
-        isLast: idx === parts.length - 1,
-      }));
-      const renderCrumb = (item: { name: string; path: string; isLast: boolean }) =>
-        `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
-        `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
-      // tail = number of trailing folders kept; null = whole path.
-      drillCrumbsBuild = (tail) => {
-        if (tail === null || tail >= segments.length) return crumbs.join('') + segments.map(renderCrumb).join('');
-        return (
-          crumbs.join('') +
-          `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
-          `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
-          segments.slice(-tail).map(renderCrumb).join('')
-        );
-      };
-      drillSegmentCount = segments.length;
-      const canGoBack = Boolean(dir) || browseHistory.length > 0;
-      const barHtml =
-        `<div class="sb-fb-drill-bar" role="navigation" aria-label="Folder path">` +
-        `<div class="sb-fb-drill-row">` +
-        `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>` +
-        `<div class="sb-fb-drill-crumbs">${drillCrumbsBuild(null)}</div>` +
-        `</div>` +
-        `</div>`;
-
-      if (dirNode?.lazy) {
-        loadLazyDir(dir);
-        return `${barHtml}<div class="sb-tree-empty sb-tree-loading" role="status"><span class="sb-search-spinner" aria-hidden="true"></span><span>Loading folder…</span></div>`;
-      }
-      const list = dirNode ? (dirNode.children ?? []) : nodes;
-      const visible: FileTreeNode[] = [];
-      const hidden: FileTreeNode[] = [];
-      for (const n of list) {
-        if (isNodeHidden(n)) hidden.push(n);
-        else visible.push(n);
-      }
-      const visibleHtml = visible.map((n) => renderTreeNode(n, '', 0, false, activeParentDir)).join('');
-      let hiddenHtml = '';
-      if (hidden.length > 0) {
-        const isHiddenShown = shownHiddenDirs.has(dir);
-        const toggleHtml = `<div class="sb-tree-item sb-tree-hidden-toggle" role="button" tabindex="0" aria-expanded="${String(isHiddenShown)}" data-toggle-hidden="${escapeHtml(dir)}" style="--sb-depth:0">${treeChevronHtml(isHiddenShown)}<span class="sb-tree-item-label">${treeLabelHtml(`(${hidden.length} hidden)`)}</span></div>`;
-        hiddenHtml = isHiddenShown
-          ? `${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(dir)}" style="--sb-depth:0">${hidden.map((n) => renderTreeNode(n, '', 1, false, activeParentDir)).join('')}</div>`
-          : toggleHtml;
-      }
-      const rowsHtml = visibleHtml + hiddenHtml;
-      return `${barHtml}${rowsHtml || '<div class="sb-tree-empty" role="status">This folder is empty.</div>'}`;
+      const resolved = resolveExistingDir(nodes, currentBrowseDir);
+      currentBrowseDir = resolved.dir;
+      return buildFolderDrillViewHtml({
+        nodes,
+        dir: resolved.dir,
+        dirNode: resolved.dirNode,
+        canGoBack: Boolean(resolved.dir) || browseHistory.length > 0,
+        activeParentDir,
+        hiddenSet: shownHiddenDirs,
+        setCrumbsBuild: (fn) => {
+          drillCrumbsBuild = fn;
+        },
+        setSegmentCount: (n) => {
+          drillSegmentCount = n;
+        },
+      });
     }
 
     let treeHtml: string;
@@ -2103,6 +2124,205 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     lastStickyKey = '';
     updateSticky();
     treeScrollbar?.sync();
+    renderSplitPane();
+  }
+
+  function resolveExistingDir(
+    nodes: FileTreeNode[],
+    rawDir: string
+  ): { dir: string; dirNode: FileTreeNode | undefined } {
+    let dir = rawDir;
+    let dirNode: FileTreeNode | undefined = dir ? findDirNode(nodes, dir) : undefined;
+    while (dir && !dirNode) {
+      dir = dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '';
+      dirNode = dir ? findDirNode(nodes, dir) : undefined;
+    }
+    return { dir, dirNode };
+  }
+
+  function buildFolderDrillViewHtml(opts: {
+    nodes: FileTreeNode[];
+    dir: string;
+    dirNode: FileTreeNode | undefined;
+    canGoBack: boolean;
+    activeParentDir: string;
+    hiddenSet: Set<string>;
+    isSplitPane?: boolean;
+    setCrumbsBuild: (fn: (tail: number | null) => string) => void;
+    setSegmentCount: (n: number) => void;
+  }): string {
+    const { nodes, dir, dirNode, canGoBack, activeParentDir, hiddenSet, isSplitPane } = opts;
+    const parts = dir ? dir.split('/') : [];
+    const crumbs: string[] = [];
+    const rootCurrent = parts.length === 0 ? ' is-current' : '';
+    crumbs.push(
+      `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
+    );
+    const segments = parts.map((name, idx) => ({
+      name,
+      path: parts.slice(0, idx + 1).join('/'),
+      isLast: idx === parts.length - 1,
+    }));
+    const renderCrumb = (item: { name: string; path: string; isLast: boolean }) =>
+      `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
+      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
+    const buildCrumbs = (tail: number | null) => {
+      if (tail === null || tail >= segments.length) return crumbs.join('') + segments.map(renderCrumb).join('');
+      return (
+        crumbs.join('') +
+        `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
+        `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
+        segments.slice(-tail).map(renderCrumb).join('')
+      );
+    };
+    opts.setCrumbsBuild(buildCrumbs);
+    opts.setSegmentCount(segments.length);
+    const navLabel = isSplitPane ? 'Split folder path' : 'Folder path';
+    const expandedAttr = isSplitPane ? ` aria-expanded="${String(!splitCollapsed)}" title="Click empty space or double-click header to collapse/expand"` : '';
+    const closeBtnHtml = isSplitPane
+      ? `<button type="button" class="sb-fb-split-close" data-split-close="1" aria-label="Close split folder" title="Close split folder">${iconSvg('close', 13)}</button>`
+      : '';
+    const barHtml =
+      `<div class="sb-fb-drill-bar" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
+      `<div class="sb-fb-drill-row">` +
+      `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>` +
+      `<div class="sb-fb-drill-crumbs">${buildCrumbs(null)}</div>` +
+      closeBtnHtml +
+      `</div>` +
+      `</div>`;
+
+    if (dirNode?.lazy) {
+      loadLazyDir(dir);
+      return `${barHtml}<div class="sb-tree-empty sb-tree-loading" role="status"><span class="sb-search-spinner" aria-hidden="true"></span><span>Loading folder…</span></div>`;
+    }
+    const list = dirNode ? (dirNode.children ?? []) : nodes;
+    const visible: FileTreeNode[] = [];
+    const hidden: FileTreeNode[] = [];
+    for (const n of list) {
+      if (isNodeHidden(n)) hidden.push(n);
+      else visible.push(n);
+    }
+    const visibleHtml = visible.map((n) => renderTreeNode(n, '', 0, false, activeParentDir)).join('');
+    let hiddenHtml = '';
+    if (hidden.length > 0) {
+      const isHiddenShown = hiddenSet.has(dir);
+      const toggleHtml = `<div class="sb-tree-item sb-tree-hidden-toggle" role="button" tabindex="0" aria-expanded="${String(isHiddenShown)}" data-toggle-hidden="${escapeHtml(dir)}" style="--sb-depth:0">${treeChevronHtml(isHiddenShown)}<span class="sb-tree-item-label">${treeLabelHtml(`(${hidden.length} hidden)`)}</span></div>`;
+      hiddenHtml = isHiddenShown
+        ? `${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(dir)}" style="--sb-depth:0">${hidden.map((n) => renderTreeNode(n, '', 1, false, activeParentDir)).join('')}</div>`
+        : toggleHtml;
+    }
+    const rowsHtml = visibleHtml + hiddenHtml;
+    return `${barHtml}${rowsHtml || '<div class="sb-tree-empty" role="status">This folder is empty.</div>'}`;
+  }
+
+  function renderSplitPane() {
+    if (splitBrowseDir === null) return;
+    let viewTree = cachedTree;
+    if (userHiddenPaths.size > 0) {
+      viewTree = filterOutUserHidden(viewTree, userHiddenPaths);
+    }
+    const resolved = resolveExistingDir(viewTree, splitBrowseDir);
+    splitBrowseDir = resolved.dir;
+    const activeParentDir = activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : '';
+    const html = buildFolderDrillViewHtml({
+      nodes: viewTree,
+      dir: resolved.dir,
+      dirNode: resolved.dirNode,
+      canGoBack: Boolean(resolved.dir) || splitBrowseHistory.length > 0,
+      activeParentDir,
+      hiddenSet: splitShownHiddenDirs,
+      isSplitPane: true,
+      setCrumbsBuild: (fn) => {
+        splitCrumbsBuild = fn;
+      },
+      setSegmentCount: (n) => {
+        splitSegmentCount = n;
+      },
+    });
+    const prevScrollTop = splitTreeEl.scrollTop;
+    splitTreeEl.innerHTML = `<div class="sb-tree-inner">${html}</div>`;
+    if (splitTreeEl.scrollTop !== prevScrollTop) splitTreeEl.scrollTop = prevScrollTop;
+    fitSplitCrumbs();
+  }
+
+  function openSplitFolder(dirPath: string) {
+    const clean = normalizePath(dirPath).replace(/^\//, '');
+    const wasClosed = splitBrowseDir === null;
+    if (!wasClosed && splitBrowseDir !== clean) {
+      splitBrowseHistory.push(splitBrowseDir!);
+      splitBrowseForward = [];
+    }
+    splitBrowseDir = clean;
+    splitBreadcrumbsExpanded = false;
+    splitCollapsed = false;
+    if (wasClosed) splitRatio = 0.5;
+    layoutBottomPanes();
+    render();
+    splitTreeEl.scrollTop = 0;
+  }
+
+  function closeSplitFolder() {
+    if (splitBrowseDir === null) return;
+    splitBrowseDir = null;
+    splitCollapsed = false;
+    splitBrowseHistory = [];
+    splitBrowseForward = [];
+    splitBreadcrumbsExpanded = false;
+    splitCrumbsBuild = null;
+    splitSegmentCount = 0;
+    splitTreeEl.innerHTML = '';
+    layoutBottomPanes();
+    render();
+  }
+
+  function toggleSplitCollapsed() {
+    if (splitBrowseDir === null) return;
+    splitCollapsed = !splitCollapsed;
+    layoutBottomPanes();
+    const bar = splitTreeEl.querySelector('.sb-fb-drill-bar');
+    if (bar) bar.setAttribute('aria-expanded', String(!splitCollapsed));
+  }
+
+  function navigateSplitDir(targetDir: string) {
+    if (splitBrowseDir === null) return;
+    const clean = normalizePath(targetDir).replace(/^\//, '');
+    if (clean === splitBrowseDir) return;
+    splitBrowseHistory.push(splitBrowseDir);
+    splitBrowseForward = [];
+    splitBrowseDir = clean;
+    splitBreadcrumbsExpanded = false;
+    splitTreeEl.scrollTop = 0;
+    renderSplitPane();
+  }
+
+  function stepSplitBack() {
+    if (splitBrowseDir === null) return;
+    const prev = splitBrowseHistory.pop();
+    if (prev !== undefined) {
+      splitBrowseForward.push(splitBrowseDir);
+      splitBrowseDir = prev;
+    } else if (splitBrowseDir) {
+      splitBrowseForward.push(splitBrowseDir);
+      splitBrowseDir = splitBrowseDir.includes('/')
+        ? splitBrowseDir.slice(0, splitBrowseDir.lastIndexOf('/'))
+        : '';
+    } else {
+      return;
+    }
+    splitBreadcrumbsExpanded = false;
+    splitTreeEl.scrollTop = 0;
+    renderSplitPane();
+  }
+
+  function stepSplitForward() {
+    if (splitBrowseDir === null) return;
+    const next = splitBrowseForward.pop();
+    if (next === undefined) return;
+    splitBrowseHistory.push(splitBrowseDir);
+    splitBrowseDir = next;
+    splitBreadcrumbsExpanded = false;
+    splitTreeEl.scrollTop = 0;
+    renderSplitPane();
   }
 
   /** Reads an opened lazy folder (dependency / build folder) one level, then redraws. */
@@ -2560,13 +2780,20 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return;
     }
     if (e.button !== 1) return;
-    if (rawTarget.closest('[data-open-path]')) e.preventDefault();
+    if (rawTarget.closest('[data-open-path]') || rawTarget.closest('[data-toggle-dir]')) e.preventDefault();
   });
 
   treeEl.addEventListener('auxclick', (e) => {
     if (e.button !== 1) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSplitFolder(dirTarget.dataset.toggleDir);
+      return;
+    }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (!target?.dataset.openPath) return;
     e.preventDefault();
@@ -2575,6 +2802,175 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     fileActivity.markSeen(path);
     if (host.openInNewTab) void host.openInNewTab(path, null);
     else activateFile(path, null);
+  });
+
+  function activateSplitFromEvent(rawTarget: HTMLElement): boolean {
+    if (rawTarget.closest('[data-split-close]')) {
+      closeSplitFolder();
+      return true;
+    }
+    if (rawTarget.closest('[data-drill-back]')) {
+      stepSplitBack();
+      return true;
+    }
+    if (rawTarget.closest('[data-drill-ellipsis]')) {
+      splitBreadcrumbsExpanded = true;
+      renderSplitPane();
+      return true;
+    }
+    const navCrumb = rawTarget.closest('[data-drill-nav]') as HTMLElement | null;
+    if (navCrumb && navCrumb.dataset.drillNav !== undefined) {
+      navigateSplitDir(navCrumb.dataset.drillNav);
+      return true;
+    }
+    const hiddenTarget = rawTarget.closest('[data-toggle-hidden]') as HTMLElement | null;
+    if (hiddenTarget && hiddenTarget.dataset.toggleHidden !== undefined) {
+      const key = hiddenTarget.dataset.toggleHidden;
+      if (splitShownHiddenDirs.has(key)) splitShownHiddenDirs.delete(key);
+      else splitShownHiddenDirs.add(key);
+      renderSplitPane();
+      return true;
+    }
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      navigateSplitDir(dirTarget.dataset.toggleDir);
+      return true;
+    }
+    const fileTarget = rawTarget.closest('[data-open-path]') as HTMLElement | null;
+    if (fileTarget?.dataset.openPath) {
+      activateFile(fileTarget.dataset.openPath, null);
+      return true;
+    }
+    return false;
+  }
+
+  splitTreeEl.addEventListener('click', (e) => {
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget) return;
+    if (handleCopyMdClick(e)) return;
+    if (activateSplitFromEvent(rawTarget)) return;
+    if (rawTarget.closest('.sb-fb-drill-bar') && !rawTarget.closest('button')) {
+      toggleSplitCollapsed();
+    }
+  });
+
+  splitTreeEl.addEventListener('dblclick', (e) => {
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget || rawTarget.closest('button')) return;
+    if (rawTarget.closest('.sb-fb-drill-bar')) {
+      toggleSplitCollapsed();
+    }
+  });
+
+  splitTreeEl.addEventListener('mousedown', (e) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (e.button !== 1) return;
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    if (rawTarget.closest('[data-open-path]') || rawTarget.closest('[data-toggle-dir]')) e.preventDefault();
+  });
+
+  splitTreeEl.addEventListener('mouseup', (e) => {
+    if (e.button === 3) {
+      e.preventDefault();
+      e.stopPropagation();
+      stepSplitBack();
+    } else if (e.button === 4) {
+      e.preventDefault();
+      e.stopPropagation();
+      stepSplitForward();
+    }
+  });
+
+  splitTreeEl.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
+    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    if (dirTarget?.dataset.toggleDir) {
+      e.preventDefault();
+      e.stopPropagation();
+      navigateSplitDir(dirTarget.dataset.toggleDir);
+      return;
+    }
+    const fileTarget = rawTarget.closest('[data-open-path]') as HTMLElement | null;
+    if (!fileTarget?.dataset.openPath) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const path = fileTarget.dataset.openPath;
+    fileActivity.markSeen(path);
+    if (host.openInNewTab) void host.openInNewTab(path, null);
+    else activateFile(path, null);
+  });
+
+  splitTreeEl.addEventListener('keydown', (e) => {
+    const rawTarget = e.target as HTMLElement | null;
+    if (!rawTarget) return;
+    if (e.key === 'Backspace' && !rawTarget.closest('input')) {
+      e.preventDefault();
+      e.stopPropagation();
+      stepSplitBack();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      if (rawTarget.closest('button')) return;
+      if (activateSplitFromEvent(rawTarget)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+  });
+
+  let splitDrag: { id: number; startY: number; startH: number; avail: number } | null = null;
+  function stopSplitDrag(pointerId?: number) {
+    if (!splitDrag) return;
+    const id = pointerId ?? splitDrag.id;
+    splitDrag = null;
+    splitPaneEl.classList.remove('is-resizing');
+    try {
+      splitBarEl.releasePointerCapture(id);
+    } catch {
+      /* already released */
+    }
+  }
+  splitBarEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || splitBrowseDir === null) return;
+    const avail = getSplitAvailableHeight();
+    if (avail <= 0) return;
+    e.preventDefault();
+    splitDrag = { id: e.pointerId, startY: e.clientY, startH: splitPaneEl.offsetHeight || avail * splitRatio, avail };
+    splitPaneEl.classList.add('is-resizing');
+    try {
+      splitBarEl.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic pointer in tests */
+    }
+  });
+  splitBarEl.addEventListener('pointermove', (e) => {
+    if (!splitDrag || e.pointerId !== splitDrag.id) return;
+    const minH = Math.min(SPLIT_MIN_HEIGHT, Math.floor(splitDrag.avail / 2));
+    const maxH = Math.max(minH, splitDrag.avail - minH);
+    const nextH = Math.max(minH, Math.min(maxH, splitDrag.startH + (splitDrag.startY - e.clientY)));
+    splitRatio = nextH / splitDrag.avail;
+    layoutSplitPane();
+  });
+  splitBarEl.addEventListener('pointerup', (e) => stopSplitDrag(e.pointerId));
+  splitBarEl.addEventListener('pointercancel', (e) => stopSplitDrag(e.pointerId));
+  splitBarEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    const avail = getSplitAvailableHeight();
+    if (avail <= 0) return;
+    e.preventDefault();
+    const minH = Math.min(SPLIT_MIN_HEIGHT, Math.floor(avail / 2));
+    const maxH = Math.max(minH, avail - minH);
+    const curH = splitPaneEl.offsetHeight || avail * splitRatio;
+    const nextH = Math.max(minH, Math.min(maxH, curH + (e.key === 'ArrowUp' ? 24 : -24)));
+    splitRatio = nextH / avail;
+    layoutSplitPane();
   });
 
   collapseAllBtnEl.addEventListener('click', () => {
@@ -2833,6 +3229,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           ? (relPath, kind) => host.bookmarks!.addBookmarkFromTree(relPath, kind)
           : undefined,
         onSearchFolder: host.searchFolder ? (dirPath) => host.searchFolder!(dirPath) : undefined,
+        onSplitFolder: (dirPath) => openSplitFolder(dirPath),
+        onRemoveWorkspaceFolder: host.removeWorkspaceFolder
+          ? () => {
+              void host.removeWorkspaceFolder!().then(() => reload());
+            }
+          : undefined,
         isDirGitTracked: host.getGitSetupState ? isDirGitTracked : undefined,
         onInitGit: host.initGitFolders
           ? (dirPath) => {
