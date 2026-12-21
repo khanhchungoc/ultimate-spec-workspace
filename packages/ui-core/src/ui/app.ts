@@ -13542,7 +13542,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       applyStandaloneDiskVersion(evt.content);
       return;
     }
-    if (!editingBlockId && !isDirty && !activeEditorDirty) {
+    // A clean open block editor (clicked while reading) has no unsaved edits; let applyDiskVersion close and reload it.
+    if (!isDirty && !activeEditorDirty) {
       applyDiskVersion(evt.content, evt.htmlDiagrams);
       return;
     }
