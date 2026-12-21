@@ -300,6 +300,18 @@ export interface SendToChatPayload {
   preserveFocus?: boolean;
 }
 
+export interface OpenTabItem {
+  id: string;
+  /** Workspace-relative path (empty string for Home tab). */
+  path: string;
+  /** Optional display title (defaults to filename or 'Home'). */
+  title?: string;
+  /** True for the currently active tab. */
+  active?: boolean;
+  /** True when the tab has unsaved edits. */
+  dirty?: boolean;
+}
+
 export interface StorageAdapter {
   readonly capabilities: StorageCapabilities;
   getBootstrap?(): Promise<BootstrapData>;
@@ -452,6 +464,12 @@ export interface StorageAdapter {
   exportHtmlFile?(suggestedFileName: string, html: string): Promise<boolean>;
   /** Pick a previously exported HTML file to import review comments from. */
   pickHtmlFile?(): Promise<{ name: string; content: string } | null>;
+  /** List all open tabs tracked by the host (IDE panels or browser tabs). */
+  getOpenTabs?(): Promise<OpenTabItem[]>;
+  /** Switch focus to an open tab by its id. */
+  switchToTab?(tabId: string): Promise<void>;
+  /** Close an open tab by its id. */
+  closeTab?(tabId: string): Promise<void>;
 }
 
 export interface UndoHistorySnapshot {

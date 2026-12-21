@@ -776,6 +776,7 @@ const specBrowserWebviews = new Set<vscode.Webview>();
 /** Every live spec browser panel, used to pick a reusable tab safely. */
 const aliveSpecPanels = new Set<vscode.WebviewPanel>();
 const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
+const dirtySpecPanels = new Set<vscode.WebviewPanel>();
 /** Most recently active/visible spec browser panel (for single-tab reuse). */
 let lastActiveSpecPanel: vscode.WebviewPanel | undefined;
 /** Fan-out subscribers for the single shared workspace FileSystemWatcher. */
@@ -815,6 +816,7 @@ function getReusableSpecPanel(
 
 function evictStalePanel(panel: vscode.WebviewPanel): void {
   aliveSpecPanels.delete(panel);
+  dirtySpecPanels.delete(panel);
   specTabRegistry.unregister(panel);
   if (standalonePanel === panel) standalonePanel = undefined;
   if (lastActiveSpecPanel === panel) lastActiveSpecPanel = undefined;
@@ -2044,13 +2046,54 @@ function bindSpecBrowserWebview(
               path: relPath,
               content: typeof msg.content === 'string' ? msg.content : null,
             };
+            dirtySpecPanels.add(webviewPanel);
             // Take an active preview tab out of preview mode so single-clicking another file does not close it.
             if (!disposed && webviewPanel.active && vscode.window.tabGroups.activeTabGroup?.activeTab?.isPreview) {
               void Promise.resolve(vscode.commands.executeCommand('workbench.action.keepEditor')).catch(() => undefined);
             }
           } else {
             unsavedState = null;
+            dirtySpecPanels.delete(webviewPanel);
           }
+          break;
+        }
+        case 'getOpenTabs': {
+          // Most recently used first.
+          const panels = specTabRegistry.getAllPanels().slice().reverse();
+          const tabs = panels
+            .filter((panel) => aliveSpecPanels.has(panel))
+            .map((panel) => {
+              const id = specTabRegistry.getId(panel) ?? '';
+              const entry = specTabRegistry.getFile(panel);
+              const relPath = entry?.relPath ? normalizeSlashes(entry.relPath) : '';
+              return {
+                id,
+                path: relPath,
+                title: relPath ? path.posix.basename(relPath) : 'Home',
+                active: panel === webviewPanel,
+                dirty: dirtySpecPanels.has(panel),
+              };
+            })
+            .filter((tab) => tab.id.length > 0);
+          reply(true, tabs);
+          break;
+        }
+        case 'switchToTab': {
+          const tabId = typeof msg.tabId === 'string' ? msg.tabId : '';
+          const target = specTabRegistry.findById(tabId);
+          if (target && aliveSpecPanels.has(target)) {
+            target.reveal(getPanelViewColumn(target), false);
+          }
+          reply(true);
+          break;
+        }
+        case 'closeTab': {
+          const tabId = typeof msg.tabId === 'string' ? msg.tabId : '';
+          const target = specTabRegistry.findById(tabId);
+          if (target && aliveSpecPanels.has(target)) {
+            target.dispose();
+          }
+          reply(true);
           break;
         }
         case 'openMergeEditor': {
@@ -2459,6 +2502,7 @@ function bindSpecBrowserWebview(
     specBrowserWebviews.delete(panelWebview);
     aliveSpecPanels.delete(webviewPanel);
     const disposedEntry = specTabRegistry.getFile(webviewPanel);
+    dirtySpecPanels.delete(webviewPanel);
     specTabRegistry.unregister(webviewPanel);
     if (disposedEntry?.relPath && disposedEntry.fsKey) {
       tabUndoKeys.set(disposedEntry.relPath, disposedEntry.fsKey);
@@ -4348,6 +4392,9 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         return () => reviewNoticeListeners.delete(cb);
       },
       fileOp: (op) => callHost('fileOp', { op }),
+      getOpenTabs: () => callHost('getOpenTabs'),
+      switchToTab: (tabId) => callHost('switchToTab', { tabId }),
+      closeTab: (tabId) => callHost('closeTab', { tabId }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
       removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
       onTreeChanged: (cb) => {

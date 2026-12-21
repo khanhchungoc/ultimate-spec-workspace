@@ -502,3 +502,110 @@
 .sb-nav-menu-full {
   color: var(--sb-link);
 }
+
+/* ===== Open Tabs Switcher Menu ===== */
+.sb-open-tabs-menu {
+  min-width: 260px;
+  max-width: min(400px, calc(100vw - 16px));
+  padding: var(--space-4);
+}
+
+.sb-open-tabs-menu[popover] {
+  color: var(--sb-fg);
+}
+
+@supports (position-area: block-end) {
+  .sb-open-tabs-menu[popover] {
+    inset: auto;
+    margin: 4px 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.sb-open-tabs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sb-open-tabs-header {
+  padding: var(--space-4) var(--space-8);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--sb-muted);
+  user-select: none;
+}
+
+.sb-open-tabs-empty {
+  padding: var(--space-8);
+  font-size: var(--text-sm);
+  color: var(--sb-muted);
+  text-align: center;
+}
+
+.sb-open-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sb-open-tab-row:hover {
+  background: var(--sb-hover);
+}
+
+.sb-open-tab-row.is-active {
+  background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+}
+
+.sb-open-tab-row.is-active .sb-nav-menu-label {
+  color: var(--sb-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-open-tab-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: transparent;
+}
+
+.sb-open-tab-btn:hover {
+  background: transparent;
+}
+
+.sb-open-tab-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--sb-accent);
+}
+
+.sb-open-tab-close {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 2px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.sb-open-tab-close:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-open-tab-close:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+

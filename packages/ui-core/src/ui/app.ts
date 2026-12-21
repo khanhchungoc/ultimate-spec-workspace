@@ -15,6 +15,7 @@ import {
   type HistoryViewToggleHost,
 } from './accessHistoryPage.ts';
 import { attachNavHistoryMenu } from './navHistoryMenu.ts';
+import { attachOpenTabsMenu } from './openTabsMenu.ts';
 import type {
   AuthorUncertainty,
   ExternalChangeEvent,
@@ -702,6 +703,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
           <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
+        <button class="sb-btn sb-btn-icon" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
       </div>
@@ -858,6 +860,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const editSepEl = container.querySelector('#sb-toolbar-edit-sep') as HTMLElement | null;
   const editHostEl = container.querySelector('#sb-toolbar-edit-host') as HTMLElement;
   const settingsBtnEl = container.querySelector('#sb-settings-btn') as HTMLButtonElement;
+  const openTabsBtnEl = container.querySelector('#sb-open-tabs-btn') as HTMLButtonElement;
+  let openTabsMenu: ReturnType<typeof attachOpenTabsMenu> | null = null;
   const reviewBtnEl = container.querySelector('#sb-review-btn') as HTMLButtonElement;
   const drawerEl = container.querySelector('#sb-drawer') as HTMLElement;
   const drawerHoverZoneEl = container.querySelector('#sb-drawer-hover-zone') as HTMLElement;
@@ -10724,6 +10728,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     },
     onOpenFullHistory: () => openHistoryView(),
   });
+  if (adapter.getOpenTabs && adapter.switchToTab) {
+    openTabsBtnEl.hidden = false;
+    openTabsMenu = attachOpenTabsMenu(openTabsBtnEl, {
+      getTabs: () => adapter.getOpenTabs!(),
+      onSwitchTab: (tabId) => adapter.switchToTab!(tabId),
+      onCloseTab: adapter.closeTab ? (tabId) => adapter.closeTab!(tabId) : undefined,
+    });
+  }
   drawerBtnEl.addEventListener('click', () => {
     void toggleDrawer();
   });
@@ -13025,6 +13037,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         reviewSnipSelection.cancel();
         reviewSnipSelection = null;
         e.preventDefault();
+        return;
+      }
+      if (openTabsMenu?.isOpen()) {
+        openTabsMenu.close();
+        openTabsBtnEl.focus();
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
       if (settingsPopEl.classList.contains('open')) {

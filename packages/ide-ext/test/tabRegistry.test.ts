@@ -66,6 +66,28 @@ describe('createSpecTabRegistry', () => {
     registry.touch('p1');
     assert.deepEqual(registry.getPanelsBeyondTopN(3), ['p2']);
   });
+
+  it('assigns stable panel IDs for getId/findById and clears them on unregister', () => {
+    const registry = createSpecTabRegistry<string>();
+    registry.register('home');
+    registry.register('docA', 'c:/repo/a.md', 'a.md');
+
+    const homeId = registry.getId('home');
+    const docId = registry.getId('docA');
+    assert.ok(homeId);
+    assert.ok(docId);
+    assert.notEqual(homeId, docId);
+    assert.equal(registry.findById(homeId), 'home');
+    assert.equal(registry.findById(docId), 'docA');
+
+    // Updating the file preserves the tab ID.
+    registry.setFile('docA', 'c:/repo/b.md', 'b.md');
+    assert.equal(registry.getId('docA'), docId);
+
+    registry.unregister('docA');
+    assert.equal(registry.getId('docA'), undefined);
+    assert.equal(registry.findById(docId), undefined);
+  });
 });
 
 describe('selectReusablePanel', () => {
