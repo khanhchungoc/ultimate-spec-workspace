@@ -1,4 +1,5 @@
 import { normalizePath } from './bookmarks.ts';
+import { SEARCH_VIEW_PATH } from './search.ts';
 
 export interface AccessHistoryEntry {
   id: string;
@@ -49,7 +50,7 @@ function normalizeRelPath(p: string): string {
 }
 
 function isIgnoredPath(path: string): boolean {
-  return !path || path === HISTORY_VIEW_PATH;
+  return !path || path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH;
 }
 
 function createEntryId(entries: readonly AccessHistoryEntry[], now: number): string {

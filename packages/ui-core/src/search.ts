@@ -170,6 +170,12 @@ export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
 export const MAX_SEARCH_FILES = 10_000;
 /** Largest single file read by a text search (larger files are skipped). */
 export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
+/** Virtual route path for the full-screen Search page inside the main reading area. */
+export const SEARCH_VIEW_PATH = '__sb_search__';
+/** Maximum text hits requested by the full-screen Search page. */
+export const FULL_SEARCH_TEXT_LIMIT = 200;
+/** Default text hits shown per file before expanding. */
+export const TEXT_GROUP_COLLAPSED_LIMIT = 3;
 
 /** True when `filePath` has an extension in `SPEC_SEARCH_EXTENSIONS`. */
 export function isSpecSearchFile(filePath: string): boolean {
@@ -616,3 +622,69 @@ export function extractHeadingsFromMarkdown(path: string, markdown: string): Sea
 
   return headings;
 }
+
+export interface TextFileGroup {
+  path: string;
+  label: string;
+  detail?: string;
+  score: number;
+  hits: SuggestItem[];
+}
+
+/**
+ * Group raw full-text hits by workspace-relative file path.
+ * File groups sort by their highest-scoring hit descending (path ascending on ties);
+ * hits inside each file sort by line number ascending for natural reading order.
+ */
+export function groupTextHitsByFile(
+  hits: readonly TextHit[],
+  query: string,
+  opts: { scope?: SearchScope; withinPath?: string } = {}
+): TextFileGroup[] {
+  const q = query.trim();
+  if (!q || hits.length === 0) return [];
+  const scope = opts.scope ?? 'spec';
+  const withinPath = opts.withinPath;
+  const byPath = new Map<string, TextFileGroup>();
+
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (!isSearchableInScope(hit.path, scope) || !isWithinSearchPath(hit.path, withinPath)) continue;
+    const snippetMatch = fuzzyScore(q, hit.snippet);
+    const score = snippetMatch ? snippetMatch.score : Math.max(1, hits.length - i);
+    const item: SuggestItem = {
+      group: 'text',
+      id: `text:${hit.path}:${hit.line}`,
+      label: hit.snippet.trim(),
+      detail: `${hit.path}:${hit.line}`,
+      path: hit.path,
+      kind: 'file',
+      headingSlug: hit.headingSlug,
+      line: hit.line,
+      score,
+    };
+
+    let group = byPath.get(hit.path);
+    if (!group) {
+      group = {
+        path: hit.path,
+        label: basenameOf(hit.path),
+        detail: dirnameOf(hit.path),
+        score,
+        hits: [item],
+      };
+      byPath.set(hit.path, group);
+    } else {
+      group.hits.push(item);
+      if (score > group.score) group.score = score;
+    }
+  }
+
+  const groups = Array.from(byPath.values());
+  for (const group of groups) {
+    group.hits.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  }
+  groups.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
+  return groups;
+}
+
