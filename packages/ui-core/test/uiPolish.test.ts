@@ -368,7 +368,7 @@ test('citation mode clips expanded tray text, frames tab and sidebar, and toggle
   assert.match(reviewCss, /\.sb-review-composer\s*\{[\s\S]*position:\s*absolute;/);
   assert.match(reviewCss, /\.sb-root\.sb-review-mode\s+\.sb-drawer\.open/);
   assert.match(fbViewTs, /rootEl\.classList\.toggle\('sb-review-mode',\s*active\)/);
-  assert.match(appTs, /on \? 'Exit Citation' : 'Cite for Chat'/);
+  assert.match(appTs, /on \? 'Exit Citation' : 'Chat Citation'/);
   assert.doesNotMatch(reviewTrayTs, /Send to Chat/);
   assert.match(reviewTrayTs, /'Add to Chat'/);
   assert.match(fbTs, /reviewAddBtnHtml\(n\.path,\s*true\)/);
@@ -526,3 +526,27 @@ test('pickCrumbTail keeps the whole path when it fits and otherwise the longest 
   assert.equal(pickCrumbTail(6, (t) => t !== null && t <= 3), 3);
   assert.equal(pickCrumbTail(6, () => false), 1);
 });
+
+test('navbar uses Chat Citation label, address bar reveals copy button on hover, and bottom sheet enhances wireframe and Gherkin blocks', () => {
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
+
+  assert.match(appTs, /id="sb-review-btn"[\s\S]*?<span>Chat Citation<\/span>/);
+  assert.match(appTs, /on \? 'Exit Citation' : 'Chat Citation'/);
+  assert.match(navCss, /\.sb-addr-hint-slot\s*\{[\s\S]*?display:\s*inline-grid;/);
+  assert.match(navCss, /\.sb-addr-field:hover\s+\.sb-addr-copy:not\(\[hidden\]\)/);
+  assert.match(appTs, /afterRender:\s*\(bodyEl,\s*markdown,\s*targetPath\)\s*=>\s*\{[\s\S]*?enhancePreviewCodeBlocks\(bodyEl,\s*markdown,\s*targetPath\);/);
+  assert.match(appTs, /function enhancePreviewCodeBlocks[\s\S]*?isGherkinBlock[\s\S]*?isWireframeCodeBlock/);
+});
+
+test('browsing history rows left-align with flex-direction row and navbar pills move into top-down toast stack', () => {
+  const historyCss = readFileSync(new URL('../src/styles/access-history.css', import.meta.url), 'utf8');
+  const specCss = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  const appTs = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+
+  assert.match(historyCss, /\.sb-history-page \.sb-history-row\s*\{[\s\S]*?flex-direction:\s*row;/);
+  assert.match(appTs, /class="sb-toast-stack" id="sb-toast-stack"[\s\S]*?id="sb-file-activity"[\s\S]*?id="sb-readonly-badge"[\s\S]*?id="sb-save-status"/);
+  assert.match(specCss, /\.sb-toast-stack\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(specCss, /@keyframes sbToastSlideDown/);
+});
+

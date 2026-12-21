@@ -32,6 +32,7 @@ export interface AddressBarHost {
   onOpenPath(path: string): void;
   onFullSearch?(query: string): void;
   onToggleBookmark(): void;
+  onCopyPath?(path: string): void;
   onGoHome?(): void;
 }
 
@@ -360,7 +361,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, headings, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
+    `<span class="sb-addr-hint-slot">` +
     `<kbd class="sb-addr-shortcut" aria-hidden="true">Ctrl+L</kbd>` +
+    `<button type="button" class="sb-addr-copy" aria-label="Copy address" title="Copy address" hidden>${iconSvg('copy', 14)}</button>` +
+    `</span>` +
     `<button type="button" class="sb-addr-clear" aria-label="Clear search" title="Clear" hidden>×</button>` +
     `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
     `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
@@ -370,6 +374,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const fieldEl = el.querySelector('.sb-addr-field') as HTMLElement;
   const inputEl = el.querySelector('.sb-addr-input') as HTMLInputElement;
   const shortcutEl = el.querySelector('.sb-addr-shortcut') as HTMLElement | null;
+  const copyBtn = el.querySelector('.sb-addr-copy') as HTMLButtonElement | null;
   const clearBtn = el.querySelector('.sb-addr-clear') as HTMLButtonElement;
   const bookmarkBtn = el.querySelector('.sb-addr-bookmark') as HTMLButtonElement;
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
@@ -389,6 +394,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let folderLoadSeq = 0;
   let activeIndex = -1;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
   let status: SearchStatus = 'idle';
   let selectOnMouseUp = false;
@@ -397,6 +403,11 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function syncClearBtn() {
     clearBtn.hidden = !(isOpen && activeInput === inputEl && inputEl.value.length > 0);
+  }
+
+  function syncCopyBtn() {
+    if (!copyBtn) return;
+    copyBtn.hidden = !currentPath || isOpen;
   }
 
   function syncShortcut() {
@@ -593,6 +604,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     activeInput.setAttribute('aria-expanded', 'true');
     dropdownEl.hidden = false;
     syncClearBtn();
+    syncCopyBtn();
     syncShortcut();
     refreshSuggestions(query);
   }
@@ -621,6 +633,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     dropdownEl.hidden = true;
     activate(inputEl, fieldEl);
     syncClearBtn();
+    syncCopyBtn();
     syncShortcut();
   }
 
@@ -794,6 +807,33 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     refreshSuggestions('');
   });
 
+  if (copyBtn) {
+    copyBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!currentPath) return;
+      if (host.onCopyPath) {
+        host.onCopyPath(currentPath);
+      } else {
+        void doc.defaultView?.navigator?.clipboard?.writeText?.(currentPath).catch(() => {});
+      }
+      if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+      copyBtn.setAttribute('data-copied', 'true');
+      copyBtn.title = 'Copied';
+      copyBtn.innerHTML = iconSvg('check', 14);
+      copyResetTimer = setTimeout(() => {
+        copyResetTimer = null;
+        if (!copyBtn.isConnected) return;
+        copyBtn.removeAttribute('data-copied');
+        copyBtn.title = 'Copy address';
+        copyBtn.innerHTML = iconSvg('copy', 14);
+      }, 1500);
+    });
+  }
+
   /**
    * Give inputs inside `root` (matching `selector`) the same suggestions, shown right under the
    * input's parent box. Delegated, so inputs that are re-rendered later keep working.
@@ -953,6 +993,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     fieldResizeObserver.observe(fieldEl);
   }
   syncShortcut();
+  syncCopyBtn();
 
   return {
     el,
@@ -962,6 +1003,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         inputEl.value = path;
       }
       syncClearBtn();
+      syncCopyBtn();
       syncShortcut();
     },
     setBookmarked(bookmarked, visible) {
@@ -983,6 +1025,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     close,
     destroy() {
       clearPendingSearch();
+      if (copyResetTimer !== null) {
+        clearTimeout(copyResetTimer);
+        copyResetTimer = null;
+      }
       fieldResizeObserver?.disconnect();
       dropdownEl.removeEventListener?.('wheel', onDropdownWheel);
       doc.removeEventListener('pointerdown', onDocPointerDown);
