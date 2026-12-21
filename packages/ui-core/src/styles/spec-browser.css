@@ -2276,9 +2276,53 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-fb-drill-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 2px;
   min-width: 0;
+}
+
+.sb-fb-drill-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 2px;
+  min-width: 0;
+}
+
+.sb-fb-drill-bar.has-close .sb-fb-drill-grid {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-home {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-ancestors {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-split-close {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-back {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.sb-fb-drill-grid .sb-fb-drill-current {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-self: start;
+}
+
+.sb-fb-drill-root {
+  max-width: 96px;
 }
 
 .sb-fb-drill-back {
@@ -2286,7 +2330,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  width: 20px;
   height: 20px;
   padding: 0;
   border: 0;
@@ -2294,10 +2338,14 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   background: transparent;
   color: var(--sb-fg);
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.sb-fb-drill-back:hover:not(:disabled) {
-  background: var(--sb-hover);
+.sb-fb-drill-back:hover:not(:disabled),
+.sb-fb-drill-back:focus-visible:not(:disabled) {
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  outline: none;
 }
 
 .sb-fb-drill-back:disabled {
@@ -2356,7 +2404,24 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  padding: 1px 3px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sb-fb-drill-home:hover:not(.is-current),
+.sb-fb-drill-home:focus-visible:not(.is-current) {
+  background: var(--sb-accent);
+  color: var(--sb-accent-fg);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-fb-drill-back,
+  .sb-fb-drill-home {
+    transition: none;
+  }
 }
 
 .sb-fb-drill-sep {

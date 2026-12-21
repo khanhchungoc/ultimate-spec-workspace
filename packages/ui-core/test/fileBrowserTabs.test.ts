@@ -1317,14 +1317,25 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   const treeEl = (browser.el as unknown as DomStub).querySelector('.sb-tree')!;
   browser.revealFolder('app-source/.workspace/demo-shop-project-base/specs/user-stories/published/100001-search-complete');
 
-  // Without layout (test stub) the whole path is shown; collapsing needs real measurements.
-  assert.ok(treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]'));
-  assert.ok(treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source"]'));
+  // Deep path renders the aligned 2-row grid with Home in row 1, Back in row 2, and root folder first.
+  const barEl = treeEl.querySelector('.sb-fb-drill-bar.is-two-row');
+  assert.ok(barEl);
+  const gridEl = barEl!.querySelector('.sb-fb-drill-grid');
+  assert.ok(gridEl);
+  assert.ok(gridEl!.querySelector('.sb-fb-drill-home[data-drill-nav=""]'));
+  assert.ok(gridEl!.querySelector('.sb-fb-drill-back[data-drill-back="1"]'));
+  const ancestorsEl = gridEl!.querySelector('.sb-fb-drill-ancestors');
+  assert.ok(ancestorsEl);
+  assert.ok(ancestorsEl!.querySelector('.sb-fb-drill-root[data-drill-nav="app-source"]'));
   assert.equal(treeEl.querySelector('[data-drill-ellipsis="1"]'), null);
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '100001-search-complete');
   const midCrumb = treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace"]')!;
   treeEl.fire('click', { target: midCrumb });
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '.workspace');
+  // Navigating to root collapses back to the compact single-row bar.
+  const homeBtn = treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]')!;
+  treeEl.fire('click', { target: homeBtn });
+  assert.ok(treeEl.querySelector('.sb-fb-drill-bar.is-single-row'));
 });
 
 test('split sidebar opens a second independent folder pane via middle-click, context menu, and closes cleanly', async () => {
@@ -1356,7 +1367,7 @@ test('split sidebar opens a second independent folder pane via middle-click, con
     readText: async () => '',
     open: (p) => opened.push(p),
     saveExpandedDirs: () => {},
-    fileOp: async () => ({ ok: true }),
+    fileOp: async () => ({ ok: true, paths: [] }),
   });
   await browser.reload();
   const root = browser.el as unknown as DomStub;
