@@ -326,6 +326,8 @@ function createTreeHarness(
   const opened: string[] = [];
   const openedInNewTab: string[] = [];
   const searched: string[] = [];
+  const split: string[] = [];
+  const removedWorkspaceFolders: string[] = [];
 
   return import('../src/ui/fileManage.ts').then(({ attachFileManagement }) => {
     let active = 'spec.md';
@@ -347,6 +349,8 @@ function createTreeHarness(
       open: (p) => { opened.push(p); },
       openInNewTab: withOpenInNewTab ? (p) => { openedInNewTab.push(p); } : undefined,
       onSearchFolder: (p) => { searched.push(p); },
+      onSplitFolder: (p) => { split.push(p); },
+      onRemoveWorkspaceFolder: (p) => { removedWorkspaceFolders.push(p); },
       nativeContextMenu,
       canReveal,
       getWorkspaceRoot: workspaceRoot !== undefined ? () => workspaceRoot : undefined,
@@ -379,6 +383,8 @@ function createTreeHarness(
       opened,
       openedInNewTab,
       searched,
+      split,
+      removedWorkspaceFolders,
     };
   });
 }
@@ -427,6 +433,7 @@ test('nativeContextMenu stamps vscodeContext on right-click mousedown and lets c
     webviewSection: 'row',
     targetPath: 'docs',
     isDir: true,
+    isRootDir: true,
     multiSelect: false,
     preventDefaultContextMenuItems: true,
   });
@@ -500,6 +507,22 @@ test('searchFolder menu action searches folders only', async () => {
   h.ctrl.runMenuAction('searchFolder', 'docs/a.md');
   h.ctrl.runMenuAction('searchFolder', null);
   assert.deepEqual(h.searched, ['docs']);
+});
+
+test('splitFolder menu action splits folders only', async () => {
+  const h = await createTreeHarness(true);
+  h.ctrl.runMenuAction('splitFolder', 'docs');
+  h.ctrl.runMenuAction('splitFolder', 'docs/a.md');
+  h.ctrl.runMenuAction('splitFolder', null);
+  assert.deepEqual(h.split, ['docs']);
+});
+
+test('removeWorkspaceFolder menu action runs for root folders only', async () => {
+  const h = await createTreeHarness(true);
+  h.ctrl.runMenuAction('removeWorkspaceFolder', 'docs');
+  h.ctrl.runMenuAction('removeWorkspaceFolder', 'docs/a.md');
+  h.ctrl.runMenuAction('removeWorkspaceFolder', null);
+  assert.deepEqual(h.removedWorkspaceFolders, ['docs']);
 });
 
 test('openInNewTab menu action opens files only and falls back to open when omitted', async () => {

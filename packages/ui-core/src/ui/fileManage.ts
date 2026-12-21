@@ -197,6 +197,8 @@ export type FileMenuAction =
   | 'copyRelativePath'
   | 'bookmark'
   | 'searchFolder'
+  | 'splitFolder'
+  | 'removeWorkspaceFolder'
   | 'initGit'
   | 'reveal'
   | 'rename'
@@ -224,6 +226,10 @@ export interface FileManageContext {
   onBookmark?: (path: string, kind: 'file' | 'dir') => void;
   /** Limit the address-bar search to a folder. */
   onSearchFolder?: (dirPath: string) => void;
+  /** Open a folder in a split pane inside the sidebar. */
+  onSplitFolder?: (dirPath: string) => void;
+  /** Remove a root parent folder from the workspace. */
+  onRemoveWorkspaceFolder?: (dirPath: string) => void;
   isDirGitTracked?: (dirPath: string) => boolean;
   onInitGit?: (dirPath: string) => void;
   /** Check whether a path is currently hidden by the user. */
@@ -630,6 +636,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     searchFolder: (row: Row) => {
       if (row.isDir) ctx.onSearchFolder?.(row.path);
     },
+    splitFolder: (row: Row) => {
+      if (row.isDir) ctx.onSplitFolder?.(row.path);
+    },
+    removeWorkspaceFolder: (row: Row) => {
+      if (row.isDir && !row.path.includes('/')) ctx.onRemoveWorkspaceFolder?.(row.path);
+    },
     initGit: (row: Row) => {
       if (row.isDir) ctx.onInitGit?.(row.path);
     },
@@ -710,7 +722,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (!many) {
         const groupStart = items.length;
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
+        if (ctx.onSplitFolder && row.isDir) items.push({ label: 'Open in Split View', icon: 'split-vertical', run: () => actions.splitFolder(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
+        if (ctx.onRemoveWorkspaceFolder && row.isDir && !row.path.includes('/')) {
+          items.push({ label: 'Remove Folder from Workspace', icon: 'folder-minus', run: () => actions.removeWorkspaceFolder(row) });
+        }
         if (ctx.onInitGit && row.isDir && ctx.isDirGitTracked && !ctx.isDirGitTracked(row.path)) {
           items.push({ label: 'Turn on Version History', icon: 'git-branch', run: () => actions.initGit(row) });
         }
@@ -838,6 +854,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'duplicate':
       case 'bookmark':
       case 'searchFolder':
+      case 'splitFolder':
+      case 'removeWorkspaceFolder':
       case 'initGit':
       case 'reveal':
       case 'rename':
@@ -865,6 +883,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       webviewSection: 'row',
       targetPath: row.path,
       isDir: row.isDir,
+      ...(row.isDir && !row.path.includes('/') ? { isRootDir: true } : {}),
       ...(row.isDir && ctx.isDirGitTracked ? { isGitTracked: ctx.isDirGitTracked(row.path) } : {}),
       ...(ctx.isPathHidden ? { isUserHidden: ctx.isPathHidden(row.path) } : {}),
       multiSelect: selection.size > 1,

@@ -167,6 +167,14 @@
         "title": "Search in This Folder"
       },
       {
+        "command": "baSpecBrowser.ctx.splitFolder",
+        "title": "Open in Split View"
+      },
+      {
+        "command": "baSpecBrowser.ctx.removeWorkspaceFolder",
+        "title": "Remove Folder from Workspace"
+      },
+      {
         "command": "baSpecBrowser.ctx.initGit",
         "title": "Turn on Version History"
       },
@@ -257,6 +265,16 @@
           "command": "baSpecBrowser.ctx.bookmark",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && !multiSelect",
           "group": "4_reveal@2"
+        },
+        {
+          "command": "baSpecBrowser.ctx.splitFolder",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect",
+          "group": "0_open@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.removeWorkspaceFolder",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && isRootDir && !multiSelect",
+          "group": "5_modify@0"
         },
         {
           "command": "baSpecBrowser.ctx.searchFolder",
@@ -351,6 +369,14 @@
         },
         {
           "command": "baSpecBrowser.ctx.searchFolder",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.splitFolder",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.removeWorkspaceFolder",
           "when": "false"
         },
         {

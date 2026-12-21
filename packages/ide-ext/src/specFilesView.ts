@@ -30,6 +30,8 @@ const MENU_ACTIONS = [
   'reveal',
   'bookmark',
   'searchFolder',
+  'splitFolder',
+  'removeWorkspaceFolder',
   'initGit',
   'rename',
   'delete',
