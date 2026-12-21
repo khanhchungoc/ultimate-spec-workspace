@@ -1,6 +1,7 @@
 import { mountSpecBrowser, showConfirmDialog } from '../../ui-core/src/index.ts';
 import { createFsAccessStore } from './fsAccessStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
+import { createWebOpenTabs } from './openTabs.ts';
 import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
 
 const SETTINGS_KEY = 'ultimate-spec-browser.settings';
@@ -96,8 +97,16 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
     showingFile: (file) => {
       document.title = file ? `${file.split('/').pop()} · Ultimate Spec Browser` : 'Ultimate Spec Browser';
       if (readAddress().path !== file) history.pushState(null, '', addressFor(file));
+      openTabs.setActivePath(file);
     },
-    openTab: (file, slug) => void window.open(addressFor(file, slug), '_blank', 'noopener,noreferrer'),
+    openTab: (file, slug) => {
+      const ref = window.open(addressFor(file, slug), '_blank');
+      openTabs.registerOpenedWindow(file, ref);
+    },
+    getOpenTabs: () => openTabs.getTabs(),
+    switchToTab: (tabId) => openTabs.switchToTab(tabId),
+    closeTab: (tabId) => openTabs.closeTab(tabId),
+    onDirtyChange: (path, dirty) => openTabs.setDirty(path, dirty),
     openRaw: (name, bytes) => {
       const url = blobUrl(name, bytes, true);
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -161,6 +170,10 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
       });
     },
   };
+  const openTabs = createWebOpenTabs({
+    onNavigate: (path) => adapter.navigate(path, null),
+  });
+  window.addEventListener('pagehide', () => openTabs.destroy());
   const adapter = createWebAdapter(createFsAccessStore(folder), env);
   mountSpecBrowser(appEl, adapter);
 

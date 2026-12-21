@@ -4,6 +4,7 @@ import type {
   FileOp,
   FileOpResult,
   FileTreeNode,
+  OpenTabItem,
   ReviewedScanResult,
   StorageAdapter,
   UserSettings,
@@ -93,6 +94,11 @@ export interface WebHostEnv {
   showingFile(path: string): void;
   /** Open a file in another browser tab of this site. */
   openTab(path: string, headingSlug: string | null): void;
+  /** Optional open tabs switcher hooks. */
+  getOpenTabs?(): OpenTabItem[] | Promise<OpenTabItem[]>;
+  switchToTab?(tabId: string): void | Promise<void>;
+  closeTab?(tabId: string): void | Promise<void>;
+  onDirtyChange?(path: string, dirty: boolean): void;
   /** Hand a file to the browser to show or download (PDF, Word...). */
   openRaw(name: string, bytes: Uint8Array): void;
   /** Open an external http(s)/mailto URL in a new browser tab. */
@@ -618,6 +624,28 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       if (isSpecBrowserFile(path)) env.openTab(path, headingSlug ?? null);
       else env.openRaw(baseName(path), await store.readBytes(path));
     },
+    ...(env.getOpenTabs && env.switchToTab
+      ? {
+          getOpenTabs: async () => env.getOpenTabs!(),
+          switchToTab: async (tabId: string) => {
+            await env.switchToTab!(tabId);
+          },
+          ...(env.closeTab
+            ? {
+                closeTab: async (tabId: string) => {
+                  await env.closeTab!(tabId);
+                },
+              }
+            : {}),
+        }
+      : {}),
+    ...(env.onDirtyChange
+      ? {
+          dirtyStateChanged(state) {
+            env.onDirtyChange!(state.path ? inside(state.path) : '', state.dirty);
+          },
+        }
+      : {}),
     async consumeInitialHeading(rel) {
       if (!pendingHeading || pendingHeading.path !== normalizePath(rel)) return null;
       const slug = pendingHeading.slug;

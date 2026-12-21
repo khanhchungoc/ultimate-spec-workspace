@@ -13,6 +13,8 @@ export interface SpecTabRegistry<TPanel> {
   findByFile(fsKey: string): TPanel | undefined;
   getFile(panel: TPanel): SpecTabEntry | undefined;
   getAllPanels(): TPanel[];
+  getId(panel: TPanel): string | undefined;
+  findById(id: string): TPanel | undefined;
 }
 
 /**
@@ -22,6 +24,18 @@ export interface SpecTabRegistry<TPanel> {
 export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
   const panelToFile = new Map<TPanel, SpecTabEntry>();
   const fileToPanel = new Map<string, TPanel>();
+  const panelToId = new Map<TPanel, string>();
+  const idToPanel = new Map<string, TPanel>();
+  let nextId = 1;
+
+  function ensureId(panel: TPanel): string {
+    const existing = panelToId.get(panel);
+    if (existing) return existing;
+    const id = `spec-tab-${nextId++}`;
+    panelToId.set(panel, id);
+    idToPanel.set(id, panel);
+    return id;
+  }
 
   function deleteFileMapping(panel: TPanel): void {
     const existing = panelToFile.get(panel);
@@ -34,6 +48,7 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
 
   return {
     register(panel: TPanel, fsKey?: string, relPath?: string): void {
+      ensureId(panel);
       if (fsKey) {
         this.setFile(panel, fsKey, relPath ?? '');
       } else if (!panelToFile.has(panel)) {
@@ -43,6 +58,7 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
     },
 
     setFile(panel: TPanel, fsKey: string, relPath: string): void {
+      ensureId(panel);
       if (!fsKey) {
         this.clearFile(panel);
         return;
@@ -56,12 +72,18 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
     },
 
     clearFile(panel: TPanel): void {
+      ensureId(panel);
       deleteFileMapping(panel);
       panelToFile.set(panel, { fsKey: '', relPath: '' });
     },
 
     unregister(panel: TPanel): void {
       deleteFileMapping(panel);
+      const id = panelToId.get(panel);
+      if (id) {
+        panelToId.delete(panel);
+        idToPanel.delete(id);
+      }
     },
 
     touch(panel: TPanel): void {
@@ -91,6 +113,15 @@ export function createSpecTabRegistry<TPanel>(): SpecTabRegistry<TPanel> {
 
     getAllPanels(): TPanel[] {
       return Array.from(panelToFile.keys());
+    },
+
+    getId(panel: TPanel): string | undefined {
+      return panelToId.get(panel);
+    },
+
+    findById(id: string): TPanel | undefined {
+      if (!id) return undefined;
+      return idToPanel.get(id);
     },
   };
 }
