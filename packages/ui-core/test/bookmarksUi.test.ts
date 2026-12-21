@@ -1258,4 +1258,54 @@ test('createBookmarksPane in pinnedMode expands folders, opens files, moves on f
   assert.deepEqual(pinned, [{ paths: ['draft.md'], targetFolderId: undefined }]);
 });
 
+test('createAddressBar copy button shows when path is set, hides while open, and copies current path', () => {
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const copied: string[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+    onCopyPath: (path) => copied.push(path),
+  });
+  const el = bar.el as unknown as StubEl;
+  const copyBtn = el.querySelector('.sb-addr-copy');
+  assert.ok(copyBtn);
+  assert.equal(copyBtn.hidden, true);
+
+  bar.setPath('specs/auth/login.md');
+  assert.equal(copyBtn.hidden, false);
+
+  let prevented = false;
+  let stopped = false;
+  copyBtn.fire('mousedown', {
+    preventDefault() { prevented = true; },
+    stopPropagation() { stopped = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+
+  let clickStopped = false;
+  copyBtn.fire('click', {
+    stopPropagation() { clickStopped = true; },
+  });
+  assert.equal(clickStopped, true);
+  assert.deepEqual(copied, ['specs/auth/login.md']);
+  assert.equal(copyBtn.attrs.get('data-copied'), 'true');
+  assert.equal(copyBtn.title, 'Copied');
+
+  bar.focus();
+  assert.equal(copyBtn.hidden, true);
+  bar.close();
+  assert.equal(copyBtn.hidden, false);
+
+  bar.setPath('');
+  assert.equal(copyBtn.hidden, true);
+  bar.destroy();
+});
+
 

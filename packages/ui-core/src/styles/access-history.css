@@ -240,6 +240,7 @@
 
 .sb-history-page .sb-history-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: var(--space-4);
   width: 100%;

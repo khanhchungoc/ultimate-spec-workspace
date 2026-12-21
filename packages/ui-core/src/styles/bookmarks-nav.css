@@ -163,6 +163,81 @@
   outline-offset: -1px;
 }
 
+.sb-addr-hint-slot {
+  flex: none;
+  display: inline-grid;
+  align-items: center;
+  justify-items: end;
+}
+
+.sb-addr-hint-slot > .sb-addr-shortcut,
+.sb-addr-hint-slot > .sb-addr-copy {
+  grid-area: 1 / 1;
+}
+
+.sb-addr-hint-slot:not(:has(> :not([hidden]))),
+.sb-addr-bar.is-open .sb-addr-hint-slot {
+  display: none;
+}
+
+.sb-addr-copy {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+
+.sb-addr-copy[hidden] {
+  display: none;
+}
+
+.sb-addr-copy:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-addr-copy[data-copied="true"] {
+  color: var(--sb-accent);
+}
+
+.sb-addr-copy:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+@media (hover: hover) {
+  .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]) {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-copy:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-copy:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-copy:focus-visible:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-copy[data-copied="true"]:not([hidden]) {
+    opacity: 1;
+  }
+
+  .sb-addr-bar:not(.is-open) .sb-addr-field:hover:has(.sb-addr-copy:not([hidden])) .sb-addr-shortcut,
+  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within:has(.sb-addr-copy:not([hidden])) .sb-addr-shortcut,
+  .sb-addr-bar:not(.is-open) .sb-addr-field:has(.sb-addr-copy:focus-visible:not([hidden])) .sb-addr-shortcut,
+  .sb-addr-bar:not(.is-open) .sb-addr-field:has(.sb-addr-copy[data-copied="true"]:not([hidden])) .sb-addr-shortcut {
+    visibility: hidden;
+  }
+}
+
+.sb-addr-bar.is-open .sb-addr-copy {
+  display: none;
+}
+
 .sb-addr-bookmark {
   appearance: none;
   flex: none;

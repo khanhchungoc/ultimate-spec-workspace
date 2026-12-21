@@ -682,13 +682,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <div class="sb-addr-slot" id="sb-addr-slot"></div>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
-        <span class="sb-file-activity" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
-        ${
-          adapter.capabilities.readOnly
-            ? `<span class="sb-readonly-badge" id="sb-readonly-badge" role="status" title="Workspace is opened in read-only mode" style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;border:1px solid var(--sb-border);color:var(--sb-muted);background:var(--sb-surface);white-space:nowrap;">Read-only</span>`
-            : ''
-        }
-        <span class="sb-save-status" id="sb-save-status" role="status" aria-live="polite"></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
@@ -700,10 +693,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
           <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
+          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Chat Citation</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
+      </div>
+      <div class="sb-toast-stack" id="sb-toast-stack">
+        <span class="sb-file-activity sb-toast-pill" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
+        ${
+          adapter.capabilities.readOnly
+            ? `<span class="sb-readonly-badge sb-toast-pill" id="sb-readonly-badge" role="status" title="Workspace is opened in read-only mode">Read-only</span>`
+            : ''
+        }
+        <span class="sb-save-status sb-toast-pill" id="sb-save-status" role="status" aria-live="polite"></span>
       </div>
       <div class="sb-drawer-hover-zone" id="sb-drawer-hover-zone" aria-hidden="true"></div>
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
@@ -1417,6 +1419,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: (typedPath) => openTypedPath(typedPath),
     onToggleBookmark: () => toggleCurrentPageBookmark(),
+    onCopyPath: (path) => {
+      void adapter.copyToClipboard(path, path);
+      flashStatus('Copied address');
+    },
     onGoHome: () => {
       void loadFile('');
     },
@@ -2419,6 +2425,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     afterRender: (bodyEl, markdown, targetPath) => {
       sizePreviewTables(bodyEl, markdown);
       enhanceInlineImages(bodyEl, targetPath);
+      enhancePreviewCodeBlocks(bodyEl, markdown, targetPath);
     },
     onOpenInTab: (relPath, headingSlug) => openLinkedPath(relPath, headingSlug),
     onOpenExternalUrl: adapter.openExternalUrl
@@ -4831,6 +4838,154 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         ths[c].style.minWidth = `${w}px`;
       });
       tableEl.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+    });
+  }
+
+  function enhancePreviewCodeBlocks(bodyEl: HTMLElement, markdown: string, targetPath?: string) {
+    const codeBlocks = parseSpecBlocks(markdown).filter((b) => b.type === 'code');
+    const pres = Array.from(bodyEl.querySelectorAll<HTMLElement>('pre.spec-code'));
+    pres.forEach((pre, i) => {
+      const block = codeBlocks[i];
+      const wrapper = pre.closest('.sb-block') as HTMLElement | null;
+      if (!block || !wrapper) return;
+      const rawCode = block.value ?? '';
+
+      if (isGherkinBlock(rawCode, block.lang)) {
+        const parsedGh = parseGherkinToTable(rawCode);
+        let isTableMode = false;
+
+        const buildActionsBar = () => {
+          const bar = document.createElement('div');
+          bar.className = 'sb-gherkin-actions';
+          if (parsedGh.scenarios.length > 0) {
+            const modeBtn = document.createElement('button');
+            modeBtn.type = 'button';
+            modeBtn.className = 'sb-btn sb-btn-compact sb-gherkin-mode-btn';
+            modeBtn.textContent = isTableMode ? 'Gherkin' : 'Table';
+            modeBtn.title = isTableMode ? 'Switch to Gherkin steps view' : 'Switch to AC | Given | When | Then table';
+            modeBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              isTableMode = !isTableMode;
+              renderPreviewGherkin();
+            });
+            bar.appendChild(modeBtn);
+          }
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'sb-btn sb-btn-compact sb-btn-icon sb-gherkin-copy-btn';
+          copyBtn.title = 'Copy Gherkin';
+          copyBtn.setAttribute('aria-label', 'Copy Gherkin');
+          copyBtn.innerHTML = iconSvg('copy', 13);
+          copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (adapter.copyToClipboard) void adapter.copyToClipboard(rawCode, 'Gherkin copied');
+            else void navigator.clipboard?.writeText(rawCode);
+            flashStatus('Copied Gherkin');
+          });
+          bar.appendChild(copyBtn);
+          return bar;
+        };
+
+        const renderPreviewGherkin = () => {
+          if (isTableMode && parsedGh.scenarios.length > 0) {
+            const tableBlock: SpecBlock = {
+              id: block.id,
+              type: 'table',
+              startLine: block.startLine,
+              endLine: block.endLine,
+              raw: block.raw,
+              table: parsedGh.table,
+            };
+            wrapper.classList.add('sb-gherkin-table-wrap');
+            wrapper.innerHTML = renderBlockHtml(tableBlock);
+            wrapper.appendChild(buildActionsBar());
+            enhanceInlineImages(wrapper, targetPath);
+            wrapper.querySelectorAll<HTMLAnchorElement>('a[href^="#gh-table:"]').forEach((link) => {
+              link.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              });
+            });
+          } else {
+            wrapper.classList.remove('sb-gherkin-table-wrap');
+            wrapper.innerHTML = renderBlockHtml(block);
+            const ghPre = wrapper.querySelector('pre.spec-code.spec-gherkin') as HTMLElement | null;
+            if (ghPre) ghPre.appendChild(buildActionsBar());
+          }
+        };
+
+        renderPreviewGherkin();
+      } else if (isWireframeCodeBlock(rawCode, block.lang)) {
+        let isRawMode = false;
+
+        const buildWireframeActionsBar = () => {
+          const bar = document.createElement('div');
+          bar.className = 'sb-wireframe-actions';
+          const modeBtn = document.createElement('button');
+          modeBtn.type = 'button';
+          modeBtn.className = 'sb-btn sb-btn-compact sb-wireframe-mode-btn';
+          modeBtn.textContent = isRawMode ? 'Preview' : 'ASCII';
+          modeBtn.title = isRawMode ? 'Switch to wireframe preview' : 'Switch to raw ASCII view';
+          modeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            isRawMode = !isRawMode;
+            renderPreviewWireframe();
+          });
+          bar.appendChild(modeBtn);
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'sb-btn sb-btn-compact sb-btn-icon sb-wireframe-copy-btn';
+          copyBtn.title = 'Copy SVG';
+          copyBtn.setAttribute('aria-label', 'Copy SVG');
+          copyBtn.innerHTML = iconSvg('copy', 13);
+          copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const palette = resolveWireframePalette(resolveEffectiveTheme(), getComputedStyle(wrapper));
+            const { svg } = renderWireframeSvg(rawCode, { palette });
+            if (!svg) return;
+            if (adapter.copyToClipboard) void adapter.copyToClipboard(svg, 'SVG copied');
+            else void navigator.clipboard?.writeText(svg);
+            flashStatus('Copied SVG');
+          });
+          bar.appendChild(copyBtn);
+          return bar;
+        };
+
+        const renderPreviewWireframe = () => {
+          if (isRawMode) {
+            wrapper.classList.remove('sb-wireframe-wrap');
+            wrapper.innerHTML = renderBlockHtml(block);
+            const rawPre = wrapper.querySelector('pre.spec-code') as HTMLElement | null;
+            if (rawPre) {
+              rawPre.classList.add('sb-wireframe-raw');
+              rawPre.appendChild(buildWireframeActionsBar());
+            }
+          } else {
+            let svg = '';
+            try {
+              svg = renderWireframeSvg(rawCode, { theme: resolveEffectiveTheme() }).svg;
+            } catch {
+              svg = '';
+            }
+            if (svg) {
+              wrapper.classList.add('sb-wireframe-wrap');
+              const preview = document.createElement('div');
+              preview.className = 'sb-wireframe-preview';
+              const svgHost = document.createElement('div');
+              svgHost.innerHTML = svg;
+              const svgEl = svgHost.firstElementChild;
+              if (svgEl) preview.appendChild(svgEl);
+              wrapper.replaceChildren(preview, buildWireframeActionsBar());
+            } else {
+              wrapper.classList.remove('sb-wireframe-wrap');
+              wrapper.innerHTML = renderBlockHtml(block);
+            }
+          }
+        };
+
+        renderPreviewWireframe();
+      }
     });
   }
 
@@ -9963,7 +10118,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     const reviewLabelEl = reviewBtnEl.querySelector('span');
-    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Cite for Chat';
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Chat Citation';
     reviewBtnEl.title = on
       ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
       : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
