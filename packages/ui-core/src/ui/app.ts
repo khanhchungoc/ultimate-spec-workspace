@@ -53,11 +53,13 @@ import {
 } from '../bookmarks.ts';
 import {
   extractHeadingsFromMarkdown,
+  SEARCH_VIEW_PATH,
   suggest,
   type SearchHeading,
   type SuggestItem,
 } from '../search.ts';
 import { createAddressBar } from './addressBar.ts';
+import { mountSearchPage, type SearchPageController, type SearchPageState } from './searchPage.ts';
 import { findDirNode } from './treeScroll.ts';
 import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
 import { extractSelectionMarkdown } from '../markdown/selectionToMarkdown.ts';
@@ -512,6 +514,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let selectedBlockLabel = '';
   let activeHomePage: { update(data: HomePageData): void; destroy(): void } | null = null;
   let activeHistoryPage: AccessHistoryPageHandle | null = null;
+  let activeSearchPage: SearchPageController | null = null;
+  let savedSearchPageState: Partial<SearchPageState> | undefined = undefined;
+  const recentSearchQueries: string[] = [];
   let accessHistory: AccessHistoryEntry[] = [];
   let pendingBlockAnchor: BookmarkAnchor | null = null;
   let bookmarkUndoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -715,6 +720,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </div>
       <div class="sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
         <div class="sb-more-menu-list">
+          <button class="sb-more-menu-item" id="sb-search-page-btn" type="button" role="menuitem" title="Search workspace" aria-pressed="false">
+            ${iconSvg('search', 15)}
+            <span>Search</span>
+          </button>
           <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
             ${iconSvg('history', 15)}
             <span>History</span>
@@ -830,6 +839,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const navReloadBtnEl = container.querySelector('#sb-nav-reload') as HTMLButtonElement;
+  const searchPageBtnEl = container.querySelector('#sb-search-page-btn') as HTMLButtonElement;
   const accessHistoryBtnEl = container.querySelector('#sb-access-history-btn') as HTMLButtonElement;
   const exportHtmlBtnEl = container.querySelector('#sb-export-html-btn') as HTMLButtonElement;
   const importHtmlCommentsBtnEl = container.querySelector('#sb-import-html-comments-btn') as HTMLButtonElement;
@@ -1016,9 +1026,107 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
+  function recordRecentSearchQuery(raw: string) {
+    const q = raw.trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
+    const existing = recentSearchQueries.findIndex((item) => item.toLowerCase() === lower);
+    if (existing !== -1) recentSearchQueries.splice(existing, 1);
+    recentSearchQueries.unshift(q);
+    if (recentSearchQueries.length > 5) recentSearchQueries.length = 5;
+  }
+
+  function destroySearchPage() {
+    if (activeSearchPage) {
+      savedSearchPageState = activeSearchPage.getState();
+      activeSearchPage.destroy();
+      activeSearchPage = null;
+    }
+  }
+
+  function renderSearchView() {
+    addressBar.setBookmarked(false, false);
+    addressBar.setPath('');
+    filepathEl.textContent = '';
+    releaseCurrentDiagramsForNavigation();
+    docEl.style.minHeight = '';
+    lastRenderedPath = '';
+    conflictHostEl.innerHTML = '';
+    hasRightPanelContent = false;
+    activeOutlineHostEl = null;
+    activeCommentsHostEl = null;
+    openCommentsCount = 0;
+    commentsController.clearHighlights();
+    rightPanelEl.innerHTML = '';
+    applyRightPanelLayout();
+    if (activeHomePage) {
+      activeHomePage.destroy();
+      activeHomePage = null;
+    }
+    if (activeHistoryPage) {
+      activeHistoryPage.destroy();
+      activeHistoryPage = null;
+    }
+    if (activeSearchPage) {
+      activeSearchPage.update({
+        recentQueries: recentSearchQueries,
+        searchScope: settings.searchScope ?? 'spec',
+      });
+    } else {
+      activeSearchPage = mountSearchPage(
+        docEl,
+        {
+          recentQueries: recentSearchQueries,
+          searchScope: settings.searchScope ?? 'spec',
+        },
+        savedSearchPageState,
+        {
+          getSuggestions: (query, opts) =>
+            suggest(query, {
+              files: knownFiles,
+              folders: knownFolders,
+              withinPath: opts.withinPath,
+              scope: opts.scope,
+              headings: getAllCachedHeadings(),
+              recents: getRecentFilePaths(),
+              bookmarks: getResolvedBookmarksForSuggest(),
+            }),
+          searchText: adapter.searchText
+            ? (query, opts) => adapter.searchText!(query, opts)
+            : undefined,
+          getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
+          loadFolderChildren: adapter.listDir
+            ? (dirPath) => loadSearchFolderChildren(dirPath)
+            : undefined,
+          onSearchScopeChange: (scope) => {
+            settings = { ...settings, searchScope: scope };
+            void adapter.saveSettings(settings);
+          },
+          onSelect: (item) => handleAddressBarSelect(item),
+          onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
+          onCopyPath: (path) => {
+            void adapter.copyToClipboard(path, path);
+            flashStatus('Copied path');
+          },
+          onRecordQuery: (q) => recordRecentSearchQuery(q),
+          onStateChange: (next) => {
+            savedSearchPageState = next;
+          },
+          onClose: () => closeSearchView(),
+        }
+      );
+      activeSearchPage.focusSearch();
+    }
+    scheduleStickyUpdate();
+  }
+
   function updateAddressBarBookmark() {
     if (activePath === HISTORY_VIEW_PATH) {
       renderAccessHistoryView();
+      return;
+    }
+    if (activePath === SEARCH_VIEW_PATH) {
+      renderSearchView();
       return;
     }
 
@@ -1026,6 +1134,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage.destroy();
       activeHistoryPage = null;
     }
+    destroySearchPage();
 
     if (!activePath) {
       addressBar.setBookmarked(false, false);
@@ -1060,7 +1169,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recordFileAccess(relPath: string, headingSlug?: string | null) {
-    if (!relPath || relPath === HISTORY_VIEW_PATH) return;
+    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) return;
     accessHistory = recordVisit(accessHistory, { path: relPath, headingSlug: headingSlug ?? null });
     void adapter.saveAccessHistory?.(accessHistory);
     if (!activePath && activeHomePage) {
@@ -1072,7 +1181,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function markFileAccessEdited(relPath: string) {
-    if (!relPath || relPath === HISTORY_VIEW_PATH) return;
+    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) return;
     accessHistory = markVisitEdited(accessHistory, relPath);
     void adapter.saveAccessHistory?.(accessHistory);
     if (!activePath && activeHomePage) {
@@ -1080,6 +1189,40 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (activePath === HISTORY_VIEW_PATH && activeHistoryPage) {
       activeHistoryPage.update({ entries: accessHistory, knownPaths });
+    }
+  }
+
+  function openSearchView(opts?: { query?: string; withinPath?: string; recordHistory?: boolean }) {
+    if (opts?.query !== undefined || opts?.withinPath !== undefined) {
+      savedSearchPageState = {
+        query: opts.query ?? savedSearchPageState?.query ?? '',
+        withinPath: opts.withinPath ?? '',
+        activeTab: 'all',
+        expandedGroups: [],
+        expandedFolders: [],
+        collapsedTextFiles: [],
+        expandedTextFiles: [],
+        withinBackStack: [],
+      };
+      if (activeSearchPage) {
+        activeSearchPage.destroy();
+        activeSearchPage = null;
+      }
+    }
+    if (activePath === SEARCH_VIEW_PATH) {
+      renderSearchView();
+      activeSearchPage?.focusSearch();
+      return;
+    }
+    void loadFile(SEARCH_VIEW_PATH, null, { recordHistory: opts?.recordHistory });
+  }
+
+  function closeSearchView() {
+    if (activePath !== SEARCH_VIEW_PATH) return;
+    if (navHistory.canGoBack()) {
+      navigateBack();
+    } else {
+      void loadFile('', null);
     }
   }
 
@@ -1172,10 +1315,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }, 5000);
   }
 
-  /** Limit address-bar search to a folder and open the search dropdown. */
+  /** Open the full-screen Search page limited to a folder. */
   function searchInFolder(relPath: string) {
-    searchWithinPath = relPath;
-    addressBar.focus();
+    openSearchView({ query: '', withinPath: relPath });
   }
 
   function revealFolderPath(relPath: string) {
@@ -1362,6 +1504,28 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openLinkedPath(relPath, headingSlug);
   }
 
+  function getSearchFolderChildren(dirPath: string) {
+    const norm = normalizePath(dirPath).replace(/^\//, '');
+    const cached = lazyDirCache.get(norm);
+    if (cached) return cached;
+    const node = findDirNode(workspaceTree, norm);
+    if (!node) return [];
+    if (node.lazy && !node.children?.length) return undefined;
+    return node.children ?? [];
+  }
+
+  async function loadSearchFolderChildren(dirPath: string) {
+    const norm = normalizePath(dirPath).replace(/^\//, '');
+    const children = await adapter.listDir!(norm);
+    lazyDirCache.set(norm, children);
+    const node = findDirNode(workspaceTree, norm);
+    if (node) {
+      node.children = children;
+      node.lazy = false;
+    }
+    return children;
+  }
+
   const addressBar = createAddressBar(document, {
     getSuggestions: (query) =>
       suggest(query, {
@@ -1382,28 +1546,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onSearchWithinChange: (path) => {
       searchWithinPath = path;
     },
-    getFolderChildren: (dirPath) => {
-      const norm = normalizePath(dirPath).replace(/^\//, '');
-      const cached = lazyDirCache.get(norm);
-      if (cached) return cached;
-      const node = findDirNode(workspaceTree, norm);
-      if (!node) return [];
-      if (node.lazy && !node.children?.length) return undefined;
-      return node.children ?? [];
-    },
-    loadFolderChildren: adapter.listDir
-      ? async (dirPath) => {
-          const norm = normalizePath(dirPath).replace(/^\//, '');
-          const children = await adapter.listDir!(norm);
-          lazyDirCache.set(norm, children);
-          const node = findDirNode(workspaceTree, norm);
-          if (node) {
-            node.children = children;
-            node.lazy = false;
-          }
-          return children;
-        }
-      : undefined,
+    getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
+    loadFolderChildren: adapter.listDir ? (dirPath) => loadSearchFolderChildren(dirPath) : undefined,
     searchText: adapter.searchText
       ? async (query) => {
           const textHits = await adapter.searchText!(query, {
@@ -1422,6 +1566,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     onSelect: (item) => handleAddressBarSelect(item),
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: (typedPath) => openTypedPath(typedPath),
+    onFullSearch: (query, withinPath) => {
+      if (query.trim()) recordRecentSearchQuery(query);
+      openSearchView({ query, withinPath });
+    },
     onToggleBookmark: () => toggleCurrentPageBookmark(),
     onCopyPath: (path) => {
       void adapter.copyToClipboard(path, path);
@@ -1712,8 +1860,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       : {}),
     observeTargets: [docEl, mainLayoutEl],
   });
-  // The Home page search box shows the same suggestions, right under itself.
-  addressBar.bindSearchRoot(docEl, '[data-home-search]');
   const rightPanelEl = container.querySelector('#sb-right-panel') as HTMLElement;
   const rightPanelBtnEl = container.querySelector('#sb-right-panel-btn') as HTMLButtonElement;
   const rawDocBtnEl = container.querySelector('#sb-raw-doc-btn') as HTMLButtonElement;
@@ -1850,14 +1996,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateNavUi() {
+    const labelForNav = (p: string) =>
+      p === HISTORY_VIEW_PATH ? 'Browsing History' : p === SEARCH_VIEW_PATH ? 'Search' : p || 'Home';
     const backEntry = navHistory.peekBack();
     const forwardEntry = navHistory.peekForward();
     navBackBtnEl.disabled = !backEntry;
     navForwardBtnEl.disabled = !forwardEntry;
-    navBackBtnEl.title = backEntry ? `Back to ${backEntry.path || 'Home'} (Alt+Left)` : 'Back (Alt+Left)';
+    navBackBtnEl.title = backEntry ? `Back to ${labelForNav(backEntry.path)} (Alt+Left)` : 'Back (Alt+Left)';
     navForwardBtnEl.title = forwardEntry
-      ? `Forward to ${forwardEntry.path === HISTORY_VIEW_PATH ? 'Browsing History' : forwardEntry.path || 'Home'} (Alt+Right)`
+      ? `Forward to ${labelForNav(forwardEntry.path)} (Alt+Right)`
       : 'Forward (Alt+Right)';
+    searchPageBtnEl.setAttribute('aria-pressed', activePath === SEARCH_VIEW_PATH ? 'true' : 'false');
     accessHistoryBtnEl.setAttribute('aria-pressed', activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
 
@@ -2712,7 +2861,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function saveDirtyDiagrams(): Promise<boolean> {
     const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
     const ok = results.every(Boolean);
-    if (ok && activePath && activePath !== HISTORY_VIEW_PATH) {
+    if (ok && activePath && activePath !== HISTORY_VIEW_PATH && activePath !== SEARCH_VIEW_PATH) {
       markFileAccessEdited(activePath);
     }
     flashStatus(ok ? 'Saved' : 'Diagram not saved');
@@ -2960,6 +3109,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeHomePage = null;
     activeHistoryPage?.destroy();
     activeHistoryPage = null;
+    destroySearchPage();
     selectedBlockAnchor = null;
     selectedBlockLabel = '';
     activePath = relPath;
@@ -2982,7 +3132,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     removedNotice = null;
     renderNotices();
     collapsedHeadings.clear();
-    if (!relPath || relPath === HISTORY_VIEW_PATH) {
+    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) {
       if (options?.recordHistory !== false) navHistory.push(relPath);
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
@@ -8079,11 +8229,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderAccessHistoryView();
       return;
     }
+    if (activePath === SEARCH_VIEW_PATH) {
+      releaseCurrentDiagramsForNavigation();
+      renderSearchView();
+      return;
+    }
 
     if (activeHistoryPage) {
       activeHistoryPage.destroy();
       activeHistoryPage = null;
     }
+    destroySearchPage();
 
     if (!activePath) {
       releaseCurrentDiagramsForNavigation();
@@ -8104,6 +8260,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onOpenHistory: () => openHistoryView(),
+          onOpenSearch: () => openSearchView(),
           onSearchFolder: searchInFolder,
           onRenameBookmark: (id, name) => {
             updateBookmarkSettings((cur) => ({
@@ -9446,11 +9603,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderAccessHistoryView();
       return;
     }
+    if (activePath === SEARCH_VIEW_PATH) {
+      renderSearchView();
+      return;
+    }
 
     if (activeHistoryPage) {
       activeHistoryPage.destroy();
       activeHistoryPage = null;
     }
+    destroySearchPage();
 
     if (!activePath) {
       hostEl.hidden = true;
@@ -10603,6 +10765,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   navForwardBtnEl.addEventListener('click', () => navigateForward());
   navReloadBtnEl.addEventListener('click', () => {
     void reloadCurrentPage();
+  });
+  searchPageBtnEl.addEventListener('click', () => {
+    setSettingsOpen(false);
+    openSearchView();
   });
   accessHistoryBtnEl.addEventListener('click', () => {
     setSettingsOpen(false);
@@ -12250,8 +12416,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!settingsPopEl.classList.contains('open')) setSettingsOpen(true);
-      accessHistoryBtnEl.focus();
+      searchPageBtnEl.focus();
     }
+  });
+  searchPageBtnEl.addEventListener('pointerenter', () => {
+    clearSubmenuHoverTimer();
+    setSettingsSubmenuOpen(false);
   });
   accessHistoryBtnEl.addEventListener('pointerenter', () => {
     clearSubmenuHoverTimer();
@@ -12286,7 +12456,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       return;
     }
-    const items = [accessHistoryBtnEl, settingsSubmenuBtnEl];
+    const items = [searchPageBtnEl, accessHistoryBtnEl, settingsSubmenuBtnEl];
     const idx = active ? items.indexOf(active as HTMLButtonElement) : -1;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -13737,7 +13907,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Re-reads the open file on tab focus or after startup in case a watcher event was missed. */
   async function resyncActiveFileFromDisk() {
     const path = activePath;
-    if (!path || path === HISTORY_VIEW_PATH || isBinaryOrReferencePreview(path)) return;
+    if (!path || path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH || isBinaryOrReferencePreview(path)) return;
     const seq = ++resyncSeq;
     const loadSeq = activeLoadSeq;
     try {

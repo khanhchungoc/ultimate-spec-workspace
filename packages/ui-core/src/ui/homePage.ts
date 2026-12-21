@@ -13,6 +13,7 @@ export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
   onOpenHistory?(): void;
+  onOpenSearch?(): void;
   onSearchFolder?(path: string): void;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
@@ -148,7 +149,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     (data.hintText ? `<p class="sb-home-hint">${escapeHtml(data.hintText)}</p>` : '') +
     `<div class="sb-home-search">` +
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
-    `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search files, headings, bookmarks, or text… (Ctrl+L)" aria-label="Search files, headings, bookmarks, or text" autocomplete="off" />` +
+    `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, headings, bookmarks, or text…" aria-label="Search folders, files, headings, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
     `</header>`;
 
@@ -339,7 +340,17 @@ export function mountHomePage(
     dragPayload = null;
   }
 
+  function onSearchTrigger(e: Event) {
+    if (!host.onOpenSearch) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-home-search]')) {
+      host.onOpenSearch();
+    }
+  }
+
   container.addEventListener('click', onClick);
+  container.addEventListener('click', onSearchTrigger);
+  container.addEventListener('focusin', onSearchTrigger);
   container.addEventListener('dragstart', onDragStart);
   container.addEventListener('dragover', onDragOver);
   container.addEventListener('dragleave', onDragLeave);
@@ -354,6 +365,8 @@ export function mountHomePage(
     },
     destroy() {
       container.removeEventListener('click', onClick);
+      container.removeEventListener('click', onSearchTrigger);
+      container.removeEventListener('focusin', onSearchTrigger);
       container.removeEventListener('dragstart', onDragStart);
       container.removeEventListener('dragover', onDragOver);
       container.removeEventListener('dragleave', onDragLeave);

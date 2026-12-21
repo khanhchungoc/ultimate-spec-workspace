@@ -1,7 +1,6 @@
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
-  matchRanges,
   SUGGEST_COLLAPSED_LIMIT,
   sortSuggestGroups,
   type SearchScope,
@@ -9,10 +8,25 @@ import {
   type SuggestGroupKind,
   type SuggestItem,
 } from '../search.ts';
-import { getFileTreeIconName, getFileTreeIconTone, iconSvg, TREE_SPACER_HTML, treeChevronHtml } from './icons.ts';
+import { getFileTreeIconName, getFileTreeIconTone, iconSvg, TREE_SPACER_HTML } from './icons.ts';
+import {
+  appendExpandedFolderRows,
+  folderToggleBtnHtml,
+  highlightHtml,
+  isImeComposingEnter,
+  itemIconHtml,
+  renderFolderStatusHtml,
+  renderRecentSearchesHtml,
+  renderScopeSwitchHtml,
+  renderWithinBannerHtml,
+  SEARCH_DEBOUNCE_MS,
+  type FolderBrowseOptions,
+  type SearchStatus,
+  type SuggestRow,
+} from './searchShared.ts';
 
-/** Progress of the host-side text search for the current query. */
-export type SearchStatus = 'idle' | 'searching' | 'complete' | 'error';
+export { renderRecentSearchesHtml, renderWithinBannerHtml };
+export type { FolderBrowseOptions, SearchStatus, SuggestRow };
 
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
@@ -30,7 +44,7 @@ export interface AddressBarHost {
   onSelect(item: SuggestItem): void;
   onSelectInNewTab?(item: SuggestItem): void;
   onOpenPath(path: string): void;
-  onFullSearch?(query: string): void;
+  onFullSearch?(query: string, withinPath?: string): void;
   onToggleBookmark(): void;
   onCopyPath?(path: string): void;
   onGoHome?(): void;
@@ -47,106 +61,17 @@ export interface AddressBarController {
   destroy(): void;
 }
 
-const SEARCH_DEBOUNCE_MS = 150;
-const MAX_TREE_BROWSE_DEPTH = 20;
 let nextInstanceId = 1;
 
 function homeSvg(): string {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
 }
 
-function highlightHtml(value: string, query: string): string {
-  let cursor = 0;
-  let html = '';
-  for (const { start, end } of matchRanges(value, query)) {
-    html += `${escapeHtml(value.slice(cursor, start))}<mark class="sb-search-highlight">${escapeHtml(value.slice(start, end))}</mark>`;
-    cursor = end;
-  }
-  return html + escapeHtml(value.slice(cursor));
-}
-
-function itemIconHtml(item: SuggestItem, expanded = false): string {
-  if (item.group === 'bookmarks') {
-    if (item.kind === 'dir') {
-      return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', 14)}</span>`;
-    }
-    return `<span class="sb-addr-item-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', 14)}</span>`;
-  }
-  if (item.group === 'headings') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('heading-2', 14)}</span>`;
-  }
-  if (item.group === 'text') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('search', 14)}</span>`;
-  }
-  if (item.kind === 'dir') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', 14)}</span>`;
-  }
-  return `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(item.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(item.path), 14)}</span>`;
-}
-
-function folderToggleBtnHtml(expandKey: string, dirPath: string, label: string, expanded: boolean): string {
-  const action = expanded ? 'Collapse' : 'Expand';
-  return `<button type="button" class="sb-addr-folder-toggle" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
-}
-
-/** Options enabling inline folder expansion inside search results. */
-export interface FolderBrowseOptions {
-  expandedFolders: ReadonlySet<string>;
-  getFolderChildren: (dirPath: string) => readonly FileTreeNode[] | undefined;
-  loadingFolders?: ReadonlySet<string>;
-  failedFolders?: ReadonlySet<string>;
-}
-
-/** One keyboard-navigable row of the dropdown: a result, an expanded folder child, or "Show more". */
-export type SuggestRow =
-  | { type: 'item'; item: SuggestItem }
-  | { type: 'more'; group: SuggestGroupKind; label: string }
-  | { type: 'tree-dir'; path: string; label: string; depth: number; expandKey: string; expanded: boolean; hidden?: boolean }
-  | { type: 'tree-file'; path: string; label: string; depth: number; hidden?: boolean };
-
 export interface SuggestSection {
   group: SuggestGroup;
   rows: SuggestRow[];
   /** Shown under an expanded group whose results were still cut off. */
   note?: string;
-}
-
-function appendExpandedFolderRows(
-  rows: SuggestRow[],
-  parentExpandKey: string,
-  dirPath: string,
-  depth: number,
-  browse: FolderBrowseOptions
-): void {
-  if (depth > MAX_TREE_BROWSE_DEPTH) return;
-  const children = browse.getFolderChildren(dirPath);
-  if (!children?.length) return;
-  for (const child of children) {
-    if (child.kind === 'dir') {
-      const childKey = `${parentExpandKey}>${child.path}`;
-      const childExpanded = browse.expandedFolders.has(childKey);
-      rows.push({
-        type: 'tree-dir',
-        path: child.path,
-        label: child.name,
-        depth,
-        expandKey: childKey,
-        expanded: childExpanded,
-        ...(child.hidden ? { hidden: true } : {}),
-      });
-      if (childExpanded) {
-        appendExpandedFolderRows(rows, childKey, child.path, depth + 1, browse);
-      }
-    } else {
-      rows.push({
-        type: 'tree-file',
-        path: child.path,
-        label: child.name,
-        depth,
-        ...(child.hidden ? { hidden: true } : {}),
-      });
-    }
-  }
 }
 
 /** Decide which rows are visible: first few per group until the group is expanded. */
@@ -178,30 +103,6 @@ export function buildSuggestSections(
         ...(cutOff ? { note: 'Showing the first results. Refine your search to narrow it down.' } : {}),
       };
     });
-}
-
-function renderFolderStatusHtml(dirPath: string, depth: number, browse: FolderBrowseOptions): string {
-  const style = ` style="--sb-depth:${depth}"`;
-  if (browse.loadingFolders?.has(dirPath)) {
-    return `<div class="sb-addr-tree-status" role="status"${style}><span class="sb-search-spinner" aria-hidden="true"></span>Loading…</div>`;
-  }
-  if (browse.failedFolders?.has(dirPath)) {
-    return `<div class="sb-addr-tree-status" role="status"${style}>Could not load folder</div>`;
-  }
-  const children = browse.getFolderChildren(dirPath);
-  if (children && children.length === 0) {
-    return `<div class="sb-addr-tree-status"${style}>Empty folder</div>`;
-  }
-  return '';
-}
-
-/** Pure HTML renderer for recent search chips. */
-export function renderRecentSearchesHtml(queries: readonly string[]): string {
-  if (queries.length === 0) return '';
-  const chips = queries
-    .map((q) => `<button type="button" class="sb-addr-recent-chip" data-recent-query="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
-    .join('');
-  return `<div class="sb-addr-recents" role="group" aria-label="Recent searches"><span class="sb-addr-recents-label">Recent</span>${chips}</div>`;
 }
 
 /** Pure HTML renderer for address bar suggestion groups. */
@@ -313,20 +214,15 @@ export function renderSuggestionsHtml(
     .join('') + statusHtml;
 }
 
-/** Banner at the top of the dropdown when searching inside a folder. */
-export function renderWithinBannerHtml(within: string): string {
-  if (!within) return '';
-  return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path">In <b>${escapeHtml(within)}</b></span></div>`;
-}
-
-/** Scope switch and "searching in <folder>" chip shown under the results. */
-export function renderSearchFooterHtml(scope: SearchScope, within: string): string {
-  const btn = (value: SearchScope, label: string) =>
-    `<button type="button" class="sb-addr-scope-btn${scope === value ? ' is-active' : ''}" data-scope="${value}" aria-pressed="${scope === value}">${label}</button>`;
+/** Scope switch, "searching in <folder>" chip, and optional "View all results" button shown under the results. */
+export function renderSearchFooterHtml(scope: SearchScope, within: string, opts: { showFullSearch?: boolean } = {}): string {
   const chip = within
     ? `<span class="sb-addr-within">In <b>${escapeHtml(within)}</b><button type="button" class="sb-addr-within-clear" aria-label="Search the whole workspace" title="Search the whole workspace">×</button></span>`
     : '';
-  return `<div class="sb-addr-footer"><span class="sb-addr-scope" role="group" aria-label="Search scope">${btn('spec', 'Spec files')}${btn('full', 'All files')}</span>${chip}</div>`;
+  const viewAll = opts.showFullSearch
+    ? `<button type="button" class="sb-addr-view-all">View all results</button>`
+    : '';
+  return `<div class="sb-addr-footer">${renderScopeSwitchHtml(scope)}${chip}${viewAll}</div>`;
 }
 
 /** Heuristic: does the typed string look like a direct workspace path? */
@@ -480,7 +376,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         folderBrowse,
       }) +
       (host.getSearchScope && host.onSearchScopeChange
-        ? renderSearchFooterHtml(host.getSearchScope(), within)
+        ? renderSearchFooterHtml(host.getSearchScope(), within, { showFullSearch: Boolean(host.onFullSearch) })
         : '');
     updateActiveDescendant();
   }
@@ -719,6 +615,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
     if (e.key === 'Enter') {
       e.preventDefault();
+      if (isImeComposingEnter(e)) return;
       const activeRow = activeIndex >= 0 ? flatRows[activeIndex] : undefined;
       if (activeRow?.type === 'more') {
         expandGroup(activeRow.group);
@@ -754,12 +651,13 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
         selectItem(exactFile);
         return;
       }
+      const currentWithin = host.getSearchWithin?.() || undefined;
       close();
       if (looksLikePath(q)) {
         host.onOpenPath(q);
       } else if (host.onFullSearch) {
         recordRecentQuery(q);
-        host.onFullSearch(q);
+        host.onFullSearch(q, currentWithin);
       } else if (resultItems.length > 0) {
         recordRecentQuery(q);
         host.onSelect(resultItems[0]);
@@ -894,6 +792,17 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       exitFolderSearch();
       return;
     }
+    const viewAllBtn = target.closest('.sb-addr-view-all') as HTMLButtonElement | null;
+    if (viewAllBtn && host.onFullSearch) {
+      const q = queryOf(activeInput).trim();
+      const currentWithin = host.getSearchWithin?.() || undefined;
+      const input = activeInput;
+      if (q) recordRecentQuery(q);
+      close();
+      host.onFullSearch(q, currentWithin);
+      input.blur();
+      return;
+    }
     const recentChip = target.closest('.sb-addr-recent-chip') as HTMLButtonElement | null;
     if (recentChip) {
       const q = recentChip.dataset.recentQuery ?? '';
@@ -983,9 +892,20 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     dropdownEl.scrollTop += step;
   };
 
+  function onWindowBlur() {
+    if (!isOpen) return;
+    const wasBar = activeInput === inputEl;
+    close();
+    if (wasBar) inputEl.value = currentPath;
+  }
+
+  const win = doc.defaultView;
   dropdownEl.addEventListener('wheel', onDropdownWheel, { passive: false });
-  doc.addEventListener('pointerdown', onDocPointerDown);
+  // Capture phase ensures outside clicks still close the dropdown if a child stops propagation.
+  doc.addEventListener('pointerdown', onDocPointerDown, true);
   doc.addEventListener('keydown', onDocKeydown);
+  // In VS Code webviews, clicking the sidebar or another pane blurs the iframe window without firing pointerdown in doc.
+  win?.addEventListener?.('blur', onWindowBlur);
 
   let fieldResizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
@@ -1031,8 +951,9 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       }
       fieldResizeObserver?.disconnect();
       dropdownEl.removeEventListener?.('wheel', onDropdownWheel);
-      doc.removeEventListener('pointerdown', onDocPointerDown);
+      doc.removeEventListener('pointerdown', onDocPointerDown, true);
       doc.removeEventListener('keydown', onDocKeydown);
+      win?.removeEventListener?.('blur', onWindowBlur);
     },
   };
 }

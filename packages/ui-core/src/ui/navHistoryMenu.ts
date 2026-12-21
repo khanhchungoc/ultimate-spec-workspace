@@ -1,5 +1,6 @@
 import { HISTORY_VIEW_PATH } from '../accessHistory.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
+import { SEARCH_VIEW_PATH } from '../search.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 import type { NavigationEntry } from './navigationHistory.ts';
 
@@ -54,6 +55,15 @@ function renderMenuItemHtml(item: NavHistoryMenuItem): string {
       `<button type="button" class="sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Browsing History">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +
       `<span class="sb-nav-menu-label">Browsing History</span>` +
+      `</button>`
+    );
+  }
+
+  if (entry.path === SEARCH_VIEW_PATH) {
+    return (
+      `<button type="button" class="sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Search">` +
+      `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
+      `<span class="sb-nav-menu-label">Search</span>` +
       `</button>`
     );
   }
