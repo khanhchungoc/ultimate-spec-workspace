@@ -2242,15 +2242,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function renderSplitPane() {
     if (splitBrowseDir === null) return;
-    let viewTree = cachedTree;
-    if (userHiddenPaths.size > 0) {
-      viewTree = filterOutUserHidden(viewTree, userHiddenPaths);
-    }
-    const resolved = resolveExistingDir(viewTree, splitBrowseDir);
+    const resolved = resolveExistingDir(cachedTree, splitBrowseDir);
     splitBrowseDir = resolved.dir;
     const activeParentDir = activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : '';
     const html = buildFolderDrillViewHtml({
-      nodes: viewTree,
+      nodes: cachedTree,
       dir: resolved.dir,
       dirNode: resolved.dirNode,
       canGoBack: Boolean(resolved.dir) || splitBrowseHistory.length > 0,

@@ -1367,7 +1367,7 @@ test('split sidebar opens a second independent folder pane via middle-click, con
     readText: async () => '',
     open: (p) => opened.push(p),
     saveExpandedDirs: () => {},
-    fileOp: async () => ({ ok: true }),
+    fileOp: async () => ({ ok: true, paths: [] }),
   });
   await browser.reload();
   const root = browser.el as unknown as DomStub;

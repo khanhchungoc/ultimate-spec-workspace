@@ -299,6 +299,15 @@ class DomStub {
       return;
     }
 
+    if (html.includes('sb-fb-split-bar')) {
+      for (const cls of ['sb-fb-split-bar', 'sb-fb-split-tree']) {
+        const d = new DomStub('div');
+        d.classList.add(cls);
+        this.appendChild(d);
+      }
+      return;
+    }
+
     if (html.includes('sb-fb-outline')) {
       for (const cls of [
         'sb-fb-outline-head',
