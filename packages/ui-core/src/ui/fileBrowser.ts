@@ -518,21 +518,21 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let drillBreadcrumbsExpanded = false;
   let drillCrumbsBuild: ((tail: number | null) => string) | null = null;
   let drillSegmentCount = 0;
-  /** Shows the whole path (up to 2 lines); collapses the middle into "…" only when it does not fit. */
+  /** Keeps row 1 ancestors on one line with the root folder always shown before "…". */
   function fitCrumbsIn(
     container: HTMLElement,
     build: ((tail: number | null) => string) | null,
     expanded: boolean,
-    segmentCount: number
+    middleAncestorCount: number
   ) {
-    const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-crumbs');
+    const crumbsEl = container.querySelector<HTMLElement>('.sb-fb-drill-ancestors');
     const first = crumbsEl?.firstElementChild as HTMLElement | null | undefined;
-    if (!crumbsEl || !build || expanded || segmentCount < 2) return;
+    if (!crumbsEl || !build || expanded || middleAncestorCount < 2) return;
     const lineH = first?.offsetHeight;
     if (typeof crumbsEl.scrollHeight !== 'number' || !lineH) return; // no layout (hidden or test stub)
-    const tail = pickCrumbTail(segmentCount, (t) => {
+    const tail = pickCrumbTail(middleAncestorCount, (t) => {
       crumbsEl.innerHTML = build(t);
-      return crumbsEl.scrollHeight <= lineH * 2 + 2;
+      return crumbsEl.scrollHeight <= lineH + 2;
     });
     crumbsEl.innerHTML = build(tail);
   }
@@ -2153,43 +2153,68 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }): string {
     const { nodes, dir, dirNode, canGoBack, activeParentDir, hiddenSet, isSplitPane } = opts;
     const parts = dir ? dir.split('/') : [];
-    const crumbs: string[] = [];
-    const rootCurrent = parts.length === 0 ? ' is-current' : '';
-    crumbs.push(
-      `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
-    );
     const segments = parts.map((name, idx) => ({
       name,
       path: parts.slice(0, idx + 1).join('/'),
       isLast: idx === parts.length - 1,
     }));
-    const renderCrumb = (item: { name: string; path: string; isLast: boolean }) =>
-      `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
-      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
-    const buildCrumbs = (tail: number | null) => {
-      if (tail === null || tail >= segments.length) return crumbs.join('') + segments.map(renderCrumb).join('');
-      return (
-        crumbs.join('') +
-        `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>` +
-        `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
-        segments.slice(-tail).map(renderCrumb).join('')
-      );
-    };
-    opts.setCrumbsBuild(buildCrumbs);
-    opts.setSegmentCount(segments.length);
+    const rootCurrent = parts.length === 0 ? ' is-current' : '';
+    const homeBtnHtml = `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home${rootCurrent}" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`;
+    const backBtnHtml = `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>`;
     const navLabel = isSplitPane ? 'Split folder path' : 'Folder path';
     const expandedAttr = isSplitPane ? ` aria-expanded="${String(!splitCollapsed)}" title="Click empty space or double-click header to collapse/expand"` : '';
     const closeBtnHtml = isSplitPane
       ? `<button type="button" class="sb-fb-split-close" data-split-close="1" aria-label="Close split folder" title="Close split folder">${iconSvg('close', 13)}</button>`
       : '';
-    const barHtml =
-      `<div class="sb-fb-drill-bar" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
-      `<div class="sb-fb-drill-row">` +
-      `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>` +
-      `<div class="sb-fb-drill-crumbs">${buildCrumbs(null)}</div>` +
-      closeBtnHtml +
-      `</div>` +
-      `</div>`;
+
+    const renderCrumb = (item: { name: string; path: string; isLast: boolean }, extraClass = '') =>
+      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
+    const sepHtml = `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`;
+
+    let barHtml: string;
+    if (segments.length <= 1) {
+      opts.setCrumbsBuild(() => '');
+      opts.setSegmentCount(0);
+      const singleCrumb = segments.length === 1 ? renderCrumb(segments[0], ' sb-fb-drill-current') : '';
+      barHtml =
+        `<div class="sb-fb-drill-bar is-single-row" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
+        `<div class="sb-fb-drill-row">` +
+        homeBtnHtml +
+        backBtnHtml +
+        `<div class="sb-fb-drill-crumbs">${singleCrumb}</div>` +
+        closeBtnHtml +
+        `</div>` +
+        `</div>`;
+    } else {
+      const ancestors = segments.slice(0, -1);
+      const rootSeg = ancestors[0];
+      const middleAncestors = ancestors.slice(1);
+      const currentSeg = segments[segments.length - 1];
+      const buildAncestors = (tail: number | null) => {
+        const rootHtml = renderCrumb(rootSeg, ' sb-fb-drill-root');
+        if (tail === null || tail >= middleAncestors.length) {
+          return rootHtml + middleAncestors.map((s) => sepHtml + renderCrumb(s)).join('');
+        }
+        return (
+          rootHtml +
+          sepHtml +
+          `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-ellipsis" data-drill-ellipsis="1" aria-expanded="false" aria-label="Show full folder path" title="Show full folder path">…</button>` +
+          middleAncestors.slice(-tail).map((s) => sepHtml + renderCrumb(s)).join('')
+        );
+      };
+      opts.setCrumbsBuild(buildAncestors);
+      opts.setSegmentCount(middleAncestors.length);
+      barHtml =
+        `<div class="sb-fb-drill-bar is-two-row${isSplitPane ? ' has-close' : ''}" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
+        `<div class="sb-fb-drill-grid">` +
+        homeBtnHtml +
+        `<div class="sb-fb-drill-crumbs sb-fb-drill-ancestors">${buildAncestors(null)}</div>` +
+        closeBtnHtml +
+        backBtnHtml +
+        renderCrumb(currentSeg, ' sb-fb-drill-current') +
+        `</div>` +
+        `</div>`;
+    }
 
     if (dirNode?.lazy) {
       loadLazyDir(dir);
