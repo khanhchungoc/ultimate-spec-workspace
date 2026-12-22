@@ -157,11 +157,14 @@ test('primitives.css and fonts.css default --sb-font-mono to OpenMono and decoup
   const fontsCss = readFileSync(join(STYLES_DIR, 'fonts.css'), 'utf8');
 
   assert.match(fontsCss, /font-family:\s*'OpenMono'/);
+  assert.match(fontsCss, /font-family:\s*'Geist Variable'/);
+  assert.match(primitivesCss, /:root\[data-font="geist"\][\s\S]*--sb-font-ui:\s*"Geist Variable",/);
   assert.match(primitivesCss, /--sb-font-mono:\s*"OpenMono",/);
   assert.match(primitivesCss, /:root\[data-code-font="open-mono"\][\s\S]*--sb-font-mono:\s*"OpenMono",/);
   assert.match(primitivesCss, /:root\[data-code-font="jetbrains"\][\s\S]*--sb-font-mono:\s*"JetBrains Mono Variable",/);
   assert.match(primitivesCss, /:root\[data-code-font="vscode"\][\s\S]*--sb-font-mono:\s*var\(--sb-font-mono-vscode/);
   assert.doesNotMatch(primitivesCss, /:root\[data-font="vscode"\][^{]*\{[^}]*--sb-font-mono:/);
+  assert.doesNotMatch(primitivesCss, /:root\[data-font="geist"\][^{]*\{[^}]*--sb-font-mono:/);
 });
 
 test('dark theme lifts --sb-surface-fg and --sb-fg toward #ffffff via color-mix while light theme does not', () => {

@@ -30,7 +30,10 @@ export function applyRootTheme(
   ideTheme: 'light' | 'dark'
 ): void {
   const fontSize = settings.fontSize ?? 'medium';
-  const font = settings.fontFamily === 'vscode' ? 'vscode' : 'inter';
+  const font =
+    settings.fontFamily === 'geist' || settings.fontFamily === 'vscode'
+      ? settings.fontFamily
+      : 'inter';
   const codeFont =
     settings.codeFontFamily === 'jetbrains' || settings.codeFontFamily === 'vscode'
       ? settings.codeFontFamily

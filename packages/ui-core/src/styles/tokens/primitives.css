@@ -88,6 +88,12 @@
   font-feature-settings: "cv05", "cv08";
 }
 
+:root[data-font="geist"],
+.sb-root[data-font="geist"] {
+  --sb-font-ui: "Geist Variable", var(--sb-font-vscode, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+  font-feature-settings: normal;
+}
+
 :root[data-font="vscode"],
 .sb-root[data-font="vscode"] {
   --sb-font-ui: var(--sb-font-vscode);
