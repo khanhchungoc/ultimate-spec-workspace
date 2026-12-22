@@ -403,8 +403,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
 }
 
 function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
-  const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'file-browser.js'));
-  const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'));
+  const v = String(Date.now());
+  const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'file-browser.js'))}?v=${v}`;
+  const cssUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.css'))}?v=${v}`;
   const nonce = crypto.randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
 <html lang="en">
