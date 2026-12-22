@@ -3393,6 +3393,24 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
+  function pulseRevealedRow(row: HTMLElement | null | undefined) {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    revealedEl?.classList.remove('is-revealed');
+    revealedEl = row ?? null;
+    if (!row) return;
+    row.classList.remove('is-revealed');
+    void row.offsetWidth;
+    row.classList.add('is-revealed');
+    revealTimer = setTimeout(() => {
+      row.classList.remove('is-revealed');
+      if (revealedEl === row) revealedEl = null;
+      revealTimer = null;
+    }, 1600);
+  }
+
   return {
     el,
     headerActionsEl,
@@ -3433,8 +3451,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     setGitChanges: applyGitChanges,
     setActivePath(path, text) {
+      const changedActive = path !== activePath && Boolean(path);
       // Selection follows the open file, so a folder clicked earlier does not stay marked.
-      if (path !== activePath && path && !selection.has(path)) {
+      if (changedActive && !selection.has(path)) {
         selection.clear();
         selection.add(path);
       }
@@ -3464,7 +3483,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       if (path) {
         const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(path) : path;
         const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${escaped}"]`);
-        row?.scrollIntoView?.({ block: 'nearest' });
+        row?.scrollIntoView?.({ block: changedActive ? 'center' : 'nearest' });
+        if (changedActive) pulseRevealedRow(row);
       }
     },
     updateHeadings(path, text) {
@@ -3525,22 +3545,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       render();
       const row = findDirEl(clean);
       row?.scrollIntoView?.({ block: 'center' });
-      if (revealTimer) {
-        clearTimeout(revealTimer);
-        revealTimer = null;
-      }
-      revealedEl?.classList.remove('is-revealed');
-      revealedEl = row ?? null;
-      if (row) {
-        row.classList.remove('is-revealed');
-        void row.offsetWidth;
-        row.classList.add('is-revealed');
-        revealTimer = setTimeout(() => {
-          row.classList.remove('is-revealed');
-          if (revealedEl === row) revealedEl = null;
-          revealTimer = null;
-        }, 1600);
-      }
+      pulseRevealedRow(row);
     },
     setExpandedDirs(dirs) {
       const next = restoreExpandedDirs(dirs);
