@@ -466,11 +466,11 @@ test('fileBrowserView skips redundant render when expandedDirs echo matches curr
   assert.match(fbViewTs, /if\s*\(browser\.setExpandedDirs\(dirs\)\)\s*\{\s*browser\.render\(\);/);
 });
 
-test('selected sidebar file uses semi-bold label without underline', () => {
+test('selected sidebar file uses medium label without underline', () => {
   const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
   const match = css.match(/\.sb-tree-item\.active \.sb-tree-item-label\s*\{([^}]*)\}/);
   assert.ok(match, 'Expected .sb-tree-item.active .sb-tree-item-label rule');
-  assert.match(match[1], /font-weight:\s*600;/);
+  assert.match(match[1], /font-weight:\s*500;/);
   assert.doesNotMatch(match[1], /text-decoration:\s*underline/);
 });
 
