@@ -4,9 +4,9 @@
  */
 :root,
 .sb-root {
-  /* Fonts: Source Sans 3 Variable by default for UI and prose, and OpenMono by default for code.
+  /* Fonts: Inter Variable by default for UI and prose (`cv05`/`cv08` distinguish l and I) with lighter weights, and OpenMono for code.
      Settings -> Font and Code font override prose and code fonts independently. */
-  --sb-font-ui: "Source Sans 3 Variable", var(--sb-font-vscode, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+  --sb-font-ui: "Inter Variable", var(--sb-font-vscode, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
   --sb-font-mono: "OpenMono", var(--sb-font-mono-vscode, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 
   /* Typography scale */
@@ -84,9 +84,14 @@
   --sb-z-toast: 1200;
 }
 
+:root {
+  font-feature-settings: "cv05", "cv08";
+}
+
 :root[data-font="vscode"],
 .sb-root[data-font="vscode"] {
   --sb-font-ui: var(--sb-font-vscode);
+  font-feature-settings: normal;
 }
 
 :root[data-code-font="open-mono"],
