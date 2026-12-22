@@ -225,11 +225,12 @@ test('renderSuggestionsHtml shows search progress and failure, and highlights ma
 
 test('renderSearchFooterHtml marks the active scope and escapes the folder chip', () => {
   const html = renderSearchFooterHtml('full', 'docs/<x>');
-  assert.match(html, /data-scope="full" aria-pressed="true"/);
-  assert.match(html, /data-scope="spec" aria-pressed="false"/);
+  assert.match(html, /role="switch" aria-checked="true" data-scope-toggle/);
   assert.match(html, /<b>docs\/&lt;x&gt;<\/b>/);
   assert.match(html, /sb-addr-within-clear/);
-  assert.doesNotMatch(renderSearchFooterHtml('spec', ''), /sb-addr-within/);
+  const specHtml = renderSearchFooterHtml('spec', '');
+  assert.match(specHtml, /role="switch" aria-checked="false" data-scope-toggle/);
+  assert.doesNotMatch(specHtml, /sb-addr-within/);
 });
 
 test('renderHomePageHtml offers folder search only on available folder bookmarks', () => {
@@ -1306,6 +1307,60 @@ test('createAddressBar copy button shows when path is set, hides while open, and
   bar.setPath('');
   assert.equal(copyBtn.hidden, true);
   bar.destroy();
+});
+
+test('formatNavbarPaths shows relative path for workspace and Windows paths and full path on focus', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { formatNavbarPaths } = await import('../src/ui/addressBar.ts');
+
+  assert.deepEqual(
+    formatNavbarPaths('specs/auth/login.md', 'C:\\Users\\me\\dlp'),
+    { displayPath: 'specs/auth/login.md', fullPath: 'C:/Users/me/dlp/specs/auth/login.md' }
+  );
+  assert.deepEqual(
+    formatNavbarPaths('c:/Users/me/dlp/.workspace/out/vision.md', 'C:\\Users\\me\\dlp'),
+    { displayPath: '.workspace/out/vision.md', fullPath: 'c:/Users/me/dlp/.workspace/out/vision.md' }
+  );
+  assert.deepEqual(
+    formatNavbarPaths('c:/Users/me/other/doc.md', 'C:/Users/me/dlp'),
+    { displayPath: '../other/doc.md', fullPath: 'c:/Users/me/other/doc.md' }
+  );
+  assert.deepEqual(formatNavbarPaths('', 'C:/Users/me/dlp'), { displayPath: '', fullPath: '' });
+
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener() {},
+    removeEventListener() {},
+  } as unknown as Document;
+  const copied: string[] = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+    onCopyPath: (path) => copied.push(path),
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input')!;
+  const copyBtn = el.querySelector('.sb-addr-copy')!;
+
+  const { displayPath, fullPath } = formatNavbarPaths('specs/auth/login.md', 'C:/Users/me/dlp');
+  bar.setPath(displayPath, fullPath);
+  assert.equal(input.value, 'specs/auth/login.md');
+  assert.equal(input.title, 'C:/Users/me/dlp/specs/auth/login.md');
+
+  bar.focus();
+  assert.equal(input.value, 'C:/Users/me/dlp/specs/auth/login.md');
+
+  bar.close();
+  assert.equal(input.value, 'specs/auth/login.md');
+
+  copyBtn.fire('click', { stopPropagation() {} });
+  assert.deepEqual(copied, ['C:/Users/me/dlp/specs/auth/login.md']);
+  bar.destroy();
+
+  const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
+  assert.match(navCss, /\.sb-addr-bar:not\(\.is-open\)\s+\.sb-addr-copy:not\(\[hidden\]\),[\s\S]*?display:\s*none;/);
 });
 
 

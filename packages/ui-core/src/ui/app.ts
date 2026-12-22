@@ -58,7 +58,7 @@ import {
   type SearchHeading,
   type SuggestItem,
 } from '../search.ts';
-import { createAddressBar } from './addressBar.ts';
+import { createAddressBar, formatNavbarPaths } from './addressBar.ts';
 import { mountSearchPage, type SearchPageController, type SearchPageState } from './searchPage.ts';
 import { findDirNode } from './treeScroll.ts';
 import type { ClipboardImagePayload } from '../markdown/clipboardToMarkdown.ts';
@@ -726,10 +726,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ${iconSvg('code', 15)}
             <span>Raw Markdown</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-search-page-btn" type="button" role="menuitem" title="Search workspace" aria-pressed="false">
-            ${iconSvg('search', 15)}
-            <span>Search</span>
-          </button>
           <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
             ${iconSvg('history', 15)}
             <span>History</span>
@@ -845,7 +841,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const navBackBtnEl = container.querySelector('#sb-nav-back') as HTMLButtonElement;
   const navForwardBtnEl = container.querySelector('#sb-nav-forward') as HTMLButtonElement;
   const navReloadBtnEl = container.querySelector('#sb-nav-reload') as HTMLButtonElement;
-  const searchPageBtnEl = container.querySelector('#sb-search-page-btn') as HTMLButtonElement;
   const accessHistoryBtnEl = container.querySelector('#sb-access-history-btn') as HTMLButtonElement;
   const exportHtmlBtnEl = container.querySelector('#sb-export-html-btn') as HTMLButtonElement;
   const importHtmlCommentsBtnEl = container.querySelector('#sb-import-html-comments-btn') as HTMLButtonElement;
@@ -1206,6 +1201,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         activeTab: 'all',
         expandedGroups: [],
         expandedFolders: [],
+        collapsedSections: [],
         collapsedTextFiles: [],
         expandedTextFiles: [],
         withinBackStack: [],
@@ -1474,6 +1470,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (!isSpecBrowserFile(item.path) && adapter.openInNewTab) {
       void adapter.openInNewTab(item.path, item.headingSlug ?? null, activePath);
+      return;
+    }
+    if (activePath === SEARCH_VIEW_PATH) {
+      void loadFile(item.path, item.headingSlug ?? null, item.line ? { line: item.line } : undefined);
       return;
     }
     openLinkedPath(item.path, item.headingSlug ?? null);
@@ -1986,7 +1986,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function setFilepath(path: string) {
-    addressBar.setPath(activePath);
+    const { displayPath, fullPath } = formatNavbarPaths(activePath, workspaceRoot);
+    addressBar.setPath(displayPath, fullPath);
     updateAddressBarBookmark();
     filepathEl.textContent = '';
     filepathEl.title = path;
@@ -2014,7 +2015,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     navForwardBtnEl.title = forwardEntry
       ? `Forward to ${labelForNav(forwardEntry.path)} (Alt+Right)`
       : 'Forward (Alt+Right)';
-    searchPageBtnEl.setAttribute('aria-pressed', activePath === SEARCH_VIEW_PATH ? 'true' : 'false');
     accessHistoryBtnEl.setAttribute('aria-pressed', activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
 
@@ -2574,6 +2574,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
+  function scrollToLine(line: number, fallbackSlug?: string | null) {
+    if (!Number.isInteger(line) || line < 1) {
+      if (fallbackSlug) scrollToHeadingSlug(fallbackSlug);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const blocks = Array.from(docEl.querySelectorAll<HTMLElement>('.sb-block[data-start-line]'));
+      const exact = blocks.find((el) => {
+        const start = Number(el.dataset.startLine || '0');
+        const end = Number(el.dataset.endLine || String(start));
+        return start > 0 && line >= start && line <= end;
+      });
+      const target =
+        exact ?? blocks.find((el) => Number(el.dataset.startLine || '0') >= line) ?? null;
+      if (!target) {
+        if (fallbackSlug) scrollToHeadingSlug(fallbackSlug);
+        return;
+      }
+      revealIfSectionHidden(target);
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      pulseElement(target);
+    });
+  }
+
   /** A target inside a collapsed section is not scrollable: expand everything first. */
   function revealIfSectionHidden(target: HTMLElement | null) {
     if (target?.classList.contains('sb-section-hidden')) revealBlock(target);
@@ -3076,6 +3100,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       recordHistory?: boolean;
       restore?: ViewState | null;
       restoreMovedFile?: boolean;
+      line?: number;
       preloaded?: { text?: string; reviewedCopy?: string | null; skipOpenFile?: boolean };
     }
   ) {
@@ -3156,6 +3181,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateSaveUi();
       updateNavUi();
       renderDocument();
+      if (relPath === SEARCH_VIEW_PATH) {
+        docEl.scrollTop = 0;
+        for (let el: Element | null = docEl.parentElement; el; el = el.parentElement) {
+          if (el.scrollTop > 0) el.scrollTop = 0;
+        }
+        window.scrollTo(0, 0);
+      }
       if (!relPath) {
         void adapter.openFile('').catch(() => {});
       }
@@ -3510,7 +3542,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
     }
     renderDocument();
-    if (savedLayout?.scroll) {
+    if (options?.line && options.line > 0) {
+      pendingBlockAnchor = null;
+      scrollToLine(options.line, headingSlug);
+    } else if (savedLayout?.scroll) {
       restoreScrollPosition(savedLayout.scroll, relPath, loadSeq);
     } else if (headingSlug) {
       pendingBlockAnchor = null;
@@ -10774,10 +10809,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   navReloadBtnEl.addEventListener('click', () => {
     void reloadCurrentPage();
   });
-  searchPageBtnEl.addEventListener('click', () => {
-    setSettingsOpen(false);
-    openSearchView();
-  });
   accessHistoryBtnEl.addEventListener('click', () => {
     setSettingsOpen(false);
     toggleHistoryView();
@@ -11290,7 +11321,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       return;
     }
-    if (activePath && target && !target.closest('.sb-home')) {
+    if (
+      activePath &&
+      activePath !== SEARCH_VIEW_PATH &&
+      activePath !== HISTORY_VIEW_PATH &&
+      target &&
+      !target.closest('.sb-home')
+    ) {
       const headingEl = target.closest('h1, h2, h3, h4, h5, h6, [data-heading-slug]') as HTMLElement | null;
       const blockEl = target.closest('[data-block-index], .sb-block[data-block-idx]') as HTMLElement | null;
       if (headingEl && docEl.contains(headingEl)) {
@@ -12424,12 +12461,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (!settingsPopEl.classList.contains('open')) setSettingsOpen(true);
-      searchPageBtnEl.focus();
+      accessHistoryBtnEl.focus();
     }
-  });
-  searchPageBtnEl.addEventListener('pointerenter', () => {
-    clearSubmenuHoverTimer();
-    setSettingsSubmenuOpen(false);
   });
   accessHistoryBtnEl.addEventListener('pointerenter', () => {
     clearSubmenuHoverTimer();
@@ -12464,7 +12497,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       return;
     }
-    const items = [searchPageBtnEl, accessHistoryBtnEl, settingsSubmenuBtnEl];
+    const items = [accessHistoryBtnEl, settingsSubmenuBtnEl];
     const idx = active ? items.indexOf(active as HTMLButtonElement) : -1;
     if (e.key === 'ArrowDown') {
       e.preventDefault();

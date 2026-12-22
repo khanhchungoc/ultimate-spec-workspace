@@ -137,9 +137,13 @@ export function renderWithinBannerHtml(within: string): string {
   return `<div class="sb-addr-within-bar" role="status"><button type="button" class="sb-addr-within-back" aria-label="Back to previous search" title="Back">← Back</button><span class="sb-addr-within-path">In <b>${escapeHtml(within)}</b></span></div>`;
 }
 
-/** Toggle group switching between Spec files and All files. */
+/** Toggle switch between Spec files (off) and All files (on). */
 export function renderScopeSwitchHtml(scope: SearchScope): string {
-  const btn = (value: SearchScope, label: string) =>
-    `<button type="button" class="sb-addr-scope-btn${scope === value ? ' is-active' : ''}" data-scope="${value}" aria-pressed="${scope === value}">${label}</button>`;
-  return `<span class="sb-addr-scope" role="group" aria-label="Search scope">${btn('spec', 'Spec files')}${btn('full', 'All files')}</span>`;
+  const isFull = scope === 'full';
+  return (
+    `<button type="button" class="sb-addr-scope" role="switch" aria-checked="${isFull}" data-scope-toggle title="Off: spec files only · On: all files">` +
+    `<span class="sb-addr-scope-track" aria-hidden="true"><span class="sb-addr-scope-thumb"></span></span>` +
+    `<span class="sb-addr-scope-label">All files</span>` +
+    `</button>`
+  );
 }

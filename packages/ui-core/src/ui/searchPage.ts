@@ -37,6 +37,7 @@ export interface SearchPageState {
   activeTab: SearchFilterTab;
   expandedGroups: string[];
   expandedFolders: string[];
+  collapsedSections: string[];
   collapsedTextFiles: string[];
   expandedTextFiles: string[];
   withinBackStack: Array<{ within: string; query: string }>;
@@ -92,6 +93,7 @@ export interface SearchPageRenderModel {
   textCapped: boolean;
   recentQueries: readonly string[];
   expandedGroups: ReadonlySet<SuggestGroupKind>;
+  collapsedSections?: ReadonlySet<SuggestGroupKind>;
   collapsedTextFiles: ReadonlySet<string>;
   expandedTextFiles: ReadonlySet<string>;
   folderBrowse?: FolderBrowseOptions;
@@ -120,11 +122,13 @@ function renderFilterTabsHtml(
   const buttons = FILTER_TABS.map(({ id, label }) => {
     const count = id === 'all' ? allCount : getGroupCount(id, groups, textHitCount);
     const active = activeTab === id;
-    const countBadge = id === 'text' && status === 'searching' && count === 0
+    const isSearchingText = id === 'text' && status === 'searching' && count === 0;
+    const isEmpty = count === 0 && !isSearchingText;
+    const countBadge = isSearchingText
       ? '<span class="sb-sp-tab-count">…</span>'
       : `<span class="sb-sp-tab-count">${count}</span>`;
     return (
-      `<button type="button" class="sb-sp-tab${active ? ' is-active' : ''}" data-sp-tab="${id}" aria-pressed="${active}">` +
+      `<button type="button" class="sb-sp-tab${active ? ' is-active' : ''}${isEmpty ? ' is-empty' : ''}" data-sp-tab="${id}" aria-pressed="${active}">` +
       `<span>${escapeHtml(label)}</span>${countBadge}</button>`
     );
   }).join('');
@@ -171,12 +175,29 @@ function renderSummaryHtml(
   return `<p class="sb-sp-summary" aria-live="polite">${escapeHtml(parts.join(' · '))}${escapeHtml(cappedNote)}</p>`;
 }
 
+function renderSectionHeadHtml(
+  kind: SuggestGroupKind,
+  title: string,
+  countLabel: string,
+  isCollapsed: boolean
+): string {
+  return (
+    `<h2 class="sb-sp-section-head">` +
+    `<button type="button" class="sb-sp-section-toggle" data-toggle-section="${kind}" aria-expanded="${!isCollapsed}">` +
+    `${treeChevronHtml(!isCollapsed)}` +
+    `<span class="sb-sp-section-title">${escapeHtml(title)}</span>` +
+    (countLabel ? `<span class="sb-sp-section-count">${escapeHtml(countLabel)}</span>` : '') +
+    `</button></h2>`
+  );
+}
+
 function renderTextFileGroupsHtml(
   textGroups: readonly TextFileGroup[],
   query: string,
   status: SearchStatus,
   textCapped: boolean,
   hasTextSearch: boolean,
+  isSectionCollapsed: boolean,
   collapsedTextFiles: ReadonlySet<string>,
   expandedTextFiles: ReadonlySet<string>,
   activeIndex: number,
@@ -186,22 +207,36 @@ function renderTextFileGroupsHtml(
   if (textGroups.length === 0 && status === 'searching') {
     return (
       `<section class="sb-sp-section" aria-label="Text matches">` +
-      `<h2 class="sb-sp-section-title">Text matches</h2>` +
-      `<div class="sb-sp-loading" role="progressbar" aria-label="Searching workspace text">` +
-      `<span class="sb-search-spinner" aria-hidden="true"></span><span>Searching inside workspace files…</span>` +
-      `</div></section>`
+      `${renderSectionHeadHtml('text', 'Text matches', '', isSectionCollapsed)}` +
+      (isSectionCollapsed
+        ? ''
+        : `<div class="sb-sp-loading" role="progressbar" aria-label="Searching workspace text">` +
+          `<span class="sb-search-spinner" aria-hidden="true"></span><span>Searching inside workspace files…</span>` +
+          `</div>`) +
+      `</section>`
     );
   }
   if (textGroups.length === 0) {
     if (hasTextSearch && trimmed.length > 0 && trimmed.length < MIN_TEXT_SEARCH_CHARS) {
       return (
         `<section class="sb-sp-section" aria-label="Text matches">` +
-        `<h2 class="sb-sp-section-title">Text matches</h2>` +
-        `<p class="sb-sp-section-hint">Type at least ${MIN_TEXT_SEARCH_CHARS} characters to search inside files.</p>` +
+        `${renderSectionHeadHtml('text', 'Text matches', '', isSectionCollapsed)}` +
+        (isSectionCollapsed
+          ? ''
+          : `<p class="sb-sp-section-hint">Type at least ${MIN_TEXT_SEARCH_CHARS} characters to search inside files.</p>`) +
         `</section>`
       );
     }
     return '';
+  }
+
+  const countLabel = `${textGroups.length} ${textGroups.length === 1 ? 'file' : 'files'}`;
+  if (isSectionCollapsed) {
+    return (
+      `<section class="sb-sp-section" aria-label="Text matches">` +
+      `${renderSectionHeadHtml('text', 'Text matches', countLabel, true)}` +
+      `</section>`
+    );
   }
 
   const loadingBanner = status === 'searching'
@@ -238,15 +273,11 @@ function renderTextFileGroupsHtml(
         navItems.push({ type: 'item', item: hit });
         const activeCls = idx === activeIndex ? ' is-active' : '';
         const lineText = hit.line !== undefined ? `L${hit.line}` : '';
-        const headingChip = hit.headingSlug
-          ? `<span class="sb-sp-heading-chip">#${escapeHtml(hit.headingSlug)}</span>`
-          : '';
         return (
           `<li class="sb-sp-hit-li">` +
           `<button type="button" class="sb-sp-hit-row${activeCls}" data-sp-idx="${idx}" title="${escapeHtml(hit.detail ?? hit.path)}">` +
           (lineText ? `<span class="sb-sp-line-num">${lineText}</span>` : '') +
           `<span class="sb-sp-hit-snippet">${highlightHtml(hit.label, query)}</span>` +
-          `${headingChip}` +
           `</button></li>`
         );
       }).join('');
@@ -272,7 +303,7 @@ function renderTextFileGroupsHtml(
 
   return (
     `<section class="sb-sp-section" aria-label="Text matches">` +
-    `<div class="sb-sp-section-head"><h2 class="sb-sp-section-title">Text matches</h2><span class="sb-sp-section-count">${textGroups.length} ${textGroups.length === 1 ? 'file' : 'files'}</span></div>` +
+    `${renderSectionHeadHtml('text', 'Text matches', countLabel, false)}` +
     `${loadingBanner}` +
     `${cardsHtml}` +
     `${capNote}` +
@@ -294,6 +325,7 @@ export function renderSearchPageResultsHtml(
 
   for (const kind of SUGGEST_GROUP_ORDER) {
     if (model.activeTab !== 'all' && model.activeTab !== kind) continue;
+    const isSectionCollapsed = Boolean(model.collapsedSections?.has(kind));
 
     if (kind === 'text') {
       const textSection = renderTextFileGroupsHtml(
@@ -302,6 +334,7 @@ export function renderSearchPageResultsHtml(
         model.status,
         model.textCapped,
         hasTextSearch,
+        isSectionCollapsed,
         model.collapsedTextFiles,
         model.expandedTextFiles,
         model.activeIndex,
@@ -313,6 +346,16 @@ export function renderSearchPageResultsHtml(
 
     const group = model.groups.find((g) => g.kind === kind);
     if (!group || group.items.length === 0) continue;
+
+    if (isSectionCollapsed) {
+      const total = group.total ?? group.items.length;
+      sections.push(
+        `<section class="sb-sp-section" aria-label="${escapeHtml(group.title)}">` +
+        `${renderSectionHeadHtml(kind, group.title, String(total), true)}` +
+        `</section>`
+      );
+      continue;
+    }
 
     const isExpanded = model.expandedGroups.has(kind);
     const visibleItems = isExpanded ? group.items : group.items.slice(0, NON_TEXT_COLLAPSED_LIMIT);
@@ -403,7 +446,7 @@ export function renderSearchPageResultsHtml(
     const cutOff = isExpanded && total > group.items.length;
     sections.push(
       `<section class="sb-sp-section" aria-label="${escapeHtml(group.title)}">` +
-      `<div class="sb-sp-section-head"><h2 class="sb-sp-section-title">${escapeHtml(group.title)}</h2><span class="sb-sp-section-count">${total}</span></div>` +
+      `${renderSectionHeadHtml(kind, group.title, String(total), false)}` +
       `<ul class="sb-sp-list">${rowsHtml}</ul>` +
       (cutOff ? `<p class="sb-sp-section-hint">Showing the first ${group.items.length} results. Refine your search to narrow it down.</p>` : '') +
       `</section>`
@@ -445,6 +488,9 @@ export function mountSearchPage(
     (initialState?.expandedGroups ?? []) as SuggestGroupKind[]
   );
   const expandedFolders = new Set<string>(initialState?.expandedFolders ?? []);
+  const collapsedSections = new Set<SuggestGroupKind>(
+    (initialState?.collapsedSections ?? []) as SuggestGroupKind[]
+  );
   const collapsedTextFiles = new Set<string>(initialState?.collapsedTextFiles ?? []);
   const expandedTextFiles = new Set<string>(initialState?.expandedTextFiles ?? []);
   const withinBackStack: Array<{ within: string; query: string }> = [
@@ -470,9 +516,6 @@ export function mountSearchPage(
     `<div class="sb-search-page">` +
     `<header class="sb-sp-header">` +
     `<div class="sb-sp-title-row">` +
-    (host.onClose
-      ? `<button type="button" class="sb-btn sb-sp-back-btn" data-sp-back aria-label="Back" title="Back (Escape)">${iconSvg('arrow-left', 16)}</button>`
-      : '') +
     `<h1 class="sb-sp-title">Search</h1>` +
     `</div>` +
     `<div class="sb-sp-controls">` +
@@ -508,6 +551,7 @@ export function mountSearchPage(
       activeTab,
       expandedGroups: Array.from(expandedGroups),
       expandedFolders: Array.from(expandedFolders),
+      collapsedSections: Array.from(collapsedSections),
       collapsedTextFiles: Array.from(collapsedTextFiles),
       expandedTextFiles: Array.from(expandedTextFiles),
       withinBackStack: withinBackStack.map((item) => ({ ...item })),
@@ -564,6 +608,7 @@ export function mountSearchPage(
         textCapped,
         recentQueries: currentData.recentQueries ?? [],
         expandedGroups,
+        collapsedSections,
         collapsedTextFiles,
         expandedTextFiles,
         folderBrowse: getFolderBrowseOptions(),
@@ -756,10 +801,6 @@ export function mountSearchPage(
     const target = e.target as HTMLElement | null;
     if (!target) return;
 
-    if (target.closest('[data-sp-back]')) {
-      host.onClose?.();
-      return;
-    }
     if (target.closest('[data-sp-clear]')) {
       query = '';
       inputEl.value = '';
@@ -767,14 +808,12 @@ export function mountSearchPage(
       runSearch(true);
       return;
     }
-    const scopeBtn = target.closest('.sb-addr-scope-btn') as HTMLButtonElement | null;
-    if (scopeBtn) {
-      const nextScope: SearchScope = scopeBtn.dataset.scope === 'full' ? 'full' : 'spec';
-      if (nextScope !== currentData.searchScope) {
-        currentData = { ...currentData, searchScope: nextScope };
-        host.onSearchScopeChange(nextScope);
-        runSearch(true);
-      }
+    const scopeToggle = target.closest('[data-scope-toggle]') as HTMLButtonElement | null;
+    if (scopeToggle) {
+      const nextScope: SearchScope = currentData.searchScope === 'full' ? 'spec' : 'full';
+      currentData = { ...currentData, searchScope: nextScope };
+      host.onSearchScopeChange(nextScope);
+      runSearch(true);
       return;
     }
     if (target.closest('.sb-addr-within-back')) {
@@ -825,6 +864,17 @@ export function mountSearchPage(
       const key = toggleDirBtn.dataset.toggleDirKey ?? '';
       const dir = toggleDirBtn.dataset.toggleDirPath ?? '';
       if (key) toggleFolder(key, dir);
+      return;
+    }
+    const toggleSectionBtn = target.closest('[data-toggle-section]') as HTMLButtonElement | null;
+    if (toggleSectionBtn) {
+      const kind = toggleSectionBtn.dataset.toggleSection as SuggestGroupKind | undefined;
+      if (!kind) return;
+      if (collapsedSections.has(kind)) collapsedSections.delete(kind);
+      else collapsedSections.add(kind);
+      activeIndex = -1;
+      emitState();
+      render();
       return;
     }
     const toggleTextFileBtn = target.closest('[data-toggle-text-file]') as HTMLButtonElement | null;
@@ -908,7 +958,7 @@ export function mountSearchPage(
       }
     },
     focusSearch() {
-      inputEl.focus();
+      inputEl.focus({ preventScroll: true });
       inputEl.select?.();
     },
     getState,
