@@ -1190,6 +1190,85 @@ test('breadcrumb folders reuse file tree folder context menu in native and web m
   assert.deepEqual(rootSubLabels, ['Turn on Version History', 'Remove Folder from Workspace']);
 });
 
+test('split-pane rows support reveal, other menu actions, selection sync, empty-space targetDir, and focus restore', async () => {
+  const { attachFileManagement } = await import('../src/ui/fileManage.ts');
+  const makeFixture = (nativeContextMenu: boolean) => {
+    const doc = {
+      activeElement: null as StubElement | null,
+      defaultView: { addEventListener: () => {} },
+      createElement: (tag: string) => new StubElement(tag),
+      addEventListener: () => {},
+    };
+    const hostEl = new StubElement('div');
+    const treeEl = new StubElement('div');
+    const mainInner = new StubElement('div');
+    mainInner.className = 'sb-tree-inner';
+    treeEl.appendChild(mainInner);
+
+    const splitTreeEl = new StubElement('div');
+    const splitInner = new StubElement('div');
+    splitInner.className = 'sb-tree-inner';
+    const splitFile = new StubElement('div');
+    splitFile.className = 'sb-tree-item';
+    splitFile.dataset.openPath = 'notes/spec.md';
+    const splitFileLabel = new StubElement('span');
+    splitFileLabel.className = 'sb-tree-item-label';
+    splitFileLabel.textContent = 'spec.md';
+    splitFile.appendChild(splitFileLabel);
+    splitInner.appendChild(splitFile);
+    splitTreeEl.appendChild(splitInner);
+    hostEl.append(treeEl, splitTreeEl);
+
+    const ops: unknown[] = [];
+    const ctrl = attachFileManagement({
+      doc: doc as unknown as Document,
+      hostEl: hostEl as unknown as HTMLElement,
+      treeEl: treeEl as unknown as HTMLElement,
+      splitTreeEl: splitTreeEl as unknown as HTMLElement,
+      getSplitDir: () => 'notes',
+      fileOp: async (op) => {
+        ops.push(op);
+        return { paths: [] };
+      },
+      selection: new Set<string>(),
+      activePath: () => '',
+      render: () => {},
+      reload: async () => {},
+      isExpanded: () => true,
+      expandDir: () => {},
+      open: () => {},
+      nativeContextMenu,
+    });
+    const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
+    return { ctrl, doc, treeEl, splitTreeEl, splitInner, splitFile, menuEl, ops };
+  };
+
+  // Native mode: right-click on split-pane file row highlights it and routes reveal.
+  const nat = makeFixture(true);
+  nat.splitFile.dispatch('mousedown', { button: 2 });
+  assert.equal(nat.splitFile.classes.has('is-selected'), true);
+  assert.equal(nat.splitFile.attrs.get('aria-selected'), 'true');
+  nat.ctrl.runMenuAction('reveal', 'notes/spec.md');
+  assert.deepEqual(nat.ops, [{ op: 'reveal', path: 'notes/spec.md' }]);
+
+  // Empty-space right-click in split pane targets splitDir ('notes') for paste and newFile.
+  nat.splitTreeEl.dispatch('mousedown', { button: 2 });
+  nat.ctrl.runMenuAction('paste', null);
+  assert.deepEqual(nat.ops[1], { op: 'paste', targetDir: 'notes' });
+  nat.ctrl.runMenuAction('newFile', null);
+  assert.equal(nat.ctrl.isEditing(), true);
+  assert.equal(nat.splitInner.firstElementChild?.classes.has('sb-fb-new-row'), true);
+
+  // Web mode: Escape restores focus to the triggering split-pane row.
+  const web = makeFixture(false);
+  web.splitFile.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(web.menuEl.hidden, false);
+  web.splitFile.focused = false;
+  web.menuEl.dispatch('keydown', { key: 'Escape' });
+  assert.equal(web.menuEl.hidden, true);
+  assert.equal(web.splitFile.focused, true);
+});
+
 
 
 

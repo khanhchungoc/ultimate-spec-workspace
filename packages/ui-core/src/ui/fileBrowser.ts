@@ -126,7 +126,7 @@ export interface FileBrowserHost {
   /** Whether OS reveal ("Reveal in File Explorer / Finder") is supported. Defaults to true. */
   canReveal?: boolean;
   addWorkspaceFolder?(): Promise<void>;
-  removeWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
   getWorkspaceRoot?(): string;
 }
@@ -2696,12 +2696,28 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return true;
   }
 
-  let prevDirClickPath = '';
-  let lastDirClickPath = '';
-  let lastDirClickAt = 0;
-  let lastDirFocusPath = '';
-  let lastDirFocusAt = 0;
-  const DIR_DBLCLICK_MS = 380;
+  const createDirDblClickGuard = () => {
+    let prev = '';
+    let last = '';
+    return {
+      recordClick(dirPath: string) {
+        prev = last;
+        last = dirPath;
+      },
+      reset() {
+        prev = '';
+        last = '';
+      },
+      allowDive(dirPath: string): boolean {
+        if (prev !== dirPath || last !== dirPath) return false;
+        prev = '';
+        last = '';
+        return true;
+      },
+    };
+  };
+  const mainDirDblClick = createDirDblClickGuard();
+  const splitDirDblClick = createDirDblClickGuard();
 
   function activateFromEvent(rawTarget: HTMLElement): boolean {
     if (dismissDeletedRow(rawTarget)) return true;
@@ -2731,24 +2747,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
-      const now = Date.now();
-      if (!changesOnly && dirPath === lastDirClickPath && now - lastDirClickAt <= DIR_DBLCLICK_MS) {
-        prevDirClickPath = '';
-        lastDirClickPath = '';
-        lastDirClickAt = 0;
-        lastDirFocusPath = dirPath;
-        lastDirFocusAt = now;
-        focusFolder(dirPath);
-        return true;
-      }
-      prevDirClickPath = lastDirClickPath;
-      lastDirClickPath = dirPath;
-      lastDirClickAt = now;
+      mainDirDblClick.recordClick(dirPath);
       toggleFolderNode(dirPath, dirTarget);
       return true;
     }
-    prevDirClickPath = '';
-    lastDirClickPath = '';
+    mainDirDblClick.reset();
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
     if (target?.dataset.openPath) {
       activateFile(target.dataset.openPath, null);
@@ -2807,15 +2810,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (!dirTarget?.dataset.toggleDir) return;
     const dirPath = dirTarget.dataset.toggleDir;
-    const now = Date.now();
-    if (dirPath === lastDirFocusPath && now - lastDirFocusAt <= DIR_DBLCLICK_MS) return;
     // Ignore browser dblclick when the two clicks landed on different rows (e.g. layout shift after collapsing a folder).
-    if (lastDirClickPath === dirPath && now - lastDirClickAt <= DIR_DBLCLICK_MS && prevDirClickPath !== dirPath) return;
-    prevDirClickPath = '';
-    lastDirClickPath = '';
-    lastDirClickAt = 0;
-    lastDirFocusPath = dirPath;
-    lastDirFocusAt = now;
+    if (!mainDirDblClick.allowDive(dirPath)) return;
     focusFolder(dirPath);
   });
 
@@ -2881,6 +2877,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
+      splitDirDblClick.recordClick(dirPath);
       const expanding = !expandedDirs.has(dirPath);
       const anchorTopBefore = dirTarget.getBoundingClientRect
         ? dirTarget.getBoundingClientRect().top - splitTreeEl.getBoundingClientRect().top
@@ -2954,6 +2951,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       activateFile(fileTarget.dataset.openPath, null);
       return true;
     }
+    splitDirDblClick.reset();
     return false;
   }
 
@@ -2973,13 +2971,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   splitTreeEl.addEventListener('dblclick', (e) => {
     const rawTarget = e.target as HTMLElement | null;
-    if (!rawTarget) return;
+    if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
     if (dirTarget?.dataset.toggleDir) {
+      if (!splitDirDblClick.allowDive(dirTarget.dataset.toggleDir)) return;
       navigateSplitDir(dirTarget.dataset.toggleDir);
       return;
     }
-    if (rawTarget.closest('button')) return;
     if (rawTarget.closest('.sb-fb-drill-bar')) {
       toggleSplitCollapsed();
     }
@@ -3356,8 +3354,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         onSearchFolder: host.searchFolder ? (dirPath) => host.searchFolder!(dirPath) : undefined,
         onSplitFolder: (dirPath) => openSplitFolder(dirPath),
         onRemoveWorkspaceFolder: host.removeWorkspaceFolder
-          ? () => {
-              void host.removeWorkspaceFolder!().then(() => reload());
+          ? (dirPath) => {
+              void host.removeWorkspaceFolder!(dirPath).then(() => reload());
             }
           : undefined,
         isDirGitTracked: host.getGitSetupState ? isDirGitTracked : undefined,

@@ -93,7 +93,7 @@ export interface FileBrowserViewHost {
   /** Delegate right-click menu to VS Code's native `webview/context` menu. */
   nativeContextMenu?: boolean;
   addWorkspaceFolder?(): Promise<void>;
-  removeWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   getIndexingState?(): Promise<boolean>;
   onIndexingState?(callback: (active: boolean) => void): () => void;
 }
