@@ -68,9 +68,8 @@ test.describe('Ultimate Spec Browser E2E', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 
-  test('b. @sidebar @search sidebar Home, sidebar filter, and address bar search with Escape', async ({ page }) => {
-    await page.locator(`${HOST_SELECTOR} .sb-addr-home`).click();
-    await expect(page.locator(`${HOST_SELECTOR} .sb-home-title`)).toHaveText('Ultimate Spec Explorer');
+  test('b. @sidebar @search hides duplicate navbar Home in host mode, filters sidebar, and searches address bar with Escape', async ({ page }) => {
+    await expect(page.locator(`${HOST_SELECTOR} .sb-addr-home`)).toHaveCount(0);
 
     await page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`).click();
     const filterInput = page.locator(`${SIDEBAR_SELECTOR} .sb-drawer-search`);
