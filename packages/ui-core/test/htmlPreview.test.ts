@@ -5,6 +5,7 @@ import {
   injectSandboxCsp,
   locateTextLines,
   mountHtmlPage,
+  prepareSandboxedSrcdoc,
   rewriteLocalAssetUrls,
   SANDBOX_CSP_META,
   stampScriptNonce,
@@ -359,3 +360,48 @@ test('injectSandboxCsp skips HTML comments, CDATA, and attributes when finding <
   const outAttr = injectSandboxCsp(attrTrick);
   assert.ok(outAttr.includes(`<head>${SANDBOX_CSP_META}<title>X</title>`));
 });
+
+test('mountHtmlPage: stamps host CSP nonce onto page script tags and helper scripts', () => {
+  const win = { addEventListener() {}, removeEventListener() {} };
+  const doc: Record<string, unknown> = {
+    defaultView: win,
+    querySelector: (sel: string) => (sel === 'script[nonce]' ? { nonce: 'host_nonce_1' } : null),
+  };
+  doc.createElement = (t: string) => new El(t, doc);
+  const container = new El('div', doc);
+  const handle = mountHtmlPage(container as unknown as HTMLElement, {
+    path: 'report.html',
+    html: '<!DOCTYPE html><html><head></head><body><div id="app"></div><script>app.textContent="ok"</script></body></html>',
+    openInTextEditorLabel: 'Open in VS Code',
+    sourceMode: 'external',
+    renderSourceHtml: (t) => t,
+  });
+  const iframe = handle.getIframe() as unknown as El;
+  assert.match(iframe.srcdoc, /<script nonce="host_nonce_1" data-sb-line="1">app\.textContent="ok"<\/script>/);
+  assert.match(iframe.srcdoc, /<script data-sb-page-script nonce="host_nonce_1">/);
+  assert.match(iframe.srcdoc, /<script data-sb-host-script nonce="host_nonce_1">/);
+  handle.destroy();
+});
+
+test('prepareSandboxedSrcdoc: honors allowScripts flag and propagates host nonce to helper scripts', () => {
+  const doc = {
+    querySelector: (sel: string) => (sel === 'script[nonce]' ? { nonce: 'n_shared_42' } : null),
+  } as unknown as Document;
+  const html = '<!DOCTYPE html><html><head></head><body><script>run()</script></body></html>';
+
+  const allowed = prepareSandboxedSrcdoc(html, {
+    doc,
+    allowScripts: true,
+    transform: (body, nonce) => body.replace('</body>', `<script data-helper nonce="${nonce}"></script></body>`),
+  });
+  assert.ok(allowed.includes(SANDBOX_CSP_META));
+  assert.ok(allowed.includes('<script nonce="n_shared_42">run()</script>'));
+  assert.ok(allowed.includes('<script data-helper nonce="n_shared_42"></script>'));
+  assert.match(allowed, /<script data-sb-host-script nonce="n_shared_42">/);
+
+  const blocked = prepareSandboxedSrcdoc(html, { doc, allowScripts: false });
+  assert.ok(blocked.includes(SANDBOX_CSP_META));
+  assert.ok(blocked.includes('<script>run()</script>'));
+  assert.match(blocked, /<script data-sb-host-script nonce="n_shared_42">/);
+});
+
