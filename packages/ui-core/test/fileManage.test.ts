@@ -173,6 +173,13 @@ class StubElement {
     this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
     this.parentElement = null;
   }
+  after(node: StubElement) {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx < 0) return;
+    node.parentElement = this.parentElement;
+    this.parentElement.children.splice(idx + 1, 0, node);
+  }
   contains(node: StubElement | null): boolean {
     if (!node) return false;
     if (node === this) return true;
@@ -224,6 +231,13 @@ class StubElement {
         return this.classes.has('sb-tree-item') && this.dataset.openPath !== undefined;
       }
       if (s === '.sb-tree-sticky') return this.classes.has('sb-tree-sticky');
+      if (s === '.sb-fb-drill-crumb') return this.classes.has('sb-fb-drill-crumb');
+      if (s === '.sb-fb-drill-crumb[data-drill-nav]') {
+        return this.classes.has('sb-fb-drill-crumb') && this.dataset.drillNav !== undefined;
+      }
+      if (s === '.sb-fb-menu-sub') return this.classes.has('sb-fb-menu-sub');
+      if (s === '.sb-fb-menu-more') return this.classes.has('sb-fb-menu-more');
+      if (s === '.sb-fb-menu-label') return this.classes.has('sb-fb-menu-label');
       if (s === '[data-drill-drop-dir]') return this.dataset.drillDropDir !== undefined;
       if (s === '[data-sticky-dir]') return this.dataset.stickyDir !== undefined;
       const dirMatch = s.match(/^\.sb-tree-dir\[data-toggle-dir="(.+)"\]$/);
@@ -973,6 +987,207 @@ test('drop falls back to importUris when entry read fails and surfaces notice wh
   h.dirRow.dispatch('drop', { dataTransfer: dtNoUri });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(h.notices, ['Permission denied']);
+});
+
+test('Show more submenu holds Turn on Version History and Remove Folder from Workspace', async () => {
+  const { attachFileManagement } = await import('../src/ui/fileManage.ts');
+  const doc = {
+    activeElement: null as StubElement | null,
+    defaultView: { addEventListener: () => {} },
+    createElement: (tag: string) => new StubElement(tag),
+    addEventListener: () => {},
+  };
+  const hostEl = new StubElement('div');
+  const treeEl = new StubElement('div');
+  const innerEl = new StubElement('div');
+  innerEl.className = 'sb-tree-inner';
+  treeEl.appendChild(innerEl);
+  hostEl.appendChild(treeEl);
+
+  const makeDir = (path: string) => {
+    const el = new StubElement('div');
+    el.className = 'sb-tree-item sb-tree-dir';
+    el.dataset.toggleDir = path;
+    const label = new StubElement('span');
+    label.className = 'sb-tree-item-label';
+    label.textContent = path.split('/').pop() ?? path;
+    el.appendChild(label);
+    return el;
+  };
+  const rootDir = makeDir('specs');
+  const subDir = makeDir('specs/auth');
+  innerEl.append(rootDir, subDir);
+
+  const removed: string[] = [];
+  const initGit: string[] = [];
+  attachFileManagement({
+    doc: doc as unknown as Document,
+    hostEl: hostEl as unknown as HTMLElement,
+    treeEl: treeEl as unknown as HTMLElement,
+    fileOp: async () => ({ paths: [] }),
+    selection: new Set<string>(),
+    activePath: () => '',
+    render: () => {},
+    reload: async () => {},
+    isExpanded: () => true,
+    expandDir: () => {},
+    open: () => {},
+    onRemoveWorkspaceFolder: (p) => removed.push(p),
+    isDirGitTracked: () => false,
+    onInitGit: (p) => initGit.push(p),
+    onToggleHide: () => {},
+    isPathHidden: () => false,
+    nativeContextMenu: false,
+  });
+
+  const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
+
+  // Root folder: neither item is top-level; both live under Show more.
+  rootDir.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const rootTopLabels = menuEl.children
+    .filter((c) => !c.classes.has('sb-fb-menu-sub'))
+    .map((c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? '')
+    .filter(Boolean);
+  assert.equal(rootTopLabels.includes('Turn on Version History'), false);
+  assert.equal(rootTopLabels.includes('Remove Folder from Workspace'), false);
+  assert.ok(menuEl.querySelector('.sb-fb-menu-more'));
+  const rootSubLabels = menuEl.querySelector('.sb-fb-menu-sub')!.children.map(
+    (c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? ''
+  );
+  assert.deepEqual(rootSubLabels, [
+    'Hide from View',
+    'Turn on Version History',
+    'Remove Folder from Workspace',
+  ]);
+
+  // Nested folder: Turn on Version History is in Show more; Remove Folder from Workspace is omitted.
+  subDir.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const subSubLabels = menuEl.querySelector('.sb-fb-menu-sub')!.children.map(
+    (c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? ''
+  );
+  assert.deepEqual(subSubLabels, ['Hide from View', 'Turn on Version History']);
+
+  // Clicking actions in Show more fires callbacks.
+  const subButtons = menuEl.querySelector('.sb-fb-menu-sub')!.children;
+  subButtons[1].dispatch('click');
+  assert.deepEqual(initGit, ['specs/auth']);
+
+  rootDir.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const rootSubButtons = menuEl.querySelector('.sb-fb-menu-sub')!.children;
+  rootSubButtons[2].dispatch('click');
+  assert.deepEqual(removed, ['specs']);
+});
+
+test('breadcrumb folders reuse file tree folder context menu in native and web modes', async () => {
+  const { attachFileManagement } = await import('../src/ui/fileManage.ts');
+  const makeFixture = (nativeContextMenu: boolean) => {
+    const doc = {
+      activeElement: null as StubElement | null,
+      defaultView: { addEventListener: () => {} },
+      createElement: (tag: string) => new StubElement(tag),
+      addEventListener: () => {},
+    };
+    const hostEl = new StubElement('div');
+    const treeEl = new StubElement('div');
+    const splitTreeEl = new StubElement('div');
+    const innerEl = new StubElement('div');
+    innerEl.className = 'sb-tree-inner';
+    const homeCrumb = new StubElement('button');
+    homeCrumb.className = 'sb-fb-drill-crumb sb-fb-drill-home';
+    homeCrumb.dataset.drillNav = '';
+    const rootCrumb = new StubElement('button');
+    rootCrumb.className = 'sb-fb-drill-crumb sb-fb-drill-root';
+    rootCrumb.dataset.drillNav = 'specs';
+    rootCrumb.textContent = 'specs';
+    const currentCrumb = new StubElement('button');
+    currentCrumb.className = 'sb-fb-drill-crumb is-current';
+    currentCrumb.dataset.drillNav = 'specs/auth';
+    currentCrumb.textContent = 'auth';
+    const ellipsisCrumb = new StubElement('button');
+    ellipsisCrumb.className = 'sb-fb-drill-crumb sb-fb-drill-ellipsis';
+    innerEl.append(homeCrumb, rootCrumb, ellipsisCrumb, currentCrumb);
+    treeEl.appendChild(innerEl);
+
+    const splitCrumb = new StubElement('button');
+    splitCrumb.className = 'sb-fb-drill-crumb is-current';
+    splitCrumb.dataset.drillNav = 'notes';
+    splitCrumb.textContent = 'notes';
+    splitTreeEl.appendChild(splitCrumb);
+
+    hostEl.append(treeEl, splitTreeEl);
+    const removed: string[] = [];
+    const split: string[] = [];
+    const ctrl = attachFileManagement({
+      doc: doc as unknown as Document,
+      hostEl: hostEl as unknown as HTMLElement,
+      treeEl: treeEl as unknown as HTMLElement,
+      splitTreeEl: splitTreeEl as unknown as HTMLElement,
+      fileOp: async () => ({ paths: [] }),
+      selection: new Set<string>(),
+      activePath: () => '',
+      render: () => {},
+      reload: async () => {},
+      isExpanded: () => true,
+      expandDir: () => {},
+      open: () => {},
+      onSplitFolder: (p) => split.push(p),
+      onRemoveWorkspaceFolder: (p) => removed.push(p),
+      isDirGitTracked: () => false,
+      onInitGit: () => {},
+      nativeContextMenu,
+    });
+    const menuEl = hostEl.children.find((c) => c.classes.has('sb-fb-menu'))!;
+    return { ctrl, homeCrumb, rootCrumb, ellipsisCrumb, currentCrumb, splitCrumb, menuEl, removed, split };
+  };
+
+  // Native VS Code mode
+  const nat = makeFixture(true);
+  nat.rootCrumb.dispatch('mousedown', { button: 2 });
+  assert.deepEqual(JSON.parse(nat.rootCrumb.dataset.vscodeContext), {
+    webviewSection: 'row',
+    targetPath: 'specs',
+    isDir: true,
+    isRootDir: true,
+    isGitTracked: false,
+    multiSelect: false,
+    preventDefaultContextMenuItems: true,
+  });
+  nat.currentCrumb.dispatch('mousedown', { button: 2 });
+  assert.deepEqual(JSON.parse(nat.currentCrumb.dataset.vscodeContext), {
+    webviewSection: 'row',
+    targetPath: 'specs/auth',
+    isDir: true,
+    isGitTracked: false,
+    multiSelect: false,
+    preventDefaultContextMenuItems: true,
+  });
+  nat.splitCrumb.dispatch('mousedown', { button: 2 });
+  assert.equal(JSON.parse(nat.splitCrumb.dataset.vscodeContext).targetPath, 'notes');
+  assert.equal(JSON.parse(nat.splitCrumb.dataset.vscodeContext).isRootDir, true);
+
+  // Home and ellipsis crumbs are not treated as folder rows.
+  nat.homeCrumb.dispatch('mousedown', { button: 2 });
+  assert.equal(nat.homeCrumb.dataset.vscodeContext, undefined);
+  nat.ellipsisCrumb.dispatch('mousedown', { button: 2 });
+  assert.equal(nat.ellipsisCrumb.dataset.vscodeContext, undefined);
+
+  // runMenuAction resolves breadcrumb folders even when absent from visibleRows().
+  nat.ctrl.runMenuAction('removeWorkspaceFolder', 'specs');
+  nat.ctrl.runMenuAction('splitFolder', 'specs/auth');
+  nat.ctrl.runMenuAction('splitFolder', 'notes');
+  assert.deepEqual(nat.removed, ['specs']);
+  assert.deepEqual(nat.split, ['specs/auth', 'notes']);
+
+  // Non-native web menu mode
+  const web = makeFixture(false);
+  web.homeCrumb.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(web.menuEl.hidden, true);
+  web.rootCrumb.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  assert.equal(web.menuEl.hidden, false);
+  const rootSubLabels = web.menuEl.querySelector('.sb-fb-menu-sub')!.children.map(
+    (c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? ''
+  );
+  assert.deepEqual(rootSubLabels, ['Turn on Version History', 'Remove Folder from Workspace']);
 });
 
 
