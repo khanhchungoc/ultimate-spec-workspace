@@ -662,7 +662,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
     }
   }
-  let renderedDeletedKey = '';
   const selection = new Set<string>();
   let changesOnly = false;
   let sortMode: 'name' | 'updated' = 'name';
@@ -1076,14 +1075,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return { ...marker, kindKey };
   }
 
-  /** Syncs markers in place, or re-renders when the set of deleted rows changed. */
+  /** Syncs activity markers in place on visible rows. */
   function updateActivityUi() {
     host.onActivityChange?.();
-    const deletedKey = fileActivity.deletedPaths().sort().join('\n');
-    if (deletedKey !== renderedDeletedKey) {
-      render();
-      return;
-    }
     treeEl
       .querySelectorAll<HTMLElement>(
         '.sb-tree-item[data-open-path], .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
@@ -1494,8 +1488,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeCls = isActive ? ' active' : '';
     const marker = fileActivityMarker(n.path, false);
     const gitDeletedCls = gitChangesMap.get(n.path)?.status === 'deleted' ? ' is-git-deleted' : '';
-    if (fileActivity.stateOf(n.path)?.kind === 'deleted') {
-      // Ghost row: the file is gone from disk; click dismisses it.
+    if (changesOnly && fileActivity.stateOf(n.path)?.kind === 'deleted') {
+      // Ghost row: only shown in Changes only mode.
       const ghostIcon = treeFileIconHtml(n.path);
       return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
@@ -1894,8 +1888,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function render(expandedDirPath?: string) {
     // While a name is typed in the list, wait: re-rendering would drop it (it re-renders when done).
     if (manage?.isEditing()) return;
-    const deleted = fileActivity.deletedPaths();
-    renderedDeletedKey = [...deleted].sort().join('\n');
     // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
     const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
     const focusKeys = ['toggleDir', 'openPath', 'dismissDeleted', 'toggleHidden'] as const;
@@ -1910,7 +1902,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeParentDir = getDirectParentDir(activePath);
     renderNow = Date.now();
     renderedMtimes = new Map<string, number>();
-    const deletedSet = new Set(deleted);
+    const deletedSet = new Set<string>();
     if (changesOnly) {
       for (const [p, c] of gitChangesMap) {
         if (c.status === 'deleted') deletedSet.add(p);
