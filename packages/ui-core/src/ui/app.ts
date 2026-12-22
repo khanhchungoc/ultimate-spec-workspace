@@ -679,7 +679,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-nav-group" role="group" aria-label="File navigation history">
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>${iconSvg('arrow-left', 16)}</button>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>${iconSvg('arrow-right', 16)}</button>
-          <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-nav-reload" type="button" title="Reload page" aria-label="Reload page">${iconSvg('refresh', 16)}</button>
         </div>
         <div class="sb-history-group" id="sb-history-group" role="group" aria-label="Undo and Redo" hidden>
           <button class="sb-btn sb-btn-icon sb-nav-btn" id="sb-undo-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${iconSvg('undo', 16)}</button>
@@ -698,10 +697,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
-          <button class="sb-btn sb-btn-icon" id="sb-raw-doc-btn" type="button" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">${iconSvg('code', 16)}</button>
-          <button class="sb-btn primary sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Chat Citation</span></button>
+          <button class="sb-btn sb-btn-icon" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}</button>
+          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Chat Citation</span></button>
         </div>
-        <button class="sb-btn sb-btn-icon" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
       </div>
@@ -720,6 +718,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </div>
       <div class="sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
         <div class="sb-more-menu-list">
+          <button class="sb-more-menu-item" id="sb-nav-reload" type="button" role="menuitem" title="Reload page" aria-label="Reload page">
+            ${iconSvg('refresh', 15)}
+            <span>Reload</span>
+          </button>
+          <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">
+            ${iconSvg('code', 15)}
+            <span>Raw Markdown</span>
+          </button>
           <button class="sb-more-menu-item" id="sb-search-page-btn" type="button" role="menuitem" title="Search workspace" aria-pressed="false">
             ${iconSvg('search', 15)}
             <span>Search</span>
@@ -752,7 +758,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes for long reading">Inter</button>
+                <button class="sb-btn" data-font-opt="inter" type="button" title="Source Sans 3: lighter, narrower typeface for dense specs">Source Sans 3</button>
                 <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
               </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Code font</div>

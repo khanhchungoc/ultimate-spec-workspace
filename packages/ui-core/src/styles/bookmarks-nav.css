@@ -214,7 +214,8 @@
 }
 
 @media (hover: hover) {
-  .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]) {
+  .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
     opacity: 0;
     transition: opacity 0.12s ease;
   }
@@ -222,7 +223,10 @@
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-copy:focus-visible:not([hidden]),
-  .sb-addr-bar:not(.is-open) .sb-addr-copy[data-copied="true"]:not([hidden]) {
+  .sb-addr-bar:not(.is-open) .sb-addr-copy[data-copied="true"]:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-bookmark:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-bookmark:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-bookmark:focus-visible:not([hidden]) {
     opacity: 1;
   }
 
