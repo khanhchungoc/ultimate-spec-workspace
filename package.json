@@ -22,6 +22,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "ultimate-diagram": "^1.11.1"
+    "ultimate-diagram": "^1.13.0"
   }
 }
