@@ -329,6 +329,10 @@ test('applyRootTheme sets the reading and code fonts on the root and <html> (Int
   assert.equal(root.map['data-font'], 'inter');
   assert.equal(root.map['data-code-font'], 'vscode');
   assert.equal(html.map['data-code-font'], 'vscode');
+
+  applyRootTheme(root as unknown as HTMLElement, { fontSize: 'medium', fontFamily: 'geist' }, 'light');
+  assert.equal(root.map['data-font'], 'geist');
+  assert.equal(html.map['data-font'], 'geist');
 });
 
 test('review and diff focus modes mute markdown decoration tokens while keeping diff and citation highlights vivid', () => {

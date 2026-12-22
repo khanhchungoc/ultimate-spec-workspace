@@ -755,6 +755,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
                 <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes with lighter weights">Inter</button>
+                <button class="sb-btn" data-font-opt="geist" type="button" title="Geist: clean Swiss sans-serif similar to Apple SF Pro">Geist</button>
                 <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
               </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Code font</div>
@@ -12527,7 +12528,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   settingsPopEl.querySelectorAll('[data-font-opt]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const fontFamily = (btn as HTMLElement).dataset.fontOpt === 'vscode' ? 'vscode' : 'inter';
+      const raw = (btn as HTMLElement).dataset.fontOpt;
+      const fontFamily: UserSettings['fontFamily'] =
+        raw === 'geist' || raw === 'vscode' ? raw : 'inter';
       applySettings({ ...settings, fontFamily });
       void adapter.saveSettings(settings);
       setSettingsOpen(false);
