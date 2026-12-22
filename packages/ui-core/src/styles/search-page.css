@@ -31,6 +31,12 @@
   padding: var(--space-32) var(--space-40);
   color: var(--sb-fg);
   text-align: left;
+  cursor: default;
+}
+
+.sb-doc .sb-search-page :is(button:not(:disabled), [role="switch"], .sb-sp-row, .sb-sp-file-head),
+.sb-doc .sb-search-page :is(button:not(:disabled), [role="switch"], .sb-sp-row, .sb-sp-file-head) * {
+  cursor: pointer;
 }
 
 .sb-sp-header {
@@ -42,14 +48,6 @@
   align-items: center;
   gap: var(--space-12);
   margin-bottom: var(--space-16);
-}
-
-.sb-sp-back-btn {
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  justify-content: center;
-  flex: none;
 }
 
 .sb-sp-title {
@@ -147,15 +145,15 @@
   outline-offset: -1px;
 }
 
-.sb-sp-scope-slot .sb-addr-scope {
-  height: 38px;
-  align-items: stretch;
-  box-sizing: border-box;
+.sb-sp-scope-slot {
+  flex: none;
 }
 
-.sb-sp-scope-slot .sb-addr-scope-btn {
+.sb-sp-scope-slot .sb-addr-scope {
+  height: 38px;
   padding: 0 var(--space-12);
   font-size: var(--text-sm);
+  box-sizing: border-box;
 }
 
 .sb-sp-within-slot .sb-addr-within-bar {
@@ -201,6 +199,15 @@
   border-color: color-mix(in srgb, var(--sb-accent) 38%, var(--sb-border));
 }
 
+.sb-sp-tab.is-empty:not(.is-active) {
+  color: var(--sb-muted);
+  opacity: 0.45;
+}
+
+.sb-sp-tab.is-empty:not(.is-active):hover {
+  opacity: 0.72;
+}
+
 .sb-sp-tab:focus-visible {
   outline: 2px solid var(--sb-focus);
   outline-offset: 1px;
@@ -236,10 +243,33 @@
 }
 
 .sb-sp-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  margin-bottom: var(--space-8);
+  margin: 0 0 var(--space-8);
+}
+
+.sb-sp-section-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 24px;
+  padding: 2px var(--space-6) 2px 2px;
+  margin-left: -2px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-sp-section-toggle:hover {
+  background: var(--sb-hover);
+}
+
+.sb-sp-section-toggle:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
 }
 
 .sb-sp-section-title {
@@ -557,20 +587,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sb-sp-heading-chip {
-  flex: none;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 1px var(--space-6);
-  border-radius: var(--radius-pill);
-  background: var(--sb-badge-bg);
-  color: var(--sb-secondary);
-  font-family: var(--sb-font-mono);
-  font-size: var(--text-xs);
 }
 
 .sb-sp-more-btn {

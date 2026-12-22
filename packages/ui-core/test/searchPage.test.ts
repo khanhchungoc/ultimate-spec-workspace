@@ -11,8 +11,8 @@ import {
 } from '../src/search.ts';
 import { deriveRecentPaths, markVisitEdited, recordVisit } from '../src/accessHistory.ts';
 import { createAddressBar, renderSearchFooterHtml } from '../src/ui/addressBar.ts';
-import { isImeComposingEnter } from '../src/ui/searchShared.ts';
-import { renderSearchPageResultsHtml } from '../src/ui/searchPage.ts';
+import { isImeComposingEnter, renderScopeSwitchHtml } from '../src/ui/searchShared.ts';
+import { mountSearchPage, renderSearchPageResultsHtml } from '../src/ui/searchPage.ts';
 
 test('groupTextHitsByFile groups by path, sorts files by best score, and sorts hits by line', () => {
   const hits: TextHit[] = [
@@ -101,7 +101,8 @@ test('renderSearchPageResultsHtml renders grouped text hits, collapse/expand lim
 
   assert.equal(collapsed.html.includes('<script>'), false);
   assert.equal(collapsed.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
-  assert.equal(collapsed.html.includes('#bad&lt;tag&gt;'), true);
+  assert.equal(collapsed.html.includes('sb-sp-heading-chip'), false);
+  assert.equal(collapsed.html.includes('#bad&lt;tag&gt;'), false);
   assert.equal(collapsed.html.includes('Show 2 more matches'), true);
   assert.equal(collapsed.html.includes(`first ${FULL_SEARCH_TEXT_LIMIT} text matches`), true);
   assert.equal(collapsed.navItems.length, TEXT_GROUP_COLLAPSED_LIMIT);
@@ -236,6 +237,135 @@ test('search-page.css hides right-side row actions until hover/focus and keeps f
   assert.match(css, /\.sb-sp-row:hover\s*>\s*\.sb-sp-row-actions/);
   assert.match(css, /\.sb-sp-file-head:hover\s*>\s*\.sb-sp-row-actions/);
   assert.equal(/\.sb-sp-file-head:hover\s*\{/.test(css), false);
+  assert.match(css, /\.sb-sp-tab\.is-empty:not\(\.is-active\)/);
+  assert.match(css, /\.sb-doc\s+\.sb-search-page\s+:is\([\s\S]*?cursor:\s*pointer;/);
+  assert.equal(css.includes('.sb-sp-heading-chip'), false);
+  assert.equal(css.includes('.sb-sp-back-btn'), false);
+  const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
+  assert.match(navCss, /\.sb-addr-scope\s*\{[\s\S]*?border:\s*none;/);
+});
+
+test('renderScopeSwitchHtml renders a single accessible toggle switch with one label', () => {
+  const specHtml = renderScopeSwitchHtml('spec');
+  assert.equal(specHtml.includes('role="switch"'), true);
+  assert.equal(specHtml.includes('aria-checked="false"'), true);
+  assert.equal(specHtml.includes('All files'), true);
+  assert.equal(specHtml.includes('Spec files'), false);
+
+  const fullHtml = renderScopeSwitchHtml('full');
+  assert.equal(fullHtml.includes('aria-checked="true"'), true);
+  assert.equal(fullHtml.includes('data-scope-toggle'), true);
+
+  const footer = renderSearchFooterHtml('full', '');
+  assert.equal(footer.includes('role="switch"'), true);
+  assert.equal(footer.includes('aria-checked="true"'), true);
+});
+
+test('mountSearchPage marks 0-result pills is-empty, toggles scope, collapses sections, and selects clicked text hit', async () => {
+  let clickHandler: ((e: Event) => void) | null = null;
+  const makeSlot = () => ({ innerHTML: '', value: '', hidden: false, focus: () => {}, select: () => {}, addEventListener: () => {}, removeEventListener: () => {} });
+  const slots: Record<string, ReturnType<typeof makeSlot>> = {
+    input: makeSlot(),
+    clear: makeSlot(),
+    scope: makeSlot(),
+    within: makeSlot(),
+    tabs: makeSlot(),
+    summary: makeSlot(),
+    results: makeSlot(),
+  };
+  const container = {
+    innerHTML: '',
+    querySelector: (sel: string) => {
+      if (sel.startsWith('#sb-search-page-input-')) return slots.input;
+      if (sel === '[data-sp-clear]') return slots.clear;
+      if (sel === '.sb-sp-scope-slot') return slots.scope;
+      if (sel === '.sb-sp-within-slot') return slots.within;
+      if (sel === '.sb-sp-tabs-slot') return slots.tabs;
+      if (sel === '.sb-sp-summary-slot') return slots.summary;
+      if (sel === '.sb-sp-results') return slots.results;
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener: (type: string, cb: (e: Event) => void) => {
+      if (type === 'click') clickHandler = cb;
+    },
+    removeEventListener: () => {},
+  };
+
+  const scopeChanges: string[] = [];
+  const selected: Array<{ path: string; line?: number; headingSlug?: string }> = [];
+  const controller = mountSearchPage(
+    container as unknown as HTMLElement,
+    { searchScope: 'spec' },
+    { query: 'refund' },
+    {
+      getSuggestions: () => [
+        {
+          kind: 'files',
+          title: 'Files',
+          items: [{ group: 'files', id: 'file:specs/refund.md', label: 'refund.md', path: 'specs/refund.md', kind: 'file', score: 10 }],
+          total: 1,
+        },
+      ],
+      searchText: async () => [
+        { path: 'specs/refund.md', line: 12, snippet: 'refund rule', headingSlug: 'rules' },
+      ],
+      onSearchScopeChange: (scope) => scopeChanges.push(scope),
+      onSelect: (item) => selected.push({ path: item.path, line: item.line, headingSlug: item.headingSlug }),
+      onClose: () => {},
+    }
+  );
+
+  assert.equal(container.innerHTML.includes('data-sp-back'), false);
+
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.match(slots.tabs.innerHTML, /data-sp-tab="folders"[^>]*>/);
+  assert.match(slots.tabs.innerHTML, /sb-sp-tab is-empty" data-sp-tab="folders"/);
+  assert.doesNotMatch(slots.tabs.innerHTML, /sb-sp-tab is-empty" data-sp-tab="files"/);
+  assert.doesNotMatch(slots.tabs.innerHTML, /sb-sp-tab is-empty" data-sp-tab="text"/);
+
+  const toggleTarget = { closest: (sel: string) => (sel === '[data-scope-toggle]' ? {} : null) };
+  clickHandler!({ target: toggleTarget, stopPropagation: () => {} } as unknown as Event);
+  assert.deepEqual(scopeChanges, ['full']);
+
+  await new Promise((r) => setTimeout(r, 0));
+
+  // Collapse the Files section: heading stays with count, rows hide, state records it
+  const collapseFilesBtn = { dataset: { toggleSection: 'files' } };
+  const collapseFilesTarget = { closest: (sel: string) => (sel === '[data-toggle-section]' ? collapseFilesBtn : null) };
+  clickHandler!({ target: collapseFilesTarget, stopPropagation: () => {} } as unknown as Event);
+  assert.equal(controller.getState().collapsedSections.includes('files'), true);
+  assert.match(slots.results.innerHTML, /data-toggle-section="files" aria-expanded="false"/);
+  assert.equal(slots.results.innerHTML.includes('class="sb-sp-list"'), false);
+
+  // Expand the Files section again
+  clickHandler!({ target: collapseFilesTarget, stopPropagation: () => {} } as unknown as Event);
+  assert.equal(controller.getState().collapsedSections.includes('files'), false);
+  assert.equal(slots.results.innerHTML.includes('class="sb-sp-list"'), true);
+
+  // Collapse and re-expand Text matches section
+  const collapseTextBtn = { dataset: { toggleSection: 'text' } };
+  const collapseTextTarget = { closest: (sel: string) => (sel === '[data-toggle-section]' ? collapseTextBtn : null) };
+  clickHandler!({ target: collapseTextTarget, stopPropagation: () => {} } as unknown as Event);
+  assert.match(slots.results.innerHTML, /data-toggle-section="text" aria-expanded="false"/);
+  assert.equal(slots.results.innerHTML.includes('class="sb-sp-hit-row"'), false);
+  clickHandler!({ target: collapseTextTarget, stopPropagation: () => {} } as unknown as Event);
+
+  const hitMatch = slots.results.innerHTML.match(/class="sb-sp-hit-row" data-sp-idx="(\d+)"/);
+  assert.ok(hitMatch, 'expected rendered text hit row with data-sp-idx');
+  const hitBtn = { dataset: { spIdx: hitMatch[1] } };
+  const hitTarget = { closest: (sel: string) => (sel === '[data-sp-idx]' ? hitBtn : null) };
+  clickHandler!({ target: hitTarget, ctrlKey: false, metaKey: false, stopPropagation: () => {} } as unknown as Event);
+  assert.deepEqual(selected, [{ path: 'specs/refund.md', line: 12, headingSlug: 'rules' }]);
+
+  controller.destroy();
+});
+
+test('navbar settings dropdown no longer renders sb-search-page-btn', () => {
+  const appSrc = readFileSync(new URL('../src/ui/app.ts', import.meta.url), 'utf8');
+  assert.equal(appSrc.includes('sb-search-page-btn'), false);
+  assert.equal(appSrc.includes('searchPageBtnEl'), false);
 });
 
 test('addressBar closes dropdown on capture-phase pointerdown and window blur and cleans up listeners', () => {

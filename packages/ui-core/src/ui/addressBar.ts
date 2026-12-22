@@ -52,13 +52,71 @@ export interface AddressBarHost {
 
 export interface AddressBarController {
   readonly el: HTMLElement;
-  setPath(path: string): void;
+  setPath(displayPath: string, fullPath?: string): void;
   setBookmarked(bookmarked: boolean, visible: boolean): void;
   focus(): void;
   /** Show the same suggestions under other search inputs (e.g. the Home page's) inside `root`. */
   bindSearchRoot(root: HTMLElement, selector: string): () => void;
   close(): void;
   destroy(): void;
+}
+
+/**
+ * Compute the navbar's idle relative path and click/focus full OS path.
+ * Handles both workspace-relative paths and absolute Windows/POSIX paths (including case-insensitive Windows drive letters).
+ */
+export function formatNavbarPaths(
+  activePath: string,
+  workspaceRoot: string
+): { displayPath: string; fullPath: string } {
+  if (!activePath) return { displayPath: '', fullPath: '' };
+  const normPath = activePath.replace(/\\/g, '/').replace(/\/+/g, '/');
+  const normRoot = workspaceRoot.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
+  const isAbsPath = /^([a-zA-Z]:\/|\/)/.test(normPath);
+
+  if (!isAbsPath) {
+    const fullPath = normRoot ? `${normRoot}/${normPath.replace(/^\//, '')}` : activePath;
+    return { displayPath: normPath, fullPath };
+  }
+
+  if (!normRoot) {
+    return { displayPath: normPath, fullPath: normPath };
+  }
+
+  const isWin = /^[a-zA-Z]:\//.test(normPath) && /^[a-zA-Z]:\//.test(normRoot);
+  const cmpPath = isWin ? normPath.toLowerCase() : normPath;
+  const cmpRoot = isWin ? normRoot.toLowerCase() : normRoot;
+
+  if (cmpPath === cmpRoot) {
+    return { displayPath: '', fullPath: normPath };
+  }
+  if (cmpPath.startsWith(`${cmpRoot}/`)) {
+    return { displayPath: normPath.slice(normRoot.length + 1), fullPath: normPath };
+  }
+
+  // Same Windows drive or both POSIX: build relative path with `..` segments.
+  const sameRoot = isWin
+    ? normPath[0].toLowerCase() === normRoot[0].toLowerCase()
+    : normPath.startsWith('/') && normRoot.startsWith('/');
+  if (sameRoot) {
+    const pathParts = normPath.split('/');
+    const rootParts = normRoot.split('/');
+    let common = 0;
+    while (
+      common < pathParts.length &&
+      common < rootParts.length &&
+      (isWin ? pathParts[common].toLowerCase() === rootParts[common].toLowerCase() : pathParts[common] === rootParts[common])
+    ) {
+      common++;
+    }
+    if (common > 0) {
+      const ups = rootParts.length - common;
+      const rel = [...Array(ups).fill('..'), ...pathParts.slice(common)].join('/');
+      if (rel) return { displayPath: rel, fullPath: normPath };
+    }
+  }
+
+  return { displayPath: normPath, fullPath: normPath };
 }
 
 let nextInstanceId = 1;
@@ -276,6 +334,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   const dropdownEl = el.querySelector('.sb-addr-dropdown') as HTMLElement;
 
   let currentPath = '';
+  let currentFullPath = '';
   let isOpen = false;
   // The input the dropdown currently serves: this bar's own, or one bound with `bindSearchRoot`.
   let activeInput = inputEl;
@@ -432,9 +491,11 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     input.setAttribute('aria-controls', listboxId);
   }
 
-  /** What to search for: the bar shows the open file's path when idle, which is not a query. */
+  /** What to search for: the bar shows the open file's path when idle (or full path when focused), which is not a query. */
   function queryOf(input: HTMLInputElement): string {
-    return input === inputEl && input.value === currentPath ? '' : input.value;
+    return input === inputEl && (input.value === currentPath || input.value === currentFullPath)
+      ? ''
+      : input.value;
   }
 
   function updateActiveDescendant() {
@@ -528,6 +589,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     activeInput.removeAttribute('aria-activedescendant');
     dropdownEl.hidden = true;
     activate(inputEl, fieldEl);
+    inputEl.value = currentPath;
     syncClearBtn();
     syncCopyBtn();
     syncShortcut();
@@ -561,6 +623,9 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   function onFocus(input: HTMLInputElement, anchor: HTMLElement) {
     activate(input, anchor);
+    if (input === inputEl && currentFullPath && input.value === currentPath) {
+      input.value = currentFullPath;
+    }
     input.select?.();
     if (!isOpen) openDropdown(queryOf(input));
   }
@@ -684,6 +749,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   });
   inputEl.addEventListener('blur', () => {
     selectOnMouseUp = false;
+    if (!isOpen) inputEl.value = currentPath;
   });
   inputEl.addEventListener('click', () => {
     if (!isOpen) onFocus(inputEl, fieldEl);
@@ -712,11 +778,12 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     });
     copyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!currentPath) return;
+      const toCopy = currentFullPath || currentPath;
+      if (!toCopy) return;
       if (host.onCopyPath) {
-        host.onCopyPath(currentPath);
+        host.onCopyPath(toCopy);
       } else {
-        void doc.defaultView?.navigator?.clipboard?.writeText?.(currentPath).catch(() => {});
+        void doc.defaultView?.navigator?.clipboard?.writeText?.(toCopy).catch(() => {});
       }
       if (copyResetTimer !== null) clearTimeout(copyResetTimer);
       copyBtn.setAttribute('data-copied', 'true');
@@ -782,9 +849,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       refreshSuggestions('');
       return;
     }
-    const scopeButton = target.closest('.sb-addr-scope-btn') as HTMLButtonElement | null;
-    if (scopeButton) {
-      host.onSearchScopeChange?.(scopeButton.dataset.scope === 'full' ? 'full' : 'spec');
+    const scopeToggle = target.closest('[data-scope-toggle]') as HTMLButtonElement | null;
+    if (scopeToggle) {
+      const nextScope: SearchScope = scopeToggle.getAttribute('aria-checked') === 'true' ? 'spec' : 'full';
+      host.onSearchScopeChange?.(nextScope);
       rerun();
       return;
     }
@@ -917,8 +985,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
 
   return {
     el,
-    setPath(path) {
+    setPath(path, fullPath) {
       currentPath = path;
+      currentFullPath = fullPath ?? path;
+      inputEl.title = currentFullPath;
       if (!isOpen) {
         inputEl.value = path;
       }
@@ -937,6 +1007,9 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     },
     focus() {
       activate(inputEl, fieldEl);
+      if (currentFullPath && inputEl.value === currentPath) {
+        inputEl.value = currentFullPath;
+      }
       inputEl.focus();
       inputEl.select?.();
       openDropdown(queryOf(inputEl));

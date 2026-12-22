@@ -411,7 +411,7 @@
   box-shadow: var(--sb-pop-shadow, var(--sb-shadow-lg));
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
   color: var(--sb-fg);
   font-family: var(--sb-font-ui);
 }
@@ -422,7 +422,7 @@
   align-items: center;
   gap: var(--space-8);
   width: 100%;
-  min-height: 28px;
+  min-height: 30px;
   padding: var(--space-4) var(--space-8);
   border: none;
   border-radius: var(--radius-sm);
@@ -454,8 +454,8 @@
 }
 
 .sb-nav-menu-label {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: min(56ch, calc(100% - 28px));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -477,7 +477,7 @@
 }
 
 .sb-nav-menu-folder {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -506,8 +506,8 @@
 
 /* ===== Open Tabs Switcher Menu ===== */
 .sb-open-tabs-menu {
-  min-width: 260px;
-  max-width: min(400px, calc(100vw - 16px));
+  min-width: 280px;
+  max-width: min(640px, calc(100vw - 16px));
   padding: var(--space-4);
 }
 
@@ -527,7 +527,7 @@
 .sb-open-tabs-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
 }
 
 .sb-open-tabs-header {
@@ -557,18 +557,23 @@
 }
 
 .sb-open-tab-row.is-active {
-  background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
 }
 
 .sb-open-tab-row.is-active .sb-nav-menu-label {
-  color: var(--sb-fg);
+  color: var(--sb-accent);
   font-weight: var(--weight-semibold);
 }
 
 .sb-open-tab-btn {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   background: transparent;
+}
+
+.sb-open-tab-btn:has(.sb-open-tab-dirty) .sb-nav-menu-label {
+  max-width: min(56ch, calc(100% - 44px));
 }
 
 .sb-open-tab-btn:hover {

@@ -2741,16 +2741,18 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   top: 48px;
   right: var(--space-16);
   z-index: calc(var(--sb-z-popover) + 1);
-  background: var(--sb-popover-bg);
+  background: var(--sb-pop-bg, var(--sb-popover-bg));
   border: 1px solid var(--sb-popover-border);
   border-radius: var(--radius-md);
   padding: var(--space-4);
-  box-shadow: var(--sb-shadow-lg);
+  box-shadow: var(--sb-pop-shadow, var(--sb-shadow-lg));
   display: none;
-  min-width: 192px;
+  min-width: 200px;
   max-width: calc(100% - 2 * var(--space-16));
   overflow: visible;
   box-sizing: border-box;
+  color: var(--sb-fg);
+  font-family: var(--sb-font-ui);
 }
 
 .sb-root.sb-docked.sb-docked-open .sb-settings-pop {
@@ -2774,7 +2776,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   gap: var(--space-8);
   width: 100%;
   min-height: 30px;
-  padding: 5px var(--space-8);
+  padding: var(--space-4) var(--space-8);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -2787,16 +2789,20 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-more-menu-item:hover,
-.sb-more-menu-item:focus-visible,
 .sb-more-menu-item[aria-expanded="true"] {
   background: var(--sb-hover);
-  outline: none;
+}
+
+.sb-more-menu-item:focus-visible {
+  background: var(--sb-hover);
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
 }
 
 .sb-more-menu-item[aria-pressed="true"] {
   background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
   color: var(--sb-accent);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .sb-more-menu-item-wrap {

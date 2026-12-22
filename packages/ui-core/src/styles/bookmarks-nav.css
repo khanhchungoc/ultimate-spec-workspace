@@ -216,8 +216,11 @@
 @media (hover: hover) {
   .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
-    opacity: 0;
-    transition: opacity 0.12s ease;
+    display: none;
+  }
+
+  .sb-addr-bar:not(.is-open) .sb-addr-field:not(:hover):not(:focus-within):not(:has(.sb-addr-copy[data-copied="true"])) .sb-addr-hint-slot:has(.sb-addr-shortcut[hidden]) {
+    display: none;
   }
 
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-copy:not([hidden]),
@@ -227,7 +230,7 @@
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-bookmark:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-bookmark:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-bookmark:focus-visible:not([hidden]) {
-    opacity: 1;
+    display: inline-flex;
   }
 
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover:has(.sb-addr-copy:not([hidden])) .sb-addr-shortcut,
@@ -650,24 +653,76 @@
 }
 
 .sb-addr-scope {
+  appearance: none;
   display: inline-flex;
-  border: 1px solid var(--sb-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.sb-addr-scope-btn {
-  padding: var(--space-2) var(--space-8);
-  border: 0;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-6);
+  border: none;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: inherit;
+  color: var(--sb-secondary);
   font: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.sb-addr-scope-btn.is-active {
-  background: var(--sb-action-hover);
+.sb-addr-scope:hover {
+  background: var(--sb-hover);
   color: var(--sb-fg);
+}
+
+.sb-addr-scope:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+}
+
+.sb-addr-scope-track {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--sb-border);
+  transition: background-color 0.15s ease;
+}
+
+.sb-addr-scope-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--sb-bg);
+  box-shadow: var(--sb-shadow-sm);
+  transition: transform 0.15s ease;
+}
+
+.sb-addr-scope[aria-checked="true"] .sb-addr-scope-track {
+  background: var(--sb-accent);
+}
+
+.sb-addr-scope[aria-checked="true"] .sb-addr-scope-thumb {
+  transform: translateX(12px);
+}
+
+.sb-addr-scope[aria-checked="true"] {
+  color: var(--sb-fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-addr-scope-track,
+  .sb-addr-scope-thumb {
+    transition: none;
+  }
+}
+
+.sb-addr-dropdown :is(.sb-addr-item, button:not(:disabled), [role="switch"]),
+.sb-addr-dropdown :is(.sb-addr-item, button:not(:disabled), [role="switch"]) * {
+  cursor: pointer;
 }
 
 .sb-addr-within {
