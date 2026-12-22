@@ -169,6 +169,8 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   max-width: 100%;
   background: var(--sb-bar-bg);
   border-bottom: 1px solid var(--sb-bar-edge);
+  container-type: inline-size;
+  container-name: sb-toolbar;
 }
 
 /* Allow non-control flex items (address bar, filepath, badges) to shrink so right-side controls stay visible. */
@@ -214,6 +216,22 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   }
 
   .sb-toolbar .sb-addr-shortcut {
+    display: none;
+  }
+}
+
+@container sb-toolbar (max-width: 680px) {
+  .sb-addr-shortcut {
+    display: none;
+  }
+
+  .sb-review-cta {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sb-review-cta span {
     display: none;
   }
 }
@@ -382,20 +400,19 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   color: var(--sb-fg);
 }
 
-/* While Save is showing, saving is the job at hand: Cite for Chat steps back to a quiet button. */
-.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]) {
-  background: transparent;
-  color: var(--sb-fg);
+/* Active Citation mode uses the solid accent fill; idle state stays quiet. */
+.sb-toolbar .sb-review-cta[aria-pressed="true"] {
+  background: var(--sb-accent);
+  border-color: var(--sb-accent);
+  color: var(--sb-accent-fg, #fff);
 }
 
-.sb-toolbar:has(#sb-save-btn:not([hidden])) .sb-review-cta:not([aria-pressed="true"]):hover:not(:disabled) {
-  background: var(--sb-action-hover);
+.sb-toolbar .sb-review-cta[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--sb-accent-hover, var(--sb-accent));
 }
 
-/* The panel button keeps its slot when it is not offered, so the other buttons never shift. */
 .sb-toolbar #sb-right-panel-btn[hidden] {
-  display: inline-flex;
-  visibility: hidden;
+  display: none;
 }
 
 /* Find, panel and raw file read as one group. */
@@ -1373,7 +1390,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-item.active .sb-tree-item-label {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 /* The open file's folder: accent icon, no tinted bar (only the open file gets one). */
