@@ -211,6 +211,9 @@ export interface FileManageContext {
   /** The file browser element (menus are placed inside it). */
   hostEl: HTMLElement;
   treeEl: HTMLElement;
+  /** Optional second split folder pane; enables drag-and-drop moves and copies across panes. */
+  splitTreeEl?: HTMLElement | null;
+  getSplitDir?: () => string;
   fileOp(op: FileOp): Promise<FileOpResult>;
   /** Selected file and folder paths (read by the tree when it renders). */
   selection: Set<string>;
@@ -984,6 +987,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   let dragScrollVelocity = 0;
   let dragScrollRaf: number | null = null;
 
+  const splitTreeEl = ctx.splitTreeEl ?? null;
+  let activeScrollEl: HTMLElement = treeEl;
+
   function stopDragScroll() {
     dragScrollVelocity = 0;
     if (dragScrollRaf !== null && typeof cancelAnimationFrame === 'function') {
@@ -995,19 +1001,20 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   function stepDragScroll() {
     dragScrollRaf = null;
     if (dragScrollVelocity === 0) return;
-    treeEl.scrollTop += dragScrollVelocity;
+    activeScrollEl.scrollTop += dragScrollVelocity;
     if (typeof requestAnimationFrame === 'function') {
       dragScrollRaf = requestAnimationFrame(stepDragScroll);
     }
   }
 
-  function updateDragScroll(clientY: number): number {
-    if (!Number.isFinite(clientY) || typeof treeEl.getBoundingClientRect !== 'function') {
+  function updateDragScroll(clientY: number, container: HTMLElement = treeEl): number {
+    if (!Number.isFinite(clientY) || typeof container.getBoundingClientRect !== 'function') {
       stopDragScroll();
       return 0;
     }
-    const rect = treeEl.getBoundingClientRect();
-    const stickyH = stickyEl && !stickyEl.hidden ? stickyEl.offsetHeight || 0 : 0;
+    activeScrollEl = container;
+    const rect = container.getBoundingClientRect();
+    const stickyH = container === treeEl && stickyEl && !stickyEl.hidden ? stickyEl.offsetHeight || 0 : 0;
     const next = dragScrollStep(clientY, rect, stickyH);
     dragScrollVelocity = next;
     if (next === 0) {
@@ -1020,20 +1027,24 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     return next;
   }
 
-  const defaultDir = () => ctx.getCurrentDir?.() ?? '';
+  const defaultDirFor = (container: HTMLElement = treeEl) =>
+    container === splitTreeEl ? (ctx.getSplitDir?.() ?? '') : (ctx.getCurrentDir?.() ?? '');
 
-  function setDropTarget(el: HTMLElement | null, dir: string) {
+  function setDropTarget(el: HTMLElement | null, dir: string, container: HTMLElement = treeEl) {
     if (dropEl !== el) {
       dropEl?.classList.remove('is-drop-target');
       el?.classList.add('is-drop-target');
       dropEl = el;
     }
-    treeEl.classList.toggle('is-drop-root', el === null && dir === defaultDir());
+    const isRootDrop = el === null && dir === defaultDirFor(container);
+    treeEl.classList.toggle('is-drop-root', isRootDrop && container === treeEl);
+    splitTreeEl?.classList.toggle('is-drop-root', isRootDrop && container === splitTreeEl);
   }
 
   function clearDrop() {
-    setDropTarget(null, '\u0000');
+    setDropTarget(null, '\u0000', treeEl);
     treeEl.classList.remove('is-drop-root');
+    splitTreeEl?.classList.remove('is-drop-root');
     if (expandTimer) clearTimeout(expandTimer);
     expandTimer = null;
     expandFor = '';
@@ -1055,7 +1066,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const isListDrag = (dt: DataTransfer | null) => Boolean(dt && Array.from(dt.types ?? []).includes(DRAG_TYPE));
 
   /** Folder a drop lands in, and the row to highlight for it. */
-  function dropTargetAt(target: EventTarget | null): { dir: string; el: HTMLElement | null } {
+  function dropTargetAt(target: EventTarget | null, container: HTMLElement = treeEl): { dir: string; el: HTMLElement | null } {
     const targetEl = target as HTMLElement | null;
     const crumb = targetEl?.closest?.('[data-drill-drop-dir]') as HTMLElement | null;
     if (crumb && crumb.dataset.drillDropDir !== undefined) {
@@ -1066,10 +1077,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       return { dir: stickyRow.dataset.stickyDir, el: stickyRow };
     }
     const row = rowOf(target);
-    if (!row) return { dir: defaultDir(), el: null };
+    if (!row) return { dir: defaultDirFor(container), el: null };
     if (row.isDir) return { dir: row.path, el: row.el };
     const dir = parentDir(row.path);
-    const dirEl = dir ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null) : null;
+    const dirEl = dir ? (container.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null) : null;
     return { dir, el: dirEl };
   }
 
@@ -1077,6 +1088,36 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   const canDropInto = (dir: string, paths: string[], copying: boolean) =>
     paths.every((p) => dir !== p && !dir.startsWith(`${p}/`)) &&
     (copying || paths.some((p) => parentDir(p) !== dir));
+
+  function handleDragStart(e: DragEvent, container: HTMLElement) {
+    const row = rowOf(e.target);
+    if (!row || editing || !e.dataTransfer) return;
+    closeMenu();
+    if (!selection.has(row.path)) select([row.path]);
+    dragPaths = pathsFor(row);
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragPaths));
+    e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    const root = ctx.getWorkspaceRoot?.() ?? '';
+    const fileUris = root
+      ? dragPaths.map((p) => toFileUri(root, p)).filter((u): u is string => Boolean(u))
+      : [];
+    if (fileUris.length > 0) {
+      const uriList = fileUris.join('\r\n');
+      e.dataTransfer.setData('text/uri-list', uriList);
+      e.dataTransfer.setData('application/vnd.code.uri-list', uriList);
+      e.dataTransfer.setData('ResourceURLs', JSON.stringify(fileUris));
+    }
+    e.dataTransfer.effectAllowed = 'copyMove';
+    container.classList.add('is-dragging');
+  }
+
+  function handleDragEnd() {
+    dragPaths = [];
+    treeEl.classList.remove('is-dragging');
+    splitTreeEl?.classList.remove('is-dragging');
+    stopDragScroll();
+    clearDrop();
+  }
 
   function handleDragEnter(e: DragEvent, externalOnly: boolean) {
     const dt = e.dataTransfer;
@@ -1087,12 +1128,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     if (dt && !fromList) dt.dropEffect = 'copy';
   }
 
-  function handleDragOver(e: DragEvent, externalOnly: boolean) {
+  function handleDragOver(e: DragEvent, externalOnly: boolean, container: HTMLElement = treeEl) {
     const dt = e.dataTransfer;
     const fromList = isListDrag(dt);
     if (externalOnly ? fromList || !isFileDrag(dt) : !fromList && !isFileDrag(dt)) return;
-    const scrollStep = externalOnly ? 0 : updateDragScroll(e.clientY);
-    const { dir, el } = externalOnly ? { dir: defaultDir(), el: null } : dropTargetAt(e.target);
+    const scrollStep = externalOnly ? 0 : updateDragScroll(e.clientY, container);
+    const { dir, el } = externalOnly ? { dir: defaultDirFor(container), el: null } : dropTargetAt(e.target, container);
     const copying = !fromList || e.altKey;
     if (fromList && dragPaths.length && !canDropInto(dir, dragPaths, copying)) {
       clearDrop();
@@ -1105,7 +1146,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     e.preventDefault();
     e.stopPropagation();
     if (dt) dt.dropEffect = copying ? 'copy' : 'move';
-    setDropTarget(el, dir);
+    setDropTarget(el, dir, container);
     // Hovering a closed folder opens it in tree mode, so files can go deeper.
     const row = externalOnly || ctx.isDrillDown?.() ? null : rowOf(e.target);
     if (row?.isDir && !ctx.isExpanded(row.path)) {
@@ -1121,15 +1162,16 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
   }
 
-  function handleDrop(e: DragEvent, externalOnly: boolean) {
+  function handleDrop(e: DragEvent, externalOnly: boolean, container: HTMLElement = treeEl) {
     const dt = e.dataTransfer;
     if (!dt) return;
     const listData = dt.getData?.(DRAG_TYPE);
     if (externalOnly && listData) return;
-    const { dir } = externalOnly ? { dir: defaultDir() } : dropTargetAt(e.target);
+    const { dir } = externalOnly ? { dir: defaultDirFor(container) } : dropTargetAt(e.target, container);
     stopDragScroll();
     clearDrop();
     treeEl.classList.remove('is-dragging');
+    splitTreeEl?.classList.remove('is-dragging');
     if (listData) {
       e.preventDefault();
       e.stopPropagation();
@@ -1178,37 +1220,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
   }
 
-  treeEl.addEventListener('dragstart', (e) => {
-    const row = rowOf(e.target);
-    if (!row || editing || !e.dataTransfer) return;
-    closeMenu();
-    if (!selection.has(row.path)) select([row.path]);
-    dragPaths = pathsFor(row);
-    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragPaths));
-    e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
-    const root = ctx.getWorkspaceRoot?.() ?? '';
-    const fileUris = root
-      ? dragPaths.map((p) => toFileUri(root, p)).filter((u): u is string => Boolean(u))
-      : [];
-    if (fileUris.length > 0) {
-      const uriList = fileUris.join('\r\n');
-      e.dataTransfer.setData('text/uri-list', uriList);
-      e.dataTransfer.setData('application/vnd.code.uri-list', uriList);
-      e.dataTransfer.setData('ResourceURLs', JSON.stringify(fileUris));
-    }
-    e.dataTransfer.effectAllowed = 'copyMove';
-    treeEl.classList.add('is-dragging');
-  });
-
-  treeEl.addEventListener('dragend', () => {
-    dragPaths = [];
-    treeEl.classList.remove('is-dragging');
-    stopDragScroll();
-    clearDrop();
-  });
-
+  treeEl.addEventListener('dragstart', (e) => handleDragStart(e, treeEl));
+  treeEl.addEventListener('dragend', handleDragEnd);
   treeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
-  treeEl.addEventListener('dragover', (e) => handleDragOver(e, false));
+  treeEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
   treeEl.addEventListener('dragleave', (e) => {
     const related = e.relatedTarget as Node | null;
     if (!treeEl.contains(related) && !stickyEl?.contains(related)) {
@@ -1216,11 +1231,26 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       stopDragScroll();
     }
   });
-  treeEl.addEventListener('drop', (e) => handleDrop(e, false));
+  treeEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
+
+  if (splitTreeEl) {
+    splitTreeEl.addEventListener('dragstart', (e) => handleDragStart(e, splitTreeEl));
+    splitTreeEl.addEventListener('dragend', handleDragEnd);
+    splitTreeEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
+    splitTreeEl.addEventListener('dragover', (e) => handleDragOver(e, false, splitTreeEl));
+    splitTreeEl.addEventListener('dragleave', (e) => {
+      const related = e.relatedTarget as Node | null;
+      if (!splitTreeEl.contains(related)) {
+        clearDrop();
+        stopDragScroll();
+      }
+    });
+    splitTreeEl.addEventListener('drop', (e) => handleDrop(e, false, splitTreeEl));
+  }
 
   if (stickyEl) {
     stickyEl.addEventListener('dragenter', (e) => handleDragEnter(e, false));
-    stickyEl.addEventListener('dragover', (e) => handleDragOver(e, false));
+    stickyEl.addEventListener('dragover', (e) => handleDragOver(e, false, treeEl));
     stickyEl.addEventListener('dragleave', (e) => {
       const related = e.relatedTarget as Node | null;
       if (!stickyEl.contains(related) && !treeEl.contains(related)) {
@@ -1228,7 +1258,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         stopDragScroll();
       }
     });
-    stickyEl.addEventListener('drop', (e) => handleDrop(e, false));
+    stickyEl.addEventListener('drop', (e) => handleDrop(e, false, treeEl));
   }
 
   if (ctx.hostEl && ctx.hostEl !== treeEl) {

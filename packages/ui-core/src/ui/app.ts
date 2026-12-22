@@ -754,7 +754,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
-                <button class="sb-btn" data-font-opt="inter" type="button" title="Source Sans 3: lighter, narrower typeface for dense specs">Source Sans 3</button>
+                <button class="sb-btn" data-font-opt="inter" type="button" title="Inter: clear letter shapes with lighter weights">Inter</button>
                 <button class="sb-btn" data-font-opt="vscode" type="button" title="Use the VS Code UI font">VS Code</button>
               </div>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Code font</div>
@@ -1581,9 +1581,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       void adapter.copyToClipboard(path, path);
       flashStatus('Copied address');
     },
-    onGoHome: () => {
-      void loadFile('');
-    },
+    onGoHome: adapter.capabilities.hostShowsFilePath
+      ? undefined
+      : () => {
+          void loadFile('');
+        },
   });
   addrSlotEl.appendChild(addressBar.el);
 

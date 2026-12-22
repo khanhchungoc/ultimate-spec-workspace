@@ -1332,10 +1332,11 @@ test('Folder browser collapses deep middle breadcrumb segments into an ellipsis 
   const midCrumb = treeEl.querySelector('.sb-fb-drill-crumb[data-drill-nav="app-source/.workspace"]')!;
   treeEl.fire('click', { target: midCrumb });
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, '.workspace');
-  // Navigating to root collapses back to the compact single-row bar.
+  // Navigating to root collapses to the compact single-row bar and hides the Home button.
   const homeBtn = treeEl.querySelector('.sb-fb-drill-home[data-drill-nav=""]')!;
   treeEl.fire('click', { target: homeBtn });
   assert.ok(treeEl.querySelector('.sb-fb-drill-bar.is-single-row'));
+  assert.equal(treeEl.querySelector('.sb-fb-drill-home'), null);
 });
 
 test('split sidebar opens a second independent folder pane via middle-click, context menu, and closes cleanly', async () => {
@@ -1396,9 +1397,13 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
   assert.ok(splitTreeEl.querySelector('[data-open-path="docs/readme.md"]'));
 
-  // Navigating inside the split pane keeps the top pane independent.
+  // Single-click expands folder inline in the split pane; double-click dives in independently.
   const guidesRow = splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')!;
   splitTreeEl.fire('click', { target: guidesRow });
+  assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
+  assert.ok(splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]'));
+  const guidesRowAfterExpand = splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')!;
+  splitTreeEl.fire('dblclick', { target: guidesRowAfterExpand });
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'guides');
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', '');
 
@@ -1434,4 +1439,81 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   assert.equal(root.classList.contains('is-split'), false);
   assert.equal(splitTreeEl.innerHTML, '');
 });
+
+test('split sidebar supports dragging and dropping files and folders between both panes', async () => {
+  const ops: unknown[] = [];
+  const treeData = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir' as const,
+      children: [{ name: 'readme.md', path: 'docs/readme.md', kind: 'file' as const }],
+    },
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir' as const,
+      children: [
+        {
+          name: 'flows',
+          path: 'specs/flows',
+          kind: 'dir' as const,
+          children: [{ name: 'login.md', path: 'specs/flows/login.md', kind: 'file' as const }],
+        },
+      ],
+    },
+  ];
+  const browser = createFileBrowser(makeDoc(), {
+    listTree: async () => treeData,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    fileOp: async (op) => {
+      ops.push(op);
+      return { ok: true, paths: [] };
+    },
+  });
+  await browser.reload();
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const splitTreeEl = root.querySelector('.sb-fb-split-tree')!;
+
+  browser.runMenuAction('splitFolder', 'docs');
+  browser.revealFolder('specs');
+
+  const makeDt = () => {
+    const store = new Map<string, string>();
+    return {
+      types: [] as string[],
+      dropEffect: '',
+      effectAllowed: '',
+      setData(k: string, v: string) {
+        store.set(k, v);
+        if (!this.types.includes(k)) this.types.push(k);
+      },
+      getData(k: string) {
+        return store.get(k) ?? '';
+      },
+    };
+  };
+
+  // Drag file from split pane (docs/readme.md) onto empty space of top pane (specs).
+  const dtFile = makeDt();
+  const readmeRow = splitTreeEl.querySelector('[data-open-path="docs/readme.md"]')!;
+  splitTreeEl.fire('dragstart', { target: readmeRow, dataTransfer: dtFile });
+  treeEl.fire('dragover', { target: treeEl, dataTransfer: dtFile, altKey: false });
+  treeEl.fire('drop', { target: treeEl, dataTransfer: dtFile, altKey: false });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(ops[0], { op: 'move', paths: ['docs/readme.md'], targetDir: 'specs' });
+
+  // Drag folder from top pane (specs/flows) onto empty space of split pane (docs).
+  const dtDir = makeDt();
+  const flowsRow = treeEl.querySelector('[data-toggle-dir="specs/flows"]')!;
+  treeEl.fire('dragstart', { target: flowsRow, dataTransfer: dtDir });
+  splitTreeEl.fire('dragover', { target: splitTreeEl, dataTransfer: dtDir, altKey: false });
+  splitTreeEl.fire('drop', { target: splitTreeEl, dataTransfer: dtDir, altKey: false });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(ops[1], { op: 'move', paths: ['specs/flows'], targetDir: 'docs' });
+});
+
 

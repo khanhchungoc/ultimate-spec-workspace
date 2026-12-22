@@ -214,6 +214,7 @@
 }
 
 @media (hover: hover) {
+  .sb-addr-bar:not(.is-open) .sb-addr-shortcut:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-bookmark:not([hidden]):not([aria-pressed="true"]) {
     display: none;
@@ -223,6 +224,8 @@
     display: none;
   }
 
+  .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-shortcut:not([hidden]),
+  .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-shortcut:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-field:hover .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-field:focus-within .sb-addr-copy:not([hidden]),
   .sb-addr-bar:not(.is-open) .sb-addr-copy:focus-visible:not([hidden]),
