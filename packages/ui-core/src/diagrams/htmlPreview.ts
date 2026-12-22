@@ -673,6 +673,31 @@ function injectPageScript(html: string, nonce?: string): string {
   return idx < 0 ? html + script : html.slice(0, idx) + script + html.slice(idx);
 }
 
+export interface SandboxedSrcdocOptions {
+  /** Host document used to read the CSP script nonce. */
+  doc: Document;
+  /** Whether to stamp the host nonce onto inline `<script>` tags in `html`. */
+  allowScripts: boolean;
+  /** Optional canvas background injected by `injectDiagramHostScript`. */
+  canvasBackground?: string | null;
+  /** Whether the host script starts in presentation mode. */
+  startInPresentation?: boolean;
+  /** Optional transform run after CSP and nonce stamping, before host script injection. */
+  transform?: (html: string, nonce: string | undefined) => string;
+}
+
+/**
+ * Builds `srcdoc` HTML for a sandboxed iframe: injects strict CSP, optionally stamps the host CSP
+ * nonce onto inline `<script>` tags, runs any page-helper transform, and appends the host script.
+ */
+export function prepareSandboxedSrcdoc(html: string, opts: SandboxedSrcdocOptions): string {
+  const nonce = getDocumentNonce(opts.doc);
+  const cspHtml = injectSandboxCsp(html);
+  const nonced = opts.allowScripts ? stampScriptNonce(cspHtml, nonce) : cspHtml;
+  const body = opts.transform ? opts.transform(nonced, nonce) : nonced;
+  return injectDiagramHostScript(body, opts.canvasBackground ?? null, opts.startInPresentation ?? true, nonce);
+}
+
 /* ------------------------------------------------------------------ */
 /* Host side                                                           */
 /* ------------------------------------------------------------------ */
@@ -785,13 +810,12 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
       if (token !== renderToken) return;
     }
     loaded = false;
-    const nonce = getDocumentNonce(doc);
-    iframe.srcdoc = injectDiagramHostScript(
-      injectPageScript(injectSandboxCsp(processed), nonce),
-      undefined,
-      true,
-      nonce
-    );
+    iframe.srcdoc = prepareSandboxedSrcdoc(processed, {
+      doc,
+      allowScripts: true,
+      startInPresentation: true,
+      transform: injectPageScript,
+    });
   }
 
   function requestScroll(): Promise<{ x: number; y: number } | null> {

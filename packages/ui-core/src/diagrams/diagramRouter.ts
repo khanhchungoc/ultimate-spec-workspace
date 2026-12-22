@@ -4,12 +4,10 @@ import {
   attachDiagramInteraction,
   centerOffset,
   DEFAULT_DIAGRAM_ZOOM,
-  getDocumentNonce,
   scaledContentHeight,
   hideUntilReady,
-  injectDiagramHostScript,
 } from './diagramInteraction.ts';
-import { injectSandboxCsp, stampScriptNonce } from './htmlPreview.ts';
+import { prepareSandboxedSrcdoc } from './htmlPreview.ts';
 import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
@@ -766,10 +764,12 @@ function prepareDiagramSrcdoc(
   startInPresentation: boolean,
   allowDiagramScripts: boolean
 ): string {
-  const nonce = getDocumentNonce(doc);
-  const cspHtml = injectSandboxCsp(html);
-  const nonced = allowDiagramScripts ? stampScriptNonce(cspHtml, nonce) : cspHtml;
-  return injectDiagramHostScript(nonced, canvasBackground, startInPresentation, nonce);
+  return prepareSandboxedSrcdoc(html, {
+    doc,
+    allowScripts: allowDiagramScripts,
+    canvasBackground,
+    startInPresentation,
+  });
 }
 
 function mountHtmlDiagram(
