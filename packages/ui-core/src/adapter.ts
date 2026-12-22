@@ -394,7 +394,7 @@ export interface StorageAdapter {
   /** Host requests releasing heavy off-screen/cached resources (e.g. for older background tabs). */
   onTrimMemory?(callback: () => void): () => void;
   addWorkspaceFolder?(): Promise<void>;
-  removeWorkspaceFolder?(): Promise<void>;
+  removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   /** Version history (VS Code only). */
   git?: GitHistoryAccess;
   gitComments?: GitCommentAccess;

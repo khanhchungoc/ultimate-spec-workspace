@@ -458,9 +458,17 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function syncSelectionClasses() {
-    for (const row of visibleRows()) {
-      row.el.classList.toggle('is-selected', selection.has(row.path));
-      row.el.setAttribute('aria-selected', String(selection.has(row.path)));
+    const roots = ctx.splitTreeEl ? [treeEl, ctx.splitTreeEl] : [treeEl];
+    for (const root of roots) {
+      const els = Array.from(
+        root.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]')
+      );
+      for (const el of els) {
+        const row = rowOf(el);
+        if (!row) continue;
+        row.el.classList.toggle('is-selected', selection.has(row.path));
+        row.el.setAttribute('aria-selected', String(selection.has(row.path)));
+      }
     }
   }
 
@@ -593,16 +601,56 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     focusName(input, row.isDir);
   }
 
-  function startCreate(dir: string, kind: 'file' | 'folder') {
-    if (dir && !ctx.isExpanded(dir)) ctx.expandDir(dir);
+  let lastContextPane: HTMLElement | null = null;
+  let lastMenuTriggerEl: HTMLElement | null = null;
+
+  const targetDirForPane = (row: Row | null, pane: HTMLElement | null = lastContextPane): string => {
+    if (row) return targetDirOf(row);
+    if (pane && pane === ctx.splitTreeEl) return ctx.getSplitDir?.() ?? '';
+    return '';
+  };
+
+  function findCreateTarget(dir: string, preferredRoot: HTMLElement | null): { container: HTMLElement; dirRow: HTMLElement | null } | null {
+    const roots: HTMLElement[] = [];
+    if (preferredRoot) roots.push(preferredRoot);
+    if (!roots.includes(treeEl)) roots.push(treeEl);
+    if (ctx.splitTreeEl && !roots.includes(ctx.splitTreeEl)) roots.push(ctx.splitTreeEl);
+
+    if (!dir) {
+      for (const root of roots) {
+        const inner = root.querySelector('.sb-tree-inner') as HTMLElement | null;
+        if (inner) return { container: inner, dirRow: null };
+      }
+      return null;
+    }
+
+    for (const root of roots) {
+      const escaped = CSS.escape(dir);
+      const children = root.querySelector(`.sb-tree-children[data-dir-children="${escaped}"]`) as HTMLElement | null;
+      if (children) {
+        const dirRow = root.querySelector(`.sb-tree-dir[data-toggle-dir="${escaped}"]`) as HTMLElement | null;
+        return { container: children, dirRow };
+      }
+      if (root === ctx.splitTreeEl && ctx.getSplitDir?.() === dir) {
+        const inner = root.querySelector('.sb-tree-inner') as HTMLElement | null;
+        if (inner) return { container: inner, dirRow: null };
+      }
+      if (root === treeEl && ctx.isDrillDown?.() && ctx.getCurrentDir?.() === dir) {
+        const inner = root.querySelector('.sb-tree-inner') as HTMLElement | null;
+        if (inner) return { container: inner, dirRow: null };
+      }
+    }
+    return null;
+  }
+
+  function startCreate(dir: string, kind: 'file' | 'folder', preferredRoot: HTMLElement | null = lastContextPane) {
+    const inSplitRoot = Boolean(preferredRoot && preferredRoot === ctx.splitTreeEl && ctx.getSplitDir?.() === dir);
+    const inDrillRoot = Boolean(ctx.isDrillDown?.() && ctx.getCurrentDir?.() === dir);
+    if (dir && !inSplitRoot && !inDrillRoot && !ctx.isExpanded(dir)) ctx.expandDir(dir);
     else ctx.render();
-    const dirRow = dir
-      ? (treeEl.querySelector(`.sb-tree-dir[data-toggle-dir="${CSS.escape(dir)}"]`) as HTMLElement | null)
-      : null;
-    const container = dir
-      ? (treeEl.querySelector(`.sb-tree-children[data-dir-children="${CSS.escape(dir)}"]`) as HTMLElement | null)
-      : (treeEl.querySelector('.sb-tree-inner') as HTMLElement | null);
-    if (!container) return;
+    const target = findCreateTarget(dir, preferredRoot);
+    if (!target) return;
+    const { container, dirRow } = target;
     const depth = dirRow ? Number(dirRow.style.getPropertyValue('--sb-depth') || 0) + 1 : 0;
     const row = doc.createElement('div');
     row.className = 'sb-tree-item sb-fb-new-row';
@@ -647,12 +695,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     openWith: (row: Row) => {
       if (!row.isDir) void fileOp({ op: 'openWith', path: row.path });
     },
-    newFile: (row: Row | null) => startCreate(targetDirOf(row), 'file'),
-    newFolder: (row: Row | null) => startCreate(targetDirOf(row), 'folder'),
-    addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirOf(row) }),
+    newFile: (row: Row | null) => startCreate(targetDirForPane(row), 'file'),
+    newFolder: (row: Row | null) => startCreate(targetDirForPane(row), 'folder'),
+    addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirForPane(row) }),
     cut: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: true }),
     copy: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: false }),
-    paste: (row: Row | null) => void run({ op: 'paste', targetDir: targetDirOf(row) }),
+    paste: (row: Row | null) => void run({ op: 'paste', targetDir: targetDirForPane(row) }),
     duplicate: (row: Row) => void run({ op: 'duplicate', paths: pathsFor(row) }),
     copyPath: (row: Row) => void fileOp({ op: 'copyPath', paths: pathsFor(row) }),
     copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
@@ -719,7 +767,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     return btn;
   }
 
-  function openMenu(row: Row | null, x: number, y: number) {
+  function openMenu(row: Row | null, x: number, y: number, container: HTMLElement = treeEl) {
+    lastContextPane = container;
+    lastMenuTriggerEl = row?.el ?? null;
     if (row && !selection.has(row.path)) select([row.path]);
     if (!row) select([]);
     const many = row ? pathsFor(row).length > 1 : false;
@@ -849,7 +899,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       e.preventDefault();
       e.stopPropagation();
       closeMenu();
-      treeEl.querySelector<HTMLElement>('.sb-tree-item.is-selected')?.focus();
+      const target = lastMenuTriggerEl && lastMenuTriggerEl.isConnected !== false
+        ? lastMenuTriggerEl
+        : (treeEl.querySelector<HTMLElement>('.sb-tree-item.is-selected') ??
+           ctx.splitTreeEl?.querySelector<HTMLElement>('.sb-tree-item.is-selected'));
+      target?.focus();
     }
   });
   doc.addEventListener('mousedown', (e) => {
@@ -866,6 +920,15 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const row = visibleRows().find((r) => r.path === targetPath);
     if (row) return row;
     if (!targetPath) return null;
+    if (ctx.splitTreeEl) {
+      const splitEls = Array.from(
+        ctx.splitTreeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]')
+      );
+      for (const el of splitEls) {
+        const splitRow = rowOf(el);
+        if (splitRow?.path === targetPath) return splitRow;
+      }
+    }
     for (const root of [treeEl, ctx.splitTreeEl]) {
       if (!root) continue;
       const crumbs = root.querySelectorAll('.sb-fb-drill-crumb[data-drill-nav]') as NodeListOf<HTMLElement>;
@@ -912,8 +975,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
   }
 
-  function prepareNativeContext(target: EventTarget | null): void {
+  function prepareNativeContext(target: EventTarget | null, container: HTMLElement): void {
+    lastContextPane = container;
     const row = menuRowOf(target);
+    lastMenuTriggerEl = row?.el ?? null;
     if (!row) {
       if ((target as HTMLElement | null)?.closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return;
       select([]);
@@ -940,14 +1005,14 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       });
       container.addEventListener('mousedown', (e) => {
         if (e.button !== 2 || editing) return;
-        prepareNativeContext(e.target);
+        prepareNativeContext(e.target, container);
       });
     }
 
     container.addEventListener('contextmenu', (e) => {
       if (editing) return;
       if (ctx.nativeContextMenu) {
-        prepareNativeContext(e.target);
+        prepareNativeContext(e.target, container);
         return;
       }
       e.preventDefault();
@@ -961,7 +1026,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         x = r.left + 24;
         y = r.bottom;
       }
-      openMenu(row, x, y);
+      openMenu(row, x, y, container);
     });
   }
 

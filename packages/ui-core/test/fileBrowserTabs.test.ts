@@ -530,6 +530,8 @@ test('Focus on current folder collapses all folders except the active file ances
   browser.setExpandedDirs(['specs', 'specs/auth', 'specs/billing', 'guides']);
   browser.render();
   const billingRow = treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')!;
+  treeEl.fire('click', { target: billingRow });
+  treeEl.fire('click', { target: billingRow });
   treeEl.fire('dblclick', { target: billingRow });
   assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/billing']);
   assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
@@ -811,8 +813,10 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.ok(treeEl.querySelector('[data-open-path="README.md"]'));
 
-  // Double click specs (second click on folder icon within double-click window) -> drills into specs.
-  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')! });
+  // Double click specs (browser dblclick after two clicks on folder icon) -> drills into specs.
+  const specsIcon = treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')!;
+  treeEl.fire('click', { target: specsIcon });
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs"]')!.querySelector('.sb-tree-folder-icon')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/overview.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="README.md"]'), null);
@@ -834,6 +838,7 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
   assert.equal(treeEl.querySelector('[data-drill-nav="specs/auth"]'), null);
   assert.ok(treeEl.querySelector('[data-dir-children="specs/auth"]'));
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs/auth"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs/auth"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/auth/login.md"]'));
   assert.equal(treeEl.querySelector('[data-open-path="specs/auth/.gitkeep"]'), null);
@@ -1102,18 +1107,24 @@ test('File Browser mode expands inline on single click and dives into folder on 
 
   // Double click on folder name -> dives into notes.
   treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="notes"]')!.querySelector('.sb-tree-item-label')! });
+  treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="notes"]')!.querySelector('.sb-tree-item-label')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="notes"]'));
   assert.ok(treeEl.querySelector('[data-open-path="notes/c.md"]'));
 
   // Go back to root, double click on folder icon -> dives into guides.
   treeEl.fire('click', { target: treeEl.querySelector('[data-drill-back]')! });
   assert.equal(treeEl.querySelector('[data-drill-nav="notes"]'), null);
+  const guidesIcon = treeEl.querySelector('[data-toggle-dir="guides"]')!.querySelector('.sb-tree-folder-icon')!;
+  treeEl.fire('click', { target: guidesIcon });
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="guides"]')!.querySelector('.sb-tree-folder-icon')! });
   treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="guides"]')!.querySelector('.sb-tree-folder-icon')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="guides"]'));
   assert.ok(treeEl.querySelector('[data-open-path="guides/b.md"]'));
 
   // Go back to root, double click on folder row -> dives into specs.
   treeEl.fire('click', { target: treeEl.querySelector('[data-drill-back]')! });
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
+  treeEl.fire('click', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
   treeEl.fire('dblclick', { target: treeEl.querySelector('[data-toggle-dir="specs"]')! });
   assert.ok(treeEl.querySelector('[data-drill-nav="specs"]'));
   assert.ok(treeEl.querySelector('[data-open-path="specs/a.md"]'));
@@ -1403,7 +1414,8 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
   assert.ok(splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]'));
   const guidesRowAfterExpand = splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')!;
-  splitTreeEl.fire('dblclick', { target: guidesRowAfterExpand });
+  splitTreeEl.fire('click', { target: guidesRowAfterExpand });
+  splitTreeEl.fire('dblclick', { target: splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')! });
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'guides');
   assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', '');
 

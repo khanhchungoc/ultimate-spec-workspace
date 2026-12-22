@@ -66,7 +66,7 @@ export interface SpecFilesViewDeps {
   readFile(relPath: string): Promise<string | null>;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
-  removeWorkspaceFolder(): Promise<void>;
+  removeWorkspaceFolder(dirPath?: string): Promise<void>;
   openInBrowser(relPath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): Promise<void>;
   openNativeDiff?(relPath: string): Promise<void>;
   getGitStatus?(): Promise<unknown>;
@@ -256,7 +256,7 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               await deps.addWorkspaceFolder();
               return reply(true);
             case 'removeWorkspaceFolder':
-              await deps.removeWorkspaceFolder();
+              await deps.removeWorkspaceFolder(typeof msg.dirPath === 'string' && msg.dirPath ? msg.dirPath : undefined);
               return reply(true);
             case 'open':
               await deps.openInBrowser(
@@ -521,7 +521,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       addFileNote: (relativePath, anchor) => void callHost('addFileNote', { relativePath, anchor }),
       fileOp: (op) => callHost('fileOp', { op }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
-      removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
+      removeWorkspaceFolder: (dirPath) => callHost('removeWorkspaceFolder', dirPath ? { dirPath } : {}),
       nativeContextMenu: true,
     });
     callHost('getActiveFile').then((a) => a?.path && listeners.activeFile.forEach((cb) => cb(a.path, a.shown)));

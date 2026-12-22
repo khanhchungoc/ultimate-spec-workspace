@@ -2238,13 +2238,8 @@ function bindSpecBrowserWebview(
           break;
         }
         case 'removeWorkspaceFolder': {
-          const folders = vscode.workspace.workspaceFolders ?? [];
-          if (folders.length === 0) { reply(true); break; }
-          const picked = await vscode.window.showQuickPick(
-            folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
-            { placeHolder: 'Choose workspace folder to remove' }
-          );
-          if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
+          const dirPath = typeof msg.dirPath === 'string' && msg.dirPath ? msg.dirPath : undefined;
+          await removeWorkspaceFolderByName(dirPath);
           reply(true);
           break;
         }
@@ -3417,6 +3412,24 @@ async function getGitSetupStateWorkspace(fallbackRootDir: string): Promise<{
   return { gitInstalled: true, dontAskAgain, trackedRoots, untrackedFolders };
 }
 
+async function removeWorkspaceFolderByName(dirPath?: string): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (folders.length === 0) return;
+  const target = dirPath?.replace(/^\/+|\/+$/g, '');
+  if (target) {
+    const idx = folders.findIndex((folder) => folder.name === target);
+    if (idx !== -1) {
+      vscode.workspace.updateWorkspaceFolders(idx, 1);
+      return;
+    }
+  }
+  const picked = await vscode.window.showQuickPick(
+    folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
+    { placeHolder: 'Choose workspace folder to remove' }
+  );
+  if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
+}
+
 async function initGitFoldersWorkspace(
   fallbackRootDir: string,
   relPaths: string[],
@@ -3954,15 +3967,7 @@ export function activate(context: vscode.ExtensionContext) {
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });
       if (selected?.[0]) vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: selected[0] });
     },
-    removeWorkspaceFolder: async () => {
-      const folders = vscode.workspace.workspaceFolders ?? [];
-      if (folders.length === 0) return;
-      const picked = await vscode.window.showQuickPick(
-        folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
-        { placeHolder: 'Choose workspace folder to remove' }
-      );
-      if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
-    },
+    removeWorkspaceFolder: (dirPath) => removeWorkspaceFolderByName(dirPath),
     openInBrowser: async (relPath, headingSlug, opts) => {
       const target = resolveWorkspacePath(relPath, sidebarRoot());
       if (!target) return;
@@ -4397,7 +4402,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       switchToTab: (tabId) => callHost('switchToTab', { tabId }),
       closeTab: (tabId) => callHost('closeTab', { tabId }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
-      removeWorkspaceFolder: () => callHost('removeWorkspaceFolder'),
+      removeWorkspaceFolder: (dirPath) => callHost('removeWorkspaceFolder', dirPath ? { dirPath } : {}),
       onTreeChanged: (cb) => {
         treeChangedListeners.add(cb);
         return () => treeChangedListeners.delete(cb);
