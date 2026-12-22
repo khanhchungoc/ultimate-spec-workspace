@@ -272,19 +272,9 @@
           "group": "0_open@1"
         },
         {
-          "command": "baSpecBrowser.ctx.removeWorkspaceFolder",
-          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && isRootDir && !multiSelect",
-          "group": "5_modify@0"
-        },
-        {
           "command": "baSpecBrowser.ctx.searchFolder",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect",
           "group": "4_reveal@3"
-        },
-        {
-          "command": "baSpecBrowser.ctx.initGit",
-          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !isGitTracked && !multiSelect",
-          "group": "4_reveal@4"
         },
         {
           "command": "baSpecBrowser.ctx.rename",
@@ -312,6 +302,16 @@
           "command": "baSpecBrowser.ctx.unhideFromView",
           "when": "isUserHidden",
           "group": "1_visibility@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.initGit",
+          "when": "isDir && !isGitTracked",
+          "group": "2_git@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.removeWorkspaceFolder",
+          "when": "isDir && isRootDir",
+          "group": "3_workspace@1"
         }
       ],
       "commandPalette": [

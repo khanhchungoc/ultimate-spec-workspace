@@ -281,6 +281,17 @@ function rowOf(target: EventTarget | null): Row | null {
   return { el, path: (isDir ? el.dataset.toggleDir : el.dataset.openPath) ?? '', isDir };
 }
 
+function crumbRowOf(target: EventTarget | null): Row | null {
+  const el = (target as HTMLElement | null)?.closest?.('.sb-fb-drill-crumb[data-drill-nav]') as HTMLElement | null;
+  const nav = el?.dataset.drillNav;
+  if (!el || !nav) return null;
+  return { el, path: nav, isDir: true };
+}
+
+function menuRowOf(target: EventTarget | null): Row | null {
+  return rowOf(target) ?? crumbRowOf(target);
+}
+
 const targetDirOf = (row: Row | null) => (row ? (row.isDir ? row.path : parentDir(row.path)) : '');
 
 async function fileToBase64(file: File): Promise<string> {
@@ -556,19 +567,29 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function startRename(row: Row) {
+    const isCrumb = row.el.classList.contains('sb-fb-drill-crumb');
     const label = row.el.querySelector('.sb-tree-item-label') as HTMLElement | null;
-    if (!label) return;
+    if (!label && !isCrumb) return;
     editing = true;
     row.el.draggable = false;
     const oldName = baseName(row.path);
     const input = nameInput(oldName, (value) => {
+      if (isCrumb) {
+        input.remove();
+        row.el.hidden = false;
+      }
       if (!value || value === oldName) {
         ctx.render();
         return;
       }
       void run({ op: 'rename', path: row.path, newName: value });
     });
-    label.replaceChildren(input);
+    if (isCrumb) {
+      row.el.hidden = true;
+      row.el.after(input);
+    } else {
+      label!.replaceChildren(input);
+    }
     focusName(input, row.isDir);
   }
 
@@ -727,12 +748,6 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
         if (ctx.onSplitFolder && row.isDir) items.push({ label: 'Open in Split View', icon: 'split-vertical', run: () => actions.splitFolder(row) });
         if (ctx.onSearchFolder && row.isDir) items.push({ label: 'Search in This Folder', icon: 'search', run: () => actions.searchFolder(row) });
-        if (ctx.onRemoveWorkspaceFolder && row.isDir && !row.path.includes('/')) {
-          items.push({ label: 'Remove Folder from Workspace', icon: 'folder-minus', run: () => actions.removeWorkspaceFolder(row) });
-        }
-        if (ctx.onInitGit && row.isDir && ctx.isDirGitTracked && !ctx.isDirGitTracked(row.path)) {
-          items.push({ label: 'Turn on Version History', icon: 'git-branch', run: () => actions.initGit(row) });
-        }
         if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
         if (items.length > groupStart) items.push('sep');
       }
@@ -744,18 +759,25 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         run: () => actions.delete(row),
         danger: true,
       });
-      if (!many && ctx.onToggleHide) {
-        const isHidden = ctx.isPathHidden?.(row.path) ?? false;
-        items.push('sep', {
-          kind: 'more',
-          items: [
-            {
-              label: isHidden ? 'Show in View' : 'Hide from View',
-              icon: isHidden ? 'eye' : 'eye-off',
-              run: () => (isHidden ? actions.unhideFromView(row) : actions.hideFromView(row)),
-            },
-          ],
-        });
+      if (!many) {
+        const moreItems: Array<{ label: string; icon: IconName; run: () => void }> = [];
+        if (ctx.onToggleHide) {
+          const isHidden = ctx.isPathHidden?.(row.path) ?? false;
+          moreItems.push({
+            label: isHidden ? 'Show in View' : 'Hide from View',
+            icon: isHidden ? 'eye' : 'eye-off',
+            run: () => (isHidden ? actions.unhideFromView(row) : actions.hideFromView(row)),
+          });
+        }
+        if (ctx.onInitGit && row.isDir && ctx.isDirGitTracked && !ctx.isDirGitTracked(row.path)) {
+          moreItems.push({ label: 'Turn on Version History', icon: 'git-branch', run: () => actions.initGit(row) });
+        }
+        if (ctx.onRemoveWorkspaceFolder && row.isDir && !row.path.includes('/')) {
+          moreItems.push({ label: 'Remove Folder from Workspace', icon: 'folder-minus', run: () => actions.removeWorkspaceFolder(row) });
+        }
+        if (moreItems.length > 0) {
+          items.push('sep', { kind: 'more', items: moreItems });
+        }
       }
     } else {
       items.push({ label: 'Paste', icon: 'clipboard-paste', keys: `${MOD}V`, run: () => actions.paste(null) });
@@ -836,8 +858,24 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   doc.defaultView?.addEventListener('blur', closeMenu);
   treeEl.addEventListener('scroll', closeMenu, { passive: true });
 
+  if (ctx.splitTreeEl) {
+    ctx.splitTreeEl.addEventListener('scroll', closeMenu, { passive: true });
+  }
+
   function findRowByPath(targetPath: string): Row | null {
-    return visibleRows().find((r) => r.path === targetPath) ?? null;
+    const row = visibleRows().find((r) => r.path === targetPath);
+    if (row) return row;
+    if (!targetPath) return null;
+    for (const root of [treeEl, ctx.splitTreeEl]) {
+      if (!root) continue;
+      const crumbs = root.querySelectorAll('.sb-fb-drill-crumb[data-drill-nav]') as NodeListOf<HTMLElement>;
+      for (const el of Array.from(crumbs)) {
+        if (el.dataset.drillNav === targetPath) {
+          return { el, path: targetPath, isDir: true };
+        }
+      }
+    }
+    return null;
   }
 
   function runMenuAction(action: FileMenuAction, targetPath?: string | null): void {
@@ -875,9 +913,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function prepareNativeContext(target: EventTarget | null): void {
-    const row = rowOf(target);
+    const row = menuRowOf(target);
     if (!row) {
-      if ((target as HTMLElement | null)?.closest?.('.sb-tree-item')) return;
+      if ((target as HTMLElement | null)?.closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return;
       select([]);
       return;
     }
@@ -894,36 +932,41 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     });
   }
 
-  if (ctx.nativeContextMenu) {
-    treeEl.dataset.vscodeContext = JSON.stringify({
-      webviewSection: 'empty',
-      preventDefaultContextMenuItems: true,
-    });
-    treeEl.addEventListener('mousedown', (e) => {
-      if (e.button !== 2 || editing) return;
-      prepareNativeContext(e.target);
+  function bindContextMenu(container: HTMLElement): void {
+    if (ctx.nativeContextMenu) {
+      container.dataset.vscodeContext = JSON.stringify({
+        webviewSection: 'empty',
+        preventDefaultContextMenuItems: true,
+      });
+      container.addEventListener('mousedown', (e) => {
+        if (e.button !== 2 || editing) return;
+        prepareNativeContext(e.target);
+      });
+    }
+
+    container.addEventListener('contextmenu', (e) => {
+      if (editing) return;
+      if (ctx.nativeContextMenu) {
+        prepareNativeContext(e.target);
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const row = menuRowOf(e.target);
+      if (!row && (e.target as HTMLElement).closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return; // headings, deleted rows, home/ellipsis crumbs
+      let { clientX: x, clientY: y } = e;
+      if (x === 0 && y === 0 && row) {
+        // Opened from the keyboard (menu key / Shift+F10).
+        const r = row.el.getBoundingClientRect();
+        x = r.left + 24;
+        y = r.bottom;
+      }
+      openMenu(row, x, y);
     });
   }
 
-  treeEl.addEventListener('contextmenu', (e) => {
-    if (editing) return;
-    if (ctx.nativeContextMenu) {
-      prepareNativeContext(e.target);
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    const row = rowOf(e.target);
-    if (!row && (e.target as HTMLElement).closest('.sb-tree-item')) return; // headings, deleted rows
-    let { clientX: x, clientY: y } = e;
-    if (x === 0 && y === 0 && row) {
-      // Opened from the keyboard (menu key / Shift+F10).
-      const r = row.el.getBoundingClientRect();
-      x = r.left + 24;
-      y = r.bottom;
-    }
-    openMenu(row, x, y);
-  });
+  bindContextMenu(treeEl);
+  if (ctx.splitTreeEl) bindContextMenu(ctx.splitTreeEl);
 
   // ---- keyboard -------------------------------------------------------------
 
