@@ -22,7 +22,7 @@ test('computeDocumentStats handles empty, whitespace-only, LF, and CRLF document
   });
 });
 
-test('buildFileMetadataEntries formats ready FileMetadata with name, size, modified, lines, words, and token estimate without path', () => {
+test('buildFileMetadataEntries formats ready FileMetadata with name, path, size, modified, lines, words, and token estimate', () => {
   const entries = buildFileMetadataEntries({
     relativePath: 'domains/payments/spec.md',
     text: '# Spec\n\nTwo three four',
@@ -36,7 +36,9 @@ test('buildFileMetadataEntries formats ready FileMetadata with name, size, modif
 
   const byKey = Object.fromEntries(entries.map((e) => [e.key, e]));
   assert.equal(byKey.name.value, 'spec.md');
-  assert.equal(byKey.path, undefined);
+  assert.equal(byKey.path.label, 'Path');
+  assert.equal(byKey.path.value, 'domains/payments/spec.md');
+  assert.equal(byKey.path.title, 'domains/payments/spec.md');
   assert.equal(byKey.size.value, '2.0 KB');
   assert.equal(byKey.size.title, '2,048 bytes');
   assert.equal(byKey.size.muted, false);
