@@ -750,6 +750,10 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
   };
   const sourceBtn = mkBtn(opts.openInTextEditorLabel);
   const reloadBtn = mkBtn('Reload');
+  if (opts.sourceMode === 'external') {
+    sourceBtn.hidden = true;
+    reloadBtn.hidden = true;
+  }
   const snipBtn = mkBtn('Snip');
   snipBtn.hidden = true;
   snipBtn.setAttribute('aria-pressed', 'false');

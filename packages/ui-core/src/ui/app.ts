@@ -722,9 +722,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             ${iconSvg('refresh', 15)}
             <span>Reload</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="Raw file" title="Show or hide the raw Markdown source of the whole file">
+          ${
+            adapter.capabilities.openInTextEditor && adapter.openSourceFile
+              ? `<button class="sb-more-menu-item" id="sb-open-default-viewer-btn" type="button" role="menuitem" title="Open this file in the default VS Code viewer" aria-label="Open in VS Code default viewer">
+            ${iconSvg('external', 15)}
+            <span>Open in VS Code default viewer</span>
+          </button>`
+              : ''
+          }
+          <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
             ${iconSvg('code', 15)}
-            <span>Raw Markdown</span>
+            <span>View raw</span>
           </button>
           <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
             ${iconSvg('history', 15)}
@@ -3104,6 +3112,51 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (reviewMode) activeHtmlPage.setReviewMode(true);
   }
 
+  function renderNonMarkdownFile(relPath: string) {
+    releaseCurrentDiagramsForNavigation();
+    docEl.innerHTML = '';
+    const ext = getFileExtension(relPath).replace(/^\./, '');
+    const isHtmlFile = getFileExtension(relPath) === '.html';
+    const diagramDesc =
+      isHtmlFile && !isUltimateDiagramHtml(currentText)
+        ? null
+        : classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
+    const hasPreview = (isHtmlFile && !diagramDesc) || Boolean(diagramDesc);
+    rawDocBtnEl.hidden = !hasPreview;
+    if (!hasPreview || isRawDocMode) {
+      docEl.innerHTML = renderCodeBlockHtml(currentText, ext);
+      return;
+    }
+    if (isHtmlFile && !diagramDesc) {
+      mountStandaloneHtmlPage(relPath);
+      return;
+    }
+    if (diagramDesc) {
+      const host = document.createElement('div');
+      host.className = 'sb-standalone-diagram-host';
+      docEl.appendChild(host);
+      const handle = mountDiagramCard(host, diagramDesc, currentText, {
+        theme: resolveEffectiveTheme(),
+        standalone: true,
+        onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
+        onDownloadFile: adapter.saveExportedFile
+          ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
+          : undefined,
+        onCopyText: (t) => adapter.copyToClipboard(t),
+        onDirtyChange: () => updateSaveUi(),
+        ...(diagramDesc.kind === 'html'
+          ? { onSaveHtmlDiagram: (_p: string, html: string) => saveStandaloneDiagram(relPath, html) }
+          : {}),
+      });
+      diagramHandles.push(handle);
+      if (diagramDesc.kind === 'html' || diagramDesc.kind === 'mermaid') {
+        saveStatusEl.hidden = false;
+        dirtyStatusEl.hidden = false;
+        openSourceBtnEl.hidden = !adapter.openSourceFile;
+      }
+    }
+  }
+
   async function loadFile(
     relPath: string,
     headingSlug?: string | null,
@@ -3414,48 +3467,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!isMarkdownFile(relPath)) {
       setReadOnlyBinaryToolbar(true);
       htmlDiagrams = {};
-      releaseCurrentDiagramsForNavigation();
       lastRenderedPath = '';
       jumpPill.update(diffEntries);
       updateSaveUi();
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
-      docEl.innerHTML = '';
-
-      const isHtmlFile = getFileExtension(relPath) === '.html';
-      const diagramDesc =
-        isHtmlFile && !isUltimateDiagramHtml(currentText)
-          ? null
-          : classifyDiagramEmbed(`![${getFileBasename(relPath)}](${relPath})`);
-      if (isHtmlFile && !diagramDesc) {
-        mountStandaloneHtmlPage(relPath);
-      } else if (diagramDesc) {
-        const host = document.createElement('div');
-        host.className = 'sb-standalone-diagram-host';
-        docEl.appendChild(host);
-        const handle = mountDiagramCard(host, diagramDesc, currentText, {
-          theme: resolveEffectiveTheme(),
-          standalone: true,
-          onOpenSource: (p) => void adapter.openSourceFile?.(p, relPath),
-          onDownloadFile: adapter.saveExportedFile
-            ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
-            : undefined,
-          onCopyText: (t) => adapter.copyToClipboard(t),
-          onDirtyChange: () => updateSaveUi(),
-          ...(diagramDesc.kind === 'html'
-            ? { onSaveHtmlDiagram: (_p: string, html: string) => saveStandaloneDiagram(relPath, html) }
-            : {}),
-        });
-        diagramHandles.push(handle);
-        if (diagramDesc.kind === 'html' || diagramDesc.kind === 'mermaid') {
-          saveStatusEl.hidden = false;
-          dirtyStatusEl.hidden = false;
-          openSourceBtnEl.hidden = !adapter.openSourceFile;
-        }
-      } else {
-        const ext = getFileExtension(relPath).replace(/^\./, '');
-        docEl.innerHTML = renderCodeBlockHtml(currentText, ext);
-      }
+      renderNonMarkdownFile(relPath);
       scheduleStickyUpdate();
       return;
     }
@@ -10820,6 +10837,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   navReloadBtnEl.addEventListener('click', () => {
     void reloadCurrentPage();
   });
+  container.querySelector('#sb-open-default-viewer-btn')?.addEventListener('click', () => {
+    setSettingsOpen(false);
+    if (activePath && adapter.openSourceFile) {
+      void adapter.openSourceFile(activePath, activePath);
+    }
+  });
   accessHistoryBtnEl.addEventListener('click', () => {
     setSettingsOpen(false);
     toggleHistoryView();
@@ -11238,8 +11261,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     isRawDocMode = !isRawDocMode;
     rawDocBtnEl.setAttribute('aria-pressed', String(isRawDocMode));
+    setSettingsOpen(false);
     actionBar.close();
-    renderDocument();
+    if (isMarkdownFile(activePath)) {
+      renderDocument();
+    } else {
+      renderNonMarkdownFile(activePath);
+    }
   });
 
   // Review mode intercepts pointer input on the document (capture phase) so clicks add notes

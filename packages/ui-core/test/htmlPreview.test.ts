@@ -380,6 +380,11 @@ test('mountHtmlPage: stamps host CSP nonce onto page script tags and helper scri
   assert.match(iframe.srcdoc, /<script nonce="host_nonce_1" data-sb-line="1">app\.textContent="ok"<\/script>/);
   assert.match(iframe.srcdoc, /<script data-sb-page-script nonce="host_nonce_1">/);
   assert.match(iframe.srcdoc, /<script data-sb-host-script nonce="host_nonce_1">/);
+  const card = container.children[0];
+  const toolbar = card.children[0];
+  assert.equal(toolbar.children[0].hidden, true); // Open in VS Code
+  assert.equal(toolbar.children[1].hidden, true); // Reload
+  assert.equal(toolbar.children[2].hidden, true); // Snip (review mode only)
   handle.destroy();
 });
 
