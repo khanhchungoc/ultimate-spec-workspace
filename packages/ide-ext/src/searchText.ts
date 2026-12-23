@@ -6,6 +6,7 @@ export interface TextHit {
   line: number;
   snippet: string;
   headingSlug?: string;
+  headingTrail?: string[];
 }
 
 /** Known binary extensions skipped before any disk read (mirrors `linkScan.ts`). */
@@ -35,6 +36,21 @@ function slugifyHeading(text: string): string {
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9_-]/g, '')
     .replace(/^-+|-+$/g, '');
+}
+
+/** Strip simple inline Markdown formatting for readable heading trails. */
+function stripSimpleMarkdown(text: string): string {
+  return text
+    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?u>/gi, '')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/(^|\W)__([^_]+)__(?=$|\W)/g, '$1$2')
+    .replace(/(^|\W)_([^_]+)_(?=$|\W)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const DEFAULT_LIMIT = 50;
@@ -149,7 +165,7 @@ async function searchSingleFile(
   const lines = text.split(/\r?\n/);
   const hits: TextHit[] = [];
 
-  let currentHeadingSlug: string | undefined;
+  const headingStack: Array<{ level: number; text: string; slug: string }> = [];
   let fenceChar: '`' | '~' | null = null;
   let fenceLen = 0;
 
@@ -172,8 +188,16 @@ async function searchSingleFile(
         } else {
           const headingMatch = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
           if (headingMatch) {
-            const slug = slugifyHeading(headingMatch[2].trim());
-            if (slug) currentHeadingSlug = slug;
+            const level = headingMatch[1].length;
+            const rawText = headingMatch[2].trim();
+            const slug = slugifyHeading(rawText);
+            if (slug) {
+              const headingText = stripSimpleMarkdown(rawText) || rawText;
+              while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= level) {
+                headingStack.pop();
+              }
+              headingStack.push({ level, text: headingText, slug });
+            }
           }
         }
       }
@@ -186,7 +210,12 @@ async function searchSingleFile(
       path: candidate.relPath,
       line: i + 1,
       snippet: makeSnippet(line, matchIdx, queryLen),
-      ...(currentHeadingSlug ? { headingSlug: currentHeadingSlug } : {}),
+      ...(headingStack.length > 0
+        ? {
+            headingSlug: headingStack[headingStack.length - 1].slug,
+            headingTrail: headingStack.map((h) => h.text),
+          }
+        : {}),
     });
     if (hits.length >= maxHits) break;
   }

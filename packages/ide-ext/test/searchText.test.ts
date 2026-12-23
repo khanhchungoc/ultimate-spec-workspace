@@ -90,12 +90,14 @@ test('matches case-insensitively and tracks latest markdown headingSlug', async 
       line: 2,
       snippet: 'Before any subheading: targetAlpha appears here.',
       headingSlug: 'intro-overview',
+      headingTrail: ['Intro Overview'],
     });
     assert.deepEqual(hits[1], {
       path: 'docs/spec.md',
       line: 7,
       snippet: 'Second mention of TARGETALPHA under Billing.',
       headingSlug: 'billing--checkout',
+      headingTrail: ['Intro Overview', 'Billing & Checkout'],
     });
   });
 });
@@ -205,13 +207,39 @@ test('fast-reject skips non-matching files while preserving case-insensitive lin
         line: 4,
         snippet: 'Found MiXeDcAsE_Needle on line 4',
         headingSlug: 'deep-topic',
+        headingTrail: ['First Section', 'Deep Topic'],
       },
       {
         path: 'doc-18.md',
         line: 3,
         snippet: 'MIXEDCASE_NEEDLE on line 3',
         headingSlug: 'later-batch',
+        headingTrail: ['Later Batch'],
       },
     ]);
   });
 });
+
+test('headingTrail strips simple Markdown and resets on sibling/parent headings', async () => {
+  await withTempWorkspace(async (root) => {
+    const mdPath = path.join(root, 'guide.md');
+    fs.writeFileSync(
+      mdPath,
+      [
+        '# **Payments** Guide',
+        '## `POST /orders` endpoint',
+        '### [Billing API](./billing.md) rules',
+        'Hit alphaToken deep.',
+        '## Refunds',
+        'Hit alphaToken after reset.',
+      ].join('\n'),
+      'utf8'
+    );
+    const hits = await searchWorkspaceText(root, [mdPath], 'alphatoken');
+    assert.deepEqual(hits.map((h) => h.headingTrail), [
+      ['Payments Guide', 'POST /orders endpoint', 'Billing API rules'],
+      ['Payments Guide', 'Refunds'],
+    ]);
+  });
+});
+

@@ -10,8 +10,14 @@ import {
   type TextHit,
 } from '../src/search.ts';
 import { deriveRecentPaths, markVisitEdited, recordVisit } from '../src/accessHistory.ts';
-import { createAddressBar, renderSearchFooterHtml } from '../src/ui/addressBar.ts';
-import { isImeComposingEnter, renderScopeSwitchHtml } from '../src/ui/searchShared.ts';
+import { createAddressBar, renderSearchFooterHtml, renderSuggestionsHtml } from '../src/ui/addressBar.ts';
+import {
+  commonDirPrefix,
+  formatHeadingTrail,
+  isImeComposingEnter,
+  middleTruncatePath,
+  renderScopeSwitchHtml,
+} from '../src/ui/searchShared.ts';
 import { mountSearchPage, renderSearchPageResultsHtml } from '../src/ui/searchPage.ts';
 
 test('groupTextHitsByFile groups by path, sorts files by best score, and sorts hits by line', () => {
@@ -453,4 +459,74 @@ test('addressBar closes dropdown on capture-phase pointerdown and window blur an
   assert.ok(docCalls.some((c) => c.type === 'pointerdown' && c.capture === true && c.removed));
   assert.ok(winCalls.some((c) => c.type === 'blur' && c.removed));
 });
+
+test('path and heading trail helpers keep differing segments and cap trail depth', () => {
+  assert.equal(formatHeadingTrail(['Guide', 'Billing', 'Refunds'], 2), '… › Billing › Refunds');
+  assert.equal(formatHeadingTrail(['Guide', 'Billing'], 2), 'Guide › Billing');
+  assert.equal(formatHeadingTrail([], 2), '');
+
+  assert.equal(commonDirPrefix(['docs/features/v1/billing.md', 'docs/features/v2/billing.md']), 'docs/features');
+  assert.equal(commonDirPrefix(['docs/features/v1/billing.md']), '');
+  assert.equal(commonDirPrefix(['docs/a.md', 'notes/b.md']), '');
+
+  const truncated = middleTruncatePath('docs/features/2026/payments/v2/checkout/spec.md', 32);
+  assert.ok(truncated.startsWith('docs/…/'));
+  assert.ok(truncated.endsWith('checkout/spec.md') || truncated.endsWith('spec.md'));
+});
+
+test('searchPage and addressBar render heading trails without line numbers and dim common prefixes', () => {
+  const hits: TextHit[] = [
+    {
+      path: 'docs/features/v1/billing.md',
+      line: 42,
+      snippet: 'Refund token handling',
+      headingSlug: 'refund-rules',
+      headingTrail: ['Billing', 'Checkout', 'Refund rules'],
+    },
+    {
+      path: 'docs/features/v2/notes.txt',
+      line: 9,
+      snippet: 'Refund token note',
+    },
+  ];
+  const textGroups = groupTextHitsByFile(hits, 'refund', { scope: 'spec' });
+  const pageHtml = renderSearchPageResultsHtml(
+    {
+      query: 'refund',
+      withinPath: '',
+      scope: 'spec',
+      activeTab: 'all',
+      status: 'complete',
+      groups: [],
+      textGroups,
+      textHitCount: hits.length,
+      textCapped: false,
+      recentQueries: [],
+      expandedGroups: new Set(),
+      collapsedTextFiles: new Set(),
+      expandedTextFiles: new Set(),
+      activeIndex: -1,
+      inputId: 'sp-in',
+    },
+    true
+  ).html;
+
+  assert.match(pageHtml, /sb-sp-hit-heading">… › Checkout › <mark class="sb-search-highlight">Refund<\/mark> rules</);
+  assert.equal(pageHtml.includes('L42'), false);
+  assert.equal(pageHtml.includes('L9'), false);
+  assert.match(pageHtml, /sb-path-shared">docs\/features\/</);
+  assert.match(pageHtml, /sb-path-diff">v2</);
+
+  const textGroup: SuggestGroup = {
+    kind: 'text',
+    title: 'Text matches',
+    items: textGroups.flatMap((g) => g.hits),
+  };
+  const navHtml = renderSuggestionsHtml([textGroup], -1, 'opt', 'refund');
+  assert.match(navHtml, /sb-heading-trail">… › Checkout › <mark class="sb-search-highlight">Refund<\/mark> rules</);
+  assert.equal(navHtml.includes(':42'), false);
+  assert.equal(navHtml.includes(':9'), false);
+  assert.match(navHtml, /notes\.txt/);
+});
+
 

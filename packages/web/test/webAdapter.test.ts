@@ -407,6 +407,7 @@ test('searchText finds matches in md, txt, json with markdown headingSlug and ex
       line: 7,
       snippet: 'Handle checkout token here.',
       headingSlug: 'payment-flow',
+      headingTrail: ['Overview', 'Payment Flow'],
     },
     {
       path: 'config.json',

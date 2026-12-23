@@ -28,6 +28,7 @@ import {
   isSpecSearchFile,
   MAX_SEARCH_FILE_BYTES,
   MAX_SEARCH_FILES,
+  stripSimpleMarkdown,
   type TextHit,
 } from '../../ui-core/src/search.ts';
 import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
@@ -496,7 +497,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const text = decoder.decode(bytes);
       const lines = text.split(/\r?\n/);
       const trackHeadings = isMarkdownDoc(path);
-      let currentHeadingSlug: string | undefined;
+      const headingStack: Array<{ level: number; text: string; slug: string }> = [];
       let fenceChar: '`' | '~' | null = null;
       let fenceLen = 0;
 
@@ -515,10 +516,18 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
               fenceChar = openMatch[1][0] as '`' | '~';
               fenceLen = openMatch[1].length;
             } else {
-              const headingMatch = line.match(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+              const headingMatch = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
               if (headingMatch) {
-                const slug = slugifyHeading(headingMatch[1].trim());
-                if (slug) currentHeadingSlug = slug;
+                const level = headingMatch[1].length;
+                const rawText = headingMatch[2].trim();
+                const slug = slugifyHeading(rawText);
+                if (slug) {
+                  const headingText = stripSimpleMarkdown(rawText) || rawText;
+                  while (headingStack.length > 0 && headingStack[headingStack.length - 1].level >= level) {
+                    headingStack.pop();
+                  }
+                  headingStack.push({ level, text: headingText, slug });
+                }
               }
             }
           }
@@ -530,7 +539,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             line: i + 1,
             snippet: formatSnippet(line),
           };
-          if (currentHeadingSlug) hit.headingSlug = currentHeadingSlug;
+          if (headingStack.length > 0) {
+            hit.headingSlug = headingStack[headingStack.length - 1].slug;
+            hit.headingTrail = headingStack.map((h) => h.text);
+          }
           fileHits.push(hit);
           if (fileHits.length >= limit) break;
         }

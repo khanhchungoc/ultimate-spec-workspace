@@ -33,18 +33,12 @@ export function highlightHtml(value: string, query: string): string {
 export function itemIconHtml(item: SuggestItem, expanded = false, size = 14): string {
   if (item.group === 'bookmarks') {
     if (item.kind === 'dir') {
-      return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', size)}</span>`;
+      return `<span class="sb-addr-item-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', size)}</span>`;
     }
     return `<span class="sb-addr-item-icon sb-bm-item-icon" aria-hidden="true">${iconSvg('bookmark', size)}</span>`;
   }
-  if (item.group === 'headings') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('heading-2', size)}</span>`;
-  }
-  if (item.group === 'text') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg('search', size)}</span>`;
-  }
   if (item.kind === 'dir') {
-    return `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', size)}</span>`;
+    return `<span class="sb-addr-item-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', size)}</span>`;
   }
   return `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(item.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(item.path), size)}</span>`;
 }
@@ -147,3 +141,98 @@ export function renderScopeSwitchHtml(scope: SearchScope): string {
     `</button>`
   );
 }
+
+/** Format a heading trail, keeping the last `maxLevels` entries with `…` in front when deeper. */
+export function formatHeadingTrail(trail: readonly string[] | undefined, maxLevels = 2): string {
+  if (!trail || trail.length === 0) return '';
+  if (trail.length <= maxLevels) return trail.join(' › ');
+  return `… › ${trail.slice(-maxLevels).join(' › ')}`;
+}
+
+/** Return the shared leading directory prefix across paths (empty if fewer than 2 paths or no shared segment). */
+export function commonDirPrefix(paths: readonly string[]): string {
+  const valid = paths.map((p) => p.replace(/\\/g, '/')).filter(Boolean);
+  if (valid.length < 2) return '';
+  const split = valid.map((p) => p.split('/'));
+  const maxCommon = Math.min(...split.map((parts) => Math.max(0, parts.length - 1)));
+  if (maxCommon <= 0) return '';
+  const prefix: string[] = [];
+  for (let i = 0; i < maxCommon; i++) {
+    const seg = split[0][i];
+    if (split.every((parts) => parts[i] === seg)) {
+      prefix.push(seg);
+    } else {
+      break;
+    }
+  }
+  return prefix.join('/');
+}
+
+/** Middle-truncate a path while keeping its first segment and trailing parent/filename intact. */
+export function middleTruncatePath(rawPath: string, maxChars = 48): string {
+  const norm = rawPath.replace(/\\/g, '/');
+  if (norm.length <= maxChars) return norm;
+  const parts = norm.split('/');
+  if (parts.length <= 1) {
+    const keep = Math.max(4, Math.floor((maxChars - 1) / 2));
+    return `${norm.slice(0, keep)}…${norm.slice(-keep)}`;
+  }
+  const first = parts[0];
+  const tail: string[] = [];
+  let tailLen = 0;
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const part = parts[i];
+    const addLen = tail.length === 0 ? part.length : part.length + 1;
+    if (tail.length > 0 && first.length + 3 + tailLen + addLen > maxChars) break;
+    tail.unshift(part);
+    tailLen += addLen;
+  }
+  if (tail.length === parts.length - 1) return norm;
+  const candidate = `${first}/…/${tail.join('/')}`;
+  if (candidate.length <= maxChars) return candidate;
+  const last = parts[parts.length - 1];
+  const leftTrunc = `…/${last}`;
+  return leftTrunc.length <= maxChars ? leftTrunc : `…${last.slice(-(Math.max(4, maxChars - 1)))}`;
+}
+
+/** Render a path with optional common-prefix dimming and query highlighting. */
+export function renderPathWithPrefixHtml(
+  rawPath: string,
+  commonPrefix: string,
+  query: string,
+  maxChars = 56
+): string {
+  const norm = rawPath.replace(/\\/g, '/');
+  if (commonPrefix && norm.startsWith(`${commonPrefix}/`)) {
+    const shared = `${commonPrefix}/`;
+    const diff = norm.slice(shared.length);
+    let displayShared = shared;
+    if (displayShared.length + diff.length > maxChars) {
+      const budget = maxChars - diff.length;
+      if (budget >= 6) {
+        displayShared = `${middleTruncatePath(commonPrefix, budget - 1)}/`;
+      } else {
+        displayShared = '…/';
+      }
+    }
+    const displayDiff = diff.length > maxChars ? middleTruncatePath(diff, maxChars) : diff;
+    return (
+      `<span class="sb-path-shared">${highlightHtml(displayShared, query)}</span>` +
+      `<span class="sb-path-diff">${highlightHtml(displayDiff, query)}</span>`
+    );
+  }
+  return highlightHtml(middleTruncatePath(norm, maxChars), query);
+}
+
+/** Build display context and full hover tooltip for a text match item (no line numbers). */
+export function formatTextHitContext(item: SuggestItem): {
+  trail: string;
+  fullTrail: string;
+  tooltip: string;
+} {
+  const fullTrail = item.headingTrail && item.headingTrail.length > 0 ? item.headingTrail.join(' › ') : '';
+  const trail = formatHeadingTrail(item.headingTrail, 2);
+  const tooltip = fullTrail ? `${item.path} › ${fullTrail}` : item.path;
+  return { trail, fullTrail, tooltip };
+}
+
