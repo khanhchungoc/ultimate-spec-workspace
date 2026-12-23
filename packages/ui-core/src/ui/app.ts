@@ -739,15 +739,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       <div class="sb-drawer" id="sb-drawer" aria-label="Workspace files">
         <div class="sb-drawer-resizer" id="sb-drawer-resizer" aria-hidden="true"></div>
       </div>
-      <div class="sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
-        <div class="sb-more-menu-list">
-          <button class="sb-more-menu-item" id="sb-nav-reload" type="button" role="menuitem" title="Reload page" aria-label="Reload page">
+      <div class="sb-menu sb-settings-pop" id="sb-settings-pop" role="menu" aria-label="More options">
+        <div>
+          <button class="sb-menu-item" id="sb-nav-reload" type="button" role="menuitem" title="Reload page" aria-label="Reload page">
             ${iconSvg('refresh', 15)}
             <span>Reload</span>
           </button>
           ${
             adapter.capabilities.openInTextEditor && adapter.openSourceFile
-              ? `<button class="sb-more-menu-item" id="sb-open-default-viewer-btn" type="button" role="menuitem" title="Open this file in the default VS Code viewer" aria-label="Open in VS Code default viewer">
+              ? `<button class="sb-menu-item" id="sb-open-default-viewer-btn" type="button" role="menuitem" title="Open this file in the default VS Code viewer" aria-label="Open in VS Code default viewer">
             ${iconSvg('external', 15)}
             <span>Open in VS Code default viewer</span>
           </button>`
@@ -755,41 +755,41 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }
           ${
             adapter.openExternal
-              ? `<button class="sb-more-menu-item" id="sb-open-native-app-btn" type="button" role="menuitem" title="Open this file in your default native app" aria-label="Open in Native App">
+              ? `<button class="sb-menu-item" id="sb-open-native-app-btn" type="button" role="menuitem" title="Open this file in your default native app" aria-label="Open in Native App">
             ${iconSvg('external', 15)}
             <span>Open in Native App</span>
           </button>`
               : ''
           }
-          <button class="sb-more-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
+          <button class="sb-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
             ${iconSvg('text', 15)}
             <span>Format JSON</span>
             <span class="sb-more-menu-hint" aria-hidden="true">Shift+Alt+F</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
+          <button class="sb-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
             ${iconSvg('code', 15)}
             <span>View raw</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
+          <button class="sb-menu-item" id="sb-access-history-btn" type="button" role="menuitem" title="Browsing history (Alt+H)" aria-pressed="false">
             ${iconSvg('history', 15)}
             <span>History</span>
             <span class="sb-more-menu-hint" aria-hidden="true">Alt+H</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-export-html-btn" type="button" role="menuitem" title="Export Markdown as a standalone view-only interactive HTML review file">
+          <button class="sb-menu-item" id="sb-export-html-btn" type="button" role="menuitem" title="Export Markdown as a standalone view-only interactive HTML review file">
             ${iconSvg('external', 15)}
             <span>Export HTML</span>
           </button>
-          <button class="sb-more-menu-item" id="sb-import-html-comments-btn" type="button" role="menuitem" title="Import review comments from a saved HTML review file">
+          <button class="sb-menu-item" id="sb-import-html-comments-btn" type="button" role="menuitem" title="Import review comments from a saved HTML review file">
             ${iconSvg('save', 15)}
             <span>Import HTML comments…</span>
           </button>
           <div class="sb-more-menu-item-wrap" id="sb-settings-submenu-wrap">
-            <button class="sb-more-menu-item" id="sb-settings-submenu-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-submenu">
+            <button class="sb-menu-item" id="sb-settings-submenu-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-submenu">
               ${iconSvg('settings', 15)}
               <span>Settings</span>
               <span class="sb-more-menu-hint" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
             </button>
-            <div class="sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
+            <div class="sb-menu sb-settings-submenu" id="sb-settings-submenu" role="menu" aria-label="Settings" hidden>
               <div style="font-weight:600;margin-bottom:6px;font-size:12px;">Font Size</div>
               <div style="display:flex;gap:6px;margin-bottom:10px;">
                 <button class="sb-btn" data-fs="small" type="button">S</button>
@@ -1222,7 +1222,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHistoryPage = null;
     }
     destroySearchPage();
-    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority' };
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority', view: settings.specView ?? 'board' };
     if (activeBoardPage) {
       activeBoardPage.update(data);
     } else {
@@ -1234,6 +1234,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           openFile: (path) => void loadFile(path),
           openScope: openBoardView,
           onSortChange: (specSort) => saveSpecSetting({ specSort }),
+          onViewChange: (specView) => saveSpecSetting({ specView }),
         },
         savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
         {
@@ -2439,6 +2440,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specFolders: s.specFolders ?? settings.specFolders,
       specStatuses: s.specStatuses ?? settings.specStatuses,
       specSort: s.specSort ?? settings.specSort,
+      specView: s.specView ?? settings.specView,
       specScope: s.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);
@@ -5875,7 +5877,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rowHandleBtn.style.display = 'none';
 
     const ctxMenu = document.createElement('div');
-    ctxMenu.className = 'sb-table-ctx-menu';
+    ctxMenu.className = 'sb-menu sb-table-ctx-menu';
     ctxMenu.setAttribute('role', 'menu');
     ctxMenu.style.display = 'none';
 
@@ -6290,14 +6292,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const { liveBlocks: menuLiveBlocks, liveIdx: menuLiveIdx } = resolveLiveTable();
       const moveTargets = !isSpotlight ? getSectionMoveTargets(menuLiveBlocks, menuLiveIdx) : null;
       const moveTableHtml = !isSpotlight
-        ? `<button type="button" class="sb-ctx-item" data-menu-act="table-move-up" ${moveTargets?.upAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="table-move-down" ${moveTargets?.downAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
+        ? `<button type="button" class="sb-menu-item" data-menu-act="table-move-up" ${moveTargets?.upAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move table up</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="table-move-down" ${moveTargets?.downAfterLine === null ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move table down</span></button>`
         : '';
       const tableSectionHtml = `
-        <div class="sb-ctx-sep" role="separator"></div>
-        <button type="button" class="sb-ctx-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
+        <div class="sb-menu-sep" role="separator"></div>
+        <button type="button" class="sb-menu-item" data-menu-act="table-select">${iconSvg('table', 14)}<span>Select table</span></button>
         ${moveTableHtml}
-        <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
+        <button type="button" class="sb-menu-item is-danger" data-menu-act="table-del">${iconSvg('trash', 14)}<span>Delete table</span></button>
       `;
 
       if (kind === 'row') {
@@ -6312,24 +6314,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const targetFreezeRows = Math.max(1, hi + 2);
         const freezeHtml =
           hi >= 0 && freezeRows !== targetFreezeRows
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${hi + 1}</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="row-freeze">${iconSvg('pin', 14)}<span>Freeze up to row ${hi + 1}</span></button>`
             : '';
         const unfreezeHtml =
           freezeRows > 1
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="row-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze rows</span></button>`
             : '';
         ctxMenu.innerHTML = `
-          <button type="button" class="sb-ctx-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="row-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-comment">${iconSvg('comment', 14)}<span>Add Comment</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-insert-above">${iconSvg('plus', 14)}<span>Insert Above</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-insert-below">${iconSvg('plus', 14)}<span>Insert Below</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-move-up" ${lo <= -1 ? 'disabled' : ''}>${iconSvg('arrow-up', 14)}<span>Move Up</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-move-down" ${hi >= rows.length - 1 ? 'disabled' : ''}>${iconSvg('arrow-down', 14)}<span>Move Down</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="row-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Rows` : 'Duplicate Row'}</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
+          <button type="button" class="sb-menu-item is-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Rows` : 'Delete Row'}</span></button>
           ${tableSectionHtml}
         `;
       } else {
@@ -6343,27 +6345,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const targetFreezeCols = hi + 1;
         const freezeHtml =
           freezeCols !== targetFreezeCols
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="col-freeze">${iconSvg('pin', 14)}<span>Freeze up to col ${targetFreezeCols}</span></button>`
             : '';
         const unfreezeHtml =
           freezeCols > 1
-            ? `<button type="button" class="sb-ctx-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
+            ? `<button type="button" class="sb-menu-item" data-menu-act="col-unfreeze">${iconSvg('pin', 14)}<span>Unfreeze columns</span></button>`
             : '';
         const resetWidthsHtml = hasExplicitTableWidths(menuLiveBlocks, menuLiveIdx)
-          ? `<button type="button" class="sb-ctx-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
+          ? `<button type="button" class="sb-menu-item" data-menu-act="table-reset-widths">${iconSvg('refresh', 14)}<span>Reset column widths</span></button>`
           : '';
         ctxMenu.innerHTML = `
-          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-insert-left">${iconSvg('plus', 14)}<span>Insert Left</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-insert-right">${iconSvg('plus', 14)}<span>Insert Right</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="col-dup">${iconSvg('copy', 14)}<span>${n > 1 ? `Duplicate ${n} Cols` : 'Duplicate Col'}</span></button>
           ${freezeHtml}
           ${unfreezeHtml}
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
-          <button type="button" class="sb-ctx-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
-          ${!isSpotlight ? `<button type="button" class="sb-ctx-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
-          <button type="button" class="sb-ctx-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-csv">${iconSvg('copy', 14)}<span>Copy as CSV</span></button>
+          <button type="button" class="sb-menu-item" data-menu-act="copy-md">${iconSvg('copy', 14)}<span>Copy as Markdown</span></button>
+          ${!isSpotlight ? `<button type="button" class="sb-menu-item" data-menu-act="table-spotlight">${iconSvg('maximize', 14)}<span>Open in Spotlight</span></button>` : ''}
+          <button type="button" class="sb-menu-item" data-menu-act="table-fit">${iconSvg('fit-width', 14)}<span>Fit table to width</span></button>
           ${resetWidthsHtml}
-          <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
+          <button type="button" class="sb-menu-item is-danger" data-menu-act="col-del" ${headers.length - n < 1 ? 'disabled' : ''}>${iconSvg('trash', 14)}<span>${n > 1 ? `Delete ${n} Cols` : 'Delete Col'}</span></button>
           ${tableSectionHtml}
         `;
       }
@@ -14110,6 +14112,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specFolders: next.specFolders ?? settings.specFolders,
       specStatuses: next.specStatuses ?? settings.specStatuses,
       specSort: next.specSort ?? settings.specSort,
+      specView: next.specView ?? settings.specView,
       specScope: next.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);

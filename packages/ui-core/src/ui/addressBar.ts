@@ -335,7 +335,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `</span>` +
     `<button type="button" class="sb-addr-clear" aria-label="Clear search" title="Clear" hidden>×</button>` +
     `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
-    `<div id="${listboxId}" class="sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
+    `<div id="${listboxId}" class="sb-menu sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
     `</div>`;
 
   const homeBtn = el.querySelector('.sb-addr-home') as HTMLButtonElement | null;

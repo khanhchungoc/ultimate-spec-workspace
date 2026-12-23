@@ -45,6 +45,35 @@ const scrollTop = (page: Page) =>
   page.evaluate(() => Math.max(window.scrollY, ...[...document.querySelectorAll('*')].filter((el) => el.contains(document.querySelector('.sb-bp'))).map((el) => el.scrollTop)));
 
 test.describe('@web spec board', () => {
+  test('List view: switch, expand, search, sort, and stay on the list after Back', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    // Cards stay inside their column.
+    const column = (await page.locator('[data-bp-col="open"]').boundingBox())!;
+    const card = (await page.locator('[data-bp-col="open"] .sb-bp-card').first().boundingBox())!;
+    expect(card.width).toBeLessThanOrEqual(column.width + 1);
+
+    await page.getByRole('button', { name: 'List', exact: true }).click();
+    const rows = page.locator('.sb-bp-list tbody tr');
+    await expect(rows).toHaveCount(2);
+    const toggle = page.getByRole('button', { name: 'Items in Room booking' });
+    await toggle.press('Enter');
+    await expect(rows).toHaveCount(32);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toBeFocused();
+    await page.getByRole('button', { name: 'Expand all' }).click();
+    await expect(rows).toHaveCount(42);
+    await page.getByLabel('Sort by').selectOption('title');
+    await expect(rows.nth(1)).toContainText('Cancel a booking');
+    await page.getByRole('searchbox', { name: 'Search ID or title' }).fill('US-26');
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).locator('.sb-bp-name').click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 26.');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
     await openFolder(page, { 'README.md': '# Read me\n' });
     await expect(page.locator('.sb-tree-item').first()).toBeVisible();

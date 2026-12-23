@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spec board: a new **List** view next to **Board** shows epics, features and stories as rows that open in place, with status, priority, progress and dependencies. Your last view is saved for each workspace. Cards no longer run over the next column, and the epic icon has softer shapes.
+- All menus and the board's sort list now share one look: the same corners, row height, hover and check mark.
 - Text files (`.json`, `.yaml`, `.txt`, `.log`, `.xml`) now show the same warning as Markdown when the file changes on disk while you have unsaved edits: Review changes, Merge both, Keep mine or Use theirs. Before, Save stopped without a message.
 - Top bar: Discard now shows "Changes discarded" with an Undo button for 8 seconds. The arrow that lists open tabs sits next to the address bar. Format JSON moved to the "..." menu (Shift+Alt+F still works). Save stays easy to see in themes with pale buttons, and a line separates Discard and Save from the other tools. The citation button is called "Cite for Chat" again, and "Exit citing" while it is on.
 - Spec tabs you are not looking at now free their memory, so many open tabs no longer add up to gigabytes. When you come back to a tab it reloads for a moment and returns to where you left it: the same file, scroll position, collapsed sections, unsaved edits and Cite for Chat notes. If the file changed on disk while you were away, you are asked what to keep, as with any outside change. Undo and Redo history is not kept across this reload. The Focus Mode tab and the Spec Files sidebar stay loaded.

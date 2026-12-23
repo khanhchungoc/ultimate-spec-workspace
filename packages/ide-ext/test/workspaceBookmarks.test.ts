@@ -240,6 +240,7 @@ test('spec board settings stay in their workspace and out of global state', asyn
     specFolders: { folder: 'a' },
     specStatuses: { done: ['Done'] },
     specSort: 'title',
+    specView: 'list',
     specScope: 'a/epic.md',
   };
 

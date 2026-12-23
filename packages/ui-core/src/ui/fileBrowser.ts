@@ -289,25 +289,25 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', 'Workspace files');
   el.innerHTML = `
-    <div class="sb-fb-mode" role="group" aria-label="Sidebar content" hidden>
-      <button class="sb-fb-view-tab sb-fb-files-btn" type="button" aria-pressed="true">Files</button>
-      <button class="sb-fb-view-tab sb-fb-specs-btn" type="button" aria-pressed="false">Specs</button>
+    <div class="sb-seg sb-fb-mode" role="group" aria-label="Sidebar content" hidden>
+      <button class="sb-seg-btn sb-fb-files-btn" type="button" aria-pressed="true">Files</button>
+      <button class="sb-seg-btn sb-fb-specs-btn" type="button" aria-pressed="false">Specs</button>
     </div>
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
-      <div class="sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
-        <button class="sb-fb-view-tab sb-fb-all-btn" type="button" aria-pressed="true">All</button>
-        <button class="sb-fb-view-tab sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
+      <div class="sb-seg sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
+        <button class="sb-seg-btn sb-fb-all-btn" type="button" aria-pressed="true">All</button>
+        <button class="sb-seg-btn sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
       </div>
       <div class="sb-drawer-header-actions">
         <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('collapse-all', 14)}</button>
         <div class="sb-fb-more-wrap">
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
-          <div class="sb-fb-more-menu" role="menu" hidden>
-            <button class="sb-fb-more-item sb-fb-refresh" type="button" role="menuitem" title="Refresh files">${iconSvg('reopen', 14)}<span>Refresh</span></button>
-            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false" title="Single-line names">${iconSvg('minus', 14)}<span>Single-line</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
-            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem" title="Add folder to workspace">${iconSvg('folder-plus', 14)}<span>Add folder</span></button>
-            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}<span>Remove folder</span></button>
+          <div class="sb-menu sb-fb-more-menu" role="menu" hidden>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-refresh" type="button" role="menuitem" title="Refresh files">${iconSvg('reopen', 14)}<span>Refresh</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false" title="Single-line names">${iconSvg('minus', 14)}<span>Single-line</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem" title="Add folder to workspace">${iconSvg('folder-plus', 14)}<span>Add folder</span></button>
+            <button class="sb-menu-item sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}<span>Remove folder</span></button>
           </div>
         </div>
       </div>

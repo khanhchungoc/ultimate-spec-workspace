@@ -5,7 +5,7 @@
  */
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { columnOf, folderLevel, type SpecItem, type SpecLevel } from '../specBoard.ts';
+import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
 import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
 import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
@@ -40,6 +40,10 @@ const STATES = {
 
 const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}`, tone: level, label: LEVEL_LABEL[level] });
 
+/** A story shows its state, all other items show their level. */
+export const specItemIcon = (item: SpecItem, statuses: StatusSetup): SpecRow['icon'] =>
+  item.level === 'story' ? STATES[columnOf(item.status, statuses) ?? 'none'] : levelIcon(item.level);
+
 /**
  * A row's path is the path of its parent row plus its own part. Opening, closing, the filter and
  * the saved open folders then work as they do for folders.
@@ -62,9 +66,7 @@ export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
         target: item ? { path: item.path ?? item.key, isDir: item.path === null } : null,
         icon: !item
           ? { name: node.key === ALL_SPECS ? 'blocks' : 'minus', tone: 'group', label: '' }
-          : isStory
-            ? STATES[columnOf(item.status, model.statuses) ?? 'none']
-            : levelIcon(item.level),
+          : specItemIcon(item, model.statuses),
         count: isStory || node.stories.length === 0 ? '' : `${node.closed}/${node.stories.length}`,
         title: item ? [item.id, item.title, item.status].filter(Boolean).join(' · ') : '',
       },

@@ -12,9 +12,9 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
   };
 }
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
-const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id' });
+const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, ...state });
+  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -102,10 +102,38 @@ test('empty, loading and unknown-scope states', () => {
   const scoped = render(data([epic, story], epic.key), { query: 'zzz' });
   assert.ok(scoped.includes('Clear search') && scoped.includes('Search all specs'));
   assert.equal(render(data([story]), { query: 'zzz' }).includes('Search all specs'), false);
-  assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id' }).includes('Reading specs…'));
+  assert.ok(render({ model: null, scope: ALL_SPECS, sort: 'id', view: 'board' }).includes('Reading specs…'));
   assert.ok(render(data([])).includes('No specs found'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'));
   assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
+});
+
+test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
+  const started = item('a.md', { parent: epic.key, status: 'Doing', priority: 'High', dependsOn: ['b.md'] });
+  const later = item('b.md', { parent: epic.key, dependsOn: ['c.md'] });
+  const empty = item('empty.md', { level: 'epic', id: 'EP-9', title: 'Later' });
+  const list = { ...data([epic, empty, started, later, item('c.md')]), view: 'list' as const };
+  const closed = render(list);
+  assert.ok(closed.includes('aria-expanded="false" aria-label="Items in Book loans"'));
+  assert.equal(closed.includes('Title a.md'), false);
+  assert.ok(closed.includes('No stories yet'));
+  const open = render(list, { expanded: [epic.key] });
+  assert.ok(open.includes('Title a.md') && open.includes('Doing') && open.includes('</span>High</span>'));
+  assert.ok(open.includes('Blocked by') && open.includes('Depends on'));
+  const found = render(list, { query: 'b.md' });
+  assert.ok(found.includes('Title b.md') && found.includes('Book loans'));
+  assert.equal(found.includes('Title a.md') || found.includes('Expand all') || found.includes('Later'), false);
+  // An item without stories still lists what is below it.
+  const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
+  const noStories = data([initiative, { ...empty, parent: 'i.md' }], 'i.md');
+  assert.ok(render({ ...noStories, view: 'list' }).includes('Later'));
+  assert.ok(render(noStories).includes('No stories yet'));
+});
+
+test('list text is escaped', () => {
+  const evil = '"><img src=x onerror=1>';
+  const d = data([{ ...epic, title: evil }, item('a.md', { title: evil, id: evil, status: evil, parent: epic.key })]);
+  assert.equal(render({ ...d, view: 'list' }, { expanded: [epic.key] }).includes('<img'), false);
 });
 
 /** Only what the controller touches. */
@@ -139,6 +167,7 @@ test('controller: search, open, more, sort, scope change', () => {
     openFile: (path) => calls.push(`file ${path}`),
     openScope: (scope) => calls.push(`scope ${scope}`),
     onSortChange: (sort) => calls.push(`sort ${sort}`),
+    onViewChange: (view) => calls.push(`view ${view}`),
   }, { scrollTop: 40 });
   assert.equal(dom.element.scrollTop, 40);
   const shell = dom.element.innerHTML;
@@ -159,9 +188,26 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, scrollTop: 40 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], scrollTop: 40 });
   page.update({ ...d, scope: epic.key });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], scrollTop: 0 });
+
+  dom.click({ 'data-bp-view': 'list' });
+  dom.click({ 'data-bp-view': 'list' });
+  assert.equal(calls.at(-1), 'view list');
+  assert.equal(calls.filter((call) => call.startsWith('view')).length, 1);
+  page.update({ ...d, sort: 'title', view: 'list' });
+  dom.type('input', 'query', '');
+  const rows = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<tr');
+  assert.equal(rows(), 2, 'the header and one closed epic');
+  dom.click({ 'data-bp-toggle': epic.key });
+  assert.equal(rows(), 18);
+  dom.click({ 'data-bp-toggle': epic.key });
+  assert.equal(rows(), 2);
+  dom.click({ 'data-bp-expand': 'all' });
+  assert.deepEqual(page.getState().expanded, [epic.key]);
+  dom.click({ 'data-bp-expand': 'none' });
+  assert.equal(rows(), 2);
 
   page.destroy();
   assert.equal(dom.listeners.size, 0);

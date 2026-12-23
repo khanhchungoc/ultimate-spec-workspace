@@ -388,7 +388,6 @@ test('navbar hides undo/redo buttons and moves History + Settings submenu under 
   assert.match(appTs, /historyGroupEl\.hidden\s*=\s*true/);
   assert.match(appTs, /id="sb-settings-btn"[^>]*>\$\{iconSvg\('more',\s*16\)\}/);
   assert.match(appTs, /id="sb-settings-pop"[\s\S]*id="sb-access-history-btn"[\s\S]*id="sb-settings-submenu-btn"[\s\S]*id="sb-settings-submenu"/);
-  assert.match(css, /\.sb-more-menu-item/);
   assert.match(css, /\.sb-settings-submenu/);
 });
 
