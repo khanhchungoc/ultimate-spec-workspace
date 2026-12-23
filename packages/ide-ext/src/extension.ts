@@ -842,6 +842,18 @@ const specBrowserWebviews = new Set<vscode.Webview>();
 /** Every live spec browser panel, used to pick a reusable tab safely. */
 const aliveSpecPanels = new Set<vscode.WebviewPanel>();
 const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
+
+/** Most recently used spec tabs that stay loaded while hidden; older ones unload and reload on return. */
+const LOADED_TAB_LIMIT = 5;
+/** Asks a tab's page whether it can unload now. VS Code cannot unload one tab itself, so the host blanks its page. */
+const requestTabUnload = new Map<vscode.WebviewPanel, () => void>();
+let tabUnloadTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleTabUnload(): void {
+  clearTimeout(tabUnloadTimer);
+  tabUnloadTimer = setTimeout(() => {
+    for (const panel of specTabRegistry.getPanelsBeyondTopN(LOADED_TAB_LIMIT)) requestTabUnload.get(panel)?.();
+  }, 1000);
+}
 const dirtySpecPanels = new Set<vscode.WebviewPanel>();
 const externalTabRefs = new Map<string, vscode.Tab>();
 let openTabsBroadcastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2209,11 +2221,19 @@ function bindSpecBrowserWebview(
           clearTimeout(readyFallback);
           pendingInitialHeading = null;
           outbox.setReady();
+          scheduleTabUnload();
           // Asked for after the page subscribed but before it was ready: the outbox does not hold it.
           if (pendingOpenBoard !== null) {
             postToSpec(webviewPanel, { type: 'openBoard', scope: pendingOpenBoard });
             pendingOpenBoard = null;
           }
+          break;
+        case 'unloadReady':
+          // The user may have come back to the tab while the page was answering.
+          if (disposed || unloaded || webviewPanel.visible || dirtySpecPanels.has(webviewPanel)) break;
+          unloaded = true;
+          outbox.setNotReady();
+          webviewPanel.webview.html = UNLOADED_TAB_HTML;
           break;
         case 'reviewStateChanged': {
           setReviewSync(webviewPanel, msg.state);
@@ -2725,6 +2745,12 @@ function bindSpecBrowserWebview(
 
   webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
 
+  let unloaded = false;
+  requestTabUnload.set(webviewPanel, () => {
+    if (disposed || unloaded || webviewPanel.visible || !outbox.isReady()) return;
+    safePostMessage(webviewPanel, { type: 'unloadRequest' });
+  });
+
   // Switching between spec browser tabs moves the sidebar's highlight too.
   // A hidden or closed tab is no longer "shown": a sidebar click then opens it again.
   const viewStateSub = webviewPanel.onDidChangeViewState((e) => {
@@ -2740,6 +2766,10 @@ function bindSpecBrowserWebview(
         readyFallback = setTimeout(() => outbox.setReady(), 5000);
       }
     }
+    if (unloaded && e.webviewPanel.visible) {
+      unloaded = false;
+      webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
+    }
     if (e.webviewPanel.active || e.webviewPanel.visible) {
       retryQueue.flush();
       lastActiveSpecPanel = webviewPanel;
@@ -2751,6 +2781,7 @@ function bindSpecBrowserWebview(
       for (const stalePanel of specTabRegistry.getPanelsBeyondTopN(2)) {
         safePostMessage(stalePanel, { type: 'trimMemory' });
       }
+      scheduleTabUnload();
     }
     if (e.webviewPanel.active) promoteReviewOwner(webviewPanel);
     if (!currentRelPath) return;
@@ -2771,6 +2802,7 @@ function bindSpecBrowserWebview(
     const disposedEntry = specTabRegistry.getFile(webviewPanel);
     dirtySpecPanels.delete(webviewPanel);
     specTabRegistry.unregister(webviewPanel);
+    requestTabUnload.delete(webviewPanel);
     if (disposedEntry?.relPath && disposedEntry.fsKey) {
       tabUndoKeys.set(disposedEntry.relPath, disposedEntry.fsKey);
     }
@@ -4459,6 +4491,11 @@ export function deactivate(): Promise<void> {
   return Promise.all([reviewedCopies?.flush(), undoHistoryStore?.flush(), localHistoryStore?.flush()]).then(() => undefined);
 }
 
+/** Shown in place of an unloaded tab's page; the background avoids a flash on return. */
+const UNLOADED_TAB_HTML =
+  '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\';" />' +
+  '<style>html,body{background:var(--vscode-editor-background);margin:0;}</style></head><body></body></html>';
+
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const v = String(Date.now());
   const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'))}?v=${v}`;
@@ -4501,6 +4538,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const searchInFolderListeners = new Set();
     const openBoardListeners = new Set();
     const trimMemoryListeners = new Set();
+    const unloadRequestListeners = new Set();
     const gitStatusListeners = new Set();
 
     window.addEventListener('message', (event) => {
@@ -4549,6 +4587,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         openTabsChangedListeners.forEach((cb) => cb());
       } else if (msg.type === 'trimMemory') {
         trimMemoryListeners.forEach((cb) => cb());
+      } else if (msg.type === 'unloadRequest') {
+        if (unloadRequestListeners.size && [...unloadRequestListeners].every((cb) => cb())) {
+          vscode.postMessage({ type: 'unloadReady' });
+        }
       } else if (msg.type === 'confirmDialog') {
         const host = document.querySelector('.sb-root') || document.body;
         showConfirmDialog(host, msg.request).then((choice) =>
@@ -4732,6 +4774,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onTrimMemory: (cb) => {
         trimMemoryListeners.add(cb);
         return () => trimMemoryListeners.delete(cb);
+      },
+      onUnloadRequest: (cb) => {
+        unloadRequestListeners.add(cb);
+        return () => unloadRequestListeners.delete(cb);
       },
       getTheme: () => callHost('getTheme'),
       onExternalChange: (cb) => {

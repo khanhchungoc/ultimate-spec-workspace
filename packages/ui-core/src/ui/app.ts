@@ -14303,6 +14303,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   docEl.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   window.addEventListener('scroll', scheduleOffscreenDiagramTrim, { passive: true });
   adapter.onTrimMemory?.(hibernateCleanDiagrams);
+  adapter.onUnloadRequest?.(() => {
+    const isFile = Boolean(activePath) && activePath !== BOARD_VIEW_PATH;
+    if (!isFile || !viewStateReady || hasUnsavedEdits() || activeEditor || reviewMode || compareSession) return false;
+    flushReviewedCopySave();
+    void flushUndoHistorySave();
+    flushViewState();
+    return true;
+  });
   let idleHibernateTimer: ReturnType<typeof setTimeout> | null = null;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
