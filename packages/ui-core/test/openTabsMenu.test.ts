@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { renderOpenTabRowHtml, splitTabPath } from '../src/ui/openTabsMenu.ts';
+import { formatOpenTabCountBadge, renderOpenTabRowHtml, splitTabPath } from '../src/ui/openTabsMenu.ts';
 
 test('splitTabPath splits nested, backslash, and root paths', () => {
   assert.deepEqual(splitTabPath('docs/auth/login.md'), { base: 'login.md', dir: 'docs/auth' });
   assert.deepEqual(splitTabPath('docs\\auth\\login.md'), { base: 'login.md', dir: 'docs\\auth' });
   assert.deepEqual(splitTabPath('README.md'), { base: 'README.md', dir: '' });
+});
+
+test('formatOpenTabCountBadge shows count only when 2 or more tabs are open', () => {
+  assert.deepEqual(formatOpenTabCountBadge(0), { text: '', label: 'Open tabs' });
+  assert.deepEqual(formatOpenTabCountBadge(1), { text: '', label: 'Open tabs' });
+  assert.deepEqual(formatOpenTabCountBadge(2), { text: '2', label: 'Open tabs (2)' });
+  assert.deepEqual(formatOpenTabCountBadge(7), { text: '7', label: 'Open tabs (7)' });
 });
 
 test('renderOpenTabRowHtml escapes dynamic values and renders active/dirty/close states', () => {
@@ -53,4 +60,5 @@ test('settings and tab dropdowns share unified styling and tab dropdown prioriti
   assert.match(historyCss, /\.sb-open-tabs-menu\s*\{[\s\S]*?max-width:\s*min\(640px,/);
   assert.match(historyCss, /\.sb-nav-menu-label\s*\{[\s\S]*?flex:\s*0\s+0\s+auto;[\s\S]*?max-width:\s*min\(56ch,/);
   assert.match(historyCss, /\.sb-nav-menu-folder\s*\{[\s\S]*?flex:\s*1\s+1\s+0;/);
+  assert.match(historyCss, /\.sb-open-tab-dirty\s*\{[\s\S]*?width:\s*8px;[\s\S]*?height:\s*8px;[\s\S]*?background:\s*var\(--sb-alert-warning\);/);
 });
