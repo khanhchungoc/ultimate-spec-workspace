@@ -163,6 +163,9 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.pdf',
   '.docx',
   '.pptx',
+  '.xlsx',
+  '.csv',
+  '.tsv',
 ]);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
