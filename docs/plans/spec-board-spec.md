@@ -41,6 +41,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
 - **No specs found:** If the board detects no initiative, epic, feature, or story, the sidebar shows the normal file list without the switch. The user can still select a folder with **Open as board** in the folder menu.
 - **While detection runs:** Show the normal file list. Add the switch when the result is ready. Do not move the user to Specs mode automatically.
+- **Main area:** If the main area shows the Home page, a switch to Specs opens the **All specs** board. If a file is open, the switch changes only the sidebar.
 - **Memory:** Save the last mode for each workspace.
 - **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.

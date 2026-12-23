@@ -58,6 +58,9 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    // Home gives way to the full board.
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(page.locator('.sb-tree-item[data-spec-key=":all"]')).toHaveClass(/active/);
     const epicRow = page.locator('.sb-tree-item[data-spec-key="epics/room-booking/room-booking.epic.md"]');
     await expect(epicRow).toContainText('EP-1');
     await expect(epicRow).toContainText('5/30');
@@ -91,5 +94,13 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-bp-card')).toHaveCount(1);
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+
+    // With a file open, the switch changes only the sidebar.
+    await page.locator('.sb-bp-cover').first().click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await expect(page.locator('#app .is-specs')).toBeVisible();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
   });
 });

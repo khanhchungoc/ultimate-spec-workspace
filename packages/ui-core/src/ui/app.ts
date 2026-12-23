@@ -1198,6 +1198,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(BOARD_VIEW_PATH, scope);
   }
 
+  /** The sidebar changed to Specs: Home gives way to the full board. An open file stays. */
+  function showBoardFromHome() {
+    if (startupSettled && !activePath && document.visibilityState !== 'hidden') openBoardView(ALL_SPECS);
+  }
+
   function destroyBoardPage() {
     if (!activeBoardPage) return;
     savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
@@ -1990,7 +1995,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
               openBoardView(scope);
             },
-            saveMode: (sidebarMode) => saveSpecSetting({ sidebarMode }),
+            saveMode: (sidebarMode) => {
+              saveSpecSetting({ sidebarMode });
+              if (sidebarMode === 'specs') showBoardFromHome();
+            },
           }
         : undefined,
       fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
@@ -14077,6 +14085,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
+    const toSpecs = next.sidebarMode === 'specs' && settings.sidebarMode !== 'specs';
     settings = {
       ...settings,
       fontSize: next.fontSize ?? settings.fontSize,
@@ -14104,6 +14113,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       specScope: next.specScope ?? settings.specScope,
     };
     fileBrowser.setSpecState?.(settings);
+    if (toSpecs) showBoardFromHome();
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     void refreshSpecs();
     applyRootTheme(rootEl, settings, ideTheme);
