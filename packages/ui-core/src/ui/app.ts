@@ -14109,6 +14109,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noteSpecChanges([path]);
     });
   }
+  adapter.onFilesRewritten?.((paths) => {
+    fileBrowser.noteRewrittenFiles?.(paths);
+    if (paths) noteSpecChanges(paths);
+    else specSource?.drop();
+  });
   adapter.onTreeChanged?.(() => {
     treeStale = true;
     void fileBrowser.reload();

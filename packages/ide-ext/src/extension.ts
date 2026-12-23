@@ -3976,18 +3976,28 @@ export function activate(context: vscode.ExtensionContext) {
     },
   });
 
+  /** Without paths, a whole folder changed. */
+  const postFilesRewritten = (paths?: string[]) => {
+    for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'filesRewritten', paths });
+    specFilesView?.filesRewritten(paths);
+  };
+
   const handleWorkspaceWatchEvent = async (uri: vscode.Uri, kind: WatchEventKind) => {
     if (specBrowserWebviews.size === 0 && !specFilesView?.isVisible() && !reviewedScanCache.has()) {
       if (kind !== 'changed') invalidateWorkspaceTree();
       return;
     }
-    if (wasOwnChange(uri.fsPath)) return;
-    if (kind !== 'deleted' && wasRecentlySaved(uri.fsPath)) return;
     const rel = toWorkspaceRelPath(uri, primaryRoot());
     if (!rel || hasSkippedDirSegment(rel)) return;
+    if (wasOwnChange(uri.fsPath) || (kind !== 'deleted' && wasRecentlySaved(uri.fsPath))) {
+      // Not an outside change, but the spec board still needs the new text.
+      if (kind !== 'deleted' && rel.toLowerCase().endsWith('.md')) postFilesRewritten([rel]);
+      return;
+    }
     if (kind !== 'changed' && (await isFolderEventAsync(uri.fsPath, kind))) {
       invalidateWorkspaceTree();
       reviewedScanCache.invalidate();
+      postFilesRewritten();
       for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
       specFilesView?.treeChanged();
       return;
@@ -4490,6 +4500,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const themeChangedListeners = new Set();
     const fileActivityListeners = new Set();
     const fileActivityBatchListeners = new Set();
+    const filesRewrittenListeners = new Set();
     const expandedDirsListeners = new Set();
     const addFileNoteListeners = new Set();
     const reviewNoticeListeners = new Set();
@@ -4517,6 +4528,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         fileActivityListeners.forEach((cb) => cb(msg.path, msg.kind));
       } else if (msg.type === 'fileActivityBatch') {
         fileActivityBatchListeners.forEach((cb) => cb(msg.events, msg.changedDirs));
+      } else if (msg.type === 'filesRewritten') {
+        filesRewrittenListeners.forEach((cb) => cb(msg.paths));
       } else if (msg.type === 'gitStatusChanged') {
         gitStatusListeners.forEach((cb) => cb(msg.changes));
       } else if (msg.type === 'reviewedCopyChanged') {
@@ -4792,6 +4805,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       closeTab: (tabId) => callHost('closeTab', { tabId }),
       addWorkspaceFolder: () => callHost('addWorkspaceFolder'),
       removeWorkspaceFolder: (dirPath) => callHost('removeWorkspaceFolder', dirPath ? { dirPath } : {}),
+      onFilesRewritten: (cb) => {
+        filesRewrittenListeners.add(cb);
+        return () => filesRewrittenListeners.delete(cb);
+      },
       onTreeChanged: (cb) => {
         treeChangedListeners.add(cb);
         return () => treeChangedListeners.delete(cb);

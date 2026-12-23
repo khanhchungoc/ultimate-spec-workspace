@@ -64,15 +64,18 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 | Tab | Content |
 |---|---|
 | Overview | The number of stories in each column, one progress bar, the stories in progress with any blocker, the stories to check, and the progress of each child. It has no total for blocked stories. |
-| Board | One flat set of columns with all stories below the selected item |
+| Board | One set of columns with all stories below the selected item, in one row for each parent |
 | List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. **Expand all** and **Collapse all** act on the whole list. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
-- If a story belongs to a level below the selected item, its card names its direct parent.
+- **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
+- **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
+- **First state:** Only rows with a story in progress start open. Finished rows come after the others. A search opens the rows with a match and hides the others.
+- **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
 
 ### Large repos
 
-- Show 15 cards in each column first, then a small **Show more** text link with an arrow. The column title always shows the full count.
+- Show 15 cards in each column first, or 5 in a board row, then a small **Show more** text link with an arrow. The column title always shows the full count.
 - Show 8 rows in each Overview section first, with the same link.
 - Epics start closed in the sidebar and in the List tab.
 - The folder picker shows a folder with many story folders as one row with a count.
@@ -97,7 +100,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 ### Story card
 
 - The first line is the title. It is the only bold text.
-- The second line has the priority icon, the ID, and the direct parent. In the In progress column, the delivery stage is at the right end. This line never wraps. If space is short, shorten the parent name and show the full name on hover.
+- The second line has the priority icon and the ID. In the In progress column, the delivery stage is at the right end. This line never wraps.
 - A third line appears only for a problem: "Blocked by", **Check parent**, or an uncategorized status.
 - An icon without a word has a hint on hover and a text label for screen readers.
 - Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
@@ -116,7 +119,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Any | Closed | Nothing |
 | Closed | Any | Nothing |
 
-- "Blocked by" is only a red stop sign and the IDs, such as "003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline.
+- "Blocked by" is only a red stop sign and the IDs, such as "003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline. If the card is not visible, its board row gets the outline.
 - Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
 - The link and the card are separate controls. Do not put one button inside another.
 - Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.
@@ -267,7 +270,7 @@ The finished rules give the correct parent for all 102 stories. They also give t
 - **Settings:** Save the folder setup, the column setup, the sort option, and the sidebar mode per workspace, next to the workspace bookmarks. Do not save it in global settings.
 - **Folder tree:** Reuse the current file tree data for the folder picker.
 - **Scan range:** Read Markdown files in the whole workspace to find linked children outside the selected folder. Skip dependency and build folders, as the current scan does.
-- **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board.
+- **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board. Files that the app itself saves have their own event. If a whole folder changes, read all files again. A refresh keeps the scroll position, the focus, the search, and the open rows.
 - **Security:** Show titles, IDs, and statuses as plain text, never as HTML.
 - **Accessibility:** All controls work with the keyboard. Do not use color as the only sign of a status. Use the native dialog. The Specs tree and the List tab use normal buttons that announce their open or closed state.
 

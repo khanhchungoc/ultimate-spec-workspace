@@ -111,6 +111,8 @@ export interface SpecFilesView {
   treeChanged(): void;
   /** Forward a batched workspace file-activity update from the shared watcher. */
   onWatchBatch(batch: WatchBatch): void;
+  /** The app itself saved these files. Without paths, a whole folder changed. */
+  filesRewritten(paths?: string[]): void;
   gitStatusChanged(changes: unknown): void;
   reviewStateChanged(state: unknown): void;
   /** Show or hide the non-blocking background-indexing progress bar. */
@@ -386,6 +388,9 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
       for (const ev of batch.events) addToLog(ev.path, ev.kind);
       post({ type: 'fileActivityBatch', events: batch.events, changedDirs: batch.changedDirs });
     },
+    filesRewritten(paths) {
+      post({ type: 'filesRewritten', paths });
+    },
     gitStatusChanged(changes) {
       latestGitChanges = changes;
       if (view && !view.visible) {
@@ -436,6 +441,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
     const listeners = {
       fileActivity: new Set(),
       fileActivityBatch: new Set(),
+      filesRewritten: new Set(),
       gitStatusChanged: new Set(),
       activeFile: new Set(),
       themeChanged: new Set(),
@@ -468,6 +474,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
         listeners.fileActivity.forEach((cb) => cb(msg.path, msg.kind));
       } else if (msg.type === 'fileActivityBatch') {
         listeners.fileActivityBatch.forEach((cb) => cb(msg.events, msg.changedDirs));
+      } else if (msg.type === 'filesRewritten') {
+        listeners.filesRewritten.forEach((cb) => cb(msg.paths));
       } else if (msg.type === 'gitStatusChanged') {
         listeners.gitStatusChanged.forEach((cb) => cb(msg.changes));
       } else if (msg.type === 'activeFile') {
@@ -521,6 +529,7 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       onSettingsChanged: on('settingsChanged'),
       onFileActivity: on('fileActivity'),
       onFileActivityBatch: on('fileActivityBatch'),
+      onFilesRewritten: on('filesRewritten'),
       onActiveFile: on('activeFile'),
       getActivityLog: () => callHost('getActivityLog'),
       saveExpandedDirs: (dirs) => void callHost('saveExpandedDirs', { dirs }),

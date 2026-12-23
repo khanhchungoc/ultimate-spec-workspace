@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
+  ancestorsOf, boardRows, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
@@ -44,6 +44,25 @@ test('items that miss a level sit in a group of that level', () => {
   );
   assert.deepEqual(titles(m.all.children), ['Growth', 'No initiative']);
   assert.deepEqual(m.nodes.get(NO_INITIATIVE)!.children.map((n) => n.key), [epic.path, NO_EPIC]);
+});
+
+test('board rows: one level below the open item, finished ones later, stories without a parent last', () => {
+  const m = model(
+    epic, file('epics/done/done.epic.md', { id: 'EP-0', type: 'epic', title: 'Done epic' }),
+    file('features/f.feature.md', { id: 'FT-1', title: 'Calendar', 'epic-id': 'EP-1' }),
+    story(1, { 'epic-id': '', 'feature-id': 'FT-1' }), story(2), story(3, { 'epic-id': 'EP-0', status: 'Done' }), story(4, { 'epic-id': '' })
+  );
+  const rows = (key: string) => titles(boardRows(m, m.nodes.get(key)!, 'id'));
+  assert.deepEqual(rows(ALL_SPECS), ['Booking', 'Done epic', 'No parent found']);
+  assert.deepEqual(rows(epic.path), ['Calendar', 'No feature']);
+  assert.deepEqual(rows('features/f.feature.md'), []);
+  assert.deepEqual(rows(NO_PARENT), []);
+  // Grandparents: only the highest level makes rows.
+  const top = model(file('i/a.initiative.md', { id: 'IN-1', title: 'Growth' }), file('e.epic.md', { id: 'EP-1', title: 'Booking', 'initiative-id': 'IN-1' }), story(1));
+  assert.deepEqual(titles(boardRows(top, top.all, 'id')), ['Growth']);
+  // Without any epic, the board stays flat.
+  const loose = model(story(1, { 'epic-id': '' }));
+  assert.deepEqual(boardRows(loose, loose.all, 'id'), []);
 });
 
 test('same IDs stay separate items that know each other', () => {

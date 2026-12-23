@@ -214,6 +214,8 @@ export interface FileBrowserController {
   /** `ageMs`: how long ago it happened (events replayed after the fact). */
   recordActivity(path: string, kind?: FileActivityKind, ageMs?: number): void;
   /** Record a batch of activity events with a single UI update and conditional tree refresh. */
+  /** Files that the app itself saved. Without paths, any file can have new text. */
+  noteRewrittenFiles?(paths?: readonly string[]): void;
   recordActivityBatch(
     events: readonly { path: string; kind: FileActivityKind }[],
     changedDirs: readonly string[]
@@ -2641,6 +2643,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }, 300);
   }
 
+  /** The app itself saved these files: only the specs need them. Without paths, the list reloads by itself. */
+  function noteRewrittenFiles(paths?: readonly string[]) {
+    if (paths) noteSpecChanges(paths.map((path) => ({ path, kind: 'changed' })));
+    else host.specs?.source.drop();
+  }
+
   function showSpecs() {
     specModel = buildSpecModel(specItems, specState.specStatuses);
     specTree = buildSpecTree(specModel);
@@ -3927,6 +3935,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     recordActivity,
     recordActivityBatch,
+    noteRewrittenFiles,
     isUpdating: (path) => fileActivity.isUpdating(path),
     setReviewState(state) {
       review = state;

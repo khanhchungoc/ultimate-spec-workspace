@@ -383,6 +383,11 @@ export interface StorageAdapter {
   ): () => void;
   /** Batched file activity events with parent directories affected by creations/deletions. */
   onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
+  /**
+   * The app itself saved these files, in this view or another one, so they are no outside changes.
+   * Without paths, a whole folder changed and any file can have new text.
+   */
+  onFilesRewritten?(callback: (paths?: string[]) => void): () => void;
   onDiagramSaved?(callback: (relativePath: string) => void): () => void;
   onSwitchFile?(
     callback: (

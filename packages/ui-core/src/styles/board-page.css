@@ -1,13 +1,14 @@
 /* Spec board page. No animations, so reduced motion needs no rule. */
 
 .sb-bp {
+  --sb-bp-n: 3; /* columns; set again on the page */
   container-type: inline-size;
   color: var(--sb-fg);
   text-align: left;
   cursor: default;
 }
 
-.sb-bp :is(h1, h2, ul, p) { margin: 0; padding: 0; }
+.sb-bp :is(h1, h2, h3, ul, p) { margin: 0; padding: 0; }
 .sb-bp ul { list-style: none; }
 .sb-bp li { margin: 0; }
 /* No weight of its own, so the shared controls keep their look. */
@@ -38,12 +39,29 @@
 .sb-bp-sort { display: inline-flex; align-items: center; gap: var(--space-8); margin-left: auto; font-size: var(--text-md); color: var(--sb-muted); }
 
 /* Columns */
-.sb-bp-cols { --sb-bp-n: 3; display: grid; grid-template-columns: repeat(var(--sb-bp-n), minmax(0, 1fr)); gap: var(--space-20); align-items: start; }
+.sb-bp-cols { display: grid; grid-template-columns: repeat(var(--sb-bp-n), minmax(0, 1fr)); gap: var(--space-20); align-items: start; }
 .sb-bp-col { min-width: 0; }
-.sb-bp .sb-bp-col h2 { position: sticky; top: var(--sb-toolbar-height); z-index: 2; display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-10); padding: var(--space-8) 0; background: var(--sb-bg); border-bottom: 1px solid var(--sb-border); font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.sb-bp-col h2 > span:first-child { display: inline-flex; }
+.sb-bp :is(.sb-bp-col > h2, .sb-bp-col > h3, .sb-bp-heads > h2) { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-8) 0; border-bottom: 1px solid var(--sb-border); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.sb-bp :is(.sb-bp-col > h2, .sb-bp-col > h3) { margin-bottom: var(--space-10); }
+.sb-bp-col > h2,
+.sb-bp-heads { position: sticky; top: var(--sb-toolbar-height); z-index: 2; background: var(--sb-bg); }
+.sb-bp :is(.sb-bp-col, .sb-bp-heads) > :is(h2, h3) > span:first-child { display: inline-flex; }
 .sb-bp-count { color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp-col ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
+
+/* Board rows: one per parent. The column titles are above all rows. */
+.sb-bp-row { border-bottom: 1px solid var(--sb-border); }
+.sb-bp-row > .sb-bp-cols { padding: var(--space-4) 0 var(--space-16); }
+.sb-bp-row-head { display: flex; align-items: center; gap: var(--space-8); min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); font-size: var(--text-md); color: var(--sb-muted); }
+.sb-bp-row-head:hover { background: var(--sb-hover); }
+.sb-bp .sb-bp-row-head h2 { display: flex; align-items: center; gap: var(--space-6); min-width: 0; font-size: inherit; font-weight: var(--weight-semibold); }
+.sb-bp-row-head h2 > .sb-bp-name { color: var(--sb-fg); overflow-wrap: anywhere; }
+.sb-bp-row-head h2 > .sb-bp-id { flex: none; font-size: var(--text-sm); font-weight: var(--weight-regular); }
+.sb-bp-row-head > .sb-bp-line { flex: none; margin-left: auto; font-size: var(--text-sm); }
+.sb-bp-row-head .sb-bp-bar { width: 100px; }
+@container (min-width: 720.02px) {
+  .sb-bp .sb-bp-row .sb-bp-col > h3 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; }
+}
 
 /* Story card: the title button stretches over the whole card. */
 .sb-bp-card { position: relative; min-width: 0; padding: var(--space-10) var(--space-12); border: 1px solid var(--sb-border); border-radius: var(--radius-md); background: var(--sb-bg); }
@@ -55,7 +73,6 @@
 .sb-bp-meta,
 .sb-bp-problems { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-4) var(--space-8); margin-top: var(--space-4); font-size: var(--text-sm); color: var(--sb-muted); cursor: pointer; }
 .sb-bp-meta > * { flex: none; }
-.sb-bp-meta > .sb-bp-parent { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-bp-problems { flex-wrap: wrap; }
 .sb-bp-problems > span { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; overflow-wrap: anywhere; }
 .sb-bp-mark { display: inline-flex; }
@@ -104,6 +121,9 @@
 
 @container (max-width: 720px) {
   .sb-bp-cols { grid-template-columns: minmax(0, 1fr); }
+  .sb-bp-heads,
+  .sb-bp-row .is-empty { display: none; }
+  .sb-bp-row-head { flex-wrap: wrap; padding: var(--space-6) var(--space-4); }
   .sb-bp-find { order: 1; flex-basis: 100%; }
   .sb-bp-wide { display: none; }
   .sb-bp-list th:nth-child(2) { width: 28%; }

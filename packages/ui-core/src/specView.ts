@@ -206,6 +206,25 @@ export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort): 
   ];
 }
 
+/**
+ * The rows of the board: what is directly below a node and holds stories. Finished items come after
+ * the others, and stories without a parent at this level come last. Empty: the board needs no rows.
+ */
+export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort): SpecNode[] {
+  const level = SPEC_LEVELS.find((l) => l !== 'story' && node.children.some((child) => child.item?.level === l));
+  if (!level && node.children.every((child) => child.item || child.key === NO_PARENT)) return [];
+  const below = sortChildren(model, node, sort).filter((child) => child.stories.length > 0);
+  const done = (row: SpecNode): boolean => row.closed === row.stories.length;
+  const items = below.filter((row) => row.item);
+  const rows = [...items.filter((row) => !done(row)), ...items.filter(done), ...below.filter((row) => !row.item)];
+  const stories = node.children.flatMap((child) => (child.item?.level === 'story' ? child.item : []));
+  if (stories.length > 0) {
+    const closed = columnCounts(model, stories).closed;
+    rows.push({ key: `${node.key}:loose`, item: null, title: `No ${level}`, parent: node.key, children: [], stories, closed });
+  }
+  return rows;
+}
+
 /** Every word of the query is in the ID or the title. */
 export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
   const text = `${item.id} ${item.title}`.toLowerCase();
