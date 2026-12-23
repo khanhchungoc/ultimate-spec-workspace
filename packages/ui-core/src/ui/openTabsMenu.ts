@@ -13,7 +13,15 @@ export interface OpenTabsMenuHandle {
   close(): void;
   isOpen(): boolean;
   refresh(): void;
+  refreshCount(): void;
   destroy(): void;
+}
+
+export function formatOpenTabCountBadge(count: number): { text: string; label: string } {
+  if (count >= 2) {
+    return { text: String(count), label: `Open tabs (${count})` };
+  }
+  return { text: '', label: 'Open tabs' };
 }
 
 const VIEWPORT_MARGIN = 8;
@@ -149,7 +157,19 @@ export function attachOpenTabsMenu(
     return Array.from(menu.querySelectorAll<HTMLButtonElement>('.sb-open-tab-btn'));
   }
 
+  function updateCountBadge(count: number): void {
+    const badge = formatOpenTabCountBadge(count);
+    const countEl = btn.querySelector('.sb-open-tabs-count') as HTMLElement | null;
+    if (countEl) {
+      countEl.textContent = badge.text;
+      countEl.hidden = badge.text.length === 0;
+    }
+    btn.title = badge.label;
+    btn.setAttribute('aria-label', badge.label);
+  }
+
   function renderTabs(menu: HTMLElement, tabs: OpenTabItem[]): void {
+    updateCountBadge(tabs.length);
     const listEl = menu.querySelector('.sb-open-tabs-list') as HTMLElement | null;
     if (!listEl) return;
     if (tabs.length === 0) {
@@ -367,8 +387,29 @@ export function attachOpenTabsMenu(
     }
   }
 
+  function refreshCount(): void {
+    if (destroyed) return;
+    let result: OpenTabItem[] | Promise<OpenTabItem[]>;
+    try {
+      result = opts.getTabs();
+    } catch {
+      return;
+    }
+    if (Array.isArray(result)) {
+      updateCountBadge(result.length);
+      return;
+    }
+    void result.then(
+      (tabs) => {
+        if (!destroyed) updateCountBadge(tabs.length);
+      },
+      () => undefined,
+    );
+  }
+
   btn.addEventListener('click', onBtnClick);
   btn.addEventListener('keydown', onBtnKeyDown);
+  refreshCount();
 
   return {
     open: () => open(false),
@@ -376,7 +417,9 @@ export function attachOpenTabsMenu(
     isOpen: () => activeMenu !== null,
     refresh(): void {
       if (activeMenu) loadTabs(activeMenu);
+      else refreshCount();
     },
+    refreshCount,
     destroy(): void {
       destroyed = true;
       close(false);

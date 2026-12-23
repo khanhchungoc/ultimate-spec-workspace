@@ -777,6 +777,18 @@ const specBrowserWebviews = new Set<vscode.Webview>();
 const aliveSpecPanels = new Set<vscode.WebviewPanel>();
 const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
 const dirtySpecPanels = new Set<vscode.WebviewPanel>();
+const externalTabRefs = new Map<string, vscode.Tab>();
+let openTabsBroadcastTimer: ReturnType<typeof setTimeout> | undefined;
+function broadcastOpenTabsChanged(): void {
+  if (specBrowserWebviews.size === 0) return;
+  if (openTabsBroadcastTimer) clearTimeout(openTabsBroadcastTimer);
+  openTabsBroadcastTimer = setTimeout(() => {
+    openTabsBroadcastTimer = undefined;
+    for (const webview of specBrowserWebviews) {
+      postToSpec(webview, { type: 'openTabsChanged' });
+    }
+  }, 80);
+}
 /** Most recently active/visible spec browser panel (for single-tab reuse). */
 let lastActiveSpecPanel: vscode.WebviewPanel | undefined;
 /** Fan-out subscribers for the single shared workspace FileSystemWatcher. */
@@ -2079,10 +2091,11 @@ function bindSpecBrowserWebview(
             unsavedState = null;
             dirtySpecPanels.delete(webviewPanel);
           }
+          broadcastOpenTabsChanged();
           break;
         }
         case 'getOpenTabs': {
-          // Most recently used first.
+          // Most recently used Spec Browser panels first.
           const panels = specTabRegistry.getAllPanels().slice().reverse();
           const tabs = panels
             .filter((panel) => aliveSpecPanels.has(panel))
@@ -2099,6 +2112,44 @@ function bindSpecBrowserWebview(
               };
             })
             .filter((tab) => tab.id.length > 0);
+          externalTabRefs.clear();
+          const groups = vscode.window.tabGroups.all;
+          for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+            const group = groups[gIdx];
+            for (let tIdx = 0; tIdx < group.tabs.length; tIdx++) {
+              const tab = group.tabs[tIdx];
+              const input = tab.input;
+              if (
+                input instanceof vscode.TabInputCustom &&
+                (input.viewType === 'baSpecBrowser.editor' || input.viewType === 'baSpecBrowser.htmlEditor')
+              ) {
+                continue;
+              }
+              if (input instanceof vscode.TabInputWebview && input.viewType.includes('baSpecBrowser.panel')) {
+                continue;
+              }
+              const id = `vscode-tab:${gIdx}:${tIdx}`;
+              externalTabRefs.set(id, tab);
+              const uri =
+                input instanceof vscode.TabInputText ||
+                input instanceof vscode.TabInputCustom ||
+                input instanceof vscode.TabInputNotebook
+                  ? input.uri
+                  : input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff
+                    ? input.modified
+                    : undefined;
+              const relPath = uri
+                ? toWorkspaceRelPath(uri, fallbackRootDir) || normalizeSlashes(uri.fsPath)
+                : '';
+              tabs.push({
+                id,
+                path: relPath,
+                title: tab.label || (relPath ? path.posix.basename(relPath) : 'Tab'),
+                active: Boolean(tab.isActive && group.isActive),
+                dirty: Boolean(tab.isDirty),
+              });
+            }
+          }
           reply(true, tabs);
           break;
         }
@@ -2107,6 +2158,40 @@ function bindSpecBrowserWebview(
           const target = specTabRegistry.findById(tabId);
           if (target && aliveSpecPanels.has(target)) {
             target.reveal(getPanelViewColumn(target), false);
+            reply(true);
+            break;
+          }
+          const extTab = externalTabRefs.get(tabId);
+          if (extTab && vscode.window.tabGroups.all.some((g) => g.tabs.includes(extTab))) {
+            const input = extTab.input;
+            const viewColumn = extTab.group.viewColumn;
+            if (input instanceof vscode.TabInputText) {
+              await vscode.window.showTextDocument(input.uri, { viewColumn, preview: false, preserveFocus: false });
+            } else if (input instanceof vscode.TabInputCustom) {
+              await vscode.commands.executeCommand('vscode.openWith', input.uri, input.viewType, {
+                viewColumn,
+                preview: false,
+                preserveFocus: false,
+              });
+            } else if (input instanceof vscode.TabInputTextDiff) {
+              await vscode.commands.executeCommand('vscode.diff', input.original, input.modified, extTab.label, {
+                viewColumn,
+                preview: false,
+                preserveFocus: false,
+              });
+            } else if (input instanceof vscode.TabInputNotebook) {
+              await vscode.commands.executeCommand('vscode.openWith', input.uri, input.notebookType, {
+                viewColumn,
+                preview: false,
+                preserveFocus: false,
+              });
+            } else if (input && typeof input === 'object' && 'uri' in input) {
+              await vscode.commands.executeCommand('vscode.open', (input as { uri: vscode.Uri }).uri, {
+                viewColumn,
+                preview: false,
+                preserveFocus: false,
+              });
+            }
           }
           reply(true);
           break;
@@ -2116,6 +2201,12 @@ function bindSpecBrowserWebview(
           const target = specTabRegistry.findById(tabId);
           if (target && aliveSpecPanels.has(target)) {
             target.dispose();
+            reply(true);
+            break;
+          }
+          const extTab = externalTabRefs.get(tabId);
+          if (extTab && vscode.window.tabGroups.all.some((g) => g.tabs.includes(extTab))) {
+            await vscode.window.tabGroups.close(extTab);
           }
           reply(true);
           break;
@@ -3970,6 +4061,7 @@ export function activate(context: vscode.ExtensionContext) {
     syncActiveDefaultViewer();
     void breadcrumbToggle.sync();
     void maybeRedirectChatDiffTab();
+    broadcastOpenTabsChanged();
   };
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(onTabChange),
@@ -4158,6 +4250,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const addFileNoteListeners = new Set();
     const reviewNoticeListeners = new Set();
     const treeChangedListeners = new Set();
+    const openTabsChangedListeners = new Set();
     const reviewedCopyListeners = new Set();
     const settingsChangedListeners = new Set();
     const accessHistoryChangedListeners = new Set();
@@ -4205,6 +4298,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         reviewNoticeListeners.forEach((cb) => cb(msg.path));
       } else if (msg.type === 'reload') {
         treeChangedListeners.forEach((cb) => cb());
+      } else if (msg.type === 'openTabsChanged') {
+        openTabsChangedListeners.forEach((cb) => cb());
       } else if (msg.type === 'trimMemory') {
         trimMemoryListeners.forEach((cb) => cb());
       } else if (msg.type === 'confirmDialog') {
@@ -4432,6 +4527,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onTreeChanged: (cb) => {
         treeChangedListeners.add(cb);
         return () => treeChangedListeners.delete(cb);
+      },
+      onOpenTabsChanged: (cb) => {
+        openTabsChangedListeners.add(cb);
+        return () => openTabsChangedListeners.delete(cb);
       }
     };
 

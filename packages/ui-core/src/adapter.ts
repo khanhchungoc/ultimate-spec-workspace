@@ -474,6 +474,8 @@ export interface StorageAdapter {
   pickHtmlFile?(): Promise<{ name: string; content: string } | null>;
   /** List all open tabs tracked by the host (IDE panels or browser tabs). */
   getOpenTabs?(): Promise<OpenTabItem[]>;
+  /** Subscribe to open-tab count or dirty-state changes from the host. */
+  onOpenTabsChanged?(cb: () => void): () => void;
   /** Switch focus to an open tab by its id. */
   switchToTab?(tabId: string): Promise<void>;
   /** Close an open tab by its id. */
