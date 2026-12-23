@@ -2,7 +2,6 @@ import type { FileMetadata } from '../adapter.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
   REPO_BLOAT_BYTES,
-  createPreviewHeader,
   formatByteSize,
   formatModifiedDate,
   getFileBasename,
@@ -67,15 +66,6 @@ export async function mountEmailMetadataCard(
   const fileName = fileInfo.name || getFileBasename(ctx.relativePath);
   const { badge, formatLabel } = resolveEmailFormatInfo(ctx.relativePath);
 
-  const header = createPreviewHeader(doc, {
-    badge,
-    title: fileName,
-    metaText: fileInfo.size ? formatByteSize(fileInfo.size) : undefined,
-    onOpenExternal: ctx.onOpenExternal,
-    onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
-  });
-  container.appendChild(header);
-
   const body = doc.createElement('div');
   body.className = 'sb-email-preview';
 
@@ -117,15 +107,6 @@ export async function mountEmailMetadataCard(
   openBtn.textContent = 'Open in Native App';
   openBtn.addEventListener('click', ctx.onOpenExternal);
   actions.appendChild(openBtn);
-
-  if (ctx.onQuoteFile) {
-    const quoteBtn = doc.createElement('button');
-    quoteBtn.type = 'button';
-    quoteBtn.className = 'sb-btn sb-preview-quote-btn';
-    quoteBtn.textContent = 'Quote File';
-    quoteBtn.addEventListener('click', () => ctx.onQuoteFile?.());
-    actions.appendChild(quoteBtn);
-  }
 
   card.appendChild(actions);
   body.appendChild(card);

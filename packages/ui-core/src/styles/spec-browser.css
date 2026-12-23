@@ -6633,6 +6633,43 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 /* Excel & Delimited Data Preview */
+.sb-sheet-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-8) var(--space-8) var(--space-4);
+}
+
+.sb-sheet-filter-input {
+  flex: 1 1 220px;
+  max-width: 340px;
+  padding: var(--space-6) var(--space-10);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  font-size: var(--text-sm);
+}
+
+.sb-sheet-filter-input:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
+.sb-sheet-filter-status {
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-sheet-meta-text {
+  margin-left: auto;
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .sb-sheet-tabs {
   display: flex;
   align-items: center;
@@ -6660,6 +6697,72 @@ tr.sb-diff-row-modified > :first-child {
   color: var(--sb-fg);
   font-weight: 600;
   border-top: 2px solid var(--sb-accent);
+}
+
+.sb-sheet-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(70vh, 720px);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  background: var(--sb-bg);
+}
+
+.sb-sheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.sb-sheet-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.sb-sheet-table thead th {
+  background: var(--sb-surface);
+  font-weight: 600;
+  border-bottom: 1px solid var(--sb-border);
+  border-right: 1px solid var(--sb-border);
+  white-space: nowrap;
+}
+
+.sb-sheet-table td,
+.sb-sheet-table tbody th {
+  padding: var(--space-6) var(--space-10);
+  border-bottom: 1px solid var(--sb-border);
+  border-right: 1px solid var(--sb-border);
+  vertical-align: top;
+}
+
+.sb-sheet-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--sb-surface) 45%, transparent);
+}
+
+.sb-sheet-row-num-head,
+.sb-sheet-row-num {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: 2.5rem;
+  text-align: right;
+  font-weight: 500;
+  color: var(--sb-muted);
+  background: var(--sb-surface);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.sb-sheet-row-num-head {
+  z-index: 3;
+}
+
+.sb-sheet-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .sb-sheet-more-bar {
@@ -6751,7 +6854,7 @@ tr.sb-diff-row-modified > :first-child {
 
   .sb-pptx-slide {
     margin: var(--space-16) 0;
-    padding: var(--space-16);
+    padding: var(--space-12);
     border: 1px solid var(--sb-border);
     border-radius: var(--radius-lg);
     background: var(--sb-surface);
@@ -6759,10 +6862,43 @@ tr.sb-diff-row-modified > :first-child {
 
   .sb-pptx-slide-heading {
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: var(--space-8);
     margin-bottom: var(--space-10);
-    font-weight: 700;
-    color: var(--sb-accent);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--sb-muted);
+  }
+
+  .sb-pptx-slide-heading .sb-office-cite-btn {
+    float: none;
+    margin: 0;
+  }
+
+  .sb-pptx-slide-frame {
+    overflow: hidden;
+    border: 1px solid var(--sb-border);
+    border-radius: var(--radius-md);
+    background: #fff;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  }
+
+  .sb-pptx-slide-frame > svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .sb-pptx-fallback-notice {
+    max-width: 900px;
+    margin: var(--space-12) auto 0;
+    padding: var(--space-8) var(--space-12);
+    border: 1px solid var(--sb-border);
+    border-radius: var(--radius-md);
+    background: var(--sb-surface);
+    color: var(--sb-muted);
+    font-size: var(--text-sm);
   }
 
   .sb-pptx-slide-body {

@@ -1,6 +1,5 @@
 import { escapeHtml } from '../markdown/renderer.ts';
 import {
-  createPreviewHeader,
   formatByteSize,
   getFileBasename,
   getFileExtension,
@@ -149,32 +148,73 @@ function formatCellHtml(value: string): string {
   return escapeHtml(value).replace(/\r?\n/g, '<br>');
 }
 
-function buildSheetTableHtml(sheet: SheetTableData, rowLimit: number): string {
+function isNumericCell(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return /^[-+]?\$?\d{1,3}(?:,\d{3})*(?:\.\d+)?%?$/.test(trimmed) || /^[-+]?\d+(?:\.\d+)?%?$/.test(trimmed);
+}
+
+function buildSheetTableHtml(sheet: SheetTableData, rowLimit: number, filterQuery: string): {
+  html: string;
+  matchedCount: number;
+  visibleCount: number;
+} {
   if (sheet.headers.length === 0) {
-    return '<div class="sb-preview-empty">This sheet is empty.</div>';
+    return {
+      html: '<div class="sb-preview-empty">This sheet is empty.</div>',
+      matchedCount: 0,
+      visibleCount: 0,
+    };
+  }
+
+  const normalizedQuery = filterQuery.trim().toLowerCase();
+  const indexedRows = sheet.rows
+    .map((row, idx) => ({ row, rowNumber: idx + 1 }))
+    .filter(({ row }) =>
+      normalizedQuery === ''
+        ? true
+        : row.some((cell) => cell.toLowerCase().includes(normalizedQuery))
+    );
+
+  if (indexedRows.length === 0 && normalizedQuery !== '') {
+    return {
+      html: `<div class="sb-preview-empty">No rows match &ldquo;${escapeHtml(filterQuery.trim())}&rdquo;.</div>`,
+      matchedCount: 0,
+      visibleCount: 0,
+    };
   }
 
   const ths = sheet.headers
     .map((header, colIdx) => {
       const cls = colIdx === 0 ? ' class="freeze-col" data-freeze-idx="0"' : '';
-      return `<th${cls}>${formatCellHtml(header)}</th>`;
+      return `<th scope="col"${cls}>${formatCellHtml(header)}</th>`;
     })
     .join('');
 
-  const visibleRows = sheet.rows.slice(0, rowLimit);
+  const visibleRows = indexedRows.slice(0, rowLimit);
   const trs = visibleRows
-    .map((row) => {
+    .map(({ row, rowNumber }) => {
       const tds = sheet.headers
         .map((_, colIdx) => {
-          const cls = colIdx === 0 ? ' class="freeze-col" data-freeze-idx="0"' : '';
-          return `<td${cls}>${formatCellHtml(row[colIdx] ?? '')}</td>`;
+          const val = row[colIdx] ?? '';
+          const classes: string[] = [];
+          if (colIdx === 0) classes.push('freeze-col');
+          if (isNumericCell(val)) classes.push('sb-sheet-num');
+          const cls = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+          const freezeAttr = colIdx === 0 ? ' data-freeze-idx="0"' : '';
+          return `<td${cls}${freezeAttr}>${formatCellHtml(val)}</td>`;
         })
         .join('');
-      return `<tr>${tds}</tr>`;
+      return `<tr><th scope="row" class="sb-sheet-row-num">${rowNumber}</th>${tds}</tr>`;
     })
     .join('');
 
-  return `<div class="spec-table-wrap" data-freeze-cols="1"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`;
+  const regionLabel = escapeHtml(`${sheet.name || 'Sheet'} table`);
+  return {
+    html: `<div class="spec-table-wrap sb-sheet-table-wrap" tabindex="0" role="region" aria-label="${regionLabel}" data-freeze-cols="1"><table class="sb-sheet-table"><thead><tr><th scope="col" class="sb-sheet-row-num-head" aria-label="Row number">#</th>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`,
+    matchedCount: indexedRows.length,
+    visibleCount: visibleRows.length,
+  };
 }
 
 /**
@@ -199,18 +239,9 @@ export async function mountSpreadsheetPreview(
   const fileInfoPromise = ctx.getFileInfo().catch(() => undefined);
 
   const renderUnsupportedLegacyXls = async (): Promise<PreviewMountHandle> => {
-    const fileInfo = await fileInfoPromise;
     container.innerHTML = '';
     const root = doc.createElement('div');
     root.className = 'sb-spreadsheet-preview';
-    root.appendChild(
-      createPreviewHeader(doc, {
-        badge,
-        title: getFileBasename(ctx.relativePath),
-        metaText: fileInfo ? formatByteSize(fileInfo.size) : undefined,
-        onOpenExternal: ctx.onOpenExternal,
-      })
-    );
     const bodyEl = doc.createElement('div');
     bodyEl.className = 'sb-sheet-body';
     bodyEl.innerHTML = `<div class="sb-preview-empty">${escapeHtml(LEGACY_XLS_UNSUPPORTED_MESSAGE)}</div>`;
@@ -249,6 +280,7 @@ export async function mountSpreadsheetPreview(
 
   let activeIdx = 0;
   let rowLimit = DEFAULT_ROW_LIMIT;
+  let filterQuery = '';
 
   const getActiveSheet = (): SheetTableData =>
     sheets[activeIdx] ?? { name: '', headers: [], rows: [] };
@@ -269,23 +301,34 @@ export async function mountSpreadsheetPreview(
   const root = doc.createElement('div');
   root.className = 'sb-spreadsheet-preview';
 
-  const headerEl = createPreviewHeader(doc, {
-    badge,
-    title: getFileBasename(ctx.relativePath),
-    metaText: buildMetaText(getActiveSheet()),
-    onOpenExternal: ctx.onOpenExternal,
-    onQuoteFile: ctx.onQuoteFile
-      ? () => ctx.onQuoteFile?.(isXlsx ? getActiveSheet().name : undefined)
-      : undefined,
-  });
-  root.appendChild(headerEl);
-
   const bloatHtml = renderBloatGuardrailHtml(fileInfo?.size);
   if (bloatHtml) {
     const bloatWrap = doc.createElement('div');
     bloatWrap.innerHTML = bloatHtml;
     root.appendChild(bloatWrap);
   }
+
+  const filterBar = doc.createElement('div');
+  filterBar.className = 'sb-sheet-toolbar';
+
+  const filterInput = doc.createElement('input');
+  filterInput.type = 'search';
+  filterInput.className = 'sb-sheet-filter-input';
+  filterInput.setAttribute('placeholder', 'Filter rows…');
+  filterInput.setAttribute('aria-label', 'Filter rows in current sheet');
+  filterBar.appendChild(filterInput);
+
+  const filterStatus = doc.createElement('span');
+  filterStatus.className = 'sb-sheet-filter-status';
+  filterStatus.setAttribute('aria-live', 'polite');
+  filterBar.appendChild(filterStatus);
+
+  const metaEl = doc.createElement('span');
+  metaEl.className = 'sb-preview-meta-text sb-sheet-meta-text';
+  metaEl.textContent = buildMetaText(getActiveSheet());
+  filterBar.appendChild(metaEl);
+
+  root.appendChild(filterBar);
 
   const tabButtons: HTMLButtonElement[] = [];
   if (isXlsx && sheets.length > 0) {
@@ -304,6 +347,8 @@ export async function mountSpreadsheetPreview(
         if (idx === activeIdx) return;
         activeIdx = idx;
         rowLimit = DEFAULT_ROW_LIMIT;
+        filterQuery = '';
+        filterInput.value = '';
         updateTabStates();
         updateMetaText();
         renderActiveTable();
@@ -314,6 +359,12 @@ export async function mountSpreadsheetPreview(
 
     root.appendChild(tabsEl);
   }
+
+  filterInput.addEventListener('input', () => {
+    filterQuery = filterInput.value ?? '';
+    rowLimit = DEFAULT_ROW_LIMIT;
+    renderActiveTable();
+  });
 
   const bodyEl = doc.createElement('div');
   bodyEl.className = 'sb-sheet-body';
@@ -338,31 +389,35 @@ export async function mountSpreadsheetPreview(
   }
 
   function updateMetaText(): void {
-    const metaEl = headerEl.querySelector('.sb-preview-meta-text');
-    if (metaEl) {
-      metaEl.textContent = buildMetaText(getActiveSheet());
-    }
+    metaEl.textContent = buildMetaText(getActiveSheet());
   }
 
   function renderActiveTable(): void {
     const activeSheet = getActiveSheet();
     if (isXlsx && sheets.length === 0) {
       tableHost.innerHTML = '<div class="sb-preview-empty">Workbook contains no sheets.</div>';
+      filterStatus.textContent = '';
       footerHost.innerHTML = '';
       ctx.onTableRendered?.();
       return;
     }
 
-    tableHost.innerHTML = buildSheetTableHtml(activeSheet, rowLimit);
+    const { html, matchedCount, visibleCount } = buildSheetTableHtml(activeSheet, rowLimit, filterQuery);
+    tableHost.innerHTML = html;
     footerHost.innerHTML = '';
 
-    if (activeSheet.rows.length > rowLimit) {
+    const hasFilter = filterQuery.trim().length > 0;
+    filterStatus.textContent = hasFilter
+      ? `${matchedCount} of ${activeSheet.rows.length} rows match`
+      : '';
+
+    if (matchedCount > rowLimit) {
       const moreBar = doc.createElement('div');
       moreBar.className = 'sb-sheet-more-bar';
 
       const infoSpan = doc.createElement('span');
       infoSpan.className = 'sb-sheet-more-info';
-      infoSpan.textContent = `Showing ${Math.min(rowLimit, activeSheet.rows.length)} of ${activeSheet.rows.length} rows`;
+      infoSpan.textContent = `Showing ${visibleCount} of ${matchedCount} rows`;
       moreBar.appendChild(infoSpan);
 
       const showMoreBtn = doc.createElement('button');
@@ -380,7 +435,7 @@ export async function mountSpreadsheetPreview(
       showAllBtn.className = 'sb-btn sb-sheet-all-btn';
       showAllBtn.textContent = 'Show All';
       showAllBtn.addEventListener('click', () => {
-        rowLimit = activeSheet.rows.length;
+        rowLimit = matchedCount;
         renderActiveTable();
       });
       moreBar.appendChild(showAllBtn);

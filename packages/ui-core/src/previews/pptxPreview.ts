@@ -1,8 +1,6 @@
+import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
 import {
-  createPreviewHeader,
-  formatByteSize,
-  getFileBasename,
   loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
@@ -23,13 +21,38 @@ function slideText(xml: string): string[] {
     .filter(Boolean);
 }
 
-export async function mountPptxPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
-  const doc = container.ownerDocument ?? globalThis.document;
-  const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await loadBinaryPreviewBytes(ctx);
-  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const zip = await JSZip.loadAsync(arrayBuffer);
-  assertSafeZipArchive(zip);
+function sanitizeSlideSvg(rawSvg: string): string {
+  return DOMPurify.sanitize(rawSvg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['script', 'foreignObject'],
+    ADD_ATTR: [
+      'viewBox',
+      'preserveAspectRatio',
+      'text-anchor',
+      'dominant-baseline',
+      'font-family',
+      'font-size',
+      'font-weight',
+      'font-style',
+      'letter-spacing',
+      'xml:space',
+    ],
+  });
+}
+
+async function renderVisualSlides(bytes: Uint8Array): Promise<string[]> {
+  const [{ getSlides, loadPresentation }, { renderSlideToSvg }] = await Promise.all([
+    import('@office-kit/pptx'),
+    import('@office-kit/pptx-preview'),
+  ]);
+  const presentation = await loadPresentation(bytes);
+  const slides = getSlides(presentation);
+  return slides.map((slide) =>
+    sanitizeSlideSvg(renderSlideToSvg(presentation, slide, { textLayout: 'svg' }))
+  );
+}
+
+async function extractFallbackSlideTexts(zip: JSZip): Promise<string[]> {
   const budget = { remainingBytes: MAX_ZIP_DECOMPRESSED_BYTES, maxBytes: MAX_ZIP_DECOMPRESSED_BYTES };
   const slideNames = Object.keys(zip.files)
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
@@ -39,47 +62,85 @@ export async function mountPptxPreview(container: HTMLElement, ctx: PreviewConte
   for (const slideName of slideNames) {
     slideTexts.push(slideText(await readBoundedZipText(zip, slideName, budget)).join('\n'));
   }
+  return slideTexts;
+}
+
+export async function mountPptxPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
+  const doc = container.ownerDocument ?? globalThis.document;
+  const fileInfo = await ctx.getFileInfo().catch(() => undefined);
+  const bytes = await loadBinaryPreviewBytes(ctx);
+  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  assertSafeZipArchive(zip);
+
+  let renderedSvgs: string[] | null = null;
+  let fallbackTexts: string[] = [];
+  let usedFallback = false;
+
+  try {
+    renderedSvgs = await renderVisualSlides(bytes);
+  } catch {
+    usedFallback = true;
+    fallbackTexts = await extractFallbackSlideTexts(zip);
+  }
+
+  const slideCount = renderedSvgs ? renderedSvgs.length : fallbackTexts.length;
 
   container.innerHTML = '';
   const root = doc.createElement('div');
   root.className = 'sb-office-preview sb-pptx-preview';
-  root.appendChild(createPreviewHeader(doc, {
-    badge: 'PPTX',
-    title: getFileBasename(ctx.relativePath),
-    metaText: `${slideNames.length} ${slideNames.length === 1 ? 'slide' : 'slides'}${fileInfo ? ` · ${formatByteSize(fileInfo.size)}` : ''}`,
-    onOpenExternal: ctx.onOpenExternal,
-    onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
-  }));
+
   const bloatHtml = renderBloatGuardrailHtml(fileInfo?.size);
   if (bloatHtml) {
     const banner = doc.createElement('div');
     banner.innerHTML = bloatHtml;
     root.appendChild(banner);
   }
-  const slides = doc.createElement('div');
-  slides.className = 'sb-pptx-slides';
-  for (let index = 0; index < slideNames.length; index++) {
-    const slide = doc.createElement('section');
-    slide.className = 'sb-pptx-slide';
-    const heading = doc.createElement('div');
-    heading.className = 'sb-pptx-slide-heading';
-    heading.textContent = `Slide ${index + 1}`;
-    slide.appendChild(heading);
-    const body = doc.createElement('div');
-    body.className = 'sb-pptx-slide-body';
-    body.textContent = slideTexts[index];
-    slide.appendChild(body);
-    if (ctx.onQuoteFile) {
-      const cite = doc.createElement('button');
-      cite.type = 'button';
-      cite.className = 'sb-btn sb-office-cite-btn';
-      cite.textContent = 'Cite Slide';
-      cite.addEventListener('click', () => ctx.onQuoteFile?.(`slide=${index + 1}`));
-      slide.appendChild(cite);
-    }
-    slides.appendChild(slide);
+
+  if (usedFallback) {
+    const notice = doc.createElement('div');
+    notice.className = 'sb-pptx-fallback-notice';
+    notice.textContent = 'Showing text-only preview for this presentation. Open in default app for full layout.';
+    root.appendChild(notice);
   }
-  root.appendChild(slides);
+
+  const slidesEl = doc.createElement('div');
+  slidesEl.className = 'sb-pptx-slides';
+
+  if (slideCount === 0) {
+    const empty = doc.createElement('div');
+    empty.className = 'sb-preview-empty';
+    empty.textContent = 'This presentation contains no slides.';
+    slidesEl.appendChild(empty);
+  } else {
+    for (let index = 0; index < slideCount; index++) {
+      const slide = doc.createElement('section');
+      slide.className = 'sb-pptx-slide';
+
+      const bar = doc.createElement('div');
+      bar.className = 'sb-pptx-slide-heading';
+      const label = doc.createElement('span');
+      label.textContent = `Slide ${index + 1} of ${slideCount}`;
+      bar.appendChild(label);
+      slide.appendChild(bar);
+
+      if (renderedSvgs) {
+        const frame = doc.createElement('div');
+        frame.className = 'sb-pptx-slide-frame';
+        frame.innerHTML = renderedSvgs[index];
+        slide.appendChild(frame);
+      } else {
+        const body = doc.createElement('div');
+        body.className = 'sb-pptx-slide-body';
+        body.textContent = fallbackTexts[index];
+        slide.appendChild(body);
+      }
+
+      slidesEl.appendChild(slide);
+    }
+  }
+
+  root.appendChild(slidesEl);
   container.appendChild(root);
   return { destroy: () => { container.innerHTML = ''; } };
 }
