@@ -70,6 +70,14 @@ export interface UserSettings {
   bookmarksOpen?: boolean;
   bookmarksHeight?: number;
   collapsedBookmarkFolders?: string[];
+  /** Main file browser current drill-down folder ('' = root). */
+  browseDir?: string;
+  /** Split file browser folder path (null/undefined = closed, '' = root). */
+  splitBrowseDir?: string | null;
+  /** Split file browser height ratio (0..1). */
+  splitRatio?: number;
+  /** Whether the split file browser pane is collapsed. */
+  splitCollapsed?: boolean;
 }
 
 export type AuthorUncertaintyReason =

@@ -109,6 +109,8 @@ export interface FileBrowserHost {
   openInNewTab?(path: string, headingSlug: string | null): void | Promise<void>;
   /** Persist the expanded folders. */
   saveExpandedDirs(dirs: string[]): void;
+  /** Persist main drill-down folder and split pane state (open folder, ratio, collapsed). */
+  saveBrowseState?(state: FileBrowserBrowseState): void;
   /** Persist the Outline pane's open/closed state and height. */
   saveOutline?(state: OutlineState): void;
   /** Bookmarks pane & tree context-menu bookmarking. */
@@ -138,6 +140,14 @@ export interface FileBrowserReviewState {
   counts: ReadonlyMap<string, number>;
 }
 
+/** Persisted navigation and split-pane state for the file browser. */
+export interface FileBrowserBrowseState {
+  browseDir: string;
+  splitBrowseDir: string | null;
+  splitRatio: number;
+  splitCollapsed: boolean;
+}
+
 export interface FileBrowserController {
   readonly el: HTMLElement;
   /** Host-specific buttons go here (after the shared collapse-all button). */
@@ -153,6 +163,8 @@ export interface FileBrowserController {
   /** Highlight the heading in view in the Outline pane ('' for none). */
   setActiveHeading(slug: string): void;
   setOutlineState(state: Partial<OutlineState> | undefined): void;
+  /** Restore saved main drill-down folder and split-pane state. */
+  setBrowseState?(state: Partial<FileBrowserBrowseState> | undefined): void;
   setBookmarksData(data: {
     bookmarks: readonly Bookmark[];
     folders: readonly BookmarkFolder[];
@@ -2047,8 +2059,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const isDrillDown = (folderDrillDownMode || splitBrowseDir !== null) && !changesOnly && !activeQ;
 
     function renderDrillDownView(nodes: FileTreeNode[]): string {
-      const resolved = resolveExistingDir(nodes, currentBrowseDir);
-      currentBrowseDir = resolved.dir;
+      const resolved = nodes.length > 0 ? resolveExistingDir(nodes, currentBrowseDir) : { dir: currentBrowseDir, dirNode: undefined };
+      if (nodes.length > 0) currentBrowseDir = resolved.dir;
       return buildFolderDrillViewHtml({
         nodes,
         dir: resolved.dir,
@@ -2264,6 +2276,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function renderSplitPane() {
     if (splitBrowseDir === null) return;
+    if (cachedTree.length === 0) return;
     const resolved = resolveExistingDir(cachedTree, splitBrowseDir);
     splitBrowseDir = resolved.dir;
     const activeParentDir = activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : '';
@@ -2302,6 +2315,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     splitBreadcrumbsExpanded = false;
     splitCollapsed = false;
     if (wasClosed) splitRatio = 0.5;
+    persistBrowseState();
     layoutBottomPanes();
     render();
     splitTreeEl.scrollTop = 0;
@@ -2317,6 +2331,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     splitCrumbsBuild = null;
     splitSegmentCount = 0;
     splitTreeEl.innerHTML = '';
+    persistBrowseState();
     layoutBottomPanes();
     render();
   }
@@ -2324,6 +2339,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function toggleSplitCollapsed() {
     if (splitBrowseDir === null) return;
     splitCollapsed = !splitCollapsed;
+    persistBrowseState();
     layoutBottomPanes();
     const bar = splitTreeEl.querySelector('.sb-fb-drill-bar');
     if (bar) bar.setAttribute('aria-expanded', String(!splitCollapsed));
@@ -2338,6 +2354,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     splitBrowseDir = clean;
     splitBreadcrumbsExpanded = false;
     splitTreeEl.scrollTop = 0;
+    persistBrowseState();
     renderSplitPane();
   }
 
@@ -2357,6 +2374,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     splitBreadcrumbsExpanded = false;
     splitTreeEl.scrollTop = 0;
+    persistBrowseState();
     renderSplitPane();
   }
 
@@ -2368,6 +2386,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     splitBrowseDir = next;
     splitBreadcrumbsExpanded = false;
     splitTreeEl.scrollTop = 0;
+    persistBrowseState();
     renderSplitPane();
   }
 
@@ -2457,6 +2476,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function persistExpandedDirs() {
     host.saveExpandedDirs(Array.from(expandedDirs));
+  }
+
+  function persistBrowseState() {
+    host.saveBrowseState?.({
+      browseDir: currentBrowseDir,
+      splitBrowseDir,
+      splitRatio,
+      splitCollapsed,
+    });
   }
 
   function showOutline() {
@@ -2655,13 +2683,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function navigateDrillDir(nextDir: string, recordHistory = true) {
     const clean = normalizePath(nextDir).replace(/^\//, '');
-    if (recordHistory && clean !== currentBrowseDir) {
+    const changed = clean !== currentBrowseDir;
+    if (recordHistory && changed) {
       browseHistory.push(currentBrowseDir);
       if (browseHistory.length > 40) browseHistory.shift();
       browseForward.length = 0;
     }
     drillBreadcrumbsExpanded = false;
     currentBrowseDir = clean;
+    if (changed) persistBrowseState();
     clearCollapseMinHeight();
     updateCollapseAllButton();
     render();
@@ -2963,6 +2993,20 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     updateSplitBreadcrumb();
   }, { passive: true });
 
+  const SPLIT_WHEEL_SCALE = 0.45;
+  splitTreeEl.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey || e.deltaY === 0) return;
+    const maxScroll = splitTreeEl.scrollHeight - splitTreeEl.clientHeight;
+    if (maxScroll <= 0) return;
+    const deltaPx =
+      e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * splitTreeEl.clientHeight : e.deltaY;
+    const atTop = splitTreeEl.scrollTop <= 0 && deltaPx < 0;
+    const atBottom = splitTreeEl.scrollTop >= maxScroll && deltaPx > 0;
+    if (atTop || atBottom) return;
+    e.preventDefault();
+    splitTreeEl.scrollTop = Math.max(0, Math.min(maxScroll, splitTreeEl.scrollTop + deltaPx * SPLIT_WHEEL_SCALE));
+  }, { passive: false });
+
   splitTreeEl.addEventListener('dblclick', (e) => {
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
@@ -3051,6 +3095,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } catch {
       /* already released */
     }
+    persistBrowseState();
   }
   splitBarEl.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || splitBrowseDir === null) return;
@@ -3086,6 +3131,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const nextH = Math.max(minH, Math.min(maxH, curH + (e.key === 'ArrowUp' ? 24 : -24)));
     splitRatio = nextH / avail;
     layoutSplitPane();
+    persistBrowseState();
   });
 
   collapseAllBtnEl.addEventListener('click', () => {
@@ -3487,6 +3533,52 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     setActiveHeading: (slug) => outline.setActive(slug),
     setOutlineState: (state) => outline.setState(state),
+    setBrowseState(state) {
+      if (!state) return;
+      let changed = false;
+      if (typeof state.browseDir === 'string') {
+        const nextBrowseDir = normalizePath(state.browseDir).replace(/^\//, '');
+        if (nextBrowseDir !== currentBrowseDir) {
+          currentBrowseDir = nextBrowseDir;
+          changed = true;
+        }
+      }
+      if (state.splitBrowseDir === null) {
+        if (splitBrowseDir !== null) {
+          splitBrowseDir = null;
+          splitCollapsed = false;
+          splitBrowseHistory = [];
+          splitBrowseForward = [];
+          splitBreadcrumbsExpanded = false;
+          splitCrumbsBuild = null;
+          splitSegmentCount = 0;
+          splitTreeEl.innerHTML = '';
+          changed = true;
+        }
+      } else if (typeof state.splitBrowseDir === 'string') {
+        const nextSplitDir = normalizePath(state.splitBrowseDir).replace(/^\//, '');
+        if (nextSplitDir !== splitBrowseDir) {
+          splitBrowseDir = nextSplitDir;
+          splitBreadcrumbsExpanded = false;
+          changed = true;
+        }
+      }
+      if (typeof state.splitRatio === 'number' && Number.isFinite(state.splitRatio)) {
+        const clamped = Math.max(0.1, Math.min(0.9, state.splitRatio));
+        if (Math.abs(clamped - splitRatio) > 0.001) {
+          splitRatio = clamped;
+          changed = true;
+        }
+      }
+      if (typeof state.splitCollapsed === 'boolean' && state.splitCollapsed !== splitCollapsed) {
+        splitCollapsed = state.splitCollapsed;
+        changed = true;
+      }
+      if (!changed) return;
+      layoutBottomPanes();
+      updateCollapseAllButton();
+      if (cachedTree.length > 0) render();
+    },
     setBookmarksData(data) {
       bookmarksRaw = data;
       syncBookmarksPane();

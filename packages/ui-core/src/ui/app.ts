@@ -1739,6 +1739,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         settings = { ...settings, outlineOpen: state.open, outlineHeight: state.height };
         void adapter.saveSettings(settings);
       },
+      saveBrowseState: (state) => {
+        settings = { ...settings, ...state };
+        void adapter.saveSettings(settings);
+      },
       bookmarks: {
         openBookmark,
         addBookmarkFromTree,
@@ -2231,6 +2235,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
     fileBrowser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
+    fileBrowser.setBrowseState?.({
+      browseDir: settings.browseDir,
+      splitBrowseDir: settings.splitBrowseDir,
+      splitRatio: settings.splitRatio,
+      splitCollapsed: settings.splitCollapsed,
+    });
     fileBrowser.setBookmarksState({
       open: settings.bookmarksOpen,
       height: settings.bookmarksHeight,

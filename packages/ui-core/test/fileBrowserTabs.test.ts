@@ -1499,4 +1499,88 @@ test('split sidebar supports dragging and dropping files and folders between bot
   assert.deepEqual(ops[1], { op: 'move', paths: ['specs/flows'], targetDir: 'docs' });
 });
 
+test('file browser saves and restores main folder and split pane state across reloads', async () => {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'specs',
+      path: 'specs',
+      kind: 'dir',
+      children: [{ name: 'login.md', path: 'specs/login.md', kind: 'file' }],
+    },
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir',
+      children: [{ name: 'guide.md', path: 'docs/guide.md', kind: 'file' }],
+    },
+  ];
+
+  const saved: Array<{
+    browseDir: string;
+    splitBrowseDir: string | null;
+    splitRatio: number;
+    splitCollapsed: boolean;
+  }> = [];
+
+  const first = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+    saveBrowseState: (s) => saved.push({ ...s }),
+  });
+  await first.reload();
+  const root1 = first.el as unknown as DomStub;
+  const tree1 = root1.querySelector('.sb-tree')!;
+
+  // Navigate main pane into specs.
+  const specsRow = tree1.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')!;
+  tree1.fire('click', { target: specsRow });
+  tree1.fire('click', { target: specsRow });
+  tree1.fire('dblclick', { target: specsRow });
+  assert.equal(saved.at(-1)?.browseDir, 'specs');
+  assert.equal(saved.at(-1)?.splitBrowseDir, null);
+
+  // Return to root and open split pane on docs via middle-click.
+  first.setBrowseState?.({ browseDir: '' });
+  await first.reload();
+  tree1.fire('auxclick', { button: 1, target: tree1.querySelector('.sb-tree-dir[data-toggle-dir="docs"]')! });
+  assert.equal(saved.at(-1)?.splitBrowseDir, 'docs');
+  assert.equal(saved.at(-1)?.splitCollapsed, false);
+
+  // Closing split pane persists splitBrowseDir: null.
+  const splitTree1 = root1.querySelector('.sb-fb-split-tree')!;
+  splitTree1.fire('click', { target: splitTree1.querySelector('[data-split-close]')! });
+  assert.equal(saved.at(-1)?.splitBrowseDir, null);
+
+  // Restore saved state BEFORE reload (simulates reopening VS Code / restarting extension).
+  const second = createFileBrowser(makeDoc(), {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: () => {},
+    saveExpandedDirs: () => {},
+  });
+  second.setBrowseState?.({
+    browseDir: 'specs',
+    splitBrowseDir: 'docs',
+    splitRatio: 0.35,
+    splitCollapsed: true,
+  });
+  await second.reload();
+  const root2 = second.el as unknown as DomStub;
+  const tree2 = root2.querySelector('.sb-tree')!;
+  const splitPane2 = root2.querySelector('.sb-fb-split-pane')!;
+  const splitTree2 = root2.querySelector('.sb-fb-split-tree')!;
+  assert.equal(splitPane2.hidden, false);
+  assert.equal(splitPane2.classList.contains('is-collapsed'), true);
+  assert.equal(tree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'specs');
+  assert.equal(splitTree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'docs');
+
+  // Deleted remembered folder falls back cleanly to root ('').
+  second.setBrowseState?.({ browseDir: 'deleted-folder', splitBrowseDir: 'also-deleted' });
+  await second.reload();
+  assert.equal(tree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'Workspace');
+  assert.equal(splitTree2.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'Workspace');
+});
+
 
