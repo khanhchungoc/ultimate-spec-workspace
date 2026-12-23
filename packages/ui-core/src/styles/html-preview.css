@@ -31,6 +31,10 @@
   display: none;
 }
 
+.sb-html-page-toolbar:not(:has(.sb-btn:not([hidden]))) {
+  display: none;
+}
+
 .sb-html-page-btn:focus-visible {
   outline: 2px solid var(--sb-accent);
   outline-offset: 2px;
