@@ -85,6 +85,7 @@ export function buildFileMetadataEntries(input: BuildFileMetadataInput): FileMet
 
   return [
     { key: 'name', label: 'Name', value: name, title: name },
+    { key: 'path', label: 'Path', value: input.relativePath, title: input.relativePath },
     { key: 'size', label: 'Size', value: sizeValue, title: sizeTitle, muted: sizeMuted },
     { key: 'modified', label: 'Modified', value: modifiedValue, title: modifiedTitle, muted: modifiedMuted },
     { key: 'lines', label: 'Lines', value: stats.lines.toLocaleString() },

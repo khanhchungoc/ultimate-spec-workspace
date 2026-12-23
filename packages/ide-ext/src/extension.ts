@@ -159,6 +159,9 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.ico',
   '.eml',
   '.msg',
+  '.pdf',
+  '.docx',
+  '.pptx',
 ]);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
@@ -238,6 +241,16 @@ function normalizeSlashes(p: string): string {
 
 function isPreviewableSpecFile(fileName: string): boolean {
   return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
+}
+
+function getActiveEditorFileUri(): vscode.Uri | undefined {
+  const textUri = vscode.window.activeTextEditor?.document.uri;
+  if (textUri && textUri.scheme === 'file') return textUri;
+  const input = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input as
+    | { uri?: vscode.Uri }
+    | undefined;
+  if (input?.uri && input.uri.scheme === 'file') return input.uri;
+  return undefined;
 }
 
 function workspaceRootPaths(fallbackRootDir: string): string[] {
@@ -4359,7 +4372,13 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('baSpecBrowser.home', () => {
+    vscode.commands.registerCommand('baSpecBrowser.home', (uri?: vscode.Uri) => {
+      const targetUri =
+        uri && uri.scheme === 'file' ? uri : getActiveEditorFileUri();
+      if (targetUri && isPreviewableSpecFile(targetUri.fsPath)) {
+        openOrRevealPanel(context, targetUri);
+        return;
+      }
       openNewHomePanel(context);
     })
   );
