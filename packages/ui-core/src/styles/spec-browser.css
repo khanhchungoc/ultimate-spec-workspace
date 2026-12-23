@@ -1280,6 +1280,7 @@ body:has(.sb-root:not(.sb-file-browser-view)),
 }
 
 .sb-tree-wrap:hover .sb-tree-scrollbar-thumb,
+.sb-fb-split-pane:hover .sb-tree-scrollbar-thumb,
 .sb-tree-scrollbar.is-scrolling .sb-tree-scrollbar-thumb,
 .sb-tree-scrollbar.is-dragging .sb-tree-scrollbar-thumb,
 html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-view)) .sb-main-scrollbar-thumb,

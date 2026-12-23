@@ -501,6 +501,8 @@ test('sidebar menu shows single-line icon/check, uses end ellipsis in single-lin
   assert.match(css, /\.sb-fb-more-item\[aria-checked="true"\] \.sb-fb-more-check\s*\{\s*opacity:\s*1;\s*\}/);
   assert.match(fbTs, /splitPaneEl\.classList\.toggle\('is-single-line', on\)/);
   assert.match(fbTs, /syncMiddleTruncation\(splitTreeEl\)/);
+  assert.match(css, /\.sb-fb-split-pane:hover \.sb-tree-scrollbar-thumb/);
+  assert.match(fbTs, /SPLIT_WHEEL_SCALE\s*=\s*0\.45/);
 });
 
 test('hovering a folder or its files does not tint the expanded folder contents background', () => {

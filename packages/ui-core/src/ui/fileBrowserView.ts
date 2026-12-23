@@ -172,6 +172,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
       settings = { ...settings, expandedDirs: dirs };
       host.saveExpandedDirs(dirs);
     },
+    saveBrowseState: (state) => updateSettings(state),
     saveOutline: host.saveOutline ? (state) => host.saveOutline?.(state) : undefined,
     onAddFileNote: host.addFileNote ? (path, anchor) => host.addFileNote?.(path, anchor) : undefined,
     fileOp: host.fileOp ? (op) => host.fileOp!(op) : undefined,
@@ -291,6 +292,12 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     settings = { ...next, ideTheme };
     applyTheme();
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
+    browser.setBrowseState?.({
+      browseDir: next.browseDir,
+      splitBrowseDir: next.splitBrowseDir,
+      splitRatio: next.splitRatio,
+      splitCollapsed: next.splitCollapsed,
+    });
     if (next.fileSort) browser.setFileSort?.(next.fileSort);
     browser.setHiddenPaths?.(next.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(next.pinnedBookmarks));
@@ -304,6 +311,12 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     settings = { ...(await host.getSettings()), ideTheme };
     applyTheme();
     browser.setExpandedDirs(settings.expandedDirs);
+    browser.setBrowseState?.({
+      browseDir: settings.browseDir,
+      splitBrowseDir: settings.splitBrowseDir,
+      splitRatio: settings.splitRatio,
+      splitCollapsed: settings.splitCollapsed,
+    });
     browser.setOutlineState({ open: settings.outlineOpen, height: settings.outlineHeight });
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     browser.setHiddenPaths?.(settings.hiddenPaths);
