@@ -636,6 +636,14 @@ function buttonTone(inner: string): ButtonTone {
 }
 /** Rows holding a padded `( text )` or `{ text }` button, or a `~Disabled~` control, get the taller control height. */
 const BUTTONISH_RE = /\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)|\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}|(?:^|\s)~[^~\s]+~/;
+const PILL_MAX_CHARS = 20;
+/** Field icon words keep their own meaning; `(1,234.50)`, `($500)` and `(5%)` are usually negative amounts. */
+const NOT_PILL_RE = /^(?:v|eye|cal|date|time|search|bell|star|q|(?!\d+$)[\p{Sc}\d.,%\s]+)$/iu;
+/** Matches a short, tight `(Active)` or `(3)` at the start of `text`. The caller checks the space around it. */
+function matchPill(text: string): string | null {
+  const m = text.match(/^\(([^()\s](?:[^()]*[^()\s])?)\)/);
+  return m && cpLen(m[1]) <= PILL_MAX_CHARS && !NOT_PILL_RE.test(m[1]) ? m[0] : null;
+}
 const V_SET = new Set(['|', '│', '┃', '║']);
 const J_SET = new Set([
   '+',
@@ -1732,7 +1740,7 @@ export function renderWireframeSvg(
   };
 
   interface InlineToken {
-    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled';
+    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled' | 'pill';
     index: number;
     raw: string;
   }
@@ -1786,12 +1794,21 @@ export function renderWireframeSvg(
           i += toggleM[0].length;
           continue;
         }
+        // A tight, short `(Active)` or `(3)` that stands apart is a status or count pill.
+        const pill = matchPill(sub);
+        if (pill && standsApart(seg, i, pill.length)) {
+          tokens.push({ type: 'pill', index: i, raw: pill });
+          i += pill.length;
+          continue;
+        }
+        // A number next to a control, e.g. `(3) [Inbox]`, is a count pill; see the post-pass below.
+        if (pill && /^\(\d+\)$/.test(pill)) candidates.push({ type: 'pill', index: i, raw: pill });
         // A tight `(Cancel)` directly next to another control (one space) is a secondary button; see the post-pass below.
         const tightParen = sub.match(/^\((?=[A-Za-z])[^()\s][^()]{2,}\)/);
         if (tightParen && !tokens.some((t) => t.index === i)) {
           candidates.push({ type: 'parenButton', index: i, raw: tightParen[0] });
         }
-        // Padded parentheses `( Secondary )` are an outlined button; tight `(Active)` and `(A)` stay text.
+        // Padded parentheses `( Secondary )` are an outlined button.
         const parenBtn = sub.match(/^\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)/);
         if (parenBtn && standsApart(seg, i, parenBtn[0].length)) {
           tokens.push({ type: 'parenButton', index: i, raw: parenBtn[0] });
@@ -1825,7 +1842,7 @@ export function renderWireframeSvg(
       }
       i++;
     }
-    // Tight `(Word)` candidates become buttons only when a real control touches them, e.g. `(Cancel) [Confirm]`.
+    // Tight candidates become buttons (words) or pills (numbers) only when a real control touches them, e.g. `(Cancel) [Confirm]`.
     const controls = tokens.filter((t) => t.type === 'bracket' || t.type === 'parenButton' || t.type === 'braceButton');
     const touches = (cand: InlineToken): boolean =>
       controls.some((t) => {
@@ -1934,6 +1951,14 @@ export function renderWireframeSvg(
           drawIconGlyph(g, icx, icy, centerY, tokCol + 1);
         } else if (tok.type === 'braceButton' || tok.type === 'parenButton') {
           drawBracketRect(`[${tok.raw.slice(1, -1)}]`, tokCol, r, centerY, false, false, tok.type === 'parenButton');
+        } else if (tok.type === 'pill') {
+          const ph = Math.min(18, rowH[r] - 4);
+          const px = +(padX + tokCol * cellW + 1).toFixed(1);
+          const pw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);
+          contentParts.push(
+            `<rect class="wf-pill" x="${px}" y="${+(centerY - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="${ph / 2}" fill="${palette.mutedText}" fill-opacity="0.14" stroke="none" />`
+          );
+          drawPlainText(tok.raw.slice(1, -1), tokCol + 1, centerY, undefined, fontSize - 1, 500);
         } else if (tok.type === 'disabled') {
           const dx = +(padX + tokCol * cellW + 1).toFixed(1);
           const dw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);
