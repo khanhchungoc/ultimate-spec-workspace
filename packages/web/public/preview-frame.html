@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Preview</title>
+</head>
+<body>
+  <script>
+    // Shows one HTML preview sent by the app. See connectPreviewFrame in ui-core.
+    (function () {
+      // Only inside a sandboxed frame (opaque origin), so the HTML can never run with this site's origin.
+      if (self.origin !== 'null' || parent === self) return;
+      function receive(e) {
+        var d = e.data;
+        if (e.source !== parent || !d || d.type !== 'sb-preview-html' || typeof d.html !== 'string') return;
+        removeEventListener('message', receive);
+        document.open();
+        document.write(d.html);
+        document.close();
+        parent.postMessage({ type: 'sb-preview-written' }, '*');
+      }
+      addEventListener('message', receive);
+      addEventListener('load', function () {
+        parent.postMessage({ type: 'sb-preview-ready' }, '*');
+      });
+    })();
+  </script>
+</body>
+</html>

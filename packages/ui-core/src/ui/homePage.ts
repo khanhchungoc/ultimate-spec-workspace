@@ -13,7 +13,8 @@ export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
   onOpenHistory?(): void;
-  onOpenSearch?(): void;
+  /** `query` is what was already typed into the Home search box. */
+  onOpenSearch?(query?: string): void;
   onSearchFolder?(path: string): void;
   onRenameBookmark?(id: string, name: string): void;
   onRemoveBookmark?(id: string): void;
@@ -149,7 +150,7 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     (data.hintText ? `<p class="sb-home-hint">${escapeHtml(data.hintText)}</p>` : '') +
     `<div class="sb-home-search">` +
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
-    `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, headings, bookmarks, or text…" aria-label="Search folders, files, headings, bookmarks, or text" autocomplete="off" />` +
+    `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, bookmarks, or text…" aria-label="Search folders, files, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
     `</header>`;
 
@@ -340,17 +341,21 @@ export function mountHomePage(
     dragPayload = null;
   }
 
+  // Opens Search on click, typing or Enter; focus alone does not, so Tab can move past the box.
   function onSearchTrigger(e: Event) {
     if (!host.onOpenSearch) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-home-search]')) {
-      host.onOpenSearch();
-    }
+    const input = (e.target as HTMLElement | null)?.closest('[data-home-search]') as HTMLInputElement | null;
+    if (!input) return;
+    if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Enter') return;
+    // Wait for an IME composition to finish, so the typed text is complete.
+    if ((e as InputEvent).isComposing) return;
+    host.onOpenSearch(input.value || undefined);
   }
 
+  const searchTriggers = ['click', 'input', 'compositionend', 'keydown'] as const;
+
   container.addEventListener('click', onClick);
-  container.addEventListener('click', onSearchTrigger);
-  container.addEventListener('focusin', onSearchTrigger);
+  for (const type of searchTriggers) container.addEventListener(type, onSearchTrigger);
   container.addEventListener('dragstart', onDragStart);
   container.addEventListener('dragover', onDragOver);
   container.addEventListener('dragleave', onDragLeave);
@@ -365,8 +370,7 @@ export function mountHomePage(
     },
     destroy() {
       container.removeEventListener('click', onClick);
-      container.removeEventListener('click', onSearchTrigger);
-      container.removeEventListener('focusin', onSearchTrigger);
+      for (const type of searchTriggers) container.removeEventListener(type, onSearchTrigger);
       container.removeEventListener('dragstart', onDragStart);
       container.removeEventListener('dragover', onDragOver);
       container.removeEventListener('dragleave', onDragLeave);

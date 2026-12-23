@@ -1,0 +1,120 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const FOLDER = 'web-e2e';
+const FIXTURES: Record<string, string> = {
+  'index.md': '# Index\n\nOpening paragraph.\n\nSee [the rules](rules.md).\n',
+  'rules.md': '# Rules\n\nRule one.\n',
+  'page.html':
+    '<!doctype html><html><body><p id="out">before script</p>' +
+    '<script>document.getElementById("out").textContent = "changed by script";</script></body></html>\n',
+};
+
+/** Fills a private browser folder (OPFS) and hands it to the app in place of the folder picker. */
+async function openFolder(page: Page): Promise<void> {
+  await page.addInitScript((folder) => {
+    window.showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+  }, FOLDER);
+  await page.goto('/');
+  await page.evaluate(
+    async ({ folder, files }) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+      for (const [name, text] of Object.entries(files)) {
+        const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        await writable.write(text);
+        await writable.close();
+      }
+    },
+    { folder: FOLDER, files: FIXTURES }
+  );
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('#app .sb-root')).toBeVisible();
+}
+
+/** The file's text in the folder, or null when there is no such file. */
+function readFile(page: Page, name: string): Promise<string | null> {
+  return page.evaluate(
+    async ({ folder, name }) => {
+      try {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        return await (await (await dir.getFileHandle(name)).getFile()).text();
+      } catch (err) {
+        if ((err as DOMException).name === 'NotFoundError') return null;
+        throw err;
+      }
+    },
+    { folder: FOLDER, name }
+  );
+}
+
+async function openFile(page: Page, name: string): Promise<void> {
+  // The address hash is how the web host opens a given file.
+  await page.evaluate((file) => {
+    location.hash = new URLSearchParams({ file }).toString();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, name);
+}
+
+test.describe('@web web host', () => {
+  let errors: string[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    errors = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    await openFolder(page);
+  });
+
+  test.afterEach(() => {
+    expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
+  });
+
+  test('opens a folder and renders a spec', async ({ page }) => {
+    await openFile(page, 'index.md');
+    await expect(page.locator('#app .sb-doc h1')).toContainText('Index');
+    await expect(page.locator('#app .sb-doc a', { hasText: 'the rules' })).toBeVisible();
+  });
+
+  test('saves an edit to the file', async ({ page }) => {
+    await openFile(page, 'index.md');
+    const paragraph = page.locator('#app .sb-block[data-block-type="paragraph"]').first();
+    await paragraph.click();
+    await expect(paragraph).toHaveClass(/sb-editing/);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' SAVED');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => readFile(page, 'index.md')).toBe(FIXTURES['index.md'].replace('paragraph.', 'paragraph. SAVED'));
+  });
+
+  test('renames a file and updates links to it', async ({ page }) => {
+    await openFile(page, 'index.md');
+    await expect(page.locator('#app .sb-doc h1')).toContainText('Index');
+    const row = page.locator('#app .sb-tree-item[data-open-path="rules.md"]').first();
+    if (!(await row.isVisible())) await page.locator('#app .sb-drawer-toggle').first().click();
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Rename/ }).click();
+    const input = page.locator('#app .sb-fb-name-input');
+    await input.fill('policy.md');
+    await input.press('Enter');
+    await page.locator('.sb-dialog').getByRole('button', { name: 'Update links', exact: true }).click();
+
+    await expect.poll(() => readFile(page, 'index.md')).toBe(FIXTURES['index.md'].replace('(rules.md)', '(policy.md)'));
+    await expect.poll(() => readFile(page, 'policy.md')).toBe(FIXTURES['rules.md']);
+    await expect.poll(() => readFile(page, 'rules.md')).toBeNull();
+  });
+
+  test('runs an HTML page’s own script in the preview', async ({ page }) => {
+    await openFile(page, 'page.html');
+    // The preview may nest frames, so look in every frame of the page.
+    await expect
+      .poll(async () => {
+        const texts = await Promise.all(
+          page.frames().slice(1).map((frame) => frame.locator('#out').textContent({ timeout: 500 }).catch(() => null))
+        );
+        return texts.find((text) => text !== null) ?? null;
+      })
+      .toBe('changed by script');
+  });
+});

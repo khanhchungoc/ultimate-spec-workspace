@@ -32,6 +32,35 @@ function realpathOrResolve(dirPath: string): string {
   }
 }
 
+/** Path of `workspaceRoot` inside `repoRoot` ('' = the same folder), or null when it is outside. */
+function pathInRepo(repoRoot: string, workspaceRoot: string): string | null {
+  const sub = normalizeSlashes(path.relative(realpathOrResolve(repoRoot), realpathOrResolve(workspaceRoot)));
+  if (sub === '..' || sub.startsWith('../') || path.isAbsolute(sub)) return null;
+  return sub.replace(/\/+$/, '');
+}
+
+/**
+ * The parts of `repoRoot` the user has open, as repository-relative folders ([''] = all of it).
+ * Discard and commit must stay inside these: the repository can be larger than the open folder.
+ */
+export function openRepoScopes(
+  targets: readonly { repoRoot: string; workspaceRoot: string }[],
+  repoRoot: string
+): string[] {
+  const root = realpathOrResolve(repoRoot);
+  const scopes = new Set<string>();
+  for (const t of targets) {
+    if (path.relative(root, realpathOrResolve(t.repoRoot)) !== '') continue;
+    const sub = pathInRepo(t.repoRoot, t.workspaceRoot);
+    if (sub !== null) scopes.add(sub);
+  }
+  return scopes.has('') ? [''] : [...scopes];
+}
+
+function isInScopes(relPath: string, scopes: readonly string[]): boolean {
+  return scopes.some((s) => s === '' || relPath === s || relPath.startsWith(`${s}/`));
+}
+
 /**
  * Rebase changes returned by `git status` (which are relative to `repoRoot`) so they are
  * relative to `workspaceRoot`, dropping entries outside `workspaceRoot` and prepending
@@ -44,10 +73,8 @@ export function mapRepoChangesToWorkspaceRoot(
   pathPrefix = ''
 ): GitWorkingChange[] {
   if (changes.length === 0) return [];
-  const realRepo = realpathOrResolve(repoRoot);
-  const realWorkspace = realpathOrResolve(workspaceRoot);
-  const subPath = normalizeSlashes(path.relative(realRepo, realWorkspace)).replace(/\/+$/, '');
-  if (subPath === '..' || subPath.startsWith('../')) return [];
+  const subPath = pathInRepo(repoRoot, workspaceRoot);
+  if (subPath === null) return [];
 
   const prefix = pathPrefix ? `${normalizeSlashes(pathPrefix).replace(/\/+$/, '')}/` : '';
   const out: GitWorkingChange[] = [];
@@ -193,28 +220,41 @@ export async function initGitRepo(gitPath: string, folderPath: string): Promise<
 export async function getGitWorkingChanges(
   gitPath: string,
   repoRoot: string,
-  pathPrefix = ''
+  pathPrefix = '',
+  scopes: readonly string[] = ['']
 ): Promise<GitWorkingChange[]> {
   const res = await runGit(gitPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall'], repoRoot);
   if (res.code !== 0) return [];
-  return parseGitStatusPorcelain(res.stdout, pathPrefix);
+  const changes = parseGitStatusPorcelain(res.stdout).filter((c) => isInScopes(c.path, scopes));
+  const prefix = pathPrefix ? `${normalizeSlashes(pathPrefix).replace(/\/+$/, '')}/` : '';
+  return prefix ? changes.map((c) => ({ ...c, path: prefix + c.path })) : changes;
 }
 
 export async function stageCommitAndPush(
   gitPath: string,
   repoRoot: string,
   message: string,
-  opts?: { push?: boolean }
+  opts?: { push?: boolean; scopes?: readonly string[] }
 ): Promise<{ committed: boolean; pushed: boolean; noRemote?: boolean; error?: string }> {
   const trimmed = message.trim();
   if (!trimmed) return { committed: false, pushed: false, error: 'Commit message is empty' };
 
-  const addRes = await runGit(gitPath, ['add', '-A'], repoRoot);
+  // Only folders with changes: Git rejects a commit path that matches nothing.
+  let pathArgs: string[] = [];
+  const scopes = opts?.scopes ?? [''];
+  if (!scopes.includes('')) {
+    const changes = await getGitWorkingChanges(gitPath, repoRoot, '', scopes);
+    const changed = scopes.filter((s) => changes.some((c) => isInScopes(c.path, [s])));
+    if (changed.length === 0) return { committed: false, pushed: false, error: 'No changes to commit' };
+    pathArgs = ['--', ...changed];
+  }
+
+  const addRes = await runGit(gitPath, ['--literal-pathspecs', 'add', '-A', ...pathArgs], repoRoot);
   if (addRes.code !== 0) {
     return { committed: false, pushed: false, error: addRes.stderr.trim() || 'git add failed' };
   }
 
-  const commitRes = await runGit(gitPath, ['commit', '-m', trimmed], repoRoot);
+  const commitRes = await runGit(gitPath, ['--literal-pathspecs', 'commit', '-m', trimmed, ...pathArgs], repoRoot);
   if (commitRes.code !== 0) {
     return {
       committed: false,
@@ -270,22 +310,22 @@ export async function discardGitChanges(
   const hasHead = headRes.code === 0;
 
   if (hasHead) {
-    const resetRes = await runGit(gitPath, ['reset', '-q', 'HEAD', ...pathArgs], repoRoot);
+    const resetRes = await runGit(gitPath, ['--literal-pathspecs', 'reset', '-q', 'HEAD', ...pathArgs], repoRoot);
     if (resetRes.code !== 0) {
       return { discarded: false, error: resetRes.stderr.trim() || 'git reset failed' };
     }
-    const trackedRes = await runGit(gitPath, ['--no-optional-locks', 'ls-files', '-z', ...pathArgs], repoRoot);
+    const trackedRes = await runGit(gitPath, ['--no-optional-locks', '--literal-pathspecs', 'ls-files', '-z', ...pathArgs], repoRoot);
     if (trackedRes.code === 0 && trackedRes.stdout.length > 0) {
-      const checkoutRes = await runGit(gitPath, ['checkout', '-f', 'HEAD', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
+      const checkoutRes = await runGit(gitPath, ['--literal-pathspecs', 'checkout', '-f', 'HEAD', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
       if (checkoutRes.code !== 0) {
         return { discarded: false, error: checkoutRes.stderr.trim() || 'git checkout failed' };
       }
     }
   } else {
-    await runGit(gitPath, ['rm', '-rf', '--cached', '--ignore-unmatch', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
+    await runGit(gitPath, ['--literal-pathspecs', 'rm', '-rf', '--cached', '--ignore-unmatch', ...(pathArgs.length ? pathArgs : ['--', '.'])], repoRoot);
   }
 
-  const cleanRes = await runGit(gitPath, ['clean', '-fd', ...(pathArgs.length ? pathArgs : [])], repoRoot);
+  const cleanRes = await runGit(gitPath, ['--literal-pathspecs', 'clean', '-fd', ...(pathArgs.length ? pathArgs : [])], repoRoot);
   if (cleanRes.code !== 0) {
     return { discarded: false, error: cleanRes.stderr.trim() || 'git clean failed' };
   }

@@ -118,3 +118,28 @@ test('localHistoryStore evicts cached files by count and bytes while reloading f
     await fs.promises.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('snapshots follow a moved file, survive deletion and expire after 30 days', async () => {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'spec-local-history-'));
+  try {
+    const day = 24 * 60 * 60 * 1000;
+    let clock = Date.now();
+    const store = createLocalHistoryStore(tmpDir, { now: () => clock, maxCachedFiles: 0 });
+    await store.record('a.md', '# v1', 'save');
+    const moved = store.move('a.md', 'docs/b.md');
+    assert.equal((await store.list('docs/b.md')).length, 1);
+    await moved;
+    assert.equal((await store.list('a.md')).length, 0);
+
+    clock += 29 * day;
+    await store.retain('docs/b.md');
+    clock += 29 * day;
+    await store.pruneExpired();
+    assert.equal((await store.list('docs/b.md')).length, 1);
+    clock += 2 * day;
+    await store.pruneExpired();
+    assert.equal((await store.list('docs/b.md')).length, 0);
+  } finally {
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});

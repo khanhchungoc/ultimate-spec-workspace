@@ -82,6 +82,15 @@ export async function listLinkingFilesUnder(
 }
 
 /**
+ * The text of a UTF-8 file (a BOM is kept), or null when writing that text back would not give the
+ * same bytes: another encoding, which a rewrite would corrupt.
+ */
+export function decodeUtf8Exact(buf: Buffer): string | null {
+  const text = buf.toString('utf8');
+  return Buffer.from(text, 'utf8').equals(buf) ? text : null;
+}
+
+/**
  * Reads a file as UTF-8 only after checking its extension and file size via `stat`,
  * avoiding loading huge or binary files into memory.
  */
@@ -89,7 +98,8 @@ export async function readTextIfSmall(
   file: string,
   maxBytes: number,
   isBinaryExt: (filePath: string) => boolean,
-  isBinaryBuf: (buf: Uint8Array) => boolean
+  isBinaryBuf: (buf: Uint8Array) => boolean,
+  onNotUtf8?: (filePath: string) => void
 ): Promise<string | null> {
   if (isBinaryExt(file)) return null;
   try {
@@ -97,7 +107,9 @@ export async function readTextIfSmall(
     if (!st.isFile() || st.size > maxBytes) return null;
     const buf = await fs.promises.readFile(file);
     if (buf.length > maxBytes || isBinaryBuf(buf)) return null;
-    return buf.toString('utf8');
+    const text = decodeUtf8Exact(buf);
+    if (text === null) onNotUtf8?.(file);
+    return text;
   } catch {
     return null;
   }
@@ -161,6 +173,30 @@ export async function streamLinkingFiles(
   return { cancelled, scanned: done };
 }
 
+/** A file whose links must change. `text` is the new content, or null to leave the file alone. */
+export interface LinkRewrite {
+  text: string | null;
+  /** The file content `text` was made from. */
+  source?: string;
+  fix(text: string): string | null;
+}
+
+/**
+ * Redoes each rewrite whose file changed since the last look, so an edit made while the user was
+ * reading the confirmation is kept. Files that can no longer be read are left alone.
+ */
+export async function refreshLinkRewrites<T extends LinkRewrite>(
+  files: readonly T[],
+  read: (file: T) => Promise<string | null>
+): Promise<void> {
+  for (const f of files) {
+    const current = await read(f);
+    if (current !== null && current === f.source) continue;
+    f.source = current ?? undefined;
+    f.text = current === null ? null : f.fix(current);
+  }
+}
+
 export interface WriteFileEntry {
   path: string;
   text: string;
@@ -169,6 +205,7 @@ export interface WriteFileEntry {
 export interface WriteFilesAsyncOptions {
   onProgress?: (done: number, total: number) => void;
   concurrency?: number;
+  write?: (filePath: string, text: string) => Promise<void>;
 }
 
 /** Writes updated files asynchronously with bounded concurrency and progress reporting. */
@@ -179,6 +216,7 @@ export async function writeFilesAsync(
   const total = entries.length;
   if (total === 0) return;
   const concurrency = Math.max(1, Math.min(opts.concurrency ?? 16, total));
+  const write = opts.write ?? ((file: string, text: string) => fs.promises.writeFile(file, text, 'utf8'));
   let next = 0;
   let done = 0;
 
@@ -187,7 +225,7 @@ export async function writeFilesAsync(
       const idx = next++;
       if (idx >= total) return;
       const entry = entries[idx];
-      await fs.promises.writeFile(entry.path, entry.text, 'utf8');
+      await write(entry.path, entry.text);
       done++;
       opts.onProgress?.(done, total);
     }

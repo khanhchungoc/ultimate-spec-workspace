@@ -5,11 +5,15 @@ import { makeMover, rewriteLinks, type Move } from './linkRewrite';
 import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES } from './linkScan';
 import {
   collectLinkingFiles,
+  decodeUtf8Exact,
   listLinkingFilesUnder,
   readTextIfSmall,
+  refreshLinkRewrites,
   streamLinkingFiles,
   writeFilesAsync,
+  type LinkRewrite,
 } from './linkScanIO';
+import { moveWithRollback, safeWriteFile } from './safeFiles';
 
 /**
  * File management for both file lists (the spec browser's Files drawer and
@@ -57,6 +61,8 @@ export interface FileOpsDeps {
   toRel(absPath: string): string;
   /** Root folder that holds an absolute path. */
   rootOf(absPath: string): string;
+  /** Inside .git or .vscode: nothing there is changed, copied or created. */
+  isProtected(absPath: string): boolean;
   /** Every file in the workspace (absolute paths), skipping node_modules, .git and dot folders. */
   listWorkspaceFiles(): string[] | Promise<string[]>;
   /** Files and folders the browser changes itself: no "changed outside" markers. */
@@ -69,9 +75,11 @@ export interface FileOpsDeps {
   /**
    * Before a move: give the "last reviewed" copies of the files whose links are about to be
    * updated the same fixes, so the update is not shown as a change. `fix` returns the fixed text,
-   * or null when the copy needs none.
+   * or null when the copy needs none. Returns the write, run once the files have moved.
    */
-  updateReviewedCopies?(files: { oldAbs: string; fix(text: string): string | null }[]): Promise<void>;
+  updateReviewedCopies?(
+    files: { oldAbs: string; fix(text: string): string | null }[]
+  ): Promise<(() => Promise<void>) | void>;
   /** Called after files or folders are deleted so host stores (e.g. undo history) can clean up. */
   onDelete?(absPaths: string[]): void;
 }
@@ -99,9 +107,22 @@ export function createFileOps(deps: FileOpsDeps) {
     }
     return abs;
   };
+  const assertAllowed = (abs: string): string => {
+    if (deps.isProtected(abs)) {
+      throw new Error(`Protected folder (.git or .vscode): ${deps.toRel(abs) || abs}`);
+    }
+    return abs;
+  };
+  const mustResolveEditable = (rel: string): string => assertAllowed(mustResolve(rel));
   const mustResolveNonRoot = (rel: string): string => {
     if (!rel || !rel.trim()) throw new Error('Cannot perform this operation on the workspace root');
-    return assertNotWorkspaceRoot(mustResolve(rel));
+    return assertNotWorkspaceRoot(mustResolveEditable(rel));
+  };
+  const warnNotUtf8 = (count: number) => {
+    if (!count) return;
+    void vscode.window.showWarningMessage(
+      `Links were not updated in ${count} ${count === 1 ? 'file' : 'files'} not saved as UTF-8.`
+    );
   };
   const exists = (abs: string) => fs.existsSync(abs);
   const isDir = (abs: string) => {
@@ -139,13 +160,19 @@ export function createFileOps(deps: FileOpsDeps) {
   // ---- link updates -----------------------------------------------------------
 
   /** `fix`: the same link updates for another version of the file (its reviewed copy). */
-  type LinkPlan = { oldAbs: string; newAbs: string; text: string; fix(text: string): string | null }[];
+  type LinkPlan = (LinkRewrite & { oldAbs: string; newAbs: string })[];
   interface LinkCheck {
     plan: LinkPlan;
+    /** The same updates when only some of the moves happened. */
+    replan(moved: Move[]): LinkPlan;
+    /** Files left out because rewriting them would corrupt their encoding. */
+    notUtf8: number;
     /** Workspace-relative paths of other files that name a moved item. */
     mentioned: string[];
   }
 
+  const readLinkingText = (file: string, onNotUtf8?: (file: string) => void) =>
+    readTextIfSmall(file, MAX_SCAN_BYTES, isBinaryExtension, looksBinary, onNotUtf8);
   const isLinkingFile = (file: string) => LINKING_EXTENSIONS.has(path.extname(file).toLowerCase());
 
   interface LinkScanProgress {
@@ -168,6 +195,7 @@ export function createFileOps(deps: FileOpsDeps) {
       if (v === undefined) seen.set(p, (v = fs.existsSync(p)));
       return v;
     };
+    const notUtf8 = new Set<string>();
     const scanner = createLinkScanner(slashed, {
       caseInsensitive: isWin,
       mover,
@@ -188,7 +216,7 @@ export function createFileOps(deps: FileOpsDeps) {
     if (opts?.isCancelled?.()) return null;
     const candidates = collectLinkingFiles(workspaceFiles, movedFiles, isLinkingFile, isWin);
     const streamResult = await streamLinkingFiles(candidates, {
-      readFile: (file) => readTextIfSmall(file, MAX_SCAN_BYTES, isBinaryExtension, looksBinary),
+      readFile: (file) => readLinkingText(file, (f) => notUtf8.add(f)),
       onFile: (file, text) => scanner.scanFile({ file: slash(file), text }),
       onProgress: opts?.onProgress,
       isCancelled: opts?.isCancelled,
@@ -196,17 +224,27 @@ export function createFileOps(deps: FileOpsDeps) {
     if (streamResult.cancelled) return null;
     const found = scanner.finish();
     const rel = (abs: string) => deps.toRel(abs) || path.basename(abs);
+    const entry = (file: string, follow: typeof mover, exists: (p: string) => boolean) => {
+      const newS = follow(file) ?? file;
+      return {
+        oldAbs: path.normalize(file),
+        newAbs: path.normalize(newS),
+        fix: (text: string) =>
+          rewriteLinks(text, file, newS, follow, { root: slash(deps.rootOf(file)), exists }),
+      };
+    };
     return {
-      plan: found.affected.map((a) => {
-        const newS = mover(a.file) ?? a.file;
-        return {
-          oldAbs: path.normalize(a.file),
-          newAbs: path.normalize(newS),
-          text: a.text,
-          fix: (text: string) =>
-            rewriteLinks(text, a.file, newS, mover, { root: slash(deps.rootOf(a.file)), exists: cachedExists }),
-        };
-      }),
+      plan: found.affected.map((a) => ({ ...entry(a.file, mover, cachedExists), text: a.text })),
+      replan: (moved) => {
+        const sub = makeMover(
+          slashed.filter((s) => moved.some((m) => slash(m.from) === s.from)),
+          isWin
+        );
+        // Some files have moved by now: look for them where they are.
+        const exists = (p: string) => fs.existsSync(sub(p) ?? p);
+        return found.affected.map((a) => ({ ...entry(a.file, sub, exists), text: null }));
+      },
+      notUtf8: notUtf8.size,
       mentioned: found.mentioned.map((f) => rel(path.normalize(f))),
     };
   }
@@ -216,7 +254,7 @@ export function createFileOps(deps: FileOpsDeps) {
     moves: Move[],
     verb: 'Moving' | 'Renaming',
     confirm: ConfirmFn
-  ): Promise<LinkPlan | null> {
+  ): Promise<Pick<LinkCheck, 'plan' | 'replan' | 'notUtf8'> | null> {
     const what = moves.length === 1 ? `"${path.basename(moves[0].from)}"` : `${moves.length} items`;
     const linkCheck = await vscode.window.withProgress(
       {
@@ -243,7 +281,7 @@ export function createFileOps(deps: FileOpsDeps) {
     );
     if (!linkCheck) return null;
     const { plan, mentioned } = linkCheck;
-    if (plan.length === 0 && mentioned.length === 0) return plan;
+    if (plan.length === 0 && mentioned.length === 0) return linkCheck;
     const names = plan.map((p) => deps.toRel(p.newAbs) || path.basename(p.newAbs));
     const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
     const also = mentioned.length ? [{ heading: 'Also mentioned in (not changed)', items: mentioned }] : [];
@@ -254,7 +292,7 @@ export function createFileOps(deps: FileOpsDeps) {
         sections: also,
         buttons: [{ id: 'ok', label: verb === 'Renaming' ? 'Rename' : 'Move', primary: true }],
       });
-      return pick === 'ok' ? plan : null;
+      return pick === 'ok' ? linkCheck : null;
     }
     const pick = await confirm({
       title: 'Update links?',
@@ -265,15 +303,16 @@ export function createFileOps(deps: FileOpsDeps) {
         { id: 'skip', label: verb === 'Renaming' ? 'Rename without updating' : 'Move without updating' },
       ],
     });
-    if (pick === 'update') return plan;
-    if (pick === 'skip') return [];
+    if (pick === 'update') return linkCheck;
+    if (pick === 'skip') return { plan: [], replan: () => [], notUtf8: 0 };
     return null;
   }
 
   async function writeLinkPlan(plan: LinkPlan, onProgress?: (done: number, total: number) => void) {
+    await refreshLinkRewrites(plan, (p) => readLinkingText(p.newAbs));
     await writeFilesAsync(
-      plan.map((p) => ({ path: p.newAbs, text: p.text })),
-      { onProgress }
+      plan.flatMap((p) => (p.text === null ? [] : [{ path: p.newAbs, text: p.text }])),
+      { onProgress, write: safeWriteFile }
     );
   }
 
@@ -284,8 +323,12 @@ export function createFileOps(deps: FileOpsDeps) {
     for (const src of sources) {
       const dest = path.join(targetDirAbs, path.basename(src));
       if (samePath(src, dest)) continue;
+      assertAllowed(dest);
       if (isInside(targetDirAbs, src)) throw new Error(`Cannot move "${path.basename(src)}" into itself`);
       if (exists(dest)) throw new Error(`"${path.basename(src)}" already exists in that folder`);
+      if (moves.some((m) => samePath(m.to, dest))) {
+        throw new Error(`Two of the selected items are named "${path.basename(src)}". Nothing was moved.`);
+      }
       moves.push({ from: src, to: dest });
     }
     return applyMoves(moves, confirm);
@@ -293,17 +336,41 @@ export function createFileOps(deps: FileOpsDeps) {
 
   async function applyMoves(moves: Move[], confirm: ConfirmFn, verb: 'Moving' | 'Renaming' = 'Moving'): Promise<string[]> {
     if (moves.length === 0) return [];
-    const plan = await confirmLinkUpdates(moves, verb, confirm);
-    if (!plan) return [];
+    const check = await confirmLinkUpdates(moves, verb, confirm);
+    if (!check) return [];
+    const { plan } = check;
+    let moved = moves;
     const runMoveAndWrite = async (report?: (done: number, total: number) => void) => {
       // Before anything moves: link checks look at the files where they are now.
-      if (plan.length) await deps.updateReviewedCopies?.(plan).catch(() => undefined);
-      for (const m of moves) {
-        deps.markOwnChange(m.from);
-        deps.markOwnChange(m.to);
-        await vscode.workspace.fs.rename(vscode.Uri.file(m.from), vscode.Uri.file(m.to), { overwrite: false });
+      await refreshLinkRewrites(plan, (p) => readLinkingText(p.oldAbs));
+      const prepareReviewed = async (files: LinkPlan) =>
+        files.length ? await deps.updateReviewedCopies?.(files).catch(() => undefined) : undefined;
+      let saveReviewed = await prepareReviewed(plan);
+      const result = await moveWithRollback(moves, (from, to) => {
+        deps.markOwnChange(from);
+        deps.markOwnChange(to);
+        return vscode.workspace.fs.rename(vscode.Uri.file(from), vscode.Uri.file(to), { overwrite: false });
+      });
+      let written = plan;
+      if (result.error) {
+        if (!result.moved.length) throw result.error;
+        // Some files could not be moved back: finish the job for those.
+        moved = result.moved;
+        written = check.replan(moved);
+        saveReviewed = await prepareReviewed(written);
       }
-      if (plan.length) await writeLinkPlan(plan, report);
+      try {
+        await saveReviewed?.().catch(() => undefined);
+        if (written.length) await writeLinkPlan(written, report);
+      } finally {
+        deps.afterChange(moved, written.map((p) => p.newAbs));
+      }
+      if (result.error) {
+        const reason = result.error instanceof Error ? result.error.message : String(result.error);
+        throw new Error(
+          `Only ${moved.length} of ${moves.length} items were moved, and they could not be moved back: ${reason}`
+        );
+      }
     };
     if (plan.length > 0) {
       await vscode.window.withProgress(
@@ -329,7 +396,7 @@ export function createFileOps(deps: FileOpsDeps) {
     } else {
       await runMoveAndWrite();
     }
-    deps.afterChange(moves, plan.map((p) => p.newAbs));
+    warnNotUtf8(check.notUtf8);
     return moves.map((m) => deps.toRel(m.to));
   }
 
@@ -343,17 +410,19 @@ export function createFileOps(deps: FileOpsDeps) {
       if (isInside(targetDirAbs, src) && isDir(src) && !samePath(targetDirAbs, path.dirname(src))) {
         throw new Error(`Cannot copy "${path.basename(src)}" into itself`);
       }
-      const dest = freeName(targetDirAbs, path.basename(src));
+      assertAllowed(src);
+      const dest = assertAllowed(freeName(targetDirAbs, path.basename(src)));
       deps.markOwnChange(dest);
       await vscode.workspace.fs.copy(vscode.Uri.file(src), vscode.Uri.file(dest), { overwrite: false });
       copies.push({ from: src, to: dest });
     }
-    if (fixLinks) fixCopiedLinks(copies);
+    if (fixLinks) await fixCopiedLinks(copies);
     deps.afterChange([]);
     return copies.map((c) => deps.toRel(c.to));
   }
 
-  function fixCopiedLinks(copies: Move[]) {
+  async function fixCopiedLinks(copies: Move[]) {
+    let notUtf8 = 0;
     const mover = makeMover(
       copies.map((c) => ({ from: slash(c.from), to: slash(c.to) })),
       isWin
@@ -361,14 +430,19 @@ export function createFileOps(deps: FileOpsDeps) {
     for (const c of copies) {
       for (const dest of listFilesUnder(c.to)) {
         const src = path.join(c.from, path.relative(c.to, dest));
-        const text = fs.readFileSync(dest, 'utf8');
+        const text = decodeUtf8Exact(fs.readFileSync(dest));
+        if (text === null) {
+          notUtf8++;
+          continue;
+        }
         const next = rewriteLinks(text, slash(src), slash(dest), mover, {
           root: slash(deps.rootOf(src)),
           exists: (p) => fs.existsSync(p),
         });
-        if (next !== null) fs.writeFileSync(dest, next, 'utf8');
+        if (next !== null) await safeWriteFile(dest, next);
       }
     }
+    warnNotUtf8(notUtf8);
   }
 
   function listFilesUnder(abs: string): string[] {
@@ -410,6 +484,8 @@ export function createFileOps(deps: FileOpsDeps) {
     files: { name: string; data: Uint8Array }[],
     dirs: string[] = []
   ): Promise<string[]> {
+    // Checked before anything is written, so a blocked name does not leave half an import behind.
+    for (const name of [...dirs, ...files.map((f) => f.name)]) assertAllowed(path.join(dirAbs, name));
     const out: string[] = [];
     const rootDirMap = new Map<string, string>();
     const resolveTopDir = (top: string): string => {
@@ -457,15 +533,15 @@ export function createFileOps(deps: FileOpsDeps) {
     switch (op.op) {
       case 'rename': {
         const src = mustResolveNonRoot(op.path);
-        const dest = path.join(path.dirname(src), checkName(op.newName));
+        const dest = assertAllowed(path.join(path.dirname(src), checkName(op.newName)));
         if (samePath(src, dest) && path.basename(src) === path.basename(dest)) return { paths: [op.path] };
         if (exists(dest) && !samePath(src, dest)) throw new Error(`"${op.newName}" already exists`);
         return { paths: await applyMoves([{ from: src, to: dest }], confirm, 'Renaming') };
       }
       case 'move':
-        return { paths: await moveAll(op.paths.map(mustResolveNonRoot), mustResolve(op.targetDir), confirm) };
+        return { paths: await moveAll(op.paths.map(mustResolveNonRoot), mustResolveEditable(op.targetDir), confirm) };
       case 'copy':
-        return { paths: await copyAll(op.paths.map(mustResolveNonRoot), mustResolve(op.targetDir)) };
+        return { paths: await copyAll(op.paths.map(mustResolveNonRoot), mustResolveEditable(op.targetDir)) };
       case 'duplicate': {
         const out: string[] = [];
         for (const rel of op.paths) {
@@ -478,7 +554,7 @@ export function createFileOps(deps: FileOpsDeps) {
         clipboard = { abs: op.paths.map(mustResolveNonRoot), cut: op.cut };
         return { paths: [] };
       case 'paste': {
-        const target = mustResolve(op.targetDir);
+        const target = mustResolveEditable(op.targetDir);
         const sources = clipboard.abs.filter(exists);
         if (sources.length === 0) return { paths: [] };
         if (!clipboard.cut) return { paths: await copyAll(sources, target) };
@@ -492,15 +568,15 @@ export function createFileOps(deps: FileOpsDeps) {
       case 'newFile': {
         let name = checkName(op.name);
         if (!path.extname(name)) name += '.md';
-        const dir = mustResolve(op.dir);
-        const dest = path.join(dir, name);
+        const dir = mustResolveEditable(op.dir);
+        const dest = assertAllowed(path.join(dir, name));
         if (exists(dest)) throw new Error(`"${name}" already exists`);
         const title = path.basename(name, path.extname(name));
         const body = path.extname(name).toLowerCase() === '.md' ? `# ${title}\n` : '';
         return { paths: await writeNew(dir, [{ name, data: Buffer.from(body, 'utf8') }]) };
       }
       case 'newFolder': {
-        const dest = path.join(mustResolve(op.dir), checkName(op.name));
+        const dest = assertAllowed(path.join(mustResolveEditable(op.dir), checkName(op.name)));
         if (exists(dest)) throw new Error(`"${op.name}" already exists`);
         deps.markOwnChange(dest);
         await vscode.workspace.fs.createDirectory(vscode.Uri.file(dest));
@@ -527,11 +603,11 @@ export function createFileOps(deps: FileOpsDeps) {
           decoded.push({ name: f.name, data });
         }
         return {
-          paths: await writeNew(mustResolve(op.targetDir), decoded, op.dirs ?? []),
+          paths: await writeNew(mustResolveEditable(op.targetDir), decoded, op.dirs ?? []),
         };
       }
       case 'importUris': {
-        const target = mustResolve(op.targetDir);
+        const target = mustResolveEditable(op.targetDir);
         const fsPaths: string[] = [];
         for (const raw of op.uris) {
           if (typeof raw !== 'string') continue;
@@ -546,7 +622,7 @@ export function createFileOps(deps: FileOpsDeps) {
         return { paths: await copyAll(fsPaths, target, false) };
       }
       case 'pickImport': {
-        const target = mustResolve(op.targetDir);
+        const target = mustResolveEditable(op.targetDir);
         const picked = await vscode.window.showOpenDialog({
           canSelectMany: true,
           canSelectFiles: true,

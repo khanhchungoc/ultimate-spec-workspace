@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { toString } from 'mdast-util-to-string';
 import { parseTableConfigComment } from './tableCells.ts';
-import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/diagramRouter.ts';
+import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor } from '../diagrams/classifyDiagram.ts';
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 

@@ -9,10 +9,21 @@ import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createExternalChangeTracker, isChatEditingDiffScheme } from './chatDiffIntercept';
 import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTargetPath } from './sourceControlRedirect';
 import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
-import { createSpecTabRegistry, selectReusablePanel } from './tabRegistry';
+import { createSpecTabRegistry, isFocusableTabInput, selectReusablePanel } from './tabRegistry';
+import {
+  createLimiter,
+  createWriteApprovals,
+  diagramSaveProblem,
+  isProtectedConfigPath,
+  isReallyInside,
+  isTempWriteName,
+  listFilesSync,
+  outsideLinkTarget,
+  safeWriteFile,
+} from './safeFiles';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
-import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, statAsync, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
+import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
 import { SAFE_EXTERNAL_EXTENSIONS, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
@@ -21,6 +32,7 @@ import { createWebviewOutbox, type WebviewOutbox } from './webviewOutbox';
 import { createGitHistory, isValidHash } from './gitHistory';
 import {
   discardGitChanges,
+  openRepoScopes,
   getGitIdentity,
   getGitWorkingChanges,
   hasGitRemote,
@@ -72,7 +84,7 @@ import {
   type PersistedRootSnapshot,
   type WorkspaceRootDescriptor,
 } from './workspaceTreeIndex';
-import { searchWorkspaceText } from './searchText';
+import { createRequestAborts, searchWorkspaceText } from './searchText';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
 import {
@@ -150,7 +162,6 @@ const PREVIEWABLE_EXTENSIONS = new Set([
 ]);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
-const PROTECTED_CONFIG_DIRS = new Set(['.git', '.vscode']);
 
 /** Files the browser saved itself in the last second (shared by all panels and the sidebar). */
 const recentlySaved = new Map<string, number>();
@@ -229,10 +240,25 @@ function isPreviewableSpecFile(fileName: string): boolean {
   return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
 }
 
-function isProtectedConfigPath(targetPath: string, rootDir: string): boolean {
-  const rel = normalizeSlashes(path.relative(path.resolve(rootDir), path.resolve(targetPath)));
-  const segments = rel.split('/').filter(Boolean);
-  return segments.some((seg) => PROTECTED_CONFIG_DIRS.has(seg.toLowerCase()));
+function workspaceRootPaths(fallbackRootDir: string): string[] {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  return folders.length ? folders.map((f) => f.uri.fsPath) : [fallbackRootDir];
+}
+
+const approveLinkedWrite = createWriteApprovals();
+
+/** A save through a link that leads out of the workspace is confirmed once per file per session. */
+async function allowLinkedWrite(target: string, fallbackRootDir: string): Promise<boolean> {
+  const real = outsideLinkTarget(target, workspaceRootPaths(fallbackRootDir));
+  if (!real) return true;
+  return approveLinkedWrite(normalizeFsKey(target), async () => {
+    const choice = await vscode.window.showWarningMessage(
+      `${path.basename(target)} is a link to a file outside the workspace. Save to that file?`,
+      { modal: true, detail: real },
+      'Save'
+    );
+    return choice === 'Save';
+  });
 }
 
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
@@ -391,7 +417,8 @@ function explorerExcludeFor(folderUri?: vscode.Uri): (relPath: string) => boolea
   let matcher = excludeMatchers.get(key);
   if (!matcher) {
     const patterns = vscode.workspace.getConfiguration('files', folderUri).get<Record<string, unknown>>('exclude');
-    matcher = makeExcludeMatcher(patterns, process.platform === 'win32');
+    const excluded = makeExcludeMatcher(patterns, process.platform === 'win32');
+    matcher = (relPath) => isTempWriteName(relPath) || excluded(relPath);
     excludeMatchers.set(key, matcher);
   }
   return matcher;
@@ -448,10 +475,21 @@ function resolveWorkspaceDirOrPath(relPath: string, fallbackRootDir: string): st
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (!relPath) return folders.length > 1 ? null : (folders[0]?.uri.fsPath ?? fallbackRootDir);
   if (folders.length > 1) {
-    const root = folders.find((f) => f.name === relPath);
+    const root = folderByPrefix(relPath);
     if (root) return root.uri.fsPath;
   }
   return resolveWorkspacePath(relPath, fallbackRootDir)?.resolved ?? null;
+}
+
+/** Workspace folders with the path prefix that names each one in a multi-root workspace. */
+function prefixedFolders(): { folder: vscode.WorkspaceFolder; prefix: string }[] {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const prefixes = uniqueFolderPrefixes(folders.map((f) => f.name));
+  return folders.map((folder, i) => ({ folder, prefix: prefixes[i] }));
+}
+
+function folderByPrefix(prefix: string): vscode.WorkspaceFolder | undefined {
+  return prefixedFolders().find((f) => f.prefix === prefix)?.folder;
 }
 
 function getWorkspaceRootDescriptors(fallbackRootDir: string): WorkspaceRootDescriptor[] {
@@ -462,7 +500,7 @@ function getWorkspaceRootDescriptors(fallbackRootDir: string): WorkspaceRootDesc
   if (folders.length === 1) {
     return [{ rootPath: folders[0].uri.fsPath, prefix: '' }];
   }
-  return folders.map((f) => ({ rootPath: f.uri.fsPath, prefix: f.name }));
+  return prefixedFolders().map((f) => ({ rootPath: f.folder.uri.fsPath, prefix: f.prefix }));
 }
 
 function getCurrentExpandedDirs(): Set<string> {
@@ -495,7 +533,7 @@ async function buildWorkspaceTree(
   for (const r of roots) {
     const lazy = useLoadedLazy ? (lazyDirMatchers.get(r.rootPath)?.matcher ?? buildLazyMatcher(r.rootPath, null)) : lazyDirsFor(r.rootPath, false);
     const children = await walkSpecTree(r.rootPath, r.rootPath, r.prefix, explorerExcludeFor(vscode.Uri.file(r.rootPath)), Infinity, lazy, opts);
-    nodes.push({ name: r.prefix, path: r.prefix, kind: 'dir', children });
+    nodes.push({ name: r.prefix, path: r.prefix, kind: 'dir', workspaceRoot: true, children });
   }
   return nodes;
 }
@@ -579,6 +617,7 @@ function listWorkspaceTree(fallbackRootDir: string): Promise<FileTreeNode[]> {
                 name: r.prefix,
                 path: r.prefix,
                 kind: 'dir' as const,
+                workspaceRoot: true,
                 children: r.tree,
               }));
         fullTreeLoaded = true;
@@ -632,12 +671,14 @@ function toWorkspaceRelPath(uri: vscode.Uri, fallbackRootDir: string): string {
     return normalizeSlashes(path.relative(rootDir, uri.fsPath));
   }
 
+  const owner = vscode.workspace.getWorkspaceFolder(uri)?.uri.toString();
+  const prefixed = prefixedFolders();
   const matched =
-    vscode.workspace.getWorkspaceFolder(uri) ??
-    folders.find((f) => isInsideRoot(uri.fsPath, f.uri.fsPath));
+    prefixed.find((f) => f.folder.uri.toString() === owner) ??
+    prefixed.find((f) => isInsideRoot(uri.fsPath, f.folder.uri.fsPath));
   if (!matched) return '';
-  const rel = normalizeSlashes(path.relative(matched.uri.fsPath, uri.fsPath));
-  return rel ? `${matched.name}/${rel}` : matched.name;
+  const rel = normalizeSlashes(path.relative(matched.folder.uri.fsPath, uri.fsPath));
+  return rel ? `${matched.prefix}/${rel}` : matched.prefix;
 }
 
 function resolveWorkspacePath(relPath: string, fallbackRootDir: string): ResolvedWorkspacePath | null {
@@ -658,7 +699,7 @@ function resolveWorkspacePath(relPath: string, fallbackRootDir: string): Resolve
   const innerRel = normalized.slice(slashIdx + 1);
   if (!innerRel || path.isAbsolute(innerRel)) return null;
 
-  const folder = folders.find((f) => f.name === folderName);
+  const folder = folderByPrefix(folderName);
   if (!folder) return null;
 
   const rootDir = folder.uri.fsPath;
@@ -745,7 +786,7 @@ function hasSkippedDirSegment(relPath: string): boolean {
   let inner = rel;
   if (folders.length > 1) {
     const [name, ...rest] = rel.split('/');
-    folderUri = folders.find((f) => f.name === name)?.uri;
+    folderUri = folderByPrefix(name)?.uri;
     if (!rest.length) return false;
     inner = rest.join('/');
   }
@@ -901,6 +942,17 @@ function afterFileOp(moves: { from: string; to: string }[], linksUpdated: string
     const rel = toWorkspaceRelPath(vscode.Uri.file(abs), root);
     if (!rel) continue;
     for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reviewedCopyChanged', path: rel });
+  }
+  // Local history and undo history follow too. Each move is registered at once, so a tab that
+  // reads the new path just after this waits for it.
+  for (const m of moves) {
+    for (const file of listFilesSync(m.to)) {
+      const fromRel = toWorkspaceRelPath(vscode.Uri.file(path.join(m.from, path.relative(m.to, file))), root);
+      const toRel = toWorkspaceRelPath(vscode.Uri.file(file), root);
+      if (!fromRel || !toRel) continue;
+      if (isLocalHistorySpecFile(fromRel)) void localHistoryStore?.move(fromRel, toRel).catch(() => undefined);
+      void undoHistoryStore?.move(fromRel, toRel).catch(() => undefined);
+    }
   }
   for (const webview of specBrowserWebviews) postToSpec(webview, { type: 'reload' });
   // File-browser operations refresh their own cached tree after the operation completes.
@@ -1358,7 +1410,19 @@ function bindSpecBrowserWebview(
     resolveReadablePath(rel, docRel, fallbackRootDir, currentRelPath);
   // Cache webview before disposal: VS Code's panel.webview getter throws afterward.
   const panelWebview = webviewPanel.webview;
-  let searchAbort: AbortController | null = null;
+  const searches = createRequestAborts();
+  /** Diagram files as last sent to this page, by path: a save must not overwrite a newer version. */
+  const sentDiagrams = new Map<string, string>();
+  const noteSentDiagram = (absPath: string, content: string) => {
+    if (/\.(html?|mmd|mermaid)$/i.test(absPath)) sentDiagrams.set(normalizeFsKey(absPath), content);
+  };
+  const readDiagramsForPage = async (docAbsPath: string, rootDir: string, paths: string[]) => {
+    const diagrams = await readHtmlDiagramsFromDisk(docAbsPath, rootDir, paths);
+    for (const [rel, content] of Object.entries(diagrams)) {
+      noteSentDiagram(path.resolve(path.dirname(docAbsPath), rel), content);
+    }
+    return diagrams;
+  };
   let disposed = false;
   let readyFallback: ReturnType<typeof setTimeout> | undefined;
   let pendingInitialHeading: string | null = null;
@@ -1380,7 +1444,7 @@ function bindSpecBrowserWebview(
   };
   let lastHtmlDiagramDoc = '';
   let lastHtmlDiagramPaths: string[] = [];
-  let unsavedState: { path: string; content: string | null } | null = null;
+  let unsavedState: UnsavedState | null = null;
   const localResourceRoots = [vscode.Uri.joinPath(context.extensionUri, 'media')];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     localResourceRoots.push(folder.uri);
@@ -1414,11 +1478,21 @@ function bindSpecBrowserWebview(
     lastActiveSpecPanel = webviewPanel;
   }
   const followMoves = (moves: { from: string; to: string }[]) => {
+    // Closing the tab clears undo history under the file's current path.
+    for (const [rel] of [...tabUndoKeys]) {
+      const old = resolveWorkspacePath(rel, fallbackRootDir);
+      const to = old ? movedTo(old.resolved, moves) : null;
+      const toRel = to ? toWorkspaceRelPath(vscode.Uri.file(to), fallbackRootDir) : '';
+      if (!to || !toRel) continue;
+      tabUndoKeys.delete(rel);
+      tabUndoKeys.set(toRel, normalizeFsKey(to));
+    }
     const target = currentRelPath ? resolveWorkspacePath(currentRelPath, fallbackRootDir) : null;
     const dest = target ? movedTo(target.resolved, moves) : null;
     if (!dest) return;
     const rel = toWorkspaceRelPath(vscode.Uri.file(dest), fallbackRootDir);
     if (!rel) return;
+    const movedFrom = currentRelPath;
     // A hidden tab loads the moved file when it comes back, even if the message below is held up.
     currentRelPath = rel;
     if (unsavedState) unsavedState = { ...unsavedState, path: rel };
@@ -1426,7 +1500,7 @@ function bindSpecBrowserWebview(
     if (movedTarget) {
       specTabRegistry.setFile(webviewPanel, normalizeFsKey(movedTarget.resolved), rel);
     }
-    postToSpec(webviewPanel, { type: 'switchFile', path: rel });
+    postToSpec(webviewPanel, { type: 'switchFile', path: rel, opts: { movedFrom } });
   };
   moveFollowers.add(followMoves);
 
@@ -1463,7 +1537,7 @@ function bindSpecBrowserWebview(
             if (ext === '.md' && isSameRelPath(lastHtmlDiagramDoc, currentRelPath, winCase) && lastHtmlDiagramPaths.length > 0) {
               const docTarget = resolveWorkspacePath(currentRelPath, fallbackRootDir);
               if (docTarget) {
-                htmlDiagrams = await readHtmlDiagramsFromDisk(
+                htmlDiagrams = await readDiagramsForPage(
                   docTarget.resolved,
                   docTarget.rootDir,
                   lastHtmlDiagramPaths
@@ -1494,7 +1568,7 @@ function bindSpecBrowserWebview(
               if (matchesActiveDiagram) {
                 const [content, htmlDiagrams] = await Promise.all([
                   fs.promises.readFile(docTarget.resolved, 'utf8'),
-                  readHtmlDiagramsFromDisk(
+                  readDiagramsForPage(
                     docTarget.resolved,
                     docTarget.rootDir,
                     lastHtmlDiagramPaths
@@ -1637,7 +1711,9 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, await fs.promises.readFile(target.resolved, 'utf8'));
+          const text = await fs.promises.readFile(target.resolved, 'utf8');
+          noteSentDiagram(target.resolved, text);
+          reply(true, text);
           break;
         }
         case 'readTextFile': {
@@ -1648,7 +1724,9 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          reply(true, await fs.promises.readFile(target.resolved, 'utf8'));
+          const text = await fs.promises.readFile(target.resolved, 'utf8');
+          noteSentDiagram(target.resolved, text);
+          reply(true, text);
           break;
         }
         case 'readBinary': {
@@ -1732,6 +1810,17 @@ function bindSpecBrowserWebview(
               reply(false, undefined, errMsg);
               break;
             }
+            if (!isReallyInside(resolved.fsPath, workspaceRootPaths(fallbackRootDir))) {
+              const choice = await vscode.window.showWarningMessage(
+                `Open ${path.basename(resolved.fsPath)}? It is outside the workspace.`,
+                { modal: true, detail: resolved.fsPath },
+                'Open'
+              );
+              if (choice !== 'Open') {
+                reply(true);
+                break;
+              }
+            }
             const opened = await vscode.env.openExternal(vscode.Uri.file(resolved.fsPath));
             if (!opened) {
               const errMsg = `Could not open file: ${resolved.fsPath}`;
@@ -1757,9 +1846,13 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `Blocked save to protected or outside-workspace path: ${rel}`);
             break;
           }
+          if (!(await allowLinkedWrite(target.resolved, target.rootDir))) {
+            reply(false, undefined, `Not saved: ${rel}`);
+            break;
+          }
           markRecentlySaved(target.resolved);
           const content = String(msg.content ?? '');
-          await fs.promises.writeFile(target.resolved, content, 'utf8');
+          await safeWriteFile(target.resolved, content);
           void localHistoryStore?.record(rel, content, 'save').catch(() => undefined);
           reply(true);
           break;
@@ -1769,6 +1862,7 @@ function bindSpecBrowserWebview(
           if (!rel) {
             currentRelPath = '';
             unsavedState = null;
+            if (dirtySpecPanels.delete(webviewPanel)) broadcastOpenTabsChanged();
             pendingInitialHeading = null;
             lastHtmlDiagramDoc = '';
             lastHtmlDiagramPaths = [];
@@ -1792,6 +1886,10 @@ function bindSpecBrowserWebview(
               { viewColumn, preserveFocus: false },
               { enableScripts: true, retainContextWhenHidden: true }
             );
+            // The new page asks for the heading when it loads.
+            if (typeof msg.headingSlug === 'string' && msg.headingSlug) {
+              pendingHeadingByPath.set(nextFsKey, msg.headingSlug);
+            }
             bindSpecBrowserWebview(context, panel, fallbackRootDir, nextRel, true);
             reply(true);
             setTimeout(() => {
@@ -1805,6 +1903,7 @@ function bindSpecBrowserWebview(
           }
           if (nextRel !== currentRelPath) {
             unsavedState = null;
+            if (dirtySpecPanels.delete(webviewPanel)) broadcastOpenTabsChanged();
           }
           currentRelPath = nextRel;
           pendingInitialHeading = null;
@@ -1868,7 +1967,7 @@ function bindSpecBrowserWebview(
           const paths: string[] = Array.isArray(msg.paths) ? msg.paths.map(String) : [];
           lastHtmlDiagramDoc = normalizeSlashes(docRel);
           lastHtmlDiagramPaths = paths;
-          reply(true, await readHtmlDiagramsFromDisk(docTarget.resolved, docTarget.rootDir, paths));
+          reply(true, await readDiagramsForPage(docTarget.resolved, docTarget.rootDir, paths));
           break;
         }
         case 'saveHtmlDiagram': {
@@ -1887,8 +1986,25 @@ function bindSpecBrowserWebview(
             reply(false, undefined, 'Blocked save to protected or outside-workspace path');
             break;
           }
+          const html = String(msg.html ?? '');
+          const problem = diagramSaveProblem(
+            resolved,
+            sentDiagrams.get(normalizeFsKey(resolved)),
+            await fs.promises.readFile(resolved, 'utf8').catch(() => null),
+            html
+          );
+          if (problem) {
+            vscode.window.showErrorMessage(problem);
+            reply(false, undefined, problem);
+            break;
+          }
+          if (!(await allowLinkedWrite(resolved, docTarget.rootDir))) {
+            reply(false, undefined, `Not saved: ${rel}`);
+            break;
+          }
           markRecentlySaved(resolved);
-          await fs.promises.writeFile(resolved, String(msg.html ?? ''), 'utf8');
+          await safeWriteFile(resolved, html);
+          noteSentDiagram(resolved, html);
           vscode.window.showInformationMessage(`Saved HTML diagram: ${rel}`);
           safePostMessage(webviewPanel, { type: 'diagramSaved', relativePath: rel });
           reply(true);
@@ -2074,6 +2190,8 @@ function bindSpecBrowserWebview(
         case 'dirtyStateChanged': {
           const dirty = msg.dirty === true;
           const relPath = typeof msg.path === 'string' ? normalizeSlashes(msg.path) : '';
+          // A page leaving a file reports it clean; that says nothing about the file now shown.
+          if (!dirty && relPath && currentRelPath && relPath !== normalizeSlashes(currentRelPath)) break;
           if (dirty && relPath) {
             if (currentRelPath && relPath !== normalizeSlashes(currentRelPath)) {
               break;
@@ -2081,6 +2199,7 @@ function bindSpecBrowserWebview(
             unsavedState = {
               path: relPath,
               content: typeof msg.content === 'string' ? msg.content : null,
+              baseText: typeof msg.baseText === 'string' ? msg.baseText : null,
             };
             dirtySpecPanels.add(webviewPanel);
             // Take an active preview tab out of preview mode so single-clicking another file does not close it.
@@ -2125,9 +2244,8 @@ function bindSpecBrowserWebview(
               ) {
                 continue;
               }
-              if (input instanceof vscode.TabInputWebview && input.viewType.includes('baSpecBrowser.panel')) {
-                continue;
-              }
+              // Only tabs that switchToTab can focus are listed (no terminals or other webviews).
+              if (!isFocusableTabInput(input)) continue;
               const id = `vscode-tab:${gIdx}:${tIdx}`;
               externalTabRefs.set(id, tab);
               const uri =
@@ -2304,30 +2422,33 @@ function bindSpecBrowserWebview(
           reply(true, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? fallbackRootDir);
           break;
         case 'searchText': {
-          searchAbort?.abort();
-          const controller = new AbortController();
-          searchAbort = controller;
-          const query = String(msg.query ?? '');
-          const limit = Number(msg.limit) || 50;
-          const tree = await ensureFullWorkspaceTree(fallbackRootDir);
-          if (controller.signal.aborted) {
-            reply(true, []);
-            break;
+          const signal = searches.start(id);
+          try {
+            const query = String(msg.query ?? '');
+            const limit = Number(msg.limit) || 50;
+            const tree = await ensureFullWorkspaceTree(fallbackRootDir);
+            const files: string[] = [];
+            for (const rel of flattenTreeFiles(tree)) {
+              const target = resolvePanelPath(rel);
+              if (target) files.push(target.resolved);
+            }
+            const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
+              limit,
+              scope: msg.scope,
+              withinPath: msg.withinPath,
+              signal,
+            });
+            // A cancelled search did not finish: never report it as "no matches".
+            if (signal.aborted) reply(false, undefined, 'Search cancelled');
+            else reply(true, hits);
+          } finally {
+            searches.done(id);
           }
-          const files: string[] = [];
-          for (const rel of flattenTreeFiles(tree)) {
-            const target = resolvePanelPath(rel);
-            if (target) files.push(target.resolved);
-          }
-          const hits = await searchWorkspaceText(fallbackRootDir, files, query, {
-            limit,
-            scope: msg.scope,
-            withinPath: msg.withinPath,
-            signal: controller.signal,
-          });
-          reply(true, controller.signal.aborted ? [] : hits);
           break;
         }
+        case 'cancelSearch':
+          searches.cancel(msg.requestId);
+          break;
         case 'takePendingSearchFolder':
           reply(true, pendingSearchFolder);
           pendingSearchFolder = null;
@@ -2604,8 +2725,7 @@ function bindSpecBrowserWebview(
     disposed = true;
     const pendingUnsaved = unsavedState;
     unsavedState = null;
-    searchAbort?.abort();
-    searchAbort = null;
+    searches.abortAll();
     clearTimeout(readyFallback);
     retryQueue.clear();
     specOutboxes.delete(panelWebview);
@@ -2641,8 +2761,23 @@ function bindSpecBrowserWebview(
   });
 }
 
+interface UnsavedState {
+  path: string;
+  content: string | null;
+  /** The disk version `content` was edited from. */
+  baseText: string | null;
+}
+
+/** The tab is already gone, so text the user did not save or discard opens as an unsaved editor. */
+async function openUnsavedText(fileName: string, content: string): Promise<void> {
+  const language = path.extname(fileName).toLowerCase() === '.md' ? 'markdown' : undefined;
+  const doc = await vscode.workspace.openTextDocument({ content, ...(language ? { language } : {}) });
+  await vscode.window.showTextDocument(doc, { preview: false });
+  void vscode.window.showInformationMessage(`Your unsaved version of ${fileName} is open in a new editor.`);
+}
+
 async function promptUnsavedOnDispose(
-  unsaved: { path: string; content: string | null },
+  unsaved: UnsavedState,
   fallbackRootDir: string,
   externalFilePath?: string
 ): Promise<void> {
@@ -2654,18 +2789,40 @@ async function promptUnsavedOnDispose(
       'Save',
       'Discard'
     );
-    if (choice === 'Save') {
-      const target =
-        (externalFilePath ? resolveExternalFilePath(unsaved.path, externalFilePath) : null) ??
-        resolveWorkspacePath(unsaved.path, fallbackRootDir);
-      if (target) {
-        try {
-          await fs.promises.writeFile(target.resolved, unsaved.content, 'utf8');
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          void vscode.window.showErrorMessage(`Could not save ${fileName}: ${message}`);
-        }
+    if (choice === 'Discard') return;
+    const target =
+      (externalFilePath ? resolveExternalFilePath(unsaved.path, externalFilePath) : null) ??
+      resolveWorkspacePath(unsaved.path, fallbackRootDir);
+    if (choice !== 'Save' || !target) {
+      await openUnsavedText(fileName, unsaved.content);
+      return;
+    }
+    const disk = await fs.promises.readFile(target.resolved, 'utf8').catch(() => null);
+    if (disk !== null && disk !== unsaved.baseText && disk !== unsaved.content) {
+      const overwrite = await vscode.window.showWarningMessage(
+        `${fileName} changed on disk while you were editing it.`,
+        { modal: true, detail: 'Overwrite replaces those changes with your version.' },
+        'Overwrite',
+        'Open My Version'
+      );
+      if (overwrite !== 'Overwrite') {
+        await openUnsavedText(fileName, unsaved.content);
+        return;
       }
+    }
+    try {
+      if (
+        isProtectedConfigPath(target.resolved, target.rootDir) ||
+        !(await allowLinkedWrite(target.resolved, target.rootDir))
+      ) {
+        await openUnsavedText(fileName, unsaved.content);
+        return;
+      }
+      await safeWriteFile(target.resolved, unsaved.content);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      void vscode.window.showErrorMessage(`Could not save ${fileName}: ${message}`);
+      await openUnsavedText(fileName, unsaved.content);
     }
     return;
   }
@@ -2715,6 +2872,8 @@ const runFileOp = createFileOps({
   toRel: (abs) => toWorkspaceRelPath(vscode.Uri.file(abs), primaryRoot()),
   rootOf: (abs) => vscode.workspace.getWorkspaceFolder(vscode.Uri.file(abs))?.uri.fsPath ?? primaryRoot(),
   listWorkspaceFiles: () => listCachedWorkspaceFiles(primaryRoot()),
+  isProtected: (abs) =>
+    isProtectedConfigPath(abs, vscode.workspace.getWorkspaceFolder(vscode.Uri.file(abs))?.uri.fsPath ?? primaryRoot()),
   markOwnChange,
   afterChange: afterFileOp,
   async updateReviewedCopies(files) {
@@ -2727,7 +2886,10 @@ const runFileOp = createFileOps({
       const fixed = copy === null ? null : f.fix(copy);
       if (key && fixed !== null) entries.push({ key, text: fixed });
     }
-    if (entries.length) await reviewedCopies.setMany(entries);
+    const store = reviewedCopies;
+    return async () => {
+      if (entries.length) await store.setMany(entries);
+    };
   },
   onDelete(absPaths) {
     if (!undoHistoryStore) return;
@@ -3220,7 +3382,7 @@ async function suggestCommitMessageWorkspace(
   const repoEntries = await Promise.all(
     uniqueRepos.map(async (root) => ({
       repoRoot: root,
-      changes: await getGitWorkingChanges(gitPath, root),
+      changes: await getGitWorkingChanges(gitPath, root, '', openRepoScopes(targets, root)),
     }))
   );
   const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
@@ -3259,7 +3421,7 @@ async function commitAndPushWorkspace(
   const repoEntries = await Promise.all(
     uniqueRepos.map(async (root) => ({
       repoRoot: root,
-      changes: await getGitWorkingChanges(gitPath, root),
+      changes: await getGitWorkingChanges(gitPath, root, '', openRepoScopes(targets, root)),
     }))
   );
   const dirtyRepos = repoEntries.filter((r) => r.changes.length > 0);
@@ -3348,7 +3510,10 @@ async function commitAndPushWorkspace(
   for (let i = 0; i < dirtyRepos.length; i++) {
     const repo = dirtyRepos[i].repoRoot;
     const remoteExists = remotes[i];
-    const result = await stageCommitAndPush(gitPath, repo, message, { push: remoteExists });
+    const result = await stageCommitAndPush(gitPath, repo, message, {
+      push: remoteExists,
+      scopes: openRepoScopes(targets, repo),
+    });
     if (result.committed) {
       anyCommitted = true;
       const obj = vscodeRepos.find((r) => path.resolve(r.rootUri.fsPath) === path.resolve(repo));
@@ -3448,7 +3613,8 @@ async function discardChangesWorkspace(
       promptTitle,
       {
         modal: true,
-        detail: 'This will revert all modified files and delete all untracked files. This cannot be undone.',
+        detail:
+          'This will revert all modified files and delete all untracked files in the folders you have open. This cannot be undone.',
       },
       'Discard All Changes'
     );
@@ -3457,8 +3623,10 @@ async function discardChangesWorkspace(
     }
 
     for (const repoRoot of repoRoots) {
-      const res = await discardGitChanges(gitPath, repoRoot);
-      if (!res.discarded) return res;
+      for (const scope of openRepoScopes(targets, repoRoot)) {
+        const res = await discardGitChanges(gitPath, repoRoot, scope);
+        if (!res.discarded) return res;
+      }
     }
   }
 
@@ -3530,19 +3698,27 @@ async function getGitSetupStateWorkspace(fallbackRootDir: string): Promise<{
 async function removeWorkspaceFolderByName(dirPath?: string): Promise<void> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (folders.length === 0) return;
-  const target = dirPath?.replace(/^\/+|\/+$/g, '');
-  if (target) {
-    const idx = folders.findIndex((folder) => folder.name === target);
-    if (idx !== -1) {
-      vscode.workspace.updateWorkspaceFolders(idx, 1);
-      return;
-    }
+  let folder: vscode.WorkspaceFolder | undefined;
+  if (dirPath) {
+    // An ordinary folder that happens to carry a workspace folder's name is not that folder.
+    folder = folders[removableRootIndex(prefixedFolders().map((f) => f.prefix), dirPath)];
+  } else {
+    const picked = await vscode.window.showQuickPick(
+      folders.map((f) => ({ label: f.name, description: f.uri.fsPath, folder: f })),
+      { placeHolder: 'Choose workspace folder to remove' }
+    );
+    folder = picked?.folder;
   }
-  const picked = await vscode.window.showQuickPick(
-    folders.map((folder) => ({ label: folder.name, description: folder.uri.fsPath, folder })),
-    { placeHolder: 'Choose workspace folder to remove' }
+  if (!folder) return;
+  const choice = await vscode.window.showWarningMessage(
+    `Remove "${folder.name}" from the workspace?`,
+    { modal: true, detail: 'The folder and its files stay on disk.' },
+    'Remove Folder'
   );
-  if (picked) vscode.workspace.updateWorkspaceFolders(folders.indexOf(picked.folder), 1);
+  if (choice !== 'Remove Folder') return;
+  const key = folder.uri.toString();
+  const idx = (vscode.workspace.workspaceFolders ?? []).findIndex((f) => f.uri.toString() === key);
+  if (idx !== -1) vscode.workspace.updateWorkspaceFolders(idx, 1);
 }
 
 async function initGitFoldersWorkspace(
@@ -3661,6 +3837,7 @@ export function activate(context: vscode.ExtensionContext) {
     reviewedCopies = createReviewedCopyStore(path.join(context.storageUri.fsPath, 'reviewed-copies'));
     undoHistoryStore = createUndoHistoryStore(path.join(context.storageUri.fsPath, 'undo-history'));
     localHistoryStore = createLocalHistoryStore(path.join(context.storageUri.fsPath, 'local-history'));
+    void localHistoryStore.pruneExpired().catch(() => undefined);
   }
 
   let workspaceServicesStarted = false;
@@ -3728,6 +3905,9 @@ export function activate(context: vscode.ExtensionContext) {
   moveFollowers.add(followAccessHistory);
   context.subscriptions.push({ dispose: () => moveFollowers.delete(followAccessHistory) });
 
+  // A checkout or install can change many files at once: read only a few at a time.
+  const historyReads = createLimiter(8);
+
   // Single shared workspace file watcher + debounced batcher fanned out to all tabs and the sidebar.
   const watcherBatcher = createWorkspaceWatcherBatcher({
     debounceMs: 250,
@@ -3739,14 +3919,15 @@ export function activate(context: vscode.ExtensionContext) {
           void updateReviewedScanPath(ev.path, ev.kind === 'deleted', false);
         }
         if (ev.kind === 'deleted') {
-          void localHistoryStore?.clear(ev.path).catch(() => undefined);
+          // Snapshots of a file deleted outside stay recoverable until they expire.
+          void localHistoryStore?.retain(ev.path).catch(() => undefined);
         } else if (localHistoryStore && isLocalHistorySpecFile(ev.path)) {
           const resolved = resolveWorkspacePath(ev.path, primaryRoot());
           if (resolved) {
-            void fs.promises
-              .readFile(resolved.resolved, 'utf8')
-              .then((text) => localHistoryStore?.record(ev.path, text, 'external'))
-              .catch(() => undefined);
+            void historyReads(async () => {
+              const text = await fs.promises.readFile(resolved.resolved, 'utf8');
+              await localHistoryStore?.record(ev.path, text, 'external');
+            }).catch(() => undefined);
           }
         }
       }
@@ -4421,7 +4602,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       getFileInfo: (relativePath, docRelativePath) => callHost('getFileInfo', { relativePath, docRelativePath }),
       openExternal: (relativePath, docRelativePath) => callHost('openExternal', { relativePath, docRelativePath }),
       saveFile: (relativePath, content) => callHost('saveFile', { relativePath, content }),
-      openFile: (relativePath) => callHost('openFile', { relativePath }),
+      openFile: (relativePath, opts) => callHost('openFile', { relativePath, headingSlug: opts?.headingSlug }),
       openInNewTab: (relativePath, headingSlug, docRelativePath) =>
         callHost('openInNewTab', { relativePath, headingSlug, docRelativePath }),
       consumeInitialHeading: (relativePath) => callHost('consumeInitialHeading', { relativePath }),
@@ -4441,12 +4622,27 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       getAccessHistory: () => callHost('getAccessHistory'),
       saveAccessHistory: (entries) => callHost('saveAccessHistory', { entries }),
       getWorkspaceRoot: () => callHost('getWorkspaceRoot'),
-      searchText: (query, opts) => callHost('searchText', {
-        query,
-        limit: opts?.limit,
-        scope: opts?.scope,
-        withinPath: opts?.withinPath,
-      }),
+      // An AbortSignal cannot be posted: it stays here and a cancel message carries the request's id.
+      searchText: (query, opts) => {
+        const signal = opts?.signal;
+        const cancelled = () => new DOMException('Search cancelled', 'AbortError');
+        if (signal?.aborted) return Promise.reject(cancelled());
+        const result = callHost('searchText', {
+          query,
+          limit: opts?.limit,
+          scope: opts?.scope,
+          withinPath: opts?.withinPath,
+        });
+        if (!signal) return result;
+        const requestId = reqId;
+        const onAbort = () => {
+          vscode.postMessage({ type: 'cancelSearch', requestId });
+          pending.get(requestId)?.reject(cancelled());
+          pending.delete(requestId);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        return result.finally(() => signal.removeEventListener('abort', onAbort));
+      },
       revealFolder: (relativePath) => callHost('revealFolder', { relativePath }),
       onSettingsChanged: (cb) => {
         settingsChangedListeners.add(cb);

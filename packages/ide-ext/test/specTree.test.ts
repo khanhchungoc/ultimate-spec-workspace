@@ -11,7 +11,9 @@ import {
   resolveExternalAssetPath,
   resolveExternalFilePath,
   walkSpecTree,
+  uniqueFolderPrefixes,
 } from '../src/specTree.ts';
+import { removableRootIndex } from '../src/specTree.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -248,4 +250,15 @@ test('resolveExternalAssetPath resolves relative assets inside external folder a
   }
 });
 
+test('uniqueFolderPrefixes gives every workspace folder its own prefix', () => {
+  assert.deepEqual(uniqueFolderPrefixes(['docs', 'api']), ['docs', 'api']);
+  assert.deepEqual(uniqueFolderPrefixes(['docs', 'docs', 'docs']), ['docs', 'docs (2)', 'docs (3)']);
+  assert.deepEqual(uniqueFolderPrefixes(['docs', 'docs', 'docs (2)']), ['docs', 'docs (3)', 'docs (2)']);
+});
 
+test('only a multi-root workspace folder can be removed by path', () => {
+  assert.equal(removableRootIndex(['docs', 'api'], 'api/'), 1);
+  assert.equal(removableRootIndex(['docs', 'api'], 'docs/api'), -1);
+  // A single-folder workspace: a sub-folder with the workspace's name is just a folder.
+  assert.equal(removableRootIndex(['docs'], 'docs'), -1);
+});

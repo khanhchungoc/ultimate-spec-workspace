@@ -279,3 +279,18 @@ test('delete cancels concurrent in-flight saveWindow and leaves disk empty', asy
     assert.deepEqual(fs.readdirSync(dir), []);
   });
 });
+
+test('undo history follows a moved file, also for a load made right away', async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'spec-undo-move-'));
+  try {
+    const store = createUndoHistoryStore(dir);
+    await store.save('a.md', { entries: ['one', 'two'], index: 1 });
+    const moved = store.move('a.md', 'b.md');
+    assert.deepEqual(await store.load('b.md'), { entries: ['one', 'two'], index: 1 });
+    await moved;
+    assert.equal(await store.load('a.md'), null);
+    await store.flush();
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});

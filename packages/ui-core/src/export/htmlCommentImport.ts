@@ -344,6 +344,27 @@ export function planHtmlCommentImport(
   };
 }
 
+/** What an import would change, without the line numbers. */
+function importPlanSignature(plan: HtmlCommentImportPlan): string {
+  return JSON.stringify([
+    plan.newComments.map((c) => [c.id, c.authoredText, c.authoredReplies, c.exported.status, c.unanchoredFallback]),
+    plan.updates.map((u) => [u.commentId, u.addedReplies, u.nextStatus ?? null]),
+  ]);
+}
+
+/**
+ * Plans the import again from the text as it is now (line numbers may have moved while a dialog was
+ * open). Returns null when it would no longer do what `shown` described.
+ */
+export function rebuildHtmlCommentImport(
+  shown: HtmlCommentImportPlan,
+  currentMarkdown: string,
+  payload: ExportedDocumentPayload
+): HtmlCommentImportPlan | null {
+  const next = planHtmlCommentImport(currentMarkdown, payload);
+  return importPlanSignature(next) === importPlanSignature(shown) ? next : null;
+}
+
 /** Applies a planned HTML comment import using clean line splices (preserving untouched lines). */
 export function applyHtmlCommentImport(
   currentMarkdown: string,

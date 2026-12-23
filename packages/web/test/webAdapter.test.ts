@@ -9,6 +9,7 @@ import {
   forgetFolder,
   isReviewedCopyExpired,
   loadFolder,
+  matchFolderId,
   MAX_REVIEWED_AGE_MS,
   reviewedCopies,
   saveFolder,
@@ -957,3 +958,188 @@ test('import op creates nested folders and empty directories, renames colliding 
   );
 });
 
+test('fileOp: a folder with an unreadable part is not moved, renamed or copied', async () => {
+  const store = failingStore({ 'd/a.md': 'A', 'd/sub/b.md': 'B', 'to/x.md': 'X' }, ['d/sub']);
+  const adapter = adapterFor(store);
+  await assert.rejects(adapter.fileOp!({ op: 'rename', path: 'd', newName: 'e' }), /Cannot read everything/);
+  await assert.rejects(adapter.fileOp!({ op: 'move', paths: ['d'], targetDir: 'to' }), /Cannot read everything/);
+  await assert.rejects(adapter.fileOp!({ op: 'copy', paths: ['d'], targetDir: 'to' }), /Cannot read everything/);
+  assert.notEqual(await store.info('d/a.md'), null);
+  assert.notEqual(await store.info('d/sub/b.md'), null);
+  assert.equal(await store.info('e/a.md'), null);
+  assert.equal(await store.info('to/d/a.md'), null);
+});
+
+test('fsAccessStore.list: strict rejects a listing that stops part way', async () => {
+  const handle = {
+    name: 'root',
+    async *values() {
+      yield { name: 'a.md', kind: 'file' };
+      throw new Error('locked');
+    },
+  } as unknown as FileSystemDirectoryHandle;
+  const store = createFsAccessStore(handle);
+  assert.deepEqual(await store.list(''), [{ name: 'a.md', kind: 'file' }]);
+  await assert.rejects(store.list('', { strict: true }), /locked/);
+});
+
+test('fileOp: moving two items with the same name into one folder moves nothing', async () => {
+  const { adapter, store } = setup({ 'a/x.md': 'A', 'b/X.md': 'B', 'c/y.md': 'Y' });
+  await assert.rejects(adapter.fileOp!({ op: 'move', paths: ['a/x.md', 'b/X.md'], targetDir: 'c' }), /Two of the selected/);
+  assert.equal(await adapter.readFile('a/x.md'), 'A');
+  assert.equal(await adapter.readFile('b/X.md'), 'B');
+  assert.equal(await store.info('c/x.md'), null);
+});
+
+test('fileOp: an edit made while the link question is open is kept', async () => {
+  const files = { 'a.md': '[b](b.md)\n', 'b.md': '# B\n' };
+  const { adapter, store } = setup(files, {
+    confirm: async (req) => {
+      await store.writeBytes('a.md', new TextEncoder().encode('[b](b.md)\nagent edit\n'));
+      return req.buttons[0].id;
+    },
+  });
+  await adapter.fileOp!({ op: 'rename', path: 'b.md', newName: 'c.md' });
+  assert.equal(await adapter.readFile('a.md'), '[b](c.md)\nagent edit\n');
+});
+
+test('fileOp: renaming the open file tells the page which path it had', async () => {
+  const { adapter } = setup({ 'a.md': '# A' });
+  await adapter.openFile('a.md');
+  const seen: unknown[] = [];
+  adapter.onSwitchFile!((path, _heading, opts) => seen.push([path, opts]));
+  await adapter.fileOp!({ op: 'rename', path: 'a.md', newName: 'b.md' });
+  assert.deepEqual(seen, [['b.md', { movedFrom: 'a.md' }]]);
+});
+
+test('searchText: an aborted search rejects with AbortError and stops reading', async () => {
+  const inner = createMemoryStore(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}.md`, 'needle'])));
+  const stop = new AbortController();
+  let reads = 0;
+  const adapter = adapterFor({
+    ...inner,
+    readBytes: async (p) => {
+      reads++;
+      stop.abort();
+      return inner.readBytes(p);
+    },
+  });
+  await assert.rejects(adapter.searchText!('needle', { signal: stop.signal }), { name: 'AbortError' });
+  assert.ok(reads <= 8, `read ${reads} files`);
+});
+
+test('reviewed copies and history use the folder id, and other tabs are told', async () => {
+  const { kept, reviewedCopies } = copiesEnv({ 'memory\u0000a.md': 'first folder' });
+  const told: string[] = [];
+  const histories: string[] = [];
+  const { adapter } = setup(
+    { 'a.md': '# A' },
+    {
+      reviewedCopies,
+      workspaceKey: 'memory\u00012',
+      announceReviewed: (p) => told.push(p),
+      onReviewedElsewhere: (cb) => (cb('../x.md'), cb('a.md'), () => {}),
+      storeAccessHistory: (key) => void histories.push(key),
+    }
+  );
+  assert.equal(await adapter.getReviewedCopy!('a.md'), null);
+  await adapter.saveReviewedCopy!('a.md', 'second');
+  await adapter.deleteReviewedCopy!('a.md');
+  await adapter.saveAccessHistory!([]);
+  assert.equal(kept.get('memory\u0000a.md'), 'first folder');
+  assert.deepEqual(told, ['a.md', 'a.md']);
+  assert.deepEqual(histories, ['memory\u00012']);
+  const heard: string[] = [];
+  adapter.onReviewedCopyChanged!((p) => heard.push(p));
+  assert.deepEqual(heard, ['a.md']);
+});
+
+test('the first folder with a name keeps the bare name; a second one gets its own id', async () => {
+  const handle = (name: string, disk: string) =>
+    ({ name, disk, isSameEntry: async (o: { disk: string }) => o.disk === disk }) as unknown as FileSystemDirectoryHandle;
+  const first = handle('docs', '/a');
+  assert.deepEqual(await matchFolderId(first, []), { id: 'docs', isNew: true });
+  const known = [{ id: 'docs', handle: first }];
+  assert.deepEqual(await matchFolderId(handle('docs', '/a'), known), { id: 'docs', isNew: false });
+  assert.deepEqual(await matchFolderId(handle('docs', '/b'), known, () => 'u'), { id: 'docs\u0001u', isNew: true });
+});
+
+test('link updates keep a BOM and leave files that are not UTF-8 untouched', async () => {
+  const { adapter, store } = setup({ 'b.md': '# B\n' });
+  const bom = [0xef, 0xbb, 0xbf];
+  await store.writeBytes('bom.md', new Uint8Array([...bom, ...enc.encode('[b](b.md)\n')]));
+  const latin1 = new Uint8Array([0xe9, 0x20, ...enc.encode('[b](b.md)\n')]);
+  await store.writeBytes('latin.md', latin1);
+  await adapter.fileOp!({ op: 'rename', path: 'b.md', newName: 'c.md' });
+  assert.deepEqual([...(await store.readBytes('bom.md'))], [...bom, ...enc.encode('[b](c.md)\n')]);
+  assert.deepEqual(await store.readBytes('latin.md'), latin1);
+  await adapter.fileOp!({ op: 'copy', paths: ['latin.md'], targetDir: 'sub' });
+  assert.deepEqual(await store.readBytes('sub/latin.md'), latin1);
+});
+
+test('images with the same name in different folders get separate addresses', async () => {
+  const { adapter } = setup(
+    { 'a/logo.png': 'a', 'b/logo.png': 'b' },
+    { assetUrl: (_name, _bytes, path) => path }
+  );
+  assert.equal(await adapter.getAssetUrl!('a/logo.png'), 'a/logo.png');
+  assert.equal(await adapter.getAssetUrl!('b/logo.png'), 'b/logo.png');
+});
+
+test('a write made while the file is being read is still reported', async () => {
+  const inner = createMemoryStore({ 'a.md': 'v1' });
+  let race = true;
+  const adapter = adapterFor({
+    ...inner,
+    readBytes: async (p) => {
+      const bytes = await inner.readBytes(p);
+      if (race) {
+        race = false;
+        await inner.writeBytes(p, enc.encode('v2 longer'));
+      }
+      return bytes;
+    },
+  });
+  const seen: string[] = [];
+  adapter.onExternalChange((e) => seen.push(e.content));
+  await adapter.openFile('a.md');
+  assert.equal(await adapter.readFile('a.md'), 'v1');
+  await adapter.checkForChanges(false);
+  assert.deepEqual(seen, ['v2 longer']);
+});
+
+test('a slow sweep of closed files waits 10 times as long before the next', async () => {
+  const inner = createMemoryStore({ 'b.md': 'b' });
+  let t = 1000;
+  let stats = 0;
+  const adapter = createWebAdapter(
+    {
+      ...inner,
+      info: async (p) => {
+        stats++;
+        t += 2000;
+        return inner.info(p);
+      },
+    },
+    {
+      initialPath: '', initialHeading: null, loadSettings: () => null, storeSettings: () => {},
+      getTheme: () => 'dark', onThemeChange: () => {}, copyText: async () => {}, showingFile: () => {},
+      openTab: () => {}, openRaw: () => {}, assetUrl: (n) => n, now: () => t,
+    }
+  );
+  await adapter.listTree();
+  await adapter.checkForChanges(false);
+  t += 19000;
+  await adapter.checkForChanges(false);
+  assert.equal(stats, 1);
+  t += 1000;
+  await adapter.checkForChanges(false);
+  assert.equal(stats, 2);
+});
+
+test('getFileMtimes reports Markdown files only', async () => {
+  const { adapter, store } = setup({ 'docs/a.md': 'a', 'n.txt': 't' });
+  assert.deepEqual(await adapter.getFileMtimes!(), {
+    'docs/a.md': (await store.info('docs/a.md'))!.modifiedAt,
+  });
+});

@@ -53,7 +53,10 @@ export interface SearchPageData {
 
 export interface SearchPageHost {
   getSuggestions(query: string, opts: { withinPath?: string; scope: SearchScope }): SuggestGroup[];
-  searchText?(query: string, opts: { limit: number; scope: SearchScope; withinPath?: string }): Promise<TextHit[]>;
+  searchText?(
+    query: string,
+    opts: { limit: number; scope: SearchScope; withinPath?: string; signal?: AbortSignal }
+  ): Promise<TextHit[]>;
   getFolderChildren?(dirPath: string): readonly FileTreeNode[] | undefined;
   loadFolderChildren?(dirPath: string): Promise<readonly FileTreeNode[]>;
   onSearchScopeChange(scope: SearchScope): void;
@@ -156,7 +159,7 @@ function renderSummaryHtml(
   const trimmed = query.trim();
   if (!trimmed) return '';
   if (status === 'error') {
-    return `<p class="sb-sp-summary is-error" role="alert">Full-text search failed. File, folder, heading, and bookmark matches are still shown.</p>`;
+    return `<p class="sb-sp-summary is-error" role="alert">Full-text search failed. File, folder, and bookmark matches are still shown.</p>`;
   }
   const nonTextCount = groups
     .filter((g) => g.kind !== 'text')
@@ -486,7 +489,7 @@ export function renderSearchPageResultsHtml(
     ? sections.join('')
     : trimmed
       ? `<div class="sb-sp-empty" role="status"><p class="sb-sp-empty-title">No results for "${escapeHtml(trimmed)}"</p><p class="sb-sp-empty-hint">${emptyHintText}</p></div>`
-      : `<div class="sb-sp-empty" role="status"><p class="sb-sp-empty-title">Search your workspace</p><p class="sb-sp-empty-hint">Type to search folders, files, headings, bookmarks, and text inside documents.</p></div>`;
+      : `<div class="sb-sp-empty" role="status"><p class="sb-sp-empty-title">Search your workspace</p><p class="sb-sp-empty-hint">Type to search folders, files, bookmarks, and text inside documents.</p></div>`;
 
   return { html: bodyHtml, navItems };
 }
@@ -527,6 +530,7 @@ export function mountSearchPage(
   let navItems: SuggestRow[] = [];
   let activeIndex = -1;
   let searchSeq = 0;
+  let searchAbort: AbortController | null = null;
   let folderLoadSeq = 0;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let copyResetTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -540,9 +544,9 @@ export function mountSearchPage(
     `</div>` +
     `<div class="sb-sp-controls">` +
     `<div class="sb-sp-input-wrap">` +
-    `<label for="${inputId}" class="visually-hidden">Search folders, files, headings, bookmarks, or text</label>` +
+    `<label for="${inputId}" class="visually-hidden">Search folders, files, bookmarks, or text</label>` +
     `<span class="sb-sp-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
-    `<input id="${inputId}" type="search" class="sb-sp-input" placeholder="Search folders, files, headings, bookmarks, or text…" autocomplete="off" spellcheck="false" />` +
+    `<input id="${inputId}" type="search" class="sb-sp-input" placeholder="Search folders, files, bookmarks, or text…" autocomplete="off" spellcheck="false" />` +
     `<button type="button" class="sb-sp-clear" data-sp-clear aria-label="Clear search" title="Clear" hidden>×</button>` +
     `</div>` +
     `<div class="sb-sp-scope-slot"></div>` +
@@ -587,6 +591,8 @@ export function mountSearchPage(
       clearTimeout(searchTimer);
       searchTimer = null;
     }
+    searchAbort?.abort();
+    searchAbort = null;
     searchSeq++;
   }
 
@@ -600,7 +606,42 @@ export function mountSearchPage(
     };
   }
 
+  const FOCUS_ATTRS = [
+    'data-sp-tab',
+    'data-toggle-section',
+    'data-scope-toggle',
+    'data-toggle-text-file',
+    'data-toggle-dir-key',
+    'data-sp-idx',
+    'data-open-text-file',
+    'data-expand-text-file',
+    'data-copy-path',
+    'data-folder-path',
+    'data-recent-query',
+  ];
+
+  /** A redraw replaces the controls: focus the equivalent of the focused one, else the search box. */
+  function keepFocus(): () => void {
+    const focused = container.ownerDocument?.activeElement as HTMLElement | null | undefined;
+    if (!focused || focused === inputEl || !container.contains(focused)) return () => {};
+    const attr = FOCUS_ATTRS.find((name) => focused.getAttribute(name) !== null);
+    const value = attr ? focused.getAttribute(attr) : null;
+    const selector = attr ? `[${attr}]` : '.sb-addr-within-back';
+    const matches = () =>
+      Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+        (node) => !attr || node.getAttribute(attr) === value
+      );
+    // The same path can have two copy buttons (file header and row): keep the same one.
+    const nth = Math.max(0, matches().indexOf(focused));
+    return () => {
+      // Untouched controls keep their focus.
+      if (container.contains(focused)) return;
+      (matches()[nth] ?? inputEl).focus({ preventScroll: true });
+    };
+  }
+
   function render() {
+    const restoreFocus = keepFocus();
     clearBtn.hidden = query.length === 0;
     scopeSlot.innerHTML = renderScopeSwitchHtml(currentData.searchScope);
     withinSlot.innerHTML = renderWithinBannerHtml(withinPath);
@@ -640,6 +681,7 @@ export function mountSearchPage(
     navItems = rendered.navItems;
     if (activeIndex >= navItems.length) activeIndex = navItems.length - 1;
     resultsEl.innerHTML = rendered.html;
+    restoreFocus();
   }
 
   function runSearch(immediate = false) {
@@ -664,7 +706,9 @@ export function mountSearchPage(
 
     const execute = () => {
       searchTimer = null;
-      host.searchText!(trimmed, { limit: FULL_SEARCH_TEXT_LIMIT, scope, withinPath: within }).then(
+      searchAbort = new AbortController();
+      const { signal } = searchAbort;
+      host.searchText!(trimmed, { limit: FULL_SEARCH_TEXT_LIMIT, scope, withinPath: within, signal }).then(
         (hits) => {
           if (destroyed || seq !== searchSeq) return;
           rawTextHits = hits;
@@ -673,8 +717,9 @@ export function mountSearchPage(
           status = 'complete';
           render();
         },
-        () => {
-          if (destroyed || seq !== searchSeq) return;
+        (err: unknown) => {
+          // A cancelled search is neither a failure nor an empty result.
+          if (destroyed || seq !== searchSeq || (err as Error)?.name === 'AbortError') return;
           status = 'error';
           render();
         }

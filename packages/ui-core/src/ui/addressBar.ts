@@ -33,7 +33,7 @@ export type { FolderBrowseOptions, SearchStatus, SuggestRow };
 
 export interface AddressBarHost {
   getSuggestions(query: string): SuggestGroup[];
-  searchText?(query: string): Promise<SuggestGroup[]>;
+  searchText?(query: string, opts?: { signal?: AbortSignal }): Promise<SuggestGroup[]>;
   /** Direct children of a folder for inline browsing in search results (omit to disable folder expansion). */
   getFolderChildren?(dirPath: string): readonly FileTreeNode[] | undefined;
   /** Load direct children for a lazy folder when expanded in search results. */
@@ -183,8 +183,8 @@ export function renderSuggestionsHtml(
   const sections = buildSuggestSections(groups, opts.expanded, opts.folderBrowse);
   if (sections.length === 0 && status !== 'searching') {
     return !query.trim()
-      ? '<div class="sb-addr-empty" role="status">Type to search files, headings, or bookmarks, or enter a path…</div>'
-      : '<div class="sb-addr-empty" role="status">No matching files, headings, or bookmarks.</div>';
+      ? '<div class="sb-addr-empty" role="status">Type to search files or bookmarks, or enter a path…</div>'
+      : '<div class="sb-addr-empty" role="status">No matching files or bookmarks.</div>';
   }
 
   let flatIdx = 0;
@@ -328,7 +328,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `${homeHtml}` +
     `<div class="sb-addr-field">` +
     `<span class="sb-addr-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
-    `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, headings, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
+    `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
     `<span class="sb-addr-hint-slot">` +
     `<kbd class="sb-addr-shortcut" aria-hidden="true">Ctrl+L</kbd>` +
     `<button type="button" class="sb-addr-copy" aria-label="Copy address" title="Copy address" hidden>${iconSvg('copy', 14)}</button>` +
@@ -365,6 +365,7 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   let searchSeq = 0;
+  let searchAbort: AbortController | null = null;
   let status: SearchStatus = 'idle';
   let selectOnMouseUp = false;
   const recentQueries: string[] = [];
@@ -407,6 +408,8 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       clearTimeout(searchTimer);
       searchTimer = null;
     }
+    searchAbort?.abort();
+    searchAbort = null;
     searchSeq++;
   }
 
@@ -552,15 +555,17 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
       renderDropdown();
       searchTimer = setTimeout(() => {
         searchTimer = null;
-        host.searchText!(trimmed).then(
+        searchAbort = new AbortController();
+        host.searchText!(trimmed, { signal: searchAbort.signal }).then(
           (extra) => {
             if (!isOpen || seq !== searchSeq) return;
             asyncGroups = extra;
             status = 'complete';
             renderDropdown();
           },
-          () => {
-            if (!isOpen || seq !== searchSeq) return;
+          (err: unknown) => {
+            // A cancelled search is neither a failure nor an empty result.
+            if (!isOpen || seq !== searchSeq || (err as Error)?.name === 'AbortError') return;
             status = 'error';
             renderDropdown();
           }

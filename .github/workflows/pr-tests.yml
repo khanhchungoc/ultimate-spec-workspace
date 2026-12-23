@@ -22,6 +22,8 @@ jobs:
 
       - run: npm ci
       - run: node --test scripts/run-scoped-tests.test.mjs
+      - name: Type-check all packages
+        run: npm run typecheck
 
       - name: Plan scoped tests
         id: plan

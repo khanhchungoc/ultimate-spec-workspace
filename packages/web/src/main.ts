@@ -2,7 +2,15 @@ import { mountSpecBrowser, showConfirmDialog } from '../../ui-core/src/index.ts'
 import { createFsAccessStore } from './fsAccessStore.ts';
 import { createWebAdapter, type WebHostEnv } from './webAdapter.ts';
 import { createWebOpenTabs } from './openTabs.ts';
-import { forgetFolder, loadFolder, reviewedCopies, saveFolder } from './savedFolder.ts';
+import { createRescanner } from './rescanner.ts';
+import {
+  folderId,
+  forgetAllFolders,
+  forgetFolder,
+  loadFolder,
+  reviewedCopies,
+  saveFolder,
+} from './savedFolder.ts';
 
 const SETTINGS_KEY = 'ultimate-spec-browser.settings';
 const ACCESS_HISTORY_PREFIX = 'sb-access-history:';
@@ -41,7 +49,8 @@ function blobUrl(name: string, bytes: Uint8Array, rawTab = false): string {
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const assetUrls = new Map<string, string>();
 
-function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
+async function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
+  const workspaceKey = await folderId(folder);
   startEl.hidden = true;
   appEl.hidden = false;
   const { path, heading } = readAddress();
@@ -49,6 +58,7 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
     initialPath: path,
     initialHeading: heading,
     readOnly,
+    workspaceKey,
     loadSettings: () => {
       try {
         return localStorage.getItem(SETTINGS_KEY);
@@ -90,7 +100,7 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
         // Private window or blocked storage.
       }
     },
-    forgetFolder,
+    forgetFolder: forgetAllFolders,
     getTheme: () => (dark.matches ? 'dark' : 'light'),
     onThemeChange: (cb) => dark.addEventListener('change', () => cb(dark.matches ? 'dark' : 'light')),
     copyText: (text) => navigator.clipboard.writeText(text),
@@ -107,6 +117,9 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
     switchToTab: (tabId) => openTabs.switchToTab(tabId),
     closeTab: (tabId) => openTabs.closeTab(tabId),
     onDirtyChange: (path, dirty) => openTabs.setDirty(path, dirty),
+    onOpenTabsChanged: (cb) => openTabs.onChanged(cb),
+    announceReviewed: (file) => openTabs.announceReviewed(file),
+    onReviewedElsewhere: (cb) => openTabs.onReviewed(cb),
     openRaw: (name, bytes) => {
       const url = blobUrl(name, bytes, true);
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -117,12 +130,12 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
       if (!/^(?:https?:\/\/|mailto:)/i.test(trimmed)) return;
       window.open(trimmed, '_blank', 'noopener,noreferrer');
     },
-    assetUrl: (name, bytes) => {
-      // One live address per file name; the old one is released.
-      const old = assetUrls.get(name);
+    assetUrl: (name, bytes, file) => {
+      // One live address per file path; the old one is released.
+      const old = assetUrls.get(file);
       if (old) URL.revokeObjectURL(old);
       const url = blobUrl(name, bytes);
-      assetUrls.set(name, url);
+      assetUrls.set(file, url);
       return url;
     },
     reviewedCopies,
@@ -172,6 +185,14 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
   };
   const openTabs = createWebOpenTabs({
     onNavigate: (path) => adapter.navigate(path, null),
+    scope: workspaceKey,
+    onNotice: (message) => {
+      void showConfirmDialog(appEl, {
+        title: 'Open in another tab',
+        message,
+        buttons: [{ id: 'ok', label: 'OK', primary: true }],
+      });
+    },
   });
   window.addEventListener('pagehide', () => openTabs.destroy());
   const adapter = createWebAdapter(createFsAccessStore(folder), env);
@@ -183,24 +204,21 @@ function startBrowser(folder: FileSystemDirectoryHandle, readOnly = false) {
   });
   // Browsers cannot watch files. The open file is checked every 2 seconds while
   // the page is visible (agents edit it beside the browser); the whole file list
-  // when the tab comes back and every 20 seconds, as large folders are slow to re-read.
-  let checking = false;
-  const check = async (withTree: boolean) => {
-    if (checking || document.visibilityState !== 'visible') return;
-    checking = true;
-    try {
-      await adapter.checkForChanges(withTree);
-    } catch (err) {
-      console.warn('Could not check the folder for changes', err);
-    } finally {
-      checking = false;
-    }
-  };
-  window.addEventListener('focus', () => void check(true));
-  document.addEventListener('visibilitychange', () => void check(true));
-  setInterval(() => void check(false), 2000);
-  // The file list too, now and then, so links to moved files follow while the page stays in view.
-  setInterval(() => void check(true), 20000);
+  // when the tab comes back and every 20 seconds or more, as large folders are slow to re-read.
+  const rescanner = createRescanner({
+    check: async (withTree) => {
+      try {
+        await adapter.checkForChanges(withTree);
+      } catch (err) {
+        console.warn('Could not check the folder for changes', err);
+      }
+    },
+    isVisible: () => document.visibilityState === 'visible',
+    treeEveryMs: 20000,
+  });
+  window.addEventListener('focus', () => void rescanner.request());
+  document.addEventListener('visibilitychange', () => void rescanner.request());
+  setInterval(() => void rescanner.tick(), 2000);
 }
 
 function isPermissionOrSecurityError(err: unknown): boolean {
@@ -214,7 +232,7 @@ async function useFolder(folder: FileSystemDirectoryHandle, readOnlyFallback = f
       const rw = await folder.requestPermission({ mode: 'readwrite' });
       if (rw === 'granted') {
         await saveFolder(folder);
-        startBrowser(folder, false);
+        await startBrowser(folder, false);
         return;
       }
     } catch (err) {
@@ -228,7 +246,7 @@ async function useFolder(folder: FileSystemDirectoryHandle, readOnlyFallback = f
     return;
   }
   await saveFolder(folder);
-  startBrowser(folder, true);
+  await startBrowser(folder, true);
 }
 
 async function showStart() {
@@ -264,7 +282,7 @@ async function showStart() {
   // Another tab of this site may already have permission: open straight away.
   try {
     if ((await saved.queryPermission({ mode: 'readwrite' })) === 'granted') {
-      startBrowser(saved, false);
+      await startBrowser(saved, false);
       return;
     }
   } catch {
@@ -272,7 +290,7 @@ async function showStart() {
   }
   try {
     if ((await saved.queryPermission({ mode: 'read' })) === 'granted') {
-      startBrowser(saved, true);
+      await startBrowser(saved, true);
       return;
     }
   } catch {

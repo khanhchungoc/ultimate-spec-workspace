@@ -158,3 +158,34 @@ export async function mountBinaryPreview(
     },
   };
 }
+
+/**
+ * Mounts a preview into `parent` through a holder element of its own, so a slow load that is no
+ * longer wanted cannot write over (or later clear) the document that replaced it. Returns null
+ * when `isCurrent()` is false by the time the preview is ready.
+ */
+export async function mountCurrentBinaryPreview(
+  parent: HTMLElement,
+  ctx: PreviewContext,
+  isCurrent: () => boolean
+): Promise<PreviewMountHandle | null> {
+  const holder = (parent.ownerDocument ?? globalThis.document).createElement('div');
+  parent.innerHTML = '';
+  parent.appendChild(holder);
+  const handle = await mountBinaryPreview(holder, ctx);
+  if (!isCurrent()) {
+    handle.destroy();
+    holder.remove();
+    return null;
+  }
+  // Styles expect the preview to be a direct child of the document element: drop the holder.
+  const nodes = Array.from(holder.childNodes);
+  holder.replaceWith(...nodes);
+  return {
+    destroy: () => {
+      handle.destroy();
+      nodes.forEach((node) => node.remove());
+    },
+    setReviewMode: handle.setReviewMode,
+  };
+}

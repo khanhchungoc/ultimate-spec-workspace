@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { parseSpecBlocks, type SpecBlock } from '../markdown/parser.ts';
 import {
   escapeHtml,
@@ -15,7 +16,7 @@ import {
   buildUltimateDiagramHtml,
   detectUltimateDiagram,
 } from '../diagrams/ultimateDiagram/renderer.ts';
-import { injectSandboxCsp } from '../diagrams/htmlPreview.ts';
+import { injectSandboxCsp, stampScriptNonce } from '../diagrams/htmlPreview.ts';
 import { EXPORT_CHROME_CSS } from './exportStyles.ts';
 import { buildExportViewerScript } from './exportViewerScript.ts';
 import {
@@ -114,11 +115,9 @@ function injectViewOnlyDiagramCss(diagramHtml: string): string {
   } else {
     out = `${VIEW_ONLY_IFRAME_CSS}${out}`;
   }
-  if (/<\/body>/i.test(out)) {
-    out = out.replace(/<\/body>/i, `${VIEW_ONLY_IFRAME_SCRIPT}</body>`);
-  } else {
-    out = `${out}${VIEW_ONLY_IFRAME_SCRIPT}`;
-  }
+  // The last `</body>`: diagram scripts hold that text inside string literals.
+  const bodyEnd = out.toLowerCase().lastIndexOf('</body>');
+  out = bodyEnd < 0 ? out + VIEW_ONLY_IFRAME_SCRIPT : out.slice(0, bodyEnd) + VIEW_ONLY_IFRAME_SCRIPT + out.slice(bodyEnd);
   return out;
 }
 
@@ -126,6 +125,59 @@ function escapeSrcdocAttr(html: string): string {
   return html
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;');
+}
+
+interface ExportScriptPolicy {
+  /** Stamped on the viewer script and on every diagram script. */
+  nonce: string;
+  /** Source text of the diagrams' `onclick="..."`-style handlers; the CSP allows each by hash. */
+  handlers: Set<string>;
+}
+
+const toBase64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
+
+/** `srcdoc` frames inherit the page CSP, so each diagram script must be allowed by it. */
+function allowDiagramScripts(html: string, policy: ExportScriptPolicy): string {
+  if (typeof DOMParser !== 'undefined') {
+    for (const el of new DOMParser().parseFromString(html, 'text/html').querySelectorAll('*')) {
+      for (const attr of el.attributes) if (attr.name.startsWith('on')) policy.handlers.add(attr.value);
+    }
+  }
+  return stampScriptNonce(html, policy.nonce);
+}
+
+async function buildExportCsp(policy: ExportScriptPolicy): Promise<string> {
+  const hashes = await Promise.all(
+    [...policy.handlers].map(async (source) => {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source.replace(/\r\n?/g, '\n')));
+      return `'sha256-${toBase64(new Uint8Array(digest))}'`;
+    })
+  );
+  const handlerSources = hashes.length ? ` 'unsafe-hashes' ${hashes.join(' ')}` : '';
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${policy.nonce}'${handlerSources}`,
+    "style-src 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: file: https: http:",
+    "media-src 'self' data: blob: file: https: http:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+/** DOMPurify's default address rule, plus `file:` links to this computer (never to a network host). */
+const EXPORT_URI_RE =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/(?:localhost)?\/(?!\/)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+
+/** Second layer over the renderer's own escaping. Without a DOM (unit tests) the CSP stands alone. */
+function sanitizeExportBody(html: string): string {
+  if (typeof window === 'undefined' || typeof DOMPurify.sanitize !== 'function') return html;
+  return DOMPurify.sanitize(html, {
+    ADD_ATTR: ['contenteditable', 'loading', 'spellcheck', 'target'],
+    ALLOWED_URI_REGEXP: EXPORT_URI_RE,
+  });
 }
 
 function stripHtmlTags(html: string): string {
@@ -178,7 +230,8 @@ function buildDiagramCardHtml(
 
 async function renderExportDiagramBlock(
   descriptor: DiagramDescriptor,
-  options: ExportMarkdownOptions
+  options: ExportMarkdownOptions,
+  policy: ExportScriptPolicy
 ): Promise<{ html: string; counted: boolean }> {
   if (descriptor.kind === 'drawio' || descriptor.kind === 'bpmn' || descriptor.kind === 'dmn') {
     const label = descriptor.kind.toUpperCase();
@@ -207,7 +260,7 @@ async function renderExportDiagramBlock(
         ),
       };
     }
-    const viewOnlyHtml = injectViewOnlyDiagramCss(injectSandboxCsp(rawHtml));
+    const viewOnlyHtml = allowDiagramScripts(injectViewOnlyDiagramCss(injectSandboxCsp(rawHtml)), policy);
     return {
       counted: true,
       html: buildDiagramCardHtml(
@@ -244,7 +297,7 @@ async function renderExportDiagramBlock(
         title: descriptor.title,
         theme: 'light',
       });
-      const viewOnlyHtml = injectViewOnlyDiagramCss(injectSandboxCsp(built.html));
+      const viewOnlyHtml = allowDiagramScripts(injectViewOnlyDiagramCss(injectSandboxCsp(built.html)), policy);
       return {
         counted: true,
         html: buildDiagramCardHtml(
@@ -402,6 +455,7 @@ export async function exportMarkdownToHtml(
   const blockIdToMeta = new Map<string, { heading: string; snippet: string; type: string }>();
   const renderedParts: string[] = [];
 
+  const policy: ExportScriptPolicy = { nonce: toBase64(crypto.getRandomValues(new Uint8Array(16))), handlers: new Set() };
   let exportIdx = 0;
   let currentHeading = '';
   let diagramCount = 0;
@@ -428,7 +482,7 @@ export async function exportMarkdownToHtml(
     }
 
     if (diagramDescriptor) {
-      const renderedDiagram = await renderExportDiagramBlock(diagramDescriptor, options);
+      const renderedDiagram = await renderExportDiagramBlock(diagramDescriptor, options, policy);
       innerHtml = renderedDiagram.html;
       if (renderedDiagram.counted) diagramCount += 1;
     } else if (block.type === 'frontmatter') {
@@ -443,6 +497,8 @@ export async function exportMarkdownToHtml(
     innerHtml = await inlineLocalImages(innerHtml, options.resolveImageDataUrl);
 
     const snippet = stripHtmlTags(innerHtml).slice(0, 90);
+    // Diagram cards are left alone: sanitising would remove their sandboxed frames.
+    if (!diagramDescriptor) innerHtml = sanitizeExportBody(innerHtml);
     blockIdToExportIndex.set(block.id, exportIdx);
     blockIdToMeta.set(block.id, { heading: currentHeading, snippet, type: block.type });
 
@@ -477,10 +533,13 @@ export async function exportMarkdownToHtml(
   const safeLoadedCss = (options.loadedCss ?? '').replace(/<\/style>/gi, '<\\/style>');
   const safeChromeCss = EXPORT_CHROME_CSS.replace(/<\/style>/gi, '<\\/style>');
 
+  const csp = await buildExportCsp(policy);
+
   const html = `<!doctype html>
 <html lang="en" data-theme="light" data-theme-source="user" data-contrast="standard" data-font="inter" data-code-font="open-mono" data-font-size="medium">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(docTitle)} — Spec Review</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -543,7 +602,7 @@ export async function exportMarkdownToHtml(
   <div class="sb-exp-toast" id="sb-exp-toast" role="status" aria-live="polite" hidden></div>
 
   <script id="${EXPORT_PAYLOAD_SCRIPT_ID}" type="application/json">${payloadJson}</script>
-  <script>${viewerScript}</script>
+  <script nonce="${policy.nonce}">${viewerScript}</script>
 </body>
 </html>`;
 

@@ -11,7 +11,7 @@ import {
   REPO_BLOAT_BYTES,
   renderBloatGuardrailHtml,
 } from '../src/previews/previewTypes.ts';
-import { mountBinaryPreview } from '../src/previews/previewRouter.ts';
+import { mountBinaryPreview, mountCurrentBinaryPreview } from '../src/previews/previewRouter.ts';
 
 function createSimpleDoc() {
   class SimpleEl {
@@ -409,4 +409,50 @@ test('loadBinaryPreviewBytes prefers getAssetUrl + fetch, falls back to readBina
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('mountCurrentBinaryPreview: a stale preview leaves the newer document alone', async () => {
+  const makeEl = (): any => ({
+    childNodes: [] as any[],
+    parent: null as any,
+    ownerDocument: { createElement: () => makeEl() },
+    addEventListener() {},
+    set innerHTML(_v: string) {
+      this.childNodes = [];
+    },
+    appendChild(child: any) {
+      child.parent = this;
+      this.childNodes.push(child);
+      return child;
+    },
+    remove() {
+      if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((c: any) => c !== this);
+    },
+    replaceWith(...nodes: any[]) {
+      const at = this.parent.childNodes.indexOf(this);
+      if (at < 0) return;
+      nodes.forEach((n) => (n.parent = this.parent));
+      this.parent.childNodes.splice(at, 1, ...nodes);
+    },
+  });
+  const docEl = makeEl();
+  const newer = makeEl();
+  let release: (info: any) => void = () => {};
+  // Too large on purpose: the router then draws its own panel, with no preview module involved.
+  const ctx = {
+    relativePath: 'big.pdf',
+    maxPreviewBytes: 1,
+    getFileInfo: () => new Promise((resolve) => (release = resolve)),
+    onOpenExternal: () => {},
+  } as any;
+  let current = true;
+  const pending = mountCurrentBinaryPreview(docEl, ctx, () => current);
+  // The user opens another document while the preview is still loading.
+  current = false;
+  docEl.innerHTML = '';
+  docEl.appendChild(newer);
+  ctx.maxPreviewBytes = 1;
+  release({ name: 'big.pdf', size: 10, modifiedAt: '' });
+  assert.equal(await pending, null);
+  assert.deepEqual(docEl.childNodes, [newer]);
 });

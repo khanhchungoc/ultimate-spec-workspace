@@ -15,50 +15,10 @@ const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
 import { escapeHtml } from './escapeHtml.ts';
 export { escapeHtml };
+import { isSafeLocalFileUrl, sanitizeLinkHref } from './linkSafety.ts';
+export { isSafeLocalFileUrl, sanitizeLinkHref };
 
-const ALLOWED_LINK_SCHEMES = new Set(['https', 'http', 'mailto', 'tel']);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)(?:;[^,]*)?,/i;
-
-/**
- * True for local `file:///` (or `file://localhost/`) URIs with a non-empty file path.
- * Rejects remote UNC hosts (`file://server/share/...`, `file:////server/share/...`).
- */
-export function isSafeLocalFileUrl(url: string): boolean {
-  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
-  if (!/^file:\/\//i.test(cleaned)) return false;
-  try {
-    const parsed = new URL(cleaned);
-    if (parsed.protocol !== 'file:') return false;
-    const host = parsed.hostname.toLowerCase();
-    if (host !== '' && host !== 'localhost') return false;
-    if (parsed.pathname.startsWith('//') || parsed.pathname.length <= 1) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Sanitizes a link href: allows `https:`, `http:`, `mailto:`, `tel:`, safe local
- * `file:///` paths, or relative/fragment paths (no scheme before the first `/`, `?`, or `#`).
- * Rejects protocol-relative URLs (`//...`) and dangerous schemes (`javascript:`, `vbscript:`, `data:`, remote `file://host/...`) with `#`.
- */
-export function sanitizeLinkHref(url: string): string {
-  const cleaned = url.replace(/[\u0000-\u001F\u007F]+/g, '').trim();
-  if (!cleaned || /^[/\\]{2}/.test(cleaned)) return '#';
-  const beforeSep = cleaned.split(/[/?#]/, 1)[0];
-  const colonIdx = beforeSep.indexOf(':');
-  if (colonIdx !== -1) {
-    const scheme = beforeSep.slice(0, colonIdx).trim().toLowerCase();
-    if (scheme === 'file') {
-      return isSafeLocalFileUrl(cleaned) ? cleaned : '#';
-    }
-    if (!ALLOWED_LINK_SCHEMES.has(scheme)) {
-      return '#';
-    }
-  }
-  return cleaned;
-}
 
 /**
  * Sanitizes an image src: allows `https:`, `http:`, safe raster `data:image/*`
@@ -220,12 +180,26 @@ export function renderInlineMarkdown(
   linkDefinitions?: LinkDefinitions
 ): string {
   const codeSpans: string[] = [];
-  let out = escapeHtml(text);
-  // CommonMark code spans: a backtick run closes only on a run of the same length (`` `a` `` keeps inner backticks).
-  out = out.replace(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks: string, raw: string) => {
-    const inner = /^ [\s\S]* $/.test(raw) && raw.trim() ? raw.slice(1, -1) : raw;
-    const idx = codeSpans.push(`<code>${inner}</code>`) - 1;
+  const spanSources: string[] = [];
+  /** Hides a produced tag from later rules; `source` is the text it replaced. */
+  const stash = (html: string, source: string): string => {
+    const idx = codeSpans.push(html) - 1;
+    spanSources[idx] = unstash(source);
     return `\u0000CODE${idx}\u0000`;
+  };
+  const unstash = (value: string): string =>
+    value.replace(/\u0000CODE(\d+)\u0000/g, (_, idx: string) => spanSources[Number(idx)] ?? '');
+  const link = (openTag: string, label: string): string => `${stash(openTag, '')}${label}${stash('</a>', '')}`;
+  /** Attribute value from already-escaped text: placeholders go back to plain text, never to tags. */
+  const attr = (value: string): string =>
+    unstash(value).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const image = (src: string, alt: string): string => `<img src="${attr(src)}" alt="${attr(alt)}" class="spec-inline-img" />`;
+  // NUL is reserved for the placeholders.
+  let out = escapeHtml(text.replace(/\u0000/g, ''));
+  // CommonMark code spans: a backtick run closes only on a run of the same length (`` `a` `` keeps inner backticks).
+  out = out.replace(/(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (full, _ticks: string, raw: string) => {
+    const inner = /^ [\s\S]* $/.test(raw) && raw.trim() ? raw.slice(1, -1) : raw;
+    return stash(`<code>${inner}</code>`, full);
   });
   if (allowLineBreakTag) {
     out = out.replace(/&lt;br\s*\/?&gt;/gi, '<br>');
@@ -242,7 +216,7 @@ export function renderInlineMarkdown(
         'i'
       ).exec(rawAttrs);
       if (!m) return '';
-      return decodeAttr(m[1] ?? m[2] ?? m[3] ?? '').trim();
+      return decodeAttr(unstash(m[1] ?? m[2] ?? m[3] ?? '')).trim();
     };
     const rawSrc = getAttr('src');
     const safeSrc = sanitizeImageSrc(rawSrc);
@@ -265,21 +239,16 @@ export function renderInlineMarkdown(
       `data-raw-src="${escapedSrc}"`,
       `data-img-html="1"`,
     ];
-    const idx = codeSpans.push(`<img ${attrs.join(' ')} />`) - 1;
-    return `\u0000CODE${idx}\u0000`;
+    return stash(`<img ${attrs.join(' ')} />`, full);
   });
   // Autolinks: <https://...>, <http://...>, <mailto:...> (stored as placeholders so *, ~, [] don't mutate URLs)
   out = out.replace(/&lt;((?:https?:\/\/|mailto:)(?:(?!&lt;|&gt;)\S)+)&gt;/gi, (_m, rawHref: string) => {
     const safeHref = escapeHtml(sanitizeLinkHref(rawHref.replace(/&amp;/g, '&')));
-    const idx = codeSpans.push(`<a href="${safeHref}" data-spec-link="true">${rawHref}</a>`) - 1;
-    return `\u0000CODE${idx}\u0000`;
+    return stash(`<a href="${safeHref}" data-spec-link="true">${rawHref}</a>`, rawHref);
   });
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
   out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt: string, rawSrc: string) => {
-    const safeSrc = sanitizeImageSrc(rawSrc);
-    return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
+    const safeSrc = sanitizeImageSrc(unstash(rawSrc));
+    return safeSrc ? stash(image(safeSrc, alt), _m) : alt;
   });
   if (linkDefinitions) {
     out = out.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (full, alt: string, rawRef: string) => {
@@ -287,12 +256,12 @@ export function renderInlineMarkdown(
       const def = Object.hasOwn(linkDefinitions, key) ? linkDefinitions[key] : undefined;
       if (!def) return full;
       const safeSrc = escapeHtml(sanitizeImageSrc(def.url));
-      return safeSrc ? `<img src="${safeSrc}" alt="${alt}" class="spec-inline-img" />` : alt;
+      return safeSrc ? stash(image(safeSrc, alt), full) : alt;
     });
   }
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, rawHref: string) => {
-    const safeHref = sanitizeLinkHref(rawHref);
-    return `<a href="${safeHref}" data-spec-link="true">${label}</a>`;
+    const safeHref = attr(sanitizeLinkHref(unstash(rawHref)));
+    return link(`<a href="${safeHref}" data-spec-link="true">`, label);
   });
   if (linkDefinitions) {
     const lookupRef = (rawKey: string) => {
@@ -306,16 +275,19 @@ export function renderInlineMarkdown(
       if (!def) return full;
       const safeHref = escapeHtml(sanitizeLinkHref(def.url));
       const titleAttr = def.title ? ` title="${escapeHtml(def.title)}"` : '';
-      return `<a href="${safeHref}"${titleAttr} data-spec-link="true">${label}</a>`;
+      return link(`<a href="${safeHref}"${titleAttr} data-spec-link="true">`, label);
     });
     out = out.replace(/\[([^\]]+)\](?![(\[])/g, (full, rawRef: string) => {
       const def = lookupRef(rawRef);
       if (!def) return full;
       const safeHref = escapeHtml(sanitizeLinkHref(def.url));
       const titleAttr = def.title ? ` title="${escapeHtml(def.title)}"` : '';
-      return `<a href="${safeHref}"${titleAttr} data-spec-link="true">${rawRef}</a>`;
+      return link(`<a href="${safeHref}"${titleAttr} data-spec-link="true">`, rawRef);
     });
   }
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, idx: string) => codeSpans[Number(idx)] ?? '');
   return out;
 }

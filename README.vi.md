@@ -124,7 +124,7 @@ Các loại khác sẽ mở bằng trình xem thông thường của trình so�
 | **Phù hợp nhất cho** | Làm việc hằng ngày cạnh khung chat AI | Xem nhanh mà không cần cài đặt gì |
 | **Tệp của bạn** | Thư mục đang mở trong trình soạn thảo | Một thư mục bạn chọn trong Chrome hoặc Edge trên máy tính |
 | **Lịch sử phiên bản** | Có | Không |
-| **Di chuyển và đổi tên tệp** | Có, liên kết tự cập nhật | Không |
+| **Di chuyển và đổi tên tệp** | Có, liên kết tự cập nhật | Có, liên kết tự cập nhật |
 | **Quyền riêng tư** | Tệp ở lại trong thư mục của bạn | Tệp ở lại trên máy tính; không tải lên bất cứ thứ gì |
 
 Để dùng phiên bản trình duyệt, mở [ứng dụng web](https://khanhchungoc.github.io/ultimate-spec-workspace/), chọn thư mục của bạn và duyệt.

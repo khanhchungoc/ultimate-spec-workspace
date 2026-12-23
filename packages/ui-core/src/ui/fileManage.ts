@@ -258,6 +258,8 @@ export interface FileManageController {
   handleClick(e: MouseEvent): boolean;
   /** True while a name is being typed (the tree must not re-render). */
   isEditing(): boolean;
+  /** Keyboard focus moved to a row: select it, unless it is already part of the selection. */
+  selectRow(target: EventTarget | null): void;
   /** Run a context menu action (used by VS Code's native `webview/context` commands). */
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
@@ -291,6 +293,9 @@ function crumbRowOf(target: EventTarget | null): Row | null {
 function menuRowOf(target: EventTarget | null): Row | null {
   return rowOf(target) ?? crumbRowOf(target);
 }
+
+/** The folder is one the user added to the workspace (the host marks its tree node). */
+const isWorkspaceRoot = (row: Row) => row.el.dataset.workspaceRoot !== undefined;
 
 const targetDirOf = (row: Row | null) => (row ? (row.isDir ? row.path : parentDir(row.path)) : '');
 
@@ -445,9 +450,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   // ---- selection ------------------------------------------------------------
 
-  const visibleRows = (): Row[] =>
+  const visibleRows = (root: HTMLElement = treeEl): Row[] =>
     Array.from(
-      treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]')
+      root.querySelectorAll<HTMLElement>('.sb-tree-item[data-toggle-dir], .sb-tree-item[data-open-path]')
     ).map((el) => rowOf(el) as Row);
 
   function select(paths: string[]) {
@@ -493,7 +498,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       return true;
     }
     if (e.shiftKey && anchor) {
-      const rows = visibleRows().map((r) => r.path);
+      // The range runs over the rows of the pane that was clicked.
+      const pane = ctx.splitTreeEl?.contains(row.el) ? ctx.splitTreeEl : treeEl;
+      const rows = visibleRows(pane).map((r) => r.path);
       const a = rows.indexOf(anchor);
       const b = rows.indexOf(row.path);
       if (a !== -1 && b !== -1) {
@@ -505,6 +512,11 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
     select([row.path]);
     return false;
+  }
+
+  function selectRow(target: EventTarget | null) {
+    const row = rowOf(target);
+    if (row && !selection.has(row.path)) select([row.path]);
   }
 
   // ---- running operations -----------------------------------------------------
@@ -712,7 +724,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (row.isDir) ctx.onSplitFolder?.(row.path);
     },
     removeWorkspaceFolder: (row: Row) => {
-      if (row.isDir && !row.path.includes('/')) ctx.onRemoveWorkspaceFolder?.(row.path);
+      if (row.isDir && isWorkspaceRoot(row)) ctx.onRemoveWorkspaceFolder?.(row.path);
     },
     initGit: (row: Row) => {
       if (row.isDir) ctx.onInitGit?.(row.path);
@@ -822,7 +834,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
         if (ctx.onInitGit && row.isDir && ctx.isDirGitTracked && !ctx.isDirGitTracked(row.path)) {
           moreItems.push({ label: 'Turn on Version History', icon: 'git-branch', run: () => actions.initGit(row) });
         }
-        if (ctx.onRemoveWorkspaceFolder && row.isDir && !row.path.includes('/')) {
+        if (ctx.onRemoveWorkspaceFolder && row.isDir && isWorkspaceRoot(row)) {
           moreItems.push({ label: 'Remove Folder from Workspace', icon: 'folder-minus', run: () => actions.removeWorkspaceFolder(row) });
         }
         if (moreItems.length > 0) {
@@ -989,7 +1001,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       webviewSection: 'row',
       targetPath: row.path,
       isDir: row.isDir,
-      ...(row.isDir && !row.path.includes('/') ? { isRootDir: true } : {}),
+      ...(row.isDir && isWorkspaceRoot(row) ? { isRootDir: true } : {}),
       ...(row.isDir && ctx.isDirGitTracked ? { isGitTracked: ctx.isDirGitTracked(row.path) } : {}),
       ...(ctx.isPathHidden ? { isUserHidden: ctx.isPathHidden(row.path) } : {}),
       multiSelect: selection.size > 1,
@@ -1384,6 +1396,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   return {
     handleClick,
+    selectRow,
     isEditing: () => editing,
     runMenuAction,
   };

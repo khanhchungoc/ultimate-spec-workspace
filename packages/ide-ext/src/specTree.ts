@@ -14,6 +14,8 @@ export interface FileTreeNode {
   hidden?: boolean;
   /** True when the entry is a symbolic link. */
   symlink?: boolean;
+  /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
+  workspaceRoot?: boolean;
 }
 
 function listOsHiddenNames(dirPath: string): Promise<Set<string>> {
@@ -413,4 +415,29 @@ export async function walkSpecTree(
   dirs.sort((a, b) => a.name.localeCompare(b.name));
   files.sort((a, b) => a.name.localeCompare(b.name));
   return [...dirs, ...files];
+}
+
+/**
+ * First path segment for each folder of a multi-root workspace: its name, or "name (2)" when an
+ * earlier folder has the same name, so a path always points to exactly one folder.
+ */
+export function uniqueFolderPrefixes(names: readonly string[]): string[] {
+  const taken = new Set(names);
+  const seen = new Set<string>();
+  return names.map((name) => {
+    if (!seen.has(name)) {
+      seen.add(name);
+      return name;
+    }
+    let n = 2;
+    while (taken.has(`${name} (${n})`)) n++;
+    const unique = `${name} (${n})`;
+    taken.add(unique);
+    return unique;
+  });
+}
+
+/** Which workspace folder a path names, or -1: only a multi-root workspace has removable folders. */
+export function removableRootIndex(prefixes: readonly string[], dirPath: string): number {
+  return prefixes.length > 1 ? prefixes.indexOf(dirPath.replace(/^\/+|\/+$/g, '')) : -1;
 }

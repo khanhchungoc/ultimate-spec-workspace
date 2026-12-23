@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'none';" />
   <meta name="description" content="View and edit Markdown specs, tables and diagrams in a folder on your computer. Files never leave your computer." />
+  <!-- HTML previews and HTML diagrams run their scripts in this page: `srcdoc` would inherit the policy above. -->
+  <meta name="sb-preview-frame" content="./preview-frame.html" />
   <title>Ultimate Spec Browser</title>
   <style>
     :root { color-scheme: light dark; --bg: #f7f7f8; --fg: #1f2328; --muted: #59636e; --accent: #2563eb; --card: #fff; --line: #d1d9e0; }

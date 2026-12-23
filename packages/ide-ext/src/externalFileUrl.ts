@@ -42,6 +42,21 @@ export const SAFE_EXTERNAL_EXTENSIONS = new Set([
   '.markdown',
 ]);
 
+/** Office files that can run code when opened: never opened from a `file:` link. */
+export const MACRO_EXTENSIONS = new Set([
+  '.xlsm',
+  '.xlsb',
+  '.xltm',
+  '.xlam',
+  '.docm',
+  '.dotm',
+  '.pptm',
+  '.potm',
+  '.ppam',
+  '.ppsm',
+  '.sldm',
+]);
+
 export type SafeLocalFileUrlResult =
   | { ok: true; fsPath: string; ext: string }
   | { ok: false; error: string };
@@ -90,7 +105,7 @@ export function resolveSafeLocalFileUrl(
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const ext = pathApi.extname(fsPath).toLowerCase();
   const baseName = pathApi.basename(fsPath) || fsPath;
-  if (!SAFE_EXTERNAL_EXTENSIONS.has(ext)) {
+  if (!SAFE_EXTERNAL_EXTENSIONS.has(ext) || MACRO_EXTENSIONS.has(ext)) {
     return {
       ok: false,
       error: `Blocked opening "${baseName}" externally: unsupported or unsafe file type (${ext || 'no extension'})`,
