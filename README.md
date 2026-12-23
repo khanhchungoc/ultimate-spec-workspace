@@ -138,10 +138,11 @@ Alongside specs, Ultimate Spec Explorer shows:
 
 - Mermaid files (`.mmd`, `.mermaid`) and HTML pages;
 - pictures and PDFs;
+- Excel sheets (`.xlsx`) and CSV / TSV files;
 - emails (`.eml`, `.msg`);
 - text, JSON, YAML and XML files.
 
-Anything else, such as Excel and CSV files, opens in your editor's usual viewer.
+Anything else opens in your editor's usual viewer.
 
 ## Two ways to use it
 
