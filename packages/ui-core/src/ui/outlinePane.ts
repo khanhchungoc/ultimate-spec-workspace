@@ -47,7 +47,7 @@ export function outlineListHtml(headings: readonly OutlineHeading[], activeSlug 
   if (headings.length === 0) return '<div class="sb-fb-outline-empty" role="status">No headings in this file.</div>';
   const rows = headings.map((h) => {
     const active = h.slug === activeSlug;
-    return `<li><button type="button" class="sb-fb-outline-item${active ? ' is-active' : ''}" data-outline-slug="${escapeHtml(h.slug)}"${active ? ' aria-current="location"' : ''} data-depth="${Math.max(1, h.depth)}" style="padding-left:${8 + (Math.max(1, h.depth) - 1) * OUTLINE_INDENT}px"><span class="sb-fb-outline-level" aria-hidden="true"></span>${escapeHtml(h.text)}</button></li>`;
+    return `<li><button type="button" class="sb-fb-outline-item${active ? ' is-active' : ''}" data-outline-slug="${escapeHtml(h.slug)}"${active ? ' aria-current="location"' : ''} data-depth="${Math.max(1, h.depth)}" style="padding-left:${8 + (Math.max(1, h.depth) - 1) * OUTLINE_INDENT}px">${escapeHtml(h.text)}</button></li>`;
   });
   return `<ul class="sb-fb-outline-list">${rows.join('')}</ul>`;
 }
@@ -122,10 +122,13 @@ export function createOutlinePane(doc: Document, host: OutlineHost): OutlinePane
 
   headEl.addEventListener('click', () => {
     open = !open;
-    if (currentFileKey !== null && headings.length <= 1) {
+    if (!open) {
+      preferredOpen = false;
+      manualOverrideForFile = false;
+    } else if (currentFileKey !== null && headings.length <= 1) {
       manualOverrideForFile = true;
     } else {
-      preferredOpen = open;
+      preferredOpen = true;
     }
     applyOpen();
     save();

@@ -18,7 +18,15 @@ test('outline lists H1-H3 from the left edge, 12px per level', () => {
   assert.match(html, /data-outline-slug="two"[^>]*padding-left:20px/);
   assert.match(html, /data-outline-slug="three"[^>]*padding-left:32px/);
   assert.match(html, /is-active" data-outline-slug="two" aria-current="location"/);
+  assert.doesNotMatch(html, /sb-fb-outline-level/);
   assert.doesNotMatch(html, /Four/);
+  const css = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.sb-fb-outline-level\b/);
+  assert.doesNotMatch(css, /\.sb-fb-outline-item\[data-depth="3"\]\s*\{/);
+  const activeRule = css.match(/\.sb-fb-outline-item\.is-active\s*\{([^}]*)\}/);
+  assert.ok(activeRule, 'Expected .sb-fb-outline-item.is-active rule');
+  assert.match(activeRule[1], /font-weight:\s*700;/);
+  assert.doesNotMatch(activeRule[1], /background:/);
 });
 
 test('outline skips YAML frontmatter and fenced code blocks', () => {
@@ -174,5 +182,21 @@ test('outline auto-collapses on files with 0 or 1 heading without overwriting sa
     { depth: 2, text: 'Second', slug: 'second' },
   ], '');
   assert.equal(head.attrs.get('aria-expanded'), 'false');
+
+  // Expanding a 1-heading file temporarily and then collapsing it keeps the next 2+ heading file collapsed
+  pane.setState({ open: true });
+  pane.setFile('single.md', [{ depth: 1, text: 'Only', slug: 'only' }], 'single.md');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  head.fire('click'); // temporary expand
+  assert.equal(head.attrs.get('aria-expanded'), 'true');
+  head.fire('click'); // explicit collapse
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  assert.equal(saved.at(-1)?.open, false);
+  pane.setFile('next.md', [
+    { depth: 1, text: 'First', slug: 'first' },
+    { depth: 2, text: 'Second', slug: 'second' },
+  ], 'next.md');
+  assert.equal(head.attrs.get('aria-expanded'), 'false');
+  assert.equal(body.hidden, true);
 });
 

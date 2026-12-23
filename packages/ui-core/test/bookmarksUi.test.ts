@@ -1122,7 +1122,7 @@ test('renderBookmarkTreeHtml renders browseable pinned folders only when pinnedM
   });
   assert.doesNotMatch(offHtml, /toggle-pinned-dir/);
   assert.match(offHtml, /data-bm-action="open-bookmark" data-bookmark-id="b-dir"/);
-  assert.match(offHtml, /sb-bm-icon[\s\S]*?M15 2H6/);
+  assert.match(offHtml, /sb-tree-file-icon" data-tone="doc"/);
 
   // Flag ON (collapsed): folder shows toggle-pinned-dir and data-ws-dir-path.
   const onCollapsed = renderBookmarkTreeHtml(tree, {

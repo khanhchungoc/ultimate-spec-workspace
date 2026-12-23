@@ -9,7 +9,14 @@ import {
   type DeleteFolderMode,
 } from '../bookmarks.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
-import { getFileTreeIconName, iconSvg } from './icons.ts';
+import {
+  TREE_ICON,
+  TREE_INDENT,
+  TREE_SPACER_HTML,
+  iconSvg,
+  treeChevronHtml,
+  treeFileIconHtml,
+} from './icons.ts';
 
 export interface BookmarksPaneState {
   open: boolean;
@@ -56,7 +63,7 @@ export interface BookmarksPaneController {
 
 export const BOOKMARKS_MIN_HEIGHT = 60;
 export const BOOKMARKS_TREE_MIN = 140;
-export const BOOKMARKS_INDENT = 14;
+export const BOOKMARKS_INDENT = TREE_INDENT;
 const BOOKMARKS_KEY_STEP = 16;
 const DRAG_MIME = 'application/x-sb-bookmark';
 const TREE_DRAG_MIME = 'application/x-spec-browser-paths';
@@ -107,6 +114,10 @@ function canDropTreePathsInto(targetDir: string, paths: readonly string[], copy 
   });
 }
 
+function bookmarkFolderIconHtml(expanded: boolean): string {
+  return `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', TREE_ICON)}</span>`;
+}
+
 function renderWorkspaceChildren(
   nodes: readonly FileTreeNode[],
   opts: RenderBookmarkTreeOptions,
@@ -114,26 +125,23 @@ function renderWorkspaceChildren(
   depth: number
 ): string {
   const parts: string[] = [];
-  const pad = 8 + depth * BOOKMARKS_INDENT;
   const visible = nodes.filter((n) => !n.hidden);
   if (visible.length === 0) {
-    return `<li class="sb-bm-li"><div class="sb-bm-ws-empty" style="padding-left:${pad + 18}px">Empty folder</div></li>`;
+    return `<li class="sb-bm-li"><div class="sb-bm-ws-empty" style="--sb-depth:${depth}">Empty folder</div></li>`;
   }
   for (const child of visible) {
     if (child.kind === 'dir') {
       const key = `${bmId}:${child.path}`;
       const isExpanded = opts.expandedPinnedDirs?.has(key) ?? false;
-      const chevron = iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 14);
-      const folderIcon = iconSvg(isExpanded ? 'folder-open' : 'folder', 14);
       const childrenHtml = isExpanded
-        ? `<ul class="sb-bm-list sb-bm-ws-list" role="group">${renderWorkspaceChildren(child.children ?? [], opts, bmId, depth + 1)}</ul>`
+        ? `<ul class="sb-bm-list sb-bm-ws-list" role="group" style="--sb-depth:${depth}">${renderWorkspaceChildren(child.children ?? [], opts, bmId, depth + 1)}</ul>`
         : '';
       parts.push(
         `<li class="sb-bm-li" role="treeitem" aria-expanded="${isExpanded}">` +
-          `<div class="sb-bm-row sb-bm-ws-dir" data-bm-kind="ws-dir" data-ws-dir-path="${escapeHtml(child.path)}" data-pinned-key="${escapeHtml(key)}" draggable="true" title="${escapeHtml(child.path)}" style="padding-left:${pad}px">` +
+          `<div class="sb-bm-row sb-bm-ws-dir" data-bm-kind="ws-dir" data-ws-dir-path="${escapeHtml(child.path)}" data-pinned-key="${escapeHtml(key)}" draggable="true" title="${escapeHtml(child.path)}" style="--sb-depth:${depth}">` +
           `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(key)}" data-ws-dir-path="${escapeHtml(child.path)}" aria-label="${isExpanded ? 'Collapse' : 'Expand'} ${escapeHtml(child.name)}">` +
-          `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span>` +
-          `<span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` +
+          `${treeChevronHtml(isExpanded)}` +
+          `${bookmarkFolderIconHtml(isExpanded)}` +
           `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
           `</button>` +
           `</div>` +
@@ -142,13 +150,12 @@ function renderWorkspaceChildren(
       );
     } else {
       const isActive = Boolean(opts.activePath) && child.path === opts.activePath;
-      const fileIcon = iconSvg(getFileTreeIconName(child.path), 13);
       parts.push(
         `<li class="sb-bm-li" role="treeitem">` +
-          `<div class="sb-bm-row sb-bm-ws-file${isActive ? ' is-active' : ''}" data-bm-kind="ws-file" data-ws-file-path="${escapeHtml(child.path)}" draggable="true" title="${escapeHtml(child.path)}" style="padding-left:${pad}px">` +
-          `<span class="sb-bm-spacer" aria-hidden="true"></span>` +
+          `<div class="sb-bm-row sb-bm-ws-file${isActive ? ' is-active' : ''}" data-bm-kind="ws-file" data-ws-file-path="${escapeHtml(child.path)}" draggable="true" title="${escapeHtml(child.path)}" style="--sb-depth:${depth}">` +
+          `${TREE_SPACER_HTML}` +
           `<button type="button" class="sb-bm-open" data-bm-action="open-ws-file" data-ws-file-path="${escapeHtml(child.path)}"${isActive ? ' aria-current="page"' : ''}>` +
-          `<span class="sb-bm-icon" aria-hidden="true">${fileIcon}</span>` +
+          `${treeFileIconHtml(child.path)}` +
           `<span class="sb-bm-label">${escapeHtml(child.name)}</span>` +
           `</button>` +
           `</div>` +
@@ -160,8 +167,7 @@ function renderWorkspaceChildren(
 }
 
 function renderInlineNewFolderRow(parentId: string | undefined, depth: number): string {
-  const pad = 8 + depth * BOOKMARKS_INDENT;
-  return `<li class="sb-bm-li sb-bm-new-folder-li"><div class="sb-bm-row sb-bm-folder is-editing" style="padding-left:${pad}px"><span class="sb-bm-chevron" aria-hidden="true">${iconSvg('chevron-right', 14)}</span><span class="sb-bm-icon" aria-hidden="true">${iconSvg('folder', 14)}</span><input type="text" class="sb-bm-inline-input" data-bm-new-folder-parent="${escapeHtml(parentId ?? '')}" placeholder="Folder name…" aria-label="New folder name" /></div></li>`;
+  return `<li class="sb-bm-li sb-bm-new-folder-li"><div class="sb-bm-row sb-bm-folder is-editing" style="--sb-depth:${depth}">${treeChevronHtml(false)}${bookmarkFolderIconHtml(false)}<input type="text" class="sb-bm-inline-input" data-bm-new-folder-parent="${escapeHtml(parentId ?? '')}" placeholder="Folder name…" aria-label="New folder name" /></div></li>`;
 }
 
 function orderNodesAvailableFirst(
@@ -189,13 +195,10 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
   const ordered = orderNodesAvailableFirst(nodes, opts.workspaceRoot, opts.knownPaths);
 
   for (const node of ordered) {
-    const pad = 8 + depth * BOOKMARKS_INDENT;
     if (node.kind === 'folder') {
       const folder = node.folder;
       const isCollapsed = collapsed?.has(folder.id) ?? false;
       const isEditing = opts.editing?.kind === 'folder' && opts.editing.id === folder.id;
-      const chevron = iconSvg(isCollapsed ? 'chevron-right' : 'chevron-down', 14);
-      const folderIcon = iconSvg(isCollapsed ? 'folder' : 'folder-open', 14);
 
       const labelHtml = isEditing
         ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="folder" data-bm-edit-id="${escapeHtml(folder.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename folder" />`
@@ -214,16 +217,16 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
         const subNew = opts.newFolderParentId === folder.id ? renderInlineNewFolderRow(folder.id, depth + 1) : '';
         const inner = renderNodes(node.children, opts, depth + 1);
         if (subNew || inner) {
-          childrenHtml = `<ul class="sb-bm-list" role="group">${subNew}${inner}</ul>`;
+          childrenHtml = `<ul class="sb-bm-list" role="group" style="--sb-depth:${depth}">${subNew}${inner}</ul>`;
         }
       }
 
       parts.push(
         `<li class="sb-bm-li" role="treeitem" aria-expanded="${!isCollapsed}">` +
-          `<div class="sb-bm-row sb-bm-folder${isEditing ? ' is-editing' : ''}" data-bm-kind="folder" data-folder-id="${escapeHtml(folder.id)}" draggable="${isEditing ? 'false' : 'true'}" style="padding-left:${pad}px">` +
+          `<div class="sb-bm-row sb-bm-folder${isEditing ? ' is-editing' : ''}" data-bm-kind="folder" data-folder-id="${escapeHtml(folder.id)}" draggable="${isEditing ? 'false' : 'true'}" style="--sb-depth:${depth}">` +
           `<button type="button" class="sb-bm-toggle" data-bm-action="toggle-folder" data-folder-id="${escapeHtml(folder.id)}" aria-label="${isCollapsed ? 'Expand' : 'Collapse'} ${escapeHtml(folder.name)}">` +
-          `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span>` +
-          `<span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` +
+          `${treeChevronHtml(!isCollapsed)}` +
+          `${bookmarkFolderIconHtml(!isCollapsed)}` +
           `</button>` +
           `${labelHtml}${actionsHtml}` +
           `</div>` +
@@ -239,18 +242,16 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
       if (opts.pinnedMode && bm.kind === 'dir' && res.status === 'ok') {
         const pinnedKey = `${bm.id}:${res.relPath}`;
         const isExpanded = opts.expandedPinnedDirs?.has(pinnedKey) ?? false;
-        const chevron = iconSvg(isExpanded ? 'chevron-down' : 'chevron-right', 14);
-        const folderIcon = iconSvg(isExpanded ? 'folder-open' : 'folder', 14);
         const titleAttr = ` title="${escapeHtml(res.relPath)}"`;
         const dirNode = findTreeNode(opts.fileTree, res.relPath);
         const childrenHtml = isExpanded
-          ? `<ul class="sb-bm-list sb-bm-ws-list" role="group">${renderWorkspaceChildren(dirNode?.children ?? [], opts, bm.id, depth + 1)}</ul>`
+          ? `<ul class="sb-bm-list sb-bm-ws-list" role="group" style="--sb-depth:${depth}">${renderWorkspaceChildren(dirNode?.children ?? [], opts, bm.id, depth + 1)}</ul>`
           : '';
         const labelHtml = isEditing
           ? `<input type="text" class="sb-bm-inline-input" data-bm-edit-kind="bookmark" data-bm-edit-id="${escapeHtml(bm.id)}" value="${escapeHtml(opts.editing!.value)}" aria-label="Rename bookmark" />`
           : `<button type="button" class="sb-bm-open" data-bm-action="toggle-pinned-dir" data-pinned-key="${escapeHtml(pinnedKey)}" data-ws-dir-path="${escapeHtml(res.relPath)}"${titleAttr}>` +
-            `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span>` +
-            `<span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` +
+            `${treeChevronHtml(isExpanded)}` +
+            `${bookmarkFolderIconHtml(isExpanded)}` +
             `<span class="sb-bm-label">${escapeHtml(bm.label)}</span>` +
             `</button>`;
         const actionsHtml = isEditing
@@ -261,8 +262,8 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
             `</span>`;
         parts.push(
           `<li class="sb-bm-li" role="treeitem" aria-expanded="${isExpanded}">` +
-            `<div class="sb-bm-row sb-bm-item sb-bm-pinned-dir${isEditing ? ' is-editing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" data-ws-dir-path="${escapeHtml(res.relPath)}" data-pinned-key="${escapeHtml(pinnedKey)}" draggable="${isEditing ? 'false' : 'true'}"${titleAttr} style="padding-left:${pad}px">` +
-            `${isEditing ? `<span class="sb-bm-chevron" aria-hidden="true">${chevron}</span><span class="sb-bm-icon" aria-hidden="true">${folderIcon}</span>` : ''}${labelHtml}${actionsHtml}` +
+            `<div class="sb-bm-row sb-bm-item sb-bm-pinned-dir${isEditing ? ' is-editing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" data-ws-dir-path="${escapeHtml(res.relPath)}" data-pinned-key="${escapeHtml(pinnedKey)}" draggable="${isEditing ? 'false' : 'true'}"${titleAttr} style="--sb-depth:${depth}">` +
+            `${isEditing ? `${treeChevronHtml(isExpanded)}${bookmarkFolderIconHtml(isExpanded)}` : ''}${labelHtml}${actionsHtml}` +
             `</div>` +
             `${childrenHtml}` +
             `</li>`
@@ -272,8 +273,8 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
 
       const iconHtml =
         bm.kind === 'dir'
-          ? `<span class="sb-bm-icon" aria-hidden="true">${iconSvg('folder', 14)}</span>`
-          : `<span class="sb-bm-icon" aria-hidden="true">${iconSvg(getFileTreeIconName(res.status === 'ok' ? res.relPath : bm.absPath), 14)}</span>`;
+          ? bookmarkFolderIconHtml(false)
+          : treeFileIconHtml(res.status === 'ok' ? res.relPath : bm.absPath);
 
       const titleAttr = missing
         ? ' title="Not in this workspace"'
@@ -292,8 +293,8 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
 
       parts.push(
         `<li class="sb-bm-li" role="treeitem">` +
-          `<div class="sb-bm-row sb-bm-item${missing ? ' is-missing' : ''}${isEditing ? ' is-editing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" draggable="${isEditing ? 'false' : 'true'}"${titleAttr} style="padding-left:${pad}px">` +
-          `<span class="sb-bm-spacer" aria-hidden="true"></span>` +
+          `<div class="sb-bm-row sb-bm-item${missing ? ' is-missing' : ''}${isEditing ? ' is-editing' : ''}" data-bm-kind="bookmark" data-bookmark-id="${escapeHtml(bm.id)}" draggable="${isEditing ? 'false' : 'true'}"${titleAttr} style="--sb-depth:${depth}">` +
+          `${TREE_SPACER_HTML}` +
           `${isEditing ? iconHtml : ''}${labelHtml}${actionsHtml}` +
           `</div>` +
           `</li>`

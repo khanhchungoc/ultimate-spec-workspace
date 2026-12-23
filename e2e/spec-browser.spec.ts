@@ -68,23 +68,9 @@ test.describe('Ultimate Spec Browser E2E', () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
   });
 
-  test('b. @sidebar @search hides duplicate navbar Home in host mode, filters sidebar, and searches address bar with Escape', async ({ page }) => {
+  test('b. @sidebar @search hides duplicate navbar Home in host mode, omits sidebar search toggle, and searches address bar with Escape', async ({ page }) => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-addr-home`)).toHaveCount(0);
-
-    await page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`).click();
-    const filterInput = page.locator(`${SIDEBAR_SELECTOR} .sb-drawer-search`);
-    await filterInput.fill('password');
-    await expect(
-      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/password-rules.md"]`)
-    ).toBeVisible();
-    await expect(
-      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/profile-settings.md"]`)
-    ).toBeHidden();
-
-    await page.locator(`${SIDEBAR_SELECTOR} .sb-fb-filter-clear`).click();
-    await expect(
-      page.locator(`${SIDEBAR_SELECTOR} .sb-tree-item[data-open-path="specs/profile-settings.md"]`)
-    ).toBeVisible();
+    await expect(page.locator(`${SIDEBAR_SELECTOR} .sb-fb-search-toggle`)).toHaveCount(0);
 
     const addrInput = page.locator(`${HOST_SELECTOR} .sb-addr-input`);
     await addrInput.click();

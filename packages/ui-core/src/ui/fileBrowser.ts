@@ -251,15 +251,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         <button class="sb-fb-view-tab sb-fb-changes-btn" type="button" aria-pressed="false" title="Show only uncommitted changes"><span>Changes</span><span class="sb-fb-changes-count" data-zero="true">0</span></button>
       </div>
       <div class="sb-drawer-header-actions">
-        <button class="sb-btn sb-btn-compact sb-fb-search-toggle" type="button" aria-label="Filter files" aria-pressed="false" title="Filter files">${iconSvg('search', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-focus-current" type="button" aria-label="Focus on current folder" title="Focus on current folder" disabled>${iconSvg('locate', 14)}</button>
-        <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('chevrons-down-up', 14)}</button>
+        <button class="sb-btn sb-btn-compact sb-fb-collapse-all" type="button" aria-label="Collapse all folders" title="Collapse all folders">${iconSvg('collapse-all', 14)}</button>
         <div class="sb-fb-more-wrap">
           <button class="sb-btn sb-btn-compact sb-fb-more-btn" type="button" aria-label="Workspace folder actions" aria-haspopup="menu" aria-expanded="false" title="More actions">${iconSvg('more', 14)}</button>
           <div class="sb-fb-more-menu" role="menu" hidden>
-            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false">${iconSvg('minus', 14)}<span>Single-line names</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
-            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem">${iconSvg('folder-plus', 14)}<span>Add to workspace</span></button>
-            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem">${iconSvg('folder-minus', 14)}<span>Remove from workspace</span></button>
+            <button class="sb-fb-more-item sb-fb-refresh" type="button" role="menuitem" title="Refresh files">${iconSvg('reopen', 14)}<span>Refresh</span></button>
+            <button class="sb-fb-more-item sb-fb-names-toggle" type="button" role="menuitemcheckbox" aria-checked="false" title="Single-line names">${iconSvg('minus', 14)}<span>Single-line</span><span class="sb-fb-more-check" aria-hidden="true">${iconSvg('check', 13)}</span></button>
+            <button class="sb-fb-more-item sb-fb-add-workspace-folder" type="button" role="menuitem" title="Add folder to workspace">${iconSvg('folder-plus', 14)}<span>Add folder</span></button>
+            <button class="sb-fb-more-item sb-fb-remove-workspace-folder" type="button" role="menuitem" title="Remove folder from workspace">${iconSvg('folder-minus', 14)}<span>Remove folder</span></button>
           </div>
         </div>
       </div>
@@ -411,7 +410,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
   const viewTabsEl = el.querySelector('.sb-fb-view-tabs') as HTMLElement;
   const allBtnEl = el.querySelector('.sb-fb-all-btn') as HTMLButtonElement;
-  const searchToggleBtnEl = el.querySelector('.sb-fb-search-toggle') as HTMLButtonElement;
   const filterRowEl = el.querySelector('.sb-fb-filter') as HTMLElement;
   const changesBtnEl = el.querySelector('.sb-fb-changes-btn') as HTMLButtonElement;
   const changesCountEl = el.querySelector('.sb-fb-changes-count') as HTMLElement;
@@ -421,8 +419,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const commitPushBtnEl = el.querySelector('.sb-fb-commit-push-btn') as HTMLButtonElement;
   const discardAllBtnEl = el.querySelector('.sb-fb-discard-all-btn') as HTMLButtonElement;
   const conflictNoticeEl = el.querySelector('.sb-fb-conflict-notice') as HTMLElement;
-  const focusCurrentBtnEl = el.querySelector('.sb-fb-focus-current') as HTMLButtonElement;
-  focusCurrentBtnEl.hidden = true;
+  const refreshBtnEl = el.querySelector('.sb-fb-refresh') as HTMLButtonElement | null;
   const collapseAllBtnEl = el.querySelector('.sb-fb-collapse-all') as HTMLButtonElement;
   const moreWrapEl = el.querySelector('.sb-fb-more-wrap') as HTMLElement;
   const moreBtnEl = el.querySelector('.sb-fb-more-btn') as HTMLButtonElement;
@@ -475,20 +472,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     filterNoteEl.hidden = true;
   }
 
-  searchToggleBtnEl.addEventListener('click', () => {
-    const opening = filterRowEl.hidden;
-    filterRowEl.hidden = !opening;
-    searchToggleBtnEl.setAttribute('aria-pressed', String(opening));
-    if (opening) {
-      searchEl.focus();
-      syncFilterNote();
-    } else if (searchEl.value) {
-      clearFilter();
-    } else {
-      syncFilterNote();
-    }
-  });
-
   viewTabsEl.hidden = !host.getGitStatus;
   sortBtnEl.hidden = !host.getFileMtimes;
   addWorkspaceFolderBtnEl.hidden = !host.addWorkspaceFolder;
@@ -497,8 +480,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const NAMES_KEY = 'sb-fb-single-line-names';
   const setSingleLineNames = (on: boolean) => {
     treeWrapEl.classList.toggle('is-single-line', on);
+    splitPaneEl.classList.toggle('is-single-line', on);
     namesToggleEl.setAttribute('aria-checked', String(on));
-    syncMiddleTruncation();
+    syncMiddleTruncation(treeEl);
+    if (splitBrowseDir !== null) syncMiddleTruncation(splitTreeEl);
     updateSticky();
   };
   namesToggleEl.addEventListener('click', () => {
@@ -559,6 +544,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       drillBreadcrumbsExpanded = false;
       render();
     }
+  });
+  refreshBtnEl?.addEventListener('click', () => {
+    moreMenuEl.hidden = true;
+    moreBtnEl.setAttribute('aria-expanded', 'false');
+    void reload();
   });
   addWorkspaceFolderBtnEl.addEventListener('click', () => {
     moreMenuEl.hidden = true;
@@ -1177,10 +1167,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   // ---- rendering --------------------------------------------------------------
 
-  function updateFocusCurrentButton() {
-    focusCurrentBtnEl.disabled = !activePath || cachedDirPaths.length === 0;
-  }
-
   function isDrillDownActive(): boolean {
     return folderDrillDownMode && !changesOnly && !activeFilterQuery();
   }
@@ -1203,11 +1189,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const dirs = activeCollapseDirPaths();
     const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     const canRestore = !anyExpanded && restorableCollapsedDirs(dirs).length > 0;
-    collapseAllBtnEl.innerHTML = iconSvg(canRestore ? 'chevrons-up-down' : 'chevrons-down-up', 14);
+    collapseAllBtnEl.innerHTML = iconSvg(canRestore ? 'expand-all' : 'collapse-all', 14);
     collapseAllBtnEl.disabled = !anyExpanded && !canRestore;
     collapseAllBtnEl.title = canRestore ? 'Restore previously opened folders' : 'Collapse all folders';
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
-    updateFocusCurrentButton();
   }
 
   // ---- frozen folder rows ---------------------------------------------------
@@ -1813,7 +1798,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           resizeFrame = 0;
           updateSticky();
           fitDrillCrumbs();
+          fitSplitCrumbs();
           treeScrollbar?.sync();
+          splitTreeScrollbar?.sync();
         });
       }
       if (
@@ -1821,7 +1808,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         treeWrapEl.classList.contains('is-single-line') !== lastTruncationSingleLine
       ) {
         clearTimeout(truncationTimer);
-        truncationTimer = setTimeout(syncMiddleTruncation, 100);
+        truncationTimer = setTimeout(() => {
+          syncMiddleTruncation(treeEl);
+          if (splitBrowseDir !== null) syncMiddleTruncation(splitTreeEl);
+        }, 100);
       }
     }).observe(treeEl);
   }
@@ -2173,14 +2163,22 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       ? `<button type="button" class="sb-fb-split-close" data-split-close="1" aria-label="Close split folder" title="Close split folder">${iconSvg('close', 13)}</button>`
       : '';
 
-    const renderCrumb = (item: { name: string; path: string; isLast: boolean }, extraClass = '') =>
-      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</button>`;
+    const renderCrumb = (item: { name: string; path: string; isLast: boolean; title?: string }, extraClass = '') =>
+      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
     const sepHtml = `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`;
 
     if (segments.length <= 1) {
       opts.setCrumbsBuild(() => '');
       opts.setSegmentCount(0);
-      const singleCrumb = segments.length === 1 ? renderCrumb(segments[0], ' sb-fb-drill-current') : '';
+      const rawRoot = (host.getWorkspaceRoot?.() || bookmarksRaw?.workspaceRoot || '').replace(/[\\/]+$/, '');
+      const workspaceName = rawRoot ? rawRoot.split(/[\\/]/).pop() || 'Workspace' : 'Workspace';
+      const singleCrumb =
+        segments.length === 1
+          ? renderCrumb(segments[0], ' sb-fb-drill-current')
+          : renderCrumb(
+              { name: workspaceName, path: '', isLast: true, title: rawRoot || workspaceName },
+              ' sb-fb-drill-current sb-fb-drill-workspace'
+            );
       return (
         `<div class="sb-fb-drill-bar is-single-row" role="navigation" aria-label="${navLabel}"${expandedAttr}>` +
         `<div class="sb-fb-drill-row">` +
@@ -2288,6 +2286,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     splitTreeEl.innerHTML = `<div class="sb-tree-inner">${html}</div>`;
     if (splitTreeEl.scrollTop !== prevScrollTop) splitTreeEl.scrollTop = prevScrollTop;
     fitSplitCrumbs();
+    syncMiddleTruncation(splitTreeEl);
     splitTreeScrollbar?.sync();
     updateSplitBreadcrumb();
   }
@@ -2797,11 +2796,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       row?.scrollIntoView?.({ block: 'nearest' });
     }
   }
-
-  focusCurrentBtnEl.addEventListener('click', () => {
-    if (!activePath) return;
-    focusFolder(getDirectParentDir(activePath), activePath);
-  });
 
   treeEl.addEventListener('dblclick', (e) => {
     if (changesOnly) return;
@@ -3510,7 +3504,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       const next = Boolean(enabled);
       if (next === folderDrillDownMode) return;
       folderDrillDownMode = next;
-      focusCurrentBtnEl.hidden = next;
       collapseAllBtnEl.hidden = false;
       if (next && activePath && !currentBrowseDir) {
         currentBrowseDir = getDirectParentDir(activePath);

@@ -36,6 +36,8 @@ export type IconName =
   | 'pin'
   | 'chevrons-down-up'
   | 'chevrons-up-down'
+  | 'collapse-all'
+  | 'expand-all'
   | 'comment'
   | 'underline'
   | 'strikethrough'
@@ -153,6 +155,10 @@ const ICON_PATHS: Record<IconName, string> = {
   pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   'chevrons-down-up': '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
   'chevrons-up-down': '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+  'collapse-all':
+    '<rect x="4" y="4" width="13" height="10" rx="2"/><path d="M8 18h10a2 2 0 0 0 2-2V8"/><path d="M7.5 9h6"/>',
+  'expand-all':
+    '<rect x="4" y="4" width="13" height="10" rx="2"/><path d="M8 18h10a2 2 0 0 0 2-2V8"/><path d="M7.5 9h6M10.5 6v6"/>',
   comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   underline: '<path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" x2="20" y1="20" y2="20"/>',
   strikethrough: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" x2="20" y1="12" y2="12"/>',
