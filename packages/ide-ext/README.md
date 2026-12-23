@@ -8,7 +8,7 @@
 
 Read, review and edit your specifications like a real document, with your AI assistant right beside you. Your files stay plain Markdown, so AI tools and Git keep working as before.
 
-[**Install for VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Try in your browser, no install**](https://khanhchungoc.github.io/ultimate-spec-workspace/)
+[**Install for VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Try in your browser, no install**](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [**Open the demo with sample specs**](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/)
 
 Works in VS Code, Cursor, Kiro and Antigravity.
 

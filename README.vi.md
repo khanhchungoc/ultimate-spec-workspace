@@ -6,7 +6,7 @@
 
 Đọc, xem xét và chỉnh sửa đặc tả của bạn như một tài liệu thực sự, với trợ lý AI ngay bên cạnh. Các tệp của bạn vẫn là Markdown thuần, nên các công cụ AI và Git tiếp tục hoạt động như trước.
 
-[**Cài đặt cho VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Dùng thử trên trình duyệt, không cần cài đặt**](https://khanhchungoc.github.io/ultimate-spec-workspace/)
+[**Cài đặt cho VS Code**](https://marketplace.visualstudio.com/items?itemName=KhanhChu.ultimate-spec-browser) · [**Dùng thử trên trình duyệt, không cần cài đặt**](https://khanhchungoc.github.io/ultimate-spec-workspace/) · [**Mở bản demo với đặc tả mẫu**](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/)
 
 Hoạt động trên VS Code, Cursor, Kiro và Antigravity.
 

@@ -22,6 +22,8 @@
     button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     #message:empty { display: none; }
+    .demo { margin: 16px 0 0; }
+    a { color: var(--accent); }
     #message { margin: 16px 0 0; color: var(--fg); }
     [hidden] { display: none !important; }
   </style>
@@ -36,6 +38,7 @@
         <button id="open" class="primary" type="button">Open folder…</button>
       </div>
       <p id="message" role="status"></p>
+      <p class="demo">No specs at hand? <a href="./demo/">Try the demo with sample specs</a>. It needs no access to your folders.</p>
     </div>
   </main>
   <div id="app" hidden></div>
