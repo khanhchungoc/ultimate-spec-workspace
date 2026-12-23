@@ -4,7 +4,7 @@ Automated Playwright + FFmpeg pipeline that records **Ultimate Spec Explorer** r
 
 1. `ultimate-spec-explorer-demo.mp4` — Full-frame 1080p desktop demo (< 10 MB for GitHub README inline playback).
 2. `ultimate-spec-explorer-demo-mobile.mp4` — Mobile-friendly 720p zoom-follow version that smoothly zooms in and follows cursor actions.
-3. `ultimate-spec-explorer-teaser.gif` — Looping < 3 MB teaser GIF for the README: short clips at the moments `record-demo.mjs` marks with `highlight()`, each cropped to its area.
+3. `ultimate-spec-explorer-teaser.gif` — A teaser cut from the demo video. The README uses the teaser from `record-readme-clips.mjs` instead (see below), so do not copy this one.
 
 ## Prerequisites
 
@@ -20,14 +20,21 @@ node scripts/demo-video/record-demo.mjs
 node scripts/demo-video/encode-media.mjs
 ```
 
-Outputs are written to `scripts/demo-video/.out/` (git-ignored) unless `DEMO_VIDEO_OUT` is set. Copy the three files into `docs/media/` to publish them.
+Outputs are written to `scripts/demo-video/.out/` (git-ignored) unless `DEMO_VIDEO_OUT` is set. Copy the two MP4 files into `docs/media/` to publish them.
 
-## README screenshots
+## README clips
 
-`capture-readme-shots.mjs` captures the still images in `docs/media/readme/` used by the root README (and, through it, the Marketplace page). It runs the same demo app and example as the video.
+`record-readme-clips.mjs` records the looping GIFs in `docs/media/readme/` and the teaser GIF at the top of the README. The root README, `README.vi.md` and the Marketplace page use them. The clips are GIFs because GitHub and the Marketplace do not play a video file that is kept in the repository.
 
 ```bash
 npm run build --workspace=packages/ui-core
-node scripts/demo-video/capture-readme-shots.mjs            # all shots
-node scripts/demo-video/capture-readme-shots.mjs history    # one shot (and its group)
+node scripts/demo-video/record-readme-clips.mjs               # all clips and the teaser
+node scripts/demo-video/record-readme-clips.mjs history board # only these clips
+node scripts/demo-video/record-readme-clips.mjs teaser        # only the teaser, from the last recording
 ```
+
+The board clip uses the public web demo (`packages/web/demo`). All other clips use the demo app here.
+
+## Old README screenshots
+
+`capture-readme-shots.mjs` and the PNG files in `docs/media/readme/` are no longer used by the README. The Marketplace page of an already published version still loads these PNG files from `main`. Delete them after the next Marketplace release.
