@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Spec board: a new **List** view next to **Board** shows epics, features and stories as rows that open in place, with status, priority, progress and dependencies. Your last view is saved for each workspace. Cards no longer run over the next column, and the epic icon has softer shapes.
+- Spec board: a blocked story shows a red stop sign with the ID only. Point at the ID to outline the card that blocks it. While the sidebar shows Specs, a search result for an epic opens its board, and a story opens in the same tab, so Back returns to the board.
 - All menus and the board's sort list now share one look: the same corners, row height, hover and check mark.
 - Text files (`.json`, `.yaml`, `.txt`, `.log`, `.xml`) now show the same warning as Markdown when the file changes on disk while you have unsaved edits: Review changes, Merge both, Keep mine or Use theirs. Before, Save stopped without a message.
 - Top bar: Discard now shows "Changes discarded" with an Undo button for 8 seconds. The arrow that lists open tabs sits next to the address bar. Format JSON moved to the "..." menu (Shift+Alt+F still works). Save stays easy to see in themes with pale buttons, and a line separates Discard and Save from the other tools. The citation button is called "Cite for Chat" again, and "Exit citing" while it is on.

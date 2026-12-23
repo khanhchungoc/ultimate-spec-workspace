@@ -214,6 +214,7 @@ import { createBoardPage, type BoardPageController, type BoardPageState } from '
 import type { SpecItem } from '../specBoard.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
+import { specFolders } from './specTree.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -1142,7 +1143,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             settings = { ...settings, searchScope: scope };
             void adapter.saveSettings(settings);
           },
-          onSelect: (item) => handleAddressBarSelect(item),
+          onSelect: (item) => void handleAddressBarSelect(item),
           onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
           onCopyPath: (path) => {
             void adapter.copyToClipboard(path, path);
@@ -1642,7 +1643,47 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void loadFile(clean, headingSlug);
   }
 
-  function handleAddressBarSelect(item: SuggestItem) {
+  /**
+   * A search result while the sidebar shows Specs, or on the board itself. Items above a story open
+   * their board. Stories and places in a file open in this tab, so Back returns to the board.
+   * False: the result opens as it does in Files mode.
+   */
+  async function openSearchResultInSpecs(item: SuggestItem): Promise<boolean> {
+    if (!specSource || (activePath !== BOARD_VIEW_PATH && settings.sidebarMode !== 'specs')) return false;
+    const bm = item.group === 'bookmarks' ? (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId) : undefined;
+    const resolved = bm && resolveBookmark(bm, workspaceRoot, knownPaths);
+    if (resolved?.status === 'missing') return false;
+    const path = resolved?.relPath ?? item.path;
+    const isDir = (bm?.kind ?? item.kind) === 'dir';
+    if (!isDir && !isSpecBrowserFile(path)) return false;
+    const slug = bm?.anchor?.headingSlug ?? item.headingSlug ?? null;
+    const inFile = !isDir && Boolean(slug || item.line || bm?.anchor);
+    // The open file: only scroll, as in Files mode.
+    if (inFile && path === activePath && !item.line) return false;
+    if (!inFile) {
+      const from = activeLoadSeq;
+      const items = await specSource
+        .load(knownFiles.filter(isMarkdownFile).sort(), settings.specFolders)
+        .catch((): SpecItem[] => []);
+      // The user opened something else in the meantime.
+      if (from !== activeLoadSeq) return true;
+      const spec = isDir ? specFolders(items).get(path) : items.find((found) => found.key === path);
+      if (!spec || (spec.level === 'story' && !spec.path)) return false;
+      if (bm) recordRecentBookmark(bm.id);
+      if (spec.level !== 'story') openBoardView(spec.key);
+      else if (spec.path !== activePath) void loadFile(spec.path!);
+      return true;
+    }
+    if (bm) {
+      recordRecentBookmark(bm.id);
+      pendingBlockAnchor = slug ? null : (bm.anchor ?? null);
+    }
+    void loadFile(path, slug, item.line ? { line: item.line } : undefined);
+    return true;
+  }
+
+  async function handleAddressBarSelect(item: SuggestItem) {
+    if (await openSearchResultInSpecs(item)) return;
     if (item.group === 'bookmarks') {
       const bm = (settings.bookmarks ?? []).find((b) => b.id === item.bookmarkId);
       if (bm) {
@@ -1757,7 +1798,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           }).filter((g) => g.kind === 'text');
         }
       : undefined,
-    onSelect: (item) => handleAddressBarSelect(item),
+    onSelect: (item) => void handleAddressBarSelect(item),
     onSelectInNewTab: (item) => handleAddressBarSelectInNewTab(item),
     onOpenPath: (typedPath) => openTypedPath(typedPath),
     onFullSearch: (query, withinPath) => {

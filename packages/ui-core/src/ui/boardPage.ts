@@ -91,10 +91,10 @@ function stageHtml(stages: readonly DeliveryStage[]): string {
   return `<span class="sb-bp-stage" title="${escapeHtml(hint)}"><span aria-hidden="true">${dots}<span>${escapeHtml(stages[now].name)}</span></span>${hidden(hint)}</span>`;
 }
 
-function refHtml(model: SpecModel, key: string): string {
+function refHtml(model: SpecModel, key: string, blocks: boolean): string {
   const other = model.items.get(key)!;
   const label = model.shortIds.get(key) || other.title;
-  return `<button type="button" class="sb-bp-ref" data-bp-open="${escapeHtml(key)}" title="${escapeHtml(`Open ${other.id} ${other.title}`)}">${escapeHtml(label)}</button>`;
+  return `<button type="button" class="sb-bp-ref" data-bp-open="${escapeHtml(key)}" title="${escapeHtml(`${blocks ? 'Blocked by' : 'Open'} ${other.id} ${other.title}`)}">${escapeHtml(label)}</button>`;
 }
 
 function conflictHint(model: SpecModel, item: SpecItem): string {
@@ -112,13 +112,14 @@ function idHtml(model: SpecModel, item: SpecItem): string {
   return id + mark(iconSvg('copy', 14), `Same ID in ${folders.join(', ')}`, 'sb-bp-dup');
 }
 
-/** "Blocked by", or the quiet "Depends on" of a story that has not started. */
+/** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. */
 function dependencyHtml(model: SpecModel, item: SpecItem, showWaiting: boolean): string {
   const open = openDependencies(item, model.items, model.statuses);
   if (!open || (open.kind === 'waiting' && !showWaiting)) return '';
-  const refs = open.keys.map((k) => refHtml(model, k)).join(', ');
-  return open.kind === 'blocked'
-    ? `<span class="sb-bp-blocked">${iconSvg('stop', 14)}<span>Blocked by ${refs}</span></span>`
+  const blocked = open.kind === 'blocked';
+  const refs = open.keys.map((k) => refHtml(model, k, blocked)).join(', ');
+  return blocked
+    ? `<span class="sb-bp-blocked">${iconSvg('stop', 14)}<span>${hidden('Blocked by ')}${refs}</span></span>`
     : `<span><span>Depends on ${refs}</span></span>`;
 }
 
@@ -375,6 +376,16 @@ export function createBoardPage(
       host.openScope(ALL_SPECS);
     }
   };
+  /** Marks the card or row that blocks the story whose link is under the pointer or has focus. */
+  const onPoint = (event: Event): void => {
+    const key = (event.target as Element).closest('.sb-bp-blocked .sb-bp-ref')?.getAttribute('data-bp-open');
+    container.querySelectorAll('.is-blocker').forEach((el) => el.classList.remove('is-blocker'));
+    if (!key) return;
+    [...container.querySelectorAll('.sb-bp-cover, .sb-bp-name')]
+      .find((el) => el.getAttribute('data-bp-open') === key)
+      ?.closest('.sb-bp-card, tr')
+      ?.classList.add('is-blocker');
+  };
   const onInput = (event: Event): void => {
     const input = event.target as HTMLInputElement;
     if (input.getAttribute('data-bp-input') === 'query' && input.value !== state.query) setQuery(input.value);
@@ -392,6 +403,8 @@ export function createBoardPage(
   container.addEventListener('click', onClick);
   container.addEventListener('input', onInput);
   container.addEventListener('change', onChange);
+  container.addEventListener('pointerover', onPoint);
+  container.addEventListener('focusin', onPoint);
   renderAll();
   restoreScroll();
 
@@ -423,6 +436,8 @@ export function createBoardPage(
       container.removeEventListener('click', onClick);
       container.removeEventListener('input', onInput);
       container.removeEventListener('change', onChange);
+      container.removeEventListener('pointerover', onPoint);
+      container.removeEventListener('focusin', onPoint);
       container.innerHTML = '';
     },
   };

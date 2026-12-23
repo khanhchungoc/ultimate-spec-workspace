@@ -116,6 +116,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Any | Closed | Nothing |
 | Closed | Any | Nothing |
 
+- "Blocked by" is only a red stop sign and the IDs, such as "003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline.
 - Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
 - The link and the card are separate controls. Do not put one button inside another.
 - Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.
@@ -139,6 +140,18 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
 - Stories without a priority come last. Save the last sort option for each workspace.
 - If no story matches, the board says so and offers **Clear search**.
+
+### Search in the top bar
+
+While the sidebar shows Specs, or on the board, a result opens like this. In all other cases, the search does not change.
+
+| Result | Action |
+|---|---|
+| File or folder of an initiative, epic, or feature | Open its board or list in the same tab |
+| File or folder of a story | Open the story file in the same tab |
+| Heading or text match | Open the file at that place in the same tab |
+| Other file, or other folder | The same as in Files mode |
+| Bookmark | The rule for its target |
 
 ### Choose folders
 

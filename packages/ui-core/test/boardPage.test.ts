@@ -52,7 +52,8 @@ test('blocked line shows only for started stories, with one link each', () => {
   const base = [item('a.md'), item('b.md')];
   assert.equal(render(data([...base, item('c.md', { dependsOn: deps })])).includes('Blocked by'), false);
   const html = render(data([...base, item('c.md', { status: 'Doing', dependsOn: deps })]));
-  assert.ok(html.includes('Blocked by'));
+  assert.ok(html.includes('<span class="sb-sr-only">Blocked by </span>'), 'only the icon and the IDs are visible');
+  assert.ok(html.includes('title="Blocked by amd Title a.md"'));
   assert.equal(count(html, 'class="sb-bp-ref"'), 2);
 });
 

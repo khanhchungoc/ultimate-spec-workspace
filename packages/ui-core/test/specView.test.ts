@@ -7,7 +7,7 @@ import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
   ancestorsOf, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
 } from '../src/specView.ts';
-import { buildSpecTree, isSpecPath, specFilterScore, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
+import { buildSpecTree, isSpecPath, specFilterScore, specFolders, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
 
 const file = (path: string, fields: Record<string, string>): SpecFile => ({
   path,
@@ -82,6 +82,8 @@ test('spec icons cover the file, its own folder and the group folder, not other 
   assert.equal(levels.get('epics'), 'epic');
   assert.equal(levels.get('user-stories'), 'story');
   assert.equal(levels.has('user-stories/drafts'), false);
+  const folders = specFolders(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
+  assert.deepEqual([...folders].map(([folder, found]) => [folder, found.key]), [['epics/booking', epic.path]]);
 });
 
 test('the source reads in batches, only what is new or changed', async () => {

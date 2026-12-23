@@ -74,6 +74,41 @@ test.describe('@web spec board', () => {
     await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('the blocking card is marked, and search results open on the board or in this tab', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await page.getByLabel('Sort by').selectOption('id');
+    const blocker = page.locator('.sb-bp-card', { hasText: 'See free rooms 1' }).first();
+    await page.locator('.sb-bp-blocked .sb-bp-ref').hover();
+    await expect(blocker).toHaveClass(/is-blocker/);
+    await page.locator('.sb-bp h1').hover();
+    await expect(page.locator('.is-blocker')).toHaveCount(0);
+
+    const search = async (text: string, option: RegExp) => {
+      await page.locator('.sb-addr-input').click();
+      await page.locator('.sb-addr-input').fill(text);
+      await page.locator('.sb-addr-dropdown').getByRole('option', { name: option }).first().click();
+    };
+    // An epic, by file and by folder, opens its board.
+    await search('room-booking.epic', /room-booking\.epic\.md/);
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await search('reports', /^Expand reports/);
+    await expect(page.locator('.sb-bp h1')).toContainText('Reports and exports');
+    // A story opens its file, and Back returns to the board.
+    await search('us-7', /us-7\.us\.md/);
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 7.');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('.sb-bp h1')).toContainText('Reports and exports');
+    // From an open file, Specs mode still leads to the board.
+    await page.locator('.sb-bp-cover').first().click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
+    await search('room-booking.epic', /room-booking\.epic\.md/);
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    // A folder that is no item shows in Files.
+    await search('user-stories', /^Expand user-stories/);
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
     await openFolder(page, { 'README.md': '# Read me\n' });
     await expect(page.locator('.sb-tree-item').first()).toBeVisible();

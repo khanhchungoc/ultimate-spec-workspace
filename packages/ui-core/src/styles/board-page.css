@@ -63,6 +63,7 @@
 .sb-bp-medium { color: var(--sb-spec-medium); }
 .sb-bp-low { color: var(--sb-spec-low); }
 .sb-bp-blocked { color: var(--sb-danger); font-weight: var(--weight-medium); }
+.is-blocker { outline: 1.5px solid color-mix(in srgb, var(--sb-danger) 60%, transparent); outline-offset: -1px; }
 .sb-bp-check { color: var(--sb-spec-none); font-weight: var(--weight-medium); }
 .sb-bp .sb-bp-ref { display: inline; padding: var(--space-2) 0; text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp-stage { margin-left: auto; }

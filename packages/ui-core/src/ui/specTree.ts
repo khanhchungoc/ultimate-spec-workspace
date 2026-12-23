@@ -117,22 +117,34 @@ export const specCountHtml = (spec: SpecRow): string =>
 
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
+/** The folder named after each item, such as the folder of an epic with its file inside. */
+export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
+  const folders = new Map<string, SpecItem>();
+  for (const item of items) {
+    const { key, path, id } = item;
+    if (!path) {
+      folders.set(key, item);
+      continue;
+    }
+    const folder = parentDir(key);
+    const name = plain(baseName(folder));
+    const stem = plain(baseName(path).split('.')[0]);
+    const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
+    if (named && folderLevel(folder) === undefined && !folders.has(folder)) folders.set(folder, item);
+  }
+  return folders;
+}
+
 /**
  * Files and folders of the normal file list that get a spec icon: each item's file, the folder
  * named after an item, and group folders such as `epics`.
  */
-export function specIconLevels(items: Iterable<SpecItem>): Map<string, SpecLevel> {
+export function specIconLevels(items: readonly SpecItem[]): Map<string, SpecLevel> {
   const levels = new Map<string, SpecLevel>();
-  for (const { key, path, level, id } of items) {
+  for (const [folder, { level }] of specFolders(items)) levels.set(folder, level);
+  for (const { key, level } of items) {
     levels.set(key, level);
-    let folder = parentDir(key);
-    if (path) {
-      const name = plain(baseName(folder));
-      const stem = plain(baseName(path).split('.')[0]);
-      const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
-      if (named && folderLevel(folder) === undefined && !levels.has(folder)) levels.set(folder, level);
-    }
-    for (; folder; folder = parentDir(folder)) {
+    for (let folder = parentDir(key); folder; folder = parentDir(folder)) {
       if (folderLevel(folder) === level) {
         levels.set(folder, level);
         break;
