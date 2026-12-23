@@ -482,6 +482,25 @@
   text-align: right;
 }
 
+.sb-path-shared {
+  color: var(--sb-muted);
+  opacity: 0.72;
+}
+
+.sb-path-diff {
+  color: var(--sb-secondary);
+  font-weight: var(--weight-medium);
+}
+
+.sb-path-sep {
+  color: var(--sb-muted);
+  opacity: 0.65;
+}
+
+.sb-heading-trail {
+  color: var(--sb-secondary);
+}
+
 .sb-addr-empty,
 .sb-addr-status {
   padding: var(--space-12);

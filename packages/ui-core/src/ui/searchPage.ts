@@ -16,11 +16,14 @@ import { getFileTreeIconName, getFileTreeIconTone, iconSvg, TREE_SPACER_HTML, tr
 import {
   SEARCH_DEBOUNCE_MS,
   appendExpandedFolderRows,
+  commonDirPrefix,
   folderToggleBtnHtml,
+  formatTextHitContext,
   highlightHtml,
   isImeComposingEnter,
   itemIconHtml,
   renderFolderStatusHtml,
+  renderPathWithPrefixHtml,
   renderRecentSearchesHtml,
   renderScopeSwitchHtml,
   renderWithinBannerHtml,
@@ -76,9 +79,7 @@ const FILTER_TABS: ReadonlyArray<{ id: SearchFilterTab; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'folders', label: 'Folders' },
   { id: 'files', label: 'Files' },
-  { id: 'headings', label: 'Headings' },
   { id: 'text', label: 'Text' },
-  { id: 'bookmarks', label: 'Bookmarks' },
 ];
 
 export interface SearchPageRenderModel {
@@ -243,6 +244,8 @@ function renderTextFileGroupsHtml(
     ? `<div class="sb-sp-loading is-inline" role="progressbar" aria-label="Updating text matches"><span class="sb-search-spinner" aria-hidden="true"></span><span>Updating text matches…</span></div>`
     : '';
 
+  const textCommonPrefix = commonDirPrefix(textGroups.map((g) => g.detail ?? ''));
+
   const cardsHtml = textGroups.map((fileGroup) => {
     const isCollapsed = collapsedTextFiles.has(fileGroup.path);
     const isExpandedAll = expandedTextFiles.has(fileGroup.path);
@@ -251,13 +254,20 @@ function renderTextFileGroupsHtml(
     const matchCountLabel = `${fileGroup.hits.length} ${fileGroup.hits.length === 1 ? 'match' : 'matches'}`;
 
     const fileIcon = `<span class="sb-addr-item-icon sb-tree-file-icon" data-tone="${getFileTreeIconTone(fileGroup.path)}" aria-hidden="true">${iconSvg(getFileTreeIconName(fileGroup.path), 14)}</span>`;
+    const fileDirHtml = fileGroup.detail
+      ? renderPathWithPrefixHtml(fileGroup.detail, textCommonPrefix, query, 96)
+      : '';
     const toggleBtn =
-      `<button type="button" class="sb-sp-file-toggle" data-toggle-text-file="${escapeHtml(fileGroup.path)}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Expand' : 'Collapse'} matches in ${escapeHtml(fileGroup.label)}">` +
+      `<button type="button" class="sb-sp-file-toggle" data-toggle-text-file="${escapeHtml(fileGroup.path)}" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? 'Expand' : 'Collapse'} matches in ${escapeHtml(fileGroup.label)}" title="${escapeHtml(fileGroup.path)}">` +
       `${treeChevronHtml(!isCollapsed)}` +
       `${fileIcon}` +
+      `<span class="sb-sp-file-text">` +
+      `<span class="sb-sp-file-top">` +
       `<span class="sb-sp-file-name">${highlightHtml(fileGroup.label, query)}</span>` +
-      (fileGroup.detail ? `<span class="sb-sp-file-dir">${highlightHtml(fileGroup.detail, query)}</span>` : '') +
       `<span class="sb-sp-match-count">${matchCountLabel}</span>` +
+      `</span>` +
+      (fileDirHtml ? `<span class="sb-sp-file-dir">${fileDirHtml}</span>` : '') +
+      `</span>` +
       `</button>`;
 
     const actions =
@@ -272,12 +282,12 @@ function renderTextFileGroupsHtml(
         const idx = navItems.length;
         navItems.push({ type: 'item', item: hit });
         const activeCls = idx === activeIndex ? ' is-active' : '';
-        const lineText = hit.line !== undefined ? `L${hit.line}` : '';
+        const ctx = formatTextHitContext(hit);
         return (
           `<li class="sb-sp-hit-li">` +
-          `<button type="button" class="sb-sp-hit-row${activeCls}" data-sp-idx="${idx}" title="${escapeHtml(hit.detail ?? hit.path)}">` +
-          (lineText ? `<span class="sb-sp-line-num">${lineText}</span>` : '') +
+          `<button type="button" class="sb-sp-hit-row${activeCls}" data-sp-idx="${idx}" title="${escapeHtml(ctx.tooltip)}">` +
           `<span class="sb-sp-hit-snippet">${highlightHtml(hit.label, query)}</span>` +
+          (ctx.trail ? `<span class="sb-sp-hit-heading">${highlightHtml(ctx.trail, query)}</span>` : '') +
           `</button></li>`
         );
       }).join('');
@@ -371,6 +381,10 @@ export function renderSearchPageResultsHtml(
       rows.push({ type: 'more', group: kind, label: `Show ${hidden} more ${group.title.toLowerCase()}` });
     }
 
+    const groupCommonPrefix = commonDirPrefix(
+      visibleItems.filter((it) => !it.missing && it.detail).map((it) => it.detail!)
+    );
+
     const rowsHtml = rows.map((row) => {
       const idx = navItems.length;
       navItems.push(row);
@@ -383,7 +397,7 @@ export function renderSearchPageResultsHtml(
       if (row.type === 'tree-dir') {
         const hiddenCls = row.hidden ? ' is-hidden' : '';
         const toggleHtml = folderToggleBtnHtml(row.expandKey, row.path, row.label, row.expanded);
-        const iconHtml = `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
+        const iconHtml = `<span class="sb-addr-item-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
         const statusHtml = row.expanded && model.folderBrowse
           ? renderFolderStatusHtml(row.path, row.depth + 1, model.folderBrowse)
           : '';
@@ -419,7 +433,11 @@ export function renderSearchPageResultsHtml(
       const canExpand = Boolean(model.folderBrowse && item.kind === 'dir' && !item.missing);
       const isDirExpanded = canExpand && model.folderBrowse!.expandedFolders.has(item.id);
       const toggleHtml = canExpand ? folderToggleBtnHtml(item.id, item.path, item.label, isDirExpanded) : '';
-      const detail = item.missing ? 'Not in this workspace' : item.detail ?? '';
+      const detailHtml = item.missing
+        ? escapeHtml('Not in this workspace')
+        : item.detail
+          ? renderPathWithPrefixHtml(item.detail, groupCommonPrefix, model.query, 96)
+          : '';
       const folderSearchBtn = item.kind === 'dir' && !item.missing
         ? renderFolderSearchBtnHtml(item.path, item.label)
         : '';
@@ -434,8 +452,10 @@ export function renderSearchPageResultsHtml(
         `${toggleHtml}` +
         `<button type="button" class="sb-sp-row-main" data-sp-idx="${idx}">` +
         `${itemIconHtml(item, isDirExpanded, 15)}` +
+        `<span class="sb-sp-row-text">` +
         `<span class="sb-sp-row-label">${highlightHtml(item.label, model.query)}</span>` +
-        (detail ? `<span class="sb-sp-row-detail">${highlightHtml(detail, model.query)}</span>` : '') +
+        (detailHtml ? `<span class="sb-sp-row-detail">${detailHtml}</span>` : '') +
+        `</span>` +
         `</button>` +
         (copyBtn || folderSearchBtn ? `<span class="sb-sp-row-actions">${copyBtn}${folderSearchBtn}</span>` : '') +
         `</div>${statusHtml}</li>`

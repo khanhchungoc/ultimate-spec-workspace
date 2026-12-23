@@ -11,11 +11,14 @@ import {
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg, TREE_SPACER_HTML } from './icons.ts';
 import {
   appendExpandedFolderRows,
+  commonDirPrefix,
   folderToggleBtnHtml,
+  formatTextHitContext,
   highlightHtml,
   isImeComposingEnter,
   itemIconHtml,
   renderFolderStatusHtml,
+  renderPathWithPrefixHtml,
   renderRecentSearchesHtml,
   renderScopeSwitchHtml,
   renderWithinBannerHtml,
@@ -194,6 +197,11 @@ export function renderSuggestionsHtml(
         : '';
   return sections
     .map(({ group, rows, note }) => {
+      const groupPrefix = commonDirPrefix(
+        rows
+          .filter((r): r is { type: 'item'; item: SuggestItem } => r.type === 'item' && !r.item.missing)
+          .map((r) => (r.item.group === 'text' ? r.item.path : r.item.detail ?? ''))
+      );
       const rowsHtml = rows
         .map((row) => {
           const idx = flatIdx++;
@@ -206,7 +214,7 @@ export function renderSuggestionsHtml(
           if (row.type === 'tree-dir') {
             const hiddenCls = row.hidden ? ' is-hidden' : '';
             const toggleHtml = folderToggleBtnHtml(row.expandKey, row.path, row.label, row.expanded);
-            const iconHtml = `<span class="sb-addr-item-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
+            const iconHtml = `<span class="sb-addr-item-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
             const searchBtn = opts.folderSearch
               ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(row.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(row.label)}">${iconSvg('search', 12)}</button>`
               : '';
@@ -235,14 +243,20 @@ export function renderSuggestionsHtml(
           const missingCls = item.missing ? ' is-missing' : '';
           const canExpand = Boolean(opts.folderBrowse && item.kind === 'dir' && !item.missing);
           const isExpanded = canExpand && opts.folderBrowse!.expandedFolders.has(item.id);
-          const detail = item.missing
-            ? 'Not in this workspace'
-            : item.detail ?? (item.line !== undefined ? `${item.path}:${item.line}` : item.path);
-          const fullTooltip = item.missing
-            ? `${item.path} (not in this workspace)`
-            : item.line !== undefined
-              ? `${item.path}:${item.line}`
-              : item.path;
+          let detailHtml = '';
+          let fullTooltip = item.missing ? `${item.path} (not in this workspace)` : item.path;
+          if (item.missing) {
+            detailHtml = escapeHtml('Not in this workspace');
+          } else if (item.group === 'text') {
+            const ctx = formatTextHitContext(item);
+            fullTooltip = ctx.tooltip;
+            const pathHtml = renderPathWithPrefixHtml(item.path, groupPrefix, query, ctx.trail ? 36 : 52);
+            detailHtml = ctx.trail
+              ? `${pathHtml}<span class="sb-path-sep" aria-hidden="true"> › </span><span class="sb-heading-trail">${highlightHtml(ctx.trail, query)}</span>`
+              : pathHtml;
+          } else if (item.detail) {
+            detailHtml = renderPathWithPrefixHtml(item.detail, groupPrefix, query, 52);
+          }
           const titleAttr = fullTooltip ? ` title="${escapeHtml(fullTooltip)}"` : '';
           const expandedAttr = canExpand ? ` aria-expanded="${isExpanded}"` : '';
           const toggleHtml = canExpand ? folderToggleBtnHtml(item.id, item.path, item.label, isExpanded) : '';
@@ -253,7 +267,7 @@ export function renderSuggestionsHtml(
             `<div id="${escapeHtml(optId)}" class="sb-addr-item${activeCls}${missingCls}" role="option" aria-selected="${active}"${expandedAttr} data-addr-idx="${idx}"${titleAttr}>` +
             `${toggleHtml}${itemIconHtml(item, isExpanded)}` +
             `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
-            (detail ? `<span class="sb-addr-item-detail">${highlightHtml(detail, query)}</span>` : '') +
+            (detailHtml ? `<span class="sb-addr-item-detail">${detailHtml}</span>` : '') +
             (opts.folderSearch && item.kind === 'dir' && !item.missing
               ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
               : '') +

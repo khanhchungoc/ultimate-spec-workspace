@@ -95,6 +95,22 @@ export interface TextHit {
   line: number;
   snippet: string;
   headingSlug?: string;
+  headingTrail?: string[];
+}
+
+/** Strip simple inline Markdown formatting for readable heading trails. */
+export function stripSimpleMarkdown(text: string): string {
+  return text
+    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<\/?u>/gi, '')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/(^|\W)__([^_]+)__(?=$|\W)/g, '$1$2')
+    .replace(/(^|\W)_([^_]+)_(?=$|\W)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Return every case-insensitive literal occurrence in `text`. */
@@ -324,7 +340,7 @@ export function fuzzyScore(query: string, target: string): FuzzyMatch | null {
   return { score: Math.round(total * 100) / 100, indices };
 }
 
-export type SuggestGroupKind = 'bookmarks' | 'files' | 'folders' | 'headings' | 'text';
+export type SuggestGroupKind = 'bookmarks' | 'files' | 'folders' | 'text';
 
 export interface SuggestItem {
   group: SuggestGroupKind;
@@ -334,6 +350,7 @@ export interface SuggestItem {
   path: string;
   kind?: 'file' | 'dir';
   headingSlug?: string;
+  headingTrail?: string[];
   blockIndex?: number;
   textHint?: string;
   line?: number;
@@ -373,12 +390,11 @@ const GROUP_TITLES: Record<SuggestGroupKind, string> = {
   bookmarks: 'Bookmarks',
   files: 'Files',
   folders: 'Folders',
-  headings: 'Headings',
   text: 'Text matches',
 };
 
-/** Display order of result groups: folders, files, headings, text matches, then bookmarks last. */
-export const SUGGEST_GROUP_ORDER: readonly SuggestGroupKind[] = ['folders', 'files', 'headings', 'text', 'bookmarks'];
+/** Display order of result groups: folders, files, text matches, then bookmarks (empty query only). */
+export const SUGGEST_GROUP_ORDER: readonly SuggestGroupKind[] = ['folders', 'files', 'text', 'bookmarks'];
 
 /** Put result groups into display order (used when text results arrive after the first render). */
 export function sortSuggestGroups(groups: readonly SuggestGroup[]): SuggestGroup[] {
@@ -437,7 +453,6 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
     bookmarks: [],
     files: [],
     folders: [],
-    headings: [],
     text: [],
   };
   const scope = input.scope ?? 'spec';
@@ -479,21 +494,6 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
       if (!recentRank.has(recents[i])) recentRank.set(recents[i], recents.length - i);
     }
 
-    for (const entry of bookmarkEntries) {
-      const labelMatch = fuzzyScore(q, entry.bookmark.label);
-      const pathMatch = fuzzyScore(q, matchTarget(q, entry.relPath ?? entry.bookmark.absPath));
-      const best =
-        labelMatch && pathMatch
-          ? Math.max(labelMatch.score + 15, pathMatch.score)
-          : labelMatch
-            ? labelMatch.score + 15
-            : pathMatch
-              ? pathMatch.score
-              : null;
-      if (best === null) continue;
-      byGroup.bookmarks.push(bookmarkToSuggestItem(entry, best));
-    }
-
     for (const folderPath of folders) {
       const match = fuzzyScore(q, matchTarget(q, folderPath));
       if (!match) continue;
@@ -524,31 +524,6 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
       });
     }
 
-    for (const h of input.headings ?? []) {
-      if (isExcludedCodeFile(h.path) || !isWithinSearchPath(h.path, withinPath)) continue;
-      const textMatch = fuzzyScore(q, h.text);
-      const combinedMatch = /[\\/]/.test(q) ? fuzzyScore(q, `${h.path} ${h.text}`) : null;
-      const best =
-        textMatch && combinedMatch
-          ? Math.max(textMatch.score + 10, combinedMatch.score)
-          : textMatch
-            ? textMatch.score + 10
-            : combinedMatch
-              ? combinedMatch.score
-              : null;
-      if (best === null) continue;
-      byGroup.headings.push({
-        group: 'headings',
-        id: `heading:${h.path}#${h.slug}`,
-        label: h.text,
-        detail: h.path,
-        path: h.path,
-        kind: 'file',
-        headingSlug: h.slug,
-        score: best,
-      });
-    }
-
     const textHits = input.textHits ?? [];
     for (let i = 0; i < textHits.length; i++) {
       const hit = textHits[i];
@@ -559,10 +534,11 @@ export function suggest(query: string, input: SuggestInput): SuggestGroup[] {
         group: 'text',
         id: `text:${hit.path}:${hit.line}`,
         label: hit.snippet.trim(),
-        detail: `${hit.path}:${hit.line}`,
+        detail: hit.path,
         path: hit.path,
         kind: 'file',
         headingSlug: hit.headingSlug,
+        ...(hit.headingTrail && hit.headingTrail.length > 0 ? { headingTrail: hit.headingTrail } : {}),
         line: hit.line,
         score,
       });
@@ -656,10 +632,11 @@ export function groupTextHitsByFile(
       group: 'text',
       id: `text:${hit.path}:${hit.line}`,
       label: hit.snippet.trim(),
-      detail: `${hit.path}:${hit.line}`,
+      detail: hit.path,
       path: hit.path,
       kind: 'file',
       headingSlug: hit.headingSlug,
+      ...(hit.headingTrail && hit.headingTrail.length > 0 ? { headingTrail: hit.headingTrail } : {}),
       line: hit.line,
       score,
     };
