@@ -100,12 +100,20 @@ export interface WebHostEnv {
   switchToTab?(tabId: string): void | Promise<void>;
   closeTab?(tabId: string): void | Promise<void>;
   onDirtyChange?(path: string, dirty: boolean): void;
+  /** Open-tab list or unsaved markers changed; returns an unsubscribe. */
+  onOpenTabsChanged?(cb: () => void): () => void;
+  /** Stable id of the opened folder, keying what is kept per folder. Default: the folder name. */
+  workspaceKey?: string;
+  /** Tell other tabs of this folder that a file's reviewed copy changed. */
+  announceReviewed?(path: string): void;
+  /** Another tab of this folder saved or forgot a reviewed copy; returns an unsubscribe. */
+  onReviewedElsewhere?(cb: (path: string) => void): () => void;
   /** Hand a file to the browser to show or download (PDF, Word...). */
   openRaw(name: string, bytes: Uint8Array): void;
   /** Open an external http(s)/mailto URL in a new browser tab. */
   openExternalUrl?(url: string): void;
-  /** Address the page can use to show a file (images). */
-  assetUrl(name: string, bytes: Uint8Array): string;
+  /** Address the page can use to show a file (images). `path` tells same-named files apart. */
+  assetUrl(name: string, bytes: Uint8Array, path: string): string;
   /** True when the folder was opened in read-only mode (write permission denied or blocked by policy). */
   readOnly?: boolean;
   /** Clear browser-persisted settings and access history (localStorage). */
@@ -161,6 +169,16 @@ function listeners<A extends unknown[]>() {
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+const strictDecoder = new TextDecoder('utf-8', { fatal: true });
+
+/** The text of a UTF-8 file, or null when rewriting it as UTF-8 would damage it. */
+function decodeExact(bytes: Uint8Array): string | null {
+  try {
+    return strictDecoder.decode(bytes);
+  } catch {
+    return null;
+  }
+}
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 function flattenFiles(nodes: FileTreeNode[], out = new Set<string>()): Set<string> {
@@ -174,6 +192,10 @@ function flattenFiles(nodes: FileTreeNode[], out = new Set<string>()): Set<strin
 function isMarkdownDoc(path: string): boolean {
   const lower = path.toLowerCase();
   return lower.endsWith('.md') || lower.endsWith('.markdown');
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException('Search aborted', 'AbortError');
 }
 
 function formatSnippet(line: string): string {
@@ -206,10 +228,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   /** Closed Markdown files: "modified:size" last seen, and when the last sweep ran. */
   const seen = new Map<string, string>();
   let lastSweep = -Infinity;
+  let sweepWait = SWEEP_EVERY_MS;
+  let sweeping = false;
+  const workspaceKey = env.workspaceKey ?? store.name;
   const readOnly = Boolean(env.readOnly);
   const now = () => (env.now ? env.now() : Date.now());
   const isMarkdown = (path: string) => path.toLowerCase().endsWith('.md');
-  const copyKey = (rel: string) => `${store.name}\u0000${inside(rel)}`;
+  const copyKey = (rel: string) => `${workspaceKey}\u0000${inside(rel)}`;
   const assertWritable = () => {
     if (readOnly) throw new Error('Folder opened in read-only mode');
   };
@@ -218,7 +243,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const external = listeners<[ExternalChangeEvent]>();
   const activity = listeners<[string, 'created' | 'changed' | 'deleted']>();
   const diagramSaved = listeners<[string]>();
-  const switchFile = listeners<[string, string | null]>();
+  const switchFile = listeners<[string, string | null, { movedFrom: string }?]>();
   const themeChanged = listeners<['light' | 'dark']>();
   const treeChanged = listeners<[]>();
   const settingsChanged = listeners<[UserSettings]>();
@@ -266,20 +291,22 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const isInsidePath = (child: string, parent: string) =>
     child === parent || child.startsWith(`${parent}/`);
 
-  async function collectEntries(path: string): Promise<{ files: string[]; dirs: string[] }> {
+  /** `strict`: reject when part of the folder cannot be read (needed before the source is removed). */
+  async function collectEntries(path: string, strict = false): Promise<{ files: string[]; dirs: string[] }> {
     if ((await store.info(path)) !== null) return { files: [path], dirs: [] };
     const files: string[] = [];
     const dirs: string[] = [path];
     let entries;
     try {
-      entries = await store.list(path);
+      entries = await store.list(path, { strict });
     } catch {
+      if (strict) throw new Error(`Cannot read everything in "${path}". Nothing was moved or copied.`);
       return { files, dirs: [] };
     }
     for (const e of entries) {
       const child = `${path}/${e.name}`;
       if (e.kind === 'dir') {
-        const sub = await collectEntries(child);
+        const sub = await collectEntries(child, strict);
         files.push(...sub.files);
         dirs.push(...sub.dirs);
       } else {
@@ -322,9 +349,22 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   }
 
   async function readText(path: string): Promise<string> {
+    // Stat before reading: a write in between then shows as a change at the next check.
+    const info = await store.info(path);
     const text = decoder.decode(await store.readBytes(path));
-    await remember(path);
+    if (info) known.set(path, { modifiedAt: info.modifiedAt, size: info.size });
     return text;
+  }
+
+  /** Rewrites links in a file, keeping its BOM. Files that are not UTF-8 are left alone. */
+  async function rewriteFile(path: string, fix: (text: string) => string | null) {
+    const bytes = await store.readBytes(path);
+    const text = decodeExact(bytes);
+    if (text === null) return;
+    const next = fix(text);
+    if (next === null) return;
+    const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    await store.writeBytes(path, encoder.encode(bom ? `\uFEFF${next}` : next));
   }
 
   /** Same lookup order as the VS Code host: next to the document, then from the folder top. */
@@ -348,7 +388,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
    * A folder that cannot be read shows no children, so one bad folder never empties its
    * siblings. The top folder is the exception: failing there must reach the user.
    */
-  async function walk(dir: string): Promise<FileTreeNode[]> {
+  async function walk(dir: string, signal?: AbortSignal): Promise<FileTreeNode[]> {
+    throwIfAborted(signal);
     let entries;
     try {
       entries = await store.list(dir);
@@ -366,7 +407,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           files.push({ name: e.name, path, kind: 'file' });
           return [];
         }
-        return [walk(path).then((children): FileTreeNode => ({ name: e.name, path, kind: 'dir', children }))];
+        return [walk(path, signal).then((children): FileTreeNode => ({ name: e.name, path, kind: 'dir', children }))];
       })
     );
     const byName = (a: FileTreeNode, b: FileTreeNode) => a.name.localeCompare(b.name);
@@ -382,13 +423,26 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     return out;
   }
 
-  /** Cheap pass over closed Markdown files: only last-modified time and size, never contents. */
+  /**
+   * Cheap pass over closed Markdown files: only last-modified time and size, never contents.
+   * Waits at least 10 times as long as the last pass took, and never runs twice at once.
+   */
   async function sweepClosedFiles() {
-    if (!lastTree) return;
-    const t = now();
-    if (t - lastSweep < SWEEP_EVERY_MS) return;
-    lastSweep = t;
-    const paths = [...lastTree].filter((p) => isMarkdown(p) && p !== currentPath);
+    if (!lastTree || sweeping) return;
+    const started = now();
+    if (started - lastSweep < sweepWait) return;
+    sweeping = true;
+    try {
+      await statClosedFiles(lastTree);
+    } finally {
+      lastSweep = now();
+      sweepWait = Math.max(SWEEP_EVERY_MS, 10 * (lastSweep - started));
+      sweeping = false;
+    }
+  }
+
+  async function statClosedFiles(tree: Set<string>) {
+    const paths = [...tree].filter((p) => isMarkdown(p) && p !== currentPath);
     for (const path of [...seen.keys()]) if (!paths.includes(path)) seen.delete(path);
     for (const path of paths) {
       let info;
@@ -448,7 +502,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       await new Promise((r) => setTimeout(r, 0));
     }
     if (copies.keys) {
-      const prefix = `${store.name}\u0000`;
+      const prefix = `${workspaceKey}\u0000`;
       const present = new Set(all);
       for (const key of await copies.keys(prefix)) {
         const path = key.slice(prefix.length);
@@ -462,8 +516,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
 
   async function searchText(
     query: string,
-    opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string }
+    opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string; signal?: AbortSignal }
   ): Promise<TextHit[]> {
+    const signal = opts?.signal;
+    throwIfAborted(signal);
     const trimmed = query.trim();
     if (!trimmed) return [];
     const limit = Math.max(1, Math.min(opts?.limit ?? 50, 200));
@@ -471,7 +527,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const withinPath = opts?.withinPath ? normalizePath(opts.withinPath) : null;
     if (opts?.withinPath && withinPath === null) return [];
     const needle = trimmed.toLowerCase();
-    const files = [...flattenFiles(await walk(''))].filter((file) => {
+    const files = [...flattenFiles(await walk('', signal))].filter((file) => {
       if (withinPath && file !== withinPath && !file.startsWith(`${withinPath}/`)) return false;
       if (isLinkBinaryExtension(file)) return false;
       return scope === 'full' || isSpecSearchFile(file);
@@ -483,10 +539,13 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     const scanCandidate = async (path: string): Promise<{ counted: boolean; fileHits: TextHit[] }> => {
       let bytes: Uint8Array;
       try {
+        throwIfAborted(signal);
         const info = await store.info(path);
         if (!info || info.size > MAX_SEARCH_FILE_BYTES) return { counted: false, fileHits: [] };
+        throwIfAborted(signal);
         bytes = await store.readBytes(path);
       } catch {
+        throwIfAborted(signal);
         return { counted: false, fileHits: [] };
       }
       if (bytes.length > MAX_SEARCH_FILE_BYTES || looksBinary(bytes)) {
@@ -557,6 +616,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const batch = files.slice(idx, idx + batchSize);
       idx += batchSize;
       const results = await Promise.all(batch.map((path) => scanCandidate(path)));
+      throwIfAborted(signal);
       for (const res of results) {
         if (hits.length >= limit || scanned >= MAX_SEARCH_FILES) break;
         if (res.counted) scanned++;
@@ -597,7 +657,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     readBinary: async (rel, docRel) => store.readBytes(await resolveReadable(rel, docRel)),
     async getAssetUrl(rel, docRel) {
       const path = await resolveReadable(rel, docRel);
-      return env.assetUrl(baseName(path), await store.readBytes(path));
+      return env.assetUrl(baseName(path), await store.readBytes(path), path);
     },
     async getFileInfo(rel, docRel): Promise<FileMetadata> {
       const path = await resolveReadable(rel, docRel);
@@ -658,6 +718,35 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           },
         }
       : {}),
+    ...(env.onOpenTabsChanged
+      ? { onOpenTabsChanged: (cb: () => void) => env.onOpenTabsChanged!(cb) }
+      : {}),
+    ...(env.onReviewedElsewhere
+      ? {
+          onReviewedCopyChanged: (cb: (path: string) => void) =>
+            env.onReviewedElsewhere!((rel) => {
+              const path = normalizePath(rel);
+              if (path) cb(path);
+            }),
+        }
+      : {}),
+    async getFileMtimes() {
+      const out: Record<string, number> = {};
+      const files = [...(lastTree ?? flattenFiles(await walk('')))].filter(isMarkdownDoc);
+      for (let i = 0; i < files.length; i += SCAN_BATCH) {
+        await Promise.all(
+          files.slice(i, i + SCAN_BATCH).map(async (path) => {
+            try {
+              const info = await store.info(path);
+              if (info) out[path] = info.modifiedAt;
+            } catch {
+              // Unreadable file: no time for it.
+            }
+          })
+        );
+      }
+      return out;
+    },
     async consumeInitialHeading(rel) {
       if (!pendingHeading || pendingHeading.path !== normalizePath(rel)) return null;
       const slug = pendingHeading.slug;
@@ -726,13 +815,15 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       });
     },
     copyToClipboard: (text) => env.copyText(text),
-    // Copies are keyed by folder name + path (two folders with the same name share copies).
+    // Copies are keyed by the folder's stable id + path.
     getReviewedCopy: async (rel) => (env.reviewedCopies ? env.reviewedCopies.get(copyKey(rel)) : null),
     saveReviewedCopy: async (rel, text) => {
       await env.reviewedCopies?.set(copyKey(rel), text);
+      env.announceReviewed?.(inside(rel));
     },
     deleteReviewedCopy: async (rel) => {
       await env.reviewedCopies?.delete?.(copyKey(rel));
+      env.announceReviewed?.(inside(rel));
     },
     scanReviewedCopies,
     // No merge editor in a browser: the conflict stays in the file for the user to fix.
@@ -753,7 +844,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     async getAccessHistory() {
       try {
-        const parsed = JSON.parse(env.loadAccessHistory?.(store.name) ?? '[]');
+        const parsed = JSON.parse(env.loadAccessHistory?.(workspaceKey) ?? '[]');
         return Array.isArray(parsed) ? parsed.filter(isAccessHistoryEntry) : [];
       } catch {
         return [];
@@ -761,7 +852,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     },
     async saveAccessHistory(entries) {
       const valid = Array.isArray(entries) ? entries.filter(isAccessHistoryEntry) : [];
-      env.storeAccessHistory?.(store.name, JSON.stringify(valid));
+      env.storeAccessHistory?.(workspaceKey, JSON.stringify(valid));
       accessHistoryChanged.emit(valid);
     },
     async clearAllLocalData() {
@@ -829,7 +920,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const fromAbs = (abs: string) => abs.replace(/^\/+/, '');
       const isLinking = (abs: string) => LINKING_EXTENSIONS.has(getFileExtension(abs).toLowerCase());
 
-      type LinkPlan = { oldRel: string; newRel: string; text: string; fix(text: string): string | null }[];
+      type LinkPlan = { oldRel: string; newRel: string; fix(text: string): string | null }[];
 
       async function planLinkUpdates(moves: { from: string; to: string; isDir: boolean }[]): Promise<{
         plan: LinkPlan;
@@ -856,7 +947,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             if (!info || info.size > MAX_SCAN_BYTES) continue;
             const bytes = await store.readBytes(rel);
             if (bytes.byteLength > MAX_SCAN_BYTES || looksBinary(bytes)) continue;
-            scanner.scanFile({ file: toAbs(rel), text: decoder.decode(bytes) });
+            // Not UTF-8: it could not be saved back unchanged, so its links are not updated.
+            const text = decodeExact(bytes);
+            if (text === null) continue;
+            scanner.scanFile({ file: toAbs(rel), text });
           } catch {
             // Skip unreadable file.
           }
@@ -868,7 +962,6 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             return {
               oldRel: fromAbs(a.file),
               newRel: fromAbs(newS),
-              text: a.text,
               fix: (text: string) =>
                 rewriteLinks(text, a.file, newS, mover, { root: '/', exists: existsAbs }),
             };
@@ -920,8 +1013,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         if (!plan) return [];
 
         const movedFiles: { from: string; to: string }[] = [];
-        for (const m of detailed) {
-          const collected = await collectEntries(m.from);
+        // Read every folder in full first: an unreadable part must stop the move before anything changes.
+        const contents = await Promise.all(detailed.map((m) => collectEntries(m.from, true)));
+        for (const [i, m] of detailed.entries()) {
+          const collected = contents[i];
           if (m.isDir) {
             await store.createDir(m.to);
             for (const d of collected.dirs) {
@@ -962,13 +1057,17 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         }
 
         for (const p of plan) {
-          await store.writeBytes(p.newRel, encoder.encode(p.text));
+          // Rewrite what is in the file now: it may have changed while the question was open.
+          await rewriteFile(p.newRel, p.fix);
           await remember(p.newRel);
           if (env.reviewedCopies && !movedFiles.some((mf) => mf.to === p.newRel)) {
             const oldCopy = await env.reviewedCopies.get(copyKey(p.newRel));
             if (oldCopy !== null) {
               const fixed = p.fix(oldCopy);
-              if (fixed !== null) await env.reviewedCopies.set(copyKey(p.newRel), fixed);
+              if (fixed !== null) {
+                await env.reviewedCopies.set(copyKey(p.newRel), fixed);
+                env.announceReviewed?.(p.newRel);
+              }
             }
           }
         }
@@ -992,9 +1091,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           const nextAbs = mover(toAbs(currentPath));
           if (nextAbs) {
             const nextRel = fromAbs(nextAbs);
+            const movedFrom = currentPath;
             currentPath = nextRel;
             env.showingFile(nextRel);
-            switchFile.emit(nextRel, null);
+            switchFile.emit(nextRel, null, { movedFrom });
           }
         }
 
@@ -1013,6 +1113,10 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           if (await pathExists(dest)) {
             throw new Error(`"${baseName(src)}" already exists in that folder`);
           }
+          // Case-insensitive: most disks treat "A.md" and "a.md" as the same file.
+          if (moves.some((m) => m.to.toLowerCase() === dest.toLowerCase())) {
+            throw new Error(`Two of the selected items are named "${baseName(src)}". Nothing was moved.`);
+          }
           moves.push({ from: src, to: dest });
         }
         return applyMoves(moves, 'Moving');
@@ -1029,7 +1133,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
             throw new Error(`Cannot copy "${baseName(src)}" into itself`);
           }
           const dest = await freeName(targetDir, baseName(src));
-          const collected = await collectEntries(src);
+          const collected = await collectEntries(src, true);
           if (srcIsDir) {
             await store.createDir(dest);
             for (const d of collected.dirs) {
@@ -1058,12 +1162,9 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           for (const cf of copiedFiles) {
             if (!isLinking(cf.to)) continue;
             try {
-              const text = decoder.decode(await store.readBytes(cf.to));
-              const next = rewriteLinks(text, toAbs(cf.from), toAbs(cf.to), mover, {
-                root: '/',
-                exists: existsAbs,
-              });
-              if (next !== null) await store.writeBytes(cf.to, encoder.encode(next));
+              await rewriteFile(cf.to, (text) =>
+                rewriteLinks(text, toAbs(cf.from), toAbs(cf.to), mover, { root: '/', exists: existsAbs })
+              );
             } catch {
               // Skip unreadable file.
             }

@@ -542,3 +542,69 @@ test('searchPage and addressBar render heading trails without line numbers and d
 });
 
 
+
+test('mountSearchPage keeps focus across a redraw and cancels superseded searches', async () => {
+  // Every redraw of the results replaces the controls, so the focused node leaves the page.
+  let generation = 0;
+  let clickHandler: ((e: Event) => void) | null = null;
+  const doc = { activeElement: null as unknown };
+  const focused: string[] = [];
+  const control = (attr: string, value: string) => ({
+    generation,
+    getAttribute: (name: string) => (name === attr ? value : null),
+    focus: () => focused.push(`${attr}=${value}@${generation}`),
+  });
+  const makeSlot = () => ({ innerHTML: '', value: '', hidden: false, focus: () => {}, select: () => {}, addEventListener: () => {}, removeEventListener: () => {} });
+  const slots = new Map<string, ReturnType<typeof makeSlot>>();
+  const results = { ...makeSlot() };
+  Object.defineProperty(results, 'innerHTML', { get: () => '', set: () => { generation++; } });
+  const container = {
+    innerHTML: '',
+    ownerDocument: doc,
+    contains: (node: { generation: number }) => node.generation === generation,
+    querySelector: (sel: string) => {
+      if (sel === '.sb-sp-results') return results;
+      if (!slots.has(sel)) slots.set(sel, makeSlot());
+      return slots.get(sel)!;
+    },
+    querySelectorAll: (sel: string) =>
+      sel === '[data-sp-tab]' ? [control('data-sp-tab', 'all'), control('data-sp-tab', 'files')] : [],
+    addEventListener: (type: string, cb: (e: Event) => void) => {
+      if (type === 'click') clickHandler = cb;
+    },
+    removeEventListener: () => {},
+  };
+  const signals: AbortSignal[] = [];
+  const rejects: Array<(err: unknown) => void> = [];
+  const controller = mountSearchPage(
+    container as unknown as HTMLElement,
+    { searchScope: 'spec' },
+    { query: 'refund' },
+    {
+      getSuggestions: () => [],
+      searchText: (_query, opts) => {
+        signals.push(opts.signal!);
+        return new Promise((_resolve, reject) => rejects.push(reject));
+      },
+      onSearchScopeChange: () => {},
+      onSelect: () => {},
+    }
+  );
+
+  doc.activeElement = control('data-sp-tab', 'files');
+  const tab = { dataset: { spTab: 'files' } };
+  clickHandler!({ target: { closest: (sel: string) => (sel === '[data-sp-tab]' ? tab : null) } } as unknown as Event);
+  assert.deepEqual(focused, [`data-sp-tab=files@${generation}`]);
+
+  doc.activeElement = null;
+  clickHandler!({ target: { closest: (sel: string) => (sel === '[data-scope-toggle]' ? {} : null) } } as unknown as Event);
+  assert.equal(signals[0].aborted, true);
+
+  await new Promise((r) => setTimeout(r, 0));
+  rejects[1](Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.doesNotMatch(slots.get('.sb-sp-summary-slot')!.innerHTML, /failed/);
+
+  controller.destroy();
+  assert.equal(signals[1].aborted, true);
+});

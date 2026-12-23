@@ -323,6 +323,7 @@ function createTreeHarness(
   };
 
   const dirRow = makeRow('docs', true);
+  dirRow.dataset.workspaceRoot = '1';
   const dirChildren = new StubElement('div');
   dirChildren.className = 'sb-tree-children';
   dirChildren.dataset.dirChildren = 'docs';
@@ -1015,8 +1016,11 @@ test('Show more submenu holds Turn on Version History and Remove Folder from Wor
     return el;
   };
   const rootDir = makeDir('specs');
+  rootDir.dataset.workspaceRoot = '1';
   const subDir = makeDir('specs/auth');
-  innerEl.append(rootDir, subDir);
+  // A top-level folder that the user did not add to the workspace.
+  const plainDir = makeDir('notes');
+  innerEl.append(rootDir, subDir, plainDir);
 
   const removed: string[] = [];
   const initGit: string[] = [];
@@ -1076,6 +1080,12 @@ test('Show more submenu holds Turn on Version History and Remove Folder from Wor
   const rootSubButtons = menuEl.querySelector('.sb-fb-menu-sub')!.children;
   rootSubButtons[2].dispatch('click');
   assert.deepEqual(removed, ['specs']);
+
+  plainDir.dispatch('contextmenu', { clientX: 10, clientY: 10 });
+  const plainLabels = menuEl.querySelector('.sb-fb-menu-sub')!.children.map(
+    (c) => c.querySelector('.sb-fb-menu-label')?.textContent ?? ''
+  );
+  assert.equal(plainLabels.includes('Remove Folder from Workspace'), false);
 });
 
 test('breadcrumb folders reuse file tree folder context menu in native and web modes', async () => {
@@ -1098,6 +1108,7 @@ test('breadcrumb folders reuse file tree folder context menu in native and web m
     const rootCrumb = new StubElement('button');
     rootCrumb.className = 'sb-fb-drill-crumb sb-fb-drill-root';
     rootCrumb.dataset.drillNav = 'specs';
+    rootCrumb.dataset.workspaceRoot = '1';
     rootCrumb.textContent = 'specs';
     const currentCrumb = new StubElement('button');
     currentCrumb.className = 'sb-fb-drill-crumb is-current';
@@ -1111,6 +1122,7 @@ test('breadcrumb folders reuse file tree folder context menu in native and web m
     const splitCrumb = new StubElement('button');
     splitCrumb.className = 'sb-fb-drill-crumb is-current';
     splitCrumb.dataset.drillNav = 'notes';
+    splitCrumb.dataset.workspaceRoot = '1';
     splitCrumb.textContent = 'notes';
     splitTreeEl.appendChild(splitCrumb);
 

@@ -6,6 +6,8 @@
 const DB = 'ultimate-spec-browser';
 const STORE = 'folders';
 const KEY = 'last';
+/** Every folder ever picked: `{ id, handle }[]`, so folders sharing a name stay apart. */
+const IDS_KEY = 'ids';
 /** Each file's "last reviewed" copy: `{ text, used }`, indexed by `used` to drop the oldest. */
 const REVIEWED = 'reviewed';
 export const MAX_REVIEWED = 5000;
@@ -64,6 +66,57 @@ export async function forgetFolder(): Promise<void> {
     await run('readwrite', (s) => s.delete(KEY));
   } catch {
     // Nothing to forget.
+  }
+}
+
+/** Clearing all data: also drops the folder links kept to tell same-named folders apart. */
+export async function forgetAllFolders(): Promise<void> {
+  await forgetFolder();
+  try {
+    await run('readwrite', (s) => s.delete(IDS_KEY));
+  } catch {
+    // Nothing to forget.
+  }
+}
+
+export interface KnownFolder {
+  id: string;
+  handle: Pick<FileSystemDirectoryHandle, 'name' | 'isSameEntry'>;
+}
+
+/**
+ * The id of `folder` among `known`. The first folder with a name gets the bare name,
+ * which is what data stored before ids existed is keyed by; later ones get a unique id.
+ */
+export async function matchFolderId(
+  folder: FileSystemDirectoryHandle,
+  known: KnownFolder[],
+  unique: () => string = () => crypto.randomUUID()
+): Promise<{ id: string; isNew: boolean }> {
+  for (const entry of known) {
+    try {
+      if (await folder.isSameEntry(entry.handle as FileSystemHandle)) return { id: entry.id, isNew: false };
+    } catch {
+      // A stored link that no longer works matches nothing.
+    }
+  }
+  const taken = known.some((entry) => entry.id === folder.name);
+  return { id: taken ? `${folder.name}\u0001${unique()}` : folder.name, isNew: true };
+}
+
+/** Stable id of a picked folder, remembered with its link. Without storage: its name. */
+export async function folderId(folder: FileSystemDirectoryHandle): Promise<string> {
+  const register = async () => {
+    const known: KnownFolder[] = (await run('readonly', (s) => s.get(IDS_KEY))) ?? [];
+    const { id, isNew } = await matchFolderId(folder, known);
+    if (isNew) await run('readwrite', (s) => s.put([...known, { id, handle: folder }], IDS_KEY));
+    return id;
+  };
+  try {
+    // The lock stops two tabs from both claiming the bare name.
+    return navigator.locks ? await navigator.locks.request('sb-folder-ids', register) : await register();
+  } catch {
+    return folder.name;
   }
 }
 

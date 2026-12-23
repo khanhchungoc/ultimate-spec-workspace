@@ -18,6 +18,16 @@ export interface SpecTabRegistry<TPanel> {
 }
 
 /**
+ * Whether switching to a VS Code tab with this input works: documents, diffs and notebooks do;
+ * terminals, other extensions' webviews and notebook diffs cannot be focused through the API.
+ */
+export function isFocusableTabInput(input: unknown): boolean {
+  if (!input || typeof input !== 'object') return false;
+  if ('uri' in input) return true;
+  return 'original' in input && 'modified' in input && !('notebookType' in input);
+}
+
+/**
  * Tracks open spec webview panels and their currently displayed file (`fsKey`),
  * enabling O(1) lookup to reveal an already-open tab instead of opening a duplicate.
  */

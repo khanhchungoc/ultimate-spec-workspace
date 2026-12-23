@@ -223,6 +223,29 @@ async function searchSingleFile(
   return { scanned: true, hits };
 }
 
+/** One abort switch per search request, so cancelling one leaves the others running. */
+export function createRequestAborts() {
+  const active = new Map<unknown, AbortController>();
+  return {
+    start(id: unknown): AbortSignal {
+      const controller = new AbortController();
+      active.set(id, controller);
+      return controller.signal;
+    },
+    cancel(id: unknown): void {
+      active.get(id)?.abort();
+      active.delete(id);
+    },
+    done(id: unknown): void {
+      active.delete(id);
+    },
+    abortAll(): void {
+      for (const controller of active.values()) controller.abort();
+      active.clear();
+    },
+  };
+}
+
 /**
  * Host-side full-text search across non-code workspace files.
  * `files` may contain absolute paths or paths relative to `rootDir`.

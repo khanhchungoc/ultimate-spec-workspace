@@ -18,7 +18,8 @@ export interface FolderFileInfo {
 export interface FolderStore {
   /** Display name of the opened folder. */
   readonly name: string;
-  list(dir: string): Promise<FolderEntry[]>;
+  /** `strict`: reject when any entry cannot be read, instead of returning the ones that can. */
+  list(dir: string, opts?: { strict?: boolean }): Promise<FolderEntry[]>;
   readBytes(path: string): Promise<Uint8Array>;
   writeBytes(path: string, data: Uint8Array): Promise<void>;
   /** Null when there is no file at `path`. */

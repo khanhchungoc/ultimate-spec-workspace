@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSpecTabRegistry, selectReusablePanel } from '../src/tabRegistry.ts';
+import { createSpecTabRegistry, selectReusablePanel, isFocusableTabInput } from '../src/tabRegistry.ts';
 
 describe('createSpecTabRegistry', () => {
   it('registers a panel with or without an initial file', () => {
@@ -220,3 +220,12 @@ describe('selectReusablePanel', () => {
   });
 });
 
+
+it('isFocusableTabInput leaves out terminals, webviews and notebook diffs', () => {
+  assert.equal(isFocusableTabInput({ uri: 'u' }), true);
+  assert.equal(isFocusableTabInput({ original: 'a', modified: 'b' }), true);
+  assert.equal(isFocusableTabInput({ original: 'a', modified: 'b', notebookType: 'n' }), false);
+  assert.equal(isFocusableTabInput({ viewType: 'other.webview' }), false);
+  assert.equal(isFocusableTabInput({}), false);
+  assert.equal(isFocusableTabInput(undefined), false);
+});

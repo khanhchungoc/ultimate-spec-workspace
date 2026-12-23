@@ -904,3 +904,35 @@ test('attachDiagramInteraction forwards Ctrl+wheel, middle-drag, and Space+drag 
 
 
 
+
+test('attachDiagramInteraction refuses sb-diagram-copy without a recent user action', async () => {
+  const posted: Array<Record<string, unknown>> = [];
+  const listeners: Array<(e: unknown) => void> = [];
+  const copied: string[] = [];
+  const activation = { isActive: false };
+  const noop = () => {};
+  const el = () => ({
+    className: '', tabIndex: 0, hidden: false, textContent: '', style: {},
+    classList: { add: noop, remove: noop, toggle: () => false, contains: () => false },
+    setAttribute: noop, appendChild: noop, contains: () => false, addEventListener: noop, removeEventListener: noop,
+  });
+  const frameWin = { postMessage: (msg: Record<string, unknown>) => posted.push(msg) };
+  const win = {
+    navigator: { userActivation: activation },
+    addEventListener: (type: string, fn: (e: unknown) => void) => void (type === 'message' && listeners.push(fn)),
+    removeEventListener: noop,
+  };
+  const card = el();
+  const iframe = { ...el(), parentNode: card, contentWindow: frameWin };
+  const doc = { defaultView: win, documentElement: {}, createElement: el, addEventListener: noop, removeEventListener: noop };
+  attachDiagramInteraction(doc as unknown as Document, card as unknown as HTMLElement, () => iframe as unknown as HTMLElement, {
+    onCopyText: (text) => void copied.push(text),
+  });
+  const send = (id: string) => listeners.forEach((fn) => fn({ source: frameWin, data: { type: 'sb-diagram-copy', id, kind: 'text', text: id } }));
+  send('script');
+  activation.isActive = true;
+  send('click');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(copied, ['click']);
+  assert.deepEqual(posted.map((m) => [m.id, m.ok]), [['script', false], ['click', true]]);
+});

@@ -837,3 +837,21 @@ test('rows of a box that start and end on ▒ become one block, text included', 
   assert.equal((svg.match(/<g class="wf-graphics">(<path [^>]*\/>\s*)+/g)?.[0].match(/<path /g) ?? []).length, 1, 'one filled shape');
   assert.ok(svg.includes('Title'));
 });
+
+test('large plain grids stay code blocks and rendering them stays bounded', () => {
+  const grid = (rows: number, cols: number) => {
+    const rule = `+${'---+'.repeat(cols)}`;
+    return `${Array(rows).fill(`${rule}\n|${' x |'.repeat(cols)}`).join('\n')}\n${rule}`;
+  };
+  assert.equal(isWireframeCodeBlock(grid(3, 3), 'text'), true, 'a small grid is still previewed');
+  const dense = Array(300).fill(`${'+-'.repeat(41)}+`).join('\n');
+  for (const text of [grid(30, 10), grid(40, 12), dense]) {
+    assert.equal(isWireframeCodeBlock(text, ''), false);
+    const started = performance.now();
+    const { stats, svg } = renderWireframeSvg(text);
+    assert.ok(stats.boxes <= 2000, `boxes: ${stats.boxes}`);
+    assert.ok(svg.length < 1_000_000);
+    // Generous bound for slow machines; the unbounded search took seconds or ran out of memory.
+    assert.ok(performance.now() - started < 1500);
+  }
+});

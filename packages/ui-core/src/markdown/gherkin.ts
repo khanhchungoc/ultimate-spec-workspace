@@ -1,4 +1,5 @@
-import { escapeHtml, sanitizeLinkHref } from './renderer.ts';
+import { escapeHtml } from './escapeHtml.ts';
+import { sanitizeLinkHref } from './linkSafety.ts';
 
 /** Fence tags that get Gherkin rendering (colored keywords, wrapped lines hang under the text). */
 export function isGherkinLang(lang: string | null | undefined): boolean {

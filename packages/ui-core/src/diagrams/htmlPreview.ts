@@ -10,7 +10,7 @@
  * same base as `block.startLine` from `parseSpecBlocks` that Markdown review
  * notes use, so `@path:Lx` prints the human line number.
  */
-import { getDocumentNonce, injectDiagramHostScript } from './diagramInteraction.ts';
+import { getDocumentNonce, hasUserActivation, injectDiagramHostScript } from './diagramInteraction.ts';
 
 export interface HtmlReviewPick {
   kind: 'text' | 'table' | 'block';
@@ -698,6 +698,50 @@ export function prepareSandboxedSrcdoc(html: string, opts: SandboxedSrcdocOption
   return injectDiagramHostScript(body, opts.canvasBackground ?? null, opts.startInPresentation ?? true, nonce);
 }
 
+export interface PreviewFrame {
+  /** Shows `html` (from `prepareSandboxedSrcdoc`) in the frame. */
+  set: (html: string) => void;
+  /** Stops listening. The caller still blanks or removes the frame. */
+  destroy: () => void;
+}
+
+/**
+ * Loads a sandboxed preview frame. Default: `srcdoc`. A host whose own CSP blocks inline
+ * scripts (the hosted web app, since `srcdoc` inherits it) names a static page with its own
+ * strict CSP in `<meta name="sb-preview-frame">`; that page is loaded and sent the HTML.
+ * `onContentLoad` runs each time the previewed HTML (not the static page) has loaded.
+ */
+export function connectPreviewFrame(doc: Document, iframe: HTMLIFrameElement, onContentLoad: () => void): PreviewFrame {
+  const frameUrl = doc.querySelector?.('meta[name="sb-preview-frame"]')?.getAttribute?.('content');
+  if (!frameUrl) {
+    iframe.addEventListener('load', onContentLoad);
+    return {
+      set: (html) => {
+        iframe.srcdoc = html;
+      },
+      destroy: () => iframe.removeEventListener('load', onContentLoad),
+    };
+  }
+  const win = (doc.defaultView ?? window) as Window;
+  let content = '';
+  const onMessage = (e: MessageEvent) => {
+    if (!iframe.contentWindow || e.source !== iframe.contentWindow) return;
+    const type = (e.data as { type?: unknown } | null)?.type;
+    // "ready" comes again whenever the browser reloads the frame (for example after a DOM move).
+    if (type === 'sb-preview-ready') iframe.contentWindow.postMessage({ type: 'sb-preview-html', html: content }, '*');
+    else if (type === 'sb-preview-written') onContentLoad();
+  };
+  win.addEventListener('message', onMessage);
+  return {
+    set: (html) => {
+      content = html;
+      iframe.removeAttribute('srcdoc');
+      iframe.src = frameUrl;
+    },
+    destroy: () => win.removeEventListener('message', onMessage),
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Host side                                                           */
 /* ------------------------------------------------------------------ */
@@ -814,12 +858,14 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
       if (token !== renderToken) return;
     }
     loaded = false;
-    iframe.srcdoc = prepareSandboxedSrcdoc(processed, {
-      doc,
-      allowScripts: true,
-      startInPresentation: true,
-      transform: injectPageScript,
-    });
+    frame.set(
+      prepareSandboxedSrcdoc(processed, {
+        doc,
+        allowScripts: true,
+        startInPresentation: true,
+        transform: injectPageScript,
+      })
+    );
   }
 
   function requestScroll(): Promise<{ x: number; y: number } | null> {
@@ -861,6 +907,7 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
     const d = e.data as Record<string, unknown> | null;
     if (!d || typeof d !== 'object') return;
     if (d.type === 'sb-page-link' && typeof d.href === 'string') {
+      if (!hasUserActivation(win)) return;
       const c = classifyLink(d.href);
       if (!c) return;
       if ('external' in c) opts.onOpenExternalLink?.(c.external);
@@ -918,7 +965,7 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
   });
   reloadBtn.addEventListener('click', () => void updateContent(source));
   snipBtn.addEventListener('click', () => setSnipMode(!snipOn));
-  iframe.addEventListener('load', onFrameLoad);
+  const frame = connectPreviewFrame(doc, iframe, onFrameLoad);
   win.addEventListener('message', onMessage);
 
   void render(opts.html);
@@ -941,7 +988,7 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
     destroy() {
       renderToken++;
       win.removeEventListener('message', onMessage);
-      iframe.removeEventListener('load', onFrameLoad);
+      frame.destroy();
       card.remove();
     },
   };

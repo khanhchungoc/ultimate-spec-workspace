@@ -9,6 +9,7 @@ import {
   SPEC_SEARCH_EXTENSIONS,
   searchWorkspaceText,
 } from '../src/searchText.ts';
+import { createRequestAborts } from '../src/searchText.ts';
 import {
   MAX_SEARCH_FILE_BYTES as UI_CORE_MAX_BYTES,
   MAX_SEARCH_FILES as UI_CORE_MAX_FILES,
@@ -243,3 +244,14 @@ test('headingTrail strips simple Markdown and resets on sibling/parent headings'
   });
 });
 
+
+test('cancelling one search request leaves the others running', () => {
+  const aborts = createRequestAborts();
+  const first = aborts.start(1);
+  const second = aborts.start(2);
+  aborts.cancel(1);
+  assert.equal(first.aborted, true);
+  assert.equal(second.aborted, false);
+  aborts.abortAll();
+  assert.equal(second.aborted, true);
+});

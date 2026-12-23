@@ -23,6 +23,8 @@ export interface UndoHistoryStore {
   ): Promise<UndoHistoryWindow | null>;
   saveWindow(key: string, window: UndoHistoryWindow): Promise<{ total: number; index: number }>;
   delete(key: string): Promise<void>;
+  /** History follows a renamed or moved file. */
+  move(from: string, to: string): Promise<void>;
   clearAll(): Promise<void>;
   flush(): Promise<void>;
 }
@@ -215,7 +217,10 @@ export function createUndoHistoryStore(
     return tracked;
   }
 
+  const moving = new Map<string, Promise<void>>();
+
   async function loadSnapshot(key: string): Promise<UndoHistorySnapshot | null> {
+    await moving.get(key)?.catch(() => {});
     const pendingSnap = pending.get(key);
     if (pendingSnap) {
       return cloneSnapshot(pendingSnap);
@@ -283,7 +288,7 @@ export function createUndoHistoryStore(
 
   const windowSaveChain = new Map<string, Promise<unknown>>();
 
-  return {
+  const store: UndoHistoryStore = {
     load(key: string): Promise<UndoHistorySnapshot | null> {
       return loadSnapshot(key);
     },
@@ -386,6 +391,23 @@ export function createUndoHistoryStore(
       await fs.promises.rm(targetPath, { force: true });
     },
 
+    move(from: string, to: string): Promise<void> {
+      if (from === to) return Promise.resolve();
+      const run = (async () => {
+        await windowSaveChain.get(from)?.catch(() => {});
+        const snap = await loadSnapshot(from);
+        if (!snap) return;
+        await saveSnapshot(to, snap);
+        await store.delete(from);
+      })();
+      // Registered at once, so a load of the new path waits for the move.
+      const tracked = run.finally(() => {
+        if (moving.get(to) === tracked) moving.delete(to);
+      });
+      moving.set(to, tracked);
+      return tracked;
+    },
+
     async clearAll(): Promise<void> {
       for (const key of [...timers.keys()]) clearTimer(key);
       for (const key of [...pending.keys()]) {
@@ -416,4 +438,5 @@ export function createUndoHistoryStore(
       await Promise.all([...inFlightByKey.values()]);
     },
   };
+  return store;
 }

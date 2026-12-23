@@ -53,8 +53,12 @@ jobs:
       - name: Verify tests and build
         if: steps.diff.outputs.changed == 'true'
         run: |
+          # PRs opened with GITHUB_TOKEN do not start PR checks, so check everything here.
+          npm run typecheck
           npm test
           npm run build
+          npx playwright install --with-deps chromium
+          npm run test:e2e
 
       - name: Create or update sync PR
         if: steps.diff.outputs.changed == 'true'

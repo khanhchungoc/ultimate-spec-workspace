@@ -181,17 +181,17 @@ test('rapid single mutations coalesce into a single debounced index write', asyn
   const origRename = fs.promises.rename;
   let renames = 0;
   fs.promises.rename = (async (...a: Parameters<typeof origRename>) => {
-    renames++;
-    return origRename(...a);
+    await origRename(...a);
+    renames++; // counted once the file is in place, as the test reads it next
   }) as typeof origRename;
-  const store = createReviewedCopyStore(dir, { indexFlushMs: 40 });
+  const store = createReviewedCopyStore(dir, { indexFlushMs: 1000 });
   try {
     await store.set('a.md', 'A');
     await store.set('b.md', 'B');
     await store.move('b.md', 'b2.md');
     await store.delete('a.md');
     assert.equal(renames, 0);
-    await new Promise((r) => setTimeout(r, 80));
+    for (let i = 0; i < 100 && renames === 0; i++) await new Promise((r) => setTimeout(r, 50));
     assert.equal(renames, 1);
     assert.deepEqual(await createReviewedCopyStore(dir).keys(), ['b2.md']);
   } finally {

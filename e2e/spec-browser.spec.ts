@@ -529,6 +529,41 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(movedTable.locator('.sb-table-cell-selected')).toHaveCount(cellCount);
   });
 
+  test('n. @viewer @editor @sidebar switching files with unsaved text asks to stay, save or discard', async ({ page }) => {
+    const host = page.locator(HOST_SELECTOR);
+    const dialog = page.locator('.sb-dialog');
+    const paragraph = host.locator('.sb-block[data-block-type="paragraph"]:not(.sb-diff-block)').first();
+    const type = async (text: string) => {
+      await paragraph.click();
+      await expect(paragraph).toHaveClass(/sb-editing/);
+      await page.keyboard.press('End');
+      await page.keyboard.type(text);
+    };
+    const first = 'specs/sign-up-and-login.md';
+    const second = 'specs/profile-settings.md';
+
+    await type(' KEEPME');
+    await openSidebarFile(page, second);
+    await expect(dialog).toContainText('Unsaved changes');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+
+    await openSidebarFile(page, second);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(host.locator('.sb-doc')).not.toContainText('KEEPME');
+    await openSidebarFile(page, first);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+
+    await type(' DROPME');
+    await openSidebarFile(page, second);
+    await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(host.locator('.sb-doc')).not.toContainText('KEEPME');
+    await openSidebarFile(page, first);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+    await expect(host.locator('.sb-doc')).not.toContainText('DROPME');
+  });
+
   test('@viewer @toolbar Discard drops unsaved text and Undo brings it back', async ({ page }) => {
     const paragraph = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="paragraph"]`).first();
     await paragraph.click();

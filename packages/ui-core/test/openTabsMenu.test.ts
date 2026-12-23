@@ -47,6 +47,12 @@ test('renderOpenTabRowHtml omits role and close button when focusgroup is native
   assert.ok(!html.includes('sb-open-tab-dirty'));
 });
 
+test('renderOpenTabRowHtml omits the close button for a tab the host cannot close', () => {
+  const tab = { id: 'remote:1', path: 'a.md', canClose: false };
+  assert.ok(!renderOpenTabRowHtml(tab, true, true).includes('sb-open-tab-close'));
+  assert.ok(renderOpenTabRowHtml({ ...tab, canClose: undefined }, true, true).includes('sb-open-tab-close'));
+});
+
 test('settings and tab dropdowns share unified styling and tab dropdown prioritizes full filename', () => {
   const historyCss = readFileSync(new URL('../src/styles/access-history.css', import.meta.url), 'utf8');
   const specCss = readFileSync(new URL('../src/styles/spec-browser.css', import.meta.url), 'utf8');

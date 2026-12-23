@@ -126,7 +126,7 @@ Anything else opens in the editor's usual viewer.
 | **Best for** | Daily work beside your AI chat | A quick look without installing anything |
 | **Your files** | The folder open in your editor | A folder you pick in Chrome or Edge on a computer |
 | **Version history** | Yes | No |
-| **Move and rename files** | Yes, links update for you | No |
+| **Move and rename files** | Yes, links update for you | Yes, links update for you |
 | **Privacy** | Files stay in your folder | Files stay on your computer; nothing is uploaded |
 
 To use the browser version, open the [web app](https://khanhchungoc.github.io/ultimate-spec-workspace/), choose your folder, and browse.

@@ -5,7 +5,7 @@ import { makeMover, rewriteLinks } from '../src/linkRewrite.ts';
 import { scanForLinks } from '../src/linkScan.ts';
 import { followMovesInBookmarks } from '../src/bookmarkMoves.ts';
 import { parseGitStatusPorcelain, mapRepoChangesToWorkspaceRoot } from '../src/gitStatus.ts';
-import { resolveSafeLocalFileUrl, SAFE_EXTERNAL_EXTENSIONS } from '../src/externalFileUrl.ts';
+import { MACRO_EXTENSIONS, resolveSafeLocalFileUrl, SAFE_EXTERNAL_EXTENSIONS } from '../src/externalFileUrl.ts';
 import { createWebviewOutbox } from '../src/webviewOutbox.ts';
 import { selectReusablePanel } from '../src/tabRegistry.ts';
 
@@ -132,14 +132,14 @@ describe('Property tests: IDE extension pure logic (PRs #104, #173, #177, #180, 
   });
 
   it('allows safe local documents and blocks UNC hosts or unsafe extensions in resolveSafeLocalFileUrl', () => {
-    const safeExts = [...SAFE_EXTERNAL_EXTENSIONS];
+    const safeExts = [...SAFE_EXTERNAL_EXTENSIONS].filter((ext) => !MACRO_EXTENSIONS.has(ext));
     forAllSync(
       'external-file-url-guard',
       { seed: 8193, runs: 100 },
       (rng) => {
         const ext = rng.pick(safeExts);
         const stem = rng.word(3, 8);
-        const badExt = rng.pick(['.exe', '.sh', '.ps1', '.bat', '.lnk', '']);
+        const badExt = rng.pick(['.exe', '.sh', '.ps1', '.bat', '.lnk', '', ...MACRO_EXTENSIONS]);
         const host = rng.word(3, 7);
         return { ext, stem, badExt, host, useLocalhost: rng.bool(0.4) };
       },

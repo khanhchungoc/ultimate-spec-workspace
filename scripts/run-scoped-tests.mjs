@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -26,6 +27,7 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
     return {
       unitWorkspaces: ['packages/ui-core', 'packages/ide-ext', 'packages/web'],
       e2eGrep: E2E_ALL,
+      webE2e: true,
       reason: 'Full suite requested (--all).',
     };
   }
@@ -35,12 +37,13 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
     .filter(Boolean);
 
   if (normalized.length === 0) {
-    return { unitWorkspaces: [], e2eGrep: null, reason: 'No changed files detected.' };
+    return { unitWorkspaces: [], e2eGrep: null, webE2e: false, reason: 'No changed files detected.' };
   }
 
   const unitWorkspaces = new Set();
   const e2eTags = new Set();
   let runAllE2e = false;
+  let webE2e = false;
 
   for (const file of normalized) {
     if (file === 'package.json' || file === 'package-lock.json') {
@@ -63,6 +66,7 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
 
     if (file.startsWith('packages/web/')) {
       unitWorkspaces.add('packages/web');
+      webE2e = true;
       continue;
     }
 
@@ -70,6 +74,14 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
       unitWorkspaces.add('packages/ui-core');
       if (file.startsWith('packages/ui-core/test/')) {
         continue;
+      }
+      // web imports this source and ide-ext has parity tests against it.
+      if (file === 'packages/ui-core/package.json' || file.startsWith('packages/ui-core/src/')) {
+        unitWorkspaces.add('packages/web');
+        unitWorkspaces.add('packages/ide-ext');
+      }
+      if (file === 'packages/ui-core/package.json') {
+        runAllE2e = true;
       }
       let matched = false;
       for (const rule of UI_CORE_TAG_RULES) {
@@ -94,6 +106,7 @@ export function planScopedTests(changedFiles, { all = false } = {}) {
   return {
     unitWorkspaces: [...unitWorkspaces],
     e2eGrep,
+    webE2e: webE2e || runAllE2e,
     reason: `Matched ${normalized.length} changed file(s).`,
   };
 }
@@ -123,8 +136,28 @@ function getChangedFiles(baseRef) {
   return [...files];
 }
 
-function runCommand(cmd, args) {
-  const result = spawnSync(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' });
+// Node runs the CLIs directly: a Windows shell would read the `|` in a grep as a pipe.
+function npmCli() {
+  if (process.env.npm_execpath) return process.env.npm_execpath;
+  const nodeDir = path.dirname(process.execPath);
+  return [
+    path.join(nodeDir, 'node_modules/npm/bin/npm-cli.js'), // Windows
+    path.join(nodeDir, '../lib/node_modules/npm/bin/npm-cli.js'), // Linux, macOS
+  ].find((candidate) => fs.existsSync(candidate));
+}
+
+export function e2eArgs(plan) {
+  const runs = [];
+  if (plan.e2eGrep) {
+    const grep = plan.e2eGrep === E2E_ALL ? [] : ['--grep', plan.e2eGrep];
+    runs.push(['test', '--config=e2e/playwright.config.ts', ...grep]);
+  }
+  if (plan.webE2e) runs.push(['test', '--config=e2e/web.config.ts']);
+  return runs;
+}
+
+function runNode(args) {
+  const result = spawnSync(process.execPath, args, { stdio: 'inherit' });
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -153,22 +186,24 @@ function main() {
   console.log(
     `[scoped-tests] Unit workspaces: ${plan.unitWorkspaces.length ? plan.unitWorkspaces.join(', ') : 'none'}`
   );
-  console.log(
-    `[scoped-tests] E2E scope: ${plan.e2eGrep === E2E_ALL ? 'full suite' : plan.e2eGrep ?? 'none'}`
-  );
+  const e2eScope = [
+    plan.e2eGrep === E2E_ALL ? 'full suite' : plan.e2eGrep,
+    plan.webE2e ? 'web host' : null,
+  ].filter(Boolean);
+  // pr-tests.yml reads "E2E scope: none" to skip the browser install.
+  console.log(`[scoped-tests] E2E scope: ${e2eScope.join(' + ') || 'none'}`);
 
   if (dryRun) return;
 
   for (const ws of plan.unitWorkspaces) {
     if (fs.existsSync(path.resolve(ws, 'package.json'))) {
-      runCommand('npm', ['test', `--workspace=${ws}`]);
+      runNode([npmCli(), 'test', `--workspace=${ws}`]);
     }
   }
 
-  if (plan.e2eGrep === E2E_ALL) {
-    runCommand('npm', ['run', 'test:e2e']);
-  } else if (plan.e2eGrep) {
-    runCommand('npm', ['run', 'test:e2e', '--', '--grep', plan.e2eGrep]);
+  const playwrightCli = () => createRequire(import.meta.url).resolve('@playwright/test/cli');
+  for (const runArgs of e2eArgs(plan)) {
+    runNode([playwrightCli(), ...runArgs]);
   }
 }
 

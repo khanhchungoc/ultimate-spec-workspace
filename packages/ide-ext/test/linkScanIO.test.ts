@@ -6,8 +6,10 @@ import * as path from 'node:path';
 import { isBinaryExtension, looksBinary } from '../src/linkScan.ts';
 import {
   collectLinkingFiles,
+  decodeUtf8Exact,
   listLinkingFilesUnder,
   readTextIfSmall,
+  refreshLinkRewrites,
   streamLinkingFiles,
   writeFilesAsync,
 } from '../src/linkScanIO.ts';
@@ -136,6 +138,37 @@ test('writeFilesAsync writes all files asynchronously and reports progress', asy
       assert.equal(fs.readFileSync(entry.path, 'utf8'), entry.text);
     }
     assert.deepEqual(progress[progress.length - 1], [3, 3]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('refreshLinkRewrites keeps edits made after the scan and skips files that cannot be read', async () => {
+  const disk: Record<string, string | null> = { a: 'old link', b: 'old link', gone: null };
+  const fix = (t: string) => (t.includes('old') ? t.replace('old', 'new') : null);
+  const files = ['a', 'b', 'gone'].map((id) => ({ id, text: 'new link' as string | null, fix }));
+  const read = async (f: { id: string }) => disk[f.id];
+
+  disk.a = 'old link + agent edit';
+  await refreshLinkRewrites(files, read);
+  assert.deepEqual(files.map((f) => f.text), ['new link + agent edit', 'new link', null]);
+
+  disk.b = 'agent already fixed the link';
+  await refreshLinkRewrites(files, read);
+  assert.deepEqual(files.map((f) => f.text), ['new link + agent edit', null, null]);
+});
+
+test('a file that is not UTF-8 is not read for rewriting, and a BOM survives', async () => {
+  const dir = makeTempDir();
+  try {
+    const latin1 = path.join(dir, 'latin1.md');
+    fs.writeFileSync(latin1, Buffer.from('caf\u00e9 [a](a.md)', 'latin1'));
+    const skipped: string[] = [];
+    assert.equal(await readTextIfSmall(latin1, 1000, isBinaryExtension, looksBinary, (f) => skipped.push(f)), null);
+    assert.deepEqual(skipped, [latin1]);
+
+    const bom = Buffer.from('\ufeffcaf\u00e9', 'utf8');
+    assert.deepEqual(Buffer.from(decodeUtf8Exact(bom)!, 'utf8'), bom);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
