@@ -94,7 +94,6 @@ export function isPlainTextFile(relativePath: string): boolean {
  */
 export function isSpecBrowserFile(relativePath: string): boolean {
   const kind = classifyPreviewFile(relativePath);
-  if (kind === 'spreadsheet' || kind === 'delimited') return false;
   return (
     kind !== 'markdown' ||
     (SPEC_TEXT_EXTENSIONS as readonly string[]).includes(getFileExtension(relativePath))
