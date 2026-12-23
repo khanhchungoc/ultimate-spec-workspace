@@ -249,7 +249,8 @@ test('search-page.css hides right-side row actions until hover/focus and keeps f
   assert.equal(css.includes('.sb-sp-back-btn'), false);
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
   assert.match(navCss, /\.sb-addr-scope\s*\{[\s\S]*?border:\s*none;/);
-  assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s*\{[\s\S]*?background:\s*var\(--sb-toggle-bg\);[\s\S]*?box-shadow:\s*inset 0 0 0 1px var\(--sb-toggle-border\);/);
+  assert.equal(/\.sb-addr-scope:hover\s*\{/.test(navCss), false);
+  assert.equal(/\.sb-addr-scope\[aria-checked="true"\]\s*\{/.test(navCss), false);
   assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s+\.sb-addr-scope-track\s*\{[\s\S]*?background:\s*var\(--sb-accent\);/);
   assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s+\.sb-addr-scope-thumb\s*\{[\s\S]*?background:\s*var\(--sb-accent-fg\);/);
 });
@@ -475,6 +476,14 @@ test('path and heading trail helpers keep differing segments and cap trail depth
   const truncated = middleTruncatePath('docs/features/2026/payments/v2/checkout/spec.md', 32);
   assert.ok(truncated.startsWith('docs/…/'));
   assert.ok(truncated.endsWith('checkout/spec.md') || truncated.endsWith('spec.md'));
+
+  const v1 = middleTruncatePath('project-baseline-v1/specs/user-stories/published/356067-email-scheme-updates-approved-email', 52);
+  const v2 = middleTruncatePath('project-baseline-v2/specs/user-stories/published/356067-email-scheme-updates-approved-email', 52);
+  assert.ok(v1.startsWith('project-baseline-v1/…'));
+  assert.ok(v2.startsWith('project-baseline-v2/…'));
+  assert.notEqual(v1, v2);
+  assert.ok(v1.length <= 52);
+  assert.ok(v2.length <= 52);
 });
 
 test('searchPage and addressBar render heading trails without line numbers and dim common prefixes', () => {
