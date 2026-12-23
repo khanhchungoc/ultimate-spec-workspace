@@ -41,7 +41,7 @@ function splitLineSegments(markdown: string): LineSegment[] {
   return segments;
 }
 
-function unquoteYamlScalar(value: string): string {
+export function unquoteYamlScalar(value: string): string {
   const s = value.trim();
   if (
     s.length >= 2 &&
@@ -73,6 +73,118 @@ function findFrontmatterBounds(lines: string[]): { startIdx: number; endIdx: num
   }
 
   return { startIdx: 1, endIdx: closingIdx };
+}
+
+export interface FrontmatterEntry {
+  key: string;
+  items?: string[];
+  text?: string;
+  multiline?: boolean;
+}
+
+export interface ParsedFrontmatter {
+  entries: FrontmatterEntry[];
+  isPurePairs: boolean;
+}
+
+/** Splits `a, "b, c", d` at commas that are outside quotes, and removes the quotes. */
+export function splitInlineList(inner: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote: string | null = null;
+  for (const ch of inner) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ',') {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts.map((part) => unquoteYamlScalar(part)).filter(Boolean);
+}
+
+export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
+  const lines = yaml.replace(/\r\n/g, '\n').split('\n');
+  const entries: FrontmatterEntry[] = [];
+  let hasNonPairLine = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+
+    const match = line.match(/^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:(?:\s+(.*))?$/);
+    if (!match) {
+      hasNonPairLine = true;
+      continue;
+    }
+
+    const key = unquoteYamlScalar(match[1]);
+    const rest = (match[2] ?? '').trim();
+    const isBlockScalar = isYamlBlockScalarHeader(rest);
+
+    if (rest && !isBlockScalar) {
+      if (rest.startsWith('[') && rest.endsWith(']')) {
+        entries.push({ key, items: splitInlineList(rest.slice(1, -1)) });
+      } else {
+        entries.push({ key, text: unquoteYamlScalar(rest) });
+      }
+      continue;
+    }
+
+    const childLines: string[] = [];
+    while (i + 1 < lines.length) {
+      const next = lines[i + 1];
+      if (!next.trim()) {
+        childLines.push('');
+        i++;
+        continue;
+      }
+      if (/^(?:\s+|-\s+)/.test(next)) {
+        childLines.push(next);
+        i++;
+        continue;
+      }
+      break;
+    }
+
+    const nonEmpty = childLines.filter((l) => l.trim() !== '');
+    if (!isBlockScalar && nonEmpty.length > 0 && nonEmpty.every((l) => /^\s*-\s+/.test(l))) {
+      const items = nonEmpty.map((l) => unquoteYamlScalar(l.replace(/^\s*-\s+/, '')));
+      entries.push({ key, items });
+    } else if (nonEmpty.length > 0) {
+      const minIndent = Math.min(...nonEmpty.map((l) => l.match(/^(\s*)/)?.[1].length ?? 0));
+      const dedented = childLines
+        .map((l) => (l.trim() === '' ? '' : l.slice(minIndent)))
+        .join('\n')
+        .replace(/^\n+|\n+$/g, '');
+      entries.push({ key, text: dedented, multiline: true });
+    } else {
+      entries.push({ key, text: '' });
+    }
+  }
+
+  const isPurePairs =
+    entries.length > 0 && !hasNonPairLine && entries.every((entry) => !entry.multiline);
+
+  return { entries, isPurePairs };
+}
+
+/** Reads the YAML block at the top of a Markdown file. `body` is the text after it. */
+export function readFrontmatter(markdown: string): { entries: FrontmatterEntry[]; body: string } {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const bounds = findFrontmatterBounds(lines);
+  if (!bounds) return { entries: [], body: lines.join('\n') };
+  return {
+    entries: parseYamlFrontmatter(lines.slice(bounds.startIdx, bounds.endIdx).join('\n')).entries,
+    body: lines.slice(bounds.endIdx + 1).join('\n'),
+  };
 }
 
 /**

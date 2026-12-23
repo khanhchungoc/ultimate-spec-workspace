@@ -1,0 +1,287 @@
+# Spec Board: initiatives, epics, features, and stories on one board
+
+Status: approved. Build step 1 is done. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
+
+## Goal
+
+Show the initiatives, epics, features, and user stories of a repo on a board, as Jira and Azure DevOps (ADO) do. The board reads the Markdown files that already exist. It needs no new metadata.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Editing | The board is read-only in version 1. It never writes to a spec file. |
+| Setup | The folder setup is personal to each user and workspace. It adds no file to the repo. |
+| Parent links | Links between files are a main clue, together with parent fields and folders. |
+| Folders | The user picks the highest folder. The board detects the levels and children below it. |
+| Levels | The board supports four levels: initiative, epic, feature, and story. A level appears only if the board finds it. |
+| Columns | Version 1 has three fixed columns: Open, In progress, and Closed. The user drags statuses between them. Statuses without a column appear in **Uncategorized**. |
+| Identity | The file path identifies an item, not its ID. Duplicate IDs are allowed. |
+| Sidebar | The current file sidebar gets a **Files / Specs** switch. Specs mode shows the hierarchy. If no specs are found, the sidebar stays as it is today, without a switch. |
+| Layout | The main area shows one item at a time. Each level has the same three tabs: Overview, Board, and List. The board never puts a box inside another box. |
+| Item view | A click on a title opens the file in the current Markdown viewer. There is no **View** button and no second viewer. |
+
+No sample repo has initiative or feature files. The rules for these two levels are assumptions.
+
+CAUTION: Do not add drag-to-change-status without a new review. Many stories link to ADO work items. A local change could make the file and ADO disagree.
+
+## User experience
+
+### Open the board
+
+- The main way in is the **Specs** option in the file sidebar.
+- Also add a **Board** link to the Home page and a VS Code command.
+- The board opens in the main area. Back and Forward work as they do for the Search page.
+
+### Sidebar: Files and Specs
+
+- The switch is at the top of the file sidebar, in VS Code and in the web app.
+- **Files** shows the current file list, with no change.
+- **Specs** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
+- **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
+- **No specs found:** If the board detects no initiative, epic, feature, or story, the sidebar shows the normal file list without the switch. The user can still select a folder with **Open as board** in the folder menu.
+- **While detection runs:** Show the normal file list. Add the switch when the result is ready. Do not move the user to Specs mode automatically.
+- **Memory:** Save the last mode for each workspace.
+- **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
+- **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
+- **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
+- **Fixed entries:** **All specs** is first. **No parent found** is last and appears only if a story needs it.
+- **Selection:** Open the parents of the selected item, so that the selection is always visible.
+
+### Main area
+
+- It shows the path to the selected item, its title, status, and progress. A click on the title opens the file. **All specs** and the groups have no file, so their titles are plain text.
+- Each level has the tabs **Overview**, **Board**, and **List**. The content of each tab has the same design at each level.
+- If the user selects another item, the same tab stays open. The first tab is **Overview**.
+- **First open:** Select the last item that the user viewed. If there is none, select **All specs**.
+- **Narrow windows:** Measure the width of the page, not of the screen, because VS Code panes can be narrow.
+
+| Tab | Content |
+|---|---|
+| Overview | The number of stories in each column, one progress bar, the stories in progress with any blocker, the stories to check, and the progress of each child. It has no total for blocked stories. |
+| Board | One flat set of columns with all stories below the selected item |
+| List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. **Expand all** and **Collapse all** act on the whole list. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
+
+- If a story belongs to a level below the selected item, its card names its direct parent.
+- Epics without stories stay in the sidebar and show "No stories yet".
+
+### Large repos
+
+- Show 15 cards in each column first, then a small **Show more** text link with an arrow. The column title always shows the full count.
+- Show 8 rows in each Overview section first, with the same link.
+- Epics start closed in the sidebar and in the List tab.
+- The folder picker shows a folder with many story folders as one row with a count.
+
+### Colors and icons
+
+Each icon answers one question. If an icon only repeats what the user already knows, leave it out.
+
+| Question | Icon | Where |
+|---|---|---|
+| Which level is it? | A teal flag for an initiative, an orange crown for an epic, purple layers for a feature | Sidebar, page title, List tab, and Overview rows |
+| What is the state? | An empty gray circle for Open, a half-filled blue circle for In progress, a green check for Closed, an amber question mark for Uncategorized | Column titles, Overview numbers, and each story in the sidebar and the List tab. Progress bars use the same colors, with a lighter gray for Open. |
+| Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
+| How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
+
+- A card does not repeat its state, because the column title shows it. A card has no story icon, because each card is a story.
+- Color has a fixed meaning. Blue also marks the selected tab, the selected item, and links.
+- Do not use color as the only sign. Each priority and state has its own shape. In the sidebar, the state icon of a story has a text label for screen readers and a hint on hover.
+- Each tab has a small gray icon. It becomes blue when the tab is selected.
+- Use the current icon set and color tokens of the product. Normal text needs a contrast of at least 4.5:1 in light and dark themes. State icons need at least 3:1.
+
+### Story card
+
+- The first line is the title. It is the only bold text.
+- The second line has the priority icon, the ID, and the direct parent. In the In progress column, the delivery stage is at the right end. This line never wraps. If space is short, shorten the parent name and show the full name on hover.
+- A third line appears only for a problem: "Blocked by", **Check parent**, or an uncategorized status.
+- An icon without a word has a hint on hover and a text label for screen readers.
+- Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
+- If parent clues disagree, the card shows **Check parent**. The hint explains which clue won and which clue disagreed.
+- If another story has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
+
+### Dependencies
+
+- A dependency is a problem only if work has started. Use this table:
+
+| Story | Story that it depends on | The board shows |
+|---|---|---|
+| In progress | Not closed | "Blocked by" in red |
+| Open or Uncategorized | Not closed | Nothing on the card. "Depends on" in gray in the List tab. |
+| Any | Closed | Nothing |
+| Closed | Any | Nothing |
+
+- Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
+- The link and the card are separate controls. Do not put one button inside another.
+- Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.
+- Never guess a dependency from normal text, a RAID table, or a plain link. These sources also name APIs, screens, and external services.
+
+### Delivery stages
+
+- Read the stages only from a file with `type: story/progress` in the story folder. Use the table with the columns **Stages** and **Status**.
+- Show a small bar with three parts, in the order BA, Dev, Test, and one word for the current stage, such as "Dev". Green means done, blue means in progress, and gray means not started.
+- The hint gives the exact values, such as "BA: Published, Dev: Initiated, Test: Not started".
+- Show the bar only for stories in progress, on cards, in the List tab, and in the Overview tab.
+- The current stage is the last stage with a value. If that stage is done, it is the next one.
+- The last status in each stage means done. All other values mean in progress. An empty value means not started.
+- The done values are: Published or Approved for BA, Completed for Dev, and User Story Resolved for Test.
+- If there is no such file, show no stage. Never guess a stage from the story status.
+
+### Search and sort
+
+- Search matches the ID and title of stories below the selected item. If it finds nothing, the board offers **Search all specs**.
+- **Sort by** has four options: Priority (default), ID, Title, and Blocked first. There is no priority filter.
+- The sort applies to the cards in each column, the Overview sections, and the items below each parent in the List tab. Equal items use the ID order. The sidebar always uses the ID order.
+- Stories without a priority come last. Save the last sort option for each workspace.
+- If no story matches, the board says so and offers **Clear search**.
+
+### Choose folders
+
+- **Folders** opens a folder tree. The user selects the highest folder that contains specs, such as `specs`. The user can select more than one folder.
+- The board detects the level of each item below that folder and matches children to parents.
+- If the user selects only a parent folder, such as `specs/epics`, the board also adds children from other folders that link to those epics.
+- A live count shows the result before the user saves, such as "5 epics, 15 stories, 1 without a parent".
+- **Correct the detected levels** is closed by default. It lets the user set the level or the parent for one folder.
+- **Reset to automatic** removes all manual choices.
+- On first use, select the folder automatically: the deepest folder that contains all detected items.
+- The file list menu gets one new item for folders: **Open as board**.
+
+### Group statuses
+
+- **Columns** opens a window with Open, In progress, and Closed, and an **Uncategorized** area above them.
+- The user drags a status to another column. There are no menus or move buttons.
+- For keyboard use, the arrow keys move the selected status. For touch use, the user taps a status and then taps a column. The window needs no extra controls for this.
+- If a column has no statuses, the board hides it. If it has statuses but no stories in the selected item, the board shows it empty.
+- **Uncategorized** appears on the board only if a story needs it. New statuses go there, unless the default grouping knows them.
+- The setup is personal and applies to one workspace. It changes the board only, not the files.
+
+## Detection rules
+
+### Step 1: Find the level of each file
+
+The first match wins.
+
+1. The user's folder setup.
+2. The `type` field. Ignore letter case. The value must equal `initiative`, `epic`, `feature`, `story`, or `user story`, with an optional `requirement` prefix. A value such as `story/progress` is not a story.
+3. The file name ending: `.initiative.md`, `.epic.md`, `.feature.md`, or `.us.md`.
+4. The folder name in the plural form: `initiatives`, `epics`, `features`, `stories`, or `user-stories`. Use this rule only for a file directly in that folder, or for a file with the same name as its own folder. Never use it for `index.md` or `README.md`, or for a file whose `type` names something else. A singular name such as `rules/epic` often holds texts about epics, so it does not count.
+
+A file that matches no rule is not a card. A file with a name that ends in `template` is never a card.
+
+**Folders without a main file:** A folder directly inside `features` is a feature even without its own Markdown file, if it contains stories. The folder name is its title, and its title has no link. The same rule applies to a folder that the user sets as an initiative, epic, or feature folder.
+
+### Step 2: Find the parent of each item
+
+A parent can be any higher level. A story can belong to a feature, an epic, or an initiative. The first rule that gives exactly one answer wins.
+
+1. The parent that the user selected for the folder.
+2. A parent field: `parent`, `feature-id`, `epic-id`, or `initiative-id`. Read it at the top level or under `metadata`. The value can be an ID or a file path.
+3. A labelled link. In a child, the link row or line contains "Parent" and a level name, such as "Parent epic". In a parent, the link is under a heading such as "User Stories", "Features", or "Epics".
+4. The only item of the nearest higher level that the child links to.
+5. The nearest parent folder that contains exactly one higher-level main file.
+6. The `epic` field, if it equals the title of exactly one epic.
+
+More rules:
+
+- If the clues name two items in the same chain, such as a feature and its epic, use the lower one. This is not a conflict. The clues can come from different rules. For example, a story with an `epic-id` in a feature folder belongs to the feature.
+- The parent that the user selected is final. It shows no conflict.
+- If a lower rule gives a different single answer, keep the winner and show **Check parent**.
+- Never use plain text mentions of an ID. Never use an unlabelled link from a parent down to a child.
+
+### Duplicate IDs
+
+- Show every file as its own item, even if IDs repeat. The BA Agents layout numbers stories `001`, `002`, and so on inside each epic folder, so repeats are normal.
+- Links and folders point to one exact file, so duplicates do not affect them.
+- If a field contains an ID that several files use, choose the file that shares the deepest common folder with the current file.
+- If two files are equally near, do not guess. Continue with the next rule.
+- Use the same nearest-folder rule for `depends-on`.
+
+### Step 3: Group statuses into columns
+
+Ignore letter case, spaces, hyphens, and underscores when you compare statuses. The default groups are:
+
+| Column | Statuses |
+|---|---|
+| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned |
+| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT |
+| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete |
+
+- Put all other statuses, and stories without a status, in **Uncategorized**.
+- The progress count shows closed stories, such as "2 of 5 closed". It includes cancelled stories.
+- Signed-off means that the requirement is agreed, not that the work is delivered. For that reason, it is in Open.
+
+## Evidence from real specs
+
+We tested the clues on a real repo with 24 epics and 102 stories. The `epic-id` field gave the expected answer for each story.
+
+| Clue | Correct | Ambiguous | Wrong | No answer |
+|---|---|---|---|---|
+| Story links up to an epic | 101 | 1 | 0 | 0 |
+| Epic ID anywhere in the story text | 66 | 36 | 0 | 0 |
+| Epic links down to a story, without a label | 0 | 0 | 1 | 101 |
+
+The finished rules give the correct parent for all 102 stories. They also give the correct parent for all 102 stories if the `epic-id` field is removed.
+
+
+- The one ambiguous story links to three epics. Its References table labels one link "Parent epic", which gives the correct answer.
+- The one wrong match came from a deprecated epic that mentions a story as an open item.
+- The nested folder variant has templates only. Rules 5 and 6 need a test on a real repo of that kind.
+- Dependencies are reliable in this repo. All 102 stories have a `depends-on` field. 72 stories list 91 dependencies, and each one matches a real story.
+- All 102 stories have one progress file with BA, Dev, and Test rows. BA is Published for all of them. Dev is empty for 47 stories, and Test is empty for 99 stories.
+- The nested folder variant has no progress file. It also has no dependency field, only free text. Its cards show no "Blocked by" mark.
+- This repo has no duplicate IDs. Test that rule with invented files.
+
+## Technical design
+
+- **Board rules:** Add a pure module, `packages/ui-core/src/specBoard.ts`. It takes file paths and text, and returns levels, parents, reasons, and columns. It uses the file path as the key for each item. It has no screen or file access.
+- **Sidebar:** Add the switch and the Specs tree to the shared file browser, `packages/ui-core/src/ui/fileBrowser.ts`. VS Code (`packages/ide-ext/src/specFilesView.ts`) and the web app both use it, so one change covers both. Put the Specs tree in its own file, `packages/ui-core/src/ui/specTree.ts`.
+- **Reuse the current sidebar:** The Specs tree must look and behave like the current file tree. If the mockup and the current sidebar differ, use the current sidebar.
+  - Reuse its row style, indentation, arrows, hover and selected colors, hover hints, and scroll bar.
+  - Reuse its open and close animation, sticky parent rows, keyboard use, and saved open folders.
+  - Reuse its style for name shortening and its search box, if they fit.
+  - Add new styles only for the parts that do not exist today: the **Files / Specs** switch, the level and state icons, the ID, and the count.
+  - Share the code of the current tree. Do not copy it.
+- **Sidebar and board in VS Code:** The sidebar and the page are separate windows there. Reuse the message that opens a file from the sidebar, and add the selected board item to it.
+- **Board page:** Add `packages/ui-core/src/ui/boardPage.ts` and `packages/ui-core/src/styles/board-page.css`. Follow the Search page pattern, with a `BOARD_VIEW_PATH` view.
+- **Special views:** The app checks the Search and History paths in many places. Replace those repeated checks with one shared `isSpecialView` helper before you add the board path.
+- **File reading:** Add one optional adapter method, `readMarkdownFiles(paths)`, for both the VS Code extension and the web app. It returns text in batches. This avoids one request per file. Reuse the workspace path checks and the size limits of the current scan.
+- **Front matter:** The YAML reader is now in `packages/ui-core/src/markdown/frontmatter.ts`. The page renderer and the board rules share it. The sidebar can use it without loading the page renderer.
+- **Settings:** Save the folder setup, the column setup, the sort option, and the sidebar mode per workspace, next to the workspace bookmarks. Do not save it in global settings.
+- **Folder tree:** Reuse the current file tree data for the folder picker.
+- **Scan range:** Read Markdown files in the whole workspace to find linked children outside the selected folder. Skip dependency and build folders, as the current scan does.
+- **Live refresh:** Use the current file activity events. Read only the files that changed, then rebuild the board.
+- **Security:** Show titles, IDs, and statuses as plain text, never as HTML.
+- **Accessibility:** All controls work with the keyboard. Do not use color as the only sign of a status. Use the native dialog. The Specs tree and the List tab use normal buttons that announce their open or closed state.
+
+## Tests
+
+- **Dependencies:** Cover each row of the dependency table, and a story with several dependencies.
+- **Rules:** Cover each level rule and parent rule, labelled links, clue conflicts, duplicate IDs, all four levels, missing files, and mixed status words. Use small invented files for both folder variants.
+- **Hosts:** Cover path checks, size limits, and unreadable files for `readMarkdownFiles`.
+- **Columns:** Cover the default groups, unknown statuses, columns without statuses, and new statuses after a saved setup.
+- **Stages:** Cover full, empty, and missing progress files, and unknown stage values.
+- **Sidebar:** Cover the switch, the saved mode, a workspace without specs, and a workspace that gets its first spec while it is open. Check that Files mode does not change.
+- **Settings:** Check that a setup in one workspace does not appear in another.
+- **Browser:** Switch to Specs, open each tab at each level, expand the list, search and sort the board, open a blocking story from its link, select another folder, drag a status, move a status with the keyboard, open a file from a title and from a card, and go back.
+- **Speed target:** Show the board in less than 2 seconds for 500 Markdown files on a normal laptop. Measure this before release.
+
+## Build order
+
+1. Board rules and their tests. **Done.**
+2. File reading for both hosts, settings, and the special view helper.
+3. The Files / Specs switch, the Specs tree, the Board tab, search, and sort.
+4. Folder picker, column setup, and the file list menu item.
+5. Overview and List tabs, live refresh, browser tests, and README.
+
+## Not in version 1
+
+- Status changes, card drag and drop, or new cards.
+- Added, removed, renamed, or reordered columns.
+- A sync with Jira or ADO.
+- A shared team setup file.
+- Feature rows from a table inside an epic. In the sample repo, all 102 stories name exactly one valid feature row, so this is possible later. Most of those epics have about one feature per story, so the extra level adds little there.
+
+## Open risks
+
+- Initiative and feature rules have no real sample. Test them when one is available.
+- A workspace with thousands of Markdown files can be slow on first open. Measure the first open on a large repo.

@@ -9,7 +9,9 @@ import { CALLOUT_ICON, iconSvg } from '../ui/icons.ts';
 import { highlightCode } from './codeHighlight.ts';
 import { gherkinLinesHtml, isGherkinBlock } from './gherkin.ts';
 import { slugifyHeading } from './linkSlicer.ts';
-import { isYamlBlockScalarHeader, parseDateValue } from './frontmatter.ts';
+import { parseDateValue, parseYamlFrontmatter, type FrontmatterEntry } from './frontmatter.ts';
+export { parseYamlFrontmatter, splitInlineList } from './frontmatter.ts';
+export type { FrontmatterEntry, ParsedFrontmatter } from './frontmatter.ts';
 
 const listMarkdownParser = unified().use(remarkParse).use(remarkGfm);
 
@@ -577,115 +579,6 @@ function formatCommentPillLabel(raw: string): string {
     return body ? `${status}: ${body}` : status;
   }
   return /^\s*<!--/.test(raw) ? 'Comment' : 'HTML';
-}
-
-export interface FrontmatterEntry {
-  key: string;
-  items?: string[];
-  text?: string;
-  multiline?: boolean;
-}
-
-export interface ParsedFrontmatter {
-  entries: FrontmatterEntry[];
-  isPurePairs: boolean;
-}
-
-function unquoteYamlScalar(raw: string): string {
-  const s = raw.trim();
-  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
-    return s.slice(1, -1);
-  }
-  return s;
-}
-
-/** Splits `a, "b, c", d` at commas that are outside quotes, and removes the quotes. */
-export function splitInlineList(inner: string): string[] {
-  const parts: string[] = [];
-  let current = '';
-  let quote: string | null = null;
-  for (const ch of inner) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      current += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-    } else if (ch === ',') {
-      parts.push(current);
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  parts.push(current);
-  return parts.map((part) => unquoteYamlScalar(part)).filter(Boolean);
-}
-
-export function parseYamlFrontmatter(yaml: string): ParsedFrontmatter {
-  const lines = yaml.replace(/\r\n/g, '\n').split('\n');
-  const entries: FrontmatterEntry[] = [];
-  let hasNonPairLine = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-
-    const match = line.match(/^([A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:(?:\s+(.*))?$/);
-    if (!match) {
-      hasNonPairLine = true;
-      continue;
-    }
-
-    const key = unquoteYamlScalar(match[1]);
-    const rest = (match[2] ?? '').trim();
-    const isBlockScalar = isYamlBlockScalarHeader(rest);
-
-    if (rest && !isBlockScalar) {
-      if (rest.startsWith('[') && rest.endsWith(']')) {
-        entries.push({ key, items: splitInlineList(rest.slice(1, -1)) });
-      } else {
-        entries.push({ key, text: unquoteYamlScalar(rest) });
-      }
-      continue;
-    }
-
-    const childLines: string[] = [];
-    while (i + 1 < lines.length) {
-      const next = lines[i + 1];
-      if (!next.trim()) {
-        childLines.push('');
-        i++;
-        continue;
-      }
-      if (/^(?:\s+|-\s+)/.test(next)) {
-        childLines.push(next);
-        i++;
-        continue;
-      }
-      break;
-    }
-
-    const nonEmpty = childLines.filter((l) => l.trim() !== '');
-    if (!isBlockScalar && nonEmpty.length > 0 && nonEmpty.every((l) => /^\s*-\s+/.test(l))) {
-      const items = nonEmpty.map((l) => unquoteYamlScalar(l.replace(/^\s*-\s+/, '')));
-      entries.push({ key, items });
-    } else if (nonEmpty.length > 0) {
-      const minIndent = Math.min(...nonEmpty.map((l) => l.match(/^(\s*)/)?.[1].length ?? 0));
-      const dedented = childLines
-        .map((l) => (l.trim() === '' ? '' : l.slice(minIndent)))
-        .join('\n')
-        .replace(/^\n+|\n+$/g, '');
-      entries.push({ key, text: dedented, multiline: true });
-    } else {
-      entries.push({ key, text: '' });
-    }
-  }
-
-  const isPurePairs =
-    entries.length > 0 && !hasNonPairLine && entries.every((entry) => !entry.multiline);
-
-  return { entries, isPurePairs };
 }
 
 const TAG_TONES = 6;
