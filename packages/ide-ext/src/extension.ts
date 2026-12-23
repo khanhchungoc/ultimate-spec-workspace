@@ -1293,13 +1293,16 @@ async function openSpecFileInNewTab(
       'baSpecBrowser.editor',
       { preview: false, preserveFocus }
     );
-    if (existingPanel && headingSlug) {
-      pendingHeadingByPath.delete(fsKey);
-      postToSpec(existingPanel, {
-        type: 'switchFile',
-        path: targetRel,
-        headingSlug,
-      });
+    if (existingPanel && aliveSpecPanels.has(existingPanel)) {
+      const showingDifferentFile = specTabRegistry.getFile(existingPanel)?.fsKey !== fsKey;
+      if (headingSlug || showingDifferentFile) {
+        pendingHeadingByPath.delete(fsKey);
+        postToSpec(existingPanel, {
+          type: 'switchFile',
+          path: targetRel,
+          headingSlug,
+        });
+      }
     }
   } else if (isPreviewableSpecFile(target.resolved)) {
     if (headingSlug) {
@@ -1327,7 +1330,8 @@ function bindSpecBrowserWebview(
   initialRelPath: string,
   retainsContext: boolean,
   onDispose?: () => void,
-  externalFilePath?: string
+  externalFilePath?: string,
+  customEditorFsKey?: string
 ): void {
   startWorkspaceServices?.();
   let currentRelPath = initialRelPath;
@@ -1767,6 +1771,26 @@ function bindSpecBrowserWebview(
             break;
           }
           const nextRel = normalizeSlashes(rel);
+          const nextFsKey = normalizeFsKey(target.resolved);
+          if (customEditorFsKey && !externalFilePath && nextFsKey !== customEditorFsKey && reviewOwner !== webviewPanel) {
+            const viewColumn = getPanelViewColumn(webviewPanel) ?? vscode.ViewColumn.Active;
+            const panel = vscode.window.createWebviewPanel(
+              'baSpecBrowser.panel',
+              path.basename(nextRel),
+              { viewColumn, preserveFocus: false },
+              { enableScripts: true, retainContextWhenHidden: true }
+            );
+            bindSpecBrowserWebview(context, panel, fallbackRootDir, nextRel, true);
+            reply(true);
+            setTimeout(() => {
+              try {
+                webviewPanel.dispose();
+              } catch {
+                // Ignore disposal errors if the tab was already closed.
+              }
+            }, 0);
+            break;
+          }
           if (nextRel !== currentRelPath) {
             unsavedState = null;
           }
@@ -1776,7 +1800,7 @@ function bindSpecBrowserWebview(
           lastHtmlDiagramPaths = [];
           webviewPanel.title = path.basename(currentRelPath);
           specFilesView?.setActiveFile(currentRelPath);
-          specTabRegistry.setFile(webviewPanel, normalizeFsKey(target.resolved), currentRelPath);
+          specTabRegistry.setFile(webviewPanel, nextFsKey, currentRelPath);
           reply(true);
           break;
         }
@@ -3854,7 +3878,8 @@ export function activate(context: vscode.ExtensionContext) {
             openCustomEditorPanels.delete(fsKey);
           }
         },
-        externalFilePath
+        externalFilePath,
+        fsKey
       );
       if (fromSourceControl && !isExternal && relPath.toLowerCase().endsWith('.md')) {
         postToSpec(webviewPanel, {
@@ -3884,7 +3909,8 @@ export function activate(context: vscode.ExtensionContext) {
     featureOn: () => readSettings(context).autoHideBreadcrumbs !== false,
     viewerActive: () => {
       const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-      return input instanceof vscode.TabInputCustom && specViewTypes.includes(input.viewType);
+      if (input instanceof vscode.TabInputCustom && specViewTypes.includes(input.viewType)) return true;
+      return input instanceof vscode.TabInputWebview && input.viewType.includes('baSpecBrowser.panel');
     },
     enabled: () => crumbs().get<boolean>('enabled', true),
     globalValue: () => crumbs().inspect<boolean>('enabled')?.globalValue,
