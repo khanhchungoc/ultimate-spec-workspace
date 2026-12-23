@@ -249,6 +249,9 @@ test('search-page.css hides right-side row actions until hover/focus and keeps f
   assert.equal(css.includes('.sb-sp-back-btn'), false);
   const navCss = readFileSync(new URL('../src/styles/bookmarks-nav.css', import.meta.url), 'utf8');
   assert.match(navCss, /\.sb-addr-scope\s*\{[\s\S]*?border:\s*none;/);
+  assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s*\{[\s\S]*?background:\s*var\(--sb-toggle-bg\);[\s\S]*?box-shadow:\s*inset 0 0 0 1px var\(--sb-toggle-border\);/);
+  assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s+\.sb-addr-scope-track\s*\{[\s\S]*?background:\s*var\(--sb-accent\);/);
+  assert.match(navCss, /\.sb-addr-scope\[aria-checked="true"\]\s+\.sb-addr-scope-thumb\s*\{[\s\S]*?background:\s*var\(--sb-accent-fg\);/);
 });
 
 test('renderScopeSwitchHtml renders a single accessible toggle switch with one label', () => {
