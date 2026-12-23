@@ -4343,7 +4343,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noticeHostEl.appendChild(banner);
       return;
     }
-    if (!activePath || !isMarkdownFile(activePath)) return;
+    if (!activePath || (!isMarkdownFile(activePath) && !isPlainTextFile(activePath))) return;
 
     if (pendingExternal !== null && pendingExternal !== keepMineFor) {
       const theirs = pendingExternal;
@@ -4400,7 +4400,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noticeHostEl.appendChild(banner);
     }
 
-    if (removedNotice) {
+    if (removedNotice && isMarkdownFile(activePath)) {
       const banner = document.createElement('div');
       banner.className = 'sb-conflict-banner sb-notice-banner';
       banner.setAttribute('role', 'status');
@@ -13997,14 +13997,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (isPlainTextFile(activePath)) {
-      if (evt.content === savedText) return; // echo of our own save
-      if (!isDirty) {
+      if (!isDirty && evt.content !== savedText) {
         applyDiskVersion(evt.content);
         void refreshCodeBaseline(activePath);
-      } else if (evt.content !== currentText) {
-        pendingExternal = evt.content; // never reload over unsaved edits: ask first
-        renderNotices();
+        return;
       }
+      // Never reload over unsaved edits: ask first. Disk text we already have (e.g. our own save) needs no question.
+      const known = evt.content === savedText || evt.content === currentText;
+      pendingExternal = known ? null : evt.content;
+      renderNotices();
       return;
     }
     if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {
