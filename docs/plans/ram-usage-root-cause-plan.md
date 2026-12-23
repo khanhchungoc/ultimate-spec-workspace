@@ -86,7 +86,7 @@ With the skip list applied, this repo's tree drops from 15,186 entries to 347.
 | Phase 4: binary preview size cap, fewer copies, heading cache cap | **Done on branch** `perf/ram-usage-remaining-phases` (50 MB cap + Open in default app, `getAssetUrl` + `fetch` with CSP `connect-src`, 50-entry `LruCache`) | |
 | F3: no automatic Home tab at startup | **Kept as-is** (user chose to keep auto-opening the Home tab at startup) | Section 3a |
 | F4: trim the 0.5 MB style sheet | **Done on branch** `perf/ram-usage-remaining-phases` (removed 11 unused selectors; ~313.5 KB of the ~513 KB built CSS is inlined `.woff2` variable fonts) | Section 3a |
-| Option A follow-up: unload all but the 5 most recent tabs (2026-12-23) | **Done on branch** `claude/blissful-brahmagupta-rm16w9`. Commit `7173c6f` had turned `retainContextWhenHidden` back on for every tab. VS Code cannot change that option for one open tab, so the extension replaces an older tab's page with a blank one and loads it again on return. Home and board tabs, and tabs with unsaved edits, an open editor, review notes or a version comparison, stay loaded. Measured once on Linux, VS Code 1.151.1, 12 copies of the master test spec: all webviews shared one process, which went from 648 MB to 468 MB (about 26 MB per unloaded tab, not the 80–150 MB estimated in RC1). Return to an unloaded tab: 1.5 s against 0.4 s. | `LOADED_TAB_LIMIT` in `extension.ts`, `onUnloadRequest` in `app.ts` |
+| Option A follow-up: unload all but the 10 most recent tabs (2026-12-23) | **Done on branch** `claude/blissful-brahmagupta-rm16w9`. Commit `7173c6f` had turned `retainContextWhenHidden` back on for every tab. VS Code cannot change that option for one open tab, so the extension replaces an older tab's page with a blank one and loads it again on return. Home and board tabs, and tabs with unsaved edits, an open editor, review notes or a version comparison, stay loaded. Measured once with a limit of 5 on Linux, VS Code 1.151.1, 12 copies of the master test spec: all webviews shared one process, which went from 648 MB to 468 MB (about 26 MB per unloaded tab, not the 80–150 MB estimated in RC1). Return to an unloaded tab: 1.5 s against 0.4 s. | `LOADED_TAB_LIMIT` in `extension.ts`, `onUnloadRequest` in `app.ts` |
 | Phase 3 Option B: reuse one spec tab, browser-style "open in new tab" (also from VS Code's Explorer) | **Done on branch** `perf/ram-usage-remaining-phases` (`baSpecBrowser.reuseSingleTab` setting default `true`, plus Open in New Tab in Explorer & Spec Files sidebar) | |
 
 **Recommended order:** F1 (into the Option A PR) → merge Option A → Phase 2 + F2 together (both change how the extension reads files) → Phase 1.4 + Phase 4 → Option B → F3, F4.
@@ -153,6 +153,17 @@ These come from reading the code, not from profiling. CPU and disk use have not 
 | F2 | **Blocking file access on the extension's main thread.** 13 spots in `extension.ts` use `readFileSync` / `statSync` / `readdirSync`, including the folder walk. While they run, every extension in the window waits. | Use the asynchronous versions; do it with Phase 2, which rewrites the same code paths. | CPU, responsiveness | about 1 day |
 | F3 | **A Home tab opens automatically at startup** when the Spec Files sidebar is visible and no spec tab is open (`onViewVisible`). That is a full spec page loading at every VS Code start. | Open it only on the first click, or add a setting. Behaviour change: needs the user's choice. | Startup CPU, RAM | about 2 hours |
 | F4 | **The page's style sheet is about 0.5 MB** (`ui-core.css`) and every tab reload parses it again, which happens more often with Option A. | Remove unused styles. | CPU (tab load) | about 0.5 day |
+
+## 3b. Live measurements (2026-12-23)
+
+Measured in VS Code 1.151.1 on Linux, not on the user's machine. Memory is proportional set size (PSS).
+
+- The idle extension adds almost no memory. Small spec tabs add about 10 MB each, diagram-heavy tabs about 55 MB each.
+- No leak: four rounds of opening and closing five heavy tabs did not grow. The page process fell from 333 MB to 68 MB about 20 s after the tabs closed.
+- Large workspace (about 33,000 listed files, 3,000 of them specs) with about 17,000 files created in about 15 s: VS Code peaked at 870 MB without the extension and 1,430–1,880 MB with it. Most of the background process growth is short-lived data from full file-list walks.
+- **Hidden tabs report `document.visibilityState` as `visible`**, because VS Code hides the frame and not the page. The hidden-tab code in `app.ts` (idle diagram sleep, skipped file-list reloads) therefore never runs there.
+- Prototype, not merged: the host tells each page when its tab is hidden. With 7 tabs, two runs: peak 1,635 to 1,479 MB and 1,879 to 1,565 MB. Page heap after the changes fell from about 67 MB to 30 MB.
+- Rejected prototype: at most one file-list rebuild every 5 s. It did not lower the peak (1,506 MB against 1,586 MB).
 
 ## 4. Verification plan
 

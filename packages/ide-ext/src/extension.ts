@@ -844,7 +844,7 @@ const aliveSpecPanels = new Set<vscode.WebviewPanel>();
 const specTabRegistry = createSpecTabRegistry<vscode.WebviewPanel>();
 
 /** Most recently used spec tabs that stay loaded while hidden; older ones unload and reload on return. */
-const LOADED_TAB_LIMIT = 5;
+const LOADED_TAB_LIMIT = 10;
 /** Asks a tab's page whether it can unload now. VS Code cannot unload one tab itself, so the host blanks its page. */
 const requestTabUnload = new Map<vscode.WebviewPanel, () => void>();
 let tabUnloadTimer: ReturnType<typeof setTimeout> | undefined;
