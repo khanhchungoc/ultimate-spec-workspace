@@ -495,36 +495,8 @@ test('Focus on current folder collapses all folders except the active file ances
   browser.setFolderDrillDownMode?.(false);
   await browser.reload();
   const root = browser.el as unknown as DomStub;
-  const focusBtn = root.querySelector('.sb-fb-focus-current')!;
   const treeEl = root.querySelector('.sb-tree')!;
-
-  // Disabled before any active file is open.
-  assert.equal(focusBtn.disabled, true);
-
-  // Expand multiple folders and set an active nested file.
-  browser.setExpandedDirs(['specs', 'specs/auth', 'specs/billing', 'guides']);
-  browser.setActivePath('specs/auth/login.md', '# Login');
-  assert.equal(focusBtn.disabled, false);
-
-  focusBtn.fire('click');
-  assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/auth']);
-  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs"]')?.getAttribute('aria-expanded'), 'true');
-  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/auth"]')?.getAttribute('aria-expanded'), 'true');
-  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="specs/billing"]')?.getAttribute('aria-expanded'), 'false');
-  assert.equal(treeEl.querySelector('.sb-tree-dir[data-toggle-dir="guides"]')?.getAttribute('aria-expanded'), 'false');
-
-  // Focusing from Changes tab returns to All tab with only the current folder expanded.
-  root.querySelector('.sb-fb-changes-btn')!.fire('click');
-  assert.equal(root.querySelector('.sb-fb-changes-btn')!.getAttribute('aria-pressed'), 'true');
-  focusBtn.fire('click');
-  assert.equal(root.querySelector('.sb-fb-all-btn')!.getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(savedDirs.at(-1), ['specs', 'specs/auth']);
-
-  // Root-level active file collapses all folders.
-  browser.setExpandedDirs(['specs', 'guides']);
-  browser.setActivePath('README.md', '# Readme');
-  focusBtn.fire('click');
-  assert.deepEqual(savedDirs.at(-1), []);
+  assert.equal(root.querySelector('.sb-fb-focus-current'), null);
 
   // Double-clicking a folder in All mode focuses that folder and its ancestors.
   browser.setExpandedDirs(['specs', 'specs/auth', 'specs/billing', 'guides']);
@@ -765,12 +737,11 @@ test('Folder browser (default) drills down one folder at a time, hides dot-plumb
   await browser.reload();
   const root = browser.el as unknown as DomStub;
   const treeEl = root.querySelector('.sb-tree')!;
-  const focusBtn = root.querySelector('.sb-fb-focus-current')!;
   const collapseBtn = root.querySelector('.sb-fb-collapse-all')!;
 
-  // Default ON: shows drill-down bar, hides focus-folder button, keeps collapse/expand-all visible, tucks dot-plumbing file.
+  // Default ON: shows drill-down bar, omits focus-folder button, keeps collapse/expand-all visible, tucks dot-plumbing file.
   assert.ok(treeEl.querySelector('.sb-fb-drill-bar'));
-  assert.equal(focusBtn.hidden, true);
+  assert.equal(root.querySelector('.sb-fb-focus-current'), null);
   assert.equal(collapseBtn.hidden, false);
   assert.equal(treeEl.querySelector('[data-open-path=".ai-sdlc-manifest.json"]'), null);
   assert.ok(treeEl.querySelector('[data-toggle-hidden=""]'));
@@ -1417,7 +1388,7 @@ test('split sidebar opens a second independent folder pane via middle-click, con
   splitTreeEl.fire('click', { target: guidesRowAfterExpand });
   splitTreeEl.fire('dblclick', { target: splitTreeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')! });
   assert.equal(splitTreeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent, 'guides');
-  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', '');
+  assert.equal(treeEl.querySelector('.sb-fb-drill-crumb.is-current')?.textContent ?? '', 'Workspace');
 
   // Clicking a file in the split pane opens it in the editor.
   const introRow = splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]')!;
