@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register a visitor - Wireframe</title>
+<style>
+:root{--line:#cbd5e1;--text:#1e293b;--soft:#64748b;--accent:#2563eb;color-scheme:light}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;color:var(--text);background:#f8fafc;line-height:1.5;padding:16px}
+main,header{max-width:1100px;margin:0 auto}
+header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 16px;background:#fff;border:1px solid var(--line);margin-bottom:16px}
+h1{font-size:1.4rem}
+h2{font-size:1.05rem;margin-bottom:12px}
+p.sub{color:var(--soft);margin-bottom:16px}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;align-items:start}
+.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:16px;min-width:0}
+label{display:block;font-size:.875rem;font-weight:600;margin-bottom:4px}
+input,select{width:100%;min-height:40px;padding:8px;border:1px solid var(--line);border-radius:4px;background:#fff;font:inherit;margin-bottom:12px}
+input.bad{border-color:#d32f2f;margin-bottom:4px}
+.err{color:#b91c1c;font-size:.8rem;margin-bottom:12px}
+.actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+button{min-height:40px;padding:8px 16px;border:1px solid var(--line);border-radius:4px;background:#fff;font:inherit}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+table{width:100%;border-collapse:collapse;font-size:.875rem}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:600;background:#f1f5f9}
+.ok{background:#dcfce7;color:#166534}
+.fail{background:#fee2e2;color:#991b1b}
+@media (max-width:760px){
+.cols{grid-template-columns:minmax(0,1fr)}
+thead{display:none}
+tr,td{display:block}
+tr{border-bottom:1px solid var(--line);padding:8px 0}
+td{border:0;padding:2px 0}
+.actions button{flex:1}
+}
+</style>
+</head>
+<body>
+<header><strong>RoomFlow</strong><span>Rooms &middot; <strong>Visitors</strong> &middot; My bookings</span></header>
+<main>
+<h1>Register a visitor</h1>
+<p class="sub">The visitor receives a pass by email. The pass is valid for one day and one Office.</p>
+<div class="cols">
+<section class="card" aria-labelledby="form-title">
+<h2 id="form-title">Visit details</h2>
+<form>
+<label for="name">Visitor name *</label><input id="name" value="Sample Visitor">
+<label for="email">Visitor email *</label><input id="email" class="bad" value="visitor@" aria-describedby="email-err" aria-invalid="true">
+<p class="err" id="email-err">Enter an email address like name@example.com.</p>
+<label for="company">Company</label><input id="company" placeholder="Optional">
+<label for="office">Office *</label><select id="office"><option>North Office</option><option>Harbour Office</option></select>
+<label for="date">Visit date *</label><input id="date" type="date" value="2026-12-03">
+<label for="time">Arrival time *</label><select id="time"><option>10:00</option><option>10:15</option></select>
+<div class="actions"><button type="button">Cancel</button><button type="button" class="primary">Register visitor</button></div>
+</form>
+</section>
+<section class="card" aria-labelledby="list-title">
+<h2 id="list-title">My visitors</h2>
+<table>
+<thead><tr><th>Visitor</th><th>Office and date</th><th>Pass</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>Sample Visitor</td><td>North, 3 Dec</td><td><span class="badge ok">Sent</span></td><td><button type="button">Resend pass</button></td></tr>
+<tr><td>Second Visitor</td><td>Harbour, 4 Dec</td><td><span class="badge fail">Failed</span></td><td><button type="button">Resend pass</button></td></tr>
+<tr><td>Third Visitor</td><td>North, 26 Nov</td><td><span class="badge">Used</span></td><td>-</td></tr>
+<tr><td><em>Visitor removed</em></td><td>North, 2 Oct</td><td><span class="badge">Expired</span></td><td>-</td></tr>
+</tbody>
+</table>
+</section>
+</div>
+</main>
+</body>
+</html>

@@ -3,6 +3,7 @@ import {
   clearHistoryByRange,
   deriveRecentPaths,
   HISTORY_VIEW_PATH,
+  isSpecialView,
   markVisitEdited,
   recordVisit,
   removeHistoryEntry,
@@ -209,6 +210,10 @@ import {
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
+import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
+import type { SpecItem } from '../specBoard.ts';
+import { createSpecSource } from '../specSource.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -971,6 +976,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (before.length !== knownFiles.length || before.some((file, i) => file !== knownFiles[i])) {
       refreshDetailsTable?.();
     }
+    void refreshSpecs();
   }
 
   function homeHintText(): string {
@@ -1006,6 +1012,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       workspaceRoot,
       knownPaths,
       hintText: homeHintText(),
+      hasSpecs: Boolean(boardModel?.items.size),
     };
   }
 
@@ -1026,7 +1033,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return all;
   }
 
-  function renderAccessHistoryView() {
+  /** Empties what belongs to an open document, before a page such as Search takes its place. */
+  function clearDocumentView() {
     docEl.style.minHeight = '';
     lastRenderedPath = '';
     conflictHostEl.innerHTML = '';
@@ -1041,6 +1049,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeHomePage.destroy();
       activeHomePage = null;
     }
+  }
+
+  function renderAccessHistoryView() {
+    clearDocumentView();
     if (activeHistoryPage) {
       activeHistoryPage.update({ entries: accessHistory, knownPaths });
     } else {
@@ -1090,20 +1102,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     addressBar.setPath('');
     filepathEl.textContent = '';
     releaseCurrentDiagramsForNavigation();
-    docEl.style.minHeight = '';
-    lastRenderedPath = '';
-    conflictHostEl.innerHTML = '';
-    hasRightPanelContent = false;
-    activeOutlineHostEl = null;
-    activeCommentsHostEl = null;
-    openCommentsCount = 0;
-    commentsController.clearHighlights();
-    rightPanelEl.innerHTML = '';
-    applyRightPanelLayout();
-    if (activeHomePage) {
-      activeHomePage.destroy();
-      activeHomePage = null;
-    }
+    clearDocumentView();
     if (activeHistoryPage) {
       activeHistoryPage.destroy();
       activeHistoryPage = null;
@@ -1161,6 +1160,147 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     scheduleStickyUpdate();
   }
 
+  // ---- Spec board -----------------------------------------------------------------
+
+  /** Shared by the file drawer and the board page. */
+  const specSource = adapter.readMarkdownFiles ? createSpecSource((paths) => adapter.readMarkdownFiles!(paths)) : null;
+  let activeBoardPage: BoardPageController | null = null;
+  let boardScope = ALL_SPECS;
+  /** Search, cards shown and scroll position, for Back. */
+  let savedBoard: { scope: string; state: BoardPageState } | null = null;
+  let boardModel: SpecModel | null = null;
+  /** What `boardModel` was made of. */
+  let boardItems: SpecItem[] | null = null;
+  let boardStatuses = '';
+  let boardFailed = false;
+  let boardSeq = 0;
+  let boardTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const boardLabel = (scope: string): string => {
+    const node = boardModel?.nodes.get(scope);
+    return node ? `Board: ${node.title}` : 'Board';
+  };
+
+  function saveSpecSetting(patch: Partial<UserSettings>) {
+    settings = { ...settings, ...patch };
+    void adapter.saveSettings(settings);
+  }
+
+  /** Marks the item in the file drawer, and in the VS Code sidebar through the saved setting. */
+  function setBoardScope(scope: string) {
+    boardScope = scope;
+    fileBrowser.setBoardScope?.(scope);
+    if (settings.specScope !== scope) saveSpecSetting({ specScope: scope });
+  }
+
+  function openBoardView(scope: string) {
+    if (activePath === BOARD_VIEW_PATH && boardScope === scope) return;
+    void loadFile(BOARD_VIEW_PATH, scope);
+  }
+
+  /** The sidebar changed to Specs: Home gives way to the full board. An open file stays. */
+  function showBoardFromHome() {
+    if (startupSettled && !activePath && document.visibilityState !== 'hidden') openBoardView(ALL_SPECS);
+  }
+
+  function destroyBoardPage() {
+    if (!activeBoardPage) return;
+    savedBoard = { scope: boardScope, state: activeBoardPage.getState() };
+    activeBoardPage.destroy();
+    activeBoardPage = null;
+    saveSpecSetting({ specScope: '' });
+  }
+
+  function renderBoardView() {
+    addressBar.setBookmarked(false, false);
+    addressBar.setPath('');
+    filepathEl.textContent = '';
+    releaseCurrentDiagramsForNavigation();
+    clearDocumentView();
+    if (activeHistoryPage) {
+      activeHistoryPage.destroy();
+      activeHistoryPage = null;
+    }
+    destroySearchPage();
+    const data = { model: boardModel, failed: boardFailed, scope: boardScope, sort: settings.specSort ?? 'priority' };
+    if (activeBoardPage) {
+      activeBoardPage.update(data);
+    } else {
+      activeBoardPage = createBoardPage(
+        docEl,
+        data,
+        {
+          // Same tab, so that Back returns to the board.
+          openFile: (path) => void loadFile(path),
+          openScope: openBoardView,
+          onSortChange: (specSort) => saveSpecSetting({ specSort }),
+        },
+        savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
+        {
+          get scrollTop() {
+            return isContainerScroller ? container.scrollTop : window.scrollY;
+          },
+          set scrollTop(top) {
+            if (isContainerScroller) container.scrollTop = top;
+            else window.scrollTo(0, top);
+          },
+        }
+      );
+    }
+    scheduleStickyUpdate();
+  }
+
+  /** The Board needs the specs, and Home needs to know if there are any. */
+  const showsSpecs = () => activePath === BOARD_VIEW_PATH || !activePath;
+
+  function showCurrentSpecs() {
+    if (!specSource) return;
+    // A new file list calls `refreshSpecs`.
+    if (treeStale || !lastTreeFetchMs) void refreshWorkspaceTree().catch(() => specsFailed());
+    else void refreshSpecs();
+  }
+
+  function specsFailed() {
+    if (boardModel) return;
+    boardFailed = true;
+    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+  }
+
+  async function refreshSpecs() {
+    if (!specSource || treeStale || !showsSpecs()) return;
+    const seq = ++boardSeq;
+    let items: SpecItem[];
+    try {
+      items = await specSource.load(knownFiles.filter(isMarkdownFile).sort(), settings.specFolders);
+    } catch {
+      if (seq === boardSeq) specsFailed();
+      return;
+    }
+    if (seq !== boardSeq) return;
+    const statuses = JSON.stringify(settings.specStatuses ?? null);
+    if (items === boardItems && statuses === boardStatuses) return;
+    const hadSpecs = Boolean(boardItems?.length);
+    boardItems = items;
+    boardStatuses = statuses;
+    boardModel = buildSpecModel(items, settings.specStatuses);
+    boardFailed = false;
+    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    else if (hadSpecs !== items.length > 0) activeHomePage?.update(buildHomePageData());
+    updateNavUi();
+  }
+
+  /** New and deleted files also change the file list, which refreshes the specs by itself. */
+  function noteSpecChanges(paths: readonly string[]) {
+    const changed = paths.filter(isMarkdownFile);
+    if (!specSource || changed.length === 0) return;
+    specSource.drop(changed);
+    if (boardTimer) clearTimeout(boardTimer);
+    boardTimer = setTimeout(() => {
+      boardTimer = null;
+      void refreshSpecs();
+    }, 300);
+  }
+
   function updateAddressBarBookmark() {
     if (activePath === HISTORY_VIEW_PATH) {
       renderAccessHistoryView();
@@ -1168,6 +1308,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (activePath === SEARCH_VIEW_PATH) {
       renderSearchView();
+      return;
+    }
+    if (activePath === BOARD_VIEW_PATH) {
+      renderBoardView();
       return;
     }
 
@@ -1210,7 +1354,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function recordFileAccess(relPath: string, headingSlug?: string | null) {
-    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) return;
+    if (!relPath || isSpecialView(relPath)) return;
     accessHistory = recordVisit(accessHistory, { path: relPath, headingSlug: headingSlug ?? null });
     void adapter.saveAccessHistory?.(accessHistory);
     if (!activePath && activeHomePage) {
@@ -1222,7 +1366,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function markFileAccessEdited(relPath: string) {
-    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) return;
+    if (!relPath || isSpecialView(relPath)) return;
     accessHistory = markVisitEdited(accessHistory, relPath);
     void adapter.saveAccessHistory?.(accessHistory);
     if (!activePath && activeHomePage) {
@@ -1844,6 +1988,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       onActivityChange: () => updateFileActivityUi(),
       onAddFileNote: (path, anchor) =>
         openReviewComposerFor({ path, kind: 'file', snippet: '' }, anchor),
+      specs: specSource
+        ? {
+            source: specSource,
+            openBoard: (scope) => {
+              if (!dockedPanel && !drawerPinned) void toggleDrawer(false);
+              openBoardView(scope);
+            },
+            saveMode: (sidebarMode) => {
+              saveSpecSetting({ sidebarMode });
+              if (sidebarMode === 'specs') showBoardFromHome();
+            },
+          }
+        : undefined,
       fileOp: adapter.fileOp ? (op) => adapter.fileOp!(op) : undefined,
       canReveal: !dockedPanel,
       addWorkspaceFolder: adapter.addWorkspaceFolder,
@@ -2052,15 +2209,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function updateNavUi() {
-    const labelForNav = (p: string) =>
-      p === HISTORY_VIEW_PATH ? 'Browsing History' : p === SEARCH_VIEW_PATH ? 'Search' : p || 'Home';
+    const labelForNav = ({ path: p, headingSlug }: NavigationEntry) =>
+      p === HISTORY_VIEW_PATH
+        ? 'Browsing History'
+        : p === SEARCH_VIEW_PATH
+          ? 'Search'
+          : p === BOARD_VIEW_PATH
+            ? boardLabel(headingSlug ?? '')
+            : p || 'Home';
     const backEntry = navHistory.peekBack();
     const forwardEntry = navHistory.peekForward();
     navBackBtnEl.disabled = !backEntry;
     navForwardBtnEl.disabled = !forwardEntry;
-    navBackBtnEl.title = backEntry ? `Back to ${labelForNav(backEntry.path)} (Alt+Left)` : 'Back (Alt+Left)';
+    navBackBtnEl.title = backEntry ? `Back to ${labelForNav(backEntry)} (Alt+Left)` : 'Back (Alt+Left)';
     navForwardBtnEl.title = forwardEntry
-      ? `Forward to ${labelForNav(forwardEntry.path)} (Alt+Right)`
+      ? `Forward to ${labelForNav(forwardEntry)} (Alt+Right)`
       : 'Forward (Alt+Right)';
     accessHistoryBtnEl.setAttribute('aria-pressed', activePath === HISTORY_VIEW_PATH ? 'true' : 'false');
   }
@@ -2272,7 +2435,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       bookmarksOpen: s.bookmarksOpen ?? settings.bookmarksOpen,
       bookmarksHeight: s.bookmarksHeight ?? settings.bookmarksHeight,
       collapsedBookmarkFolders: s.collapsedBookmarkFolders ?? settings.collapsedBookmarkFolders,
+      sidebarMode: s.sidebarMode ?? settings.sidebarMode,
+      specFolders: s.specFolders ?? settings.specFolders,
+      specStatuses: s.specStatuses ?? settings.specStatuses,
+      specSort: s.specSort ?? settings.specSort,
+      specScope: s.specScope ?? settings.specScope,
     };
+    fileBrowser.setSpecState?.(settings);
     if (Array.isArray(s.expandedDirs)) fileBrowser.setExpandedDirs(s.expandedDirs);
     if (settings.fileSort) fileBrowser.setFileSort?.(settings.fileSort);
     fileBrowser.setHiddenPaths?.(settings.hiddenPaths);
@@ -2991,7 +3160,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   async function saveDirtyDiagrams(): Promise<boolean> {
     const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
     const ok = results.every(Boolean);
-    if (ok && activePath && activePath !== HISTORY_VIEW_PATH && activePath !== SEARCH_VIEW_PATH) {
+    if (ok && activePath && !isSpecialView(activePath)) {
       markFileAccessEdited(activePath);
     }
     flashStatus(ok ? 'Saved' : 'Diagram not saved');
@@ -3308,6 +3477,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       adapter.dirtyStateChanged?.(leaving);
     }
     activePath = relPath;
+    // After the path changed: saving a setting draws the board again while it is the open page.
+    if (relPath !== BOARD_VIEW_PATH) destroyBoardPage();
     // Text is loaded below; defer outline reading until that value is available.
     fileBrowser.setActivePath(relPath, null);
     editingBlockId = null;
@@ -3329,12 +3500,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     removedNotice = null;
     renderNotices();
     collapsedHeadings.clear();
-    if (!relPath || relPath === HISTORY_VIEW_PATH || relPath === SEARCH_VIEW_PATH) {
-      if (options?.recordHistory !== false) navHistory.push(relPath);
+    if (!relPath || isSpecialView(relPath)) {
+      const isBoard = relPath === BOARD_VIEW_PATH;
+      if (isBoard) {
+        pendingHeadingSlug = null;
+        setBoardScope(headingSlug || boardScope);
+      }
+      if (options?.recordHistory !== false) navHistory.push(relPath, isBoard ? boardScope : undefined);
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
-      if (relPath === SEARCH_VIEW_PATH || relPath === HISTORY_VIEW_PATH) rawDocBtnEl.hidden = true;
+      if (relPath) rawDocBtnEl.hidden = true;
       currentText = '';
       savedText = '';
       lastReviewedText = '';
@@ -3353,9 +3529,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         window.scrollTo(0, 0);
       }
-      if (!relPath) {
-        void adapter.openFile('').catch(() => {});
-      }
+      // No file is open now: the host forgets the last one, so a click on it opens it again.
+      if (!relPath || isBoard) void adapter.openFile('').catch(() => {});
+      if (!relPath || isBoard) showCurrentSpecs();
       return;
     }
 
@@ -8454,6 +8630,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderSearchView();
       return;
     }
+    if (activePath === BOARD_VIEW_PATH) {
+      renderBoardView();
+      return;
+    }
 
     if (activeHistoryPage) {
       activeHistoryPage.destroy();
@@ -8480,6 +8660,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onOpenHistory: () => openHistoryView(),
+          onOpenBoard: () => openBoardView(ALL_SPECS),
           onOpenSearch: (query) => openSearchView(query ? { query } : undefined),
           onSearchFolder: searchInFolder,
           onRenameBookmark: (id, name) => {
@@ -9829,6 +10010,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       renderSearchView();
       return;
     }
+    if (activePath === BOARD_VIEW_PATH) {
+      renderBoardView();
+      return;
+    }
 
     if (activeHistoryPage) {
       activeHistoryPage.destroy();
@@ -10951,6 +11136,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     isDirty = false;
     updateSaveUi();
+    if (activePath === BOARD_VIEW_PATH || !activePath) specSource?.drop();
     if (activePath) {
       diagramPark.evict(activePath);
       destroyAllDiagrams();
@@ -11289,12 +11475,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
+    boardLabel,
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
   attachNavHistoryMenu(navForwardBtnEl, {
     direction: 'forward',
     getItems: () => navHistory.getForwardList(),
+    boardLabel,
     onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
@@ -11435,7 +11623,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   rawDocBtnEl.addEventListener('click', async () => {
-    if (!activePath || activePath === SEARCH_VIEW_PATH || activePath === HISTORY_VIEW_PATH) return;
+    if (!activePath || isSpecialView(activePath)) return;
     if (!isMarkdownFile(activePath)) {
       // Switching a diagram page to raw text (or back) rebuilds it, so ask about its edits first.
       const path = activePath;
@@ -11547,8 +11735,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (
       activePath &&
-      activePath !== SEARCH_VIEW_PATH &&
-      activePath !== HISTORY_VIEW_PATH &&
+      !isSpecialView(activePath) &&
       target &&
       !target.closest('.sb-home')
     ) {
@@ -13869,9 +14056,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   // Live "being updated" signal: any write the host reports, for any file.
   if (adapter.onFileActivityBatch) {
-    adapter.onFileActivityBatch((events, changedDirs) => fileBrowser.recordActivityBatch(events, changedDirs));
+    adapter.onFileActivityBatch((events, changedDirs) => {
+      fileBrowser.recordActivityBatch(events, changedDirs);
+      noteSpecChanges(events.map((ev) => ev.path));
+    });
   } else {
-    adapter.onFileActivity?.((path, kind = 'changed') => fileBrowser.recordActivity(path, kind));
+    adapter.onFileActivity?.((path, kind = 'changed') => {
+      fileBrowser.recordActivity(path, kind);
+      noteSpecChanges([path]);
+    });
   }
   adapter.onTreeChanged?.(() => {
     treeStale = true;
@@ -13884,8 +14077,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   });
   adapter.onSearchInFolder?.(searchInFolder);
+  /** Asked for while the page still opens its first file. */
+  let startupBoard: string | null = null;
+  adapter.onOpenBoard?.((scope) => {
+    if (startupSettled) openBoardView(scope || ALL_SPECS);
+    else startupBoard = scope || ALL_SPECS;
+  });
   adapter.onSettingsChanged?.((next) => {
     const prevDiffEnabled = isOutsideChangeHighlightsEnabled();
+    const toSpecs = next.sidebarMode === 'specs' && settings.sidebarMode !== 'specs';
     settings = {
       ...settings,
       fontSize: next.fontSize ?? settings.fontSize,
@@ -13906,7 +14106,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       rightPanelCollapsed: next.rightPanelCollapsed ?? settings.rightPanelCollapsed,
       rightPanelWidth: next.rightPanelWidth ?? settings.rightPanelWidth,
       rightPanelTab: next.rightPanelTab ?? settings.rightPanelTab,
+      sidebarMode: next.sidebarMode ?? settings.sidebarMode,
+      specFolders: next.specFolders ?? settings.specFolders,
+      specStatuses: next.specStatuses ?? settings.specStatuses,
+      specSort: next.specSort ?? settings.specSort,
+      specScope: next.specScope ?? settings.specScope,
     };
+    fileBrowser.setSpecState?.(settings);
+    if (toSpecs) showBoardFromHome();
+    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+    void refreshSpecs();
     applyRootTheme(rootEl, settings, ideTheme);
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
@@ -14191,7 +14400,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** Re-reads the open file on tab focus or after startup in case a watcher event was missed. */
   async function resyncActiveFileFromDisk() {
     const path = activePath;
-    if (!path || path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH || isBinaryOrReferencePreview(path)) return;
+    if (!path || isSpecialView(path) || isBinaryOrReferencePreview(path)) return;
     const seq = ++resyncSeq;
     const loadSeq = activeLoadSeq;
     try {
@@ -14416,6 +14625,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   })().then(
     (needsStartupResync) => {
       startupSettled = true;
+      if (startupBoard) openBoardView(startupBoard);
       viewStateReady = true;
       scheduleViewStateSave();
       adapter.viewReady?.();

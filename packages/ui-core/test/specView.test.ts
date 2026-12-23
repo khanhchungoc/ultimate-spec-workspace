@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isSpecialView } from '../src/accessHistory.ts';
+import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
+import { createSpecSource } from '../src/specSource.ts';
+import {
+  ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
+  ancestorsOf, buildSpecModel, columnCounts, matchesSpec, shortenIds, sortSpecs,
+} from '../src/specView.ts';
+import { buildSpecTree, isSpecPath, specFilterScore, specIconLevels, specRowAttrs, specRowLeadHtml } from '../src/ui/specTree.ts';
+
+const file = (path: string, fields: Record<string, string>): SpecFile => ({
+  path,
+  text: `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n# ${fields.title ?? path}\n`,
+});
+const epic = file('epics/booking/booking.epic.md', { id: 'EP-1', type: 'epic', title: 'Booking' });
+const story = (n: number, more: Record<string, string> = {}) =>
+  file(`stories/s${n}.us.md`, { id: `US-${n}`, title: `Story ${n}`, 'epic-id': 'EP-1', status: 'Draft', ...more });
+const model = (...files: SpecFile[]) => buildSpecModel(detectSpecs(files));
+const titles = (nodes: readonly { title: string }[]) => nodes.map((n) => n.title);
+
+test('shortens long IDs to the shortest unique ending, and keeps short ones', () => {
+  assert.deepEqual([...shortenIds(['ep-00-lib-001', 'ep-00-lib-002']).values()], ['001', '002']);
+  assert.deepEqual([...shortenIds(['ep-00-lib-002', 'ep-00-web-002']).values()], ['lib-002', 'web-002']);
+  assert.deepEqual([...shortenIds(['EP-1', 'EP-2']).values()], ['EP-1', 'EP-2']);
+  assert.deepEqual([...shortenIds(['', 'ep-00-lib-001', 'ep-00-lib-001']).values()], ['001']);
+});
+
+test('counts stories at any depth and keeps loose items in groups', () => {
+  const m = model(epic, story(1), story(2, { status: 'Done' }), story(3, { 'epic-id': '' }));
+  assert.deepEqual(titles(m.all.children), ['Booking', 'No parent found']);
+  const node = m.nodes.get(epic.path)!;
+  assert.deepEqual([node.closed, node.stories.length], [1, 2]);
+  assert.deepEqual(columnCounts(m, m.all.stories), { open: 2, progress: 0, closed: 1, none: 0 });
+  assert.equal(m.nodes.get(NO_PARENT)!.stories.length, 1);
+  assert.deepEqual(titles(ancestorsOf(m, 'stories/s1.us.md')), ['Booking']);
+});
+
+test('items that miss a level sit in a group of that level', () => {
+  const m = model(
+    epic,
+    file('initiatives/a.initiative.md', { id: 'IN-1', title: 'Growth' }),
+    file('b.feature.md', { id: 'FT-1', title: 'Calendar' })
+  );
+  assert.deepEqual(titles(m.all.children), ['Growth', 'No initiative']);
+  assert.deepEqual(m.nodes.get(NO_INITIATIVE)!.children.map((n) => n.key), [epic.path, NO_EPIC]);
+});
+
+test('same IDs stay separate items that know each other', () => {
+  const m = model(file('x/a.us.md', { id: '001', title: 'A' }), file('y/a.us.md', { id: '001', title: 'B' }));
+  assert.deepEqual(m.duplicates.get('x/a.us.md'), ['y/a.us.md']);
+  assert.equal(m.all.stories.length, 2);
+});
+
+test('sorts by priority with the ID as second rule, and searches ID and title', () => {
+  const m = model(epic, story(10, { priority: 'Low' }), story(2), story(3, { priority: 'High' }), story(1, { priority: 'High' }));
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'priority').map((s) => s.id), ['US-1', 'US-3', 'US-10', 'US-2']);
+  assert.deepEqual(sortSpecs(m, m.all.stories, 'id').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-10']);
+  assert.ok(matchesSpec({ id: 'US-1', title: 'Pick a date' }, 'date us-1'));
+  assert.ok(!matchesSpec({ id: 'US-1', title: 'Pick a date' }, 'room'));
+});
+
+test('sidebar rows: synthetic paths, counts, state icons and escaped text', () => {
+  const m = model(epic, story(1, { status: 'Done', title: 'A <b>bold</b> one' }), story(2));
+  const [all, first] = buildSpecTree(m);
+  assert.equal(all.spec.key, ALL_SPECS);
+  assert.ok(isSpecPath(first.path) && first.path !== epic.path);
+  assert.equal(first.spec.count, '1/2');
+  assert.deepEqual(first.children!.map((c) => (c as typeof first).spec.icon.name), ['state-closed', 'state-open']);
+  const row = (first.children![0] as typeof first).spec;
+  assert.ok(specRowLeadHtml({ ...row, id: '<i>' }, null).includes('&lt;i&gt;'));
+  assert.ok(specRowAttrs({ ...row, key: '"><x' }).includes('&quot;&gt;&lt;x'));
+  assert.equal(specFilterScore(m, 'booking')(first), 1);
+  assert.equal(specFilterScore(m, 'booking.epic.md')(first), null);
+  assert.deepEqual(buildSpecTree(model()), []);
+});
+
+test('spec icons cover the file, its own folder and the group folder, not other folders', () => {
+  const levels = specIconLevels(detectSpecs([epic, file('user-stories/drafts/s1.us.md', { id: 'US-1' })]));
+  assert.equal(levels.get(epic.path), 'epic');
+  assert.equal(levels.get('epics/booking'), 'epic');
+  assert.equal(levels.get('epics'), 'epic');
+  assert.equal(levels.get('user-stories'), 'story');
+  assert.equal(levels.has('user-stories/drafts'), false);
+});
+
+test('the source reads in batches, only what is new or changed', async () => {
+  const asked: string[][] = [];
+  const paths = Array.from({ length: 250 }, (_, i) => `s${i}.us.md`);
+  let title = 'Old';
+  const source = createSpecSource(async (batch) => {
+    asked.push(batch);
+    return batch.map((path) => file(path, { title }));
+  });
+  const first = await source.load(paths);
+  assert.deepEqual(asked.map((b) => b.length), [200, 50]);
+  assert.equal(await source.load(paths), first, 'nothing changed: the same answer');
+  assert.equal(asked.length, 2);
+  title = 'New';
+  source.drop(['s7.us.md']);
+  const next = await source.load(paths);
+  assert.deepEqual(asked[2], ['s7.us.md']);
+  assert.equal(next.find((i) => i.key === 's7.us.md')!.title, 'New');
+});
+
+test('a file that changes during a read is read again, and a failed read can be repeated', async () => {
+  let release!: () => void;
+  let reads = 0;
+  const source = createSpecSource(async (batch) => {
+    reads++;
+    if (reads === 1) await new Promise<void>((r) => (release = r));
+    if (reads === 3) throw new Error('offline');
+    return batch.map((path) => file(path, { title: `Read ${reads}` }));
+  });
+  const slow = source.load(['a.us.md']);
+  await new Promise((r) => setTimeout(r, 0));
+  source.drop(['a.us.md']);
+  release();
+  await slow;
+  assert.equal((await source.load(['a.us.md']))[0].title, 'Read 2');
+  source.drop();
+  await assert.rejects(source.load(['a.us.md']));
+  assert.equal((await source.load(['a.us.md']))[0].title, 'Read 4');
+});
+
+test('the board is a special view', () => {
+  assert.ok(isSpecialView(BOARD_VIEW_PATH));
+  assert.ok(!isSpecialView('') && !isSpecialView('specs/a.md'));
+});

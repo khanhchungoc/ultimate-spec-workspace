@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spec board mockup</title>
+<meta name="claude:search" content="Clickable mockup of a read-only board for Markdown specs, similar to a Jira or Azure DevOps board. The file sidebar has a Specs mode that shows initiatives, epics, features and stories, and each item has an overview, a board and a list. A person can search, filter, see an overview or list, open files, pick the top folder, and drag statuses into columns. It uses invented library sample data.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141415);--surface:light-dark(#f5f7fa,#1c1c1f);--raised:light-dark(#e9edf3,#2a2a2e);--fg:light-dark(#0f172a,#f8f8f9);--muted:light-dark(#526075,#b9b9c1);--border:light-dark(#d9dfe7,#37373c);--accent:light-dark(#2563eb,#60a5fa);--accent-fg:light-dark(#fff,#10131a);--hover:light-dark(rgba(15,23,42,.05),rgba(237,237,237,.08));--sel:light-dark(#e4edff,#20304d);
+--initiative:light-dark(#0f766e,#2dd4bf);--epic:light-dark(#c2410c,#fb923c);--feature:light-dark(#7c3aed,#c084fc);--story:light-dark(#2563eb,#60a5fa);
+--stop:light-dark(#b91c1c,#f87171);--ok:light-dark(#15803d,#4ade80);--warn:light-dark(#a15c07,#fbbf24);--t-todo:light-dark(#74839a,#8b8b96);--t-doing:var(--accent);--t-done:var(--ok);--t-none:var(--warn);--p-high:light-dark(#d9480f,#fb923c);--p-medium:light-dark(#a87900,#facc15);--p-low:light-dark(#2f7fa8,#67c3e8);--rest:light-dark(#cbd3de,#47474d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 Inter,system-ui,"Segoe UI",sans-serif}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button,input,select{font:inherit;color:inherit}
+button,select,input{min-height:34px;border:1px solid var(--border);border-radius:6px;background:var(--bg);padding:0 10px}
+button{cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px}button:hover{background:var(--hover)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}.primary:hover{background:var(--accent);filter:brightness(1.08)}
+.plain{border-color:transparent;background:none}
+[hidden]:not([hidden=until-found]){display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.app{height:100dvh;display:flex;flex-direction:column}
+.nav{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border)}
+.path{margin-right:auto;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.body{flex:1;display:flex;min-height:0;position:relative}
+.side{width:320px;flex:none;overflow:auto;background:var(--surface);padding:0 8px 12px}.side::before{content:"";display:block;height:8px}
+.side p{margin:0 8px 8px;color:var(--muted);font-size:12px}
+.side ul{list-style:none;margin:0;padding:0}.side ul ul{position:relative}.side ul ul::before{content:"";position:absolute;top:2px;bottom:2px;left:calc(var(--d)*20px + 11px);width:1px;background:var(--border)}
+.node{display:flex;align-items:center;border-radius:6px;padding-left:calc(var(--d,0)*20px)}.group{color:var(--muted);padding:5px 8px 5px 0}.node:hover{background:var(--hover)}.node.on{background:var(--sel)}
+.node button{border:0;background:none;padding:0}
+.node .tw{width:22px;justify-content:center;color:var(--muted)}.tw svg{width:14px;height:14px}.tw[aria-expanded=true] svg{transform:rotate(90deg)}.sp{width:22px;flex:none}.mode{display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--raised);border-radius:7px;padding:2px;margin-bottom:8px;position:sticky;top:0;z-index:3}.mode button{border:0;min-height:28px;background:none;justify-content:center;color:var(--muted)}.mode [aria-pressed=true]{background:var(--bg);color:var(--fg);font-weight:600}.side .f .pick1 svg{color:var(--muted)}
+.node .pick1{flex:1;text-align:left;font-weight:400;gap:8px;padding:5px 8px 5px 0}.node.on .pick1{font-weight:600}
+.pick1 span:first-of-type{flex:1;overflow-wrap:anywhere}.pick1 small{color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.main{flex:1;display:flex;flex-direction:column}
+.head{padding:14px 20px 0}
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:4px;color:var(--muted);font-size:13px;min-height:20px}.crumb button{border:0;background:none;min-height:24px;padding:0 2px;font-weight:400}.crumb svg{width:13px;height:13px}
+h1{font-size:22px;line-height:1.25;margin:2px 0 4px;font-weight:650;text-wrap:balance}
+h1 button{display:inline;border:0;background:none;padding:0;min-height:0;font-weight:inherit;text-align:left}h1 button:hover,.name:hover{background:none;text-decoration:underline;text-underline-offset:3px}
+.sub{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;color:var(--muted);font-size:13px;margin-bottom:12px}
+.id{color:var(--muted);font-variant-numeric:tabular-nums;font-weight:500}
+.smp{color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center;white-space:nowrap}.pill{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:500;background:var(--raised)}
+.bar{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;background:var(--raised);width:140px}.bar i{background:var(--c)}
+.prog{color:var(--muted);font-size:13px;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:12px}
+.find{position:relative;flex:0 1 220px}.find svg{position:absolute;left:10px;top:9px;color:var(--muted)}.find input{width:100%;padding-left:32px}
+.seg{display:flex;margin-right:auto}.seg button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted)}.seg [aria-pressed=true]{color:var(--fg);border-color:var(--accent);font-weight:600}
+main,.side,.card{position:relative}main{flex:1;overflow:auto;padding:0 20px 28px;outline-offset:-2px}
+main,.side,.card{position:relative}
+.cols{display:grid;grid-template-columns:repeat(var(--n),minmax(200px,1fr));gap:20px;align-items:start}
+.col h2{display:flex;align-items:center;gap:7px;position:sticky;top:0;z-index:2;background:var(--bg);margin:0 0 10px;padding:8px 0;font-size:13px;font-weight:600;border-bottom:1px solid var(--border)}.col h2 span{color:var(--muted);font-weight:400}
+.col ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.card{padding:10px 12px;border:1px solid var(--border);background:var(--bg);border-radius:6px;font-weight:400}.card:hover{background:var(--bg);border-color:var(--accent)}
+.card .ln.meta{flex-wrap:nowrap;gap:6px}.meta>*{flex:none}.meta .own{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:4px}.mark{display:inline-flex}.mark svg{width:14px;height:14px}.card .meta{position:relative;z-index:1;cursor:pointer}.stg{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:12px}.meta .stg{margin-left:auto;padding-left:8px}.stg i{width:9px;height:6px;border-radius:2px;background:var(--rest)}.stg .done{background:var(--ok)}.stg .doing{background:var(--accent)}.stg span{margin-left:4px;min-width:24px}.card .cover{display:block;width:100%;border:0;background:none;padding:0;min-height:0;text-align:left;font-weight:600;font-size:14px;overflow-wrap:anywhere}.card .cover::after{content:"";position:absolute;inset:0;border-radius:6px}.card .cover:focus-visible{outline:0}.card .cover:focus-visible::after{outline:2px solid var(--accent);outline-offset:1px}.ref{display:inline;border:0;background:none;padding:2px 0;min-height:0;font-weight:inherit;text-decoration:underline;text-underline-offset:3px;position:relative;z-index:1}.ref:hover{background:none;color:var(--accent)}.card .ln{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:12px;color:var(--muted);margin-top:4px}
+.sig{display:inline-flex;align-items:center;gap:5px}.sig svg{width:14px;height:14px}.sig.st svg{color:var(--c)}.block{color:var(--stop);font-weight:500}.chk{color:var(--warn);font-weight:500}.sid{color:var(--muted);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;margin-right:6px}h1.lv{display:flex;align-items:flex-start;gap:9px}h1.lv>svg{width:22px;height:22px;margin-top:3px}.seg svg{width:15px;height:15px}.seg [aria-pressed=true] svg{color:var(--accent)}.nums .sig svg,.ov h2 svg,.col h2 svg{width:16px;height:16px}.more{margin-top:6px;border:0;background:none;padding:0 2px;min-height:28px;font-size:13px;gap:4px;color:var(--accent)}.more:hover{background:none;text-decoration:underline;text-underline-offset:3px}.more svg{width:14px;height:14px;transform:rotate(90deg)}
+.empty{color:var(--muted);margin:16px 0}
+.nums{display:flex;flex-wrap:wrap;gap:12px 36px;margin:12px 0 10px}.nums div{font-size:13px;color:var(--muted)}.nums b{display:block;font-size:26px;line-height:1.15;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.wide{width:100%;height:10px}.ov h2{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600;margin:28px 0 4px}.ov h2 span{color:var(--muted);font-weight:400}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 36px;align-items:start}
+.ov ul{list-style:none;margin:0;padding:0}.ov li{display:flex;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border)}.ov li .name{flex:1}.ov li small{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px 14px;color:var(--muted);font-size:12px;text-align:right}
+.name{border:0;background:none;padding:0;min-height:0;font-weight:500;text-align:left;display:inline}
+.lt{display:flex;gap:8px;padding:8px 0}.lt button{color:var(--muted);min-height:28px;font-size:13px}
+.lname{display:flex;align-items:center;gap:6px;padding-left:calc(var(--d)*22px)}.lname .tw{border:0;background:none;padding:0;width:24px;min-height:24px;justify-content:center;color:var(--muted);flex:none}.lname .sp{width:24px}
+tr.box td{font-weight:500}tr:not(.box) .name{font-weight:400}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;font-weight:500;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg)}td{padding:9px 10px;border-bottom:1px solid var(--border)}tr:hover td{background:var(--hover)}td .bar{width:100%;min-width:90px}
+td small{color:var(--muted);font-size:12px}.st{display:inline-flex;gap:6px;align-items:center}.st svg{color:var(--c)}
+.doc{max-width:760px;margin:0 auto;padding-top:24px}.doc h1{font-size:25px;margin:10px 0 18px}.doc dl{display:grid;grid-template-columns:130px 1fr;gap:10px;border-top:1px solid var(--border);padding-top:14px}.doc dt{color:var(--muted)}.doc dd{margin:0;overflow-wrap:anywhere}.kind{display:flex;gap:6px;align-items:center;font-weight:500}
+dialog{border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--fg);padding:20px;width:min(720px,calc(100vw - 24px));max-height:88dvh;overflow:auto}
+dialog:modal{overscroll-behavior:contain}dialog::backdrop{background:rgba(0,0,0,.45);overflow:hidden;overscroll-behavior:contain}
+dialog h1{margin-bottom:6px}.hint{color:var(--muted);margin:0 0 14px}
+.pick{max-height:300px;overflow:auto}
+.pick label{display:flex;align-items:center;gap:8px;min-height:32px;padding:2px 8px;border-radius:4px}.pick label:hover{background:var(--hover)}.pick input{min-height:0;width:16px;height:16px;margin:0;accent-color:var(--accent)}.pick small{margin-left:auto;color:var(--muted);display:flex;gap:5px;align-items:center}.pick .in{color:var(--muted)}
+.result{background:var(--sel);border-radius:6px;padding:10px 12px;margin:14px 0;font-weight:500}
+.adv{margin-bottom:14px}.adv summary{cursor:pointer;font-weight:500;padding:6px 0}
+.frow{display:grid;grid-template-columns:minmax(0,1fr) 190px 200px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border)}.frow code{overflow-wrap:anywhere;font-size:13px}
+.foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}.foot .plain{margin-right:auto}
+#cdlg{width:min(780px,calc(100vw - 24px))}
+.setcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:18px}
+.setcol{border-top:3px solid var(--c);background:var(--surface);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:8px;min-height:220px}
+.setcol.un{grid-column:1/-1;min-height:0;flex-flow:row wrap;align-items:center;background:none;border:1px dashed var(--border)}
+.setcol h2{display:flex;align-items:center;gap:7px;font-size:14px;margin:2px 0 4px;font-weight:600}.setcol h2 svg{color:var(--c)}.setcol.un h2{margin:0 8px 0 0}.setcol .empty{margin:0;font-size:13px}
+.setcol.over{outline:2px solid var(--accent);outline-offset:-1px;background:var(--sel)}.placing .setcol{cursor:pointer}.placing .setcol:hover{outline:1px solid var(--accent)}
+.chip{display:flex;align-items:center;gap:6px;min-height:36px;border:1px solid var(--border);border-radius:6px;background:var(--bg);padding:4px 12px 4px 8px;cursor:grab;user-select:none;font-weight:500}.chip:hover{border-color:var(--accent)}.chip:active{cursor:grabbing}.chip svg{color:var(--muted);width:14px}.chip.dragging{opacity:.45}.chip[aria-pressed=true]{border-color:var(--accent);background:var(--sel)}
+#sidebtn{display:none}
+@media(max-width:860px){#sidebtn{display:inline-flex}.side{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:min(320px,88vw);border-right:1px solid var(--border);box-shadow:8px 0 24px rgba(0,0,0,.18)}.side.show{display:block}.head{padding:12px 12px 0}main{padding:0 12px 24px}.opt{display:none}}
+@media(max-width:640px){button,select,input:not([type=checkbox]),.pick label{min-height:44px}.find svg{top:14px}.find{flex:1 1 100%}#q,select{font-size:16px}.setcols{gap:8px}.setcol{padding:8px 6px}.chip{min-height:44px;padding:4px 6px}.chip svg{display:none}.nav .lbl,.path{display:none}#sidebtn{margin-right:auto}.smp:not(.by){font-size:0}.ref,.card .cover{min-height:0}.ref{padding:8px 2px}.frow{grid-template-columns:1fr 1fr}.frow>div{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="nav"><button class="plain" id="back" hidden></button><button id="sidebtn" aria-expanded="false" aria-controls="side"></button><span class="path" id="path"></span><label class="smp">Sample <select id="sample"><option value="large">Large repo</option><option value="levels">Four levels</option><option value="plain">No specs</option></select></label><button class="plain" id="setup"></button><button class="plain" id="colset"></button></div>
+  <div class="body">
+    <nav class="side" id="side" aria-label="File sidebar"></nav>
+    <div class="main">
+      <div class="head" id="head"><div id="title"></div>
+        <div class="tools"><div class="seg" role="group" aria-label="View"><button data-v="overview"></button><button data-v="board"></button><button data-v="list"></button></div>
+          <div class="find"><span id="qi"></span><input id="q" type="search" placeholder="Search ID or title" aria-label="Search ID or title"></div>
+          <label class="smp by"><span>Sort by</span> <select id="sort"><option value="prio">Priority</option><option value="id">ID</option><option value="title">Title</option><option value="block">Blocked first</option></select></label></div>
+      </div>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+</div>
+<dialog id="dlg" aria-labelledby="dlg-t">
+  <h1 id="dlg-t">Choose folders</h1>
+  <p class="hint">Select the highest folder that contains your specs. The board finds the levels and children inside it, and adds linked children from other folders.</p>
+  <div class="pick" id="pick"></div>
+  <div class="result" id="result" aria-live="polite"></div>
+  <details class="adv" id="adv"><summary>Correct the detected levels</summary><div id="rows"></div></details>
+  <form method="dialog" class="foot"><button type="button" class="plain" id="reset">Reset to automatic</button><button value="cancel">Cancel</button><button class="primary" value="save" id="fsave">Save</button></form>
+</dialog>
+<dialog id="cdlg" aria-labelledby="cdlg-t">
+  <h1 id="cdlg-t">Group statuses</h1>
+  <p class="hint">Drag each status into a column. This changes the board only, not your files.</p>
+  <div class="setcols" id="setcols"></div>
+  <p class="vh" id="chip-help">Press the left or right arrow key to move this status. You can also select it, then select a column.</p><p class="vh" id="say" aria-live="polite"></p>
+  <form method="dialog" class="foot"><button type="button" class="plain" id="creset">Reset to default</button><button value="cancel">Cancel</button><button class="primary" value="save">Save</button></form>
+</dialog>
+<script>
+{
+const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const P={initiative:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',epic:'<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zM5 20h14"/>',feature:'<path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/>',story:'<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+all:'<path d="M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z"/>',search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',folder:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8L9.600 3.900A2 2 0 0 0 7.900 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>',columns:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',chev:'<path d="m9 18 6-6-6-6"/>',back:'<path d="m12 19-7-7 7-7M19 12H5"/>',left:'<path d="m15 18-6-6 6-6"/>',eye:'<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',warn:'<path d="m21.700 18-8-14a2 2 0 0 0-3.400 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.700-3zM12 9v4M12 17h.01"/>',copy:'<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',High:'<path d="m17 11-5-5-5 5M17 18l-5-5-5 5"/>',Medium:'<path d="M5 9h14M5 15h14"/>',Low:'<path d="m6 9 6 6 6-6"/>',trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',plus:'<path d="M12 5v14M5 12h14"/>',grip:'<path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01"/>',
+draft:'<circle cx="12" cy="12" r="9" stroke-dasharray="3 3.500"/>',todo:'<circle cx="12" cy="12" r="9"/>',doing:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',done:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',stop:'<circle cx="12" cy="12" r="9"/><path d="m5.600 5.600 12.800 12.800"/>',none:'<circle cx="12" cy="12" r="9"/><path d="M9.100 9a3 3 0 0 1 5.800 1c0 2-3 2.500-3 4M12 17h.01"/>',own:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'};P.review=P.eye;
+const ic=(n,c)=>`<svg viewBox="0 0 24 24" aria-hidden="true"${c?` style="color:var(--${c})"`:''}>${P[n]}</svg>`;
+const LV=['initiative','epic','feature','story'], names={initiative:'Initiatives',epic:'Epics',feature:'Features',story:'Stories',ignore:'Ignore'}, one={initiative:'Initiative',epic:'Epic',feature:'Feature',story:'Story',ignore:'Ignored'};
+// Four levels with nested folders. Path, detected level ('' = only contains folders)
+const LEVELS={folders:[['specs',''],['specs/initiatives','initiative'],['specs/epics','epic'],['specs/stories',''],['specs/stories/published','story'],['specs/stories/drafts','story'],['specs/room-booking','epic'],['specs/room-booking/features','feature'],['specs/room-booking/stories','story'],['specs/library-events','epic'],['specs/library-events/stories','story'],['meeting-notes','ignore']],
+// key, id, title, folder, status, extra. The key stands for the file path, so an ID can repeat.
+items:[
+['i1','IN-1','Digital library',1,'Published'],
+['e1','EP-01','Member accounts',2,'Published',{p:'i1',why:'initiative-id field'}],['e2','EP-02','Reading lists',2,'Drafted',{p:'i1',why:'Linked as "Parent initiative"'}],['e3','EP-03','Overdue reminders',2,'Drafted',{p:'i1',why:'initiative-id field'}],
+['e4','EP-04','Room booking',6,'Published'],['e5','EP-05','Library events',9,'Drafted'],
+['f1','FT-01','Booking calendar',7,'Published',{p:'e4',why:'Nearest parent folder'}],['f2','FT-02','Room payments',7,'Drafted',{p:'e4',why:'Nearest parent folder'}],
+['s1','101','Register with a library card',4,'Resolved',{p:'e1',why:'epic-id field',pr:'High',st:['Published','Completed','Resolved']}],
+['s2','102','Sign in with a one-time code',4,'In Progress',{p:'e1',why:'epic-id field',pr:'High',st:['Published','Implemented','Planned']}],
+['s3','103','Update contact details',4,'To Do',{p:'e1',why:'Linked as "Parent epic" in References',pr:'Medium',dep:'s2'}],
+['s4','104','Close a member account',4,'Parked',{p:'e1',why:'Only epic that this story links to',pr:'Low'}],
+['s5','105','Show borrowing history',4,'Resolved',{p:'e1',why:'epic-id field',pr:'Medium',warn:'The epic-id field says EP-01, but the References table names EP-02 as the parent.'}],
+['s6','201','Create a reading list',4,'In Progress',{p:'e2',why:'Listed under "User Stories" in the epic',pr:'High',st:['Published','Initiated','']}],
+['s7','202','Share a list with a friend',4,'To Do',{p:'e2',why:'epic-id field',pr:'Medium',dep:'s6'}],
+['s8','203','Suggest similar books',5,'draft',{p:'e2',why:'Only epic that this story links to',pr:'Low'}],
+['s9','001','See free rooms by day',8,'Resolved',{p:'f1',why:'Linked as "Parent feature"',pr:'High',st:['Published','Completed','Resolved']}],
+['s10','002','Book a room',8,'Ready for QA',{p:'f1',why:'Linked as "Parent feature"',pr:'High',st:['Published','Implemented','']}],
+['s11','003','Cancel a booking',8,'To Do',{p:'f1',why:'Linked as "Parent feature"',pr:'Medium',dep:'s10'}],
+['s12','004','Pay a room deposit',8,'refinement',{p:'f2',why:'Linked as "Parent feature"',pr:'High'}],
+['s13','001','List library events',10,'signed-off',{p:'e5',why:'Nearest parent folder',pr:'High'}],
+['s14','002','Join an event',10,'draft',{p:'e5',why:'Nearest parent folder',pr:'Medium',dep:'s13'}],
+['s15','501','Print a shelf label',5,'Draft',{pr:'Low'}],
+['n1','N-1','Workshop notes, 4 March',11,'']
+].map(([k,id,title,f,status,x={}])=>({k,id,title,f,status,...x,deps:x.dep?[x.dep]:[]}))};
+// Same shape as a real repo: flat epics folder, one folder for each story, epic-id field, progress file
+/*LARGE*/const RAW={"E":[["ep-00-lib-001","Catalogue search","Published"],["ep-00-lib-002","Member records","Published"],["ep-00-lib-003","Loans and returns","Published"],["ep-00-lib-004","Reservations","Published"],["ep-00-lib-005","Fees and payments","Published"],["ep-00-lib-006","Room booking","Published"],["ep-00-lib-007","Library events","Published"],["ep-00-lib-008","Staff accounts","Published"],["ep-00-lib-009","Partner libraries","Published"],["ep-00-lib-010","Digital media","Published"],["ep-00-lib-011","Reading programmes","Published"],["ep-00-lib-012","Branch operations","Published"],["ep-01-lib-013","Shared services","Published"],["ep-01-lib-014","Accessible website","Published"],["ep-01-lib-015","System settings","Published"],["ep-01-lib-016","Donations","Drafted"],["ep-01-lib-017","Home delivery","Drafted"],["ep-01-lib-018","School visits","Drafted"],["ep-01-lib-019","Book clubs","Drafted"],["ep-01-lib-020","Local archive","Drafted"],["ep-01-lib-021","Mobile library","Drafted"],["ep-01-lib-022","Volunteer portal","deprecated"],["ep-01-lib-023","Gift cards","Drafted"],["ep-01-lib-024","Feedback and surveys","Drafted"]],"T":[["500101","Create a catalogue entry","In Progress",0,"High",[],["Published","Implemented","Test Planned"],8],["500102","View catalogue entry details","In Progress",0,"High",["500101"],["Published","Completed","Test Plan Approved"],7],["500103","Update a catalogue entry","In Progress",0,"High",["500101"],["Published","Completed","Test Planned"],8],["500104","Create a member record","Resolved",1,"High",[],["Published","Completed",""],1],["500105","View member record details","Resolved",1,"High",["500104"],["Published","Completed",""],1],["500106","Update a member record","Resolved",1,"High",["500104"],["Published","Completed",""],1],["500107","Search for a member record","Resolved",1,"High",["500104"],["Published","Completed",""],1],["500108","Approve a member record change","To Do",1,"High",["500104"],["Published","",""],1],["500109","Cancel a member record","To Do",1,"Medium",["500104","500107"],["Published","",""],1],["500110","Create a loan","Resolved",2,"High",[],["Published","Completed",""],1],["500111","View loan details","Resolved",2,"High",["500110"],["Published","Completed",""],1],["500112","Update a loan","Resolved",2,"High",["500111"],["Published","Completed",""],1],["500113","Search for a loan","Resolved",2,"High",["500110"],["Published","Completed",""],1],["500114","Approve a loan change","Resolved",2,"High",["500110"],["Published","Completed",""],1],["500115","Cancel a loan","Resolved",2,"Medium",[],["Published","Completed",""],1],["500116","Export the loan history","In Progress",2,"High",["500111","500114"],["Published","Initiated",""],1],["500117","Send a loan reminder","In Progress",2,"Medium",["500110","500114"],["Published","Initiated",""],1],["500118","Import loan data","To Do",2,"Medium",["500111"],["Published","",""],1],["500119","Report on loan activity","To Do",2,"Medium",["500114"],["Published","",""],1],["500120","Create a reservation","Resolved",3,"High",[],["Published","Completed",""],1],["500121","View reservation details","Resolved",3,"High",["500120"],["Published","Completed",""],1],["500122","Update a reservation","Resolved",3,"High",["500120"],["Published","Completed",""],1],["500123","Search for a reservation","Resolved",3,"High",["500122"],["Published","Completed",""],1],["500124","Approve a reservation change","To Do",3,"High",["500120","500122"],["Published","",""],1],["500125","Cancel a reservation","To Do",3,"Medium",["500123"],["Published","",""],1],["500126","Create a payment","Resolved",4,"High",[],["Published","Completed",""],1],["500127","View payment details","Resolved",4,"High",["500126"],["Published","Completed",""],1],["500128","Update a payment","Resolved",4,"High",["500126"],["Published","Completed",""],1],["500129","Search for a payment","Resolved",4,"Medium",["500126","500127"],["Published","Completed",""],1],["500130","Approve a payment change","In Progress",4,"High",["500128"],["Published","Initiated",""],1],["500131","Cancel a payment","To Do",4,"Medium",["500130"],["Published","",""],1],["500132","Create a room booking","Resolved",5,"High",[],["Published","Completed",""],1],["500133","View room booking details","Resolved",5,"High",["500132"],["Published","Completed",""],1],["500134","Update a room booking","Resolved",5,"High",["500132"],["Published","Completed",""],1],["500135","Search for a room booking","To Do",5,"High",["500134","500139"],["Published","",""],1],["500136","Approve a room booking change","To Do",5,"High",["500135"],["Published","",""],1],["500137","Cancel a room booking","To Do",5,"Medium",["500135"],["Published","",""],1],["500138","Export the room booking history","To Do",5,"Medium",["500135","500139"],["Published","",""],1],["500139","Create an event","Resolved",6,"High",[],["Published","Completed",""],1],["500140","View event details","Resolved",6,"High",["500139"],["Published","Completed",""],1],["500141","Update an event","Resolved",6,"High",[],["Published","Completed",""],1],["500142","Search for an event","Resolved",6,"High",["500140"],["Published","Completed",""],1],["500143","Approve an event change","Resolved",6,"Medium",["500140"],["Published","Completed",""],1],["500144","Cancel an event","Resolved",6,"High",["500140"],["Published","Completed",""],1],["500145","Export the event history","Resolved",6,"Medium",["500139","500141"],["Published","Completed",""],1],["500146","Send an event reminder","To Do",6,"Medium",["500144"],["Published","",""],1],["500147","Import event data","To Do",6,"Low",["500140","500142"],["Published","",""],1],["500148","Create a staff account","Resolved",7,"High",[],["Published","Completed",""],1],["500149","View staff account details","Resolved",7,"High",["500148"],["Published","Completed",""],1],["500150","Update a staff account","Resolved",7,"High",["500149","500151"],["Published","Completed",""],1],["500151","Search for a staff account","Resolved",7,"High",["500149"],["Published","Completed",""],1],["500152","Approve a staff account change","Resolved",7,"High",["500149","500151"],["Published","Completed",""],1],["500153","Cancel a staff account","To Do",7,"High",["500149","500151"],["Published","",""],1],["500154","Create a partner request","Resolved",8,"High",["500149"],["Published","Completed",""],1],["500155","View partner request details","Resolved",8,"High",["500154"],["Published","Completed",""],1],["500156","Update a partner request","In Progress",8,"High",["500155"],["Published","Initiated",""],1],["500157","Search for a partner request","In Progress",8,"Medium",[],["Published","Initiated",""],1],["500158","Approve a partner request change","To Do",8,"High",["500157"],["Published","",""],1],["500159","Cancel a partner request","To Do",8,"Medium",["500155","500156"],["Published","",""],1],["500160","Create an e-book licence","To Do",9,"High",["500158"],["Published","",""],1],["500161","View e-book licence details","To Do",9,"High",["500158","500156"],["Published","",""],1],["500162","Update an e-book licence","To Do",9,"High",["500158"],["Published","",""],1],["500163","Search for an e-book licence","To Do",9,"Medium",["500158"],["Published","",""],1],["500164","Approve an e-book licence change","To Do",9,"High",["500158"],["Published","",""],1],["500165","Cancel an e-book licence","To Do",9,"Medium",["500158"],["Published","",""],1],["500166","Export the e-book licence history","To Do",9,"Low",["500158"],["Published","",""],1],["500167","Send an e-book licence reminder","To Do",9,"High",["500158"],["Published","",""],1],["500168","Import e-book licence data","To Do",9,"Medium",["500158"],["Published","",""],1],["500169","Report on e-book licence activity","To Do",9,"Low",[],["Published","",""],1],["500170","Create a reading challenge","To Do",10,"High",["500158"],["Published","",""],1],["500171","View reading challenge details","To Do",10,"Medium",["500158"],["Published","",""],1],["500172","Update a reading challenge","To Do",10,"Medium",["500158"],["Published","",""],1],["500173","Search for a reading challenge","To Do",10,"High",["500158","500156"],["Published","",""],1],["500174","Approve a reading challenge change","To Do",10,"High",["500110"],["Published","",""],1],["500175","Cancel a reading challenge","To Do",10,"High",["500174","500159","500110"],["Published","",""],1],["500176","Export the reading challenge history","To Do",10,"Medium",["500159"],["Published","",""],1],["500177","Send a reading challenge reminder","To Do",10,"Medium",["500176"],["Published","",""],1],["500178","Create a branch schedule","Resolved",11,"High",[],["Published","Completed",""],1],["500179","View branch schedule details","Resolved",11,"High",["500178"],["Published","Completed",""],1],["500180","Update a branch schedule","To Do",11,"High",[],["Published","",""],1],["500181","Search for a branch schedule","To Do",11,"High",["500180"],["Published","",""],1],["500182","Approve a branch schedule change","To Do",11,"High",["500178","500179"],["Published","",""],1],["500183","Cancel a branch schedule","To Do",11,"Medium",["500178"],["Published","",""],1],["500184","Export the branch schedule history","To Do",11,"Medium",["500178"],["Published","",""],1],["500185","Create a notification","Resolved",12,"High",[],["Published","Completed",""],1],["500186","View notification details","Resolved",12,"High",[],["Published","Completed",""],1],["500187","Update a notification","Resolved",12,"High",[],["Published","Completed",""],1],["500188","Search for a notification","Resolved",12,"High",[],["Published","Completed",""],1],["500189","Approve a notification change","Resolved",12,"Medium",[],["Published","Completed",""],1],["500190","Cancel a notification","Resolved",12,"High",[],["Published","Completed",""],1],["500191","Export the notification history","To Do",12,"High",[],["Published","",""],1],["500192","Send a notification reminder","To Do",12,"Medium",[],["Published","",""],1],["500193","Import notification data","To Do",12,"Medium",[],["Published","",""],1],["500194","Create a page layout","Resolved",13,"High",[],["Published","Completed",""],1],["500195","View page layout details","Resolved",13,"High",[],["Published","Completed",""],1],["500196","Update a page layout","Resolved",13,"High",[],["Published","Completed",""],1],["500197","Search for a page layout","In Progress",13,"Medium",[],["Published","Initiated",""],1],["500198","Approve a page layout change","To Do",13,"High",[],["Published","",""],1],["500199","Cancel a page layout","To Do",13,"Medium",[],["Published","",""],1],["500200","Create a setting","To Do",14,"Medium",["500198"],["Published","",""],1],["500201","View setting details","To Do",14,"Medium",["500198","500200"],["Published","",""],1],["500202","Update a setting","To Do",14,"Low",[],["Published","",""],1]]};/*END*/
+const LARGE={folders:[['specs',''],['specs/epics','epic'],['specs/user-stories',''],['specs/user-stories/drafts','ignore'],['specs/user-stories/published','story'],['specs/bugs','ignore']],
+items:[...RAW.E.map(([id,title,status],i)=>({k:'e'+i,id,title,status,f:1,deps:[]})),...RAW.T.map(([id,title,status,e,pr,deps,st,n])=>({k:'t'+id,id,title,status,f:4,p:'e'+e,why:'epic-id field',pr,deps:deps.map(d=>'t'+d),st,n}))]};
+const PLAIN={folders:[['docs',''],['docs/guides','']],items:[],files:['README.md','CHANGELOG.md','docs/architecture.md','docs/guides/set-up.md','docs/guides/release.md']};
+let folders,items,label,found,extra;
+const useSample=n=>{const d=n==='levels'?LEVELS:n==='plain'?PLAIN:LARGE;({folders,items}=d);extra=d.files||[];label={};for(const i of items)label[norm(i.status)]??=i.status||'No status';found=[...new Set(items.filter(i=>folders[i.f][1]==='story').map(i=>norm(i.status)))]};
+const norm=s=>(s||'No status').toLowerCase().replace(/[\s_-]+/g,' ').trim();
+const DEF=[['Open','todo','draft,drafted,refinement,analysis,proposed,idea,quality gate checked,to do,todo,new,open,backlog,ready,published,approved,signed off,selected for development,planned'],['In progress','doing','in progress,active,doing,started,initiated,committed,in development,implemented,blocked,on hold,in review,review,code review,pending code review,ready for qa,ready for test,in qa,testing,in test,uat'],['Closed','done','done,resolved,closed,completed,complete,released,deployed,cancelled,canceled,deprecated,removed,rejected,wont do,won\'t do,duplicate,obsolete']];
+useSample('large');
+const defCols=()=>DEF.map(([n,t,s])=>({n,t,done:t==='done',st:found.filter(x=>s.split(',').includes(x))}));
+const blank=()=>({roots:['specs'],lv:folders.map(()=>''),pa:folders.map(()=>'')});
+const fresh=sample=>({v:10,sample,sel:'all',view:'overview',q:'',sort:'prio',set:blank(),cols:defCols(),open:'',side:'specs',tree:['i1','g-e','g-f'],exp:['g-e','g-f'],more:[]});
+let S=fresh('large'), draft, cd, scroll=0, drag='';
+const under=(p,r)=>p===r||p.startsWith(r+'/');
+
+function build(set){
+  let all=items.map(i=>{const l=set.lv[i.f]||folders[i.f][1],p=set.pa[i.f];return {...i,l,...(p&&p!==i.k?{p,why:'Your folder setup',warn:''}:{})}}).filter(i=>i.l!=='ignore');
+  let by=Object.fromEntries(all.map(i=>[i.k,i]));
+  for(const i of all){const p=by[i.p];i.par=p&&LV.indexOf(p.l)<LV.indexOf(i.l)?p:null}
+  const inside=i=>set.roots.some(r=>under(folders[i.f][0],r))||(i.par&&inside(i.par));
+  all=all.filter(inside);by=Object.fromEntries(all.map(i=>[i.k,i]));for(const i of all)if(i.par&&!by[i.par.k])i.par=null;
+  const n={};for(const i of all)n[i.l+i.id]=(n[i.l+i.id]||0)+1;for(const i of all)i.dup=n[i.l+i.id]>1;
+  const at=l=>all.filter(i=>i.l===l);
+  return {all,by,I:at('initiative'),E:at('epic'),F:at('feature'),T:at('story')};
+}
+const count=(n,w)=>n+' '+(n===1?w:w==='story'?'stories':w+'s');
+const total=m=>[...(m.I.length?[count(m.I.length,'initiative')]:[]),count(m.E.length,'epic'),...(m.F.length?[count(m.F.length,'feature')]:[]),count(m.T.length,'story'),m.T.filter(s=>!s.par).length+' without a parent'].join(', ');
+const hit=s=>(s.id+' '+s.title).toLowerCase().includes(S.q.trim().toLowerCase());
+const colOf=s=>S.cols.findIndex(c=>c.st.includes(norm(s.status))), isDone=s=>!!S.cols[colOf(s)]?.done;
+const kids=(m,p)=>m.all.filter(i=>i.par===p), stories=(m,p)=>kids(m,p).flatMap(i=>i.l==='story'?[i]:stories(m,i));
+const col=i=>i<0?{n:'Uncategorized',t:'none'}:S.cols[i], tone=c=>`style="--c:var(--t-${c.t})"`;
+const prog=l=>`${l.filter(isDone).length} of ${l.length} closed`;
+const bar=(l,c='')=>l.length?`<span class="bar ${c}" aria-hidden="true">${[2,1,0,-1].map(i=>[i,l.filter(s=>colOf(s)===i).length]).filter(x=>x[1]).map(([i,n])=>`<i style="flex:${n};--c:var(--${i===0?'rest':'t-'+col(i).t})"></i>`).join('')}</span>`:'';
+const chain=i=>i.par?[...chain(i.par),i.par]:[];
+const scope=m=>S.sel==='all'?m.T:S.sel==='none'?m.T.filter(s=>!s.par):stories(m,m.by[S.sel]);
+const blockers=(s,m)=>isDone(s)?[]:s.deps.map(d=>m.by[d]).filter(d=>d&&!isDone(d));
+const go=i=>`<button class="ref" data-open="${i.k}" title="${esc('Open '+i.id+' '+i.title)}">${esc(i.id)}</button>`;
+const isBlocked=(s,m)=>colOf(s)===1&&blockers(s,m).length>0;
+const PR={High:0,Medium:1,Low:2},byId=(a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true});
+function order(m){
+  const pr=i=>PR[i.pr]??3,bl=new Map(m.T.map(s=>[s,isBlocked(s,m)?0:1])),by={id:()=>0,prio:(a,b)=>pr(a)-pr(b),title:(a,b)=>a.title.localeCompare(b.title),block:(a,b)=>(bl.get(a)??1)-(bl.get(b)??1)||pr(a)-pr(b)}[S.sort];
+  for(const l of [m.all,m.I,m.E,m.F,m.T])l.sort((a,b)=>by(a,b)||byId(a,b));
+}
+const glyph=s=>{const c=col(colOf(s));return `<svg viewBox="0 0 24 24" role="img" aria-label="${esc(c.n)}" style="color:var(--t-${c.t})"><title>${esc(c.n)}</title>${P[c.t]}</svg>`};
+const sig=(n,x,c='')=>`<span class="sig ${c}">${ic(n)}<span>${esc(x)}</span></span>`;
+const waits=(s,m)=>{const b=blockers(s,m),r=isBlocked(s,m);return b.length?`<span class="sig ${r?'block':''}">${r?ic('stop'):''}<span>${r?'Blocked by':'Depends on'} ${b.map(go).join(', ')}</span></span>`:''};
+const prio=s=>s.pr?`<span class="sig">${ic(s.pr,'p-'+s.pr.toLowerCase())}<span>${esc(s.pr)}</span></span>`:'';
+let cutId={};
+function shortIds(m){
+  cutId={};for(const l of LV){const ids=[...new Set(m.all.filter(i=>i.l===l).map(i=>i.id))];if(!ids.some(x=>x.length>8))continue;
+    const most=Math.max(...ids.map(x=>x.split('-').length));for(let n=1;n<=most;n++)if(new Set(ids.map(x=>x.split('-').slice(-n).join('-'))).size===ids.length){cutId[l]=n;break}}
+}
+const sid=i=>`<span class="sid">${esc(cutId[i.l]?i.id.split('-').slice(-cutId[i.l]).join('-'):i.id)}</span>`;
+const name=i=>`<button class="name" data-open="${i.k}"><span class="id">${esc(i.id)}</span> ${esc(i.title)}</button>`;
+const mixed=s=>colOf(s)<0||S.cols[colOf(s)].st.length>1&&norm(s.status)!==norm(col(colOf(s)).n);
+const DONE=[['published','approved'],['completed'],['user story resolved','resolved']],SN=['BA','Dev','Test'];
+const stage=s=>{if(!s.st||colOf(s)!==1)return '';const f=SN.map((n,k)=>!s.st[k]?'':DONE[k].includes(norm(s.st[k]))?'done':'doing');let k=f.findLastIndex(x=>x);if(k<0||f[k]==='done'&&k<2)k++;
+  const t=SN.map((n,i)=>n+': '+(s.st[i]||'Not started')).join(', ');return `<span class="stg" role="img" aria-label="${esc(t)}" title="${esc(t)}">${f.map(x=>`<i class="${x}"></i>`).join('')}<span>${SN[k]}</span></span>`};
+function card(s,m){
+  const own=s.par&&s.par.k!==S.sel?s.par.title:'',twin=s.dup&&m.T.find(x=>x.id===s.id&&x!==s),c=colOf(s),also=twin?'ID also in '+folders[twin.f][0].split('/')[1]:'';
+  const ln=[isBlocked(s,m)&&waits(s,m),mixed(s)&&(c<0||c===1&&!s.st)&&esc(s.status||'No status'),s.warn&&sig('warn','Check parent','chk')].filter(Boolean);
+  const mark=(n,t,x='')=>`<span class="mark" role="img" aria-label="${esc(t)}" title="${esc(t)}">${ic(n,x)}</span>`;
+  return `<li><div class="card"><button class="cover" data-open="${s.k}">${esc(s.title)}</button><span class="ln meta" data-open="${s.k}">${s.pr?mark(s.pr,s.pr+' priority','p-'+s.pr.toLowerCase()):''}<span>${esc(s.id)}</span>${also?mark('copy',also):''}${own?`<span class="own" title="${esc(own)}">${esc(own)}</span>`:''}${stage(s)}</span>${ln.length?`<span class="ln">${ln.map(x=>x.startsWith('<')?x:`<span>${x}</span>`).join('')}</span>`:''}</div></li>`;
+}
+const CAP=15;
+function board(m,l){
+  const cs=[...S.cols.keys()].filter(i=>S.cols[i].st.length);if(scope(m).some(s=>colOf(s)<0))cs.push(-1);
+  return `<div class="cols" style="--n:${cs.length}">${cs.map(i=>{const x=l.filter(s=>colOf(s)===i),all=S.more.includes(i);return `<section class="col"><h2>${ic(col(i).t,'t-'+col(i).t)}${esc(col(i).n)}<span>${x.length}</span></h2><ul>${(all?x:x.slice(0,CAP)).map(s=>card(s,m)).join('')}</ul>${!all&&x.length>CAP?`<button class="more" data-more="${i}">Show ${x.length-CAP} more${ic('chev')}</button>`:''}</section>`}).join('')}</div>`;
+}
+const tops=m=>S.sel==='all'?[...m.I,...m.E.filter(e=>!e.par),...m.F.filter(f=>!f.par),...m.T.filter(s=>!s.par)]:S.sel==='none'?m.T.filter(s=>!s.par):kids(m,m.by[S.sel]);
+const RANK=i=>LV.indexOf(i.l), sorted=l=>[...l].sort((a,b)=>RANK(a)-RANK(b));
+function list(m,l){
+  const f=S.q,ok=new Set(l);
+  const row=(i,d)=>{
+    if(i.l==='story')return ok.has(i)?`<tr><td><div class="lname" style="--d:${d}"><span class="sp"></span>${name(i)}</div></td><td><span class="sig">${glyph(i)}<span>${esc(i.status||'No status')}</span></span></td><td class="opt">${prio(i)}</td><td class="opt">${waits(i,m)?waits(i,m):i.warn?sig('warn','Check parent','chk'):stage(i)}</td></tr>`:'';
+    const x=stories(m,i),h=x.filter(s=>ok.has(s));if(f&&!h.length)return '';const open=f||S.exp.includes(i.k),k=sorted(kids(m,i));
+    return `<tr class="box"><td><div class="lname" style="--d:${d}">${k.length?`<button class="tw" data-exp="${i.k}" aria-expanded="${!!open}" ${f?'disabled':''} aria-label="Show items in ${esc(i.title)}">${ic('chev')}</button>`:'<span class="sp"></span>'}${ic(i.l,i.l)}${name(i)}</div></td><td>${esc(i.status)}</td><td class="opt"></td><td class="opt">${x.length?bar(x)+`<small>${prog(x)}</small>`:'<small>No stories yet</small>'}</td></tr>${open?k.map(c=>row(c,d+1)).join(''):''}`;
+  };
+  const t=sorted(tops(m)),has=LV.filter(x=>m.all.some(i=>i.l===x));
+  const group=(k,n,x)=>{const d=x.length?has.indexOf(x[0].l):0;if(!x.length)return '';if(!d)return x.map(i=>row(i,0)).join('');const g=x.map(i=>row(i,1)).join(''),open=f||S.exp.includes(k);
+    return g&&`<tr class="box"><td colspan="4"><div class="lname" style="--d:0"><button class="tw" data-exp="${k}" aria-expanded="${!!open}" ${f?'disabled':''} aria-label="Show items in ${n}">${ic('chev')}</button><span class="group">${n}</span></div></td></tr>${open?g:''}`};
+  const at=l=>t.filter(i=>i.l===l),h=S.sel!=='all'?t.map(i=>row(i,0)).join(''):at('initiative').map(i=>row(i,0)).join('')+group('g-e','No initiative',at('epic'))+group('g-f','No epic',at('feature'))+group('none','No parent found',at('story'));
+  return h&&`${!f&&t.some(i=>i.l!=='story')?'<div class="lt"><button id="expall">Expand all</button><button id="colall">Collapse all</button></div>':''}<table><thead><tr><th>Item</th><th style="width:17%">Status</th><th class="opt" style="width:10%">Priority</th><th class="opt" style="width:24%">Progress</th></tr></thead><tbody>${h}</tbody></table>`;
+}
+function overview(m,l){
+  const doing=l.filter(s=>colOf(s)===1),fix=l.filter(s=>s.warn||!s.par),box=sorted(tops(m)).filter(i=>i.l!=='story'),f=S.q,un=l.filter(s=>colOf(s)<0).length;
+  if(!l.length&&(f||!box.length))return '';
+  const num=(n,x,i,c)=>`<div><b>${n}</b><span class="sig">${ic(i,c)}${x}</span></div>`;
+  const part=(key,h,x,note)=>{if(!x.length)return '';const all=S.more.includes(key);return `<section><h2>${ic(...{d:['doing','t-doing'],w:['warn','warn']}[key])}${h}<span>${x.length}</span></h2><ul>${(all?x:x.slice(0,8)).map(s=>`<li>${name(s)}<small>${note(s)}</small></li>`).join('')}</ul>${!all&&x.length>8?`<button class="more" data-more="${key}">Show ${x.length-8} more${ic('chev')}</button>`:''}</section>`};
+  const rows=box.map(i=>[i,stories(m,i).filter(s=>l.includes(s))]).filter(x=>!f||x[1].length),kinds=[...new Set(box.map(i=>names[i.l].toLowerCase()))].join(' and ');
+  return `<div class="ov"><div class="nums">${S.cols.map((c,i)=>num(l.filter(s=>colOf(s)===i).length,esc(c.n),c.t,'t-'+c.t)).join('')}${un?num(un,'Uncategorized','none','t-none'):''}</div>${bar(l,'wide')}<div class="two">${part('d','In progress now',doing,s=>(isBlocked(s,m)?waits(s,m):'')+(stage(s)||`<span>${esc(s.status)}</span>`))}${part('w','Check parent',fix,s=>s.par?'Clues disagree':'No parent found')}</div>${rows.length?`<h2>Progress by ${kinds==='epics'?'epic':kinds==='features'?'feature':'item'}<span>${rows.length}</span></h2><table><tbody>${rows.map(([i,x])=>`<tr><td><div class="lname">${ic(i.l,i.l)}${name(i)}</div></td><td style="width:32%">${bar(x)}</td><td style="width:24%"><small>${x.length?prog(x):'No stories yet'}</small></td></tr>`).join('')}</tbody></table>`:''}</div>`;
+}
+const slugOf=i=>(i.id+'-'+i.title).toLowerCase().replace(/[^a-z0-9]+/g,'-');
+const pathOf=i=>folders[i.f][0]+'/'+(i.n!==undefined?slugOf(i)+'/':'')+slugOf(i)+'.md';
+const opened=k=>S.tree.includes(k);
+const tw=(k,n)=>`<button class="tw" data-shut="${esc(k)}" aria-expanded="${opened(k)}" aria-label="Show items in ${esc(n)}">${ic('chev')}</button>`;
+const branch=(k,d,h)=>opened(k)?`<ul style="--d:${d}">${h()}</ul>`:'';
+function specTree(m){
+  const has=['I','E','F'].filter(k=>m[k].length),dep=i=>Math.max(0,has.indexOf({initiative:'I',epic:'E',feature:'F'}[i.l]));
+  const leaf=(s,d)=>`<li><div class="node ${S.open===s.k?'on':''}" style="--d:${d}"><span class="sp"></span><button class="pick1" title="${esc(s.id+' '+s.title)}" data-open="${s.k}" ${S.open===s.k?'aria-current="true"':''}>${glyph(s)}<span>${sid(s)}${esc(s.title)}</span></button></div></li>`;
+  const node=i=>{const k=sorted(kids(m,i)),l=stories(m,i),d=dep(i),on=!S.open&&S.sel===i.k||S.open===i.k;
+    return `<li><div class="node ${on?'on':''}" style="--d:${d}">${k.length?tw(i.k,i.title):'<span class="sp"></span>'}<button class="pick1" title="${esc(i.id+' '+i.title)}" data-sel="${i.k}" ${on?'aria-current="true"':''}>${ic(i.l,i.l)}<span>${sid(i)}${esc(i.title)}</span><small aria-label="${l.filter(isDone).length} of ${l.length} closed">${l.length?l.filter(isDone).length+'/'+l.length:'0'}</small></button></div>${branch(i.k,d,()=>k.map(c=>c.l==='story'?leaf(c,d+1):node(c)).join(''))}</li>`};
+  const loose=(k,n,l)=>!l.length?'':dep(l[0])===0?l.map(node).join(''):`<li><div class="node" style="--d:${dep(l[0])-1}">${tw(k,n)}<span class="group">${n}</span></div>${branch(k,dep(l[0])-1,()=>l.map(node).join(''))}</li>`;
+  const fix=(k,n,i,c,num)=>`<li><div class="node ${!S.open&&S.sel===k?'on':''}"><span class="sp"></span><button class="pick1" data-sel="${k}" ${!S.open&&S.sel===k?'aria-current="true"':''}>${ic(i,c)}<span>${n}</span><small>${num}</small></button></div></li>`;
+  const lost=m.T.filter(s=>!s.par).length;
+  return `<ul>${fix('all','All specs','all','',m.T.length)}${m.I.map(node).join('')}${loose('g-e','No initiative',m.E.filter(e=>!e.par))}${loose('g-f','No epic',m.F.filter(f=>!f.par))}${lost?fix('none','No parent found','warn','t-none',lost):''}</ul>`;
+}
+P.chart='<path d="M3 3v18h18M8 17v-5M13 17V8M18 17v-8"/>';
+P.file='<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6"/>';
+function fileTree(){
+  const root={};const put=(p,k)=>{const a=p.split('/');let o=root;for(const x of a.slice(0,-1))o=o[x+'/']??={};o[a.at(-1)]=k};
+  for(const [p] of folders){let o=root;for(const x of p.split('/'))o=o[x+'/']??={}}
+  for(const i of items){put(pathOf(i),i.k);if(i.st&&i.n!==undefined)put(folders[i.f][0]+'/'+slugOf(i)+'/'+i.id+'-progress.md','file:'+folders[i.f][0]+'/'+slugOf(i)+'/'+i.id+'-progress.md')}
+  for(const p of extra)put(p,'file:'+p);
+  const show=(o,at,d)=>Object.entries(o).sort(([a],[b])=>b.endsWith('/')-a.endsWith('/')||a.localeCompare(b)).map(([n,v])=>{const p=at+n;
+    if(typeof v==='object')return `<li><div class="node f" style="--d:${d}">${tw('d:'+p,n)}<button class="pick1" data-shut="${esc('d:'+p)}" tabindex="-1">${ic('folder')}<span>${esc(n.slice(0,-1))}</span></button></div>${branch('d:'+p,d,()=>show(v,p,d+1))}</li>`;
+    return `<li><div class="node f ${S.open===v?'on':''}" style="--d:${d}"><span class="sp"></span><button class="pick1" data-open="${esc(v)}">${ic('file')}<span>${esc(n)}</span></button></div></li>`}).join('');
+  return `<ul>${show(root,'',0)}</ul>`;
+}
+function side(m){
+  const any=m.all.length,mode=any?S.side:'files';
+  return `${any?`<div class="mode" role="group" aria-label="Sidebar view"><button data-side="files" aria-pressed="${mode==='files'}">Files</button><button data-side="specs" aria-pressed="${mode==='specs'}">Specs</button></div>`:''}${mode==='specs'?specTree(m):fileTree()}`;
+}
+function title(m){
+  const i=m.by[S.sel],l=scope(m),up=i?chain(i):[];
+  const crumb=i?[`<button data-sel="all">All specs</button>`,...up.map(u=>`<button data-sel="${u.k}">${esc(u.title)}</button>`)].join(ic('chev')):'';
+  return `<div class="crumb">${crumb}</div><h1 class="${i?'lv':''}">${i?ic(i.l,i.l)+`<button data-open="${i.k}" title="Open the Markdown file">${esc(i.title)}</button>`:S.sel==='none'?'No parent found':'All specs'}</h1><div class="sub">${i?`<span>${one[i.l]} ${esc(i.id)}</span><span>${esc(i.status)}</span>`:''}<span>${l.length?prog(l):'No stories yet'}</span>${S.sel==='none'?'<span>Link each story to its epic, or correct its folder in Folders.</span>':''}</div>`;
+}
+function doc(i,m){
+  $('path').textContent=pathOf(i);const own=i.n!==undefined;
+  const rows=[['Status',i.status],['Priority',i.pr],['Parent',i.par?i.par.id+' '+i.par.title:''],['Why this parent',i.par&&i.why],['Check parent',i.warn],['Depends on',i.deps.map(d=>m.by[d]).filter(Boolean).map(d=>d.id+' '+d.title).join(', ')],...(i.st?['BA','Dev','Test'].map((n,k)=>[n,i.st[k]||'Not started']):[]),['Stories',i.l!=='story'?stories(m,i).length:''],['Other files',own?`${i.n} in the same folder, including ${i.id}-progress.md`:'']].filter(r=>r[1]!==undefined&&r[1]!==''&&r[1]!==null&&r[1]!==false);
+  return `<article class="doc"><span class="sub">${one[i.l]} ${esc(i.id)}</span><h1>${esc(i.title)}</h1><dl>${rows.map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p class="hint" style="margin-top:20px">Mockup only. In the real feature, this is the current Markdown viewer with the full file.</p></article>`;
+}
+function draw(){
+  const m=build(S.set);if(!m.by[S.sel]&&S.sel!=='all'&&!(S.sel==='none'&&m.T.some(s=>!s.par)))S.sel='all';
+  const file=S.open.startsWith('file:')&&S.open.slice(5),i=m.by[S.open],none=!m.all.length;$('head').hidden=!!(i||file||none);$('back').hidden=!(i||file);$('colset').hidden=none;$('path').textContent='Spec board, sample data';
+  shortIds(m);$('side').innerHTML=side(m);
+  if(i){$('main').innerHTML=doc(i,m);return}
+  if(file){$('path').textContent=file;$('main').innerHTML=`<article class="doc"><h1>${esc(file.split('/').pop())}</h1><p class="hint">Mockup only. In the real feature, this is the current Markdown viewer.</p></article>`;return}
+  if(none){$('path').textContent='Home, sample data';$('main').innerHTML='<article class="doc"><h1>Home</h1><p>This folder has no specs that the board can detect. The sidebar shows the normal file list, without a Specs option.</p></article>';return}
+  order(m);$('title').innerHTML=title(m);
+  for(const b of document.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',S.view===b.dataset.v);
+  const l=scope(m).filter(hit),h=S.view==='overview'?overview(m,l):S.view==='list'?list(m,l):l.length?board(m,l):'';
+  $('main').innerHTML=h||(S.q?`<p class="empty">No stories match this search here.</p><button id="clear">Clear search</button> ${S.sel==='all'?'':'<button id="wide">Search all specs</button>'}`:'<p class="empty">No stories yet. This fills when a story links to this item.</p>');
+}
+// Folders dialog
+function rows(){
+  const m=build(draft);
+  $('pick').innerHTML=folders.map(([p,l],k)=>{const par=draft.roots.some(r=>r!==p&&under(p,r)),on=par||draft.roots.includes(p),lv=draft.lv[k]||l;return `<label class="${par?'in':''}" style="padding-left:${8+22*(p.split('/').length-1)}px"><input type="checkbox" id="r${k}" data-r="${esc(p)}" ${on?'checked':''} ${par?'disabled':''}>${ic('folder')}${esc(p.split('/').pop())}<small>${[lv?(lv==='ignore'?'No specs':items.filter(i=>i.f===k).length+' '+names[lv].toLowerCase()):'',par?'included':''].filter(Boolean).join(', ')}</small></label>`}).join('');
+  $('rows').innerHTML=folders.map(([p,l],k)=>{if(!l)return '';const c=draft.lv[k],lv=c||l,opts=m.all.filter(i=>LV.indexOf(i.l)<LV.indexOf(lv));
+    return `<div class="frow"><div><code>${esc(p)}</code></div><select id="l${k}" data-k="${k}" data-f="lv" aria-label="Level for ${esc(p)}"><option value="">Automatic (${names[l]})</option>${Object.entries(names).map(([v,n])=>`<option value="${v}" ${c===v?'selected':''}>${n}</option>`).join('')}</select>${LV.indexOf(lv)>0?`<select id="p${k}" data-k="${k}" data-f="pa" aria-label="Parent for ${esc(p)}"><option value="">Parent: Automatic</option>${opts.map(o=>`<option value="${o.k}" ${draft.pa[k]===o.k?'selected':''}>${esc(o.id+' '+o.title)}</option>`).join('')}</select>`:'<span></span>'}</div>`}).join('');
+  $('result').textContent=draft.roots.length?'Found: '+total(m):'Select at least one folder.';$('fsave').disabled=!draft.roots.length;
+}
+$('pick').addEventListener('change',e=>{const p=e.target.dataset.r,id=e.target.id;draft.roots=e.target.checked?[...draft.roots.filter(r=>!under(r,p)),p]:draft.roots.filter(r=>r!==p);rows();$(id).focus()});
+$('rows').addEventListener('change',e=>{const {k,f}=e.target.dataset,id=e.target.id;draft[f][k]=e.target.value;if(f==='lv')draft.pa[k]='';rows();$(id)?.focus()});
+$('setup').addEventListener('click',()=>{draft=structuredClone(S.set);$('adv').open=false;rows();$('dlg').showModal()});
+$('reset').addEventListener('click',()=>{draft=blank();rows()});
+// Status grouping dialog: drag, or select a status then a column, or use arrow keys
+const loose=()=>found.filter(s=>!cd.some(c=>c.st.includes(s)));let held='';
+const chip=s=>`<div class="chip" role="button" tabindex="0" draggable="true" data-s="${esc(s)}" aria-pressed="${held===s}" aria-describedby="chip-help">${ic('grip')}<span>${esc(label[s])}</span></div>`;
+function colRows(){
+  $('setcols').classList.toggle('placing',!!held);
+  $('setcols').innerHTML=`<div class="setcol un" data-c="-1" style="--c:var(--t-none)"><h2>Uncategorized</h2>${loose().map(chip).join('')||'<p class="empty">All statuses are in a column.</p>'}</div>`+cd.map((c,i)=>`<div class="setcol" data-c="${i}" ${tone(c)}><h2>${esc(c.n)}</h2>${c.st.map(chip).join('')||'<p class="empty">No statuses. The board hides this column.</p>'}</div>`).join('');
+}
+const chipEl=s=>[...sc.querySelectorAll('.chip')].find(x=>x.dataset.s===s);
+function move(s,to){for(const c of cd)c.st=c.st.filter(x=>x!==s);if(to>=0)cd[to].st.push(s);held='';colRows();$('say').textContent=label[s]+' moved to '+(to<0?'Uncategorized':cd[to].n);chipEl(s)?.focus()}
+const sc=$('setcols');
+sc.addEventListener('dragstart',e=>{const c=e.target.closest('.chip');if(c){drag=c.dataset.s;e.dataTransfer.setData('text/plain',drag);e.dataTransfer.effectAllowed='move';c.classList.add('dragging')}});
+sc.addEventListener('dragover',e=>{const c=e.target.closest('.setcol');for(const x of sc.children)x.classList.toggle('over',!!drag&&x===c);if(drag&&c)e.preventDefault()});
+sc.addEventListener('drop',e=>{const c=e.target.closest('.setcol');if(drag&&c){e.preventDefault();move(drag,+c.dataset.c)}drag=''});
+sc.addEventListener('dragend',()=>{drag='';for(const x of sc.querySelectorAll('.over,.dragging'))x.classList.remove('over','dragging')});
+const hold=s=>{held=held===s?'':s;colRows();chipEl(s)?.focus()};
+sc.addEventListener('click',e=>{const h=e.target.closest('.chip'),c=e.target.closest('.setcol');if(held&&c&&h?.dataset.s!==held)move(held,+c.dataset.c);else if(h)hold(h.dataset.s)});
+sc.addEventListener('keydown',e=>{const h=e.target.closest('.chip');if(!h)return;const s=h.dataset.s,at=cd.findIndex(c=>c.st.includes(s)),d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();const to=at+d;if(to>=-1&&to<cd.length)move(s,to)}else if(e.key==='Enter'||e.key===' '){e.preventDefault();hold(s)}});
+$('creset').addEventListener('click',()=>{cd=defCols();held='';colRows()});
+$('colset').addEventListener('click',()=>{cd=structuredClone(S.cols);held='';colRows();$('cdlg').showModal()});
+for(const [id,f] of [['dlg',()=>S.set=draft],['cdlg',()=>S.cols=cd]])$(id).addEventListener('close',()=>{if($(id).returnValue==='save'){f();draw()}$(id).returnValue=''});
+// Board
+for(const [id,i,n] of [['setup','folder','Folders'],['colset','columns','Columns'],['sidebtn','list','Sidebar'],['back','back','Back']])$(id).innerHTML=ic(i)+(id==='setup'||id==='colset'?`<span class="lbl">${n}</span><span class="vh">${n}</span>`:n);
+for(const [v,i,n] of [['overview','chart','Overview'],['board','columns','Board'],['list','list','List']])document.querySelector(`[data-v=${v}]`).innerHTML=ic(i)+n;
+$('qi').innerHTML=ic('search');
+const showSide=on=>{$('side').classList.toggle('show',on);$('sidebtn').setAttribute('aria-expanded',on)};
+const reveal=k=>{const m=build(S.set),i=m.by[k];if(!i)return;const c=chain(i),l=(c[0]||i).l;S.tree=[...new Set([...S.tree,...c.map(x=>x.k),...(l==='epic'?['g-e']:l==='feature'?['g-f']:[])])]};
+const pick=k=>{reveal(k);const y=$('side').scrollTop;S.sel=k;S.open='';S.more=[];showSide(false);draw();$('side').scrollTop=y;$('main').scrollTop=0};
+$('sidebtn').addEventListener('click',()=>showSide(!$('side').classList.contains('show')));
+$('side').addEventListener('keydown',e=>{if(e.key==='Escape'&&$('side').classList.contains('show')){showSide(false);$('sidebtn').focus()}});
+$('sample').addEventListener('change',e=>{useSample(e.target.value);S=fresh(e.target.value);if(e.target.value==='plain')S.tree=['d:docs/'];$('q').value='';$('sort').value=S.sort;draw()});
+$('q').addEventListener('input',e=>{S.q=e.target.value;draw()});
+$('sort').addEventListener('change',e=>{S.sort=e.target.value;draw()});
+document.querySelector('.app').addEventListener('click',e=>{
+  const g=s=>e.target.closest(s),o=g('[data-open]'),s=g('[data-sel]'),t=g('[data-shut]'),v=g('[data-v]');
+  if(g('[data-side]')){S.side=g('[data-side]').dataset.side;if(S.side==='files')S.tree=[...new Set([...S.tree,...folders.map(f=>'d:'+f[0]+'/').filter(p=>p.split('/').length<4)])];draw();$('side').scrollTop=0;$('side').querySelector(`[data-side=${S.side}]`).focus()}
+  else if(o){if(!S.open)scroll=$('main').scrollTop;const y=$('side').scrollTop;showSide(false);S.open=o.dataset.open;reveal(S.open);draw();$('side').scrollTop=y;$('main').scrollTop=0;$('main').focus()}
+  else if(s){const k=s.dataset.sel,inSide=!!g('.side')&&!$('side').classList.contains('show');pick(k);(inSide?$('side').querySelector(`[data-sel="${k}"]`):$('main'))?.focus()}
+  else if(t){const k=t.dataset.shut,y=$('side').scrollTop;S.tree=opened(k)?S.tree.filter(x=>x!==k):[...S.tree,k];draw();$('side').scrollTop=y;$('side').querySelector(`[data-shut="${CSS.escape(k)}"]`)?.focus({preventScroll:true})}
+  else if(v){S.view=v.dataset.v;draw();$('main').scrollTop=0}
+  else if(g('[data-exp]')){const k=g('[data-exp]').dataset.exp;S.exp=S.exp.includes(k)?S.exp.filter(x=>x!==k):[...S.exp,k];draw();document.querySelector(`[data-exp="${k}"]`)?.focus()}
+  else if(g('[data-more]')){const k=g('[data-more]').dataset.more;S.more=[...S.more,isNaN(k)?k:+k];draw();$('main').focus({preventScroll:true})}
+  else if(e.target.id==='expall'||e.target.id==='colall'){S.exp=e.target.id==='expall'?[...items.map(i=>i.k),'g-e','g-f','none']:[];draw();$(e.target.id).focus()}
+  else if(e.target.id==='clear'){S.q=$('q').value='';draw();$('q').focus()}
+  else if(e.target.id==='wide'){S.sel='all';S.view='list';draw();$('q').focus()}
+});
+$('back').addEventListener('click',()=>{const id=S.open;S.open='';draw();$('main').scrollTop=scroll;document.querySelector(`[data-open="${id}"]`)?.focus({preventScroll:true})});
+const start=d=>{if(d?.v===10){useSample(d.sample);S={...S,...d}}$('sample').value=S.sample;$('q').value=S.q;$('sort').value=S.sort;draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>

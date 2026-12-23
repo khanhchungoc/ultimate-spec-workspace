@@ -108,3 +108,12 @@ test('navigationHistory getBackList, getForwardList, and goTo support jumping ac
   assert.deepEqual(nav.getBackList(), [{ index: 0, entry: { path: 'a.md', headingSlug: null } }]);
   assert.deepEqual(nav.getForwardList(), []);
 });
+
+test('each item on the board is its own page in the history', () => {
+  const nav = createNavigationHistory();
+  nav.push('__sb_board__', ':all');
+  nav.push('__sb_board__', 'epics/a.md');
+  nav.push('__sb_board__', 'epics/a.md');
+  assert.equal(nav.getBackList().length, 1);
+  assert.equal(nav.back()?.headingSlug, ':all');
+});

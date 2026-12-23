@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomFlow wireframe: Find a room</title>
+<style>
+:root{color-scheme:light;--bg:#f5f6f8;--panel:#fff;--muted:#e9ebef;--line:#b4bac4;--text:#1f2430;--sub:#565d6b;--accent:#2456b8}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;font-size:14px;line-height:1.4;color:var(--text);background:var(--bg)}
+header{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding:16px;background:var(--panel);border-bottom:2px solid var(--line)}
+header strong{font-size:18px}
+nav{display:flex;gap:16px}
+nav a{color:var(--sub)}
+nav a[aria-current]{color:var(--accent);font-weight:bold}
+main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:240px minmax(0,1fr) 280px;align-items:start}
+section,form.box{background:var(--panel);border:1px solid var(--line);padding:16px;min-width:0}
+h1,h2,h3{margin:0 0 12px}h1{font-size:20px}h2{font-size:16px}h3{font-size:15px;margin-bottom:4px}
+label{display:block;margin-bottom:12px;font-weight:bold}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:4px;font:inherit;background:#fff;color:inherit}
+fieldset{border:1px solid var(--line);margin:0 0 12px;padding:8px}
+fieldset label{font-weight:normal;margin:4px 0}
+fieldset input{display:inline;width:auto;margin:0 8px 0 0}
+button{width:100%;padding:10px;border:1px solid var(--accent);border-radius:4px;background:var(--accent);color:#fff;font:inherit;font-weight:bold}
+button.alt{background:#fff;color:var(--accent)}
+article{border:1px solid var(--line);padding:12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+article button{width:auto;min-width:96px}
+article p{margin:0;color:var(--sub)}
+.picked{border:2px solid var(--accent)}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--muted);font-size:12px}
+.note{color:var(--sub);font-size:12px}
+.error{color:#9b1c1c;font-size:12px;font-weight:normal}
+.states{grid-column:1/-1}
+.row{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.state{border:1px dashed var(--line);padding:12px;background:var(--bg)}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <strong>RoomFlow</strong>
+  <nav aria-label="Main"><a href="#" aria-current="page">Find a room</a><a href="#">My bookings</a></nav>
+</header>
+<main>
+  <form class="box" aria-label="Search filters">
+    <h1>Find a room</h1>
+    <label>Office<select><option>Harbour Office</option><option>Hill Office</option></select></label>
+    <label>Date<input type="date" value="2027-01-05"></label>
+    <label>Start time<input type="text" value="10:10" aria-describedby="start-error"><span class="error" id="start-error">Enter a start time on a 15-minute slot.</span></label>
+    <label>Duration<select><option>1 hour</option><option>15 minutes</option><option>4 hours</option></select></label>
+    <label>Seats<input type="number" value="6" min="1" max="200"></label>
+    <fieldset><legend>Equipment</legend>
+      <label><input type="checkbox" checked>Screen</label>
+      <label><input type="checkbox">Video camera</label>
+      <label><input type="checkbox">Whiteboard</label>
+    </fieldset>
+    <button type="button">Search</button>
+  </form>
+  <section aria-label="Search results">
+    <h2>3 free rooms, smallest fit first</h2>
+    <article class="picked"><div><h3>Room Birch</h3><p>Floor 2, 6 seats, screen</p></div><button type="button">Selected</button></article>
+    <article><div><h3>Room Cedar</h3><p>Floor 3, 10 seats, screen, whiteboard</p></div><button type="button" class="alt">Select</button></article>
+    <article><div><h3>Room Aurora</h3><p>Floor 1, 40 seats, screen, video camera</p><span class="badge">Needs approval</span></div><button type="button" class="alt">Select</button></article>
+  </section>
+  <form class="box" aria-label="Booking panel">
+    <h2>Book Room Birch</h2>
+    <p>5 January, 10:00 to 11:00</p>
+    <label>Meeting title (required)<input type="text" placeholder="Sprint planning" maxlength="80"></label>
+    <label>Notes<textarea rows="3" placeholder="Optional"></textarea></label>
+    <label><input type="checkbox" style="display:inline;width:auto;margin-right:8px">Repeat weekly (later release)</label>
+    <button type="button">Book room</button>
+    <p class="note">3 of 5 future bookings used.</p>
+  </form>
+  <section class="states" aria-label="Screen states">
+    <h2>States</h2>
+    <div class="row">
+      <div class="state"><h3>Loading</h3><p>Searching for rooms. The Search button is disabled.</p></div>
+      <div class="state"><h3>Empty</h3><p>No rooms match. Try another time or fewer filters.</p></div>
+      <div class="state"><h3>Conflict</h3><p class="error">This room was just booked. Choose another room or time.</p></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

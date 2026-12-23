@@ -1,3 +1,5 @@
+import { BOARD_VIEW_PATH } from '../specView.ts';
+
 export interface NavigationEntry {
   path: string;
   headingSlug?: string | null;
@@ -29,7 +31,9 @@ export function createNavigationHistory(maxEntries = 100): NavigationHistory {
   return {
     push(path: string, headingSlug?: string | null) {
       const currentEntry = index >= 0 ? entries[index] : null;
-      if (currentEntry && currentEntry.path === path) {
+      // Each item's board is a page of its own; `headingSlug` carries the item.
+      const otherBoard = path === BOARD_VIEW_PATH && currentEntry?.headingSlug !== headingSlug;
+      if (currentEntry && currentEntry.path === path && !otherBoard) {
         if (headingSlug !== undefined) {
           currentEntry.headingSlug = headingSlug ?? null;
         }

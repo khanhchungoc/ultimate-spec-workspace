@@ -47,6 +47,23 @@ import {
   type FileActivityKind,
 } from './fileActivity.ts';
 import { LruCache } from './lruCache.ts';
+import type { SpecFolderSetup, SpecItem, SpecLevel, StatusSetup } from '../specBoard.ts';
+import type { SpecSource } from '../specSource.ts';
+import { isSpecialView } from '../accessHistory.ts';
+import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, type SpecModel } from '../specView.ts';
+import {
+  buildSpecTree,
+  findSpecRows,
+  isSpecPath,
+  specCountHtml,
+  specFilterScore,
+  specIconLevels,
+  specLevelIconHtml,
+  specRowAttrs,
+  specRowLeadHtml,
+  type SpecRow,
+  type SpecTreeNode,
+} from './specTree.ts';
 import { createOutlinePane, type OutlineState } from './outlinePane.ts';
 import {
   createBookmarksPane,
@@ -131,6 +148,19 @@ export interface FileBrowserHost {
   removeWorkspaceFolder?(dirPath?: string): Promise<void>;
   /** Absolute workspace root path on disk, used to emit file:// URIs on drag. */
   getWorkspaceRoot?(): string;
+  /** Specs mode and spec icons. Without it, the list shows files only. */
+  specs?: {
+    source: SpecSource;
+    openBoard(scope: string): void;
+    saveMode(mode: 'files' | 'specs'): void;
+  };
+}
+
+/** Saved choices of the spec board that the list needs. */
+export interface FileBrowserSpecState {
+  sidebarMode?: 'files' | 'specs';
+  specFolders?: SpecFolderSetup;
+  specStatuses?: StatusSetup;
 }
 
 /** Review mode state shown in the tree: per-file note counts and the add-note affordance. */
@@ -191,6 +221,9 @@ export interface FileBrowserController {
   isUpdating(path: string): boolean;
   setReviewState(state: FileBrowserReviewState): void;
   setIndexing?(active: boolean): void;
+  setSpecState?(state: FileBrowserSpecState): void;
+  /** The board now shows this item: mark its row. */
+  setBoardScope?(scope: string): void;
   runMenuAction(action: FileMenuAction, targetPath?: string | null): void;
 }
 
@@ -256,6 +289,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', 'Workspace files');
   el.innerHTML = `
+    <div class="sb-fb-mode" role="group" aria-label="Sidebar content" hidden>
+      <button class="sb-fb-view-tab sb-fb-files-btn" type="button" aria-pressed="true">Files</button>
+      <button class="sb-fb-view-tab sb-fb-specs-btn" type="button" aria-pressed="false">Specs</button>
+    </div>
     <div class="sb-drawer-header">
       <span class="sb-drawer-title">Workspace Files</span>
       <div class="sb-fb-view-tabs" role="group" aria-label="File view filter" hidden>
@@ -321,7 +358,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     ? createBookmarksPane(doc, {
         ...host.bookmarks,
         openBookmark: (bookmark, resolution) => {
-          if (resolution.status === 'ok' && folderDrillDownMode) {
+          if (resolution.status === 'ok' && bookmark.kind === 'dir') setSpecsMode(false);
+          if (resolution.status === 'ok' && folderDrillDownMode && !specsMode) {
             if (bookmark.kind === 'dir') {
               focusFolder(resolution.relPath);
             } else {
@@ -331,14 +369,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           host.bookmarks!.openBookmark(bookmark, resolution);
         },
         openDir: (dirPath) => {
+          setSpecsMode(false);
           if (folderDrillDownMode) focusFolder(dirPath);
         },
         openFile: (relPath) => {
-          if (folderDrillDownMode) focusFolder(getDirectParentDir(relPath), relPath);
+          if (folderDrillDownMode && !specsMode) focusFolder(getDirectParentDir(relPath), relPath);
           activateFile(relPath, null);
         },
         openFileInNewTab: (relPath, headingSlug) => {
-          if (folderDrillDownMode) focusFolder(getDirectParentDir(relPath), relPath);
+          if (folderDrillDownMode && !specsMode) focusFolder(getDirectParentDir(relPath), relPath);
           fileActivity.markSeen(relPath);
           if (host.openInNewTab) void host.openInNewTab(relPath, headingSlug ?? null);
           else activateFile(relPath, headingSlug ?? null);
@@ -381,7 +420,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function layoutSplitPane() {
-    if (splitBrowseDir === null) {
+    if (splitBrowseDir === null || specsMode) {
       splitPaneEl.hidden = true;
       el.classList.remove('is-split');
       splitPaneEl.classList.remove('is-collapsed');
@@ -420,6 +459,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutBottomPanes).observe(el);
 
   const headerActionsEl = el.querySelector('.sb-drawer-header-actions') as HTMLElement;
+  const modeEl = el.querySelector('.sb-fb-mode') as HTMLElement;
+  const filesBtnEl = el.querySelector('.sb-fb-files-btn') as HTMLButtonElement;
+  const specsBtnEl = el.querySelector('.sb-fb-specs-btn') as HTMLButtonElement;
   const viewTabsEl = el.querySelector('.sb-fb-view-tabs') as HTMLElement;
   const allBtnEl = el.querySelector('.sb-fb-all-btn') as HTMLButtonElement;
   const filterRowEl = el.querySelector('.sb-fb-filter') as HTMLElement;
@@ -560,6 +602,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   refreshBtnEl?.addEventListener('click', () => {
     moreMenuEl.hidden = true;
     moreBtnEl.setAttribute('aria-expanded', 'false');
+    host.specs?.source.drop();
     void reload();
   });
   addWorkspaceFolderBtnEl.addEventListener('click', () => {
@@ -574,6 +617,28 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   let cachedTree: FileTreeNode[] = [];
+  /** The user chose Specs. The list follows once specs are found. */
+  let wantSpecs = false;
+  let specsMode = false;
+  let specState: FileBrowserSpecState = {};
+  let specItems: SpecItem[] = [];
+  let specModel: SpecModel | null = null;
+  let specTree: SpecTreeNode[] = [];
+  let specDirPaths: string[] = [];
+  /** Files and folders of the normal list that are specs. */
+  let specLevels = new Map<string, SpecLevel>();
+  /** Item whose board is open ('' while a file is open). */
+  let boardScope = '';
+  const specOf = (node: FileTreeNode): SpecRow | undefined => (node as Partial<SpecTreeNode>).spec;
+  const shownTree = (): FileTreeNode[] => (specsMode ? specTree : cachedTree);
+  const isSpecRowActive = (spec: SpecRow): boolean =>
+    boardScope ? spec.key === boardScope : Boolean(activePath) && !spec.target?.isDir && spec.target?.path === activePath;
+  /** Folder (or parent item) of the open file, whose row and guide line stand out. */
+  const activeRowDir = (): string => {
+    if (!specsMode) return getDirectParentDir(activePath);
+    const row = findSpecRows(specTree, isSpecRowActive)[0];
+    return row ? getDirectParentDir(row.path) : '';
+  };
   let revealTimer: ReturnType<typeof setTimeout> | null = null;
   let revealedEl: HTMLElement | null = null;
   let bookmarksRaw: {
@@ -609,7 +674,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   const isPlumbingFile = (node: Pick<FileTreeNode, 'name' | 'kind'>): boolean =>
     node.kind === 'file' && (node.name.startsWith('.') || /^(thumbs\.db|desktop\.ini)$/i.test(node.name));
   const isNodeHidden = (node: Pick<FileTreeNode, 'name' | 'path' | 'hidden' | 'kind'>): boolean =>
-    isHiddenTreeNode(node) || userHiddenPaths.has(node.path) || (folderDrillDownMode && isPlumbingFile(node));
+    !(specsMode && isSpecPath(node.path)) && (isHiddenTreeNode(node) || userHiddenPaths.has(node.path) || (folderDrillDownMode && isPlumbingFile(node)));
   function toggleHidePath(targetPath: string) {
     const clean = normalizePath(targetPath).replace(/\/+$/, '');
     if (!clean) return;
@@ -1089,8 +1154,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         )
       )
       .forEach((node) => {
-        const isDir = node.dataset.toggleDir !== undefined;
-        const path = node.dataset.toggleDir ?? node.dataset.openPath ?? node.dataset.dismissDeleted ?? '';
+        const isSpec = node.dataset.specKey !== undefined;
+        if (isSpec && (node.dataset.specPath === undefined || node.dataset.specDir !== undefined)) return;
+        const isDir = !isSpec && node.dataset.toggleDir !== undefined;
+        const path = node.dataset.specPath ?? node.dataset.toggleDir ?? node.dataset.openPath ?? node.dataset.dismissDeleted ?? '';
         const marker = fileActivityMarker(path, isDir);
         const wantChange = marker.cls.includes('has-change');
         const wantUpdating = marker.cls.includes('is-updating');
@@ -1137,6 +1204,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     doesChangeAffectVisibleTree(changedDirs, expandedDirs, activeFilterQuery());
 
   function recordActivity(path: string, kind: FileActivityKind = 'changed', ageMs = 0) {
+    noteSpecChanges([{ path, kind }]);
     fileActivity.record(path, activePath, kind, Date.now() - ageMs);
     if (kind !== 'changed') {
       const parentDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -1160,6 +1228,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     events: readonly { path: string; kind: FileActivityKind }[],
     changedDirs: readonly string[]
   ) {
+    noteSpecChanges(events);
     const now = Date.now();
     let reloadActiveHeadings = false;
     for (const ev of events) {
@@ -1184,12 +1253,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   // ---- rendering --------------------------------------------------------------
 
   function isDrillDownActive(): boolean {
-    return folderDrillDownMode && !changesOnly && !activeFilterQuery();
+    return folderDrillDownMode && !specsMode && !changesOnly && !activeFilterQuery();
   }
 
   let lastCollapsedDirs: string[] = [];
 
   function activeCollapseDirPaths(): string[] {
+    if (specsMode) return specDirPaths;
     if (!isDrillDownActive() || !currentBrowseDir) return cachedDirPaths;
     const prefix = `${currentBrowseDir}/`;
     return cachedDirPaths.filter((d) => d.startsWith(prefix));
@@ -1207,7 +1277,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const canRestore = !anyExpanded && restorableCollapsedDirs(dirs).length > 0;
     collapseAllBtnEl.innerHTML = iconSvg(canRestore ? 'expand-all' : 'collapse-all', 14);
     collapseAllBtnEl.disabled = !anyExpanded && !canRestore;
-    collapseAllBtnEl.title = canRestore ? 'Restore previously opened folders' : 'Collapse all folders';
+    const rows = specsMode ? 'items' : 'folders';
+    collapseAllBtnEl.title = canRestore ? `Restore previously opened ${rows}` : `Collapse all ${rows}`;
     collapseAllBtnEl.setAttribute('aria-label', collapseAllBtnEl.title);
   }
 
@@ -1439,12 +1510,22 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
+  /** One row of the Specs tree: a file list row with an ID, a count, and its own click target. */
+  function specRowHtml(n: FileTreeNode, spec: SpecRow, depth: number, cls: string, attrs: string, leadHtml: string, filter: string): string {
+    const file = spec.target && !spec.target.isDir ? spec.target.path : '';
+    const marker = file ? fileActivityMarker(file, false) : { cls: '', html: '' };
+    const actions = spec.target ? hoverActionsHtml(copyPathBtnHtml(spec.target.path, spec.target.isDir)) : '';
+    const notes = file ? reviewCountHtml(file, false) + reviewAddBtnHtml(file) : '';
+    const current = cls.split(' ').includes('active') ? ' aria-current="page"' : '';
+    return `<div class="sb-tree-item ${cls}${marker.cls}" role="button" tabindex="0"${current}${rowTitleAttr([spec.title])}${attrs}${specRowAttrs(spec)} style="--sb-depth:${depth}">${leadHtml}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter || undefined)}</span>${badgesHtml(actions + specCountHtml(spec) + notes + marker.html)}</div>`;
+  }
+
   function renderTreeNode(
     n: FileTreeNode,
     filter: string,
     depth: number,
     _omitSpacer = false,
-    activeParentDir = getDirectParentDir(activePath),
+    activeParentDir = activeRowDir(),
     matchedDirs?: ReadonlySet<string>
   ): string {
     const q = filter.trim();
@@ -1463,7 +1544,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           if (hasFilteredChildren) {
             childrenHtml = renderTree(n.children ?? [], filter, depth + 1, n.path, activeParentDir, matchedDirs);
           } else {
-            const realDir = findDirNode(cachedTree, n.path);
+            const realDir = findDirNode(shownTree(), n.path);
             if (realDir?.lazy) loadLazyDir(n.path);
             childrenHtml = renderTree(realDir?.children ?? [], '', depth + 1, n.path, activeParentDir);
           }
@@ -1480,11 +1561,24 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       // Every folder on the open file's path keeps its guide line visible (others show on hover).
       const isActiveAncestor = Boolean(activeParentDir) && activeParentDir.startsWith(`${n.path}/`);
       const activeParentCls = isActiveParent ? ' is-active-parent' : isActiveAncestor ? ' is-active-ancestor' : '';
-      const folderIcon = `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
+      const spec = specOf(n);
+      const level = specLevels.get(n.path);
+      const folderIcon = spec
+        ? specRowLeadHtml(spec, !isCollapsed)
+        : level
+          ? specLevelIconHtml(level)
+          : `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(isCollapsed ? 'folder' : 'folder-open', TREE_ICON)}</span>`;
       const symlinkCls = n.symlink ? ' is-symlink' : '';
       const symlinkIcon = n.symlink
         ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
         : '';
+      if (spec) {
+        const wrap = isCollapsed
+          ? ''
+          : `<div class="sb-tree-children" data-dir-children="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${childrenHtml}</div>`;
+        const cls = `${activeParentCls}${isSpecRowActive(spec) ? ' active' : ''}`;
+        return `${specRowHtml(n, spec, depth, `sb-tree-dir${cls}`, ` aria-expanded="${String(!isCollapsed)}" data-toggle-dir="${escapeHtml(n.path)}"`, folderIcon, isDirMatched ? filter : '')}${wrap}`;
+      }
       const dirMarker = fileActivityMarker(n.path, true);
       const timeMeta = rowTimeMeta(n);
       const childrenWrap = isCollapsed
@@ -1501,6 +1595,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}"${rootAttr} style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, isDirMatched ? filter : undefined)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + dirHoverActions + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
+    const spec = specOf(n);
+    if (spec) {
+      return specRowHtml(n, spec, depth, isSpecRowActive(spec) ? 'active' : '', ` data-open-path="${escapeHtml(n.path)}"`, specRowLeadHtml(spec, null), filter);
+    }
     const isActive = n.path === activePath;
     const activeCls = isActive ? ' active' : '';
     const marker = fileActivityMarker(n.path, false);
@@ -1511,7 +1609,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return `<div class="sb-tree-item is-deleted${marker.cls}" role="button" tabindex="0" data-dismiss-deleted="${escapeHtml(n.path)}" title="Deleted outside the browser. Click to dismiss." style="--sb-depth:${depth}">${ghostIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, filter)}</span>${badgesHtml(marker.html)}</div>`;
     }
     const ariaCurrent = isActive ? ' aria-current="page"' : '';
-    const fileIcon = treeFileIconHtml(n.path);
+    const level = specLevels.get(n.path);
+    const fileIcon = level ? specLevelIconHtml(level) : treeFileIconHtml(n.path);
     const symlinkCls = n.symlink ? ' is-symlink' : '';
     const symlinkIcon = n.symlink
       ? `<span class="sb-tree-symlink-icon" aria-hidden="true">${iconSvg('link', 11)}</span>`
@@ -1532,7 +1631,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     filter: string,
     depth = 0,
     parentPath = '',
-    activeParentDir = getDirectParentDir(activePath),
+    activeParentDir = activeRowDir(),
     matchedDirs?: ReadonlySet<string>
   ): string {
     const q = filter.trim();
@@ -1930,9 +2029,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const activeQ = activeFilterQuery();
     let searchResult: TreeSearchResult | null = null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
-    renderedMaxDepth = activeQ || changesOnly ? 0 : cachedTreeMaxDepth;
+    renderedMaxDepth = activeQ || changesOnly ? 0 : specsMode ? maxTreeDepth(specTree) : cachedTreeMaxDepth;
     renderedDirNodes.clear();
-    const activeParentDir = getDirectParentDir(activePath);
+    const activeParentDir = activeRowDir();
     renderNow = Date.now();
     renderedMtimes = new Map<string, number>();
     const deletedSet = new Set<string>();
@@ -1941,7 +2040,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         if (c.status === 'deleted') deletedSet.add(p);
       }
     }
-    let viewTree = mergeDeletedFiles(cachedTree, [...deletedSet]);
+    let viewTree = specsMode ? specTree : mergeDeletedFiles(cachedTree, [...deletedSet]);
     let conflictsHtml = '';
     let hasNonConflictChanges = false;
     let multiRepoHtml = '';
@@ -2087,7 +2186,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       }
       viewTree = compactSingleChildDirs(viewTree);
     }
-    const isDrillDown = (folderDrillDownMode || splitBrowseDir !== null) && !changesOnly && !activeQ;
+    const isDrillDown = (folderDrillDownMode || splitBrowseDir !== null) && !specsMode && !changesOnly && !activeQ;
 
     function renderDrillDownView(nodes: FileTreeNode[]): string {
       const resolved = nodes.length > 0 ? resolveExistingDir(nodes, currentBrowseDir) : { dir: currentBrowseDir, dirNode: undefined };
@@ -2114,7 +2213,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     } else if (isDrillDown) {
       treeHtml = renderDrillDownView(viewTree);
     } else if (activeQ) {
-      searchResult = filterTreeBySearchQuery(viewTree, activeQ, DEFAULT_TREE_SEARCH_LIMIT);
+      const score = specsMode && specModel ? specFilterScore(specModel, activeQ) : undefined;
+      searchResult = filterTreeBySearchQuery(viewTree, activeQ, DEFAULT_TREE_SEARCH_LIMIT, score);
       treeHtml = renderTree(searchResult.nodes, activeQ, 0, '', activeParentDir, searchResult.matchedDirs);
     } else {
       treeHtml = renderTree(viewTree, '', 0, '', activeParentDir);
@@ -2301,7 +2401,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   function renderSplitPane() {
-    if (splitBrowseDir === null) return;
+    if (splitBrowseDir === null || specsMode) return;
     if (cachedTree.length === 0) return;
     if (manage?.isEditing()) return;
     const resolved = resolveExistingDir(cachedTree, splitBrowseDir);
@@ -2501,7 +2601,135 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     updateCollapseAllButton();
     syncBookmarksPane();
     render();
+    void refreshSpecs();
   }
+
+  // ---- Specs mode -----------------------------------------------------------------
+
+  let specSeq = 0;
+  let specTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Reads the Markdown files that are new or changed, then finds the specs again. */
+  async function refreshSpecs() {
+    if (!host.specs) return;
+    const seq = ++specSeq;
+    const paths = [...collectTreeFilePaths(cachedTree)].filter(isMarkdownFile).sort();
+    try {
+      const items = await host.specs.source.load(paths, specState.specFolders);
+      if (seq !== specSeq) return;
+      if (items === specItems && specModel) return;
+      specItems = items;
+    } catch {
+      return; // The list of files still works. The next change tries again.
+    }
+    showSpecs();
+  }
+
+  /** A changed, new or deleted Markdown file can change the specs, also in a closed folder. */
+  function noteSpecChanges(events: readonly { path: string; kind: FileActivityKind }[]) {
+    const changed = events.filter((ev) => isMarkdownFile(ev.path));
+    if (!host.specs || changed.length === 0) return;
+    host.specs.source.drop(changed.map((ev) => ev.path));
+    if (changed.some((ev) => ev.kind !== 'changed')) {
+      scheduleTreeRefresh();
+      return;
+    }
+    if (specTimer) clearTimeout(specTimer);
+    specTimer = setTimeout(() => {
+      specTimer = null;
+      void refreshSpecs();
+    }, 300);
+  }
+
+  function showSpecs() {
+    specModel = buildSpecModel(specItems, specState.specStatuses);
+    specTree = buildSpecTree(specModel);
+    specDirPaths = collectDirPaths(specTree);
+    specLevels = specIconLevels(specItems);
+    modeEl.hidden = specTree.length === 0;
+    if (specsMode !== (wantSpecs && specTree.length > 0)) applySpecsMode();
+    else {
+      updateCollapseAllButton();
+      render();
+    }
+  }
+
+  function applySpecsMode() {
+    specsMode = wantSpecs && specTree.length > 0;
+    el.classList.toggle('is-specs', specsMode);
+    filesBtnEl.setAttribute('aria-pressed', String(!specsMode));
+    specsBtnEl.setAttribute('aria-pressed', String(specsMode));
+    if (specsMode && changesOnly) {
+      changesSwitchSeq++;
+      changesOnly = false;
+      syncChangesUi();
+    }
+    viewTabsEl.hidden = specsMode || !host.getGitStatus;
+    addWorkspaceFolderBtnEl.hidden = specsMode || !host.addWorkspaceFolder;
+    removeWorkspaceFolderBtnEl.hidden = specsMode || !host.removeWorkspaceFolder;
+    searchEl.placeholder = specsMode ? 'Filter specs' : 'Filter files';
+    searchEl.setAttribute('aria-label', searchEl.placeholder);
+    clearCollapseMinHeight();
+    searchExpandedDirs.clear();
+    searchCollapsedDirs.clear();
+    if (specsMode) openSpecParents();
+    layoutBottomPanes();
+    updateCollapseAllButton();
+    treeEl.scrollTop = 0;
+    render();
+    if (specsMode) revealSpecRow('nearest');
+  }
+
+  /** The user, or something that needs a folder on screen, changes the mode. */
+  function setSpecsMode(on: boolean) {
+    if (wantSpecs === on) return;
+    wantSpecs = on;
+    specState = { ...specState, sidebarMode: on ? 'specs' : 'files' };
+    host.specs?.saveMode(on ? 'specs' : 'files');
+    if (specsMode !== on) applySpecsMode();
+  }
+
+  /** Opens the items above the marked one, so that it is always visible. */
+  function openSpecParents() {
+    let changed = false;
+    for (const row of findSpecRows(specTree, isSpecRowActive)) {
+      for (const dir of parentsOf(row.path)) {
+        if (!isSpecPath(dir) || expandedDirs.has(dir)) continue;
+        expandedDirs.add(dir);
+        changed = true;
+      }
+    }
+    if (changed) persistExpandedDirs();
+  }
+
+  function revealSpecRow(block: ScrollLogicalPosition) {
+    treeEl.querySelector<HTMLElement>('.sb-tree-item[data-spec-key].active')?.scrollIntoView?.({ block });
+  }
+
+  function setBoardScope(scope: string) {
+    boardScope = scope;
+    if (!specsMode) return;
+    openSpecParents();
+    updateCollapseAllButton();
+    render();
+    revealSpecRow('nearest');
+  }
+
+  /** The arrow opens a branch. The rest of the row opens the item's board, or a story's file. */
+  function activateSpecRow(row: HTMLElement, rawTarget: HTMLElement) {
+    const { toggleDir, specKey, specPath, specStory } = row.dataset;
+    if (toggleDir && rawTarget.closest('.sb-tree-chevron')) toggleFolderNode(toggleDir, row);
+    else if (specStory && specPath) activateFile(specPath, null);
+    else {
+      setBoardScope(specKey || ALL_SPECS);
+      host.specs?.openBoard(specKey || ALL_SPECS);
+    }
+  }
+
+  modeEl.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest('button');
+    if (button) setSpecsMode(button === specsBtnEl);
+  });
 
   // ---- interactions -------------------------------------------------------------
 
@@ -2520,7 +2748,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function showOutline() {
     outline.setFile(
-      activePath.split('/').pop() ?? '',
+      isSpecialView(activePath) ? '' : (activePath.split('/').pop() ?? ''),
       isMarkdownFile(activePath) ? (fileHeadingsCache.get(activePath) ?? []) : [],
       activePath
     );
@@ -2823,6 +3051,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   function activateFromEvent(rawTarget: HTMLElement): boolean {
     if (dismissDeletedRow(rawTarget)) return true;
+    const specRow = rawTarget.closest('[data-spec-key]') as HTMLElement | null;
+    if (specRow) {
+      activateSpecRow(specRow, rawTarget);
+      return true;
+    }
     const backBtn = rawTarget.closest('[data-drill-back]') as HTMLElement | null;
     if (backBtn) {
       stepDrillBack();
@@ -2901,7 +3134,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   }
 
   treeEl.addEventListener('dblclick', (e) => {
-    if (changesOnly) return;
+    if (changesOnly || specsMode) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
     const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
@@ -2927,7 +3160,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (e.button !== 1) return;
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget || rawTarget.closest('button') || rawTarget.closest('input')) return;
-    const dirTarget = rawTarget.closest('[data-toggle-dir]') as HTMLElement | null;
+    const specRow = rawTarget.closest('[data-spec-key]') as HTMLElement | null;
+    const dirTarget = specRow ? null : (rawTarget.closest('[data-toggle-dir]') as HTMLElement | null);
     if (dirTarget?.dataset.toggleDir) {
       e.preventDefault();
       e.stopPropagation();
@@ -2935,10 +3169,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       return;
     }
     const target = rawTarget.closest('[data-open-path]') as HTMLElement | null;
-    if (!target?.dataset.openPath) return;
+    const path = specRow ? (specRow.dataset.specDir ? '' : specRow.dataset.specPath) : target?.dataset.openPath;
+    if (!path) return;
     e.preventDefault();
     e.stopPropagation();
-    const path = target.dataset.openPath;
     fileActivity.markSeen(path);
     if (host.openInNewTab) void host.openInNewTab(path, null);
     else activateFile(path, null);
@@ -3156,7 +3390,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const anyExpanded = dirs.some((d) => expandedDirs.has(d));
     if (anyExpanded) {
       lastCollapsedDirs = dirs.filter((d) => expandedDirs.has(d));
-      if (dirs === cachedDirPaths) expandedDirs.clear();
+      // In the full file list, folders that no longer exist go too.
+      if (dirs === cachedDirPaths) expandedDirs.forEach((d) => !isSpecPath(d) && expandedDirs.delete(d));
       else dirs.forEach((d) => expandedDirs.delete(d));
     } else {
       const restorable = restorableCollapsedDirs(dirs);
@@ -3340,7 +3575,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (!review.active || !host.onAddFileNote) return false;
     if (e.key.toLowerCase() !== 'n' || e.ctrlKey || e.metaKey || e.altKey) return false;
     const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path], .sb-tree-item[data-toggle-dir]') as HTMLElement | null;
-    const targetPath = row?.dataset.openPath || row?.dataset.toggleDir;
+    const targetPath = row?.dataset.specKey !== undefined ? row.dataset.specPath : row?.dataset.openPath || row?.dataset.toggleDir;
     if (!row || !targetPath) return false;
     e.preventDefault();
     requestFileNote(targetPath, row);
@@ -3376,6 +3611,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   treeEl.addEventListener('keydown', (e) => {
     if (handleNoteKey(e)) return;
     if ((e.target as HTMLElement | null)?.closest('button')) return;
+    if (specsMode && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      // Enter opens the board here, so the arrow keys open and close a branch.
+      const row = (e.target as HTMLElement).closest('.sb-tree-dir[data-spec-key]') as HTMLElement | null;
+      if (!row?.dataset.toggleDir || (row.getAttribute('aria-expanded') === 'true') === (e.key === 'ArrowRight')) return;
+      e.preventDefault();
+      toggleFolderNode(row.dataset.toggleDir, row);
+      return;
+    }
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();
   });
@@ -3441,6 +3684,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         showNotice: host.showNotice,
         isPathHidden: (p) => userHiddenPaths.has(p),
         onToggleHide: toggleHidePath,
+        isSpecs: () => specsMode,
       })
     : null;
 
@@ -3523,6 +3767,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         selection.add(path);
       }
       activePath = path;
+      if (path !== BOARD_VIEW_PATH) boardScope = '';
+      if (specsMode) openSpecParents();
       if (path) {
         fileActivity.markSeen(path);
         revealHiddenAncestors(path);
@@ -3545,6 +3791,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       updateCollapseAllButton();
       if (pinnedBookmarksMode) syncBookmarksPane();
       render();
+      if (specsMode) {
+        revealSpecRow(changedActive ? 'center' : 'nearest');
+        return;
+      }
       if (path) {
         const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(path) : path;
         const row = treeEl.querySelector<HTMLElement>(`[data-open-path="${escaped}"]`);
@@ -3630,6 +3880,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     },
     revealFolder(relPath) {
       const clean = normalizePath(relPath).replace(/^\//, '');
+      setSpecsMode(false);
       if (folderDrillDownMode && !activeFilterQuery()) {
         focusFolder(clean);
         return;
@@ -3688,6 +3939,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       syncFilterNote();
       setIndexStatus(active ? 'Indexing workspace files' : '');
     },
+    setSpecState(state) {
+      const same = JSON.stringify([state.specFolders, state.specStatuses]) === JSON.stringify([specState.specFolders, specState.specStatuses]);
+      specState = state;
+      wantSpecs = state.sidebarMode === 'specs';
+      if (!same) {
+        specModel = null;
+        void refreshSpecs();
+      } else if (specsMode !== (wantSpecs && specTree.length > 0)) {
+        applySpecsMode();
+      }
+    },
+    setBoardScope,
     runMenuAction(action, targetPath) {
       manage?.runMenuAction(action, targetPath);
     },

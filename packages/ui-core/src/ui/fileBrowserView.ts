@@ -29,6 +29,8 @@ import {
 import { createFileBrowser, type FileBrowserController, type FileMenuAction } from './fileBrowser.ts';
 export type { FileMenuAction };
 import type { FileActivityKind } from './fileActivity.ts';
+import type { SpecFile } from '../specBoard.ts';
+import { createSpecSource } from '../specSource.ts';
 import { applyRootTheme } from './rootTheme.ts';
 
 /** What a host (the VS Code sidebar view) provides to the standalone file browser. */
@@ -37,6 +39,10 @@ export interface FileBrowserViewHost {
   /** One level of a lazy (dependency / build) folder. */
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
+  /** With `openBoard`, turns on the Specs mode of the list. */
+  readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
+  /** Show the board of an item in the spec browser. */
+  openBoard?(scope: string): void;
   /** Open the file in the spec browser (optionally at a heading). */
   open(relativePath: string, headingSlug: string | null, opts?: { compareHead?: boolean }): void;
   openNativeDiff?(relativePath: string): Promise<void>;
@@ -153,6 +159,14 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     listTree: () => host.listTree(),
     listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     readText: (path) => host.readFile(path),
+    specs:
+      host.readMarkdownFiles && host.openBoard
+        ? {
+            source: createSpecSource((paths) => host.readMarkdownFiles!(paths)),
+            openBoard: (scope) => host.openBoard!(scope),
+            saveMode: (sidebarMode) => updateSettings({ sidebarMode }),
+          }
+        : undefined,
     open: (path, headingSlug, opts) => host.open(path, headingSlug, opts),
     openNativeDiff: host.openNativeDiff ? (path) => host.openNativeDiff!(path) : undefined,
     getGitStatus: host.getGitStatus ? () => host.getGitStatus!() : undefined,
@@ -289,6 +303,8 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     applyTheme();
   });
   host.onSettingsChanged?.((next) => {
+    // The page moved to another item (a link or Back) or left the board ('').
+    if (next.specScope !== undefined && next.specScope !== settings.specScope) browser.setBoardScope?.(next.specScope);
     settings = { ...next, ideTheme };
     applyTheme();
     browser.setOutlineState({ open: next.outlineOpen, height: next.outlineHeight });
@@ -301,6 +317,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (next.fileSort) browser.setFileSort?.(next.fileSort);
     browser.setHiddenPaths?.(next.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(next.pinnedBookmarks));
+    browser.setSpecState?.(next);
     syncBookmarks();
     syncBookmarksState();
   });
@@ -321,6 +338,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
     if (settings.fileSort) browser.setFileSort?.(settings.fileSort);
     browser.setHiddenPaths?.(settings.hiddenPaths);
     browser.setPinnedBookmarksMode?.(Boolean(settings.pinnedBookmarks));
+    browser.setSpecState?.(settings);
     syncBookmarks();
     syncBookmarksState();
     if (host.getIndexingState) browser.setIndexing?.(await host.getIndexingState());

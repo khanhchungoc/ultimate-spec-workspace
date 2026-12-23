@@ -1143,3 +1143,37 @@ test('getFileMtimes reports Markdown files only', async () => {
     'docs/a.md': (await store.info('docs/a.md'))!.modifiedAt,
   });
 });
+
+test('readMarkdownFiles returns readable Markdown inside the folder only', async () => {
+  const { adapter } = setup({
+    'docs/a.md': '# A',
+    'b.markdown': '# B',
+    'c.txt': 'text',
+    'big.md': 'x'.repeat(1024 * 1024 + 1),
+  });
+  const files = await adapter.readMarkdownFiles!([
+    'docs/a.md', 'missing.md', 'b.markdown', 'c.txt', 'big.md', '../x.md', '/abs.md', 'C:/x.md',
+  ]);
+  assert.deepEqual(files, [
+    { path: 'docs/a.md', text: '# A' },
+    { path: 'b.markdown', text: '# B' },
+  ]);
+});
+
+test('spec board settings are kept for each opened folder', async () => {
+  let saved: string | null = null;
+  const open = (workspaceKey: string) =>
+    setup({}, { workspaceKey, loadSettings: () => saved, storeSettings: (json) => void (saved = json) }).adapter;
+  const a = open('a');
+  const b = open('b');
+
+  await a.saveSettings({ ...(await a.getSettings()), theme: 'dark', sidebarMode: 'specs', specScope: 'a.md' });
+  assert.equal((await b.getSettings()).sidebarMode, undefined);
+  assert.equal((await b.getSettings()).theme, 'dark');
+
+  await b.saveSettings({ ...(await b.getSettings()), specScope: 'b.md' });
+  assert.equal((await a.getSettings()).specScope, 'a.md');
+  assert.equal((await a.getSettings()).sidebarMode, 'specs');
+  assert.equal((await b.getSettings()).specScope, 'b.md');
+  assert.equal(JSON.parse(saved!).sidebarMode, undefined);
+});

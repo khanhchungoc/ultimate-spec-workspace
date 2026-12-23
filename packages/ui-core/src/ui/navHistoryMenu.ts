@@ -1,6 +1,7 @@
 import { HISTORY_VIEW_PATH } from '../accessHistory.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { SEARCH_VIEW_PATH } from '../search.ts';
+import { BOARD_VIEW_PATH } from '../specView.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
 import type { NavigationEntry } from './navigationHistory.ts';
 
@@ -14,6 +15,8 @@ export interface NavHistoryMenuOptions {
   getItems: () => NavHistoryMenuItem[];
   onJump: (index: number) => void;
   onOpenFullHistory: () => void;
+  /** Name of the item whose board an entry shows. */
+  boardLabel?: (scope: string) => string;
 }
 
 export interface NavHistoryMenuHandle {
@@ -38,7 +41,7 @@ function splitNavPath(filePath: string): { base: string; dir: string } {
   };
 }
 
-function renderMenuItemHtml(item: NavHistoryMenuItem): string {
+function renderMenuItemHtml(item: NavHistoryMenuItem, boardLabel?: (scope: string) => string): string {
   const { index, entry } = item;
 
   if (entry.path === '') {
@@ -64,6 +67,16 @@ function renderMenuItemHtml(item: NavHistoryMenuItem): string {
       `<button type="button" class="sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="Search">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('search', 14)}</span>` +
       `<span class="sb-nav-menu-label">Search</span>` +
+      `</button>`
+    );
+  }
+
+  if (entry.path === BOARD_VIEW_PATH) {
+    const label = escapeHtml(boardLabel?.(entry.headingSlug ?? '') ?? 'Board');
+    return (
+      `<button type="button" class="sb-nav-menu-item" role="menuitem" data-nav-index="${index}" title="${label}">` +
+      `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('spec-initiative', 14)}</span>` +
+      `<span class="sb-nav-menu-label">${label}</span>` +
       `</button>`
     );
   }
@@ -186,7 +199,7 @@ export function attachNavHistoryMenu(
     menu.setAttribute('aria-label', opts.direction === 'back' ? 'Back history' : 'Forward history');
 
     menu.innerHTML =
-      visibleItems.map(renderMenuItemHtml).join('') +
+      visibleItems.map((item) => renderMenuItemHtml(item, opts.boardLabel)).join('') +
       `<hr class="sb-nav-menu-divider" />` +
       `<button type="button" class="sb-nav-menu-item sb-nav-menu-full" role="menuitem" data-nav-full-history="true">` +
       `<span class="sb-nav-menu-icon" aria-hidden="true">${iconSvg('reopen', 14)}</span>` +

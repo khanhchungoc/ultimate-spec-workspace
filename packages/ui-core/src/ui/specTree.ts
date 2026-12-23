@@ -1,0 +1,141 @@
+/**
+ * Rows of the sidebar's Specs mode, and the spec icons of the file list.
+ * The Specs tree is drawn by the file list itself (`fileBrowser.ts`): this module only turns
+ * the specs into tree nodes and gives the parts that a file row does not have.
+ */
+import type { FileTreeNode } from '../adapter.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
+import { columnOf, folderLevel, type SpecItem, type SpecLevel } from '../specBoard.ts';
+import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
+import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
+import { baseName, parentDir } from './fileManage.ts';
+
+export interface SpecRow {
+  /** Board scope: the item key or a group. */
+  key: string;
+  level: SpecLevel | null;
+  /** Short ID; the full one is in the hint. */
+  id: string;
+  /** What the row's file actions work on. Null for groups. */
+  target: { path: string; isDir: boolean } | null;
+  icon: { name: IconName; tone: string; label: string };
+  /** Closed and total stories below, such as `2/5`. */
+  count: string;
+  title: string;
+}
+
+export type SpecTreeNode = FileTreeNode & { spec: SpecRow };
+
+/** Tree paths of spec rows start with this, so they never equal a file path. */
+const ROOT = ':specs';
+export const isSpecPath = (path: string): boolean => path.startsWith(`${ROOT}/`);
+
+const LEVEL_LABEL: Readonly<Record<SpecLevel, string>> = { initiative: 'Initiative', epic: 'Epic', feature: 'Feature', story: 'Story' };
+const STATES = {
+  open: { name: 'state-open', tone: 'open', label: 'Open' },
+  progress: { name: 'state-progress', tone: 'progress', label: 'In progress' },
+  closed: { name: 'state-closed', tone: 'closed', label: 'Closed' },
+  none: { name: 'state-none', tone: 'none', label: 'Uncategorized' },
+} as const;
+
+const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}`, tone: level, label: LEVEL_LABEL[level] });
+
+/**
+ * A row's path is the path of its parent row plus its own part. Opening, closing, the filter and
+ * the saved open folders then work as they do for folders.
+ */
+export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
+  const row = (node: SpecNode, parentPath: string): SpecTreeNode => {
+    const { item } = node;
+    const path = `${parentPath}/${encodeURIComponent(node.key)}`;
+    const isStory = item?.level === 'story';
+    const children = node.key === ALL_SPECS ? [] : node.children.map((child) => row(child, path));
+    return {
+      name: node.title,
+      path,
+      kind: children.length > 0 ? 'dir' : 'file',
+      ...(children.length > 0 ? { children } : {}),
+      spec: {
+        key: node.key,
+        level: item?.level ?? null,
+        id: model.shortIds.get(node.key) ?? '',
+        target: item ? { path: item.path ?? item.key, isDir: item.path === null } : null,
+        icon: !item
+          ? { name: node.key === ALL_SPECS ? 'blocks' : 'minus', tone: 'group', label: '' }
+          : isStory
+            ? STATES[columnOf(item.status, model.statuses) ?? 'none']
+            : levelIcon(item.level),
+        count: isStory || node.stories.length === 0 ? '' : `${node.closed}/${node.stories.length}`,
+        title: item ? [item.id, item.title, item.status].filter(Boolean).join(' · ') : '',
+      },
+    };
+  };
+  return model.items.size > 0 ? [row(model.all, ROOT), ...model.all.children.map((child) => row(child, ROOT))] : [];
+}
+
+/** Every row that shows this board scope or this file. */
+export function findSpecRows(nodes: readonly SpecTreeNode[], matches: (row: SpecRow) => boolean): SpecTreeNode[] {
+  return nodes.flatMap((node) => [
+    ...(matches(node.spec) ? [node] : []),
+    ...findSpecRows((node.children ?? []) as SpecTreeNode[], matches),
+  ]);
+}
+
+/** Filter score for a spec row: it matches by ID and title, not by its path. */
+export function specFilterScore(model: SpecModel, query: string): (node: FileTreeNode) => number | null {
+  return (node) => {
+    const item = model.items.get((node as SpecTreeNode).spec.key);
+    return item && matchesSpec(item, query) ? 1 : null;
+  };
+}
+
+export function specIconHtml(icon: SpecRow['icon']): string {
+  const label = icon.label ? `<span class="sb-sr-only">${icon.label}: </span>` : '';
+  return `<span class="sb-tree-type-icon sb-tree-spec-icon" data-spec-tone="${icon.tone}" aria-hidden="true">${iconSvg(icon.name, TREE_ICON)}</span>${label}`;
+}
+
+/** Icon of a file or folder in the normal file list that the board knows. */
+export const specLevelIconHtml = (level: SpecLevel): string => specIconHtml(levelIcon(level));
+
+/** What stands before the title: the arrow, the icon and the ID. */
+export function specRowLeadHtml(spec: SpecRow, expanded: boolean | null): string {
+  const id = spec.id ? `<span class="sb-tree-spec-id">${escapeHtml(spec.id)}</span>` : '';
+  return `${expanded === null ? TREE_SPACER_HTML : treeChevronHtml(expanded)}${specIconHtml(spec.icon)}${id}`;
+}
+
+export function specRowAttrs(spec: SpecRow): string {
+  const target = spec.target
+    ? ` data-spec-path="${escapeHtml(spec.target.path)}"${spec.target.isDir ? ' data-spec-dir="1"' : ''}`
+    : '';
+  return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${target}`;
+}
+
+export const specCountHtml = (spec: SpecRow): string =>
+  spec.count ? `<span class="sb-tree-spec-count" title="Closed stories">${spec.count}</span>` : '';
+
+const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Files and folders of the normal file list that get a spec icon: each item's file, the folder
+ * named after an item, and group folders such as `epics`.
+ */
+export function specIconLevels(items: Iterable<SpecItem>): Map<string, SpecLevel> {
+  const levels = new Map<string, SpecLevel>();
+  for (const { key, path, level, id } of items) {
+    levels.set(key, level);
+    let folder = parentDir(key);
+    if (path) {
+      const name = plain(baseName(folder));
+      const stem = plain(baseName(path).split('.')[0]);
+      const named = name && (stem.startsWith(name) || name.startsWith(stem) || (id !== '' && name.includes(plain(id))));
+      if (named && folderLevel(folder) === undefined && !levels.has(folder)) levels.set(folder, level);
+    }
+    for (; folder; folder = parentDir(folder)) {
+      if (folderLevel(folder) === level) {
+        levels.set(folder, level);
+        break;
+      }
+    }
+  }
+  return levels;
+}

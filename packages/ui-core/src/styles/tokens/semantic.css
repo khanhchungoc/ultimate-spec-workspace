@@ -123,6 +123,17 @@
   --sb-ft-diagram: var(--sb-ide-ft-diagram, #ea7a1a);
   --sb-ft-code: var(--sb-ide-ft-code, #8b5cf6);
   --sb-ft-image: var(--sb-ide-ft-image, #0d9488);
+  /* Spec levels, states and priorities (sidebar and board). */
+  --sb-spec-initiative: #0f766e;
+  --sb-spec-epic: #c2410c;
+  --sb-spec-feature: #7c3aed;
+  --sb-spec-story: #2563eb;
+  --sb-spec-open: #74839a;
+  --sb-spec-closed: #15803d;
+  --sb-spec-none: #a15c07;
+  --sb-spec-high: #d9480f;
+  --sb-spec-medium: #a87900;
+  --sb-spec-low: #2f7fa8;
 
   /* Review comments, diff add/remove, overlays */
   --sb-comment: #d97706;
@@ -223,6 +234,17 @@
   --sb-ft-diagram: var(--sb-ide-ft-diagram, #f0933a);
   --sb-ft-code: var(--sb-ide-ft-code, #a78bfa);
   --sb-ft-image: var(--sb-ide-ft-image, #2dd4bf);
+  /* Spec levels, states and priorities (sidebar and board). */
+  --sb-spec-initiative: #2dd4bf;
+  --sb-spec-epic: #fb923c;
+  --sb-spec-feature: #c084fc;
+  --sb-spec-story: #60a5fa;
+  --sb-spec-open: #8b8b96;
+  --sb-spec-closed: #4ade80;
+  --sb-spec-none: #fbbf24;
+  --sb-spec-high: #fb923c;
+  --sb-spec-medium: #facc15;
+  --sb-spec-low: #67c3e8;
 
   --sb-comment-text: #fbbf24;
   --sb-comment-badge-bg: rgba(120, 53, 15, 0.85);

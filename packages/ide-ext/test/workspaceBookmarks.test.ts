@@ -230,3 +230,26 @@ test('partial global save preserves existing workspace bookmarks and clearWorksp
   assert.equal(ws.data[WORKSPACE_BOOKMARKS_MIGRATED_KEY], undefined);
   assert.equal(readMergedSettings(globalState, ws, SETTINGS_KEY, DEFAULTS).bookmarks, undefined);
 });
+
+test('spec board settings stay in their workspace and out of global state', async () => {
+  const globalState = createMemoryStore();
+  const wsA = createMemoryStore();
+  const wsB = createMemoryStore();
+  const spec = {
+    sidebarMode: 'specs',
+    specFolders: { folder: 'a' },
+    specStatuses: { done: ['Done'] },
+    specSort: 'title',
+    specScope: 'a/epic.md',
+  };
+
+  await saveSplitSettings(globalState, wsA, SETTINGS_KEY, { theme: 'dark', ...spec });
+
+  const readA = readMergedSettings(globalState, wsA, SETTINGS_KEY, DEFAULTS);
+  const readB = readMergedSettings(globalState, wsB, SETTINGS_KEY, DEFAULTS);
+  for (const [key, value] of Object.entries(spec)) {
+    assert.deepEqual(readA[key], value);
+    assert.equal(key in readB, false, key);
+    assert.equal(key in (globalState.data[SETTINGS_KEY] as object), false, key);
+  }
+});

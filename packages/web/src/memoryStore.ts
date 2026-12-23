@@ -1,6 +1,6 @@
 import type { FolderEntry, FolderFileInfo, FolderStore } from './folderStore.ts';
 
-/** In-memory folder for tests: `files` maps folder-relative paths to text. */
+/** In-memory folder for the demo and tests: `files` maps folder-relative paths to text. */
 export function createMemoryStore(files: Record<string, string> = {}, name = 'memory'): FolderStore & {
   files: Map<string, { data: Uint8Array; modifiedAt: number }>;
 } {

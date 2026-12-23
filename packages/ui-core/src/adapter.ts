@@ -1,6 +1,8 @@
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
+import type { SpecFile, SpecFolderSetup, StatusSetup } from './specBoard.ts';
+import type { SpecSort } from './specView.ts';
 
 export interface FileTreeNode {
   name: string;
@@ -80,6 +82,12 @@ export interface UserSettings {
   splitRatio?: number;
   /** Whether the split file browser pane is collapsed. */
   splitCollapsed?: boolean;
+  /** Spec board, saved per workspace: sidebar mode, folder and status corrections, sort, item on the board ('' while a file is open). */
+  sidebarMode?: 'files' | 'specs';
+  specFolders?: SpecFolderSetup;
+  specStatuses?: StatusSetup;
+  specSort?: SpecSort;
+  specScope?: string;
 }
 
 export type AuthorUncertaintyReason =
@@ -332,6 +340,11 @@ export interface StorageAdapter {
   /** One level of a `lazy` folder from `listTree` (its sub-folders are lazy too). */
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
   readFile(relativePath: string): Promise<string>;
+  /**
+   * Text of several Markdown files in one call, for the spec board. Files that are missing,
+   * unreadable, too large, not Markdown or outside the workspace are left out.
+   */
+  readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;
   readBinary?(relativePath: string, docRelativePath?: string): Promise<Uint8Array>;
   getAssetUrl?(relativePath: string, docRelativePath?: string): Promise<string>;
@@ -440,6 +453,8 @@ export interface StorageAdapter {
     query: string,
     opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string; signal?: AbortSignal }
   ): Promise<TextHit[]>;
+  /** Another view (the VS Code sidebar) asked for the board of an item. */
+  onOpenBoard?(callback: (scope: string) => void): () => void;
   /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
   onSearchInFolder?(callback: (relativePath: string) => void): () => void;
   /** Settings changed in another tab or the VS Code sidebar (keeps bookmarks/recents in sync live). */

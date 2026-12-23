@@ -1,5 +1,6 @@
 import { normalizePath } from './bookmarks.ts';
 import { SEARCH_VIEW_PATH } from './search.ts';
+import { BOARD_VIEW_PATH } from './specView.ts';
 
 export interface AccessHistoryEntry {
   id: string;
@@ -49,8 +50,13 @@ function normalizeRelPath(p: string): string {
   return normalizePath(p).replace(/^\/+/, '');
 }
 
+/** The History, Search and Board pages: they have a path, but there is no file behind it. */
+export function isSpecialView(path: string): boolean {
+  return path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH || path === BOARD_VIEW_PATH;
+}
+
 function isIgnoredPath(path: string): boolean {
-  return !path || path === HISTORY_VIEW_PATH || path === SEARCH_VIEW_PATH;
+  return !path || isSpecialView(path);
 }
 
 function createEntryId(entries: readonly AccessHistoryEntry[], now: number): string {

@@ -1126,6 +1126,10 @@
   color: var(--sb-muted);
 }
 
+.sb-home-board {
+  margin-top: var(--space-12);
+}
+
 .sb-home-search {
   position: relative;
   display: flex;

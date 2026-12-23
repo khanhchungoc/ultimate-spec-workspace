@@ -218,7 +218,8 @@ function addAncestorDirs(filePath: string, keep: Set<string>): void {
 export function filterTreeBySearchQuery(
   nodes: FileTreeNode[],
   query: string,
-  maxMatches = DEFAULT_TREE_SEARCH_LIMIT
+  maxMatches = DEFAULT_TREE_SEARCH_LIMIT,
+  customScore?: (node: FileTreeNode) => number | null
 ): TreeSearchResult {
   const q = query.trim();
   if (!q) {
@@ -233,6 +234,7 @@ export function filterTreeBySearchQuery(
   }
   const matches: Array<{ path: string; kind: 'dir' | 'file'; score: number }> = [];
   const scoreNode = (node: FileTreeNode): number | null => {
+    if (customScore) return customScore(node);
     const target = matchTarget(q, node.path);
     const primary = fuzzyScore(q, target);
     if (primary) return primary.score;

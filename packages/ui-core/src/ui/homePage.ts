@@ -13,6 +13,7 @@ export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
   onOpenFile(relPath: string): void;
   onOpenHistory?(): void;
+  onOpenBoard?(): void;
   /** `query` is what was already typed into the Home search box. */
   onOpenSearch?(query?: string): void;
   onSearchFolder?(path: string): void;
@@ -30,6 +31,8 @@ export interface HomePageData {
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
   hintText?: string;
+  /** The workspace has specs, so the board has something to show. */
+  hasSpecs?: boolean;
 }
 
 export interface HomePageRenderOptions {
@@ -152,6 +155,9 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
     `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, bookmarks, or text…" aria-label="Search folders, files, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
+    (data.hasSpecs
+      ? `<button type="button" class="sb-btn sb-home-board" data-home-action="open-board">${iconSvg('spec-initiative', 14)}<span>Board</span></button>`
+      : '') +
     `</header>`;
 
   const bookmarksBody = tree.length === 0
@@ -220,6 +226,11 @@ export function mountHomePage(
     const actionEl = target.closest('[data-home-action]') as HTMLElement | null;
     if (!actionEl) return;
     const action = actionEl.dataset.homeAction;
+
+    if (action === 'open-board') {
+      host.onOpenBoard?.();
+      return;
+    }
 
     if (action === 'toggle-folder') {
       const folderId = actionEl.dataset.folderId;

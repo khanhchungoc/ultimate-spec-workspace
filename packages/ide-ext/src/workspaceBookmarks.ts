@@ -15,6 +15,12 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   'bookmarksOpen',
   'bookmarksHeight',
   'collapsedBookmarkFolders',
+  // Spec board: the setup belongs to one workspace. The bookmark migration does not copy these.
+  'sidebarMode',
+  'specFolders',
+  'specStatuses',
+  'specSort',
+  'specScope',
 ] as const;
 
 type WorkspaceBookmarkKey = (typeof WORKSPACE_BOOKMARK_KEYS)[number];
