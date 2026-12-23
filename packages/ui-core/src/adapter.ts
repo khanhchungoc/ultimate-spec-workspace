@@ -2,7 +2,7 @@ import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
 import type { SpecFile, SpecFolderSetup, StatusSetup } from './specBoard.ts';
-import type { SpecSort } from './specView.ts';
+import type { SpecSort, SpecView } from './specView.ts';
 
 export interface FileTreeNode {
   name: string;
@@ -82,11 +82,12 @@ export interface UserSettings {
   splitRatio?: number;
   /** Whether the split file browser pane is collapsed. */
   splitCollapsed?: boolean;
-  /** Spec board, saved per workspace: sidebar mode, folder and status corrections, sort, item on the board ('' while a file is open). */
+  /** Spec board, saved per workspace: sidebar mode, folder and status corrections, sort, board or list, item on the board ('' while a file is open). */
   sidebarMode?: 'files' | 'specs';
   specFolders?: SpecFolderSetup;
   specStatuses?: StatusSetup;
   specSort?: SpecSort;
+  specView?: SpecView;
   specScope?: string;
 }
 

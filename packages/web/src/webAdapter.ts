@@ -52,7 +52,7 @@ const MAX_SNIPPET_CHARS = 160;
 /** Spec board reads: same limit as the VS Code host. */
 const MAX_MARKDOWN_BYTES = 1024 * 1024;
 /** Settings that belong to the opened folder, not to the browser. */
-const FOLDER_SETTING_KEYS = ['sidebarMode', 'specFolders', 'specStatuses', 'specSort', 'specScope'] as const;
+const FOLDER_SETTING_KEYS = ['sidebarMode', 'specFolders', 'specStatuses', 'specSort', 'specView', 'specScope'] as const;
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const LINKING_EXTENSIONS = new Set(['.md', '.html']);
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([

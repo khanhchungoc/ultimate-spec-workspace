@@ -11,6 +11,9 @@ export const BOARD_VIEW_PATH = '__sb_board__';
 export const SPEC_SORTS = ['priority', 'id', 'title', 'blocked'] as const;
 export type SpecSort = (typeof SPEC_SORTS)[number];
 
+export const SPEC_VIEWS = ['board', 'list'] as const;
+export type SpecView = (typeof SPEC_VIEWS)[number];
+
 /** Scopes that are not items. File paths never start with `:`. */
 export const ALL_SPECS = ':all';
 export const NO_INITIATIVE = ':no-initiative';
@@ -191,6 +194,16 @@ export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: Sp
     blocked: (a, b) => blocked(a) - blocked(b) || priority(a) - priority(b),
   };
   return [...items].sort((a, b) => first[sort](a, b) || byId(a, b));
+}
+
+/** The rows below a node: by level, sorted inside each level, groups last. */
+export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort): SpecNode[] {
+  const items = node.children.flatMap((child) => child.item ?? []);
+  return [
+    ...SPEC_LEVELS.flatMap((level) => sortSpecs(model, items.filter((item) => item.level === level), sort))
+      .map((item) => model.nodes.get(item.key)!),
+    ...node.children.filter((child) => !child.item),
+  ];
 }
 
 /** Every word of the query is in the ID or the title. */

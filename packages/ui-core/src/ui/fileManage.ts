@@ -749,7 +749,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   // ---- right-click menu -------------------------------------------------------
 
   const menuEl = doc.createElement('div');
-  menuEl.className = 'sb-table-ctx-menu sb-fb-menu';
+  menuEl.className = 'sb-menu sb-table-ctx-menu sb-fb-menu';
   menuEl.setAttribute('role', 'menu');
   menuEl.hidden = true;
   ctx.hostEl.appendChild(menuEl);
@@ -771,9 +771,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   ): HTMLButtonElement {
     const btn = doc.createElement('button');
     btn.type = 'button';
+    btn.className = 'sb-menu-item';
     btn.setAttribute('role', 'menuitem');
     btn.tabIndex = -1;
-    if (spec.danger) btn.classList.add('sb-ctx-danger');
+    if (spec.danger) btn.classList.add('is-danger');
     btn.innerHTML = `<span class="sb-fb-menu-main"><span class="sb-fb-menu-icon" aria-hidden="true">${iconSvg(spec.icon, 14)}</span><span class="sb-fb-menu-label"></span></span>${spec.keys ? `<kbd class="sb-fb-menu-keys"></kbd>` : ''}`;
     const labelEl = btn.querySelector('.sb-fb-menu-label') as HTMLElement | null;
     if (labelEl) labelEl.textContent = spec.label;
@@ -879,7 +880,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     for (const item of items) {
       if (item === 'sep') {
         const sep = doc.createElement('div');
-        sep.className = 'sb-ctx-sep';
+        sep.className = 'sb-menu-sep';
         sep.setAttribute('role', 'separator');
         nodes.push(sep);
         continue;
@@ -887,7 +888,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if ('kind' in item) {
         const moreBtn = doc.createElement('button');
         moreBtn.type = 'button';
-        moreBtn.className = 'sb-fb-menu-more';
+        moreBtn.className = 'sb-menu-item sb-fb-menu-more';
         moreBtn.setAttribute('role', 'menuitem');
         moreBtn.setAttribute('aria-expanded', 'false');
         moreBtn.tabIndex = -1;

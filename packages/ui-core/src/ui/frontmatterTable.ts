@@ -81,7 +81,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
   rowHandleBtn.style.display = 'none';
 
   const ctxMenu = document.createElement('div');
-  ctxMenu.className = 'sb-table-ctx-menu';
+  ctxMenu.className = 'sb-menu sb-table-ctx-menu';
   ctxMenu.setAttribute('role', 'menu');
   ctxMenu.style.display = 'none';
 
@@ -648,7 +648,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     rowHandleBtn.setAttribute('aria-expanded', 'true');
     wrapEl.querySelector(`tbody tr[data-row-idx="${idx}"]`)?.classList.add('sb-table-row-selected');
     ctxMenu.innerHTML = `
-      <button type="button" class="sb-ctx-item sb-ctx-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>Delete Row</span></button>
+      <button type="button" class="sb-menu-item is-danger" data-menu-act="row-del">${iconSvg('trash', 14)}<span>Delete Row</span></button>
     `;
     ctxMenu.style.display = 'block';
     const hostRect = host.getBoundingClientRect();
