@@ -85,6 +85,7 @@ import {
   type WorkspaceRootDescriptor,
 } from './workspaceTreeIndex';
 import { createRequestAborts, searchWorkspaceText } from './searchText';
+import { readMarkdownFiles } from './readMarkdownFiles';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
 import {
@@ -243,6 +244,14 @@ function isPreviewableSpecFile(fileName: string): boolean {
 function workspaceRootPaths(fallbackRootDir: string): string[] {
   const folders = vscode.workspace.workspaceFolders ?? [];
   return folders.length ? folders.map((f) => f.uri.fsPath) : [fallbackRootDir];
+}
+
+/** Spec board reads: workspace files only, so a link that leads out of the workspace is left out. */
+function readWorkspaceMarkdown(relPaths: unknown, fallbackRootDir: string) {
+  return readMarkdownFiles(relPaths, (rel) => {
+    const target = resolveWorkspacePath(rel, fallbackRootDir);
+    return target && isReallyInside(target.resolved, workspaceRootPaths(fallbackRootDir)) ? target.resolved : null;
+  });
 }
 
 const approveLinkedWrite = createWriteApprovals();
@@ -1716,6 +1725,9 @@ function bindSpecBrowserWebview(
           reply(true, text);
           break;
         }
+        case 'readMarkdownFiles':
+          reply(true, await readWorkspaceMarkdown(msg.relativePaths, fallbackRootDir));
+          break;
         case 'readTextFile': {
           const rel = String(msg.relativePath ?? msg.path ?? '');
           const docRel = msg.docRelativePath ? String(msg.docRelativePath) : undefined;
@@ -2181,6 +2193,11 @@ function bindSpecBrowserWebview(
           clearTimeout(readyFallback);
           pendingInitialHeading = null;
           outbox.setReady();
+          // Asked for after the page subscribed but before it was ready: the outbox does not hold it.
+          if (pendingOpenBoard !== null) {
+            postToSpec(webviewPanel, { type: 'openBoard', scope: pendingOpenBoard });
+            pendingOpenBoard = null;
+          }
           break;
         case 'reviewStateChanged': {
           setReviewSync(webviewPanel, msg.state);
@@ -2452,6 +2469,10 @@ function bindSpecBrowserWebview(
         case 'takePendingSearchFolder':
           reply(true, pendingSearchFolder);
           pendingSearchFolder = null;
+          break;
+        case 'takePendingOpenBoard':
+          reply(true, pendingOpenBoard);
+          pendingOpenBoard = null;
           break;
         case 'revealFolder': {
           const relPath = String(msg.relativePath ?? '');
@@ -2835,6 +2856,8 @@ async function promptUnsavedOnDispose(
 let standalonePanel: vscode.WebviewPanel | undefined;
 /** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
 let pendingSearchFolder: string | null = null;
+/** Board item the sidebar asked for before a page could take it. */
+let pendingOpenBoard: string | null = null;
 let activeDefaultViewerPath = '';
 
 function syncActiveDefaultViewer() {
@@ -4253,6 +4276,22 @@ export function activate(context: vscode.ExtensionContext) {
   void breadcrumbToggle.sync(); // also repairs a setting left off by a crash
 
   const sidebarRoot = primaryRoot;
+  const openBoard = (scope: string) => {
+    // Reuse the page a file click would reuse.
+    const panel = isReuseSingleTabEnabled()
+      ? getReusableSpecPanel(vscode.ViewColumn.One)
+      : standalonePanel && getPanelViewColumn(standalonePanel) === vscode.ViewColumn.One
+        ? standalonePanel
+        : undefined;
+    pendingOpenBoard = scope;
+    if (!panel || !tryRevealPanel(panel)) {
+      openOrRevealPanel(context);
+    } else if (specOutboxes.get(panel.webview)?.isReady()) {
+      pendingOpenBoard = null;
+      postToSpec(panel, { type: 'openBoard', scope });
+    }
+  };
+  context.subscriptions.push(vscode.commands.registerCommand('baSpecBrowser.board', () => openBoard(':all')));
   specFilesView = registerSpecFilesView(context, {
     listTree: () => listWorkspaceTree(sidebarRoot()),
     listDir: (relPath) => listWorkspaceDir(relPath, sidebarRoot()),
@@ -4261,6 +4300,8 @@ export function activate(context: vscode.ExtensionContext) {
       if (!target || !(await statAsync(target.resolved))?.isFile()) return null;
       return fs.promises.readFile(target.resolved, 'utf8');
     },
+    readMarkdownFiles: (relPaths) => readWorkspaceMarkdown(relPaths, sidebarRoot()),
+    openBoard,
     fileOp: runFileOp,
     addWorkspaceFolder: async () => {
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add Folder to Workspace' });
@@ -4436,6 +4477,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const settingsChangedListeners = new Set();
     const accessHistoryChangedListeners = new Set();
     const searchInFolderListeners = new Set();
+    const openBoardListeners = new Set();
     const trimMemoryListeners = new Set();
     const gitStatusListeners = new Set();
 
@@ -4471,6 +4513,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         accessHistoryChangedListeners.forEach((cb) => cb(msg.entries));
       } else if (msg.type === 'searchInFolder') {
         searchInFolderListeners.forEach((cb) => cb(msg.path));
+      } else if (msg.type === 'openBoard') {
+        openBoardListeners.forEach((cb) => cb(msg.scope));
       } else if (msg.type === 'expandedDirs') {
         expandedDirsListeners.forEach((cb) => cb(msg.dirs));
       } else if (msg.type === 'addFileNote') {
@@ -4595,6 +4639,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       listTree: (rootPath) => callHost('listTree', { rootPath }),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
+      readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
       readTextFile: (relativePath, docRelativePath) => callHost('readTextFile', { relativePath, docRelativePath }),
       readBinary: (relativePath, docRelativePath) =>
         callHost('readBinary', { relativePath, docRelativePath }).then(decodeBase64ToBytes),
@@ -4656,6 +4701,11 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         searchInFolderListeners.add(cb);
         callHost('takePendingSearchFolder').then((folder) => { if (folder) cb(folder); }, () => {});
         return () => searchInFolderListeners.delete(cb);
+      },
+      onOpenBoard: (cb) => {
+        openBoardListeners.add(cb);
+        callHost('takePendingOpenBoard').then((scope) => { if (typeof scope === 'string') cb(scope); }, () => {});
+        return () => openBoardListeners.delete(cb);
       },
       onTrimMemory: (cb) => {
         trimMemoryListeners.add(cb);

@@ -1,0 +1,200 @@
+/**
+ * What the sidebar's Specs tree and the board page both show: the hierarchy with its groups,
+ * short IDs, progress and sort order. Pure, like `specBoard.ts`.
+ */
+import { SPEC_LEVELS, columnOf, openDependencies } from './specBoard.ts';
+import type { BoardColumn, SpecItem, SpecLevel, StatusSetup } from './specBoard.ts';
+
+/** Virtual path of the board page, next to the Search and History pages. */
+export const BOARD_VIEW_PATH = '__sb_board__';
+
+export const SPEC_SORTS = ['priority', 'id', 'title', 'blocked'] as const;
+export type SpecSort = (typeof SPEC_SORTS)[number];
+
+/** Scopes that are not items. File paths never start with `:`. */
+export const ALL_SPECS = ':all';
+export const NO_INITIATIVE = ':no-initiative';
+export const NO_EPIC = ':no-epic';
+export const NO_PARENT = ':no-parent';
+
+export interface SpecNode {
+  /** Item key, or one of the scopes above. */
+  key: string;
+  /** Null for a group. */
+  item: SpecItem | null;
+  title: string;
+  /** Key of the node above; null at the top. */
+  parent: string | null;
+  /** In ID order. */
+  children: SpecNode[];
+  /** Every story below, at any depth, in ID order. */
+  stories: SpecItem[];
+  closed: number;
+}
+
+export interface SpecModel {
+  items: ReadonlyMap<string, SpecItem>;
+  statuses: StatusSetup;
+  /** The whole board. Its children are the rows at the top of the Specs tree. */
+  all: SpecNode;
+  nodes: ReadonlyMap<string, SpecNode>;
+  /** Item key to the ID that rows and cards show. */
+  shortIds: ReadonlyMap<string, string>;
+  /** Item key to the other items of its level with the same ID. Only items that have some. */
+  duplicates: ReadonlyMap<string, readonly string[]>;
+}
+
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const byId = (a: SpecItem, b: SpecItem): number =>
+  Number(!a.id) - Number(!b.id) || collator.compare(a.id, b.id) || collator.compare(a.title, b.title) || (a.key < b.key ? -1 : 1);
+
+/** Longer IDs than this are shortened. */
+const MAX_ID = 8;
+
+/** The shortest ending (whole parts between hyphens) that is unique among the IDs of one level. */
+export function shortenIds(ids: readonly string[]): Map<string, string> {
+  const distinct = [...new Set(ids.filter(Boolean))];
+  if (distinct.every((id) => id.length <= MAX_ID)) return new Map(distinct.map((id) => [id, id]));
+  const parts = distinct.map((id) => id.split('-'));
+  const longest = Math.max(...parts.map((p) => p.length));
+  for (let n = 1; n < longest; n++) {
+    const ends = parts.map((p) => p.slice(-n).join('-'));
+    if (new Set(ends).size === distinct.length) return new Map(distinct.map((id, i) => [id, ends[i]]));
+  }
+  return new Map(distinct.map((id) => [id, id]));
+}
+
+export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup = {}): SpecModel {
+  const sorted = [...found].sort(byId);
+  const items = new Map(sorted.map((item) => [item.key, item]));
+  const nodes = new Map<string, SpecNode>();
+  const shortIds = new Map<string, string>();
+  const duplicates = new Map<string, string[]>();
+
+  for (const level of SPEC_LEVELS) {
+    const same = sorted.filter((item) => item.level === level);
+    const short = shortenIds(same.map((item) => item.id));
+    const byFullId = new Map<string, string[]>();
+    for (const { id, key } of same) if (id) byFullId.set(id, [...(byFullId.get(id) ?? []), key]);
+    for (const { id, key } of same) {
+      shortIds.set(key, short.get(id) ?? '');
+      const others = byFullId.get(id)?.filter((other) => other !== key) ?? [];
+      if (others.length > 0) duplicates.set(key, others);
+    }
+  }
+
+  const make = (key: string, title: string, parent: string | null, item: SpecItem | null, below: readonly SpecItem[]): SpecNode => {
+    const node: SpecNode = { key, item, title, parent, children: [], stories: [], closed: 0 };
+    nodes.set(key, node);
+    node.children = below.map((child) => make(child.key, child.title, key, child, childrenOf(child.key)));
+    return node;
+  };
+  const finish = (node: SpecNode): SpecNode => {
+    const stories = new Set<SpecItem>();
+    for (const child of node.children) {
+      finish(child);
+      if (child.item?.level === 'story') stories.add(child.item);
+      for (const story of child.stories) stories.add(story);
+    }
+    node.stories = [...stories].sort(byId);
+    node.closed = node.stories.filter((story) => columnOf(story.status, statuses) === 'closed').length;
+    return node;
+  };
+  const levelOrder = (item: SpecItem): number => SPEC_LEVELS.indexOf(item.level);
+  const below = new Map<string | null, SpecItem[]>();
+  for (const item of sorted) {
+    const parent = item.parent !== null && items.has(item.parent) ? item.parent : null;
+    below.set(parent, [...(below.get(parent) ?? []), item]);
+  }
+  const childrenOf = (key: string | null): SpecItem[] =>
+    (below.get(key) ?? []).sort((a, b) => levelOrder(a) - levelOrder(b) || byId(a, b));
+
+  const loose = (level: SpecLevel): SpecItem[] => childrenOf(null).filter((item) => item.level === level);
+  const has = (level: SpecLevel): boolean => sorted.some((item) => item.level === level);
+  const all = make(ALL_SPECS, 'All specs', null, null, []);
+  const group = (key: string, title: string, inside: readonly SpecItem[], parent: SpecNode): SpecNode | null => {
+    if (inside.length === 0) return null;
+    const node = make(key, title, parent.key, null, inside);
+    parent.children.push(node);
+    return node;
+  };
+  const add = (parent: SpecNode, inside: readonly SpecItem[]) => {
+    for (const item of inside) parent.children.push(make(item.key, item.title, parent.key, item, childrenOf(item.key)));
+  };
+
+  // Each level keeps one indentation: what misses a level sits in a group at that level.
+  add(all, loose('initiative'));
+  let epicHome: SpecNode = all;
+  const looseFeatures = loose('feature');
+  if (has('initiative')) {
+    const epics = loose('epic');
+    if (epics.length + looseFeatures.length > 0) {
+      epicHome = make(NO_INITIATIVE, 'No initiative', ALL_SPECS, null, epics);
+      all.children.push(epicHome);
+    }
+  } else {
+    add(all, loose('epic'));
+  }
+  if (has('epic')) group(NO_EPIC, 'No epic', looseFeatures, epicHome);
+  else add(epicHome, looseFeatures);
+  group(NO_PARENT, 'No parent found', loose('story'), all);
+
+  finish(all);
+  return { items, statuses, all, nodes, shortIds, duplicates };
+}
+
+/** The nodes above a node, highest first, without "All specs". */
+export function ancestorsOf(model: SpecModel, key: string): SpecNode[] {
+  const out: SpecNode[] = [];
+  let node = model.nodes.get(key);
+  while (node?.parent && node.parent !== ALL_SPECS) {
+    node = model.nodes.get(node.parent);
+    if (node) out.unshift(node);
+  }
+  return out;
+}
+
+/** Stories per column; `none` is Uncategorized. */
+export function columnCounts(model: SpecModel, stories: readonly SpecItem[]): Record<BoardColumn | 'none', number> {
+  const counts = { open: 0, progress: 0, closed: 0, none: 0 };
+  for (const story of stories) counts[columnOf(story.status, model.statuses) ?? 'none']++;
+  return counts;
+}
+
+export type PriorityLevel = 'high' | 'medium' | 'low';
+const PRIORITY_WORDS: Readonly<Record<PriorityLevel, readonly string[]>> = {
+  high: ['high', 'highest', 'critical', 'urgent', 'must', 'must have', 'p0', 'p1', '1'],
+  medium: ['medium', 'normal', 'should', 'should have', 'p2', '2'],
+  low: ['low', 'lowest', 'could', 'could have', "won't", 'p3', 'p4', '3', '4'],
+};
+
+/** Null when the file names no known priority. */
+export function priorityOf(item: SpecItem): PriorityLevel | null {
+  const word = item.priority.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  return (Object.keys(PRIORITY_WORDS) as PriorityLevel[]).find((level) => PRIORITY_WORDS[level].includes(word)) ?? null;
+}
+
+const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
+
+/** A sorted copy. Equal items keep the ID order. */
+export function sortSpecs(model: SpecModel, items: readonly SpecItem[], sort: SpecSort): SpecItem[] {
+  const priority = (item: SpecItem): number => {
+    const level = priorityOf(item);
+    return level ? PRIORITY_ORDER[level] : 3;
+  };
+  const blocked = (item: SpecItem): number =>
+    openDependencies(item, model.items, model.statuses)?.kind === 'blocked' ? 0 : 1;
+  const first: Record<SpecSort, (a: SpecItem, b: SpecItem) => number> = {
+    priority: (a, b) => priority(a) - priority(b),
+    id: () => 0,
+    title: (a, b) => collator.compare(a.title, b.title),
+    blocked: (a, b) => blocked(a) - blocked(b) || priority(a) - priority(b),
+  };
+  return [...items].sort((a, b) => first[sort](a, b) || byId(a, b));
+}
+
+/** Every word of the query is in the ID or the title. */
+export function matchesSpec(item: Pick<SpecItem, 'id' | 'title'>, query: string): boolean {
+  const text = `${item.id} ${item.title}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}

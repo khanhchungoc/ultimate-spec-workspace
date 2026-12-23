@@ -1,0 +1,95 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const FOLDER = 'web-e2e-specs';
+const story = (n: number, epic: string, status: string, more = '') =>
+  `---\nid: US-${n}\ntitle: ${['Pick a date', 'See free rooms', 'Cancel a booking', 'Invite people', 'Export the month', 'Set a reminder'][n % 6]} ${n}\nepic-id: ${epic}\nstatus: ${status}\n${more}---\n# Story ${n}\n\nBody of story ${n}.\n`;
+const SPECS: Record<string, string> = {
+  'README.md': '# Read me\n',
+  'epics/room-booking/room-booking.epic.md': '---\nid: EP-1\ntitle: Room booking\nstatus: In Progress\n---\n# Room booking\n',
+  'epics/reports/reports.epic.md': '---\nid: EP-2\ntitle: Reports and exports for office managers\nstatus: Draft\n---\n# Reports\n',
+  ...Object.fromEntries(
+    Array.from({ length: 40 }, (_, i) => {
+      const n = i + 1;
+      const status = n <= 25 ? 'Draft' : n <= 32 ? 'In Progress' : n <= 38 ? 'Done' : 'Waiting for Bob';
+      const more = `priority: ${['High', 'Medium', 'Low'][n % 3]}\n${n === 26 ? 'depends-on: [US-1]\n' : ''}`;
+      return [`user-stories/us-${n}.us.md`, story(n, n % 4 ? 'EP-1' : 'EP-2', status, more)];
+    })
+  ),
+};
+
+async function openFolder(page: Page, files: Record<string, string>): Promise<void> {
+  await page.addInitScript((folder) => {
+    window.showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+  }, FOLDER);
+  await page.goto('/');
+  await page.evaluate(
+    async ({ folder, files }) => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder, { create: true });
+      for (const [path, text] of Object.entries(files)) {
+        const parts = path.split('/');
+        let dir = root;
+        for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
+        const writable = await (await dir.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+        await writable.write(text);
+        await writable.close();
+      }
+    },
+    { folder: FOLDER, files }
+  );
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('#app .sb-root')).toBeVisible();
+}
+
+const scrollTop = (page: Page) =>
+  page.evaluate(() => Math.max(window.scrollY, ...[...document.querySelectorAll('*')].filter((el) => el.contains(document.querySelector('.sb-bp'))).map((el) => el.scrollTop)));
+
+test.describe('@web spec board', () => {
+  test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
+    await openFolder(page, { 'README.md': '# Read me\n' });
+    await expect(page.locator('.sb-tree-item').first()).toBeVisible();
+    await expect(page.locator('.sb-fb-mode')).toBeHidden();
+    await expect(page.locator('.sb-home-board')).toHaveCount(0);
+  });
+
+  test('sidebar, board, search, and Back', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await expect(page.locator('.sb-home-board')).toBeVisible();
+    await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    const epicRow = page.locator('.sb-tree-item[data-spec-key="epics/room-booking/room-booking.epic.md"]');
+    await expect(epicRow).toContainText('EP-1');
+    await expect(epicRow).toContainText('5/30');
+    await epicRow.locator('.sb-tree-item-label').click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await expect(epicRow).toHaveClass(/active/);
+    await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(15);
+    await page.locator('[data-bp-more="open"]').click();
+    await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(19);
+
+    // A card opens its file. Back returns to the same place on the same board.
+    const last = page.locator('[data-bp-col="open"] .sb-bp-cover').last();
+    await last.scrollIntoViewIfNeeded();
+    const before = await scrollTop(page);
+    expect(before).toBeGreaterThan(100);
+    await last.click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(19);
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(before - 5);
+
+    // Another item is another page in the history.
+    await page.locator('.sb-bp-crumb', { hasText: 'All specs' }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('All specs');
+    await expect(page.locator('[data-bp-col="none"]')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search ID or title' }).fill('US-26');
+    await expect(page.locator('.sb-bp-card')).toHaveCount(1);
+    await page.locator('.sb-bp-ref').click();
+    await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('.sb-bp-card')).toHaveCount(1);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+  });
+});

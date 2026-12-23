@@ -251,6 +251,8 @@ export interface FileManageContext {
   isDrillDown?: () => boolean;
   /** Surface a short status or error message to the user. */
   showNotice?: (message: string) => void;
+  /** Specs mode: rows are board items, so nothing can be created, moved, renamed or deleted there. */
+  isSpecs?: () => boolean;
 }
 
 export interface FileManageController {
@@ -281,6 +283,12 @@ function rowOf(target: EventTarget | null): Row | null {
   if (!el) return null;
   const isDir = el.dataset.toggleDir !== undefined;
   return { el, path: (isDir ? el.dataset.toggleDir : el.dataset.openPath) ?? '', isDir };
+}
+
+/** The file or folder behind a Specs row (groups have none). */
+function specRowOf(target: EventTarget | null): Row | null {
+  const el = (target as HTMLElement | null)?.closest?.('.sb-tree-item[data-spec-path]') as HTMLElement | null;
+  return el ? { el, path: el.dataset.specPath ?? '', isDir: el.dataset.specDir !== undefined } : null;
 }
 
 function crumbRowOf(target: EventTarget | null): Row | null {
@@ -478,9 +486,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   /** The rows an action applies to: the selection when the row is in it, else that row. */
-  const pathsFor = (row: Row) => (selection.has(row.path) ? [...selection] : [row.path]);
+  const pathsFor = (row: Row) => (selection.has(row.path) && !ctx.isSpecs?.() ? [...selection] : [row.path]);
 
   function handleClick(e: MouseEvent): boolean {
+    if (ctx.isSpecs?.()) return false;
     const row = rowOf(e.target);
     if (!row) {
       if ((e.target as HTMLElement).closest('.sb-tree-item')) return false;
@@ -515,6 +524,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function selectRow(target: EventTarget | null) {
+    if (ctx.isSpecs?.()) return;
     const row = rowOf(target);
     if (row && !selection.has(row.path)) select([row.path]);
   }
@@ -779,18 +789,38 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     return btn;
   }
 
+  function specMenuItems(row: Row): Item[] {
+    const items: Item[] = [];
+    if (!row.isDir) {
+      if (ctx.openInNewTab) items.push({ label: 'Open in New Tab', icon: 'external', run: () => actions.openInNewTab(row) });
+      if (ctx.canReveal !== false) items.push({ label: 'Open With…', icon: 'file-code', run: () => actions.openWith(row) });
+      if (items.length > 0) items.push('sep');
+    }
+    items.push({ label: 'Copy Path', icon: 'link', run: () => actions.copyRelativePath(row) });
+    if (ctx.onBookmark) items.push({ label: 'Bookmark', icon: 'bookmark', run: () => actions.bookmark(row) });
+    if (ctx.canReveal !== false) items.push({ label: REVEAL_LABEL, icon: 'folder-open', run: () => actions.reveal(row) });
+    return items;
+  }
+
   function openMenu(row: Row | null, x: number, y: number, container: HTMLElement = treeEl) {
     lastContextPane = container;
     lastMenuTriggerEl = row?.el ?? null;
-    if (row && !selection.has(row.path)) select([row.path]);
-    if (!row) select([]);
+    const specs = ctx.isSpecs?.() ?? false;
+    if (!specs) {
+      if (row && !selection.has(row.path)) select([row.path]);
+      if (!row) select([]);
+    }
     const many = row ? pathsFor(row).length > 1 : false;
-    const items: Item[] = [
-      { label: 'New File…', icon: 'file-plus', run: () => actions.newFile(row) },
-      { label: 'New Folder…', icon: 'folder-plus', run: () => actions.newFolder(row) },
-      'sep',
-    ];
-    if (row) {
+    const items: Item[] = specs
+      ? specMenuItems(row as Row)
+      : [
+          { label: 'New File…', icon: 'file-plus', run: () => actions.newFile(row) },
+          { label: 'New Folder…', icon: 'folder-plus', run: () => actions.newFolder(row) },
+          'sep',
+        ];
+    if (specs) {
+      // Complete already: a board item offers only what does not change files.
+    } else if (row) {
       if (!many && !row.isDir && ctx.canReveal !== false) {
         items.push(
           { label: 'Open With…', icon: 'file-code', run: () => actions.openWith(row) },
@@ -929,6 +959,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   }
 
   function findRowByPath(targetPath: string): Row | null {
+    if (ctx.isSpecs?.()) {
+      const specEls = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item[data-spec-path]'));
+      return specEls.map(specRowOf).find((r) => r?.path === targetPath) ?? null;
+    }
     const row = visibleRows().find((r) => r.path === targetPath);
     if (row) return row;
     if (!targetPath) return null;
@@ -989,6 +1023,26 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function prepareNativeContext(target: EventTarget | null, container: HTMLElement): void {
     lastContextPane = container;
+    const specs = ctx.isSpecs?.() ?? false;
+    // No native option belongs to section 'none', so empty space and groups show no menu.
+    container.dataset.vscodeContext = JSON.stringify({
+      webviewSection: specs ? 'none' : 'empty',
+      preventDefaultContextMenuItems: true,
+    });
+    if (specs) {
+      const specRow = specRowOf(target);
+      lastMenuTriggerEl = specRow?.el ?? null;
+      if (specRow) {
+        specRow.el.dataset.vscodeContext = JSON.stringify({
+          webviewSection: 'spec',
+          targetPath: specRow.path,
+          isDir: specRow.isDir,
+          multiSelect: false,
+          preventDefaultContextMenuItems: true,
+        });
+      }
+      return;
+    }
     const row = menuRowOf(target);
     lastMenuTriggerEl = row?.el ?? null;
     if (!row) {
@@ -1029,7 +1083,9 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       }
       e.preventDefault();
       e.stopPropagation();
-      const row = menuRowOf(e.target);
+      const specs = ctx.isSpecs?.() ?? false;
+      const row = specs ? specRowOf(e.target) : menuRowOf(e.target);
+      if (!row && specs) return;
       if (!row && (e.target as HTMLElement).closest?.('.sb-tree-item, .sb-fb-drill-crumb')) return; // headings, deleted rows, home/ellipsis crumbs
       let { clientX: x, clientY: y } = e;
       if (x === 0 && y === 0 && row) {
@@ -1058,7 +1114,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
   };
 
   const handleTreeKeyDown = (e: KeyboardEvent) => {
-    if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden) return;
+    if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden || ctx.isSpecs?.()) return;
     const active = ctx.activePath();
     const row =
       rowOf(e.target) ??
@@ -1211,7 +1267,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function handleDragStart(e: DragEvent, container: HTMLElement) {
     const row = rowOf(e.target);
-    if (!row || editing || !e.dataTransfer) return;
+    if (!row || editing || !e.dataTransfer || ctx.isSpecs?.()) return;
     closeMenu();
     if (!selection.has(row.path)) select([row.path]);
     dragPaths = pathsFor(row);
@@ -1252,6 +1308,12 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     const dt = e.dataTransfer;
     const fromList = isListDrag(dt);
     if (externalOnly ? fromList || !isFileDrag(dt) : !fromList && !isFileDrag(dt)) return;
+    if (ctx.isSpecs?.()) {
+      // Refuse the drop here: without this, the browser would open the dropped file.
+      e.preventDefault();
+      if (dt) dt.dropEffect = 'none';
+      return;
+    }
     const scrollStep = externalOnly ? 0 : updateDragScroll(e.clientY, container);
     const { dir, el } = externalOnly ? { dir: defaultDirFor(container), el: null } : dropTargetAt(e.target, container);
     const copying = !fromList || e.altKey;
@@ -1284,7 +1346,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   function handleDrop(e: DragEvent, externalOnly: boolean, container: HTMLElement = treeEl) {
     const dt = e.dataTransfer;
-    if (!dt) return;
+    if (!dt || ctx.isSpecs?.()) return;
     const listData = dt.getData?.(DRAG_TYPE);
     if (externalOnly && listData) return;
     const { dir } = externalOnly ? { dir: defaultDirFor(container) } : dropTargetAt(e.target, container);

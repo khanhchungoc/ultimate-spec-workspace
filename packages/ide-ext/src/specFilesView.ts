@@ -64,6 +64,10 @@ export interface SpecFilesViewDeps {
   /** One level of a lazy (dependency / build) folder. */
   listDir(relPath: string): Promise<unknown>;
   readFile(relPath: string): Promise<string | null>;
+  /** Several Markdown files for the spec board; the paths are validated there. */
+  readMarkdownFiles(relPaths: unknown): Promise<{ path: string; text: string }[]>;
+  /** Show the board of an item in the spec browser. `scope` is an opaque id, not a path to use. */
+  openBoard(scope: string): void;
   fileOp(op: FileOp, confirm: ConfirmFn): Promise<FileOpResult>;
   addWorkspaceFolder(): Promise<void>;
   removeWorkspaceFolder(dirPath?: string): Promise<void>;
@@ -196,6 +200,11 @@ export function registerSpecFilesView(context: vscode.ExtensionContext, deps: Sp
               const text = await deps.readFile(String(msg.relativePath ?? ''));
               return text === null ? reply(false, undefined, 'File not found') : reply(true, text);
             }
+            case 'readMarkdownFiles':
+              return reply(true, await deps.readMarkdownFiles(msg.relativePaths));
+            case 'openBoard':
+              deps.openBoard(String(msg.scope ?? '').slice(0, 2000));
+              return reply(true);
             case 'getSettings':
               return reply(true, await deps.getSettings());
             case 'saveSettings':
@@ -486,6 +495,8 @@ function getViewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string 
       listTree: () => callHost('listTree'),
       listDir: (relativePath) => callHost('listDir', { relativePath }),
       readFile: (relativePath) => callHost('readFile', { relativePath }),
+      readMarkdownFiles: (relativePaths) => callHost('readMarkdownFiles', { relativePaths }),
+      openBoard: (scope) => void callHost('openBoard', { scope }),
       open: (relativePath, headingSlug, opts) => void callHost('open', { relativePath, headingSlug, opts }),
       openNativeDiff: (relativePath) => callHost('openNativeDiff', { relativePath }),
       getGitStatus: () => callHost('gitGetStatus'),

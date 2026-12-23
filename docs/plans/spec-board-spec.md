@@ -1,6 +1,6 @@
 # Spec Board: initiatives, epics, features, and stories on one board
 
-Status: approved. Build step 1 is done. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
+Status: approved. Build steps 1 to 3 are done. The Overview and List tabs, the folder picker, and the column setup are not built yet, so the page shows the board without a tab bar. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
 ## Goal
 
@@ -30,13 +30,13 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 ### Open the board
 
 - The main way in is the **Specs** option in the file sidebar.
-- Also add a **Board** link to the Home page and a VS Code command.
-- The board opens in the main area. Back and Forward work as they do for the Search page.
+- The Home page also has a **Board** link if the workspace has specs. VS Code has the command **Ultimate Spec Explorer: Board**.
+- The board opens in the main area. Back and Forward work as they do for the Search page. The board of each item is a separate step in the history.
 
 ### Sidebar: Files and Specs
 
 - The switch is at the top of the file sidebar, in VS Code and in the web app.
-- **Files** shows the current file list, with no change.
+- **Files** shows the current file list. The only change is the icons: files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
 - **Specs** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
 - **No specs found:** If the board detects no initiative, epic, feature, or story, the sidebar shows the normal file list without the switch. The user can still select a folder with **Open as board** in the folder menu.
@@ -45,6 +45,10 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
 - **Alignment:** Each level has one fixed indentation. If initiatives exist, epics without one appear under a **No initiative** group, so all epics align. Features without an epic use a **No epic** group in the same way.
+- **No folder view:** Specs mode always shows the whole tree. It has no step into a folder, no path line, and no split view.
+- **Right-click menu:** Only the options that make sense for an item: **Open in New Tab**, **Open With…**, **Copy Path**, **Bookmark**, and **Reveal** in VS Code. There is no new file, rename, delete, cut, paste, or drag. The **All specs** entry and the groups have no menu.
+- **More menu:** It keeps the refresh and name display options. The workspace folder options are only in Files mode.
+- **Keyboard:** The Right and Left arrow keys open and close a branch. Enter does the same as a click.
 - **Fixed entries:** **All specs** is first. **No parent found** is last and appears only if a story needs it.
 - **Selection:** Open the parents of the selected item, so that the selection is always visible.
 
@@ -168,7 +172,7 @@ The first match wins.
 
 A file that matches no rule is not a card. A file with a name that ends in `template` is never a card.
 
-**Folders without a main file:** A folder directly inside `features` is a feature even without its own Markdown file, if it contains stories. The folder name is its title, and its title has no link. The same rule applies to a folder that the user sets as an initiative, epic, or feature folder.
+**Folders without a main file:** A folder directly inside `features` is a feature even without its own Markdown file, if it contains stories. The folder name is its title, and its title has no link. Example: `epics/room-booking/features/booking-calendar/` has two story files but no file about the feature itself. The board then shows a feature named "booking-calendar" with two stories. The same rule applies to a folder that the user sets as an initiative, epic, or feature folder.
 
 ### Step 2: Find the parent of each item
 
@@ -241,7 +245,7 @@ The finished rules give the correct parent for all 102 stories. They also give t
   - Reuse its style for name shortening and its search box, if they fit.
   - Add new styles only for the parts that do not exist today: the **Files / Specs** switch, the level and state icons, the ID, and the count.
   - Share the code of the current tree. Do not copy it.
-- **Sidebar and board in VS Code:** The sidebar and the page are separate windows there. Reuse the message that opens a file from the sidebar, and add the selected board item to it.
+- **Sidebar and board in VS Code:** The sidebar and the page are separate windows there. The sidebar sends its own message, `openBoard`, with the selected board item. If no page is open, the extension keeps the item until the new page asks for it.
 - **Board page:** Add `packages/ui-core/src/ui/boardPage.ts` and `packages/ui-core/src/styles/board-page.css`. Follow the Search page pattern, with a `BOARD_VIEW_PATH` view.
 - **Special views:** The app checks the Search and History paths in many places. Replace those repeated checks with one shared `isSpecialView` helper before you add the board path.
 - **File reading:** Add one optional adapter method, `readMarkdownFiles(paths)`, for both the VS Code extension and the web app. It returns text in batches. This avoids one request per file. Reuse the workspace path checks and the size limits of the current scan.
@@ -268,10 +272,10 @@ The finished rules give the correct parent for all 102 stories. They also give t
 ## Build order
 
 1. Board rules and their tests. **Done.**
-2. File reading for both hosts, settings, and the special view helper.
-3. The Files / Specs switch, the Specs tree, the Board tab, search, and sort.
+2. File reading for both hosts, settings, and the special view helper. **Done.**
+3. The Files / Specs switch, the Specs tree, the Board tab, search, sort, and live refresh. **Done.**
 4. Folder picker, column setup, and the file list menu item.
-5. Overview and List tabs, live refresh, browser tests, and README.
+5. Overview and List tabs, more browser tests, and README.
 
 ## Not in version 1
 

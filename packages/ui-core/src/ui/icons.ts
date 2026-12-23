@@ -98,7 +98,19 @@ export type IconName =
   | 'cloud'
   | 'eye'
   | 'eye-off'
-  | 'locate';
+  | 'locate'
+  | 'spec-initiative'
+  | 'spec-epic'
+  | 'spec-feature'
+  | 'spec-story'
+  | 'state-open'
+  | 'state-progress'
+  | 'state-closed'
+  | 'state-none'
+  | 'stop'
+  | 'priority-high'
+  | 'priority-medium'
+  | 'priority-low';
 
 const ICON_PATHS: Record<IconName, string> = {
   files:
@@ -229,6 +241,18 @@ const ICON_PATHS: Record<IconName, string> = {
     '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
   locate:
     '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
+  'spec-initiative': '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+  'spec-epic': '<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/>',
+  'spec-feature': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 12 10 5 10-5" fill="none"/><path d="m2 17 10 5 10-5" fill="none"/>',
+  'spec-story': '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  'state-open': '<circle cx="12" cy="12" r="9"/>',
+  'state-progress': '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  'state-closed': '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  'state-none': '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4"/><path d="M12 17h.01"/>',
+  stop: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+  'priority-high': '<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>',
+  'priority-medium': '<path d="M5 9h14"/><path d="M5 15h14"/>',
+  'priority-low': '<path d="m6 9 6 6 6-6"/>',
 };
 
 /** Icon per callout (GitHub alert) type; shared by the renderer and the action bar. */

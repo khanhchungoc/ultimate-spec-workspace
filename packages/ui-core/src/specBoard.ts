@@ -82,7 +82,7 @@ const own = <T>(map: Readonly<Record<string, T>> | undefined, key: string): T | 
 const levelOfWord = (text: string): SpecLevel | undefined =>
   own(LEVEL_BY_WORD, words(text));
 /** Only plural names group items: `epics/` holds epics, but `rules/epic/` holds texts about epics. */
-const levelOfFolder = (folder: string): SpecLevel | undefined =>
+export const folderLevel = (folder: string): SpecLevel | undefined =>
   /s$/i.test(folder) ? levelOfWord(baseName(folder)) : undefined;
 const isUnder = (path: string, folder: string): boolean => folder === '' || path === folder || path.startsWith(`${folder}/`);
 const stemOf = (path: string): string => baseName(path).replace(MARKDOWN_RE, '').replace(SUFFIX_RE, '');
@@ -218,7 +218,7 @@ function findLevels(files: readonly ParsedFile[], setup: SpecFolderSetup): Map<s
       (type && !typed ? undefined : chosen) ??
       typed ??
       (suffix ? LEVEL_BY_SUFFIX[suffix] : undefined) ??
-      (type ? undefined : groupLevel(levelOfFolder));
+      (type ? undefined : groupLevel(folderLevel));
     if (level) levels.set(path, level);
   }
   return levels;
@@ -232,7 +232,7 @@ function findFolderItems(levels: ReadonlyMap<string, SpecLevel>, setup: SpecFold
       if (!folder || found.has(folder)) continue;
       const group = parentDir(folder);
       const set = own(setup.levels, group);
-      const level = set ?? (levelOfFolder(group) === 'feature' ? 'feature' : undefined);
+      const level = set ?? (folderLevel(group) === 'feature' ? 'feature' : undefined);
       if (!level || level === 'ignore' || level === 'story') continue;
       const inside = [...levels].filter(([other]) => isUnder(other, folder));
       const hasOwnItem = inside.some(([, other]) => rank(other) <= rank(level));

@@ -49,6 +49,10 @@ const SWEEP_EVERY_MS = 5000;
 const SCAN_BATCH = 20;
 const DEFAULT_SETTINGS: UserSettings = { fontSize: 'medium', theme: 'auto', diffMode: 'sticky', outsideChangeHighlights: false };
 const MAX_SNIPPET_CHARS = 160;
+/** Spec board reads: same limit as the VS Code host. */
+const MAX_MARKDOWN_BYTES = 1024 * 1024;
+/** Settings that belong to the opened folder, not to the browser. */
+const FOLDER_SETTING_KEYS = ['sidebarMode', 'specFolders', 'specStatuses', 'specSort', 'specScope'] as const;
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 const LINKING_EXTENSIONS = new Set(['.md', '.html']);
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
@@ -414,6 +418,16 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     return [...dirs.sort(byName), ...files.sort(byName)];
   }
 
+  /** Saved settings text as an object; broken text reads as empty. */
+  function storedSettings(): Record<string, any> {
+    try {
+      const parsed = JSON.parse(env.loadSettings() ?? '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
   async function readDiagrams(doc: string, paths: string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const rel of paths) {
@@ -653,6 +667,26 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       return tree;
     },
     readFile: async (rel) => readText(inside(rel)),
+    async readMarkdownFiles(paths) {
+      const out: ({ path: string; text: string } | null)[] = [];
+      // In batches, so a long list does not open every file at once.
+      for (let i = 0; i < paths.length; i += SCAN_BATCH) {
+        const batch = paths.slice(i, i + SCAN_BATCH).map(async (requested) => {
+          const path = normalizePath(requested);
+          if (!path || !/\.(md|markdown)$/i.test(path)) return null;
+          try {
+            const info = await store.info(path);
+            if (!info || info.size > MAX_MARKDOWN_BYTES) return null;
+            // Not `readText`: these files are not on screen, so they are not watched for changes.
+            return { path: requested, text: decoder.decode(await store.readBytes(path)) };
+          } catch {
+            return null;
+          }
+        });
+        out.push(...(await Promise.all(batch)));
+      }
+      return out.filter((file) => file !== null);
+    },
     readTextFile: async (rel, docRel) => readText(await resolveReadable(rel, docRel)),
     readBinary: async (rel, docRel) => store.readBytes(await resolveReadable(rel, docRel)),
     async getAssetUrl(rel, docRel) {
@@ -829,18 +863,23 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     // No merge editor in a browser: the conflict stays in the file for the user to fix.
     openMergeEditor: async () => {},
     async getSettings() {
-      let stored: Partial<UserSettings> = {};
-      try {
-        const parsed = JSON.parse(env.loadSettings() ?? '{}');
-        if (parsed && typeof parsed === 'object') stored = parsed;
-      } catch {
-        // Broken saved settings: fall back to defaults.
-      }
-      return { ...DEFAULT_SETTINGS, ...stored, ideTheme: env.getTheme() };
+      // Broken saved settings read as empty: the defaults apply.
+      const { byFolder, ...stored } = storedSettings();
+      return { ...DEFAULT_SETTINGS, ...stored, ...byFolder?.[workspaceKey], ideTheme: env.getTheme() };
     },
     async saveSettings(settings) {
-      env.storeSettings(JSON.stringify(settings));
-      settingsChanged.emit({ ...DEFAULT_SETTINGS, ...settings, ideTheme: env.getTheme() });
+      const global: Record<string, unknown> = { ...settings };
+      // Read again at each save, so what other folders saved is kept.
+      const byFolder = { ...storedSettings().byFolder };
+      const folder: Record<string, unknown> = { ...byFolder[workspaceKey] };
+      for (const key of FOLDER_SETTING_KEYS) {
+        if (key in global) folder[key] = global[key];
+        delete global[key];
+      }
+      delete global.byFolder;
+      if (Object.keys(folder).length) byFolder[workspaceKey] = folder;
+      env.storeSettings(JSON.stringify(Object.keys(byFolder).length ? { ...global, byFolder } : global));
+      settingsChanged.emit({ ...DEFAULT_SETTINGS, ...global, ...folder, ideTheme: env.getTheme() });
     },
     async getAccessHistory() {
       try {

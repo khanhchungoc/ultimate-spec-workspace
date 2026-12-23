@@ -12,6 +12,7 @@ import './styles/html-preview.css';
 import './styles/bookmarks-nav.css';
 import './styles/access-history.css';
 import './styles/search-page.css';
+import './styles/board-page.css';
 export type {
   ExternalChangeEvent,
   FileMetadata,

@@ -241,6 +241,13 @@ class DomStub {
       const changesCount = new DomStub('span');
       changesCount.classList.add('sb-fb-changes-count');
       changesBtn.appendChild(changesCount);
+      const mode = new DomStub('div');
+      mode.classList.add('sb-fb-mode');
+      for (const cls of ['sb-fb-files-btn', 'sb-fb-specs-btn']) {
+        const button = new DomStub('button');
+        button.classList.add(cls);
+        mode.appendChild(button);
+      }
       const viewTabs = new DomStub('div');
       viewTabs.classList.add('sb-fb-view-tabs');
       viewTabs.appendChild(allBtn);
@@ -289,6 +296,7 @@ class DomStub {
       wrap.appendChild(status);
       wrap.appendChild(sticky);
       wrap.appendChild(tree);
+      this.appendChild(mode);
       this.appendChild(searchToggle);
       this.appendChild(focusCurrentBtn);
       this.appendChild(collapseBtn);
