@@ -207,14 +207,70 @@ export function mountPdfDocument(
   };
 }
 
-export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
-  const fileInfo = await ctx.getFileInfo().catch(() => undefined);
-  const bytes = await loadBinaryPreviewBytes(ctx);
-  const mod = await import('pdfjs-dist');
-  const pdfjs = (mod as any).default ?? mod;
-  if (pdfjs.GlobalWorkerOptions) {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+const PDF_WORKER_URL = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+
+/**
+ * Starts the pdf.js worker from code this page fetched. A VS Code webview cannot load extension
+ * files from inside a worker, so pdf.js's own start-up can stall there before it falls back.
+ * Returns null when the worker cannot start; pdf.js then uses its own start-up.
+ */
+export async function startPdfWorker(url: string = PDF_WORKER_URL): Promise<Worker | null> {
+  let blobUrl = '';
+  let worker: Worker | null = null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    blobUrl = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
+    const started = new Worker(blobUrl, { type: 'module' });
+    worker = started;
+    await new Promise<void>((resolve, reject) => {
+      // The worker says "ready" once its code has run.
+      started.addEventListener('message', () => resolve(), { once: true });
+      started.addEventListener('error', () => reject(new Error('PDF worker failed to start')), { once: true });
+    });
+    return started;
+  } catch {
+    worker?.terminate();
+    return null;
+  } finally {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
-  const pdf = (await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise) as PdfDocument;
-  return mountPdfDocument(container, ctx, pdf, fileInfo);
+}
+
+export async function mountPdfPreview(container: HTMLElement, ctx: PreviewContext): Promise<PreviewMountHandle> {
+  const workerStart = startPdfWorker();
+  try {
+    const [fileInfo, bytes, mod, worker] = await Promise.all([
+      ctx.getFileInfo().catch(() => undefined),
+      loadBinaryPreviewBytes(ctx),
+      import('pdfjs-dist'),
+      workerStart,
+    ]);
+    const pdfjs = (mod as any).default ?? mod;
+    pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+    const pdf = (await pdfjs.getDocument({
+      data: bytes,
+      isEvalSupported: false,
+      worker: worker ? new pdfjs.PDFWorker({ port: worker }) : undefined,
+    }).promise) as PdfDocument;
+    return mountPdfDocument(
+      container,
+      ctx,
+      {
+        numPages: pdf.numPages,
+        getPage: (page) => pdf.getPage(page),
+        destroy: async () => {
+          try {
+            await pdf.destroy?.();
+          } finally {
+            worker?.terminate();
+          }
+        },
+      },
+      fileInfo
+    );
+  } catch (err) {
+    void workerStart.then((worker) => worker?.terminate());
+    throw err;
+  }
 }

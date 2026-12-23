@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mountPdfDocument,
+  startPdfWorker,
   type PdfDocument,
   type PdfPage,
   type PdfRenderTask,
@@ -287,5 +288,39 @@ test('mountPdfDocument cancels in-flight render and stops remaining pages when d
     assert.equal(container.innerHTML, '');
   } finally {
     (globalThis as any).IntersectionObserver = originalIO;
+  }
+});
+
+test('startPdfWorker runs fetched code from a blob and gives up cleanly when the worker cannot start', async () => {
+  const original = { fetch: globalThis.fetch, Worker: (globalThis as any).Worker };
+  let outcome: 'message' | 'error' = 'message';
+  const urls: string[] = [];
+  let terminated = 0;
+  (globalThis as any).Worker = class extends EventTarget {
+    constructor(url: string) {
+      super();
+      urls.push(url);
+      setTimeout(() => this.dispatchEvent(new Event(outcome)));
+    }
+    terminate() {
+      terminated++;
+    }
+  };
+  try {
+    globalThis.fetch = (async () => new Response('/* worker */')) as typeof fetch;
+    assert.ok(await startPdfWorker('https://host/pdf.worker.min.mjs'));
+    assert.match(urls[0], /^blob:/);
+    assert.equal(terminated, 0);
+
+    outcome = 'error';
+    assert.equal(await startPdfWorker('https://host/pdf.worker.min.mjs'), null);
+    assert.equal(terminated, 1);
+
+    globalThis.fetch = (async () => new Response('', { status: 404 })) as typeof fetch;
+    assert.equal(await startPdfWorker('https://host/pdf.worker.min.mjs'), null);
+    assert.equal(urls.length, 2);
+  } finally {
+    globalThis.fetch = original.fetch;
+    (globalThis as any).Worker = original.Worker;
   }
 });

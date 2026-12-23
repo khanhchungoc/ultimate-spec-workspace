@@ -7,6 +7,9 @@ const FIXTURES: Record<string, string> = {
   'page.html':
     '<!doctype html><html><body><p id="out">before script</p>' +
     '<script>document.getElementById("out").textContent = "changed by script";</script></body></html>\n',
+  'form.pdf':
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF',
 };
 
 /** Fills a private browser folder (OPFS) and hands it to the app in place of the folder picker. */
@@ -105,6 +108,17 @@ test.describe('@web web host', () => {
     await expect.poll(() => readFile(page, 'index.md')).toBe(FIXTURES['index.md'].replace('(rules.md)', '(policy.md)'));
     await expect.poll(() => readFile(page, 'policy.md')).toBe(FIXTURES['rules.md']);
     await expect.poll(() => readFile(page, 'rules.md')).toBeNull();
+  });
+
+  test('shows a PDF page at full width, read by a worker the page started', async ({ page }) => {
+    const workerUrls: string[] = [];
+    page.on('worker', (worker) => workerUrls.push(worker.url()));
+    await openFile(page, 'form.pdf');
+    const canvas = page.locator('#app .sb-pdf-canvas');
+    await expect(canvas).toBeVisible();
+    const docWidth = (await page.locator('#app #sb-doc').boundingBox())!.width;
+    expect((await canvas.boundingBox())!.width).toBeCloseTo(docWidth, 0);
+    expect(workerUrls.filter((url) => url.startsWith('blob:'))).toHaveLength(1);
   });
 
   test('runs an HTML page’s own script in the preview', async ({ page }) => {
