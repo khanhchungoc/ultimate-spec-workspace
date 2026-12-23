@@ -191,6 +191,19 @@ export function middleTruncatePath(rawPath: string, maxChars = 48): string {
   const candidate = `${first}/…/${tail.join('/')}`;
   if (candidate.length <= maxChars) return candidate;
   const last = parts[parts.length - 1];
+  // Keep the first segment (often the differing branch or version) instead of
+  // dropping it when the trailing folder or file name is long.
+  const minTail = Math.min(last.length, 10);
+  if (first.length + 3 + minTail <= maxChars) {
+    const tailBudget = maxChars - first.length - 2; // "/…"
+    return `${first}/…${last.slice(-tailBudget)}`;
+  }
+  const minFirst = Math.min(first.length, 12);
+  if (minFirst + 3 + minTail <= maxChars) {
+    const firstBudget = Math.max(minFirst, Math.floor((maxChars - 3) / 2));
+    const tailBudget = maxChars - 3 - firstBudget;
+    return `${first.slice(0, firstBudget)}…/…${last.slice(-tailBudget)}`;
+  }
   const leftTrunc = `…/${last}`;
   return leftTrunc.length <= maxChars ? leftTrunc : `…${last.slice(-(Math.max(4, maxChars - 1)))}`;
 }
@@ -216,6 +229,9 @@ export function renderPathWithPrefixHtml(
       }
     }
     const displayDiff = diff.length > maxChars ? middleTruncatePath(diff, maxChars) : diff;
+    if (displayShared === '…/' && displayDiff.startsWith('…/')) {
+      return `<span class="sb-path-diff">${highlightHtml(displayDiff, query)}</span>`;
+    }
     return (
       `<span class="sb-path-shared">${highlightHtml(displayShared, query)}</span>` +
       `<span class="sb-path-diff">${highlightHtml(displayDiff, query)}</span>`
