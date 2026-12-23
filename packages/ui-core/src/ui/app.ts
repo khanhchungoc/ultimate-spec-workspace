@@ -748,6 +748,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           </button>`
               : ''
           }
+          ${
+            adapter.openExternal
+              ? `<button class="sb-more-menu-item" id="sb-open-native-app-btn" type="button" role="menuitem" title="Open this file in your default native app" aria-label="Open in Native App">
+            ${iconSvg('external', 15)}
+            <span>Open in Native App</span>
+          </button>`
+              : ''
+          }
           <button class="sb-more-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
             ${iconSvg('text', 15)}
             <span>Format JSON</span>
@@ -10993,6 +11001,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     setSettingsOpen(false);
     if (activePath && adapter.openSourceFile) {
       void adapter.openSourceFile(activePath, activePath);
+    }
+  });
+  container.querySelector('#sb-open-native-app-btn')?.addEventListener('click', () => {
+    setSettingsOpen(false);
+    if (activePath && adapter.openExternal) {
+      void adapter.openExternal(activePath, activePath);
     }
   });
   accessHistoryBtnEl.addEventListener('click', () => {

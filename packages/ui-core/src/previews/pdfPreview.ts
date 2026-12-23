@@ -1,7 +1,4 @@
 import {
-  createPreviewHeader,
-  formatByteSize,
-  getFileBasename,
   loadBinaryPreviewBytes,
   renderBloatGuardrailHtml,
   type PreviewContext,
@@ -48,14 +45,6 @@ export function mountPdfDocument(
   container.innerHTML = '';
   const root = doc.createElement('div');
   root.className = 'sb-pdf-preview';
-  const header = createPreviewHeader(doc, {
-    badge: 'PDF',
-    title: getFileBasename(ctx.relativePath),
-    metaText: `${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'}${fileInfo?.size !== undefined ? ` · ${formatByteSize(fileInfo.size)}` : ''}`,
-    onOpenExternal: ctx.onOpenExternal,
-    onQuoteFile: ctx.onQuoteFile ? () => ctx.onQuoteFile?.() : undefined,
-  });
-  root.appendChild(header);
 
   const bloatHtml = renderBloatGuardrailHtml(fileInfo?.size);
   if (bloatHtml) {
@@ -101,15 +90,6 @@ export function mountPdfDocument(
       const label = doc.createElement('span');
       label.textContent = `Page ${pageNumber}`;
       bar.appendChild(label);
-      if (ctx.onQuoteFile) {
-        const cite = doc.createElement('button');
-        cite.type = 'button';
-        cite.className = 'sb-btn sb-pdf-cite-btn';
-        cite.textContent = 'Cite Page';
-        cite.title = `Copy citation for page ${pageNumber}`;
-        cite.addEventListener('click', () => ctx.onQuoteFile?.(`page=${pageNumber}`));
-        bar.appendChild(cite);
-      }
       wrap.appendChild(bar);
 
       const canvas = doc.createElement('canvas') as HTMLCanvasElement;

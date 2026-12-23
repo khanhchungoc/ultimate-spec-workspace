@@ -304,9 +304,8 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
   );
 
   assert.equal(tableRenderedCount, 1);
-
-  const badge = container.querySelector('.sb-preview-badge');
-  assert.equal(badge?.textContent, 'XLSX');
+  assert.equal(container.querySelector('.sb-preview-header'), null);
+  assert.equal(container.querySelector('.sb-preview-quote-btn'), null);
 
   const meta = container.querySelector('.sb-preview-meta-text');
   assert.ok(meta?.textContent.includes('2 rows'));
@@ -323,21 +322,16 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
 
   const tableHost = container.querySelector('.sb-sheet-table-host');
   assert.ok(tableHost);
-  assert.ok(tableHost.innerHTML.includes('<div class="spec-table-wrap" data-freeze-cols="1">'));
-  assert.ok(tableHost.innerHTML.includes('<th class="freeze-col" data-freeze-idx="0">ID</th>'));
-  assert.ok(tableHost.innerHTML.includes('<td class="freeze-col" data-freeze-idx="0">0042</td>'));
+  assert.ok(tableHost.innerHTML.includes('class="spec-table-wrap sb-sheet-table-wrap"'));
+  assert.ok(tableHost.innerHTML.includes('role="region"'));
+  assert.ok(tableHost.innerHTML.includes('tabindex="0"'));
+  assert.ok(tableHost.innerHTML.includes('<th scope="col" class="freeze-col" data-freeze-idx="0">ID</th>'));
+  assert.ok(tableHost.innerHTML.includes('<th scope="row" class="sb-sheet-row-num">1</th>'));
+  assert.ok(tableHost.innerHTML.includes('<td class="freeze-col sb-sheet-num" data-freeze-idx="0">0042</td>'));
   assert.ok(tableHost.innerHTML.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!tableHost.innerHTML.includes('<script>'));
   assert.ok(tableHost.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(tableHost.innerHTML.includes('First<br>Second'));
-
-  // Test Quote File on sheet 1 and Open External
-  const quoteBtn = container.querySelector('.sb-preview-quote-btn');
-  const extBtn = container.querySelector('.sb-open-external-btn');
-  quoteBtn?.click();
-  extBtn?.click();
-  assert.equal(externalCalls, 1);
-  assert.deepEqual(quotedSuffixes, ['Summary']);
 
   // Switch to tab 2 ("Details")
   tabs[1].click();
@@ -352,10 +346,6 @@ test('mountSpreadsheetPreview renders multi-sheet .xlsx, switches tabs, escapes 
   assert.ok(!tableHost.innerHTML.includes('0042'));
   assert.ok(meta?.textContent.includes('1 rows'));
   assert.ok(meta?.textContent.includes('2 cols'));
-
-  // Quote File now sends sheet 2 name
-  quoteBtn?.click();
-  assert.deepEqual(quotedSuffixes, ['Summary', 'Details']);
 
   handle.destroy();
   assert.equal(container.innerHTML, '');
@@ -491,14 +481,14 @@ test('mountSpreadsheetPreview renders .csv and .tsv files with frozen column tab
   );
 
   assert.equal(csvRendered, 1);
-  assert.equal(csvContainer.querySelector('.sb-preview-badge')?.textContent, 'CSV');
+  assert.equal(csvContainer.querySelector('.sb-preview-header'), null);
+  assert.equal(csvContainer.querySelector('.sb-preview-quote-btn'), null);
   assert.equal(csvContainer.querySelectorAll('.sb-sheet-tab').length, 0);
   const csvTable = csvContainer.querySelector('.sb-sheet-table-host')?.innerHTML ?? '';
-  assert.ok(csvTable.includes('<div class="spec-table-wrap" data-freeze-cols="1">'));
+  assert.ok(csvTable.includes('class="spec-table-wrap sb-sheet-table-wrap"'));
+  assert.ok(csvTable.includes('data-freeze-cols="1"'));
   assert.ok(csvTable.includes('007'));
   assert.ok(csvTable.includes('&lt;bob&gt;'));
-  csvContainer.querySelector('.sb-preview-quote-btn')?.click();
-  assert.deepEqual(csvQuoted, [undefined]);
 
   const tsvContainer = createContainer();
   await mountSpreadsheetPreview(
@@ -512,10 +502,39 @@ test('mountSpreadsheetPreview renders .csv and .tsv files with frozen column tab
     })
   );
 
-  assert.equal(tsvContainer.querySelector('.sb-preview-badge')?.textContent, 'TSV');
+  assert.equal(tsvContainer.querySelector('.sb-preview-header'), null);
   const tsvTable = tsvContainer.querySelector('.sb-sheet-table-host')?.innerHTML ?? '';
-  assert.ok(tsvTable.includes('<th>action</th>'));
+  assert.ok(tsvTable.includes('<th scope="col">action</th>'));
   assert.ok(tsvTable.includes('<td>login</td>'));
+});
+
+test('mountSpreadsheetPreview filters rows live and shows empty message when no rows match', async () => {
+  const container = createContainer();
+  await mountSpreadsheetPreview(
+    container as unknown as HTMLElement,
+    createContext({
+      relativePath: 'data/orders.csv',
+      readText: async () => 'id,customer,amount\n101,Alice,250\n102,Bob,400\n103,Alice,120',
+    })
+  );
+
+  const input = container.querySelector('.sb-sheet-filter-input') as unknown as {
+    value: string;
+    listeners: Record<string, Array<() => void>>;
+  };
+  const status = container.querySelector('.sb-sheet-filter-status')!;
+  const tableHost = container.querySelector('.sb-sheet-table-host')!;
+
+  input.value = 'alice';
+  for (const cb of input.listeners['input'] ?? []) cb();
+  assert.equal(status.textContent, '2 of 3 rows match');
+  assert.ok(tableHost.innerHTML.includes('Alice'));
+  assert.ok(!tableHost.innerHTML.includes('Bob'));
+
+  input.value = 'missing';
+  for (const cb of input.listeners['input'] ?? []) cb();
+  assert.equal(status.textContent, '0 of 3 rows match');
+  assert.ok(tableHost.innerHTML.includes('No rows match'));
 });
 
 test('mountSpreadsheetPreview paginates large tables over DEFAULT_ROW_LIMIT and shows bloat banner over 10 MB', async () => {
@@ -548,7 +567,7 @@ test('mountSpreadsheetPreview paginates large tables over DEFAULT_ROW_LIMIT and 
   assert.ok(container.innerHTML.includes('sb-bloat-banner'));
 
   const tableHost = container.querySelector('.sb-sheet-table-host')!;
-  const initialRowMatches = tableHost.innerHTML.match(/<tr><td /g) ?? [];
+  const initialRowMatches = tableHost.innerHTML.match(/<tr><th scope="row" class="sb-sheet-row-num">/g) ?? [];
   assert.equal(initialRowMatches.length, DEFAULT_ROW_LIMIT);
 
   const moreInfo = container.querySelector('.sb-sheet-more-info');
@@ -558,7 +577,7 @@ test('mountSpreadsheetPreview paginates large tables over DEFAULT_ROW_LIMIT and 
   showMoreBtn?.click();
 
   assert.equal(renderedCount, 2);
-  const expandedRowMatches = tableHost.innerHTML.match(/<tr><td /g) ?? [];
+  const expandedRowMatches = tableHost.innerHTML.match(/<tr><th scope="row" class="sb-sheet-row-num">/g) ?? [];
   assert.equal(expandedRowMatches.length, totalRows);
   assert.equal(container.querySelector('.sb-sheet-more-bar'), null);
 });

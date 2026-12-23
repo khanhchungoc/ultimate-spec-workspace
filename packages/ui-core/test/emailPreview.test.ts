@@ -228,10 +228,7 @@ test('mountEmailMetadataCard renders .eml metadata card without reading email co
   assert.equal(calls.readText, 0);
   assert.equal(calls.getAssetUrl, 0);
 
-  const header = container.querySelector('.sb-preview-header');
-  assert.ok(header);
-  assert.equal(header.querySelector('.sb-preview-badge')?.textContent, 'EML');
-  assert.equal(header.querySelector('.sb-preview-title')?.textContent, 'customer-inquiry.eml');
+  assert.equal(container.querySelector('.sb-preview-header'), null);
 
   const card = container.querySelector('.sb-email-card');
   assert.ok(card);
@@ -249,20 +246,12 @@ test('mountEmailMetadataCard renders .eml metadata card without reading email co
   );
 
   const openButtons = container.querySelectorAll('.sb-open-external-btn');
-  assert.equal(openButtons.length, 2);
-  for (const btn of openButtons) {
-    assert.equal(btn.textContent, 'Open in Native App');
-    btn.click();
-  }
-  assert.equal(calls.openExternal, 2);
+  assert.equal(openButtons.length, 1);
+  assert.equal(openButtons[0].textContent, 'Open in Native App');
+  openButtons[0].click();
+  assert.equal(calls.openExternal, 1);
 
-  const quoteButtons = container.querySelectorAll('.sb-preview-quote-btn');
-  assert.equal(quoteButtons.length, 2);
-  for (const btn of quoteButtons) {
-    btn.click();
-  }
-  assert.equal(calls.quoteFile, 2);
-
+  assert.equal(container.querySelectorAll('.sb-preview-quote-btn').length, 0);
   assert.equal(container.querySelector('.sb-bloat-banner'), null);
 
   handle.destroy();
@@ -296,8 +285,8 @@ test('mountEmailMetadataCard renders .msg metadata card and omits Quote button w
   assert.equal(container.querySelectorAll('.sb-preview-quote-btn').length, 0);
 
   const openButtons = container.querySelectorAll('.sb-open-external-btn');
-  assert.equal(openButtons.length, 2);
-  openButtons[1].click();
+  assert.equal(openButtons.length, 1);
+  openButtons[0].click();
   assert.equal(calls.openExternal, 1);
 });
 
@@ -376,7 +365,7 @@ test('mountEmailMetadataCard degrades gracefully when getFileInfo fails', async 
   assert.ok(container.innerHTML.includes('Unknown'));
 
   const openButtons = container.querySelectorAll('.sb-open-external-btn');
-  assert.equal(openButtons.length, 2);
+  assert.equal(openButtons.length, 1);
   openButtons[0].click();
   assert.equal(calls.openExternal, 1);
 });
