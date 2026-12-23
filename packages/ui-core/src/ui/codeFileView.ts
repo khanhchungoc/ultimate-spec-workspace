@@ -64,6 +64,43 @@ export interface CodeFileView {
   destroy(): void;
 }
 
+const LINE_BREAK_RE = /(\r\n|\r|\n)/;
+
+/** The line ending most lines of `text` use ('\n' when it has no line break). */
+export function dominantLineEnding(text: string): string {
+  const counts = new Map<string, number>();
+  text.split(LINE_BREAK_RE).forEach((part, i) => {
+    if (i % 2 === 1) counts.set(part, (counts.get(part) ?? 0) + 1);
+  });
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '\n';
+}
+
+/**
+ * The editor only knows '\n'. Gives `next` (the editor's text) the line endings of `previous`:
+ * unchanged lines keep theirs, new lines get `fallback`.
+ */
+export function keepLineEndings(previous: string, next: string, fallback = dominantLineEnding(previous)): string {
+  if (!previous.includes('\r') && fallback === '\n') return next;
+  const parts = previous.split(LINE_BREAK_RE);
+  const oldLines = parts.filter((_, i) => i % 2 === 0);
+  const oldEnds = parts.filter((_, i) => i % 2 === 1);
+  const lines = next.split('\n');
+  const limit = Math.min(lines.length, oldLines.length);
+  let head = 0;
+  while (head < limit && lines[head] === oldLines[head]) head++;
+  let tail = 0;
+  while (tail < limit - head && lines[lines.length - 1 - tail] === oldLines[oldLines.length - 1 - tail]) tail++;
+  const shift = oldLines.length - lines.length;
+  return lines
+    .map((line, i) => {
+      if (i === lines.length - 1) return line;
+      // Same line count means lines were edited in place, so each keeps its own ending.
+      const j = i < head || shift === 0 ? i : i >= lines.length - tail ? i + shift : -1;
+      return line + (oldEnds[j] ?? fallback);
+    })
+    .join('');
+}
+
 interface MarkdownStreamState {
   inFence: boolean;
   inComment: boolean;
@@ -129,6 +166,12 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
   let applyingExternal = false;
   let pendingSelect = false;
   const lang = languageFor(opts.ext);
+  // The text with the file's own line endings; `loaded` is it as last given by the caller.
+  let loaded = opts.text;
+  let current = opts.text;
+  let eol = dominantLineEnding(opts.text);
+  const asEditorText = (text: string) => text.split(/\r\n|\r|\n/).join('\n');
+  let loadedAsEditorText = asEditorText(loaded);
 
   const selection = (): CodeSelection | null => {
     const { from, to } = view.state.selection.main;
@@ -168,7 +211,12 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
         ...(lang ? [lang] : []),
         diffSlot.of(diffExt(opts.baseline)),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged && !applyingExternal) opts.onChange(u.state.doc.toString());
+          if (u.docChanged && !applyingExternal) {
+            const next = u.state.doc.toString();
+            // Undoing back to the loaded text also brings back its exact line endings.
+            current = next === loadedAsEditorText ? loaded : keepLineEndings(current, next, eol);
+            opts.onChange(current);
+          }
           // Mouse or keyboard selection finished: tell the host once the pointer is released.
           if (u.selectionSet && !u.docChanged && !u.state.selection.main.empty) pendingSelect = true;
         }),
@@ -189,9 +237,13 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
   });
 
   const api: CodeFileView = {
-    getText: () => view.state.doc.toString(),
+    getText: () => current,
     setText(text) {
-      if (text === view.state.doc.toString()) return;
+      if (text === current) return;
+      loaded = current = text;
+      eol = dominantLineEnding(text);
+      loadedAsEditorText = asEditorText(text);
+      if (loadedAsEditorText === view.state.doc.toString()) return;
       applyingExternal = true;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
       applyingExternal = false;
@@ -201,9 +253,11 @@ export function mountCodeFileView(host: HTMLElement, opts: CodeFileViewOptions):
     },
     lineCount: () => view.state.doc.lines,
     selectRange(from: number, to: number) {
+      // Offsets count from getText(); the editor counts every line break as one character.
+      const inEditor = (offset: number) => asEditorText(current.slice(0, Math.max(0, offset))).length;
       const len = view.state.doc.length;
-      const anchor = Math.max(0, Math.min(len, from));
-      const head = Math.max(anchor, Math.min(len, to));
+      const anchor = Math.min(len, inEditor(from));
+      const head = Math.max(anchor, Math.min(len, inEditor(to)));
       view.dispatch({
         selection: { anchor, head },
         effects: EditorView.scrollIntoView(anchor, { y: 'center' }),

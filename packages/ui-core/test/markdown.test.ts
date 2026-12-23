@@ -433,7 +433,7 @@ test('renderMarkdownDocument renders headings and hides comments/definitions ins
 
 test('renderInlineMarkdown preserves local file:/// document links instead of rewriting to #', () => {
   const fileHref =
-    'file:///C:/Users/demo/Shared%20Files/Sample%20Docs/Sample%20Requirements%20v1.docx';
+    'file:///C:/Users/demo/OneDrive%20-%20EXAMPLE/Shortcuts/Sample-Project%20-%20ONLINE%20BOOK%20SHOP%20-%20Implementation/Development/1%20Development%20plans/Baselined%20Documents/Dec2026%20copy%20of%20Sample_LightWeight_SRS%20For%20Online%20Book%20Shop_2026Aug.docx';
   const html = renderInlineMarkdown(`[Lightweight SRS (v0.1)](${fileHref})`);
   assert.equal(html, `<a href="${fileHref}" data-spec-link="true">Lightweight SRS (v0.1)</a>`);
 });
@@ -512,4 +512,18 @@ test('sanitizeLinkHref and sanitizeImageSrc block protocol-relative and UNC path
   assert.equal(sanitizeImageSrc('//evil.com/tracker.png'), '');
   assert.equal(sanitizeImageSrc('\\\\server\\share\\img.png'), '');
   assert.equal(sanitizeImageSrc('/assets/logo.png'), '/assets/logo.png');
+});
+
+test('renderInlineMarkdown never puts produced tags inside an attribute', () => {
+  const nested = renderInlineMarkdown('![x](![a](#/onerror=document.title=123//))');
+  assert.equal((nested.match(/<[a-z]/g) ?? []).length, 1);
+  assert.doesNotMatch(nested, /<a /);
+  const defs = { r: { url: 'p.png' } };
+  for (const input of ['[a](<https://x.io/p>)', '![<https://x.io>](b.png)', '![![a](b)](c)', '[a](![b](c))', '![<https://x.io>][r]']) {
+    assert.doesNotMatch(renderInlineMarkdown(input, false, defs), /="[^"]*<[a-z]/, input);
+  }
+  assert.equal(
+    renderInlineMarkdown('[![alt](img.png)](u_1.html) [**b**](c*d*)'),
+    '<a href="u_1.html" data-spec-link="true"><img src="img.png" alt="alt" class="spec-inline-img" /></a> <a href="c*d*" data-spec-link="true"><strong>b</strong></a>'
+  );
 });

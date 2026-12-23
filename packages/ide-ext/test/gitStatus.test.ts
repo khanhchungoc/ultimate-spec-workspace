@@ -12,6 +12,7 @@ import {
   hasGitRemote,
   initGitRepo,
   mapRepoChangesToWorkspaceRoot,
+  openRepoScopes,
   parseGitStatusPorcelain,
   resolveGitRepoRoot,
   setGitIdentity,
@@ -291,4 +292,62 @@ test('mapRepoChangesToWorkspaceRoot handles symlinked workspaceRoot inside repoR
   }
 });
 
+test('discard and commit stay inside the opened folder when the repository is larger', async () => {
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitscope-'));
+  const write = (rel: string, text: string) => fs.promises.writeFile(path.join(tmp, rel), text, 'utf8');
+  const read = (rel: string) => fs.promises.readFile(path.join(tmp, rel), 'utf8');
+  try {
+    execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: tmp });
+    await setGitIdentity('git', tmp, 'Test BA', 'ba@local.spec', false);
+    await fs.promises.mkdir(path.join(tmp, 'docs'));
+    await fs.promises.mkdir(path.join(tmp, 'src'));
+    await write('docs/a.md', 'A\n');
+    await write('src/code.ts', 'code\n');
+    execFileSync('git', ['add', '-A'], { cwd: tmp });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: tmp, stdio: 'ignore' });
 
+    const scopes = openRepoScopes([{ repoRoot: tmp, workspaceRoot: path.join(tmp, 'docs') }], tmp);
+    assert.deepEqual(scopes, ['docs']);
+    assert.deepEqual(openRepoScopes([{ repoRoot: tmp, workspaceRoot: tmp }], tmp), ['']);
+
+    await write('src/code.ts', 'work in progress\n');
+    await write('src/new.ts', 'untracked\n');
+    execFileSync('git', ['add', 'src/code.ts'], { cwd: tmp });
+
+    await write('docs/a.md', 'A edited\n');
+    const res = await stageCommitAndPush('git', tmp, 'Update docs', { push: false, scopes: [...scopes, 'missing'] });
+    assert.equal(res.committed, true, res.error);
+    const files = execFileSync('git', ['show', '--name-only', '--format=', 'HEAD'], { cwd: tmp, encoding: 'utf8' });
+    assert.equal(files.trim(), 'docs/a.md');
+
+    await write('docs/a.md', 'A again\n');
+    assert.deepEqual(await discardGitChanges('git', tmp, scopes[0]), { discarded: true });
+    assert.equal(await read('docs/a.md'), 'A edited\n');
+    assert.equal(await read('src/code.ts'), 'work in progress\n');
+    assert.equal(await read('src/new.ts'), 'untracked\n');
+    assert.deepEqual(await getGitWorkingChanges('git', tmp, '', scopes), []);
+    assert.equal((await stageCommitAndPush('git', tmp, 'Nothing', { push: false, scopes })).committed, false);
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('discarding one file does not treat its name as a pattern', async () => {
+  const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sb-gitliteral-'));
+  const file = (rel: string) => path.join(tmp, rel);
+  try {
+    execFileSync('git', ['init'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: tmp });
+    await setGitIdentity('git', tmp, 'Test BA', 'ba@local.spec', false);
+    for (const f of ['n[1].md', 'n1.md']) await fs.promises.writeFile(file(f), 'old\n');
+    execFileSync('git', ['add', '-A'], { cwd: tmp });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: tmp, stdio: 'ignore' });
+    for (const f of ['n[1].md', 'n1.md']) await fs.promises.writeFile(file(f), 'edited\n');
+    assert.deepEqual(await discardGitChanges('git', tmp, 'n[1].md'), { discarded: true });
+    assert.equal(await fs.promises.readFile(file('n[1].md'), 'utf8'), 'old\n');
+    assert.equal(await fs.promises.readFile(file('n1.md'), 'utf8'), 'edited\n');
+  } finally {
+    await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+});

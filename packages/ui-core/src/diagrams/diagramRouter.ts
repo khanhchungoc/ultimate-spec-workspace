@@ -1,4 +1,6 @@
-import { escapeHtml } from '../markdown/renderer.ts';
+import { escapeHtml } from '../markdown/escapeHtml.ts';
+import { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind } from './classifyDiagram.ts';
+export { classifyDiagramEmbed, classifyDiagramFence, type DiagramDescriptor, type DiagramKind };
 import { LruCache } from '../ui/lruCache.ts';
 import {
   attachDiagramInteraction,
@@ -7,7 +9,7 @@ import {
   scaledContentHeight,
   hideUntilReady,
 } from './diagramInteraction.ts';
-import { prepareSandboxedSrcdoc } from './htmlPreview.ts';
+import { connectPreviewFrame, prepareSandboxedSrcdoc, type PreviewFrame } from './htmlPreview.ts';
 import { isUltimateDiagramHtml } from './ultimateDiagram/detectHtml.ts';
 import {
   buildUltimateDiagramHtml,
@@ -15,16 +17,6 @@ import {
   preloadUltimateDiagramRuntime,
   type UltimateDiagramKind,
 } from './ultimateDiagram/renderer.ts';
-
-export type DiagramKind = 'html' | 'mermaid' | 'drawio' | 'bpmn' | 'dmn';
-
-export interface DiagramDescriptor {
-  kind: DiagramKind;
-  source: 'fence' | 'embed';
-  title: string;
-  path?: string;
-  code?: string;
-}
 
 export interface DiagramMountCallbacks {
   onOpenSource?: (relPath: string) => void;
@@ -73,18 +65,6 @@ interface MermaidRuntime {
     container?: Element
   ) => Promise<{ svg: string; bindFunctions?: (el: Element) => void }> | { svg: string };
 }
-
-// Match compound extensions like .drawio.svg before shorter suffixes.
-const EMBED_EXTENSIONS: ReadonlyArray<readonly [string, DiagramKind]> = [
-  ['.drawio.svg', 'drawio'],
-  ['.drawio', 'drawio'],
-  ['.dio', 'drawio'],
-  ['.html', 'html'],
-  ['.mermaid', 'mermaid'],
-  ['.mmd', 'mermaid'],
-  ['.bpmn', 'bpmn'],
-  ['.dmn', 'dmn'],
-];
 
 const KIND_LABELS: Record<DiagramKind, string> = {
   html: 'HTML',
@@ -138,57 +118,6 @@ export function preloadDiagramRuntimes(opts: {
       void preloadUltimateDiagramRuntime(kind);
     }
   }
-}
-
-function stripTargetDecorators(rawTarget: string): string {
-  let target = rawTarget.trim();
-  if (target.startsWith('<') && target.endsWith('>')) {
-    target = target.slice(1, -1).trim();
-  }
-  const titleMatch = target.match(/^(.*?)\s+(?:"[^"]*"|'[^']*')$/);
-  if (titleMatch) {
-    target = titleMatch[1].trim();
-  }
-  return target;
-}
-
-/** Classifies a single-line Markdown image embed into a supported diagram descriptor. */
-export function classifyDiagramEmbed(rawParagraph: string): DiagramDescriptor | null {
-  const trimmed = rawParagraph.trim();
-  const match = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-  if (!match) return null;
-
-  const title = match[1].trim();
-  const path = stripTargetDecorators(match[2]);
-  if (!path) return null;
-
-  const cleanPath = path.split(/[?#]/)[0].toLowerCase();
-  for (const [ext, kind] of EMBED_EXTENSIONS) {
-    if (cleanPath.endsWith(ext)) {
-      return {
-        kind,
-        source: 'embed',
-        title,
-        path,
-      };
-    }
-  }
-
-  return null;
-}
-
-/** Classifies a fenced code block language into a diagram descriptor when supported. */
-export function classifyDiagramFence(lang: string | undefined, value: string): DiagramDescriptor | null {
-  const normalized = (lang ?? '').trim().toLowerCase();
-  if (normalized === 'mermaid' || normalized === 'mmd') {
-    return {
-      kind: 'mermaid',
-      source: 'fence',
-      title: 'Mermaid Diagram',
-      code: value,
-    };
-  }
-  return null;
 }
 
 function getMermaidRuntime(): MermaidRuntime | null {
@@ -788,13 +717,14 @@ function mountHtmlDiagram(
   // Enforce opaque origin sandbox; never include allow-same-origin.
   iframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
   iframe.setAttribute('allow', 'clipboard-write');
-  iframe.srcdoc = prepareDiagramSrcdoc(
+  const frame = connectPreviewFrame(doc, iframe, () => bridge.onLoad());
+  frame.set(prepareDiagramSrcdoc(
     initialContent ?? '',
     doc,
     null,
     !callbacks.standalone,
     isUltimate
-  );
+  ));
   if (!callbacks.standalone) hideUntilReady(iframe);
 
   const fsCtrl = callbacks.standalone ? null : mountFullscreenControl(doc, card, false);
@@ -859,7 +789,6 @@ function mountHtmlDiagram(
     },
     onDirtyChange: (dirty) => currentCallbacks.onDirtyChange?.(dirty),
   });
-  iframe.addEventListener('load', bridge.onLoad);
   const onMessage = bridge.onMessage;
 
   const win = typeof window !== 'undefined' ? window : null;
@@ -880,13 +809,13 @@ function mountHtmlDiagram(
         iframe.style.height = '';
       }
       if (!callbacks.standalone) hideUntilReady(iframe);
-      iframe.srcdoc = prepareDiagramSrcdoc(
+      frame.set(prepareDiagramSrcdoc(
         nextContent,
         doc,
         null,
         !callbacks.standalone,
         nextUltimate
-      );
+      ));
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
@@ -901,7 +830,7 @@ function mountHtmlDiagram(
       interaction.destroy();
       fsCtrl?.destroy();
       win?.removeEventListener('message', onMessage);
-      iframe.removeEventListener('load', bridge.onLoad);
+      frame.destroy();
       iframe.removeEventListener('focus', markIframeInteraction);
       iframe.removeEventListener('pointerdown', markIframeInteraction);
       iframe.srcdoc = '';
@@ -946,6 +875,7 @@ function mountMermaidDiagram(
   let destroyed = false;
   let renderSeq = 0;
   let ultimateIframe: HTMLIFrameElement | null = null;
+  let ultimateFrame: PreviewFrame | null = null;
 
   let scale = DEFAULT_DIAGRAM_ZOOM;
   let appliedScale = 1; // scale last written to the stage (none yet)
@@ -1296,13 +1226,13 @@ function mountMermaidDiagram(
       // Enforce opaque origin sandbox; never include allow-same-origin.
       ultimateIframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
       ultimateIframe.setAttribute('allow', 'clipboard-write');
-      ultimateIframe.addEventListener('load', bridge.onLoad);
+      ultimateFrame = connectPreviewFrame(doc, ultimateIframe, () => bridge.onLoad());
       card.appendChild(ultimateIframe);
     }
     ultimateIframe.setAttribute('data-ultimate-kind', kind);
     hideUntilReady(ultimateIframe);
     const hostBg = win?.getComputedStyle?.(card).getPropertyValue('--sb-bg') ?? '';
-    ultimateIframe.srcdoc = prepareDiagramSrcdoc(html, doc, hostBg, !callbacks.standalone, true);
+    ultimateFrame?.set(prepareDiagramSrcdoc(html, doc, hostBg, !callbacks.standalone, true));
     interaction.sync();
     renderUltimateActions();
   };
@@ -1376,7 +1306,7 @@ function mountMermaidDiagram(
       viewport.removeEventListener('pointerup', onPointerUp);
       viewport.removeEventListener('pointercancel', onPointerUp);
       if (ultimateIframe) {
-        ultimateIframe.removeEventListener('load', bridge.onLoad);
+        ultimateFrame?.destroy();
         ultimateIframe.srcdoc = '';
       }
       renderedSvg = '';

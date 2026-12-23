@@ -25,6 +25,12 @@ export interface LocalHistoryStore {
   list(relativePath: string): Promise<LocalSnapshotInfo[]>;
   getContent(relativePath: string, id: string): Promise<string | null>;
   clear(relativePath: string): Promise<void>;
+  /** The file was deleted: keep its snapshots for the full retention period from now. */
+  retain(relativePath: string): Promise<void>;
+  /** Snapshots follow a renamed or moved file. */
+  move(fromPath: string, toPath: string): Promise<void>;
+  /** Removes histories not written to (or retained) within the retention period. */
+  pruneExpired(): Promise<void>;
   clearAll(): Promise<void>;
   flush(): Promise<void>;
 }
@@ -35,6 +41,7 @@ export interface LocalHistoryStoreOptions {
   maxFileBytes?: number;
   maxCachedFiles?: number;
   maxCachedBytes?: number;
+  maxAgeMs?: number;
   now?: () => number;
 }
 
@@ -43,6 +50,8 @@ const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_CACHED_FILES = 50;
 const DEFAULT_MAX_CACHED_BYTES = 16 * 1024 * 1024;
+/** Same retention as undo history. */
+const DEFAULT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SNAPSHOT_ID_PREFIX = 'local:';
 
 /**
@@ -127,6 +136,7 @@ export function createLocalHistoryStore(
   const maxCachedFiles = Math.max(0, Math.floor(opts?.maxCachedFiles ?? DEFAULT_MAX_CACHED_FILES));
   const maxCachedBytes = Math.max(0, Math.floor(opts?.maxCachedBytes ?? DEFAULT_MAX_CACHED_BYTES));
   const now = opts?.now ?? (() => Date.now());
+  const maxAgeMs = opts?.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
 
   const cache = new Map<string, { entries: LocalSnapshotEntry[]; bytes: number }>();
   let cacheBytes = 0;
@@ -163,10 +173,21 @@ export function createLocalHistoryStore(
 
   const filePathFor = (key: string): string => path.join(dir, keyToFileName(key));
 
+  const removeIfExpired = async (file: string): Promise<boolean> => {
+    try {
+      if (now() - (await fs.promises.stat(file)).mtimeMs <= maxAgeMs) return false;
+      await fs.promises.rm(file, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const readFromDisk = async (key: string): Promise<LocalSnapshotEntry[]> => {
     const cached = getCached(key);
     if (cached) return cached;
     try {
+      if (await removeIfExpired(filePathFor(key))) return [];
       const raw = await fs.promises.readFile(filePathFor(key), 'utf8');
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return [];
@@ -277,6 +298,38 @@ export function createLocalHistoryStore(
           // Ignore missing file.
         }
       });
+    },
+
+    async retain(relativePath: string): Promise<void> {
+      const key = normalizeKey(relativePath);
+      if (!key) return;
+      await enqueue(key, async () => {
+        const at = new Date(now());
+        await fs.promises.utimes(filePathFor(key), at, at).catch(() => undefined);
+      });
+    },
+
+    move(fromPath: string, toPath: string): Promise<void> {
+      const from = normalizeKey(fromPath);
+      const to = normalizeKey(toPath);
+      if (!from || !to || from === to) return Promise.resolve();
+      const before = pendingWrites.get(from);
+      // Queued under the new path, so anything reading it waits for the move.
+      return enqueue(to, async () => {
+        await before?.catch(() => undefined);
+        try {
+          await fs.promises.rename(filePathFor(from), filePathFor(to));
+        } catch {
+          return; // No history for this file.
+        }
+        deleteCached(from);
+        deleteCached(to);
+      });
+    },
+
+    async pruneExpired(): Promise<void> {
+      const names = await fs.promises.readdir(dir).catch(() => []);
+      await Promise.all(names.filter((n) => n.endsWith('.json')).map((n) => removeIfExpired(path.join(dir, n))));
     },
 
     async clearAll(): Promise<void> {

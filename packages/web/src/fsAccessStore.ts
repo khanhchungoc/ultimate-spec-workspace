@@ -23,7 +23,7 @@ export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStor
 
   return {
     name: root.name,
-    async list(dir: string): Promise<FolderEntry[]> {
+    async list(dir: string, opts?: { strict?: boolean }): Promise<FolderEntry[]> {
       const out: FolderEntry[] = [];
       const handle = await dirHandle(dir);
       // `values()` is in every browser with folder access; older TS DOM types lack it.
@@ -36,7 +36,7 @@ export function createFsAccessStore(root: FileSystemDirectoryHandle): FolderStor
         } catch (err) {
           // One unreadable item (online-only placeholder, locked file) ends the iteration:
           // keep what was read. Nothing read at all means the folder itself is unreadable.
-          if (!out.length) throw err;
+          if (!out.length || opts?.strict) throw err;
           break;
         }
       }

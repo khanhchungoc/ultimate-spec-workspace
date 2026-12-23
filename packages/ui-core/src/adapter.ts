@@ -15,6 +15,8 @@ export interface FileTreeNode {
   mtimeMs?: number;
   /** True when the entry is a symbolic link. */
   symlink?: boolean;
+  /** True for a top-level folder of a multi-root workspace (never for an ordinary folder). */
+  workspaceRoot?: boolean;
 }
 
 export interface FileMetadata {
@@ -318,6 +320,8 @@ export interface OpenTabItem {
   active?: boolean;
   /** True when the tab has unsaved edits. */
   dirty?: boolean;
+  /** False when the host cannot close this tab, so no Close button is shown. */
+  canClose?: boolean;
 }
 
 export interface StorageAdapter {
@@ -334,7 +338,8 @@ export interface StorageAdapter {
   getFileInfo?(relativePath: string, docRelativePath?: string): Promise<FileMetadata>;
   openExternal?(relativePath: string, docRelativePath?: string): Promise<void>;
   saveFile(relativePath: string, content: string): Promise<void>;
-  openFile(relativePath: string): Promise<void>;
+  /** `opts` says where to land when the host shows the file in another tab instead of this one. */
+  openFile(relativePath: string, opts?: { headingSlug?: string | null; line?: number }): Promise<void>;
   openInNewTab?(
     relativePath: string,
     headingSlug?: string | null,
@@ -369,7 +374,13 @@ export interface StorageAdapter {
     callback: (
       path: string,
       headingSlug?: string | null,
-      opts?: { compareHead?: boolean; compareBaseText?: string; compareLabel?: string }
+      opts?: {
+        compareHead?: boolean;
+        compareBaseText?: string;
+        compareLabel?: string;
+        /** Set when the open file itself was renamed or moved: its earlier path. Unsaved edits follow it. */
+        movedFrom?: string;
+      }
     ) => void
   ): () => void;
   onThemeChanged?(callback: (theme: 'light' | 'dark') => void): () => void;
@@ -427,7 +438,7 @@ export interface StorageAdapter {
   /** Full-text search across indexed and live workspace files. */
   searchText?(
     query: string,
-    opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string }
+    opts?: { limit?: number; scope?: 'spec' | 'full'; withinPath?: string; signal?: AbortSignal }
   ): Promise<TextHit[]>;
   /** The host's file tree asked to search inside a folder (e.g. VS Code sidebar menu). */
   onSearchInFolder?(callback: (relativePath: string) => void): () => void;
@@ -467,7 +478,13 @@ export interface StorageAdapter {
   /** Clear all locally persisted app data (reviewed copies, undo history, access history, settings, saved folder). */
   clearAllLocalData?(): Promise<void>;
   /** Notify the host when the active file or diagram has unsaved edits (used by IDE hosts on tab close). */
-  dirtyStateChanged?(state: { dirty: boolean; path: string; content: string | null }): void;
+  dirtyStateChanged?(state: {
+    dirty: boolean;
+    path: string;
+    content: string | null;
+    /** The disk version `content` was edited from, so a late save can detect outside changes. */
+    baseText: string | null;
+  }): void;
   /** Save a standalone exported HTML review document (native Save dialog in IDE, download in browser). */
   exportHtmlFile?(suggestedFileName: string, html: string): Promise<boolean>;
   /** Pick a previously exported HTML file to import review comments from. */

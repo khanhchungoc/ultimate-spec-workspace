@@ -63,6 +63,7 @@ Supported elements (from the `WireMD` engine):
 - Split buttons and dropdown separators inside brackets (for example `[Jump Now |v]`, `[ Pilot |v ]`).
 - Nested tag chips inside brackets (for example `[ [Hoverboard x] [Jacket x] + Add... ]`).
 - Pill toggles (`[  |O]`, `[O|  ]`, and parenthesized toggles of length 5 or more such as `( O )`).
+- Status and count pills: a tight `(Active)` or `(3)` of up to 20 characters at a cell edge or with 2 or more spaces on each side. A number that touches a control, such as `(3) [Inbox]`, is also a pill. Inline prose, field icon words such as `(eye)`, and amounts such as `(1,234.50)` stay text.
 - Radio buttons (`( )`, `(o)`, `(O)`, `(*)`).
 - Range sliders and audio scrubbers (`├───●───┤`, `[====(O)----]`, `[---o--]`).
 - Horizontal progress bars (ASCII `[====--]`, `[========]` and Unicode `████░░`).

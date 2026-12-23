@@ -243,6 +243,15 @@ export function getDocumentNonce(doc: Document | null | undefined): string | und
 }
 
 /**
+ * False only when the host window knows there was no recent click or key press: framed page
+ * scripts must not copy or open links on their own. True where the browser lacks the API.
+ */
+export function hasUserActivation(win?: Window | null): boolean {
+  const activation = (win?.navigator ?? globalThis.navigator)?.userActivation;
+  return !activation || activation.isActive;
+}
+
+/**
  * Style that paints the diagram canvas with the host editor background, so the
  * preview sits on the page like the rest of the document instead of in a second box.
  */
@@ -850,7 +859,9 @@ export function attachDiagramInteraction(
           // Frame gone.
         }
       };
-      if (kind === 'text' && typeof text === 'string') {
+      if (!hasUserActivation(win)) {
+        replyCopy(false, 'Copy requires a click in the diagram');
+      } else if (kind === 'text' && typeof text === 'string') {
         const task = options?.onCopyText
           ? Promise.resolve(options.onCopyText(text))
           : typeof navigator !== 'undefined' && navigator.clipboard?.writeText

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   escapeJsonForScriptTag,
+  EXPORT_GENERATOR_ID,
   formatAuthoredText,
   parseAuthoredText,
 } from '../src/export/exportTypes.ts';
@@ -12,6 +13,7 @@ import {
   extractExportPayloadFromHtml,
   formatImportedCommentsForChat,
   planHtmlCommentImport,
+  rebuildHtmlCommentImport,
 } from '../src/export/htmlCommentImport.ts';
 import { parseSpecBlocks } from '../src/markdown/parser.ts';
 import { extractDocumentComments } from '../src/markdown/comments.ts';
@@ -308,4 +310,76 @@ test('extractExportPayloadFromHtml normalizes short IDs and drops invalid target
 
   const plan2 = planHtmlCommentImport(applied.markdown, reviewed);
   assert.equal(plan2.hasChanges, false);
+});
+
+test('rebuildHtmlCommentImport follows moved lines and refuses when the comments no longer match', () => {
+  const payload: Parameters<typeof planHtmlCommentImport>[1] = {
+    version: 1,
+    generator: EXPORT_GENERATOR_ID,
+    sourcePath: 'spec.md',
+    sourceFileName: 'spec.md',
+    docTitle: 'Spec',
+    docFingerprint: '',
+    exportedAt: '',
+    comments: [
+      {
+        id: 'c-imported-0001',
+        status: 'open',
+        text: 'Which key?',
+        replies: [],
+        target: { kind: 'text', quote: 'idempotency key' },
+      },
+    ],
+  };
+  const shown = planHtmlCommentImport(SAMPLE_MD, payload);
+  const edited = `Added while the dialog was open.\n\n${SAMPLE_MD}`;
+  const fresh = rebuildHtmlCommentImport(shown, edited, payload);
+  assert.ok(fresh);
+  assert.equal(fresh.newComments[0].targetBlockStartLine, shown.newComments[0].targetBlockStartLine + 2);
+  const applied = applyHtmlCommentImport(edited, fresh).markdown;
+  assert.match(applied, /Which key\?[^\n]*\n+Retrying a failed payment/);
+  // Already imported meanwhile, or the quoted text removed.
+  assert.equal(rebuildHtmlCommentImport(shown, applied, payload), null);
+  assert.equal(rebuildHtmlCommentImport(shown, SAMPLE_MD.replace('idempotency key', 'token'), payload), null);
+});
+
+test('exportMarkdownToHtml locks the page with a nonce CSP that covers the viewer and diagram scripts', async () => {
+  const res = await exportMarkdownToHtml({
+    markdown: '# Doc\n\n![x](![a](#/onerror=document.title=123//))\n\n![Flow](./flow.html)\n',
+    sourcePath: 'specs/doc.md',
+    readLinkedFile: async () => '<html><body><script>window.tail="</body>"</script></body></html>',
+  });
+  const csp = res.html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
+  const nonce = csp.match(/script-src 'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce, 'script nonce');
+  assert.match(csp, /default-src 'none'/);
+  assert.doesNotMatch(csp.match(/script-src[^;]*/)![0], /unsafe-inline/);
+  assert.ok(res.html.includes(`<script nonce="${nonce}">`), 'viewer script');
+  const srcdoc = res.html.match(/srcdoc="([^"]+)"/)![1].replace(/&quot;/g, '"');
+  assert.ok(srcdoc.includes('window.tail="</body>"</script>'), 'a </body> inside a script stays intact');
+  assert.equal(srcdoc.match(/<script/g)!.length, srcdoc.split(`<script nonce="${nonce}">`).length - 1);
+});
+
+test('exportMarkdownToHtml sanitises block HTML, but not diagram frames, where a DOM exists', async () => {
+  const { default: DOMPurify } = await import('dompurify');
+  const seen: string[] = [];
+  const purify = DOMPurify as unknown as { sanitize?: (html: string) => string };
+  const original = purify.sanitize;
+  purify.sanitize = (html) => {
+    seen.push(html);
+    return html;
+  };
+  (globalThis as { window?: unknown }).window = {};
+  try {
+    await exportMarkdownToHtml({
+      markdown: 'Hello\n\n![Flow](./flow.html)\n',
+      sourcePath: 'specs/doc.md',
+      readLinkedFile: async () => '<p>d</p>',
+    });
+  } finally {
+    purify.sanitize = original;
+    delete (globalThis as { window?: unknown }).window;
+  }
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /Hello/);
 });

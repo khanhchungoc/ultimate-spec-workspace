@@ -132,3 +132,52 @@ test('switchToTab focuses and closeTab closes a live opened window handle', () =
   assert.equal(tabs.getTabs().length, 1);
   tabs.destroy();
 });
+
+test('a sibling unsaved marker shows on a path this tab also lists, and leaving a file clears only its own', () => {
+  const createChannel = makeFakeBus();
+  const tabA = createWebOpenTabs({ onNavigate: () => undefined, createChannel });
+  tabA.setActivePath('a.md');
+  let changes = 0;
+  tabA.onChanged(() => changes++);
+  const tabB = createWebOpenTabs({ onNavigate: () => undefined, createChannel });
+  tabB.setActivePath('a.md');
+  tabB.setDirty('a.md', true);
+  assert.ok(changes > 0);
+  assert.equal(tabA.getTabs().length, 1);
+  assert.equal(tabA.getTabs()[0]?.dirty, true);
+  tabB.setDirty('a.md', false);
+  assert.equal(tabA.getTabs()[0]?.dirty, false);
+
+  tabA.setDirty('a.md', true);
+  tabA.setActivePath('b.md');
+  tabA.setDirty('b.md', true);
+  tabA.setDirty('a.md', false);
+  assert.deepEqual(tabA.getTabs().map((t) => t.dirty), [false, true]);
+  tabA.destroy();
+  tabB.destroy();
+});
+
+test('closing another browser tab is not faked; malformed messages are ignored', () => {
+  const createChannel = makeFakeBus();
+  const notices: string[] = [];
+  const tabs = createWebOpenTabs({ onNavigate: () => undefined, createChannel, onNotice: (m) => notices.push(m) });
+  const reviewed: string[] = [];
+  tabs.onReviewed((p) => reviewed.push(p));
+  const other = createChannel();
+  other.postMessage(null);
+  other.postMessage({ type: 'state', tab: { id: 1, path: 'x.md' } });
+  other.postMessage({ type: 'state', tab: { id: 'o', path: { toString: 1 } } });
+  other.postMessage({ type: 'other', tab: { id: 'o', path: 'x.md' } });
+  other.postMessage({ type: 'reviewed', path: 5 });
+  assert.equal(tabs.getTabs().length, 0);
+  assert.deepEqual(reviewed, []);
+
+  other.postMessage({ type: 'state', tab: { id: 'o', path: 'x.md', dirty: false } });
+  other.postMessage({ type: 'reviewed', path: 'x.md' });
+  assert.deepEqual(reviewed, ['x.md']);
+  assert.equal(tabs.getTabs()[0]?.title, 'x.md (other tab)');
+  tabs.closeTab('remote:o');
+  assert.equal(notices.length, 1);
+  assert.equal(tabs.getTabs().length, 1);
+  tabs.destroy();
+});

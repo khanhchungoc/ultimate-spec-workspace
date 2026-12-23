@@ -747,6 +747,15 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   display: none;
 }
 
+#sb-save-btn.primary.is-weak-accent {
+  background: var(--sb-fg);
+  color: var(--sb-bg);
+}
+
+#sb-save-btn.primary.is-weak-accent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-fg) 85%, var(--sb-bg));
+}
+
 #sb-cancel-btn {
   border-color: transparent;
   color: var(--sb-secondary);
@@ -2797,6 +2806,10 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
+}
+
+.sb-more-menu-item[hidden] {
+  display: none;
 }
 
 .sb-more-menu-item:hover,

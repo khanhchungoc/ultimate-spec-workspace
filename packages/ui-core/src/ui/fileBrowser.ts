@@ -1080,9 +1080,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   /** Syncs activity markers in place on visible rows. */
   function updateActivityUi() {
     host.onActivityChange?.();
-    treeEl
-      .querySelectorAll<HTMLElement>(
-        '.sb-tree-item[data-open-path], .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+    [treeEl, splitTreeEl]
+      .flatMap((pane) =>
+        Array.from(
+          pane.querySelectorAll<HTMLElement>(
+            '.sb-tree-item[data-open-path], .sb-tree-dir[data-toggle-dir], .sb-tree-item[data-dismiss-deleted]'
+          )
+        )
       )
       .forEach((node) => {
         const isDir = node.dataset.toggleDir !== undefined;
@@ -1421,6 +1425,20 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
 
   const renderedDirNodes = new Map<string, { node: FileTreeNode; depth: number }>();
 
+  /** Folder rows drawn in the split pane (depths are relative to its folder). */
+  const splitDirNodes = new Map<string, { node: FileTreeNode; depth: number }>();
+  /** Set while rows for the split pane are built: it is always a plain folder view, never the Changes tree. */
+  let renderingSplit = false;
+
+  function renderForSplit<T>(build: () => T): T {
+    renderingSplit = true;
+    try {
+      return build();
+    } finally {
+      renderingSplit = false;
+    }
+  }
+
   function renderTreeNode(
     n: FileTreeNode,
     filter: string,
@@ -1432,7 +1450,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const q = filter.trim();
     if (n.kind === 'dir') {
       renderedMaxDepth = Math.max(renderedMaxDepth, depth);
-      renderedDirNodes.set(n.path, { node: n, depth });
+      (renderingSplit ? splitDirNodes : renderedDirNodes).set(n.path, { node: n, depth });
+      const inChangesTree = changesOnly && !renderingSplit;
       let isCollapsed: boolean;
       let childrenHtml = '';
       let isDirMatched = false;
@@ -1450,11 +1469,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           }
         }
       } else {
-        isCollapsed = changesOnly
+        isCollapsed = inChangesTree
           ? changesCollapsedDirs.has(n.path)
           : isTreeDirCollapsed(n.path, expandedDirs, '');
         // Rows under closed folders are never shown: skip building them (big trees redraw fast).
-        if (!isCollapsed && n.lazy && !changesOnly) loadLazyDir(n.path);
+        if (!isCollapsed && n.lazy && !inChangesTree) loadLazyDir(n.path);
         childrenHtml = isCollapsed ? '' : renderTree(n.children ?? [], '', depth + 1, n.path, activeParentDir);
       }
       const isActiveParent = Boolean(activeParentDir) && n.path === activeParentDir;
@@ -1478,7 +1497,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         review.active && host.onAddFileNote ? 'Press N to add a note on this folder' : '',
       ]);
       const dirHoverActions = hoverActionsHtml(discardBtnHtml(n.path, true) + copyPathBtnHtml(n.path, true));
-      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}" style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, isDirMatched ? filter : undefined)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + dirHoverActions + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
+      const rootAttr = n.workspaceRoot ? ' data-workspace-root="1"' : '';
+      return `<div class="sb-tree-item sb-tree-dir${activeParentCls}${symlinkCls}${dirMarker.cls}${dirManage.cls}" role="button" tabindex="0" aria-expanded="${String(!isCollapsed)}"${dirTitle}${dirManage.attrs} data-toggle-dir="${escapeHtml(n.path)}"${rootAttr} style="--sb-depth:${depth}">${folderIcon}<span class="sb-tree-item-label">${treeLabelHtml(n.name, isDirMatched ? filter : undefined)}</span>${symlinkIcon}${badgesHtml(timeMeta.badgeHtml + dirHoverActions + reviewCountHtml(n.path, true) + reviewAddBtnHtml(n.path, true) + dirMarker.html)}</div>${childrenWrap}`;
     }
     renderedMaxDepth = Math.max(renderedMaxDepth, depth);
     const isActive = n.path === activePath;
@@ -1516,7 +1536,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     matchedDirs?: ReadonlySet<string>
   ): string {
     const q = filter.trim();
-    if (q || changesOnly) {
+    if (q || (changesOnly && !renderingSplit)) {
       return nodes.map((n) => renderTreeNode(n, filter, depth, false, activeParentDir, matchedDirs)).join('');
     }
     const visible: FileTreeNode[] = [];
@@ -1527,15 +1547,15 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
     const visibleHtml = visible.map((n) => renderTreeNode(n, filter, depth, false, activeParentDir, matchedDirs)).join('');
     if (!hidden.length) return visibleHtml;
-    const isHiddenShown = shownHiddenDirs.has(parentPath);
+    const isHiddenShown = (renderingSplit ? splitShownHiddenDirs : shownHiddenDirs).has(parentPath);
     const toggleHtml = `<div class="sb-tree-item sb-tree-hidden-toggle" role="button" tabindex="0" aria-expanded="${String(isHiddenShown)}" data-toggle-hidden="${escapeHtml(parentPath)}" style="--sb-depth:${depth}">${treeChevronHtml(isHiddenShown)}<span class="sb-tree-item-label">${treeLabelHtml('(show hidden)')}</span></div>`;
     if (!isHiddenShown) return visibleHtml + toggleHtml;
     const hiddenHtml = hidden.map((n) => renderTreeNode(n, filter, depth + 1, false, activeParentDir, matchedDirs)).join('');
     return `${visibleHtml}${toggleHtml}<div class="sb-tree-children sb-tree-hidden-children" data-hidden-children="${escapeHtml(parentPath)}" style="--sb-depth:${depth}">${hiddenHtml}</div>`;
   }
 
-  function findDirEl(dirPath: string): HTMLElement | undefined {
-    return Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-dir')).find(
+  function findDirEl(dirPath: string, pane: HTMLElement = treeEl): HTMLElement | undefined {
+    return Array.from(pane.querySelectorAll<HTMLElement>('.sb-tree-dir')).find(
       (node) => node.dataset.toggleDir === dirPath
     );
   }
@@ -1887,15 +1907,26 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     }
   }
 
-  function render(expandedDirPath?: string) {
-    // While a name is typed in the list, wait: re-rendering would drop it (it re-renders when done).
-    if (manage?.isEditing()) return;
-    // Keep keyboard focus on the same row across the redraw (shortcuts act on the focused row).
-    const focused = treeEl.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
+  /** Keep keyboard focus on the same row across a redraw (shortcuts act on the focused row). */
+  function keepRowFocus(pane: HTMLElement): () => void {
+    const focused = pane.contains(doc.activeElement) ? (doc.activeElement as HTMLElement) : null;
+    if (!focused) return () => {};
     const focusKeys = ['toggleDir', 'openPath', 'dismissDeleted', 'toggleHidden'] as const;
     const focusKeyOf = (node: HTMLElement) =>
       focusKeys.map((k) => (node.dataset[k] !== undefined ? `1:${node.dataset[k]}` : '0')).join('\u0000');
-    const focusKey = focused ? focusKeyOf(focused) : null;
+    const focusKey = focusKeyOf(focused);
+    return () => {
+      const again = Array.from(pane.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
+        (node) => focusKeyOf(node) === focusKey
+      );
+      again?.focus({ preventScroll: true });
+    };
+  }
+
+  function render(expandedDirPath?: string) {
+    // While a name is typed in the list, wait: re-rendering would drop it (it re-renders when done).
+    if (manage?.isEditing()) return;
+    const restoreFocus = keepRowFocus(treeEl);
     const activeQ = activeFilterQuery();
     let searchResult: TreeSearchResult | null = null;
     // Same indent step whether folders are open or closed (rows under closed folders are not built).
@@ -2114,12 +2145,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     lastRenderedFilter = activeQ;
     lastSearchResult = searchResult;
     syncFilterNote(searchResult);
-    if (focusKey !== null) {
-      const again = Array.from(treeEl.querySelectorAll<HTMLElement>('.sb-tree-item')).find(
-        (node) => focusKeyOf(node) === focusKey
-      );
-      again?.focus({ preventScroll: true });
-    }
+    restoreFocus();
     if (expandedDirPath) {
       const childrenEl = treeEl.querySelector(
         `.sb-tree-children[data-dir-children="${CSS.escape(expandedDirPath)}"]`
@@ -2176,7 +2202,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       : '';
 
     const renderCrumb = (item: { name: string; path: string; isLast: boolean; title?: string }, extraClass = '') =>
-      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}" data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
+      `<button type="button" class="sb-fb-drill-crumb${item.isLast ? ' is-current' : ''}${extraClass}"${findDirNode(cachedTree, item.path)?.workspaceRoot ? ' data-workspace-root="1"' : ''} data-drill-nav="${escapeHtml(item.path)}" data-drill-drop-dir="${escapeHtml(item.path)}" title="${escapeHtml(item.title ?? item.path)}">${escapeHtml(item.name)}</button>`;
     const sepHtml = `<span class="sb-fb-drill-sep" aria-hidden="true">›</span>`;
 
     if (segments.length <= 1) {
@@ -2277,10 +2303,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function renderSplitPane() {
     if (splitBrowseDir === null) return;
     if (cachedTree.length === 0) return;
+    if (manage?.isEditing()) return;
     const resolved = resolveExistingDir(cachedTree, splitBrowseDir);
     splitBrowseDir = resolved.dir;
     const activeParentDir = activePath.includes('/') ? activePath.slice(0, activePath.lastIndexOf('/')) : '';
-    const html = buildFolderDrillViewHtml({
+    splitDirNodes.clear();
+    const html = renderForSplit(() => buildFolderDrillViewHtml({
       nodes: cachedTree,
       dir: resolved.dir,
       dirNode: resolved.dirNode,
@@ -2294,12 +2322,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       setSegmentCount: (n) => {
         splitSegmentCount = n;
       },
-    });
+    }));
+    const restoreFocus = keepRowFocus(splitTreeEl);
     const prevScrollTop = splitTreeEl.scrollTop;
     splitTreeEl.innerHTML = `<div class="sb-tree-inner">${html}</div>`;
     if (splitTreeEl.scrollTop !== prevScrollTop) splitTreeEl.scrollTop = prevScrollTop;
     fitSplitCrumbs();
     syncMiddleTruncation(splitTreeEl);
+    restoreFocus();
     splitTreeScrollbar?.sync();
     updateSplitBreadcrumb();
   }
@@ -2431,6 +2461,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
           lastStickyKey = '';
           updateSticky();
           treeScrollbar?.sync();
+          renderSplitPane();
         } else {
           render();
         }
@@ -2532,8 +2563,58 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (chevronHost) chevronHost.innerHTML = iconSvg(expanded ? 'chevron-down' : 'chevron-right', TREE_ICON);
   }
 
-  function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null) {
-    const activeQ = activeFilterQuery();
+  /** Draw a folder's rows under its row, in the main tree or the split pane. */
+  function insertDirChildren(
+    dirRow: HTMLElement,
+    dirPath: string,
+    entry: { node: FileTreeNode; depth: number },
+    inSplit: boolean
+  ): HTMLElement {
+    setDirRowExpanded(dirRow, true);
+    const existingNext = dirRow.nextElementSibling as HTMLElement | null;
+    if (existingNext?.classList.contains('sb-tree-children') && existingNext.dataset.dirChildren === dirPath) {
+      existingNext.remove();
+    }
+    if (entry.node.lazy && (inSplit || !changesOnly)) loadLazyDir(dirPath);
+    const build = () =>
+      entry.node.lazy ? '' : renderTree(entry.node.children ?? [], '', entry.depth + 1, dirPath);
+    const childrenEl = doc.createElement('div');
+    childrenEl.className = 'sb-tree-children';
+    childrenEl.setAttribute('data-dir-children', dirPath);
+    childrenEl.style.setProperty('--sb-depth', String(entry.depth));
+    childrenEl.innerHTML = inSplit ? renderForSplit(build) : build();
+    dirRow.after(childrenEl);
+    applyIndent();
+    syncMiddleTruncation(childrenEl);
+    return childrenEl;
+  }
+
+  /** A folder was opened or closed in one pane: show the same state in the other one. */
+  function mirrorDirState(dirPath: string, intoSplit: boolean) {
+    // The main tree only follows `expandedDirs` outside the Changes and filtered views.
+    if (intoSplit ? splitBrowseDir === null : changesOnly || activeFilterQuery()) return;
+    if (manage?.isEditing()) return;
+    const pane = intoSplit ? splitTreeEl : treeEl;
+    const dirRow = findDirEl(dirPath, pane);
+    if (!dirRow) return;
+    const entry = (intoSplit ? splitDirNodes : renderedDirNodes).get(dirPath);
+    if (!expandedDirs.has(dirPath)) {
+      setDirRowExpanded(dirRow, false);
+      const childrenEl = pane.querySelector(
+        `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
+      ) as HTMLElement | null;
+      if (childrenEl && typeof childrenEl.remove === 'function') childrenEl.remove();
+    } else if (entry && typeof dirRow.after === 'function') {
+      insertDirChildren(dirRow, dirPath, entry, intoSplit);
+    } else if (intoSplit) {
+      renderSplitPane();
+    } else {
+      render();
+    }
+  }
+
+  function toggleFolderNode(dirPath: string, dirEl?: HTMLElement | null, inSplit = false) {
+    const activeQ = inSplit ? '' : activeFilterQuery();
     if (activeQ) {
       const renderedEntry = renderedDirNodes.get(dirPath);
       const hasFilteredChildren = (renderedEntry?.node.children?.length ?? 0) > 0;
@@ -2547,12 +2628,23 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       render();
       return;
     }
-    const inChangesTree = changesOnly;
+    const inChangesTree = changesOnly && !inSplit;
+    const pane = inSplit ? splitTreeEl : treeEl;
+    const syncScrollUi = () => {
+      if (inSplit) {
+        updateSplitBreadcrumb();
+        splitTreeScrollbar?.sync();
+      } else {
+        lastStickyKey = '';
+        updateSticky();
+        treeScrollbar?.sync();
+      }
+    };
     const expanding = inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath);
-    const targetDirEl = dirEl ?? findDirEl(dirPath);
+    const targetDirEl = dirEl ?? findDirEl(dirPath, pane);
     if (expanding) {
       const anchorTopBefore = targetDirEl
-        ? targetDirEl.getBoundingClientRect().top - treeEl.getBoundingClientRect().top
+        ? targetDirEl.getBoundingClientRect().top - pane.getBoundingClientRect().top
         : null;
       if (inChangesTree) {
         changesCollapsedDirs.delete(dirPath);
@@ -2561,52 +2653,32 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         persistExpandedDirs();
         updateCollapseAllButton();
       }
-      const renderedEntry = renderedDirNodes.get(dirPath);
+      const renderedEntry = (inSplit ? splitDirNodes : renderedDirNodes).get(dirPath);
       const canIncrementalExpand =
         !manage?.isEditing() &&
         Boolean(renderedEntry) &&
-        Boolean(targetDirEl && treeEl.contains(targetDirEl)) &&
+        Boolean(targetDirEl && pane.contains(targetDirEl)) &&
         typeof targetDirEl?.after === 'function';
       if (canIncrementalExpand && renderedEntry && targetDirEl) {
-        setDirRowExpanded(targetDirEl, true);
-        const existingNext = targetDirEl.nextElementSibling as HTMLElement | null;
-        if (existingNext?.classList.contains('sb-tree-children') && existingNext.dataset.dirChildren === dirPath) {
-          existingNext.remove();
-        }
-        if (renderedEntry.node.lazy && !changesOnly) loadLazyDir(dirPath);
-        const childrenHtml = renderedEntry.node.lazy
-          ? ''
-          : renderTree(renderedEntry.node.children ?? [], '', renderedEntry.depth + 1, dirPath);
-        const childrenEl = doc.createElement('div');
-        childrenEl.className = 'sb-tree-children';
-        childrenEl.setAttribute('data-dir-children', dirPath);
-        childrenEl.style.setProperty('--sb-depth', String(renderedEntry.depth));
-        childrenEl.innerHTML = childrenHtml;
-        targetDirEl.after(childrenEl);
-        applyIndent();
-        syncMiddleTruncation(childrenEl);
-        animateFolderExpand(childrenEl, {
-          onComplete: () => {
-            updateSticky();
-            treeScrollbar?.sync();
-          },
-        });
-        lastStickyKey = '';
-        updateSticky();
-        treeScrollbar?.sync();
+        const childrenEl = insertDirChildren(targetDirEl, dirPath, renderedEntry, inSplit);
+        animateFolderExpand(childrenEl, { onComplete: syncScrollUi });
+        syncScrollUi();
+      } else if (inSplit) {
+        renderSplitPane();
       } else {
         render(dirPath);
       }
+      if (!inChangesTree) mirrorDirState(dirPath, !inSplit);
       if (anchorTopBefore !== null) {
-        const afterEl = canIncrementalExpand && targetDirEl && treeEl.contains(targetDirEl)
+        const afterEl = canIncrementalExpand && targetDirEl && pane.contains(targetDirEl)
           ? targetDirEl
-          : findDirEl(dirPath);
+          : findDirEl(dirPath, pane);
         if (afterEl) {
           const delta =
-            afterEl.getBoundingClientRect().top - treeEl.getBoundingClientRect().top - anchorTopBefore;
+            afterEl.getBoundingClientRect().top - pane.getBoundingClientRect().top - anchorTopBefore;
           if (Math.abs(delta) > 0.5) {
-            treeEl.scrollTop += delta;
-            updateSticky();
+            pane.scrollTop += delta;
+            syncScrollUi();
           }
         }
       }
@@ -2622,17 +2694,18 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (targetDirEl) {
       setDirRowExpanded(targetDirEl, false);
     }
-    const childrenEl = treeEl.querySelector(
+    if (!inChangesTree) mirrorDirState(dirPath, !inSplit);
+    const childrenEl = pane.querySelector(
       `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
     ) as HTMLElement | null;
-    pinScrollBeforeCollapse(childrenEl);
+    if (!inSplit) pinScrollBeforeCollapse(childrenEl);
     animateFolderCollapse(childrenEl, () => {
       if (inChangesTree ? changesCollapsedDirs.has(dirPath) : !expandedDirs.has(dirPath)) {
-        if (childrenEl && treeEl.contains(childrenEl) && typeof childrenEl.remove === 'function') {
+        if (childrenEl && pane.contains(childrenEl) && typeof childrenEl.remove === 'function') {
           childrenEl.remove();
-          lastStickyKey = '';
-          updateSticky();
-          treeScrollbar?.sync();
+          syncScrollUi();
+        } else if (inSplit) {
+          renderSplitPane();
         } else {
           render();
         }
@@ -2872,6 +2945,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   });
 
   function activateSplitFromEvent(rawTarget: HTMLElement): boolean {
+    if (dismissDeletedRow(rawTarget)) return true;
     if (rawTarget.closest('[data-split-close]')) {
       closeSplitFolder();
       return true;
@@ -2902,72 +2976,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (dirTarget?.dataset.toggleDir) {
       const dirPath = dirTarget.dataset.toggleDir;
       splitDirDblClick.recordClick(dirPath);
-      const expanding = !expandedDirs.has(dirPath);
-      const anchorTopBefore = dirTarget.getBoundingClientRect
-        ? dirTarget.getBoundingClientRect().top - splitTreeEl.getBoundingClientRect().top
-        : null;
-      if (expanding) {
-        expandedDirs.add(dirPath);
-        persistExpandedDirs();
-        updateCollapseAllButton();
-        const renderedEntry = renderedDirNodes.get(dirPath);
-        if (renderedEntry && splitTreeEl.contains(dirTarget) && typeof dirTarget.after === 'function') {
-          setDirRowExpanded(dirTarget, true);
-          const existingNext = dirTarget.nextElementSibling as HTMLElement | null;
-          if (existingNext?.classList.contains('sb-tree-children') && existingNext.dataset.dirChildren === dirPath) {
-            existingNext.remove();
-          }
-          if (renderedEntry.node.lazy) loadLazyDir(dirPath);
-          const childrenHtml = renderedEntry.node.lazy
-            ? ''
-            : renderTree(renderedEntry.node.children ?? [], '', renderedEntry.depth + 1, dirPath);
-          const childrenEl = doc.createElement('div');
-          childrenEl.className = 'sb-tree-children';
-          childrenEl.setAttribute('data-dir-children', dirPath);
-          childrenEl.style.setProperty('--sb-depth', String(renderedEntry.depth));
-          childrenEl.innerHTML = childrenHtml;
-          dirTarget.after(childrenEl);
-          applyIndent();
-          syncMiddleTruncation(childrenEl);
-          animateFolderExpand(childrenEl, {
-            onComplete: () => {
-              updateSplitBreadcrumb();
-              splitTreeScrollbar?.sync();
-            },
-          });
-          updateSplitBreadcrumb();
-          splitTreeScrollbar?.sync();
-        } else {
-          renderSplitPane();
-        }
-        if (anchorTopBefore !== null && splitTreeEl.contains(dirTarget)) {
-          const delta =
-            dirTarget.getBoundingClientRect().top - splitTreeEl.getBoundingClientRect().top - anchorTopBefore;
-          if (Math.abs(delta) > 0.5) {
-            splitTreeEl.scrollTop += delta;
-            updateSplitBreadcrumb();
-          }
-        }
-      } else {
-        expandedDirs.delete(dirPath);
-        persistExpandedDirs();
-        updateCollapseAllButton();
-        setDirRowExpanded(dirTarget, false);
-        const childrenEl = splitTreeEl.querySelector(
-          `.sb-tree-children[data-dir-children="${CSS.escape(dirPath)}"]`
-        ) as HTMLElement | null;
-        if (childrenEl && typeof childrenEl.remove === 'function') {
-          animateFolderCollapse(childrenEl, () => {
-            if (!expandedDirs.has(dirPath)) {
-              childrenEl.remove();
-              updateSplitBreadcrumb();
-              splitTreeScrollbar?.sync();
-            }
-          });
-        } else {
-          renderSplitPane();
-        }
-      }
+      toggleFolderNode(dirPath, dirTarget, true);
       return true;
     }
     const fileTarget = rawTarget.closest('[data-open-path]') as HTMLElement | null;
@@ -2982,7 +2991,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   splitTreeEl.addEventListener('click', (e) => {
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget) return;
-    if (handleCopyMdClick(e)) return;
+    if (handleRowClick(e)) return;
     if (activateSplitFromEvent(rawTarget)) return;
     if (rawTarget.closest('.sb-fb-drill-bar') && !rawTarget.closest('button')) {
       toggleSplitCollapsed();
@@ -3069,7 +3078,9 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   splitTreeEl.addEventListener('keydown', (e) => {
     const rawTarget = e.target as HTMLElement | null;
     if (!rawTarget) return;
-    if (e.key === 'Backspace' && !rawTarget.closest('input')) {
+    if (handleNoteKey(e)) return;
+    // Ctrl/Cmd+Backspace is a delete shortcut (file management), not "back".
+    if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !rawTarget.closest('input')) {
       e.preventDefault();
       e.stopPropagation();
       stepSplitBack();
@@ -3082,6 +3093,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         e.stopPropagation();
       }
     }
+  });
+
+  // Tabbing onto a row selects it, so Delete, F2 and cut act on what has focus.
+  splitTreeEl.addEventListener('keyup', (e) => {
+    if (e.key === 'Tab') manage?.selectRow(e.target);
   });
 
   let splitDrag: { id: number; startY: number; startH: number; avail: number } | null = null;
@@ -3306,6 +3322,31 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     return true;
   }
 
+  /** Row buttons and selection clicks, the same in both panes: true when nothing else should happen. */
+  function handleRowClick(e: MouseEvent): boolean {
+    if (handleDiscardClick(e)) return true;
+    if (handleCopyMdClick(e)) return true;
+    const noteBtn = (e.target as HTMLElement).closest('[data-add-file-note]') as HTMLElement | null;
+    if (noteBtn?.dataset.addFileNote) {
+      e.stopPropagation();
+      requestFileNote(noteBtn.dataset.addFileNote, noteBtn.closest('.sb-tree-item') ?? noteBtn);
+      return true;
+    }
+    return manage?.handleClick(e) ?? false;
+  }
+
+  /** "N" on a focused row adds a review note to that file or folder. */
+  function handleNoteKey(e: KeyboardEvent): boolean {
+    if (!review.active || !host.onAddFileNote) return false;
+    if (e.key.toLowerCase() !== 'n' || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path], .sb-tree-item[data-toggle-dir]') as HTMLElement | null;
+    const targetPath = row?.dataset.openPath || row?.dataset.toggleDir;
+    if (!row || !targetPath) return false;
+    e.preventDefault();
+    requestFileNote(targetPath, row);
+    return true;
+  }
+
   treeEl.addEventListener('click', (e) => {
     const rawTarget = e.target as HTMLElement;
     const repoToggleBtn = rawTarget.closest('[data-repo-toggle]') as HTMLElement | null;
@@ -3329,27 +3370,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       runDiscardChanges(undefined, repoDiscardBtn.dataset.repoDiscard, repoDiscardBtn.dataset.repoName);
       return;
     }
-    if (handleDiscardClick(e)) return;
-    if (handleCopyMdClick(e)) return;
-    const noteBtn = rawTarget.closest('[data-add-file-note]') as HTMLElement | null;
-    if (noteBtn?.dataset.addFileNote) {
-      e.stopPropagation();
-      requestFileNote(noteBtn.dataset.addFileNote, noteBtn.closest('.sb-tree-item') ?? noteBtn);
-      return;
-    }
-    if (manage?.handleClick(e)) return;
+    if (handleRowClick(e)) return;
     activateFromEvent(rawTarget);
   });
   treeEl.addEventListener('keydown', (e) => {
-    if (review.active && host.onAddFileNote && e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const row = (e.target as HTMLElement).closest('.sb-tree-item[data-open-path], .sb-tree-item[data-toggle-dir]') as HTMLElement | null;
-      const targetPath = row?.dataset.openPath || row?.dataset.toggleDir;
-      if (row && targetPath) {
-        e.preventDefault();
-        requestFileNote(targetPath, row);
-        return;
-      }
-    }
+    if (handleNoteKey(e)) return;
     if ((e.target as HTMLElement | null)?.closest('button')) return;
     if (e.key !== 'Enter' && e.key !== ' ') return;
     if (activateFromEvent(e.target as HTMLElement)) e.preventDefault();

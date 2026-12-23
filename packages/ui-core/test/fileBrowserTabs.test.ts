@@ -1584,3 +1584,117 @@ test('file browser saves and restores main folder and split pane state across re
 });
 
 
+
+async function openSplit(extra: Record<string, unknown> = {}) {
+  const tree: FileTreeNode[] = [
+    {
+      name: 'docs',
+      path: 'docs',
+      kind: 'dir',
+      children: [
+        {
+          name: 'guides',
+          path: 'docs/guides',
+          kind: 'dir',
+          children: [{ name: 'intro.md', path: 'docs/guides/intro.md', kind: 'file' }],
+        },
+        { name: 'a.md', path: 'docs/a.md', kind: 'file' },
+        { name: 'b.md', path: 'docs/b.md', kind: 'file' },
+      ],
+    },
+  ];
+  const doc = makeDoc() as unknown as { activeElement: DomStub | null };
+  const opened: string[] = [];
+  const browser = createFileBrowser(doc as unknown as Document, {
+    listTree: async () => tree,
+    readText: async () => '',
+    open: (p) => opened.push(p),
+    saveExpandedDirs: () => {},
+    fileOp: async () => ({ paths: [] }),
+    ...extra,
+  });
+  await browser.reload();
+  await new Promise((r) => setTimeout(r, 0));
+  const root = browser.el as unknown as DomStub;
+  const treeEl = root.querySelector('.sb-tree')!;
+  const splitTreeEl = root.querySelector('.sb-fb-split-tree')!;
+  browser.runMenuAction('splitFolder', 'docs');
+  const inSplit = (sel: string) => splitTreeEl.querySelector(sel)!;
+  return { browser, doc, root, treeEl, splitTreeEl, inSplit, opened };
+}
+
+test('split pane note button adds a note instead of opening the file', async () => {
+  const notes: string[] = [];
+  const h = await openSplit({ onAddFileNote: (p: string) => notes.push(p) });
+  h.browser.setReviewState?.({ active: true, counts: new Map() });
+  h.splitTreeEl.fire('click', { target: h.inSplit('[data-add-file-note="docs/a.md"]') });
+  assert.deepEqual(notes, ['docs/a.md']);
+  assert.deepEqual(h.opened, []);
+});
+
+test('split pane discard button in Changes mode does not open or toggle the row', async () => {
+  const asked: string[] = [];
+  const h = await openSplit({
+    getGitStatus: async () => [{ path: 'docs/a.md', status: 'modified', staged: false }],
+    discardChanges: async (p?: string) => {
+      asked.push(p ?? '');
+      return { ok: true };
+    },
+  });
+  h.root.querySelector('.sb-fb-changes-btn')!.fire('click');
+  await new Promise((r) => setTimeout(r, 0));
+  // The split pane stays a plain folder view: folders are closed until opened here.
+  const guides = h.inSplit('.sb-tree-dir[data-toggle-dir="docs/guides"]');
+  assert.equal(guides.getAttribute('aria-expanded'), 'false');
+  h.splitTreeEl.fire('click', { target: guides });
+  assert.ok(h.splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]'));
+
+  h.splitTreeEl.fire('click', { target: h.inSplit('[data-discard-path="docs/a.md"]') });
+  assert.deepEqual(h.opened, []);
+});
+
+test('opening a folder in one pane updates the other pane', async () => {
+  const h = await openSplit();
+  h.treeEl.fire('click', { target: h.treeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs"]')! });
+  h.splitTreeEl.fire('click', { target: h.inSplit('.sb-tree-dir[data-toggle-dir="docs/guides"]') });
+  assert.ok(h.splitTreeEl.querySelector('[data-open-path="docs/guides/intro.md"]'));
+  assert.ok(h.treeEl.querySelector('[data-open-path="docs/guides/intro.md"]'));
+  // Depth in the main tree stays tree-relative after the split pane redraws.
+  const mainGuides = h.treeEl.querySelector('.sb-tree-dir[data-toggle-dir="docs/guides"]')!;
+  assert.match(mainGuides.getAttribute('style')!, /--sb-depth:1/);
+
+  h.treeEl.fire('click', { target: mainGuides });
+  assert.equal(
+    h.inSplit('.sb-tree-dir[data-toggle-dir="docs/guides"]').getAttribute('aria-expanded'),
+    'false'
+  );
+});
+
+test('split pane supports Ctrl-click and folder selection, and keeps keyboard focus across a redraw', async () => {
+  const h = await openSplit();
+  const row = (path: string) => h.inSplit(`[data-open-path="${path}"]`);
+  const selected = () =>
+    h.splitTreeEl.querySelectorAll('.sb-tree-item').filter((n) => n.classList.contains('is-selected')).map((n) => n.dataset.openPath ?? n.dataset.toggleDir);
+  h.splitTreeEl.fire('click', { target: row('docs/a.md') });
+  h.splitTreeEl.fire('click', { target: row('docs/b.md'), ctrlKey: true });
+  assert.deepEqual(selected(), ['docs/a.md', 'docs/b.md']);
+  h.splitTreeEl.fire('click', { target: h.inSplit('.sb-tree-dir[data-toggle-dir="docs/guides"]') });
+  assert.deepEqual(selected(), ['docs/guides']);
+
+  h.splitTreeEl.fire('keyup', { key: 'Tab', target: row('docs/b.md') });
+  assert.deepEqual(selected(), ['docs/b.md']);
+
+  h.doc.activeElement = row('docs/b.md');
+  const focused: DomStub[] = [];
+  const original = DomStub.prototype.focus;
+  DomStub.prototype.focus = function (this: DomStub) {
+    focused.push(this);
+  };
+  try {
+    // Any redraw of the split pane: focus returns to the same row.
+    h.browser.runMenuAction('splitFolder', 'docs');
+  } finally {
+    DomStub.prototype.focus = original;
+  }
+  assert.equal(focused.at(-1), row('docs/b.md'));
+});

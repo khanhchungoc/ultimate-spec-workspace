@@ -590,7 +590,7 @@ test('draws a trailing (v) inside a bracket as a dropdown chevron but leaves pro
   assert.match(renderWireframeSvg(prose, { filterIdPrefix: 'dv2' }).svg, /\(v\)/);
 });
 
-test('styles padded { text } and ( text ) as buttons, leaves tight {placeholders} and (badges) alone', () => {
+test('styles padded { text } and ( text ) as buttons, leaves tight {placeholders} alone and draws (badges) as pills', () => {
   const palette = resolveWireframePalette('light');
   const render = (row: string): string =>
     renderWireframeSvg(`+------------------------------------+\n${`| ${row}`.padEnd(37)}|\n+------------------------------------+`, { palette, filterIdPrefix: 'bb' }).svg;
@@ -601,8 +601,7 @@ test('styles padded { text } and ( text ) as buttons, leaves tight {placeholders
   const paren = render('( Secondary )  (Active)  (A)');
   assert.ok(paren.includes(`stroke="${palette.mutedText}" stroke-opacity="0.7"`), '( text ) is an outlined button');
   assert.ok(!paren.includes('fill-opacity="0.08"'), 'outline has no fill tint');
-  assert.match(paren, />\(Active\)</, 'tight (Active) stays text');
-  assert.match(paren, />\(A\)</, 'tight (A) stays text');
+  assert.equal((paren.match(/class="wf-pill"/g) ?? []).length, 2, 'tight (Active) and (A) are pills, not buttons');
   const disabled = render('~Disab~');
   assert.match(disabled, /stroke-dasharray="3 2.5"/);
   assert.match(disabled, />Disab</);
@@ -639,7 +638,7 @@ test('field vs button: a button keyword beats padding, and Label: before a brack
   assert.ok(long.includes(`fill="${palette.mutedText}" fill-opacity="0.08"`) && !long.includes(`fill="${palette.success}"`), 'long text is not coloured');
 });
 
-test('a tight (Cancel) touching a control is a secondary button; alone it stays a badge', () => {
+test('a tight (Cancel) touching a control is a secondary button; alone it is a pill', () => {
   const palette = resolveWireframePalette('light');
   const render = (row: string): string =>
     renderWireframeSvg(`+------------------------------------------+\n${`| ${row}`.padEnd(43)}|\n+------------------------------------------+`, { palette, filterIdPrefix: 'tp' }).svg;
@@ -648,8 +647,25 @@ test('a tight (Cancel) touching a control is a secondary button; alone it stays 
     '(Cancel) is an outlined neutral button'
   );
   assert.doesNotMatch(render('(Cancel) [Confirm]'), />\(Cancel\)</, 'touching a control: drawn as a button, not text');
-  assert.match(render('(Active)  [Edit]'), />\(Active\)</, 'two spaces apart: stays a badge');
+  assert.match(render('(Active)  [Edit]'), /class="wf-pill"/, 'two spaces apart: a pill');
   assert.match(render('Status (Active) here'), />Status \(Active\) here</, 'inside prose: stays text');
+});
+
+test('a short (text) or (number) that stands alone is a pill; prose, amounts, notes and other controls are not', () => {
+  const render = (row: string): string =>
+    renderWireframeSvg(`+------------------------------------------+\n${`| ${row}`.padEnd(43)}|\n+------------------------------------------+`, { filterIdPrefix: 'pl' }).svg;
+  const pills = (row: string): number => (render(row).match(/class="wf-pill"/g) ?? []).length;
+  assert.equal(pills('(123123)'), 1);
+  assert.equal(pills('Payment  (In review)  (3)'), 2);
+  assert.equal(pills('Alerts (3) [Open]'), 1, 'a number touching a control is a count');
+  assert.match(render('(Active)'), />Active</, 'parentheses are not drawn');
+  assert.equal(pills('(12345678901234567890)'), 1, '20 characters is the limit');
+  for (const row of [
+    '(123456789012345678901)', 'Status (Active) here', 'Items (3) in cart', 'f(x)', '(Cancel) [Confirm]', '( Secondary )',
+    '(o) A  ( ) B', '(-)  (+)', '( O )', '(1,234.50)', '($500)', '(5%)', '(v)', '(eye)', '(no results found, try again)', '()',
+  ]) {
+    assert.equal(pills(row), 0, row);
+  }
 });
 
 test('draws (search), (Q), (bell) and (star) as field icons', () => {
@@ -820,4 +836,22 @@ test('rows of a box that start and end on ▒ become one block, text included', 
   const svg = renderWireframeSvg(rows.join('\n'), { palette: resolveWireframePalette('light'), filterIdPrefix: 'bl' }).svg;
   assert.equal((svg.match(/<g class="wf-graphics">(<path [^>]*\/>\s*)+/g)?.[0].match(/<path /g) ?? []).length, 1, 'one filled shape');
   assert.ok(svg.includes('Title'));
+});
+
+test('large plain grids stay code blocks and rendering them stays bounded', () => {
+  const grid = (rows: number, cols: number) => {
+    const rule = `+${'---+'.repeat(cols)}`;
+    return `${Array(rows).fill(`${rule}\n|${' x |'.repeat(cols)}`).join('\n')}\n${rule}`;
+  };
+  assert.equal(isWireframeCodeBlock(grid(3, 3), 'text'), true, 'a small grid is still previewed');
+  const dense = Array(300).fill(`${'+-'.repeat(41)}+`).join('\n');
+  for (const text of [grid(30, 10), grid(40, 12), dense]) {
+    assert.equal(isWireframeCodeBlock(text, ''), false);
+    const started = performance.now();
+    const { stats, svg } = renderWireframeSvg(text);
+    assert.ok(stats.boxes <= 2000, `boxes: ${stats.boxes}`);
+    assert.ok(svg.length < 1_000_000);
+    // Generous bound for slow machines; the unbounded search took seconds or ran out of memory.
+    assert.ok(performance.now() - started < 1500);
+  }
 });

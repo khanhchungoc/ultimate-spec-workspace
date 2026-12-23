@@ -56,7 +56,7 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean, useFoc
   const activeClass = tab.active ? ' is-active' : '';
   const currentAttr = tab.active ? ' aria-current="true"' : '';
   const roleAttr = useFocusGroup ? '' : ' role="menuitem"';
-  const closeHtml = canClose
+  const closeHtml = canClose && tab.canClose !== false
     ? `<button type="button" class="sb-open-tab-close" data-tab-close="${escapeHtml(tab.id)}" aria-label="Close ${escapeHtml(label)}" title="Close tab">${iconSvg('close', 12)}</button>`
     : '';
 

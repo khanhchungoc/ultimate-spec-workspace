@@ -101,6 +101,7 @@ import {
 } from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
 import { pulseElement } from './motion.ts';
+import { contrastRatio } from './contrast.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -167,7 +168,7 @@ import {
   type InlineFormatCommand,
   type TableQuickAction,
 } from './actionBar.ts';
-import { mountBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
+import { mountBinaryPreview, mountCurrentBinaryPreview, openImageLightboxLazy } from '../previews/previewRouter.ts';
 import {
   getFileBasename,
   getFileExtension,
@@ -207,7 +208,7 @@ import {
 } from './leftMoveTab.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
 import { createLinkActionController } from './linkPreview.ts';
-import { createNavigationHistory } from './navigationHistory.ts';
+import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import {
   computeActiveHeadingTrail,
   computeHeadingJumpOffsets,
@@ -467,6 +468,23 @@ export function shouldPromptBeforeUnload(state: {
   return state.isDirty || state.activeEditorDirty || state.hasDirtyDiagrams;
 }
 
+/** How the open buffer stands once an awaited write of `written` to `savedPath` has finished. */
+export function settleSave(
+  activePath: string,
+  currentText: string,
+  savedPath: string,
+  written: string
+): 'other-file' | 'edited-since' | 'saved' {
+  if (activePath !== savedPath) return 'other-file';
+  return currentText === written ? 'saved' : 'edited-since';
+}
+
+/** The clean report the host needs for a file being left while it was last reported dirty. */
+export function leavingDirtyReport(lastReportedDirty: boolean, oldPath: string, nextPath: string) {
+  if (!lastReportedDirty || oldPath === nextPath) return null;
+  return { dirty: false, path: oldPath, content: null, baseText: null };
+}
+
 /** Pure state derivation for the top bar's edit cluster (Undo/Redo, Discard, Save). */
 export function computeSaveUiState(input: {
   activePath: string;
@@ -519,7 +537,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const recentSearchQueries: string[] = [];
   let accessHistory: AccessHistoryEntry[] = [];
   let pendingBlockAnchor: BookmarkAnchor | null = null;
-  let bookmarkUndoTimer: ReturnType<typeof setTimeout> | null = null;
+  let dismissDiscardUndo: (() => void) | null = null;
   let ideTheme: 'light' | 'dark' = 'light';
   let editingBlockId: string | null = null;
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
@@ -686,19 +704,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <div class="sb-addr-slot" id="sb-addr-slot"></div>
+        <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <div class="sb-toolbar-edit-cluster" id="sb-toolbar-edit-cluster">
           <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
-          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span>${iconSvg('save', 16)}<span>Save</span></button>
+          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span><span>Save</span></button>
         </div>
+        <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
-          <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
-          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Chat Citation</span></button>
+          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
@@ -738,6 +756,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           </button>`
               : ''
           }
+          <button class="sb-more-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
+            ${iconSvg('text', 15)}
+            <span>Format JSON</span>
+            <span class="sb-more-menu-hint" aria-hidden="true">Shift+Alt+F</span>
+          </button>
           <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
             ${iconSvg('code', 15)}
             <span>View raw</span>
@@ -1302,23 +1325,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function showBookmarkRemovedUndo(removed: Bookmark) {
-    if (bookmarkUndoTimer) {
-      clearTimeout(bookmarkUndoTimer);
-      bookmarkUndoTimer = null;
-    }
-    saveStatusEl.classList.remove('dirty');
-    saveStatusEl.textContent = '';
-    const text = document.createElement('span');
-    text.textContent = 'Bookmark removed ';
-    const undoBtn = document.createElement('button');
-    undoBtn.type = 'button';
-    undoBtn.className = 'sb-btn sb-btn-compact';
-    undoBtn.textContent = 'Undo';
-    undoBtn.addEventListener('click', () => {
-      if (bookmarkUndoTimer) {
-        clearTimeout(bookmarkUndoTimer);
-        bookmarkUndoTimer = null;
-      }
+    showUndoStatus('Bookmark removed', 5000, () => {
       updateBookmarkSettings((cur) => {
         const list = cur.bookmarks ?? [];
         if (list.some((b) => b.id === removed.id)) return cur;
@@ -1326,12 +1333,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       flashStatus('Bookmark restored');
     });
-    saveStatusEl.append(text, undoBtn);
-    pulseElement(saveStatusEl);
-    bookmarkUndoTimer = setTimeout(() => {
-      bookmarkUndoTimer = null;
+  }
+
+  /** Shows a short message with an Undo button. Returns a function that removes this message early. */
+  function showUndoStatus(message: string, durationMs: number, onUndo: () => void): () => void {
+    const text = document.createElement('span');
+    text.textContent = message;
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'sb-btn sb-btn-compact';
+    undoBtn.textContent = 'Undo';
+    const dismiss = () => {
+      clearTimeout(timer);
+      // A newer message may have replaced this one already.
       if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
-    }, 5000);
+    };
+    const timer = setTimeout(dismiss, durationMs);
+    undoBtn.addEventListener('click', () => {
+      dismiss();
+      onUndo();
+    });
+    saveStatusEl.classList.remove('dirty');
+    saveStatusEl.replaceChildren(text, undoBtn);
+    pulseElement(saveStatusEl);
+    return dismiss;
   }
 
   /** Open the full-screen Search page limited to a folder. */
@@ -1572,8 +1597,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     getFolderChildren: (dirPath) => getSearchFolderChildren(dirPath),
     loadFolderChildren: adapter.listDir ? (dirPath) => loadSearchFolderChildren(dirPath) : undefined,
     searchText: adapter.searchText
-      ? async (query) => {
+      ? async (query, opts) => {
           const textHits = await adapter.searchText!(query, {
+            signal: opts?.signal,
             limit: 50,
             scope: settings.searchScope ?? 'spec',
             withinPath: searchWithinPath || undefined,
@@ -2292,6 +2318,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
     applyRootTheme(rootEl, settings, ideTheme);
+    syncSaveContrast();
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
     );
@@ -2449,16 +2476,29 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (docHistory.push(currentText)) scheduleSaveUndoHistory();
     recomputeDiffs();
     isDirty = true;
-    void guardedSave(activePath, currentText).then((ok) => {
+    saveRevertedText();
+  }
+
+  /** Writes the buffer after changes were rejected. Edits made while it is written stay unsaved. */
+  function saveRevertedText() {
+    const path = activePath;
+    const text = currentText;
+    void guardedSave(path, text).then((ok) => {
+      const state = settleSave(activePath, currentText, path, text);
+      if (state === 'other-file') {
+        if (!ok) flashStatus(`${getFileBasename(path)} was not saved`);
+        return;
+      }
       if (!ok) {
+        isDirty = true;
         updateSaveUi();
         return;
       }
-      isDirty = false;
-      savedText = currentText;
+      savedText = text;
+      isDirty = state === 'edited-since';
       updateSaveUi();
-      renderDocument();
-      void refreshActiveFileMetadata(activePath);
+      if (!activeEditor) renderDocument();
+      void refreshActiveFileMetadata(path);
     });
   }
 
@@ -2916,6 +2956,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return saveDirtyDiagrams();
   }
 
+  let leavePrompt: Promise<boolean> | null = null;
+
+  /** Before leaving a file: Save / Discard / Cancel for any unsaved edit. Resolves true to go on. */
+  function confirmLeaveUnsavedEdits(): Promise<boolean> {
+    leavePrompt ??= askLeaveUnsavedEdits().finally(() => {
+      leavePrompt = null;
+    });
+    return leavePrompt;
+  }
+
+  async function askLeaveUnsavedEdits(): Promise<boolean> {
+    if (!isDirty && !activeEditorDirty) return confirmLeaveDirtyDiagrams();
+    const choice = await showConfirmDialog(rootEl, {
+      title: 'Unsaved changes',
+      message: `Save your changes in ${getFileBasename(activePath)} before leaving?`,
+      buttons: [
+        { id: 'discard', label: 'Discard', danger: true },
+        { id: 'save', label: 'Save', primary: true },
+      ],
+    });
+    if (choice === null) return false;
+    if (choice === 'discard') {
+      cancelWholeFile();
+      return true;
+    }
+    await saveToDisk();
+    // Still dirty: the save was refused (read-only, or the file changed on disk), so stay here.
+    if (isDirty || activeEditorDirty) return false;
+    return dirtyDiagramHandles().length === 0 || saveDirtyDiagrams();
+  }
+
   /** Asks every dirty diagram to save itself; true when all saves were written. */
   async function saveDirtyDiagrams(): Promise<boolean> {
     const results = await Promise.all(dirtyDiagramHandles().map((h) => h.requestSave()));
@@ -2936,6 +3007,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     if (relPath !== activePath) throw new Error('This file is no longer open');
     await adapter.saveFile(relPath, text);
+    if (relPath !== activePath) {
+      markFileAccessEdited(relPath);
+      return;
+    }
     currentText = text;
     savedText = text;
     lastReviewedText = text;
@@ -3122,6 +3197,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function renderNonMarkdownFile(relPath: string) {
     releaseCurrentDiagramsForNavigation();
+    activeHtmlPage?.destroy();
+    activeHtmlPage = null;
     docEl.innerHTML = '';
     const ext = getFileExtension(relPath).replace(/^\./, '');
     const isHtmlFile = getFileExtension(relPath) === '.html';
@@ -3174,11 +3251,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       restoreMovedFile?: boolean;
       line?: number;
       preloaded?: { text?: string; reviewedCopy?: string | null; skipOpenFile?: boolean };
+      /** `restore` already carries the unsaved text (the open file was renamed or moved). */
+      keepsUnsavedText?: boolean;
+      /** The user chose to stay on the current file. */
+      onCancel?: () => void;
     }
   ) {
-    if (relPath !== activePath && !(await confirmLeaveDirtyDiagrams())) {
-      fileBrowser.setActivePath(activePath);
-      return;
+    if (relPath !== activePath) {
+      const leave = await (options?.keepsUnsavedText ? confirmLeaveDirtyDiagrams() : confirmLeaveUnsavedEdits());
+      if (!leave) {
+        fileBrowser.setActivePath(activePath);
+        options?.onCancel?.();
+        return;
+      }
     }
     if (activePath) {
       flushPendingLiveSync();
@@ -3217,6 +3302,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     destroySearchPage();
     selectedBlockAnchor = null;
     selectedBlockLabel = '';
+    const leaving = leavingDirtyReport(lastReportedDirty, activePath, relPath);
+    if (leaving) {
+      lastReportedDirty = false;
+      adapter.dirtyStateChanged?.(leaving);
+    }
     activePath = relPath;
     // Text is loaded below; defer outline reading until that value is available.
     fileBrowser.setActivePath(relPath, null);
@@ -3228,6 +3318,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     destroyRawMdView();
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
     formatBtnEl.hidden = true;
+    dismissDiscardUndo?.();
+    dismissDiscardUndo = null;
     openSourceBtnEl.hidden = true;
     isDirty = false;
     pendingExternal = null;
@@ -3242,6 +3334,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       pendingBlockAnchor = null;
       resetActiveFileMetadata();
       setReadOnlyBinaryToolbar(false);
+      if (relPath === SEARCH_VIEW_PATH || relPath === HISTORY_VIEW_PATH) rawDocBtnEl.hidden = true;
       currentText = '';
       savedText = '';
       lastReviewedText = '';
@@ -3274,7 +3367,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recordFileAccess(relPath, headingSlug);
 
     if (!options?.preloaded?.skipOpenFile) {
-      await adapter.openFile(relPath);
+      await adapter.openFile(relPath, { headingSlug, line: options?.line });
       if (loadSeq !== activeLoadSeq) return;
     }
 
@@ -3294,7 +3387,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       conflictHostEl.innerHTML = '';
       setFilepath(relPath);
 
-      const handle = await mountBinaryPreview(docEl, {
+      const handle = await mountCurrentBinaryPreview(docEl, {
         relativePath: relPath,
         readBinary: () =>
           adapter.readBinary
@@ -3329,11 +3422,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             applyStickyOffsets();
             updateStickyHeaders();
           }),
-      });
-      if (loadSeq !== activeLoadSeq) {
-        handle.destroy();
-        return;
-      }
+      }, () => loadSeq === activeLoadSeq);
+      if (!handle) return;
       activePreviewHandle = handle;
       scheduleStickyUpdate();
       return;
@@ -4021,6 +4111,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** Some themes give buttons nearly the same color as the bar; Save then uses the text color as its fill. */
+  function syncSaveContrast() {
+    const accent = getComputedStyle(rootEl).getPropertyValue('--sb-accent');
+    const ratio = contrastRatio(accent, getComputedStyle(toolbarEl).backgroundColor);
+    saveBtnEl.classList.toggle('is-weak-accent', ratio !== null && ratio < 1.5);
+  }
+
   function updateSaveUi(opts?: { deferHostSync?: boolean }) {
     const state = computeSaveUiState({
       activePath,
@@ -4030,6 +4127,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       canUndo: docHistory.canUndo(),
       canRedo: docHistory.canRedo(),
     });
+    if (saveBtnEl.hidden) syncSaveContrast();
     // Save/Discard only appear when something actually changed; Esc exits a clean editor.
     saveBtnEl.hidden = !state.canSave;
     saveBtnEl.disabled = !state.canSave;
@@ -4057,7 +4155,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           dirty && (isDirty || activeEditorDirty) && dirtyDiagramHandles().length === 0
             ? currentText
             : null;
-        adapter.dirtyStateChanged({ dirty, path: activePath, content });
+        const baseText = content === null ? null : (keepMineFor ?? savedText);
+        adapter.dirtyStateChanged({ dirty, path: activePath, content, baseText });
       }
     }
     syncEditSep();
@@ -4189,6 +4288,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       await adapter.saveFile(path, text);
       return true;
     }
+    // These belong to `path` only while it stays open; keep them in case another file is opened.
+    const baseAtStart = savedText;
+    const keepAtStart = keepMineFor;
     let disk: string | null = pendingExternal;
     if (disk === null) {
       try {
@@ -4197,12 +4299,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         disk = null; // unreadable or missing: nothing to protect
       }
     }
-    if (disk !== null && disk !== savedText && disk !== text && disk !== keepMineFor) {
-      pendingExternal = disk;
-      renderNotices();
+    const base = activePath === path ? savedText : baseAtStart;
+    const keep = activePath === path ? keepMineFor : keepAtStart;
+    if (disk !== null && disk !== base && disk !== text && disk !== keep) {
+      if (activePath === path) {
+        pendingExternal = disk;
+        renderNotices();
+      }
       return false;
     }
     await adapter.saveFile(path, text);
+    if (activePath !== path) return true;
     pendingExternal = null;
     keepMineFor = null;
     showExternalReview = false;
@@ -4332,7 +4439,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noticeHostEl.appendChild(banner);
       return;
     }
-    if (!activePath || !isMarkdownFile(activePath)) return;
+    if (!activePath || (!isMarkdownFile(activePath) && !isPlainTextFile(activePath))) return;
 
     if (pendingExternal !== null && pendingExternal !== keepMineFor) {
       const theirs = pendingExternal;
@@ -4389,7 +4496,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       noticeHostEl.appendChild(banner);
     }
 
-    if (removedNotice) {
+    if (removedNotice && isMarkdownFile(activePath)) {
       const banner = document.createElement('div');
       banner.className = 'sb-conflict-banner sb-notice-banner';
       banner.setAttribute('role', 'status');
@@ -4436,13 +4543,39 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       activeEditor.handle.commit();
     }
     flushPendingLiveSync();
-    if (!(await guardedSave(activePath, currentText))) {
+    // The file and text as written: the user can type or open another file while the write runs.
+    const path = activePath;
+    const text = currentText;
+    const ok = await guardedSave(path, text);
+    const state = settleSave(activePath, currentText, path, text);
+    if (!ok) {
+      if (state === 'other-file') flashStatus(`${getFileBasename(path)} was not saved`);
       updateSaveUi();
       return;
     }
-    savedText = currentText;
-    lastReviewedText = currentText;
+    if (state === 'other-file') {
+      markFileAccessEdited(path);
+      if (isOutsideChangeHighlightsEnabled() && isMarkdownFile(path)) {
+        flushReviewedCopySave();
+        pendingReviewedSave = { path, text };
+        flushReviewedCopySave();
+      }
+      flashSaved();
+      return;
+    }
+    savedText = text;
+    lastReviewedText = text;
     hasReviewedCopy = isOutsideChangeHighlightsEnabled();
+    if (state === 'edited-since' || activeEditor) {
+      // Newer edits (or an editor opened meanwhile) stay as they are, still unsaved.
+      isDirty = currentText !== savedText;
+      recomputeDiffs();
+      updateSaveUi();
+      markFileAccessEdited(path);
+      flashSaved();
+      if (!activeEditor) renderDocument();
+      return;
+    }
     diffEntries = [];
     syncFocusModeClasses();
     jumpPill.update(diffEntries);
@@ -4460,6 +4593,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function cancelWholeFile() {
     if (!activePath || (!isDirty && !activeEditor && !activeEditorDirty)) return;
+    // Text still open in an editor joins the document first, so Undo can bring it back too.
+    if (activeEditor && activeEditorDirty) activeEditor.handle.commit();
+    const before = { text: currentText, savedText, pendingExternal, removedNotice };
     clearPendingLiveSync();
     if (activeEditor) {
       const editorToCancel = activeEditor;
@@ -4475,10 +4611,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isDirty = false;
     recomputeDiffs();
     updateSaveUi();
-    flashStatus('Cancelled');
     renderDocument();
     // Nothing local is left to protect, so show the outside version that was waiting.
     if (pendingExternal !== null) applyDiskVersion(pendingExternal);
+    if (before.text === before.savedText) {
+      flashStatus('Changes discarded');
+      return;
+    }
+    dismissDiscardUndo = showUndoStatus('Changes discarded', 8000, () => restoreDiscarded(before));
+  }
+
+  function restoreDiscarded(before: {
+    text: string;
+    savedText: string;
+    pendingExternal: string | null;
+    removedNotice: typeof removedNotice;
+  }) {
+    if (activeEditor) closeOrCommitActiveEditor();
+    clearPendingLiveSync();
+    // Discard also loaded a waiting outside version: ask about it again instead of overwriting it on Save.
+    if (before.pendingExternal !== null && savedText === before.pendingExternal) {
+      savedText = before.savedText;
+      pendingExternal = before.pendingExternal;
+      removedNotice = before.removedNotice;
+    }
+    applyDocumentMutation(before.text);
+    isDirty = currentText !== savedText;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+    renderNotices();
+    flashStatus('Changes restored');
   }
 
   function saveBlockReplacement(block: SpecBlock, replacement: string) {
@@ -8085,18 +8248,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         }
         applyDocumentMutation(rejectBlockDiff(lastReviewedText, currentText, entry.id));
         recomputeDiffs();
-        void guardedSave(activePath, currentText).then((ok) => {
-          if (!ok) {
-            isDirty = true;
-            updateSaveUi();
-            return;
-          }
-          savedText = currentText;
-          isDirty = false;
-          updateSaveUi();
-          renderDocument();
-          void refreshActiveFileMetadata(activePath);
-        });
+        saveRevertedText();
       } else if (rowAct === 'accept' || rowAct === 'reject') {
         e.stopPropagation();
         const rowIndex = Number(btn.dataset.diffRow);
@@ -8113,18 +8265,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         } else {
           applyDocumentMutation(rejectTableRowDiff(lastReviewedText, currentText, entry.id, rowIndex));
           recomputeDiffs();
-          void guardedSave(activePath, currentText).then((ok) => {
-            if (!ok) {
-              isDirty = true;
-              updateSaveUi();
-              return;
-            }
-            savedText = currentText;
-            isDirty = false;
-            updateSaveUi();
-            renderDocument();
-            void refreshActiveFileMetadata(activePath);
-          });
+          saveRevertedText();
         }
       }
     });
@@ -8339,7 +8480,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           onOpenBookmark: (bm, res) => openBookmark(bm, res),
           onOpenFile: (relPath) => openLinkedPath(relPath, null),
           onOpenHistory: () => openHistoryView(),
-          onOpenSearch: () => openSearchView(),
+          onOpenSearch: (query) => openSearchView(query ? { query } : undefined),
           onSearchFolder: searchInFolder,
           onRenameBookmark: (id, name) => {
             updateBookmarkSettings((cur) => ({
@@ -8862,13 +9003,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               applyDocumentMutation(updated);
               updateSaveUi();
               updateRightPanelMetadata();
-              return guardedSave(activePath, updated).then((ok) => {
+              const path = activePath;
+              return guardedSave(path, updated).then((ok) => {
                 if (!ok) throw new Error('The spec was not saved');
+                if (activePath !== path) return;
                 savedText = updated;
                 lastReviewedText = updated;
                 isDirty = currentText !== savedText;
                 updateSaveUi();
-                void refreshActiveFileMetadata(activePath);
+                void refreshActiveFileMetadata(path);
               });
             }
           },
@@ -10363,9 +10506,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     const reviewLabelEl = reviewBtnEl.querySelector('span');
-    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Chat Citation';
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit citing' : 'Cite for Chat';
     reviewBtnEl.title = on
-      ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
+      ? 'Exit citing and clear notes'
       : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
     activePreviewHandle?.setReviewMode?.(on);
@@ -10771,18 +10914,27 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function navigateBack() {
-    const entry = navHistory.back();
+  /** Steps through history; the position goes back when the user stays on a file with unsaved edits. */
+  function openHistoryEntry(step: () => NavigationEntry | null) {
+    const from = navHistory.getBackList().length;
+    const entry = step();
     if (!entry) return;
     updateNavUi();
-    void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+    void loadFile(entry.path, entry.headingSlug, {
+      recordHistory: false,
+      onCancel: () => {
+        navHistory.goTo(from);
+        updateNavUi();
+      },
+    });
+  }
+
+  function navigateBack() {
+    openHistoryEntry(() => navHistory.back());
   }
 
   function navigateForward() {
-    const entry = navHistory.forward();
-    if (!entry) return;
-    updateNavUi();
-    void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
+    openHistoryEntry(() => navHistory.forward());
   }
 
   async function reloadCurrentPage() {
@@ -10960,6 +11112,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       extractExportPayloadFromHtml,
       formatImportedCommentsForChat,
       planHtmlCommentImport,
+      rebuildHtmlCommentImport,
     } = await import('../export/htmlCommentImport.ts');
     const extracted = extractExportPayloadFromHtml(htmlContent);
     if (!extracted.ok) {
@@ -10999,12 +11152,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
       if (choice === 'open-source' && sourceExists) {
         await loadFile(match.sourcePath);
+        if (activePath !== match.sourcePath) return; // the user chose to stay
         await handleImportHtmlContent(htmlContent, fileName);
         return;
       }
       if (choice !== 'import-here') return;
     }
 
+    const importPath = activePath;
     const plan = planHtmlCommentImport(currentText, payload);
     if (!plan.hasChanges) {
       flashStatus('No new or updated comments found in this HTML file.');
@@ -11058,7 +11213,24 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
     if (!action) return;
 
-    const applied = applyHtmlCommentImport(currentText, plan);
+    // The text may have changed while the dialog was open: plan again from what is there now.
+    if (activeEditor) {
+      activeEditor.handle.commit();
+    }
+    const freshPlan = activePath === importPath ? rebuildHtmlCommentImport(plan, currentText, payload) : null;
+    if (!freshPlan) {
+      await showConfirmDialog(container, {
+        title: 'Comments were not imported',
+        message:
+          activePath === importPath
+            ? 'This file changed while the import was waiting, and the comments no longer match it. Import the HTML file again.'
+            : 'Another file was opened while the import was waiting. Open the file again and import the HTML file again.',
+        buttons: [],
+      });
+      return;
+    }
+
+    const applied = applyHtmlCommentImport(currentText, freshPlan);
     mutateCommentsMarkdown(() => applied.markdown);
 
     if (action === 'import-chat' && adapter.sendToChat && applied.importedItemsForChat.length > 0) {
@@ -11117,23 +11289,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   attachNavHistoryMenu(navBackBtnEl, {
     direction: 'back',
     getItems: () => navHistory.getBackList(),
-    onJump: (index) => {
-      const entry = navHistory.goTo(index);
-      if (!entry) return;
-      updateNavUi();
-      void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
-    },
+    onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
   attachNavHistoryMenu(navForwardBtnEl, {
     direction: 'forward',
     getItems: () => navHistory.getForwardList(),
-    onJump: (index) => {
-      const entry = navHistory.goTo(index);
-      if (!entry) return;
-      updateNavUi();
-      void loadFile(entry.path, entry.headingSlug, { recordHistory: false });
-    },
+    onJump: (index) => openHistoryEntry(() => navHistory.goTo(index)),
     onOpenFullHistory: () => openHistoryView(),
   });
   if (adapter.getOpenTabs && adapter.switchToTab) {
@@ -11264,6 +11426,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   formatBtnEl.addEventListener('click', () => {
+    setSettingsOpen(false);
     if (activeCodeView && !activeCodeView.format()) flashStatus('Not valid JSON, nothing changed');
   });
 
@@ -11271,8 +11434,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activePath) void adapter.openSourceFile?.(activePath, activePath);
   });
 
-  rawDocBtnEl.addEventListener('click', () => {
-    if (!activePath) return;
+  rawDocBtnEl.addEventListener('click', async () => {
+    if (!activePath || activePath === SEARCH_VIEW_PATH || activePath === HISTORY_VIEW_PATH) return;
+    if (!isMarkdownFile(activePath)) {
+      // Switching a diagram page to raw text (or back) rebuilds it, so ask about its edits first.
+      const path = activePath;
+      if (!(await confirmLeaveDirtyDiagrams()) || activePath !== path) return;
+    }
     if (activeEditor) {
       activeEditor.handle.commit();
     }
@@ -13653,7 +13821,23 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** The open file was renamed or moved: unsaved text goes along instead of being saved to the old path. */
+  function followMovedFile(nextPath: string, headingSlug?: string | null) {
+    if (activeEditor) activeEditor.handle.commit();
+    flushPendingLiveSync();
+    const state = captureViewState();
+    if (state.dirty) {
+      void loadFile(nextPath, headingSlug, { restore: { ...state, path: nextPath }, keepsUnsavedText: true });
+    } else {
+      void loadFile(nextPath, headingSlug);
+    }
+  }
+
   adapter.onSwitchFile?.((nextPath, headingSlug, opts) => {
+    if (nextPath && opts?.movedFrom && opts.movedFrom === activePath) {
+      followMovedFile(nextPath, headingSlug);
+      return;
+    }
     if (nextPath && (opts?.compareHead || typeof opts?.compareBaseText === 'string') && isMarkdownFile(nextPath)) {
       void openFileWithCompareHead(nextPath, headingSlug, opts);
       return;
@@ -13961,14 +14145,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       return;
     }
     if (isPlainTextFile(activePath)) {
-      if (evt.content === savedText) return; // echo of our own save
-      if (!isDirty) {
+      if (!isDirty && evt.content !== savedText) {
         applyDiskVersion(evt.content);
         void refreshCodeBaseline(activePath);
-      } else if (evt.content !== currentText) {
-        pendingExternal = evt.content; // never reload over unsaved edits: ask first
-        renderNotices();
+        return;
       }
+      // Never reload over unsaved edits: ask first. Disk text we already have (e.g. our own save) needs no question.
+      const known = evt.content === savedText || evt.content === currentText;
+      pendingExternal = known ? null : evt.content;
+      renderNotices();
       return;
     }
     if (isMermaidFile(activePath) || getFileExtension(activePath) === '.html') {

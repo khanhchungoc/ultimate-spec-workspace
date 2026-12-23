@@ -22,6 +22,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # On main, build the latest commit (not the triggering one), so a queued run
+          # sees the previous run's version bump and does not reuse its number.
+          ref: ${{ github.ref == 'refs/heads/main' && github.ref || '' }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -148,7 +152,7 @@ jobs:
             echo "Expected exactly one VSIX package; found ${#packages[@]}." >&2
             exit 1
           fi
-          vsce publish --oidc --packagePath "${packages[0]}"
+          vsce publish --oidc --skip-duplicate --packagePath "${packages[0]}"
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
@@ -160,4 +164,4 @@ jobs:
             echo "Expected exactly one VSIX package; found ${#packages[@]}." >&2
             exit 1
           fi
-          npx -y ovsx@1.4.0 publish "${packages[0]}"
+          npx -y ovsx@1.4.0 publish --skip-duplicate "${packages[0]}"

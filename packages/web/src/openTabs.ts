@@ -5,6 +5,10 @@ export interface WebOpenTabsOptions {
   onNavigate: (path: string) => void;
   /** Optional BroadcastChannel constructor override for tests. */
   createChannel?: (name: string) => BroadcastChannelLike | null;
+  /** Stable id of the opened folder: tabs showing other folders are not listed. */
+  scope?: string;
+  /** Tell the user about something this tab cannot do. */
+  onNotice?: (message: string) => void;
 }
 
 export interface BroadcastChannelLike {
@@ -22,9 +26,17 @@ interface RemoteTabState {
 type ChannelMessage =
   | { type: 'hello'; tab: RemoteTabState }
   | { type: 'state'; tab: RemoteTabState }
-  | { type: 'bye'; id: string };
+  | { type: 'bye'; id: string }
+  | { type: 'reviewed'; path: string };
 
 const CHANNEL_NAME = 'sb-open-tabs';
+/** Limits for messages from other tabs, which are not trusted. */
+const MAX_MESSAGE_CHARS = 4096;
+const MAX_REMOTE_TABS = 200;
+
+function isShortString(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_MESSAGE_CHARS;
+}
 
 function titleForPath(path: string): string {
   if (!path) return 'Home';
@@ -55,12 +67,17 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
   // Window references for tabs we opened via window.open so we can focus/close them.
   const windowRefs = new Map<string, Window>();
 
+  const tabListeners = new Set<() => void>();
+  const reviewedListeners = new Set<(path: string) => void>();
+  const changed = () => tabListeners.forEach((cb) => cb());
+
+  const channelName = opts.scope ? `${CHANNEL_NAME}:${opts.scope}` : CHANNEL_NAME;
   let channel: BroadcastChannelLike | null = null;
   if (opts.createChannel) {
-    channel = opts.createChannel(CHANNEL_NAME);
+    channel = opts.createChannel(channelName);
   } else if (typeof BroadcastChannel !== 'undefined') {
     try {
-      channel = new BroadcastChannel(CHANNEL_NAME);
+      channel = new BroadcastChannel(channelName);
     } catch {
       channel = null;
     }
@@ -86,20 +103,24 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
     channel.onmessage = (event: MessageEvent) => {
       const data = event.data as ChannelMessage | undefined;
       if (!data || typeof data !== 'object') return;
-      if (data.type === 'bye') {
-        remoteTabs.delete(data.id);
+      if (data.type === 'reviewed') {
+        const { path } = data;
+        if (isShortString(path) && path) reviewedListeners.forEach((cb) => cb(path));
         return;
       }
+      if (data.type === 'bye') {
+        if (isShortString(data.id) && remoteTabs.delete(data.id)) changed();
+        return;
+      }
+      if (data.type !== 'hello' && data.type !== 'state') return;
       const tab = data.tab;
-      if (!tab || typeof tab.id !== 'string' || tab.id === selfId) return;
-      remoteTabs.set(tab.id, {
-        id: tab.id,
-        path: typeof tab.path === 'string' ? tab.path : '',
-        dirty: tab.dirty === true,
-      });
+      if (!tab || !isShortString(tab.id) || !isShortString(tab.path) || tab.id === selfId) return;
+      if (!remoteTabs.has(tab.id) && remoteTabs.size >= MAX_REMOTE_TABS) return;
+      remoteTabs.set(tab.id, { id: tab.id, path: tab.path, dirty: tab.dirty === true });
       if (data.type === 'hello') {
         broadcast({ type: 'state', tab: selfState() });
       }
+      changed();
     };
     broadcast({ type: 'hello', tab: selfState() });
   }
@@ -124,6 +145,7 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
       activePath = path.trim();
       recordPath(activePath);
       broadcast({ type: 'state', tab: selfState() });
+      changed();
     },
 
     setDirty(path: string, dirty: boolean): void {
@@ -133,6 +155,23 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
       if (normalized === activePath) {
         broadcast({ type: 'state', tab: selfState() });
       }
+      changed();
+    },
+
+    /** Called when the list of tabs or an unsaved marker changes. */
+    onChanged(cb: () => void): () => void {
+      tabListeners.add(cb);
+      return () => void tabListeners.delete(cb);
+    },
+
+    /** Tell other tabs of this folder that a file's reviewed copy was saved or forgotten. */
+    announceReviewed(path: string): void {
+      broadcast({ type: 'reviewed', path });
+    },
+
+    onReviewed(cb: (path: string) => void): () => void {
+      reviewedListeners.add(cb);
+      return () => void reviewedListeners.delete(cb);
     },
 
     registerOpenedWindow(path: string, ref: Window | null): void {
@@ -141,16 +180,20 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
       if (ref) {
         windowRefs.set(`path:${normalized}`, ref);
       }
+      changed();
     },
 
     getTabs(): OpenTabItem[] {
       pruneClosedWindows();
       const items: OpenTabItem[] = [];
-      const seenPaths = new Set<string>();
+      const byPath = new Map<string, OpenTabItem>();
+      const add = (item: OpenTabItem) => {
+        byPath.set(item.path, item);
+        items.push(item);
+      };
 
       for (const path of sessionPaths) {
-        seenPaths.add(path);
-        items.push({
+        add({
           id: `path:${path}`,
           path,
           title: titleForPath(path),
@@ -160,14 +203,19 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
       }
 
       for (const tab of remoteTabs.values()) {
-        if (seenPaths.has(tab.path)) continue;
-        seenPaths.add(tab.path);
-        items.push({
+        const listed = byPath.get(tab.path);
+        if (listed) {
+          if (tab.dirty) listed.dirty = true;
+          continue;
+        }
+        add({
           id: `remote:${tab.id}`,
           path: tab.path,
-          title: titleForPath(tab.path),
+          // Switching opens the file here: a page cannot focus or close another browser tab.
+          title: `${titleForPath(tab.path)} (other tab)`,
           active: false,
           dirty: tab.dirty,
+          canClose: false,
         });
       }
 
@@ -221,10 +269,12 @@ export function createWebOpenTabs(opts: WebOpenTabsOptions) {
             opts.onNavigate(nextPath);
           }
         }
+        changed();
         return;
       }
       if (tabId.startsWith('remote:')) {
-        remoteTabs.delete(tabId.slice(7));
+        // Still open over there, so it stays listed.
+        opts.onNotice?.('That file is open in another browser tab. Close it there.');
       }
     },
 

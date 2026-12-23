@@ -7,7 +7,7 @@ import {
   defaultBookmarksHeight,
   renderBookmarkTreeHtml,
 } from '../src/ui/bookmarksPane.ts';
-import { renderHomePageHtml } from '../src/ui/homePage.ts';
+import { mountHomePage, renderHomePageHtml } from '../src/ui/homePage.ts';
 import {
   buildSuggestSections,
   createAddressBar,
@@ -519,15 +519,15 @@ test('createAddressBar expands a group with the keyboard and resets on a new que
 test('renderSuggestionsHtml distinguishes empty query prompt from non-empty no-match text', () => {
   assert.match(
     renderSuggestionsHtml([], -1, 'o', ''),
-    /Type to search files, headings, or bookmarks, or enter a path…/
+    /Type to search files or bookmarks, or enter a path…/
   );
   assert.match(
     renderSuggestionsHtml([], -1, 'o', '   '),
-    /Type to search files, headings, or bookmarks, or enter a path…/
+    /Type to search files or bookmarks, or enter a path…/
   );
   assert.match(
     renderSuggestionsHtml([], -1, 'o', 'missing-query'),
-    /No matching files, headings, or bookmarks\./
+    /No matching files or bookmarks\./
   );
 });
 
@@ -1364,3 +1364,67 @@ test('formatNavbarPaths shows relative path for workspace and Windows paths and 
 });
 
 
+
+test('Home search box opens Search on click, typing or Enter, but not on focus alone', () => {
+  const container = new StubEl();
+  const queries: Array<string | undefined> = [];
+  mountHomePage(
+    container as unknown as HTMLElement,
+    { bookmarks: [], folders: [], recentFiles: [], workspaceRoot: '', knownPaths: new Set() },
+    { onOpenBookmark: () => {}, onOpenFile: () => {}, onOpenSearch: (q) => queries.push(q) }
+  );
+  const input = { value: '', dataset: {}, closest: (sel: string) => (sel === '[data-home-search]' ? input : null) };
+
+  container.fire('focusin', { type: 'focusin', target: input });
+  container.fire('keydown', { type: 'keydown', key: 'Tab', target: input });
+  assert.deepEqual(queries, []);
+
+  container.fire('keydown', { type: 'keydown', key: 'Enter', target: input });
+  input.value = 'r';
+  container.fire('input', { type: 'input', isComposing: true, target: input });
+  container.fire('input', { type: 'input', target: input });
+  assert.deepEqual(queries, [undefined, 'r']);
+});
+
+test('createAddressBar aborts the running search on a new query and on close', async () => {
+  const docStub = new StubEl();
+  const doc = {
+    createElement: () => new StubEl(),
+    addEventListener: docStub.addEventListener.bind(docStub),
+    removeEventListener: docStub.removeEventListener.bind(docStub),
+  } as unknown as Document;
+  const signals: AbortSignal[] = [];
+  const rejects: Array<(err: unknown) => void> = [];
+  const bar = createAddressBar(doc, {
+    getSuggestions: () => [],
+    searchText: (_query, opts) => {
+      signals.push(opts!.signal!);
+      return new Promise((_resolve, reject) => rejects.push(reject));
+    },
+    onSelect: () => {},
+    onOpenPath: () => {},
+    onToggleBookmark: () => {},
+  });
+  const el = bar.el as unknown as StubEl;
+  const input = el.querySelector('.sb-addr-input');
+  const dropdown = el.querySelector('.sb-addr-dropdown');
+  const wait = () => new Promise((r) => setTimeout(r, 200));
+
+  bar.focus();
+  input.value = 'refund';
+  input.fire('input');
+  await wait();
+  input.value = 'refunds';
+  input.fire('input');
+  assert.equal(signals[0].aborted, true);
+  await wait();
+
+  // A cancelled search is not shown as a failure or as "no matches".
+  rejects[1](Object.assign(new Error('cancelled'), { name: 'AbortError' }));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.doesNotMatch(dropdown.innerHTML, /Text search failed|No matching/);
+
+  bar.close();
+  assert.equal(signals[1].aborted, true);
+  bar.destroy();
+});

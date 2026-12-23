@@ -1,11 +1,15 @@
 import DOMPurify from 'dompurify';
 import { isGherkinBlock } from './gherkin.ts';
-import { escapeHtml } from './renderer.ts';
+import { escapeHtml } from './escapeHtml.ts';
 
 export const DEFAULT_WIREFRAME_THRESHOLD = 4;
 export const WIREFRAME_MAX_ROWS = 300;
 export const WIREFRAME_MAX_COLS = 300;
 export const WIREFRAME_MAX_CELLS = 25_000;
+/** Every pair of rules in a grid closes another box, so box work needs a cap (a 30x10 grid has 25,000). */
+const MAX_BOXES = 600;
+/** Upper bound when only the smallest box at each corner is kept. */
+const MAX_MINIMAL_BOXES = 2000;
 
 export type WireframeTheme = 'light' | 'dark';
 
@@ -262,6 +266,26 @@ function isMostlyFreeFormArt(text: string): boolean {
   return rows.length > 0 && rows.filter((l) => ART_ROW_RE.test(l)).length / rows.length > MAX_ART_ROW_SHARE;
 }
 
+const GRID_RULE_RE = /^[+┌┬┐├┼┤└┴┘╔╦╗╠╬╣╚╩╝╭╮╰╯][-=─━═+┌┬┐├┼┤└┴┘╔╦╗╠╬╣╚╩╝╭╮╰╯]*$/;
+const GRID_JOINT_RE = /[+┌┬┐├┼┤└┴┘╔╦╗╠╬╣╚╩╝╭╮╰╯]/;
+
+/** A table-like grid (every rule and row shares the same columns) too large to be a screen sketch. */
+function isPlainLargeGrid(text: string): boolean {
+  const rows = text.split('\n').map((l) => Array.from(l.trim())).filter((l) => l.length > 0);
+  let joints: number[] | null = null;
+  let rules = 0;
+  for (const row of rows) {
+    if (!GRID_RULE_RE.test(row.join(''))) continue;
+    const at = row.flatMap((ch, c) => (GRID_JOINT_RE.test(ch) ? [c] : []));
+    joints ??= at;
+    if (at.join() !== joints.join()) return false;
+    rules++;
+  }
+  if (!joints || (rules * (rules - 1) * joints.length * (joints.length - 1)) / 4 <= MAX_BOXES) return false;
+  const columns = joints;
+  return rows.every((row) => GRID_RULE_RE.test(row.join('')) || columns.every((c) => /[|│┃║]/.test(row[c] ?? '')));
+}
+
 /** Single-source guard deciding whether a Markdown fenced code block renders as a wireframe preview. */
 export function isWireframeCodeBlock(code: string, lang: string | null | undefined): boolean {
   if (!isWireframeFenceLang(lang)) return false;
@@ -269,6 +293,7 @@ export function isWireframeCodeBlock(code: string, lang: string | null | undefin
   if (isGherkinBlock(code, lang)) return false;
   if (!isWithinWireframeLimits(code)) return false;
   if (isMostlyFreeFormArt(code)) return false;
+  if (isPlainLargeGrid(code)) return false;
   return detectWireframe(code).isWireframe;
 }
 
@@ -636,6 +661,14 @@ function buttonTone(inner: string): ButtonTone {
 }
 /** Rows holding a padded `( text )` or `{ text }` button, or a `~Disabled~` control, get the taller control height. */
 const BUTTONISH_RE = /\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)|\{\s+[^{}\s](?:[^{}]*[^{}\s])?\s+\}|(?:^|\s)~[^~\s]+~/;
+const PILL_MAX_CHARS = 20;
+/** Field icon words keep their own meaning; `(1,234.50)`, `($500)` and `(5%)` are usually negative amounts. */
+const NOT_PILL_RE = /^(?:v|eye|cal|date|time|search|bell|star|q|(?!\d+$)[\p{Sc}\d.,%\s]+)$/iu;
+/** Matches a short, tight `(Active)` or `(3)` at the start of `text`. The caller checks the space around it. */
+function matchPill(text: string): string | null {
+  const m = text.match(/^\(([^()\s](?:[^()]*[^()\s])?)\)/);
+  return m && cpLen(m[1]) <= PILL_MAX_CHARS && !NOT_PILL_RE.test(m[1]) ? m[0] : null;
+}
 const V_SET = new Set(['|', '│', '┃', '║']);
 const J_SET = new Set([
   '+',
@@ -1006,22 +1039,30 @@ export function renderWireframeSvg(
     parent: WireBox | null;
   }
 
-  const rawBoxes: WireBox[] = [];
-  for (let r1 = 0; r1 < rows - 2; r1++) {
-    for (let c1 = 0; c1 < cols - 2; c1++) {
-      if (!linkR[r1][c1] || !linkD[r1][c1]) continue;
-      for (let c2 = c1 + 2; c2 < cols; c2++) {
-        if (!linkR[r1][c2 - 1]) break;
-        if (!linkD[r1][c2]) continue;
-        for (let r2 = r1 + 2; r2 < rows; r2++) {
-          if (!linkD[r2 - 1][c1] || !linkD[r2 - 1][c2]) break;
-          if (linkR[r2][c1] && linkR[r2][c2 - 1] && hasHPath(r2, c1, c2)) {
-            rawBoxes.push({ r1, c1, r2, c2, area: (r2 - r1) * (c2 - c1), depth: 0, isFloating: false, parent: null });
+  // `minimalOnly` keeps just the first (smallest) box at each top-left corner.
+  const findBoxes = (minimalOnly: boolean, limit: number): WireBox[] => {
+    const found: WireBox[] = [];
+    for (let r1 = 0; r1 < rows - 2; r1++) {
+      for (let c1 = 0; c1 < cols - 2; c1++) {
+        if (!linkR[r1][c1] || !linkD[r1][c1]) continue;
+        corner: for (let c2 = c1 + 2; c2 < cols; c2++) {
+          if (!linkR[r1][c2 - 1]) break;
+          if (!linkD[r1][c2]) continue;
+          for (let r2 = r1 + 2; r2 < rows; r2++) {
+            if (!linkD[r2 - 1][c1] || !linkD[r2 - 1][c2]) break;
+            if (linkR[r2][c1] && linkR[r2][c2 - 1] && hasHPath(r2, c1, c2)) {
+              found.push({ r1, c1, r2, c2, area: (r2 - r1) * (c2 - c1), depth: 0, isFloating: false, parent: null });
+              if (found.length >= limit) return found;
+              if (minimalOnly) break corner;
+            }
           }
         }
       }
     }
-  }
+    return found;
+  };
+  let rawBoxes = findBoxes(false, MAX_BOXES + 1);
+  if (rawBoxes.length > MAX_BOXES) rawBoxes = findBoxes(true, MAX_MINIMAL_BOXES);
 
   rawBoxes.sort((a, b) => b.area - a.area);
   for (let i = 0; i < rawBoxes.length; i++) {
@@ -1732,7 +1773,7 @@ export function renderWireframeSvg(
   };
 
   interface InlineToken {
-    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled';
+    type: 'bracket' | 'radio' | 'parenIcon' | 'parenToggle' | 'parenButton' | 'braceButton' | 'disabled' | 'pill';
     index: number;
     raw: string;
   }
@@ -1786,12 +1827,21 @@ export function renderWireframeSvg(
           i += toggleM[0].length;
           continue;
         }
+        // A tight, short `(Active)` or `(3)` that stands apart is a status or count pill.
+        const pill = matchPill(sub);
+        if (pill && standsApart(seg, i, pill.length)) {
+          tokens.push({ type: 'pill', index: i, raw: pill });
+          i += pill.length;
+          continue;
+        }
+        // A number next to a control, e.g. `(3) [Inbox]`, is a count pill; see the post-pass below.
+        if (pill && /^\(\d+\)$/.test(pill)) candidates.push({ type: 'pill', index: i, raw: pill });
         // A tight `(Cancel)` directly next to another control (one space) is a secondary button; see the post-pass below.
         const tightParen = sub.match(/^\((?=[A-Za-z])[^()\s][^()]{2,}\)/);
         if (tightParen && !tokens.some((t) => t.index === i)) {
           candidates.push({ type: 'parenButton', index: i, raw: tightParen[0] });
         }
-        // Padded parentheses `( Secondary )` are an outlined button; tight `(Active)` and `(A)` stay text.
+        // Padded parentheses `( Secondary )` are an outlined button.
         const parenBtn = sub.match(/^\(\s+[^()\s](?:[^()]*[^()\s])?\s+\)/);
         if (parenBtn && standsApart(seg, i, parenBtn[0].length)) {
           tokens.push({ type: 'parenButton', index: i, raw: parenBtn[0] });
@@ -1825,7 +1875,7 @@ export function renderWireframeSvg(
       }
       i++;
     }
-    // Tight `(Word)` candidates become buttons only when a real control touches them, e.g. `(Cancel) [Confirm]`.
+    // Tight candidates become buttons (words) or pills (numbers) only when a real control touches them, e.g. `(Cancel) [Confirm]`.
     const controls = tokens.filter((t) => t.type === 'bracket' || t.type === 'parenButton' || t.type === 'braceButton');
     const touches = (cand: InlineToken): boolean =>
       controls.some((t) => {
@@ -1934,6 +1984,14 @@ export function renderWireframeSvg(
           drawIconGlyph(g, icx, icy, centerY, tokCol + 1);
         } else if (tok.type === 'braceButton' || tok.type === 'parenButton') {
           drawBracketRect(`[${tok.raw.slice(1, -1)}]`, tokCol, r, centerY, false, false, tok.type === 'parenButton');
+        } else if (tok.type === 'pill') {
+          const ph = Math.min(18, rowH[r] - 4);
+          const px = +(padX + tokCol * cellW + 1).toFixed(1);
+          const pw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);
+          contentParts.push(
+            `<rect class="wf-pill" x="${px}" y="${+(centerY - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="${ph / 2}" fill="${palette.mutedText}" fill-opacity="0.14" stroke="none" />`
+          );
+          drawPlainText(tok.raw.slice(1, -1), tokCol + 1, centerY, undefined, fontSize - 1, 500);
         } else if (tok.type === 'disabled') {
           const dx = +(padX + tokCol * cellW + 1).toFixed(1);
           const dw = +(cpLen(tok.raw) * cellW - 2).toFixed(1);

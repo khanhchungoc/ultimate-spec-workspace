@@ -410,3 +410,63 @@ test('prepareSandboxedSrcdoc: honors allowScripts flag and propagates host nonce
   assert.match(blocked, /<script data-sb-host-script nonce="n_shared_42">/);
 });
 
+
+test('mountHtmlPage: a page script cannot open a link without a recent user action', () => {
+  const { iframe, calls, emit, handle } = setup();
+  const win = (handle.getCard().ownerDocument as unknown as { defaultView: Record<string, unknown> }).defaultView;
+  const activation = { isActive: false };
+  win.navigator = { userActivation: activation };
+  emit({ type: 'sb-page-link', href: 'https://x.dev/a' }, iframe.contentWindow);
+  emit({ type: 'sb-page-link', href: 'b.html' }, iframe.contentWindow);
+  assert.deepEqual([calls.ext, calls.local], [[], []]);
+  activation.isActive = true;
+  emit({ type: 'sb-page-link', href: 'https://x.dev/a' }, iframe.contentWindow);
+  assert.deepEqual(calls.ext, ['https://x.dev/a']);
+});
+
+test('mountHtmlPage: a host with sb-preview-frame sends the HTML to the static page instead of srcdoc', () => {
+  const loaded: unknown[] = [];
+  const winListeners: Array<(e: unknown) => void> = [];
+  const win = {
+    addEventListener: (_t: string, fn: (e: unknown) => void) => void winListeners.push(fn),
+    removeEventListener: (_t: string, fn: (e: unknown) => void) => void winListeners.splice(winListeners.indexOf(fn), 1),
+  };
+  const doc: Record<string, unknown> = {
+    defaultView: win,
+    querySelector: (sel: string) =>
+      sel === 'meta[name="sb-preview-frame"]' ? { getAttribute: () => './preview-frame.html' } : null,
+  };
+  doc.createElement = (t: string) =>
+    Object.assign(new El(t, doc), {
+      removeAttribute(this: El, n: string) {
+        loaded.push(`removed ${n}`);
+      },
+    });
+  const handle = mountHtmlPage(new El('div', doc) as unknown as HTMLElement, {
+    path: 'p.html',
+    html: '<p>hi</p>',
+    openInTextEditorLabel: 'View source',
+    sourceMode: 'inline',
+    renderSourceHtml: (t) => t,
+  });
+  const iframe = handle.getIframe() as unknown as El & { src?: string };
+  const emit = (data: unknown, source: unknown) => winListeners.forEach((f) => f({ data, source }));
+  const sent = iframe.contentWindow!.sent as Array<{ type: string; html?: string }>;
+  assert.equal(iframe.src, './preview-frame.html');
+  assert.equal(iframe.srcdoc, '');
+  assert.equal(iframe.getAttribute('sandbox'), 'allow-scripts');
+
+  emit({ type: 'sb-preview-ready' }, { other: true });
+  assert.equal(sent.length, 0, 'foreign source ignored');
+  emit({ type: 'sb-preview-ready' }, iframe.contentWindow);
+  assert.equal(sent[0].type, 'sb-preview-html');
+  assert.match(sent[0].html!, /data-sb-page-script/);
+
+  iframe.fire('load'); // the static page itself: not the content
+  assert.equal(sent.length, 1);
+  emit({ type: 'sb-preview-written' }, iframe.contentWindow);
+  assert.deepEqual(sent.slice(1).map((m) => m.type), ['sb-review-mode', 'sb-review-marks']);
+
+  handle.destroy();
+  assert.equal(winListeners.length, 0);
+});

@@ -528,5 +528,134 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const cellCount = await movedTable.locator('th, td').count();
     await expect(movedTable.locator('.sb-table-cell-selected')).toHaveCount(cellCount);
   });
-});
 
+  test('n. @viewer @editor @sidebar switching files with unsaved text asks to stay, save or discard', async ({ page }) => {
+    const host = page.locator(HOST_SELECTOR);
+    const dialog = page.locator('.sb-dialog');
+    const paragraph = host.locator('.sb-block[data-block-type="paragraph"]:not(.sb-diff-block)').first();
+    const type = async (text: string) => {
+      await paragraph.click();
+      await expect(paragraph).toHaveClass(/sb-editing/);
+      await page.keyboard.press('End');
+      await page.keyboard.type(text);
+    };
+    const first = 'specs/sign-up-and-login.md';
+    const second = 'specs/profile-settings.md';
+
+    await type(' KEEPME');
+    await openSidebarFile(page, second);
+    await expect(dialog).toContainText('Unsaved changes');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+
+    await openSidebarFile(page, second);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(host.locator('.sb-doc')).not.toContainText('KEEPME');
+    await openSidebarFile(page, first);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+
+    await type(' DROPME');
+    await openSidebarFile(page, second);
+    await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+    await expect(host.locator('.sb-doc')).not.toContainText('KEEPME');
+    await openSidebarFile(page, first);
+    await expect(host.locator('.sb-doc')).toContainText('KEEPME');
+    await expect(host.locator('.sb-doc')).not.toContainText('DROPME');
+  });
+
+  test('@viewer @toolbar Discard drops unsaved text and Undo brings it back', async ({ page }) => {
+    const paragraph = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="paragraph"]`).first();
+    await paragraph.click();
+    await expect(paragraph).toHaveClass(/sb-editing/);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' UNSAVED-MARK');
+
+    const discardBtn = page.locator('#sb-cancel-btn');
+    const saveBtn = page.locator('#sb-save-btn');
+    await expect(discardBtn).toBeVisible();
+    await expect(page.locator('#sb-toolbar-edit-sep')).toBeVisible();
+    await discardBtn.click();
+
+    const doc = page.locator(`${HOST_SELECTOR} .sb-doc`);
+    const status = page.locator('#sb-save-status');
+    await expect(doc).not.toContainText('UNSAVED-MARK');
+    await expect(saveBtn).toBeHidden();
+    await expect(status).toContainText('Changes discarded');
+
+    await status.getByRole('button', { name: 'Undo' }).click();
+    await expect(doc).toContainText('UNSAVED-MARK');
+    await expect(saveBtn).toBeVisible();
+  });
+
+  test('@viewer @editor a JSON file changed on disk during unsaved edits asks what to keep', async ({ page }) => {
+    const jsonPath = 'specs/global.json';
+    const original = '{\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4\n}\n';
+    const outside = original.replace('"d": 4', '"d": 40');
+    // Adds a JSON file to the demo workspace and exposes its list of simulated outside edits.
+    await page.route('**/readmeFixtures.ts*', async (route) => {
+      const response = await route.fetch();
+      const entry = JSON.stringify({ modifiedAt: '2026-12-01T00:00:00Z', content: original });
+      const body = `${await response.text()}\nREADME_FILES[${JSON.stringify(jsonPath)}] = ${entry};\nwindow.__AI_EDITS__ = README_AI_EDITS;`;
+      await route.fulfill({ response, body });
+    });
+    await page.goto('/');
+    await openSidebarFile(page, jsonPath);
+
+    const editOutside = (content: string) =>
+      page.evaluate(
+        ([path, text]) => {
+          const w = window as unknown as {
+            __AI_EDITS__: { path: string; content: string }[];
+            __DEMO__: { triggerAiBatchEdit(): void };
+          };
+          w.__AI_EDITS__.splice(0, w.__AI_EDITS__.length, { path: path!, content: text! });
+          w.__DEMO__.triggerAiBatchEdit();
+        },
+        [jsonPath, content]
+      );
+    const editor = page.locator(`${HOST_SELECTOR} .sb-doc .cm-content`);
+    const banner = page.locator(`${HOST_SELECTOR} .sb-notice-banner`);
+    const saveBtn = page.locator('#sb-save-btn');
+
+    await editor.click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type(' ');
+    await expect(saveBtn).toBeVisible();
+
+    await editOutside(outside);
+    await expect(banner).toContainText('changed outside the editor');
+
+    // The file on disk goes back to what we loaded: nothing left to ask.
+    await editOutside(original);
+    await expect(banner).toHaveCount(0);
+
+    await editOutside(outside);
+    await banner.getByRole('button', { name: 'Merge both' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(editor).toContainText('"d": 40');
+    await expect(editor.locator('.cm-line').first()).toHaveText(' {');
+    await saveBtn.click();
+    await expect(saveBtn).toBeHidden();
+
+    await editor.click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type(' ');
+    await editOutside(original);
+    await banner.getByRole('button', { name: 'Use theirs' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(saveBtn).toBeHidden();
+    await expect(editor).toContainText('"d": 4');
+    await expect(editor).not.toContainText('"d": 40');
+
+    await page.keyboard.press('Escape');
+    await editor.click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.type(' ');
+    await editOutside(outside);
+    await banner.getByRole('button', { name: 'Keep mine' }).click();
+    await saveBtn.click();
+    await expect(saveBtn).toBeHidden();
+    await expect(banner).toHaveCount(0);
+  });
+});
