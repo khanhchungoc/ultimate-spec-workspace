@@ -528,5 +528,28 @@ test.describe('Ultimate Spec Browser E2E', () => {
     const cellCount = await movedTable.locator('th, td').count();
     await expect(movedTable.locator('.sb-table-cell-selected')).toHaveCount(cellCount);
   });
-});
 
+  test('@viewer @toolbar Discard drops unsaved text and Undo brings it back', async ({ page }) => {
+    const paragraph = page.locator(`${HOST_SELECTOR} .sb-block[data-block-type="paragraph"]`).first();
+    await paragraph.click();
+    await expect(paragraph).toHaveClass(/sb-editing/);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' UNSAVED-MARK');
+
+    const discardBtn = page.locator('#sb-cancel-btn');
+    const saveBtn = page.locator('#sb-save-btn');
+    await expect(discardBtn).toBeVisible();
+    await expect(page.locator('#sb-toolbar-edit-sep')).toBeVisible();
+    await discardBtn.click();
+
+    const doc = page.locator(`${HOST_SELECTOR} .sb-doc`);
+    const status = page.locator('#sb-save-status');
+    await expect(doc).not.toContainText('UNSAVED-MARK');
+    await expect(saveBtn).toBeHidden();
+    await expect(status).toContainText('Changes discarded');
+
+    await status.getByRole('button', { name: 'Undo' }).click();
+    await expect(doc).toContainText('UNSAVED-MARK');
+    await expect(saveBtn).toBeVisible();
+  });
+});
