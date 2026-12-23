@@ -24,6 +24,8 @@ export type PdfDocument = {
 
 const EAGER_PAGE_COUNT = 2;
 const DEFAULT_PDF_SCALE = 1.25;
+// shortcut: pages are drawn at most this many pixels wide to limit memory; raise it if wide screens look soft.
+const MAX_CANVAS_WIDTH = 2400;
 const OBSERVER_ROOT_MARGIN = '400px';
 
 export function mountPdfDocument(
@@ -33,7 +35,6 @@ export function mountPdfDocument(
   fileInfo?: { size?: number }
 ): PreviewMountHandle {
   const doc = container.ownerDocument ?? globalThis.document;
-  const scale = DEFAULT_PDF_SCALE;
   let destroyed = false;
   let pdfDestroyed = false;
   let observer: IntersectionObserver | null = null;
@@ -80,32 +81,30 @@ export function mountPdfDocument(
       activePages.add(page);
       if (destroyed) return;
 
+      // Draw at the width the page is shown at, so full-width pages stay sharp.
+      const shownWidth = slot.clientWidth * (doc.defaultView?.devicePixelRatio || 1);
+      const scale = shownWidth
+        ? Math.min(shownWidth, MAX_CANVAS_WIDTH) / page.getViewport({ scale: 1 }).width
+        : DEFAULT_PDF_SCALE;
       const viewport = page.getViewport({ scale });
-      const wrap = doc.createElement('section');
-      wrap.className = 'sb-pdf-page';
-      wrap.setAttribute('data-page-number', String(pageNumber));
-
-      const bar = doc.createElement('div');
-      bar.className = 'sb-pdf-page-bar';
-      const label = doc.createElement('span');
-      label.textContent = `Page ${pageNumber}`;
-      bar.appendChild(label);
-      wrap.appendChild(bar);
-
       const canvas = doc.createElement('canvas') as HTMLCanvasElement;
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       canvas.className = 'sb-pdf-canvas';
-      wrap.appendChild(canvas);
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `Page ${pageNumber}`);
 
       slot.innerHTML = '';
       slot.style.minHeight = '';
-      slot.appendChild(wrap);
+      // Keeps the page's place when its canvas is released off screen.
+      slot.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
+      slot.appendChild(canvas);
 
       const canvasContext = canvas.getContext?.('2d') as CanvasRenderingContext2D;
       renderTask = page.render({ canvasContext, viewport });
       activeRenderTasks.add(renderTask);
       await renderTask.promise;
+      if (!destroyed) observer?.observe(slot);
     } catch {
       // Swallow cancellation and background render errors on torn-down previews.
     } finally {
@@ -131,9 +130,14 @@ export function mountPdfDocument(
       (entries) => {
         if (destroyed) return;
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
           const pageAttr = (entry.target as Element).getAttribute('data-page');
           const pageNumber = Number(pageAttr);
+          if (!entry.isIntersecting) {
+            // Only drawn pages are observed again: free their canvas until they scroll back.
+            if (startedPages.delete(pageNumber)) entry.target.innerHTML = '';
+            continue;
+          }
+          if (startedPages.has(pageNumber)) continue;
           if (Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= pdf.numPages) {
             observer?.unobserve?.(entry.target);
             void renderPage(pageNumber);

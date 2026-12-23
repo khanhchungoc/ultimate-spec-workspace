@@ -199,7 +199,20 @@ test('mountPdfDocument renders only initial pages lazily with IntersectionObserv
     assert.deepEqual(renderedPages, [1, 2, 5]);
     assert.deepEqual(cleanedPages, [1, 2, 5]);
     assert.equal(container.querySelectorAll('canvas').length, 3);
-    assert.equal(observedTargets.has(slots[4]), false);
+
+    // The page is only the drawing: no page strip, card, or buttons.
+    assert.equal(slots[4].children.length, 1);
+    assert.equal(slots[4].children[0].getAttribute('aria-label'), 'Page 5');
+    assert.equal(container.querySelectorAll('button').length, 0);
+
+    // Scrolling page 5 away frees its canvas; scrolling back draws it again.
+    assert.equal(observedTargets.has(slots[4]), true);
+    observerState.callback?.([{ isIntersecting: false, target: slots[4] }]);
+    assert.equal(container.querySelectorAll('canvas').length, 2);
+    observerState.callback?.([{ isIntersecting: true, target: slots[4] }]);
+    await flushMicrotasks();
+    assert.deepEqual(renderedPages, [1, 2, 5, 5]);
+    assert.equal(container.querySelectorAll('canvas').length, 3);
 
     // Destroy disconnects observer, destroys PDF document once, and clears container.
     handle.destroy();
