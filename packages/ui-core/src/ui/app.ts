@@ -101,6 +101,7 @@ import {
 } from '../markdown/asciiWireframe.ts';
 import { parseGherkinToTable, serializeTableToGherkin } from '../markdown/gherkinTable.ts';
 import { pulseElement } from './motion.ts';
+import { contrastRatio } from './contrast.ts';
 import {
   acceptBlockDiff,
   acceptTableRowDiff,
@@ -536,7 +537,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const recentSearchQueries: string[] = [];
   let accessHistory: AccessHistoryEntry[] = [];
   let pendingBlockAnchor: BookmarkAnchor | null = null;
-  let bookmarkUndoTimer: ReturnType<typeof setTimeout> | null = null;
+  let dismissDiscardUndo: (() => void) | null = null;
   let ideTheme: 'light' | 'dark' = 'light';
   let editingBlockId: string | null = null;
   let activeEditor: { el: HTMLElement; handle: EditorHandle } | null = null;
@@ -703,19 +704,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         </div>
         <span class="sb-toolbar-sep sb-filepath-sep" aria-hidden="true"></span>
         <div class="sb-addr-slot" id="sb-addr-slot"></div>
+        <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
         <span class="sb-filepath" id="sb-filepath" title="Select a spec..." hidden><span class="sb-filepath-name">Select a spec...</span></span>
         <span class="sb-sr-only" id="sb-dirty-status" role="status" aria-live="polite"></span>
         <span class="sb-spacer"></span>
         <div class="sb-toolbar-edit-host" id="sb-toolbar-edit-host" hidden></div>
         <div class="sb-toolbar-edit-cluster" id="sb-toolbar-edit-cluster">
           <button class="sb-btn" id="sb-cancel-btn" type="button" title="Discard all unsaved changes in this file" disabled hidden>Discard</button>
-          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span>${iconSvg('save', 16)}<span>Save</span></button>
+          <button class="sb-btn" id="sb-save-btn" type="button" title="Save file (Ctrl+S)" disabled hidden><span class="sb-save-dot" aria-hidden="true"></span><span>Save</span></button>
         </div>
+        <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
-          <button class="sb-btn" id="sb-format-btn" type="button" title="Re-indent this JSON file (Shift+Alt+F)" hidden>Format JSON</button>
           <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
-          <button class="sb-btn sb-btn-icon sb-open-tabs-trigger" id="sb-open-tabs-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Open tabs" title="Open tabs" hidden>${iconSvg('chevron-down', 16)}<span class="sb-open-tabs-count" aria-hidden="true" hidden></span></button>
-          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Chat Citation</span></button>
+          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
@@ -747,6 +748,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           </button>`
               : ''
           }
+          <button class="sb-more-menu-item" id="sb-format-btn" type="button" role="menuitem" title="Re-indent this JSON file (Shift+Alt+F)" hidden>
+            ${iconSvg('text', 15)}
+            <span>Format JSON</span>
+            <span class="sb-more-menu-hint" aria-hidden="true">Shift+Alt+F</span>
+          </button>
           <button class="sb-more-menu-item" id="sb-raw-doc-btn" type="button" role="menuitem" aria-pressed="false" aria-label="View raw" title="Show or hide the raw text source of this file">
             ${iconSvg('code', 15)}
             <span>View raw</span>
@@ -1311,23 +1317,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function showBookmarkRemovedUndo(removed: Bookmark) {
-    if (bookmarkUndoTimer) {
-      clearTimeout(bookmarkUndoTimer);
-      bookmarkUndoTimer = null;
-    }
-    saveStatusEl.classList.remove('dirty');
-    saveStatusEl.textContent = '';
-    const text = document.createElement('span');
-    text.textContent = 'Bookmark removed ';
-    const undoBtn = document.createElement('button');
-    undoBtn.type = 'button';
-    undoBtn.className = 'sb-btn sb-btn-compact';
-    undoBtn.textContent = 'Undo';
-    undoBtn.addEventListener('click', () => {
-      if (bookmarkUndoTimer) {
-        clearTimeout(bookmarkUndoTimer);
-        bookmarkUndoTimer = null;
-      }
+    showUndoStatus('Bookmark removed', 5000, () => {
       updateBookmarkSettings((cur) => {
         const list = cur.bookmarks ?? [];
         if (list.some((b) => b.id === removed.id)) return cur;
@@ -1335,12 +1325,30 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       });
       flashStatus('Bookmark restored');
     });
-    saveStatusEl.append(text, undoBtn);
-    pulseElement(saveStatusEl);
-    bookmarkUndoTimer = setTimeout(() => {
-      bookmarkUndoTimer = null;
+  }
+
+  /** Shows a short message with an Undo button. Returns a function that removes this message early. */
+  function showUndoStatus(message: string, durationMs: number, onUndo: () => void): () => void {
+    const text = document.createElement('span');
+    text.textContent = message;
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'sb-btn sb-btn-compact';
+    undoBtn.textContent = 'Undo';
+    const dismiss = () => {
+      clearTimeout(timer);
+      // A newer message may have replaced this one already.
       if (saveStatusEl.contains(undoBtn)) saveStatusEl.textContent = '';
-    }, 5000);
+    };
+    const timer = setTimeout(dismiss, durationMs);
+    undoBtn.addEventListener('click', () => {
+      dismiss();
+      onUndo();
+    });
+    saveStatusEl.classList.remove('dirty');
+    saveStatusEl.replaceChildren(text, undoBtn);
+    pulseElement(saveStatusEl);
+    return dismiss;
   }
 
   /** Open the full-screen Search page limited to a folder. */
@@ -2302,6 +2310,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (s.ideTheme) ideTheme = s.ideTheme;
     diffMode = settings.diffMode ?? 'sticky';
     applyRootTheme(rootEl, settings, ideTheme);
+    syncSaveContrast();
     settingsPopEl.querySelectorAll('[data-fs]').forEach((b) =>
       b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.fs === settings.fontSize))
     );
@@ -3301,6 +3310,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     destroyRawMdView();
     rawDocBtnEl.setAttribute('aria-pressed', 'false');
     formatBtnEl.hidden = true;
+    dismissDiscardUndo?.();
+    dismissDiscardUndo = null;
     openSourceBtnEl.hidden = true;
     isDirty = false;
     pendingExternal = null;
@@ -4092,6 +4103,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
+  /** Some themes give buttons nearly the same color as the bar; Save then uses the text color as its fill. */
+  function syncSaveContrast() {
+    const accent = getComputedStyle(rootEl).getPropertyValue('--sb-accent');
+    const ratio = contrastRatio(accent, getComputedStyle(toolbarEl).backgroundColor);
+    saveBtnEl.classList.toggle('is-weak-accent', ratio !== null && ratio < 1.5);
+  }
+
   function updateSaveUi(opts?: { deferHostSync?: boolean }) {
     const state = computeSaveUiState({
       activePath,
@@ -4101,6 +4119,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       canUndo: docHistory.canUndo(),
       canRedo: docHistory.canRedo(),
     });
+    if (saveBtnEl.hidden) syncSaveContrast();
     // Save/Discard only appear when something actually changed; Esc exits a clean editor.
     saveBtnEl.hidden = !state.canSave;
     saveBtnEl.disabled = !state.canSave;
@@ -4566,6 +4585,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   function cancelWholeFile() {
     if (!activePath || (!isDirty && !activeEditor && !activeEditorDirty)) return;
+    // Text still open in an editor joins the document first, so Undo can bring it back too.
+    if (activeEditor && activeEditorDirty) activeEditor.handle.commit();
+    const before = { text: currentText, savedText, pendingExternal, removedNotice };
     clearPendingLiveSync();
     if (activeEditor) {
       const editorToCancel = activeEditor;
@@ -4581,10 +4603,37 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     isDirty = false;
     recomputeDiffs();
     updateSaveUi();
-    flashStatus('Cancelled');
     renderDocument();
     // Nothing local is left to protect, so show the outside version that was waiting.
     if (pendingExternal !== null) applyDiskVersion(pendingExternal);
+    if (before.text === before.savedText) {
+      flashStatus('Changes discarded');
+      return;
+    }
+    dismissDiscardUndo = showUndoStatus('Changes discarded', 8000, () => restoreDiscarded(before));
+  }
+
+  function restoreDiscarded(before: {
+    text: string;
+    savedText: string;
+    pendingExternal: string | null;
+    removedNotice: typeof removedNotice;
+  }) {
+    if (activeEditor) closeOrCommitActiveEditor();
+    clearPendingLiveSync();
+    // Discard also loaded a waiting outside version: ask about it again instead of overwriting it on Save.
+    if (before.pendingExternal !== null && savedText === before.pendingExternal) {
+      savedText = before.savedText;
+      pendingExternal = before.pendingExternal;
+      removedNotice = before.removedNotice;
+    }
+    applyDocumentMutation(before.text);
+    isDirty = currentText !== savedText;
+    recomputeDiffs();
+    updateSaveUi();
+    renderDocument();
+    renderNotices();
+    flashStatus('Changes restored');
   }
 
   function saveBlockReplacement(block: SpecBlock, replacement: string) {
@@ -10449,9 +10498,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     const reviewLabelEl = reviewBtnEl.querySelector('span');
-    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit Citation' : 'Chat Citation';
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit citing' : 'Cite for Chat';
     reviewBtnEl.title = on
-      ? 'Exit Citation mode and clear notes (Ctrl+Shift+Q)'
+      ? 'Exit citing and clear notes'
       : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
     activePreviewHandle?.setReviewMode?.(on);
@@ -11363,6 +11412,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   formatBtnEl.addEventListener('click', () => {
+    setSettingsOpen(false);
     if (activeCodeView && !activeCodeView.format()) flashStatus('Not valid JSON, nothing changed');
   });
 

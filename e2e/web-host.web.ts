@@ -40,6 +40,8 @@ function readFile(page: Page, name: string): Promise<string | null> {
         return await (await (await dir.getFileHandle(name)).getFile()).text();
       } catch (err) {
         if ((err as DOMException).name === 'NotFoundError') return null;
+        // A save was replacing the file at this moment: callers poll, so they read it again.
+        if ((err as DOMException).name === 'NotReadableError') return '(being saved)';
         throw err;
       }
     },
