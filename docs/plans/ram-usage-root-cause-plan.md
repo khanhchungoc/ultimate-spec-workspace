@@ -162,7 +162,7 @@ Measured in VS Code 1.151.1 on Linux, not on the user's machine. Memory is propo
 - No leak: four rounds of opening and closing five heavy tabs did not grow. The page process fell from 333 MB to 68 MB about 20 s after the tabs closed.
 - Large workspace (about 33,000 listed files, 3,000 of them specs) with about 17,000 files created in about 15 s: VS Code peaked at 870 MB without the extension and 1,430–1,880 MB with it. Most of the background process growth is short-lived data from full file-list walks.
 - **Hidden tabs report `document.visibilityState` as `visible`**, because VS Code hides the frame and not the page. The hidden-tab code in `app.ts` (idle diagram sleep, skipped file-list reloads) therefore never runs there.
-- Prototype, not merged: the host tells each page when its tab is hidden. With 7 tabs, two runs: peak 1,635 to 1,479 MB and 1,879 to 1,565 MB. Page heap after the changes fell from about 67 MB to 30 MB.
+- **Fix, done on branch** `claude/blissful-brahmagupta-rm16w9`: the host tells each page when its tab is hidden (`onTabVisibility` in `adapter.ts`). A hidden tab skips file-list reloads and catches up when shown. Diagrams and open editors are left alone. With 7 tabs, three runs: peak 1,918 to 1,703 MB, 1,695 to 1,597 MB and 1,882 to 1,776 MB. Held page data fell only from 67 MB to 60 MB: an earlier prototype reached 30 MB because it also dropped the file list and cached diagrams.
 - Rejected prototype: at most one file-list rebuild every 5 s. It did not lower the peak (1,506 MB against 1,586 MB).
 
 ## 4. Verification plan

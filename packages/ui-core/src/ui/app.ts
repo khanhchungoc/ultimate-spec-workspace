@@ -1837,6 +1837,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
 
   let treeStale = false;
   let lastTreeFetchMs = 0;
+  /** Set by hosts that hide the tab without hiding the document (VS Code). */
+  let tabHiddenByHost = false;
+  const isPageHidden = () => tabHiddenByHost || document.visibilityState === 'hidden';
   const refreshWorkspaceTree = async () => {
     const nodes = await adapter.listTree();
     lastTreeFetchMs = Date.now();
@@ -1859,11 +1862,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     let treeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleTreeRefresh = () => {
       treeStale = true;
-      if (document.visibilityState === 'hidden') return;
+      if (isPageHidden()) return;
       if (treeRefreshTimer) clearTimeout(treeRefreshTimer);
       treeRefreshTimer = setTimeout(() => {
         treeRefreshTimer = null;
-        if (document.visibilityState === 'hidden') return;
+        if (isPageHidden()) return;
         void refreshWorkspaceTree().catch(() => {});
       }, 300);
     };
@@ -1880,7 +1883,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const noop = () => {};
     fileBrowser = {
       async reload() {
-        if (document.visibilityState === 'hidden') {
+        if (isPageHidden()) {
           treeStale = true;
           return;
         }
@@ -14265,10 +14268,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function scheduleChangesStart() {
-    if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || changesStartHandle !== null || document.hidden) return;
+    if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || changesStartHandle !== null || isPageHidden()) return;
     const run = () => {
       changesStartHandle = null;
-      if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || document.hidden) return;
+      if (!isOutsideChangeHighlightsEnabled() || !changes || changesStarted || isPageHidden()) return;
       changesStarted = true;
       changes.start();
     };
@@ -14372,14 +14375,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         clearTimeout(idleHibernateTimer);
         idleHibernateTimer = null;
       }
-      if (changesStartRequested && !changesStarted) scheduleChangesStart();
-      // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
-      if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
-        void refreshWorkspaceTree().catch(() => {});
-      }
-      requestAnimationFrame(() => diffOverview.refresh());
-      void resyncActiveFileFromDisk();
+      catchUpAfterHidden();
     }
+  });
+  function catchUpAfterHidden() {
+    if (changesStartRequested && !changesStarted) scheduleChangesStart();
+    // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
+    if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
+      void refreshWorkspaceTree().catch(() => {});
+    }
+    requestAnimationFrame(() => diffOverview.refresh());
+    void resyncActiveFileFromDisk();
+  }
+  // Only background work stops here: an open block editor and mounted diagrams stay as they are, so
+  // switching tabs never closes an edit or redraws a diagram.
+  adapter.onTabVisibility?.((visible) => {
+    if (tabHiddenByHost === !visible) return;
+    tabHiddenByHost = !visible;
+    if (visible) catchUpAfterHidden();
+    else cancelPendingChangesStart();
   });
 
   // The reviewed copy of the open file changed (accepted in another tab, or links updated after a

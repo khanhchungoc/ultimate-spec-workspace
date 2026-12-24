@@ -2221,6 +2221,7 @@ function bindSpecBrowserWebview(
           clearTimeout(readyFallback);
           pendingInitialHeading = null;
           outbox.setReady();
+          if (!webviewPanel.visible) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false });
           scheduleTabUnload();
           // Asked for after the page subscribed but before it was ready: the outbox does not hold it.
           if (pendingOpenBoard !== null) {
@@ -2766,6 +2767,9 @@ function bindSpecBrowserWebview(
         readyFallback = setTimeout(() => outbox.setReady(), 5000);
       }
     }
+    // Retried only when shown: a late "hidden" must not reach a tab the user is looking at.
+    if (e.webviewPanel.visible) postToSpec(webviewPanel, { type: 'tabVisibility', visible: true });
+    else if (outbox.isReady()) safePostMessage(webviewPanel, { type: 'tabVisibility', visible: false });
     if (unloaded && e.webviewPanel.visible) {
       unloaded = false;
       webviewPanel.webview.html = getWebviewHtml(webviewPanel.webview, context.extensionUri);
@@ -4539,6 +4543,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     const openBoardListeners = new Set();
     const trimMemoryListeners = new Set();
     const unloadRequestListeners = new Set();
+    const tabVisibilityListeners = new Set();
     const gitStatusListeners = new Set();
 
     window.addEventListener('message', (event) => {
@@ -4587,6 +4592,8 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         openTabsChangedListeners.forEach((cb) => cb());
       } else if (msg.type === 'trimMemory') {
         trimMemoryListeners.forEach((cb) => cb());
+      } else if (msg.type === 'tabVisibility') {
+        tabVisibilityListeners.forEach((cb) => cb(msg.visible));
       } else if (msg.type === 'unloadRequest') {
         if (unloadRequestListeners.size && [...unloadRequestListeners].every((cb) => cb())) {
           vscode.postMessage({ type: 'unloadReady' });
@@ -4774,6 +4781,10 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       onTrimMemory: (cb) => {
         trimMemoryListeners.add(cb);
         return () => trimMemoryListeners.delete(cb);
+      },
+      onTabVisibility: (cb) => {
+        tabVisibilityListeners.add(cb);
+        return () => tabVisibilityListeners.delete(cb);
       },
       onUnloadRequest: (cb) => {
         unloadRequestListeners.add(cb);
