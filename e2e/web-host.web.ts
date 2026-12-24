@@ -80,6 +80,10 @@ test.describe('@web web host', () => {
     await openFile(page, 'index.md');
     await expect(page.locator('#app .sb-doc h1')).toContainText('Index');
     await expect(page.locator('#app .sb-doc a', { hasText: 'the rules' })).toBeVisible();
+    // The styles of the start page do not reach the app, so the outline text is not cut off.
+    const row = page.locator('#app .sb-fb-outline-item').first();
+    await expect(row).toBeVisible();
+    expect(await row.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
   });
 
   test('saves an edit to the file', async ({ page }) => {
