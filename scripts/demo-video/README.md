@@ -1,6 +1,6 @@
 # Demo Video Generator
 
-Automated Playwright + FFmpeg pipeline that records **Ultimate Spec Explorer** running in a realistic 3-pane IDE harness and exports the files below. The video walks through the README in order (get started, find, AI changes, history, Cite for Chat, comments, moving a file with its links updated, linked specs, web links, tables, diagrams), on the same Sign-up and Login example as the screenshots (`demo-app/readmeFixtures.ts`).
+Automated Playwright + FFmpeg pipeline that records **Ultimate Spec Explorer** running in a realistic 3-pane IDE harness and exports the files below. The video walks through the README in order (get started, find, AI changes, history, Cite to AI, comments, moving a file with its links updated, linked specs, web links, tables, diagrams), on the same Sign-up and Login example as the screenshots (`demo-app/readmeFixtures.ts`).
 
 1. `ultimate-spec-explorer-demo.mp4` — Full-frame 1080p desktop demo (< 10 MB for GitHub README inline playback).
 2. `ultimate-spec-explorer-demo-mobile.mp4` — Mobile-friendly 720p zoom-follow version that smoothly zooms in and follows cursor actions.

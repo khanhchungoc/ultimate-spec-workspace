@@ -16,7 +16,7 @@ test('copy relative path gives a Markdown link from the open file', () => {
   assert.equal(markdownLinkFor('docs/a.md', ''), '[a.md](./docs/a.md)');
 });
 
-test('workspaceMarkdownLink keeps full workspace path for sidebar Cite for Chat', () => {
+test('workspaceMarkdownLink keeps full workspace path for sidebar Cite to AI', () => {
   assert.equal(
     workspaceMarkdownLink('ultimate-spec-workspace/packages/web/index.html'),
     '[index.html](ultimate-spec-workspace/packages/web/index.html)'

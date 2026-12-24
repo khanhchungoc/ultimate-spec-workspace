@@ -1497,7 +1497,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     // Review mode has its own row button (add a note); one button per row is enough.
     if (review.active) return '';
     const target = isDir ? 'folder' : 'file';
-    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite for Chat: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
+    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite to AI: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
   }
 
   function discardBtnHtml(path: string, isDir = false): string {
