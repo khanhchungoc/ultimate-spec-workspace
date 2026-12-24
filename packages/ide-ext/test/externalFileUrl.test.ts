@@ -4,12 +4,12 @@ import { resolveSafeLocalFileUrl } from '../src/externalFileUrl.ts';
 
 test('resolveSafeLocalFileUrl resolves local Windows and POSIX document URIs', () => {
   const winHref =
-    'file:///C:/Users/demo/OneDrive%20-%20EXAMPLE/Shortcuts/Sample-Project%20-%20ONLINE%20BOOK%20SHOP%20-%20Implementation/Development/1%20Development%20plans/Baselined%20Documents/Dec2026%20copy%20of%20Sample_LightWeight_SRS%20For%20Online%20Book%20Shop_2026Aug.docx';
+    'file:///C:/Users/demo/Shared%20Files/Sample%20Docs/Sample%20Requirements%20v1.docx';
   const winRes = resolveSafeLocalFileUrl(winHref, 'win32');
   assert.deepEqual(winRes, {
     ok: true,
     fsPath:
-      'C:\\Users\\demo\\OneDrive - EXAMPLE\\Shortcuts\\Sample-Project - ONLINE BOOK SHOP - Implementation\\Development\\1 Development plans\\Baselined Documents\\Dec2026 copy of Sample_LightWeight_SRS For Online Book Shop_2026Aug.docx',
+      'C:\\Users\\demo\\Shared Files\\Sample Docs\\Sample Requirements v1.docx',
     ext: '.docx',
   });
 

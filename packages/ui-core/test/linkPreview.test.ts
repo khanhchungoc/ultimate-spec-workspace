@@ -679,7 +679,7 @@ test('createLinkActionController routes local file:/// links to onOpenExternalUr
   root.className = 'sb-root';
   const docEl = new MockEl('div', doc);
   const fileHref =
-    'file:///C:/Users/demo/OneDrive%20-%20EXAMPLE/Shortcuts/Dec2026%20copy%20of%20Sample_LightWeight_SRS.docx';
+    'file:///C:/Users/demo/Shared%20Files/Sample%20Docs/Sample%20Requirements%20v1.docx';
   const anchor = new MockEl('a', doc);
   anchor.setAttribute('href', fileHref);
   docEl.appendChild(anchor);
