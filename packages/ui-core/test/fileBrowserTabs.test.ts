@@ -1736,12 +1736,33 @@ const specTexts = {
   'pay/b.epic.md': '---\nid: EP-2\n---\n# Pay\n',
 };
 
-test('a workspace without specs has no Specs section, also with an old saved sidebar mode', async () => {
+test('a workspace without specs shows the section, open and content-high, with Set up', async () => {
   const h = specsBrowser(sampleTree, {}, { state: { sidebarMode: 'specs' } });
   await h.browser.reload();
   await settle();
-  assert.equal(h.section.hidden, true);
+  assert.equal(h.section.hidden, false);
+  assert.equal(h.section.classes.has('is-collapsed'), false);
+  const status = h.section.querySelector('.sb-fb-specs-status')!;
+  assert.match(status.innerHTML, /No specs found.*Set up specs…/);
+  for (const part of ['.sb-fb-specs-bar', '.sb-fb-specs-list', '.sb-fb-specs-find']) {
+    assert.equal(h.section.querySelector(part)!.hidden, true, part);
+  }
+  assert.ok(!h.section.style.height, 'only as high as its content');
+  assert.deepEqual(h.saved, [], 'no fold state is saved by itself');
   assert.equal(h.root.querySelector('.sb-fb-mode'), null);
+
+  // It does not block the split view.
+  h.browser.runMenuAction('splitFolder', sampleTree.find((node) => node.kind === 'dir')!.path);
+  assert.equal(h.root.querySelector('.sb-fb-split-pane')!.hidden, false);
+});
+
+test('without Markdown files there is no Set up button', async () => {
+  const h = specsBrowser([{ kind: 'file', name: 'a.png', path: 'a.png' }], {});
+  await h.browser.reload();
+  await settle();
+  const status = h.section.querySelector('.sb-fb-specs-status')!;
+  assert.match(status.innerHTML, /No specs found/);
+  assert.doesNotMatch(status.innerHTML, /Set up/);
 });
 
 test('the section is open below the files; a row opens a board, the arrow a branch, a story its file', async () => {
@@ -1856,23 +1877,38 @@ test('a saved folder comes back after a restart, and a missing one is removed', 
   assert.ok(gone.row('pay/b.epic.md'));
 });
 
-test('the section appears when the first spec is saved, and keeps the list during updates', async () => {
-  const texts: Record<string, string> = { 'a.epic.md': 'notes' };
-  const files: FileTreeNode[] = [{ kind: 'file', name: 'a.md', path: 'a.md' }];
-  const h = specsBrowser(() => [...files], texts);
-  await h.browser.reload();
-  await settle();
-  assert.equal(h.section.hidden, true);
-  files.push({ kind: 'file', name: 'b.epic.md', path: 'b.epic.md' });
-  texts['b.epic.md'] = '---\nid: EP-9\n---\n# New\n';
-  await h.browser.reload();
-  await settle();
-  assert.equal(h.section.hidden, false);
-  assert.equal(h.state().specsFound, true);
-  assert.equal(h.section.querySelector('.sb-fb-specs-status')!.hidden, true);
+test('the first spec shows in the section, which stays folded if the user folded it', async () => {
+  for (const specsOpen of [undefined, false]) {
+    const texts: Record<string, string> = { 'b.epic.md': '---\nid: EP-9\n---\n# New\n' };
+    const files: FileTreeNode[] = [{ kind: 'file', name: 'a.md', path: 'a.md' }];
+    const h = specsBrowser(() => [...files], texts, { state: { specsOpen } });
+    await h.browser.reload();
+    await settle();
+    files.push({ kind: 'file', name: 'b.epic.md', path: 'b.epic.md' });
+    await h.browser.reload();
+    await settle();
+    assert.equal(h.section.classes.has('is-collapsed'), specsOpen === false);
+    assert.equal(h.section.querySelector('.sb-fb-specs-list')!.hidden, specsOpen === false);
+    assert.equal(h.section.querySelector('.sb-fb-specs-status')!.hidden, true);
+    assert.deepEqual(h.saved, []);
+  }
 });
 
-test('loading: a spinner only for a workspace that had specs; a failure offers Try again', async () => {
+test('a split that is open hides when the first specs appear', async () => {
+  const files: FileTreeNode[] = [{ kind: 'dir', name: 'd', path: 'd', children: [{ kind: 'file', name: 'a.md', path: 'd/a.md' }] }];
+  const h = specsBrowser(() => [...files], { 'b.epic.md': '---\nid: EP-9\n---\n' });
+  await h.browser.reload();
+  await settle();
+  const split = h.root.querySelector('.sb-fb-split-pane')!;
+  h.browser.runMenuAction('splitFolder', 'd');
+  assert.equal(split.hidden, false);
+  files.push({ kind: 'file', name: 'b.epic.md', path: 'b.epic.md' });
+  await h.browser.reload();
+  await settle();
+  assert.equal(split.hidden, true);
+});
+
+test('loading: a spinner from the start; a failure offers Try again', async () => {
   let fail = true;
   let release = () => {};
   const read = async (paths: string[]) => {
@@ -1880,11 +1916,11 @@ test('loading: a spinner only for a workspace that had specs; a failure offers T
     if (fail) throw new Error('no');
     return paths.map((path) => ({ path, text: specTexts[path as keyof typeof specTexts] }));
   };
-  const h = specsBrowser(specFiles, {}, { state: { specsFound: true }, read });
-  await h.browser.reload();
+  const h = specsBrowser(specFiles, {}, { read });
   const status = h.section.querySelector('.sb-fb-specs-status')!;
   assert.equal(h.section.hidden, false);
   assert.match(status.innerHTML, /Looking for specs/);
+  await h.browser.reload();
   assert.equal(status.getAttribute('role'), 'status');
   await settle();
   release();
@@ -1898,14 +1934,32 @@ test('loading: a spinner only for a workspace that had specs; a failure offers T
   await settle();
   assert.equal(status.hidden, true);
   assert.ok(h.row('cart/a.epic.md'));
+});
 
-  const first = specsBrowser(specFiles, {}, { read });
-  await first.browser.reload();
-  assert.equal(first.section.hidden, true);
-  assert.equal(first.root.querySelector('.sb-fb-search-busy')!.hidden, false, 'the list shows its bar');
+test('the folder menu offers a set-up for folders with Markdown files only', async () => {
+  const tree: FileTreeNode[] = [
+    { kind: 'dir', name: 'notes', path: 'notes', children: [{ kind: 'file', name: 'n.md', path: 'notes/n.md' }] },
+    { kind: 'dir', name: 'img', path: 'img', children: [{ kind: 'file', name: 'a.png', path: 'img/a.png' }] },
+  ];
+  const h = specsBrowser(tree, { 'notes/n.md': '# Note' }, { nativeContextMenu: true });
+  await h.browser.reload();
   await settle();
-  release();
+  const filesTree = h.root.querySelector('.sb-tree')!;
+  for (const [dir, state] of [['notes', 'setup'], ['img', '']]) {
+    const row = filesTree.querySelector(`[data-toggle-dir="${dir}"]`)!;
+    filesTree.fire('mousedown', { button: 2, target: row });
+    assert.equal(JSON.parse((row.dataset as Record<string, string>).vscodeContext).specsMenu, state, dir);
+  }
+});
+
+test('saved levels keep "Change levels…" in a workspace without specs', async () => {
+  const h = specsBrowser(sampleTree, {}, { state: { specFolders: { levels: { gone: 'ignore' } } } });
+  await h.browser.reload();
   await settle();
+  const more = h.section.querySelector('.sb-fb-specs-more')!;
+  assert.equal(more.hidden, false);
+  more.fire('click');
+  assert.ok(h.section.querySelector('.sb-fb-specs-menu')!.querySelector('[data-specs-action="levels"]'));
 });
 
 test('a folder that is not read yet is read only when asked, then opened', async () => {
@@ -1929,4 +1983,37 @@ test('a folder that is not read yet is read only when asked, then opened', async
   assert.deepEqual(listed, ['.plan']);
   assert.equal(h.section.querySelector('.sb-fb-specs-folder')!.textContent, '.plan');
   assert.ok(h.row('.plan/c.epic.md'));
+});
+
+test('the section can take all of the list, saves that as "full", and stays full when the window grows', async () => {
+  const h = specsBrowser(specFiles, specTexts);
+  const root = h.root as unknown as { clientHeight: number; classes: Set<string> };
+  await h.browser.reload();
+  await settle();
+  const height = () => parseInt(h.section.style.height, 10);
+  Object.defineProperty(h.section, 'offsetHeight', { get: () => height() || 0 });
+  const half = height();
+  const bar = h.section.querySelector('.sb-fb-specs-bar')!;
+  assert.equal(root.classes.has('is-list-squeezed'), false);
+  for (let i = 0; i < 40; i++) bar.fire('keydown', { key: 'ArrowUp' });
+  const full = height();
+  assert.equal(bar.getAttribute('aria-valuemax'), String(full));
+  assert.equal(bar.getAttribute('aria-valuenow'), String(full));
+  assert.ok(full > half);
+  assert.equal(h.state().specsHeight, 100_000);
+  assert.ok(root.classes.has('is-list-squeezed'));
+
+  const again = specsBrowser(specFiles, specTexts, { state: h.state() });
+  (again.root as unknown as { clientHeight: number }).clientHeight = root.clientHeight + 300;
+  await again.browser.reload();
+  await settle();
+  assert.equal(parseInt(again.section.style.height, 10), full + 300);
+
+  // One step down leaves a row, and that height is kept as a number.
+  bar.fire('keydown', { key: 'ArrowDown' });
+  assert.equal(height(), full - 24);
+  assert.equal(h.state().specsHeight, full - 24);
+  assert.equal(root.classes.has('is-list-squeezed'), false);
+  h.section.querySelector('.sb-fb-specs-toggle')!.fire('click');
+  assert.equal(root.classes.has('is-list-squeezed'), false);
 });

@@ -238,7 +238,6 @@ test('spec board settings stay in their workspace and out of global state', asyn
   const spec = {
     specsOpen: false,
     specsHeight: 240,
-    specsFound: true,
     specFolders: { folder: 'a' },
     specStatuses: { done: ['Done'] },
     specSort: 'title',

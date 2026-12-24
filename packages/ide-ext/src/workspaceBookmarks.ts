@@ -18,7 +18,6 @@ export const WORKSPACE_BOOKMARK_KEYS = [
   // Spec board: the setup belongs to one workspace. The bookmark migration does not copy these.
   'specsOpen',
   'specsHeight',
-  'specsFound',
   'specFolders',
   'specStatuses',
   'specSort',

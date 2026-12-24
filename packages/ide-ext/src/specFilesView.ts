@@ -32,6 +32,8 @@ const MENU_ACTIONS = [
   'searchFolder',
   'splitFolder',
   'openAsSpecs',
+  'openAsSpecsAsk',
+  'setUpAsSpecs',
   'showAllSpecs',
   'lookForSpecs',
   'lookForSpecsAgain',

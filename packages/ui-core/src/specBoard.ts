@@ -70,20 +70,20 @@ const LEVEL_BY_SUFFIX: Readonly<Record<string, SpecLevel>> = {
 /** Next to these kinds of work, `feature` is also a kind of work and not a level. */
 const BESIDE_FEATURE_KINDS = ['bug', 'chore', 'enhancement', 'refactor'];
 const TEMPLATE_RE = /(^|[-_. ])template$/i;
-const FOLDER_NOTE_RE = /^(index|readme)$/i;
+export const FOLDER_NOTE_RE = /^(index|readme)$/i;
 /** Files that list many items. */
-const LIST_NAME_RE = /^(stories|epics|features|user[-_ ]stories|personas)([-_. ]|$)/i;
+export const LIST_NAME_RE = /^(stories|epics|features|user[-_ ]stories|personas)([-_. ]|$)/i;
 /** Files that belong to the story with the rest of the name. */
-const COMPANION_RE = /^(.+)-(plan|design|research|result|review|analysis|notes|tasks|progress|retrospective)$/i;
+export const COMPANION_RE = /^(.+)-(plan|design|research|result|review|analysis|notes|tasks|progress|retrospective)$/i;
 /** Files with these names hold items: a backlog, a list of stories, a spec. */
 const HOLDER_NAME_RE =
   /^(stories|epics|features|initiatives|user[-_ ]stories|backlog|requirements|spec|prd)$|^prd[-_ ]|[-_ ](backlog|stories|epics|prd)$|^(epic|feature)[-_ ]?\d/i;
 const HOLDER_FOLDER_RE = /^(initiatives|epics|features|stories|user[-_ ]stories|backlog|requirements|prd|epic|feature)$/i;
 /** Texts about the work: a guide, a plan or a report names epics and stories that are not its own. */
-const ABOUT_NAME_RE =
+export const ABOUT_NAME_RE =
   /^(readme|changelog|sprint|writing|how[-_ ]?to)([-_. ]|$)|(^|[-_. ])(guide|howto|examples?|tutorial|cheatsheet|checklist|report|review|plan|planning|retrospective|retro|summary|assessment|map|matrix|progress|tracking|status|tasks?|notes|log|index|result|analysis|research|design|template|personas?)([-_. ]\d[\d_.-]*)?$/i;
 const RETRO_NAME_RE = /(^|[-_. ])(retrospective|retro)([-_. ]\d[\d_.-]*)?$/i;
-const ABOUT_FOLDER_RE = /(^|\/)(guides?|tutorials|how-to|retrospectives|reports|reviews|plans|research|examples)(\/|$)/i;
+export const ABOUT_FOLDER_RE = /(^|\/)(guides?|tutorials|how-to|retrospectives|reports|reviews|plans|research|examples)(\/|$)/i;
 /** Folders of the tools themselves: their templates, commands and skills are not specs. */
 const TOOL_PATH_RE = /(^|\/)(templates|\.github|\.specify|_bmad|\.bmad-core|\.kiro\/(settings|steering))\/|(^|\/)\.[^/]+\/([^/]+\/)*(commands|skills|agents|rules|prompts|hooks)\//i;
 
@@ -105,7 +105,7 @@ const isStatusFolder = (folder: string): boolean =>
   DEFAULT_COLUMN.has(statusKey(baseName(folder))) && folderLevel(parentDir(folder)) !== undefined;
 
 /** The type field of a file. `kind` has other meanings too, so it counts only with a known value. */
-function typeOf(file: ParsedFile): string {
+export function typeOf(file: ParsedFile): string {
   const type = words(file.fields.text('type', 'issuetype', 'workitemtype')).replace(/^requirement /, '');
   if (type) return type;
   const kind = words(file.fields.text('kind'));
@@ -149,6 +149,8 @@ const plainNumber = (number: string): string => number.split('.').map(Number).jo
 interface Found {
   level: SpecLevel;
   kind: string | null;
+  /** The user chose it in the folder setup. */
+  chosen?: true;
 }
 
 /** Files by folder and name without the ending, in small letters. */
@@ -175,11 +177,12 @@ function findMainFiles(files: readonly ParsedFile[], byName: ByName, setup: Spec
 }
 
 /** False for templates, the folders of tools and folders that the user left out. */
-function isKept(path: string, setup: SpecFolderSetup): boolean {
+export function isKept(path: string, setup: SpecFolderSetup): boolean {
   const above = foldersUp(parentDir(path));
   if (above.some((dir) => own(setup.levels, dir) === 'ignore') || TEMPLATE_RE.test(stemOf(path))) return false;
   // The user's own choice brings back the folder of a tool.
-  return !TOOL_PATH_RE.test(path) || above.some((dir) => own(setup.levels, dir) !== undefined);
+  // A choice for the top-level files says nothing about tool folders.
+  return !TOOL_PATH_RE.test(path) || above.some((dir) => dir !== '' && own(setup.levels, dir) !== undefined);
 }
 
 /** Finds the level of each file. Files that are not cards are left out. */
@@ -236,15 +239,21 @@ function* findLevels(
     const type = typeOf(file);
     const typed = levelOfType(type);
     const kind = WORK_KINDS.has(type) ? type : null;
-    if (type && !typed && !kind) continue;
-    const chosen = groupLevel((dir) => own(setup.levels, dir) as SpecLevel | undefined);
+    // `story/progress` is a part of a story, so the user's level does not make it a card.
+    if (type.includes('/')) continue;
+    const suffix = SUFFIX_RE.exec(baseName(path).replace(MARKDOWN_RE, ''))?.[1].toLowerCase();
+    // The user's choice wins over all rules below. A file such as `story/story.md` is the main file of its
+    // own folder, so no folder above covers it.
+    const userLevel = (dir: string) => own(setup.levels, dir) as SpecLevel | undefined;
+    const chosen =
+      groupLevel(userLevel) ?? (main && !typed && !suffix && !folderLevel(parentDir(folder)) ? userLevel(folder) : undefined);
     if (chosen) {
-      levels.set(path, { level: chosen, kind: chosen === 'story' ? kind : null });
+      levels.set(path, { level: chosen, kind: chosen === 'story' ? kind : null, chosen: true });
       chosenByUser.add(path);
       continue;
     }
+    if (type && !typed && !kind) continue;
 
-    const suffix = SUFFIX_RE.exec(baseName(path).replace(MARKDOWN_RE, ''))?.[1].toLowerCase();
     let level = typed ?? (kind ? 'story' : suffix ? LEVEL_BY_SUFFIX[suffix] : undefined);
     if (type === 'feature' && featureIsKind(folder)) continue;
     if (!level && !type) {
@@ -699,7 +708,7 @@ export function* detectSpecsInSteps(
   const holders = yield* findHolders(parsed, levels, byName, setup);
   yield;
   // A single note with `type: task` must not turn the board on.
-  if (holders.length === 0 && ![...levels.values()].some((found) => !found.kind)) levels.clear();
+  if (holders.length === 0 && ![...levels.values()].some((found) => !found.kind || found.chosen)) levels.clear();
 
   const items = new Map<string, SpecItem>();
   const blank = { heading: null, parent: null, parentReason: null, conflict: null, stages: null };

@@ -2,15 +2,22 @@
 export const PANE_MIN_HEIGHT = 110;
 const KEY_STEP = 24;
 
-/** The pane and the list above it both keep at least the minimum, or half of a small space. */
-export function paneLimits(available: number): { min: number; max: number } {
+/** A list lower than this would show a part of a row only. Below `KEY_STEP`, so the arrow keys can leave. */
+const SNAP = 22;
+
+/**
+ * The pane and the list above it both keep at least the minimum, or half of a small space. A pane with its
+ * own `listMin` leaves only that much to the list.
+ */
+export function paneLimits(available: number, listMin?: number): { min: number; max: number } {
   const min = Math.min(PANE_MIN_HEIGHT, Math.floor(available / 2));
-  return { min, max: Math.max(min, available - min) };
+  return { min, max: Math.max(min, available - (listMin ?? min)) };
 }
 
-export const clampPaneHeight = (height: number, available: number): number => {
-  const { min, max } = paneLimits(available);
-  return Math.round(Math.max(min, Math.min(max, height)));
+export const clampPaneHeight = (height: number, available: number, listMin?: number): number => {
+  const { min, max } = paneLimits(available, listMin);
+  const clamped = Math.round(Math.max(min, Math.min(max, height)));
+  return listMin !== undefined && max - clamped < SNAP ? max : clamped;
 };
 
 export function attachPaneResize(
@@ -25,6 +32,8 @@ export function attachPaneResize(
     /** A drag or a key press ended: save. */
     done(): void;
     enabled?(): boolean;
+    /** The least height of the list above, if not the pane's own minimum. */
+    listMin?(): number;
   }
 ): void {
   let drag: { id: number; startY: number; startH: number; avail: number } | null = null;
@@ -54,7 +63,7 @@ export function attachPaneResize(
   });
   bar.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    opts.set(clampPaneHeight(drag.startH + (drag.startY - e.clientY), drag.avail), drag.avail);
+    opts.set(clampPaneHeight(drag.startH + (drag.startY - e.clientY), drag.avail, opts.listMin?.()), drag.avail);
   });
   bar.addEventListener('pointerup', (e) => stop(e.pointerId));
   bar.addEventListener('pointercancel', (e) => stop(e.pointerId));
@@ -63,7 +72,7 @@ export function attachPaneResize(
     const avail = opts.available();
     if (avail <= 0) return;
     e.preventDefault();
-    opts.set(clampPaneHeight(opts.current() + (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP), avail), avail);
+    opts.set(clampPaneHeight(opts.current() + (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP), avail, opts.listMin?.()), avail);
     opts.done();
   });
 }

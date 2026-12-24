@@ -19,7 +19,7 @@ Show the initiatives, epics, features, and user stories of a repo on a board, as
 | Levels | The board supports four levels: initiative, epic, feature, and story. A level appears only if the board finds it. |
 | Columns | Version 1 has three fixed columns: Open, In progress, and Closed. The user drags statuses between them. Statuses without a column appear in **Uncategorized**. |
 | Identity | The file path identifies an item, not its ID. Duplicate IDs are allowed. |
-| Sidebar | The file sidebar gets a **Specs** section below the files. It shows the hierarchy. If no specs are found, the sidebar has no section. |
+| Sidebar | The file sidebar gets a **Specs** section below the files. It shows the hierarchy. The section also shows if there are no specs. |
 | Layout | The main area shows one item at a time. Each level has the same three tabs: Overview, Board, and List. The board never puts a box inside another box. |
 | Item view | A click on a title opens the file in the current Markdown viewer. There is no **View** button and no second viewer. |
 
@@ -40,15 +40,16 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - The files stay on top. The **Specs** section is below them and above **Bookmarks**, in VS Code and in the web app.
 - The title row folds the section. It also shows the picked folder, a search button for specs, and **Show all specs**. A menu has **Collapse all items** and **Bookmark folder**.
 - The user can change the height with the pointer or with the Up and Down arrow keys. The fold state and the height are saved for each workspace.
-- The section is open by default. An old saved sidebar mode gives an open section.
+- The default height is half of the free space. The user can drag it over the whole file list. The header, the filter, and Bookmarks stay visible. A saved full height stays full when the window gets taller.
+- The section always shows, and it is open by default. If the user folds it, it stays folded, also after a restart and when the first specs appear. An old saved sidebar mode gives an open section.
 - **Files** is the file list. Files and folders of initiatives, epics, features, and stories get the icon of their level, so they stand out from other files. This applies to the item's file, the folder with the item's name, and group folders such as `epics` or `user-stories`.
 - **The section** shows initiatives, epics, features, and stories, each below its parent. Items with children show a count of closed stories, such as "2/5".
 - **IDs:** Each item shows its ID in small gray text. The ID is always before the title, on the same line. If a level has IDs longer than 8 characters, show only the shortest ending that is unique in that level. For example, `ep-00-lib-002` becomes `002`. If two epics end in `002`, all epics show one more part, such as `lib-002`. Duplicate full IDs do not count. The full ID is in the hover hint, the page title, the Overview tab, and the List tab.
-- **No specs found:** The sidebar shows the file list without the section.
-- **Open as Specs:** The folder menu shows it for a folder with specs. It narrows the section and the board to that folder. **Show All Specs** removes the choice. A folder that is not read yet has **Look for Specs**.
-- **Loading:** A workspace that had specs before shows the section with a spinner on the first load. The old list stays during updates. An error has a **Try again** button. A new workspace shows only a thin bar in the file list until specs are found.
+- **No specs found:** The section is only as high as its content. It shows **No specs found** and **Set up specs…**. A workspace without Markdown files has no button.
+- **Open as Specs:** The folder menu shows it for a folder with specs. It narrows the section and the board to that folder. **Show All Specs** removes the choice. A folder with weak clues only has **Open as Specs…**. A folder with Markdown files and no clues has **Set Up as Specs…**. A folder without Markdown files has no entry. A folder that is not read yet has **Look for Specs**.
+- **Loading:** The section shows a spinner on the first load. The old list stays during updates. An error has a **Try again** button.
 - **Main area:** The **All specs** row opens the board of all specs. Folding the section changes only the sidebar.
-- **Split view:** An open split hides while the section is open. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
+- **Split view:** An open split hides while the section is open and has specs. It comes back when the section folds. The folder menu has no **Open in Split View** during that time.
 - **Bookmarks:** A folder can have a normal bookmark and a bookmark that opens it as specs. The second one has its own icon and the word **Specs**.
 - **Click:** An initiative, epic, or feature opens its board. A story opens its file. The arrow only opens or closes the branch.
 - **Same behavior:** An initiative, epic, and feature behave the same. Each one has a sidebar branch, a count, the three tabs, and a title that opens its file. The numbers of a parent include all stories below it, at any depth.
@@ -168,14 +169,14 @@ On the board, a result opens like this. In all other cases, the search does not 
 
 ### Choose folders
 
-- **Folders** opens a folder tree. The user selects the highest folder that contains specs, such as `specs`. The user can select more than one folder.
-- The board detects the level of each item below that folder and matches children to parents.
-- If the user selects only a parent folder, such as `specs/epics`, the board also adds children from other folders that link to those epics.
-- A live count shows the result before the user saves, such as "5 epics, 15 stories, 1 without a parent".
-- **Correct the detected levels** is closed by default. It lets the user set the level or the parent for one folder.
-- **Reset to automatic** removes all manual choices.
-- On first use, select the folder automatically: the deepest folder that contains all detected items.
-- The file list menu gets one new item for folders: **Open as board**.
+- The user picks one folder with **Open as Specs**. The sidebar and the board then show that folder.
+- **Weak clues:** A file with only one clue is weak. Examples are the name `US-01-sso.md`, the folder `story/`, a file in `features/` with plain text, and `type: theme`. Tool folders, templates, lists, plans next to a story, and READMEs are not weak.
+- **Window for the levels:** It lists folders with the number of files, two file names, and a level. It fills in the best guess. A count such as "2 epics, 9 stories" shows the result before the user saves.
+- A level applies to the files in a folder and to the main files of its subfolders. A level that the user chose wins over all detection rules. **Ignore** removes all items in the folder.
+- **Open as Specs…** lists the folders with weak files.
+- **Set Up as Specs…** and **Set up specs…** list all folders with Markdown files. A folder without a guess starts as **Not specs**, which saves nothing. More than 15 folders get a name filter. The set-up for the whole workspace then opens the board.
+- **Change levels…** in the section's menu shows the saved choices. **Automatic** returns a folder to detection.
+- **Cancel** saves nothing. Saved levels are personal and apply to one workspace. A save keeps the levels of other folders.
 
 ### Group statuses
 

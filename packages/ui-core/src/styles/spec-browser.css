@@ -8359,9 +8359,94 @@ tr.sb-comment-hover > th {
   background: var(--sb-secondary-hover);
 }
 
+@media (forced-colors: active) {
+  .sb-dialog-btn.is-primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 .sb-dialog-btn:focus-visible {
   outline: 1px solid var(--sb-focus);
   outline-offset: 2px;
+}
+
+/* Window that asks for the levels of folders: the list scrolls, the buttons stay. */
+.sb-levels {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+.sb-levels-list {
+  list-style: none;
+  margin: var(--space-8) 0 0;
+  padding: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.sb-levels-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-6) var(--space-2);
+  border-top: 1px solid var(--sb-border);
+}
+
+.sb-levels-row[hidden] {
+  display: none;
+}
+
+.sb-levels-filter {
+  margin-top: var(--space-8);
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
+  font: inherit;
+}
+
+.sb-levels-filter:focus-visible {
+  outline: 1px solid var(--sb-focus);
+}
+
+.sb-levels-about {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-levels-folder {
+  font-weight: 600;
+}
+
+.sb-levels-select {
+  flex: 1 0 120px;
+  max-width: 180px;
+  padding: var(--space-4);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
+  font: inherit;
+}
+
+.sb-levels-select:focus-visible {
+  outline: 1px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+.sb-levels-count {
+  margin: var(--space-8) 0 0;
+}
+
+.sb-levels .sb-dialog-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .sb-dialog-field {
@@ -9037,6 +9122,15 @@ tr.sb-comment-hover > th {
   scroll-padding-top: 0;
   padding-top: 0;
   padding-bottom: var(--space-8);
+}
+
+/* The Specs section took all of the file list: show no part of a row, and give it no focus. */
+.sb-file-browser.is-list-squeezed .sb-tree-wrap {
+  overflow: hidden;
+}
+
+.sb-file-browser.is-list-squeezed .sb-tree-wrap > :is(.sb-tree, .sb-tree-sticky, .sb-tree-scrollbar) {
+  visibility: hidden;
 }
 
 /* A bookmark that opens its folder as specs. */

@@ -198,6 +198,8 @@ export type FileMenuAction =
   | 'bookmark'
   | 'searchFolder'
   | 'openAsSpecs'
+  | 'openAsSpecsAsk'
+  | 'setUpAsSpecs'
   | 'showAllSpecs'
   | 'lookForSpecs'
   | 'lookForSpecsAgain'
@@ -211,10 +213,12 @@ export type FileMenuAction =
   | 'unhideFromView';
 
 /** What the folder menu offers for specs; `looking` changes in place when the search ends. */
-export type SpecsMenuState = 'open' | 'showAll' | 'looking' | 'failed' | 'look';
+export type SpecsMenuState = 'open' | 'ask' | 'setup' | 'showAll' | 'looking' | 'failed' | 'look';
 
 const SPECS_ITEMS: Record<SpecsMenuState | 'none', { label: string; icon: IconName }> = {
   open: { label: 'Open as Specs', icon: 'blocks' },
+  ask: { label: 'Open as Specs…', icon: 'blocks' },
+  setup: { label: 'Set Up as Specs…', icon: 'blocks' },
   showAll: { label: 'Show All Specs', icon: 'blocks' },
   look: { label: 'Look for Specs', icon: 'search' },
   failed: { label: 'Look for Specs Again', icon: 'reopen' },
@@ -756,6 +760,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       if (row.isDir) ctx.onSearchFolder?.(row.path);
     },
     openAsSpecs: (row: Row) => ctx.onSpecsMenu?.('open', row.path),
+    openAsSpecsAsk: (row: Row) => ctx.onSpecsMenu?.('ask', row.path),
+    setUpAsSpecs: (row: Row) => ctx.onSpecsMenu?.('setup', row.path),
     showAllSpecs: (row: Row) => ctx.onSpecsMenu?.('showAll', row.path),
     lookForSpecs: (row: Row) => ctx.onSpecsMenu?.('look', row.path),
     lookForSpecsAgain: (row: Row) => ctx.onSpecsMenu?.('failed', row.path),
@@ -1080,6 +1086,8 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       case 'bookmark':
       case 'searchFolder':
       case 'openAsSpecs':
+      case 'openAsSpecsAsk':
+      case 'setUpAsSpecs':
       case 'showAllSpecs':
       case 'lookForSpecs':
       case 'lookForSpecsAgain':

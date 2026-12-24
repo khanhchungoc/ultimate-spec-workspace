@@ -172,6 +172,14 @@
         "title": "Open as Specs"
       },
       {
+        "command": "baSpecBrowser.ctx.openAsSpecsAsk",
+        "title": "Open as Specs…"
+      },
+      {
+        "command": "baSpecBrowser.ctx.setUpAsSpecs",
+        "title": "Set Up as Specs…"
+      },
+      {
         "command": "baSpecBrowser.ctx.showAllSpecs",
         "title": "Show All Specs"
       },
@@ -303,6 +311,16 @@
           "group": "4_reveal@0"
         },
         {
+          "command": "baSpecBrowser.ctx.openAsSpecsAsk",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'ask'",
+          "group": "4_reveal@0"
+        },
+        {
+          "command": "baSpecBrowser.ctx.setUpAsSpecs",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'setup'",
+          "group": "4_reveal@0"
+        },
+        {
           "command": "baSpecBrowser.ctx.showAllSpecs",
           "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'showAll'",
           "group": "4_reveal@0"
@@ -420,6 +438,14 @@
         },
         {
           "command": "baSpecBrowser.ctx.openAsSpecs",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.openAsSpecsAsk",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.setUpAsSpecs",
           "when": "false"
         },
         {

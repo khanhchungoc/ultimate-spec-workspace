@@ -19,9 +19,17 @@ export interface SpecSectionHost {
   collapseAll(): void;
   /** Absent: no bookmarks. */
   bookmarkFolder?(): void;
+  changeLevels(): void;
+  /** "Set up specs…" in a workspace without specs. */
+  setUp(): void;
+  /** Height that the file list cannot give up. */
+  listMin(): number;
+  /** The section took all of the file list. */
+  listSqueezed(on: boolean): void;
 }
 
-export type SpecStatus = 'loading' | 'error' | 'empty' | 'no-match' | null;
+/** `none` and `setup` are a workspace without specs; `setup` can make some. */
+export type SpecStatus = 'loading' | 'error' | 'empty' | 'none' | 'setup' | 'no-match' | null;
 
 export interface SpecSectionView {
   /** The picked folder ('' for all specs). */
@@ -29,6 +37,10 @@ export interface SpecSectionView {
   status: SpecStatus;
   /** Label of the collapse entry; '' when there is nothing to open or close. */
   collapseLabel: string;
+  /** A folder is picked or levels are saved, so the levels can be changed. */
+  levels: boolean;
+  /** Without specs, the section is only as high as its content. */
+  hasSpecs: boolean;
 }
 
 export interface SpecSection {
@@ -39,7 +51,7 @@ export interface SpecSection {
   setOpen(open: boolean): void;
   setHeight(height: number | undefined): void;
   update(view: SpecSectionView): void;
-  /** Sets the height from the room left. */
+  /** Sets the height from the room left. Saved as `FULL_HEIGHT` when it takes all of it. */
   layout(): void;
   syncScrollbar(): void;
 }
@@ -48,14 +60,18 @@ const STATUS_HTML: Record<Exclude<SpecStatus, null>, string> = {
   loading: '<span class="sb-search-spinner" aria-hidden="true"></span><span>Looking for specs…</span>',
   error: '<span>Could not read the specs.</span><button type="button" class="sb-btn sb-btn-compact" data-specs-retry>Try again</button>',
   empty: '<span>No specs in this folder</span>',
+  none: '<span>No specs found</span>',
+  setup: '<span>No specs found</span><button type="button" class="sb-btn sb-btn-compact" data-specs-setup>Set up specs…</button>',
   'no-match': '<span>No matching specs</span>',
 };
+
+/** A saved height for "all of the room", so that it stays full when the window gets taller. */
+export const FULL_HEIGHT = 100_000;
 
 export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSection {
   const el = doc.createElement('section');
   el.className = 'sb-fb-specs';
   el.setAttribute('aria-label', 'Specs');
-  el.hidden = true;
   el.innerHTML =
     `<div class="sb-fb-specs-bar" role="separator" aria-orientation="horizontal" aria-label="Resize specs" tabindex="0"></div>` +
     `<div class="sb-fb-specs-head">` +
@@ -91,18 +107,21 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
 
   let open = true;
   let height: number | undefined;
-  let view: SpecSectionView = { folder: '', status: null, collapseLabel: '' };
+  let view: SpecSectionView = { folder: '', status: 'loading', collapseLabel: '', levels: false, hasSpecs: false };
 
   function layout() {
-    if (!open) {
+    if (!open || !view.hasSpecs) {
       el.style.height = '';
+      host.listSqueezed(false);
       return;
     }
     const avail = host.available();
     if (avail <= 0) return;
-    const h = clampPaneHeight(height ?? avail / 2, avail);
+    const listMin = host.listMin();
+    const h = clampPaneHeight(height ?? avail / 2, avail, listMin);
     el.style.height = `${h}px`;
-    const { min, max } = paneLimits(avail);
+    host.listSqueezed(h >= avail - listMin);
+    const { min, max } = paneLimits(avail, listMin);
     barEl.setAttribute('aria-valuemin', String(min));
     barEl.setAttribute('aria-valuemax', String(max));
     barEl.setAttribute('aria-valuenow', String(h));
@@ -125,17 +144,18 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     el.classList.toggle('is-collapsed', !open);
     toggleEl.setAttribute('aria-expanded', String(open));
     chevronEl.innerHTML = iconSvg(open ? 'chevron-down' : 'chevron-right', 14);
-    barEl.hidden = !open;
-    listEl.hidden = !open;
-    findEl.hidden = !open;
-    if (!open) searchWrapEl.hidden = true;
+    const rows = open && view.hasSpecs;
+    barEl.hidden = !rows;
+    listEl.hidden = !rows;
+    findEl.hidden = !rows;
+    if (!rows) searchWrapEl.hidden = true;
     else if (searchEl.value) searchWrapEl.hidden = false;
     statusEl.hidden = !open || view.status === null;
     const name = view.folder.split('/').pop() ?? '';
     folderEl.textContent = name;
     folderEl.title = view.folder;
     allEl.hidden = !view.folder;
-    moreEl.hidden = !view.collapseLabel && !(view.folder && host.bookmarkFolder);
+    moreEl.hidden = !view.collapseLabel && !view.levels && !(view.folder && host.bookmarkFolder);
   }
 
   function setOpen(next: boolean) {
@@ -169,7 +189,9 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     findEl.focus();
   });
   statusEl.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).closest('[data-specs-retry]')) host.retry();
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-specs-retry]')) host.retry();
+    else if (target.closest('[data-specs-setup]')) host.setUp();
   });
 
   moreEl.addEventListener('click', (e) => {
@@ -182,7 +204,8 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
       `<button type="button" class="sb-menu-item" role="menuitem" data-specs-action="${action}">${escapeHtml(label)}</button>`;
     menuEl.innerHTML =
       (view.collapseLabel ? item('collapse', view.collapseLabel) : '') +
-      (view.folder && host.bookmarkFolder ? item('bookmark', 'Bookmark folder') : '');
+      (view.folder && host.bookmarkFolder ? item('bookmark', 'Bookmark folder') : '') +
+      (view.levels ? item('levels', 'Change levels…') : '');
     menuEl.hidden = false;
     moreEl.setAttribute('aria-expanded', 'true');
     (menuEl.querySelector('button') as HTMLButtonElement | null)?.focus();
@@ -193,6 +216,7 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     closeMenu();
     moreEl.focus();
     if (action === 'collapse') host.collapseAll();
+    else if (action === 'levels') host.changeLevels();
     else host.bookmarkFolder?.();
   });
   menuEl.addEventListener('keydown', (e) => {
@@ -220,10 +244,17 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
       layout();
       host.layout();
     },
-    done: () => host.save({ specsHeight: height }),
-    enabled: () => open,
+    done: () => {
+      const avail = host.available();
+      if (height !== undefined && avail > 0 && height >= paneLimits(avail, host.listMin()).max) height = FULL_HEIGHT;
+      host.save({ specsHeight: height });
+    },
+    enabled: () => open && view.hasSpecs,
+    listMin: () => host.listMin(),
   });
 
+  // Open from the start, with the spinner until the first answer.
+  statusEl.innerHTML = STATUS_HTML.loading;
   sync();
 
   return {
@@ -241,6 +272,7 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
       view = next;
       // Only a new state is written, so screen readers hear it once.
       if (statusChanged) statusEl.innerHTML = next.status ? STATUS_HTML[next.status] : '';
+      if (next.status === 'empty') statusEl.textContent = next.folder ? 'No specs in this folder' : 'No specs found';
       sync();
     },
     layout,

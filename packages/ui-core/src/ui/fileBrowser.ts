@@ -47,7 +47,9 @@ import {
   type FileActivityKind,
 } from './fileActivity.ts';
 import { underRoots, type SpecFolderSetup, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
-import { isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
+import { foldersOfFiles, isFolderGone, isInLazy, readFolderTree, summarizeFolders, type FolderClue } from '../specFolders.ts';
+import { findClues, levelRows, mergeLevels, type LevelChoices, type WeakFile } from '../specClues.ts';
+import { showSpecLevels, type LevelsMode } from './specLevels.ts';
 import { createSpecSection, type SpecStatus } from './specSection.ts';
 import { attachPaneResize, PANE_MIN_HEIGHT } from './paneResize.ts';
 import type { SpecSource } from '../specSource.ts';
@@ -158,8 +160,6 @@ export interface FileBrowserSpecState {
   /** Unset: open. */
   specsOpen?: boolean;
   specsHeight?: number;
-  /** The workspace had specs last time, so the section shows while they are looked for. */
-  specsFound?: boolean;
   specFolders?: SpecFolderSetup;
   specStatuses?: StatusSetup;
 }
@@ -356,6 +356,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
         showAll: () => void setPickedFolder(''),
         retry: () => retrySpecs(),
         collapseAll: () => collapseAllSpecs(),
+        changeLevels: () => void openLevels(pickedFolder(), 'change'),
+        setUp: () => void openLevels('', 'setup'),
+        // The bar above the changed files stays, like the header and the filter.
+        listMin: () => (changesBarEl.hidden ? 0 : changesBarEl.offsetHeight || 0),
+        listSqueezed: (on) => el.classList.toggle('is-list-squeezed', on),
         bookmarkFolder: host.bookmarks
           ? () => host.bookmarks!.addBookmarkFromTree(pickedFolder(), 'dir', true)
           : undefined,
@@ -638,6 +643,12 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let shownRoots = '';
   let specItems: SpecItem[] = [];
   let folderSummary: Map<string, FolderClue> | null = null;
+  /** Files with one clue only. The user can say what their folders hold. */
+  let weakFiles: WeakFile[] = [];
+  /** Folders with Markdown files below them: they can be set up as specs. */
+  let markdownFolders = new Set<string>();
+  let hasMarkdown = false;
+  let splitWasBlocked = false;
   let specFailed = false;
   /** A folder that is not read yet is being read for specs. */
   let specLooking = false;
@@ -658,11 +669,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const q = specSection?.searchEl.value.trim() ?? '';
     return q.length >= MIN_FILTER_CHARS ? q : '';
   };
-  /** Hidden in a workspace without specs. */
-  const specsShown = (): boolean =>
-    Boolean(specSection) && (allSpecs ? allSpecs.length > 0 || specFailed : specFailed || Boolean(specState.specsFound));
-  /** No split view while the Specs section is open; its folder is kept. */
-  const splitBlocked = (): boolean => specsShown() && specSection!.isOpen();
+  const hasLevels = (): boolean => Object.keys(specState.specFolders?.levels ?? {}).length > 0;
+  const hasSpecs = (): boolean => Boolean(allSpecs?.length);
+  /** No split view while the Specs section is open and has specs; its folder is kept. */
+  const splitBlocked = (): boolean => Boolean(specSection?.isOpen()) && hasSpecs();
   const splitShown = (): boolean => splitBrowseDir !== null && !splitBlocked();
   const isSpecRowActive = (spec: SpecRow): boolean =>
     boardScope ? spec.key === boardScope : Boolean(activePath) && !spec.target?.isDir && spec.target?.path === activePath;
@@ -732,16 +742,13 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   let isReloading = false;
   let isFiltering = false;
   let isIndexing = false;
-  let specRunning = false;
   let lastIndexAnnouncement = '';
   function syncBusyBar() {
-    // A first search for specs has no section yet, so the list shows the bar.
-    const looking = specLooking || (specRunning && !allSpecs && !specState.specsFound);
-    const active = isReloading || isFiltering || isIndexing || looking;
+    const active = isReloading || isFiltering || isIndexing;
     searchBusyEl.hidden = !active;
     if (isFiltering) searchBusyEl.setAttribute('aria-label', 'Filtering files');
     else if (isIndexing) searchBusyEl.setAttribute('aria-label', 'Indexing workspace files');
-    else searchBusyEl.setAttribute('aria-label', isReloading ? 'Loading files' : 'Looking for specs');
+    else searchBusyEl.setAttribute('aria-label', 'Loading files');
   }
   function setIndexStatus(message: string) {
     if (!indexStatusEl) return;
@@ -2620,10 +2627,8 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       updateTreeDerivedCaches();
       statusText = `Could not load files: ${err instanceof Error ? err.message : String(err)}`;
       treeLoaded = false;
-      if (specState.specsFound) {
-        specFailed = true;
-        syncSpecUi();
-      }
+      specFailed = true;
+      syncSpecUi();
     } finally {
       if (seq === reloadSeq) {
         isReloading = false;
@@ -2676,7 +2681,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (!host.specs || !treeLoaded) return;
     const seq = ++specSeq;
     dropMissingFolder();
-    specRunning = true;
     specFailed = false;
     syncSpecUi();
     let items: SpecItem[];
@@ -2692,7 +2696,6 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       ]);
     } catch {
       if (seq !== specSeq) return;
-      specRunning = false;
       specFailed = true;
       syncSpecUi();
       return;
@@ -2700,12 +2703,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       clearTimeout(timeout);
     }
     if (seq !== specSeq) return;
-    specRunning = false;
     if (items !== allSpecs) {
       allSpecs = items;
-      folderSummary = summarizeFolders(items);
+      const files = host.specs.source.files();
+      weakFiles = findClues(files, items, specState.specFolders ?? {});
+      markdownFolders = foldersOfFiles(files);
+      hasMarkdown = files.length > 0;
+      folderSummary = summarizeFolders(items, weakFiles);
     }
-    if (items.length > 0 !== Boolean(specState.specsFound)) saveSpecs({ specsFound: items.length > 0 });
     showSpecs();
     syncSpecUi();
   }
@@ -2765,18 +2770,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function specStatus(): SpecStatus {
     if (specFailed) return 'error';
     if (specLooking || !allSpecs) return 'loading';
+    if (!hasSpecs()) return hasMarkdown ? 'setup' : 'none';
     if (specItems.length === 0) return 'empty';
     return specQuery() && specModel && !specItems.some((item) => matchesSpec(item, specQuery())) ? 'no-match' : null;
   }
 
   function renderSpecs() {
     if (!specSection) return;
-    const shown = specsShown();
-    specSection.el.hidden = !shown;
     const tree = specSection.treeEl;
     let html = '';
     const restoreFocus = keepRowFocus(tree);
-    if (shown && specSection.isOpen() && specModel) {
+    if (specSection.isOpen() && specModel && hasSpecs()) {
       const q = specQuery();
       specDirNodes.clear();
       html = renderFor('specs', () => {
@@ -2802,15 +2806,16 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       folder: pickedFolder(),
       status: specStatus(),
       collapseLabel: canRestore ? 'Restore previously opened items' : anyExpanded ? 'Collapse all items' : '',
+      levels: hasSpecs() || hasLevels(),
+      hasSpecs: hasSpecs(),
     });
   }
 
-  /** The section, the bar and an open folder menu follow the search for specs. */
+  /** The section and an open folder menu follow the search for specs. */
   function syncSpecUi() {
-    syncBusyBar();
-    const wasShown = specSection && !specSection.el.hidden;
     renderSpecs();
-    if (specSection && wasShown !== !specSection.el.hidden) {
+    if (splitWasBlocked !== splitBlocked()) {
+      splitWasBlocked = splitBlocked();
       // The split pane closes or returns, and the list gets its room back.
       render();
     }
@@ -2841,10 +2846,30 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     void refreshSpecs();
   }
 
+  /** Asks what the folders below `dir` hold ('' is the workspace). */
+  async function openLevels(dir: string, mode: LevelsMode) {
+    const source = host.specs!.source;
+    const setup = specState.specFolders ?? {};
+    const rows = levelRows(source.files(), weakFiles, allSpecs ?? [], setup, dir, mode !== 'ask');
+    const answer = await showSpecLevels(el, {
+      rows,
+      mode,
+      count: async (choices: LevelChoices) =>
+        underRoots(await source.preview({ ...setup, levels: mergeLevels(setup.levels, choices) }), dir ? [dir] : []),
+    });
+    if (!answer) return;
+    const levels = mergeLevels(specState.specFolders?.levels, answer.choices);
+    // Nothing to show in the folder: keep the old pick.
+    // A set-up of the whole workspace shows all specs, and their board.
+    const pick = mode !== 'change' && answer.found ? dir : pickedFolder();
+    await setPickedFolder(pick, { levels });
+    if (mode === 'setup' && !dir && answer.found) host.specs!.openBoard(ALL_SPECS);
+  }
+
   /** Opens the section on this folder ('' for all specs). */
-  async function setPickedFolder(dir: string) {
+  async function setPickedFolder(dir: string, more?: Pick<SpecFolderSetup, 'levels'>) {
     saveSpecs({
-      specFolders: { ...specState.specFolders, roots: dir ? [dir] : [] },
+      specFolders: { ...specState.specFolders, ...more, roots: dir ? [dir] : [] },
       ...(dir ? { specsOpen: true } : {}),
     });
     if (dir) specSection?.setOpen(true);
@@ -2872,7 +2897,10 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
       specLooking = false;
       syncSpecUi();
     }
-    if (folderSummary?.has(dir)) await setPickedFolder(dir);
+    const clue = folderSummary?.get(dir);
+    if (clue?.state === 'clear') await setPickedFolder(dir);
+    else if (clue) await openLevels(dir, 'ask');
+    else if (markdownFolders.has(dir)) await openLevels(dir, 'setup');
     else host.showNotice?.(`No specs found in ${name}`);
   }
 
@@ -2880,14 +2908,17 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
   function specsMenuState(dir: string): SpecsMenuState | null {
     if (!host.specs) return null;
     if (dir === pickedFolder()) return 'showAll';
-    if (folderSummary?.has(dir)) return 'open';
+    const clue = folderSummary?.get(dir);
+    if (clue) return clue.state === 'clear' ? 'open' : 'ask';
     if (host.listDir && findDirNode(cachedTree, dir)?.lazy) return 'look';
-    if (folderSummary) return null;
+    if (folderSummary) return markdownFolders.has(dir) ? 'setup' : null;
     return specFailed ? 'failed' : 'looking';
   }
 
   function runSpecsMenu(state: SpecsMenuState, dir: string) {
     if (state === 'open') void setPickedFolder(dir);
+    else if (state === 'ask') void openLevels(dir, 'ask');
+    else if (state === 'setup') void openLevels(dir, 'setup');
     else if (state === 'showAll') void setPickedFolder('');
     else if (state === 'look') void lookForSpecs(dir);
     else if (state === 'failed') retrySpecs();

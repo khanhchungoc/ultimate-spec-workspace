@@ -1,6 +1,7 @@
 import {
   detectSpecsInSteps, parseSpecs, underRoots, type SpecCache, type SpecFile, type SpecFolderSetup, type SpecItem,
 } from './specBoard.ts';
+import type { ParsedFile } from './specFile.ts';
 
 /** Files per request, so one answer never gets huge. */
 const BATCH = 200;
@@ -14,6 +15,10 @@ export interface SpecSource {
   drop(paths?: readonly string[]): void;
   /** The text of a file that `load` read. */
   textOf(path: string): string | null;
+  /** The files of the last `load`, parsed. */
+  files(): ParsedFile[];
+  /** The items those files would give with another folder setup. It reads and keeps nothing. */
+  preview(setup: SpecFolderSetup): Promise<SpecItem[]>;
 }
 
 export function createSpecSource(
@@ -37,8 +42,33 @@ export function createSpecSource(
   let last: { key: string; all: SpecItem[]; roots: string; items: SpecItem[] } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
+  /** The files of the last `load`. */
+  let loaded: readonly string[] = [];
+
+  const filesOf = (paths: Iterable<string>): SpecFile[] => {
+    const files: SpecFile[] = [];
+    for (const path of paths) {
+      const text = texts.get(path);
+      if (typeof text === 'string') files.push({ path, text });
+    }
+    return files;
+  };
+
+  /** Finds all specs, and stops now and then so that the page can respond. */
+  async function find(files: SpecFile[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
+    const steps = detectSpecsInSteps(files, { levels: setup?.levels, parents: setup?.parents }, parsed);
+    let step = steps.next();
+    for (let since = Date.now(); !step.done; step = steps.next()) {
+      if (Date.now() - since < SLICE) continue;
+      await new Promise((resolve) => setTimeout(resolve));
+      since = Date.now();
+    }
+    return step.value;
+  }
+
   async function detect(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
     const wanted = new Set(paths);
+    loaded = [...wanted];
     for (const path of texts.keys()) if (!wanted.has(path)) texts.delete(path);
     for (const path of parsed.keys()) if (!wanted.has(path)) parsed.delete(path);
     const missing = [...wanted].filter((path) => !texts.has(path));
@@ -61,19 +91,7 @@ export function createSpecSource(
     const key = JSON.stringify([version, setup?.levels ?? null, setup?.parents ?? null, paths]);
     const roots = JSON.stringify(setup?.roots ?? []);
     if (last?.key !== key) {
-      const files: SpecFile[] = [];
-      for (const path of wanted) {
-        const text = texts.get(path);
-        if (typeof text === 'string') files.push({ path, text });
-      }
-      const steps = detectSpecsInSteps(files, { levels: setup?.levels, parents: setup?.parents }, parsed);
-      let step = steps.next();
-      for (let since = Date.now(); !step.done; step = steps.next()) {
-        if (Date.now() - since < SLICE) continue;
-        await new Promise((resolve) => setTimeout(resolve));
-        since = Date.now();
-      }
-      const all = step.value;
+      const all = await find(filesOf(wanted), setup);
       last = { key, all, roots, items: underRoots(all, setup?.roots) };
     } else if (last.roots !== roots) {
       last = { ...last, roots, items: underRoots(last.all, setup?.roots) };
@@ -81,12 +99,16 @@ export function createSpecSource(
     return last.items;
   }
 
+  const inTurn = (run: () => Promise<SpecItem[]>): Promise<SpecItem[]> => {
+    const next = queue.then(run);
+    queue = next.catch(() => undefined);
+    return next;
+  };
+
   return {
-    load(paths, setup) {
-      const next = queue.then(() => detect(paths, setup));
-      queue = next.catch(() => undefined);
-      return next;
-    },
+    load: (paths, setup) => inTurn(() => detect(paths, setup)),
+    files: () => parseSpecs(filesOf(loaded), parsed),
+    preview: (setup) => inTurn(() => find(filesOf(loaded), setup)),
     textOf: (path) => texts.get(path) ?? null,
     drop(paths) {
       drops++;

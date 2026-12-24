@@ -82,10 +82,9 @@ export interface UserSettings {
   splitRatio?: number;
   /** Whether the split file browser pane is collapsed. */
   splitCollapsed?: boolean;
-  /** Specs section, saved per workspace: open (unset: open), height, and whether specs were found. */
+  /** Specs section, saved per workspace: open (unset: open) and height. */
   specsOpen?: boolean;
   specsHeight?: number;
-  specsFound?: boolean;
   /** Spec board, saved per workspace: folder and status corrections, sort, board or list, item on the board ('' while a file is open). */
   specFolders?: SpecFolderSetup;
   specStatuses?: StatusSetup;
