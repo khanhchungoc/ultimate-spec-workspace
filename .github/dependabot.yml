@@ -1,11 +1,47 @@
 version: 2
 updates:
+  # One entry for all packages: they share the package-lock.json in the root.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "daily"
-    allow:
-      - dependency-name: "ultimate-diagram"
+      interval: "weekly"
+    open-pull-requests-limit: 5
     labels:
       - "dependencies"
-      - "ultimate-diagram"
+    groups:
+      # Minor and patch updates come in one PR. Each major gets its own PR.
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # sync-ultimate-diagram.yml updates it every 6 hours and regenerates the files made from it.
+      # A Dependabot PR would change the version but not those files.
+      - dependency-name: "ultimate-diagram"
+      # vsce refuses to package when this is newer than engines.vscode. Raise the two together by hand.
+      - dependency-name: "@types/vscode"
+      # Pinned to an exact version in packages/ui-core (the reason is not recorded), so leave new
+      # versions to a person. These types cover version updates only: a security fix still gets a PR.
+      - dependency-name: "emf-converter"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+
+  # The workflows pin actions to commit SHAs, which never move without this.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    groups:
+      # One PR, so upload-artifact and download-artifact move together.
+      github-actions:
+        patterns:
+          - "*"
