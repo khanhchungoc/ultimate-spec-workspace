@@ -70,6 +70,7 @@ export type IconName =
   | 'heading-6'
   | 'blockquote'
   | 'list-todo'
+  | 'list-state'
   | 'callout'
   | 'info'
   | 'lightbulb'
@@ -219,6 +220,7 @@ const ICON_PATHS: Record<IconName, string> = {
   'heading-5': '<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><path d="M17 13v-3h4"/><path d="M17 17.7c.4.2.8.3 1.3.3 1.5 0 2.7-1.1 2.7-2.5S19.8 13 18.3 13H17"/>',
   'heading-6': '<path d="M4 12h8"/><path d="M4 18V6"/><path d="M12 18V6"/><circle cx="19" cy="16" r="2"/><path d="M20 10c-2 2-3 3.5-3 6"/>',
   blockquote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
+  'list-state': '<circle cx="6" cy="6.5" r="3"/><circle cx="6" cy="17.5" r="3"/><path d="M13 6.5h8"/><path d="M13 17.5h8"/>',
   'list-todo': '<rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   callout: '<rect width="18" height="16" x="3" y="4" rx="2"/><path d="M8 10h.01"/><path d="M11 10h5"/><path d="M8 14h8"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',

@@ -205,13 +205,19 @@ test.describe('@web spec board', () => {
   });
 
   test('the blocking card is marked, and search results open on the board or in this tab', async ({ page }) => {
-    await openFolder(page, SPECS);
+    await openFolder(page, {
+      ...SPECS,
+      'user-stories/us-90.us.md': '---\nid: US-90\ntitle: Clean the rooms\nstatus: In Progress\ndepends-on: [US-1]\n---\n# Story 90\n',
+    });
     await allSpecs(page).click();
     await page.getByLabel('Sort by').selectOption('id');
     const blockedBy = (id: string) => page.locator('.sb-bp-blocked .sb-bp-ref', { hasText: new RegExp(`^${id}$`) });
     const booking = page.locator('.sb-bp-card', { hasText: 'Room booking' });
-    // The blocking story is inside an epic card: the card is marked.
+    // The stories inside an epic card do not show what blocks them.
     await booking.getByRole('button', { name: /stories in Room booking/ }).click();
+    await expect(booking.locator('.sb-bp-files')).toBeVisible();
+    await expect(booking.locator('.sb-bp-blocked')).toHaveCount(0);
+    // The blocking story is inside an epic card: the card is marked.
     await blockedBy('US-1').first().hover();
     await expect(booking).toHaveClass(/is-blocker/);
     await page.locator('.sb-bp h1').hover();

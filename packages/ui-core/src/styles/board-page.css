@@ -121,7 +121,6 @@
 .sb-bp-dir { color: var(--sb-muted); }
 .sb-bp-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-6); }
 .sb-bp-files li > .sb-bp-file { flex: 1 1 0; }
-.sb-bp-files li > .sb-bp-blocked { display: inline-flex; flex: 1 0 100%; align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
 .sb-bp-list .sb-bp-file-row td { padding-block: var(--space-2); }
 /* Wireframes, diagrams and images of the spec. */
 .sb-bp :is(.sb-bp-visuals, .sb-bp-read) { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-6); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; }

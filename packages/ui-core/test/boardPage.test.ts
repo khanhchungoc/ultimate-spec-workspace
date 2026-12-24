@@ -83,6 +83,9 @@ test('stage word is the current stage; without stages the exact status shows', (
   assert.ok(html.includes('BA: Published, Dev: Not started, Test: Not started'));
   assert.equal(html.includes('<span>Doing</span>'), false);
   assert.ok(render(data([item('a.md', { status: 'Doing' })])).includes('<span>Doing</span>'));
+  for (const status of ['In Progress', 'in-progress']) {
+    assert.equal(render(data([item('a.md', { status })])).includes(`<span>${status}</span>`), false, 'the column title says it');
+  }
 });
 
 test('new and changed files have the mark of the file list, and parents have a dot', () => {
@@ -165,7 +168,7 @@ test('board: an epic is one card in the column of its own status, and its storie
   assert.ok(html.includes('</svg>2 stories<'));
   const open = render(d, { expanded: [`items ${epic.key}`] });
   assert.ok(open.includes('data-bp-peek="a.md" title="Done"') && open.includes('data-bp-peek="b.md" title="Doing"'));
-  assert.ok(open.includes('Blocked by'));
+  assert.equal(open.includes('Blocked by'), false, 'only the card of the story shows what blocks it');
   assert.equal(count(open, '<article'), 2, 'a story inside is not a card');
 });
 
