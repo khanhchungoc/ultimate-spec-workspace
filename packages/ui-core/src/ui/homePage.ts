@@ -8,15 +8,15 @@ import {
   type BookmarkTreeNode,
 } from '../bookmarks.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
-import type { SpecModel } from '../specView.ts';
-import { progressHtml } from './boardPage.ts';
+import { ALL_SPECS } from '../specView.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { bindStoryMap, changedSpecsHtml, specFactsText, storyMapHtml, type StoryMapData } from './storyMap.ts';
 
 export interface HomePageHost {
   onOpenBookmark(bookmark: Bookmark, resolution: BookmarkResolution): void;
-  onOpenFile(relPath: string): void;
+  onOpenFile(relPath: string, heading?: string | null): void;
   onOpenHistory?(): void;
-  onOpenBoard?(): void;
+  onOpenBoard?(scope: string): void;
   /** `query` is what was already typed into the Home search box. */
   onOpenSearch?(query?: string): void;
   onSearchFolder?(path: string): void;
@@ -31,11 +31,13 @@ export interface HomePageData {
   folders: readonly BookmarkFolder[];
   recentFiles: readonly string[];
   editedPaths?: ReadonlySet<string>;
+  /** Name of the project. */
+  title?: string;
   workspaceRoot: string;
   knownPaths: ReadonlySet<string>;
   hintText?: string;
-  /** The specs of the workspace. Without items, Home shows no link to the board. */
-  specs?: SpecModel | null;
+  /** The specs of the workspace. Without items, Home shows no map and no link to the board. */
+  map?: StoryMapData | null;
 }
 
 export interface HomePageRenderOptions {
@@ -43,7 +45,12 @@ export interface HomePageRenderOptions {
   showBookmarkActions?: boolean;
   showFolderSearch?: boolean;
   showOpenHistory?: boolean;
+  /** All rows of the story map. */
+  showAllRows?: boolean;
 }
+
+/** Next to the story map, the list of recent files is short. */
+const MAX_RECENT_BY_MAP = 8;
 
 const HOME_DRAG_MIME = 'application/x-sb-bookmark';
 
@@ -146,38 +153,23 @@ function renderHomeTreeNodes(
   return parts.join('');
 }
 
-/** The card that opens the spec board, with its progress. Empty if there are no specs. */
-export function homeBoardHtml(specs: SpecModel | null | undefined): string {
-  if (!specs?.items.size) return '';
-  const progress = progressHtml(specs, specs.all);
-  return (
-    `<button type="button" class="sb-home-board" data-home-action="open-board">` +
-    `<span class="sb-home-board-icon" aria-hidden="true">${iconSvg('board', 20)}</span>` +
-    `<span class="sb-home-board-text"><span class="sb-home-board-title">Spec board</span> ` +
-    `<span class="sb-home-board-hint">See your specs by status</span></span> ` +
-    (progress ? `<span class="sb-home-board-progress">${progress}</span>` : '') +
-    `<span class="sb-home-board-arrow" aria-hidden="true">${iconSvg('chevron-right', 16)}</span>` +
-    `</button>`
-  );
-}
-
 /** Pure, XSS-safe HTML renderer for the Home page. */
 export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptions = {}): string {
-  const recentFiles = data.knownPaths.size > 0
-    ? data.recentFiles.filter((p) => data.knownPaths.has(p))
-    : [...data.recentFiles];
+  const map = data.map?.specs.items.size ? data.map : null;
+  const recentFiles = data.recentFiles
+    .filter((p) => data.knownPaths.size === 0 || data.knownPaths.has(p))
+    .slice(0, map ? MAX_RECENT_BY_MAP : undefined);
 
   const tree = buildBookmarkTree(data.folders, data.bookmarks);
 
   const headerHtml =
     `<header class="sb-home-header">` +
-    `<h1 class="sb-home-title">Ultimate Spec Explorer</h1>` +
-    (data.hintText ? `<p class="sb-home-hint">${escapeHtml(data.hintText)}</p>` : '') +
+    `<h1 class="sb-home-title">${escapeHtml(data.title || 'Ultimate Spec Explorer')}</h1>` +
+    `<p class="sb-home-hint">${escapeHtml(map ? specFactsText(map.specs) : data.hintText ?? '')}</p>` +
     `<div class="sb-home-search">` +
     `<span class="sb-home-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
     `<input type="text" class="sb-home-search-input" data-home-search placeholder="Search folders, files, bookmarks, or text…" aria-label="Search folders, files, bookmarks, or text" autocomplete="off" />` +
     `</div>` +
-    homeBoardHtml(data.specs) +
     `</header>`;
 
   const bookmarksBody = tree.length === 0
@@ -194,11 +186,11 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
 
   const recentFilesHtml = recentFiles.length === 0
     ? ''
-    : `<section class="sb-home-section" aria-label="Recent Files">` +
+    : `<section class="sb-home-section" aria-label="Recent files">` +
       `<div class="sb-home-section-head">` +
-      `<h2 class="sb-home-section-title">Recent Files</h2>` +
+      `<h2 class="sb-home-section-title">Recent files</h2>` +
       (opts.showOpenHistory
-        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history" title="Full History (Alt+H)">Full History</button>`
+        ? `<button type="button" class="sb-home-section-action" data-home-action="open-history" title="Full History (Alt+H)">Full history</button>`
         : '') +
       `</div>` +
       `<ul class="sb-home-list">` +
@@ -221,8 +213,14 @@ export function renderHomePageHtml(data: HomePageData, opts: HomePageRenderOptio
         .join('') +
       `</ul></section>`;
 
-  return `<div class="sb-home">${headerHtml}${bookmarksHtml}${recentFilesHtml}</div>`;
+  // With a map, an empty list of bookmarks would only take room from the lists that have something.
+  const lists = map
+    ? `<div class="sb-home-lists">${recentFilesHtml}${changedSpecsHtml(map)}${tree.length > 0 ? bookmarksHtml : ''}</div>`
+    : bookmarksHtml + recentFilesHtml;
+  return `<div class="sb-home">${headerHtml}${map ? storyMapHtml(map, opts.showAllRows) : ''}${lists}</div>`;
 }
+
+let mapWasShown = false;
 
 export function mountHomePage(
   container: HTMLElement,
@@ -232,13 +230,42 @@ export function mountHomePage(
   let currentData = initialData;
   const collapsedFolderIds = new Set<string>();
 
+  let showAllRows = false;
+  let shownHtml = '';
+
+  /** The same button or box after the page is drawn again. */
+  const focusId = (el: HTMLElement): string => {
+    const { homeAction, homeSearch, key, scope, relPath, bookmarkId, folderId } = el.dataset;
+    return JSON.stringify([homeAction, homeSearch, key, scope, relPath, bookmarkId, folderId]);
+  };
+
   function render() {
-    container.innerHTML = renderHomePageHtml(currentData, {
+    const html = renderHomePageHtml(currentData, {
       collapsedFolderIds,
+      showAllRows,
       showBookmarkActions: Boolean(host.onRemoveBookmark),
       showFolderSearch: Boolean(host.onSearchFolder),
       showOpenHistory: Boolean(host.onOpenHistory),
     });
+    // Most updates change nothing here.
+    if (html === shownHtml) return;
+    shownHtml = html;
+    const active = container.ownerDocument?.activeElement as HTMLElement | null | undefined;
+    const focused = active && container.contains(active) ? focusId(active) : null;
+    container.innerHTML = html;
+    if (focused) {
+      const again = [...container.querySelectorAll<HTMLElement>('[data-home-action], [data-home-search]')].find((el) => focusId(el) === focused);
+      if (again?.classList.contains('sb-home-sheet')) {
+        container.querySelector('.sb-home-sheet[tabindex="0"]')?.setAttribute('tabindex', '-1');
+        again.tabIndex = 0;
+      }
+      again?.focus({ preventScroll: true });
+    }
+    // The sheets come in once. After that, Home opens without motion.
+    if (!mapWasShown && currentData.map?.specs.items.size) {
+      mapWasShown = true;
+      container.querySelector('.sb-home-map')?.classList.add('is-entering');
+    }
   }
 
   function onClick(e: Event) {
@@ -248,7 +275,22 @@ export function mountHomePage(
     const action = actionEl.dataset.homeAction;
 
     if (action === 'open-board') {
-      host.onOpenBoard?.();
+      host.onOpenBoard?.(actionEl.dataset.scope ?? ALL_SPECS);
+      return;
+    }
+
+    if (action === 'open-spec') {
+      const item = currentData.map?.specs.items.get(actionEl.dataset.key ?? '');
+      if (!item) return;
+      // A folder without its own file, or a file that was just deleted: only the board can show it.
+      if (!item.path || currentData.map?.changes.get(item.path)?.kind === 'deleted') host.onOpenBoard?.(ALL_SPECS);
+      else host.onOpenFile(item.path, item.heading);
+      return;
+    }
+
+    if (action === 'toggle-rows') {
+      showAllRows = !showAllRows;
+      render();
       return;
     }
 
@@ -392,6 +434,7 @@ export function mountHomePage(
   container.addEventListener('dragleave', onDragLeave);
   container.addEventListener('drop', onDrop);
   container.addEventListener('dragend', onDragEnd);
+  const unbindMap = bindStoryMap(container, (key) => currentData.map?.specs.items.get(key)?.title ?? '');
   render();
 
   return {
@@ -400,6 +443,7 @@ export function mountHomePage(
       render();
     },
     destroy() {
+      unbindMap();
       container.removeEventListener('click', onClick);
       for (const type of searchTriggers) container.removeEventListener(type, onSearchTrigger);
       container.removeEventListener('dragstart', onDragStart);

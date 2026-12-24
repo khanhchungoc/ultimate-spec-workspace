@@ -1729,6 +1729,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 
 .sb-tree-change,
+.sb-sheet,
 .sb-bp-card[data-kind] {
   --sb-change-color: var(--sb-ide-git-modified, var(--sb-comment-hi));
 }

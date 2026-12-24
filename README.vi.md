@@ -35,7 +35,7 @@ Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một d
 1. **Cài đặt** tiện ích từ Visual Studio Marketplace.
 2. **Mở thư mục** chứa các đặc tả của bạn.
 3. **Nhấn biểu tượng Ultimate Spec Explorer** trên thanh ngoài cùng bên trái. Các tệp của bạn hiện trong danh sách bên cạnh.
-4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: các mục đánh dấu, tệp gần đây và ô tìm kiếm.
+4. **Chọn một đặc tả**, hoặc bắt đầu từ trang **Home**: ô tìm kiếm, bản đồ các epic và story, đặc tả vừa thay đổi, tệp gần đây và các mục đánh dấu.
 
 Tệp Markdown tự động mở tại đây. Để xem văn bản thô, chọn **⋯ → View raw**.
 

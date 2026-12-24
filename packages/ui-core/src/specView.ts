@@ -247,7 +247,7 @@ const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 export type SpecTimes = ReadonlyMap<string, number>;
 
 /** The newest change of an item or of anything below it. 0 if no time is known. */
-function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): number {
+export function newestTime(model: SpecModel, item: SpecItem, times: SpecTimes): number {
   const own = (item.path && times.get(item.path)) || 0;
   const below = model.nodes.get(item.key)?.children ?? [];
   return below.reduce((newest, child) => Math.max(newest, child.item ? newestTime(model, child.item, times) : 0), own);
@@ -299,6 +299,49 @@ export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort, time
     rows.push({ key: `${node.key}:loose`, item: null, title: `No ${level}`, parent: node.key, children: [], stories, closed });
   }
   return rows;
+}
+
+/** `unknown` is a status without a column. `missing` is no status at all, which some workflows never write. */
+export type StoryState = BoardColumn | 'unknown' | 'missing';
+export const STORY_STATES: readonly StoryState[] = ['closed', 'progress', 'open', 'unknown', 'missing'];
+export const storyState = (model: SpecModel, story: SpecItem): StoryState =>
+  columnOf(story.status, model.statuses) ?? (story.status.trim() ? 'unknown' : 'missing');
+
+export interface StoryMapRow {
+  /** Null for a group. */
+  item: SpecItem | null;
+  title: string;
+  /** Title of the item above, such as the initiative of an epic. */
+  above: string;
+  stories: readonly SpecItem[];
+}
+
+/**
+ * The rows of the story map on Home, newest change first. Epics are the rows at any depth, so a row means the
+ * same in every project. Without epics: features, then initiatives. Without those (`level` is null): the states.
+ */
+export function mapRows(model: SpecModel, times: SpecTimes): { level: SpecLevel | null; rows: StoryMapRow[] } {
+  const items = [...model.items.values()];
+  const all = model.all.stories;
+  const level = (['epic', 'feature', 'initiative'] as const).find((one) => items.some((item) => item.level === one)) ?? null;
+  if (!level) {
+    const states = (['progress', 'open', 'unknown', 'missing', 'closed'] as const)
+      .map((state) => ({ state, stories: all.filter((story) => storyState(model, story) === state) }))
+      .filter(({ stories }) => stories.length > 0);
+    const titles = { progress: 'In progress', open: 'Open', unknown: 'Unknown status', missing: 'No status', closed: 'Closed' };
+    const only = states.length === 1 && states[0].state === 'missing';
+    return { level, rows: states.map(({ state, stories }) => ({ item: null, title: only ? 'All stories' : titles[state], above: '', stories })) };
+  }
+  // An item below another one of its level is part of that row.
+  const top = items.filter((item) => item.level === level && !ancestorsOf(model, item.key).some((node) => node.item?.level === level));
+  const rows = sortSpecs(model, top, 'updated', times).map((item): StoryMapRow => {
+    const node = model.nodes.get(item.key)!;
+    return { item, title: item.title, above: model.items.get(node.parent ?? '')?.title ?? '', stories: node.stories };
+  });
+  const inside = new Set(rows.flatMap((row) => row.stories));
+  const loose = all.filter((story) => !inside.has(story));
+  if (loose.length > 0) rows.push({ item: null, title: `No ${level}`, above: '', stories: loose });
+  return { level, rows };
 }
 
 /**

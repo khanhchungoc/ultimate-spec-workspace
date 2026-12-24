@@ -105,10 +105,11 @@ function scopeNode(model: SpecModel, scope: string): SpecNode {
 }
 
 /** A deleted file takes all its items. Another change shows on the file's top item only. */
-function changeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
-  const change = item?.path ? marks.changes?.get(item.path) : undefined;
-  return change && (change.kind === 'deleted' || !marks.model?.unmarked.has(item!.key)) ? change : undefined;
+export function specChange(model: SpecModel | null | undefined, changes: BoardPageMarks['changes'], item: SpecItem | null): FileChangeState | undefined {
+  const change = item?.path ? changes?.get(item.path) : undefined;
+  return change && (change.kind === 'deleted' || !model?.unmarked.has(item!.key)) ? change : undefined;
 }
+const changeOf = (marks: BoardPageMarks, item: SpecItem | null) => specChange(marks.model, marks.changes, item);
 
 /** The change of a file that the spec links to. A drawing in the text belongs to the spec itself. */
 function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
@@ -183,7 +184,7 @@ function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNod
 }
 
 /** The bar with the stories per column, and the count of closed stories. */
-export function progressHtml(model: SpecModel, node: SpecNode): string {
+function progressHtml(model: SpecModel, node: SpecNode): string {
   if (node.stories.length === 0) return '';
   const counts = columnCounts(model, node.stories);
   const parts = (['closed', 'progress', 'open', 'none'] as const)

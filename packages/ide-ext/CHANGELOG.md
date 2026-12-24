@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Home page: if the folder has specs, a large **Spec board** card replaces the small **Board** button. It shows a progress bar and how many stories are closed.
+- Home page: if the folder has specs, a **story map** shows each epic as a row and each story as a small sheet of paper, with the latest change first. The shape and color of a sheet show its status, and an orange corner means that it changed. Click a sheet to open the story, or an epic to open its board. A list of changed specs and a large **Open board** button are new too.
+- Home page: the title is now the name of your project: the saved VS Code workspace, else the root folder of the Git repo, else the open folder.
 - Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
 - Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
