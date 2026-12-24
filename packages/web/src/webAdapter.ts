@@ -32,6 +32,7 @@ import {
   stripSimpleMarkdown,
   type TextHit,
 } from '../../ui-core/src/search.ts';
+import { isSpecInput, isSpecSidecar } from '../../ui-core/src/specSidecars.ts';
 import { MAX_REVIEWED, MAX_REVIEWED_CHARS } from './savedFolder.ts';
 import { joinPath, normalizePath, parentDir, type FolderStore } from './folderStore.ts';
 
@@ -460,7 +461,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const stampOf = (info: { modifiedAt: number; size: number }): string => `${info.modifiedAt}:${info.size}`;
 
   async function statClosedFiles(tree: Set<string>) {
-    const paths = [...tree].filter((p) => isMarkdown(p) && p !== currentPath);
+    const paths = [...tree].filter((p) => (isMarkdown(p) || isSpecSidecar(p)) && p !== currentPath);
     for (const path of [...seen.keys()]) if (!paths.includes(path)) seen.delete(path);
     for (const path of paths) {
       let info;
@@ -677,7 +678,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       for (let i = 0; i < paths.length; i += SCAN_BATCH) {
         const batch = paths.slice(i, i + SCAN_BATCH).map(async (requested) => {
           const path = normalizePath(requested);
-          if (!path || !/\.(md|markdown)$/i.test(path)) return null;
+          if (!path || !isSpecInput(path)) return null;
           try {
             const info = await store.info(path);
             if (!info || info.size > MAX_MARKDOWN_BYTES) return null;
