@@ -17,6 +17,7 @@ import {
   deleteFolder,
   moveBookmark,
   moveFolder,
+  opensAsSpecs,
   pruneRecentBookmarks,
   removeBookmark,
   renameBookmark,
@@ -38,7 +39,7 @@ export interface FileBrowserViewHost {
   listTree(): Promise<FileTreeNode[]>;
   /** One level of a lazy (dependency / build) folder. */
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
-  /** With `openBoard`, turns on the Specs mode of the list. */
+  /** With `openBoard`, turns on the Specs section of the list. */
   readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
   /** Show the board of an item in the spec browser. */
   openBoard?(scope: string): void;
@@ -165,7 +166,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
         ? {
             source: createSpecSource((paths) => host.readMarkdownFiles!(paths)),
             openBoard: (scope) => host.openBoard!(scope),
-            saveMode: (sidebarMode) => updateSettings({ sidebarMode }),
+            save: (patch) => updateSettings(patch),
           }
         : undefined,
     open: (path, headingSlug, opts) => host.open(path, headingSlug, opts),
@@ -207,16 +208,18 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
         updateSettings({
           recentBookmarks: touchRecent(settings.recentBookmarks, bookmark.id),
         });
-        if (bookmark.kind === 'dir') {
+        if (opensAsSpecs(bookmark)) {
+          browser.openAsSpecs?.(resolution.relPath);
+        } else if (bookmark.kind === 'dir') {
           browser.revealFolder(resolution.relPath);
         } else {
           host.open(resolution.relPath, bookmark.anchor?.headingSlug ?? null);
         }
       },
-      addBookmarkFromTree(relPath, kind) {
+      addBookmarkFromTree(relPath, kind, specs) {
         const absPath = toAbsPath(workspaceRoot, relPath);
         const label = relPath.split('/').pop() || relPath || workspaceRoot;
-        const res = addBookmark(settings.bookmarks ?? [], { absPath, kind, label });
+        const res = addBookmark(settings.bookmarks ?? [], { absPath, kind, label, ...(specs ? { specs } : {}) });
         copyText(clipboardText(res.bookmark));
         if (res.added) {
           updateSettings({ bookmarks: res.list });

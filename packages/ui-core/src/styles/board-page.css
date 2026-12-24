@@ -161,3 +161,16 @@
   .sb-bp-stage i.sb-bp-stage-doing { background: Highlight; }
   .sb-bp-bar i.sb-bp-open { background: Canvas; }
 }
+
+/* The picked folder, above the board. */
+.sb-bp-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+  font-size: var(--text-md);
+  color: var(--sb-muted);
+  text-align: left;
+  overflow-wrap: anywhere;
+}

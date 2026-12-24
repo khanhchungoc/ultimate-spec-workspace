@@ -41,13 +41,15 @@ async function openFolder(page: Page, files: Record<string, string>): Promise<vo
   await expect(page.locator('#app .sb-root')).toBeVisible();
 }
 
+const allSpecs = (page: Page) => page.locator('.sb-tree-item[data-spec-key=":all"]');
+
 const scrollTop = (page: Page) =>
   page.evaluate(() => Math.max(window.scrollY, ...[...document.querySelectorAll('*')].filter((el) => el.contains(document.querySelector('.sb-bp'))).map((el) => el.scrollTop)));
 
 test.describe('@web spec board', () => {
   test('List view: switch, expand, search, sort, and stay on the list after Back', async ({ page }) => {
     await openFolder(page, SPECS);
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await allSpecs(page).click();
     // Cards stay inside their column.
     const column = (await page.locator('[data-bp-col="open"]').first().boundingBox())!;
     const card = (await page.locator('[data-bp-col="open"] .sb-bp-card').first().boundingBox())!;
@@ -76,7 +78,7 @@ test.describe('@web spec board', () => {
 
   test('the blocking card is marked, and search results open on the board or in this tab', async ({ page }) => {
     await openFolder(page, SPECS);
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await allSpecs(page).click();
     await page.getByLabel('Sort by').selectOption('id');
     const blocker = page.locator('.sb-bp-card', { hasText: 'See free rooms 1' }).first();
     const blockedBy = (id: string) => page.locator('.sb-bp-blocked .sb-bp-ref', { hasText: new RegExp(`^${id}$`) });
@@ -105,19 +107,14 @@ test.describe('@web spec board', () => {
     await expect(page.locator('#sb-doc')).toContainText('Body of story 7.');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Reports and exports');
-    // From an open file, Specs mode still leads to the board.
-    await page.locator('.sb-bp-cover').first().click();
-    await expect(page.locator('#sb-doc')).toContainText('Body of story');
-    await search('room-booking.epic', /room-booking\.epic\.md/);
-    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
-    // A folder that is no item shows in Files.
+    // A folder that is no item shows in the files.
     await search('user-stories', /^Expand user-stories/);
-    await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#app .sb-tree [data-open-path="user-stories/us-1.us.md"]')).toBeVisible();
   });
 
   test('rows per epic, and a background edit moves a card without losing the place', async ({ page }) => {
     await openFolder(page, SPECS);
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await allSpecs(page).click();
     const row = page.locator('.sb-bp-row', { hasText: 'Room booking' });
     await expect(page.locator('.sb-bp-row')).toHaveCount(2);
     await page.getByLabel('Sort by').selectOption('id');
@@ -159,7 +156,7 @@ test.describe('@web spec board', () => {
       'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\n## Booking screen\n\n${wireframe}\n[Month page](../pages/month.html)\n`,
       'pages/month.html': '<!doctype html><h1>Month page</h1>',
     });
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await allSpecs(page).click();
     await page.getByLabel('Sort by').selectOption('id');
     const card = (title: string) => page.locator('.sb-bp-card', { hasText: title });
     await card('Cancel a booking 2').first().getByRole('button', { name: 'Show 2 visuals' }).click();
@@ -203,11 +200,31 @@ test.describe('@web spec board', () => {
     await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
   });
 
-  test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
+  test('a folder without specs has no Specs section and no Board link', async ({ page }) => {
     await openFolder(page, { 'README.md': '# Read me\n' });
     await expect(page.locator('.sb-tree-item').first()).toBeVisible();
-    await expect(page.locator('.sb-fb-mode')).toBeHidden();
+    await expect(page.locator('.sb-fb-specs')).toBeHidden();
     await expect(page.locator('.sb-home-board')).toHaveCount(0);
+  });
+
+  test('Open as Specs narrows the section and the board, and both bookmarks of a folder work', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await expect(allSpecs(page)).toBeVisible();
+    await page.locator('.sb-tree-dir[data-toggle-dir="epics"]').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Open as Specs' }).click();
+    await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
+    await allSpecs(page).click();
+    await expect(page.locator('.sb-bp-folder')).toContainText('Folder: epics');
+    await page.getByRole('button', { name: 'Specs actions' }).click();
+    await page.getByRole('menuitem', { name: 'Bookmark folder' }).click();
+    await page.locator('.sb-bp-folder').getByRole('button', { name: 'Show all specs' }).click();
+    await expect(page.locator('.sb-fb-specs-folder')).toBeHidden();
+    const bookmark = page.locator('.sb-fb-bookmarks .sb-bm-item', { hasText: 'epics' });
+    await expect(bookmark).toContainText('Specs');
+    const bookmarksToggle = page.locator('.sb-fb-bookmarks-toggle');
+    if ((await bookmarksToggle.getAttribute('aria-expanded')) === 'false') await bookmarksToggle.click();
+    await bookmark.click();
+    await expect(page.locator('.sb-fb-specs-folder')).toHaveText('epics');
   });
 
   test('sidebar, board, search, and Back', async ({ page }) => {
@@ -215,7 +232,7 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-home-board')).toBeVisible();
     await expect(page.locator('.sb-tree-item [data-spec-tone="epic"]').first()).toBeVisible();
 
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    await allSpecs(page).click();
     // Home gives way to the full board.
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(page.locator('.sb-tree-item[data-spec-key=":all"]')).toHaveClass(/active/);
@@ -253,12 +270,14 @@ test.describe('@web spec board', () => {
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
 
-    // With a file open, the switch changes only the sidebar.
+    // With a file open, folding the section changes only the sidebar.
     await page.locator('.sb-bp-cover').first().click();
     await expect(page.locator('#sb-doc')).toContainText('Body of story');
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
-    await page.getByRole('button', { name: 'Specs', exact: true }).click();
-    await expect(page.locator('#app .is-specs')).toBeVisible();
+    const fold = page.locator('.sb-fb-specs-toggle');
+    await fold.click();
+    await expect(epicRow).toBeHidden();
+    await fold.click();
+    await expect(epicRow).toBeVisible();
     await expect(page.locator('#sb-doc')).toContainText('Body of story');
   });
 });

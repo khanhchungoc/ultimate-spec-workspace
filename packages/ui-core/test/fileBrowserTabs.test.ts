@@ -1678,63 +1678,255 @@ test('split pane supports Ctrl-click and folder selection, and keeps keyboard fo
   assert.equal(focused.at(-1), row('docs/b.md'));
 });
 
-function specsBrowser(tree: FileTreeNode[], texts: Record<string, string>) {
+interface SpecsOptions {
+  state?: Record<string, unknown>;
+  listDir?: (dir: string) => Promise<FileTreeNode[]>;
+  read?: (paths: string[]) => Promise<{ path: string; text: string }[]>;
+  bookmarks?: boolean;
+  nativeContextMenu?: boolean;
+}
+
+/** `state` is what was saved. Like the app, the host keeps each patch and hands it back. */
+function specsBrowser(tree: FileTreeNode[] | (() => FileTreeNode[]), texts: Record<string, string>, opts: SpecsOptions = {}) {
   const calls: string[] = [];
+  const saved: Record<string, unknown>[] = [];
+  const bookmarked: unknown[] = [];
+  let state: Record<string, unknown> = { ...opts.state };
   const browser = createFileBrowser(makeDoc(), {
-    listTree: async () => tree,
+    listTree: async () => (typeof tree === 'function' ? tree() : tree),
+    listDir: opts.listDir,
+    nativeContextMenu: opts.nativeContextMenu,
     open: (path) => calls.push(`open ${path}`),
     saveExpandedDirs: () => {},
+    fileOp: async () => ({ paths: [] }),
+    showNotice: (message) => calls.push(`notice ${message}`),
+    bookmarks: opts.bookmarks
+      ? ({ addBookmarkFromTree: (...args: unknown[]) => bookmarked.push(args), openBookmark: () => {}, saveState: () => {} } as never)
+      : undefined,
     specs: {
-      source: createSpecSource(async (paths) => paths.map((path) => ({ path, text: texts[path] ?? '' }))),
+      source: createSpecSource(opts.read ?? (async (paths) => paths.map((path) => ({ path, text: texts[path] ?? '' })))),
       openBoard: (scope) => calls.push(`board ${scope}`),
-      saveMode: (mode) => calls.push(`mode ${mode}`),
+      save: (patch) => {
+        saved.push({ ...patch });
+        state = { ...state, ...patch };
+      },
     },
   });
+  browser.setSpecState!(state);
   const root = browser.el as unknown as DomStub;
-  const click = (target: DomStub) => root.querySelector('.sb-tree')!.fire('click', { target });
-  return { browser, root, click, calls, mode: root.querySelector('.sb-fb-mode')! };
+  const section = root.querySelector('.sb-fb-specs')!;
+  const specTree = root.querySelector('.sb-fb-spec-tree')!;
+  const click = (target: DomStub) => specTree.fire('click', { target });
+  const row = (key: string) => specTree.querySelector(`[data-spec-key="${key}"]`);
+  return { browser, root, section, specTree, click, row, calls, saved, bookmarked, state: () => state };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
-test('without specs the list has no Files / Specs switch', async () => {
-  const { browser, mode } = specsBrowser(sampleTree, {});
-  browser.setSpecState!({ sidebarMode: 'specs' });
-  await browser.reload();
+const specFiles: FileTreeNode[] = [
+  { kind: 'dir', name: 'cart', path: 'cart', children: [
+    { kind: 'file', name: 'a.epic.md', path: 'cart/a.epic.md' },
+    { kind: 'file', name: 's.us.md', path: 'cart/s.us.md' },
+  ] },
+  { kind: 'dir', name: 'pay', path: 'pay', children: [{ kind: 'file', name: 'b.epic.md', path: 'pay/b.epic.md' }] },
+];
+const specTexts = {
+  'cart/a.epic.md': '---\nid: EP-1\n---\n# Booking\n',
+  'cart/s.us.md': '---\nid: US-1\nepic-id: EP-1\n---\n# Pick a date\n',
+  'pay/b.epic.md': '---\nid: EP-2\n---\n# Pay\n',
+};
+
+test('a workspace without specs has no Specs section, also with an old saved sidebar mode', async () => {
+  const h = specsBrowser(sampleTree, {}, { state: { sidebarMode: 'specs' } });
+  await h.browser.reload();
   await settle();
-  assert.equal(mode.hidden, true);
-  assert.equal((browser.el as unknown as DomStub).classes.has('is-specs'), false);
+  assert.equal(h.section.hidden, true);
+  assert.equal(h.root.querySelector('.sb-fb-mode'), null);
 });
 
-test('Specs mode: the row opens a board, the arrow opens the branch, a story opens its file', async () => {
-  const tree: FileTreeNode[] = [
-    { kind: 'file', name: 'a.epic.md', path: 'a.epic.md' },
-    { kind: 'file', name: 's.us.md', path: 's.us.md' },
-  ];
-  const { browser, root, click, calls, mode } = specsBrowser(tree, {
-    'a.epic.md': '---\nid: EP-1\n---\n# Booking\n',
-    's.us.md': '---\nid: US-1\nepic-id: EP-1\n---\n# Pick a date\n',
-  });
-  await browser.reload();
+test('the section is open below the files; a row opens a board, the arrow a branch, a story its file', async () => {
+  for (const sidebarMode of ['files', 'specs']) {
+    const h = specsBrowser(specFiles, specTexts, { state: { sidebarMode } });
+    await h.browser.reload();
+    await settle();
+    assert.equal(h.section.hidden, false);
+    assert.equal(h.section.classes.has('is-collapsed'), false);
+    assert.ok(h.root.querySelector('.sb-tree')!.querySelector('[data-toggle-dir="cart"]'), 'the files stay');
+  }
+  const h = specsBrowser(specFiles, specTexts);
+  await h.browser.reload();
   await settle();
-  assert.equal(mode.hidden, false);
-  assert.equal(root.classes.has('is-specs'), false, 'finding specs does not switch the mode');
-  assert.equal(root.querySelector('[data-open-path="a.epic.md"]')!.querySelectorAll('.sb-tree-spec-icon').length, 1);
+  const epic = () => h.row('cart/a.epic.md')!;
+  assert.equal(h.row('cart/s.us.md'), null, 'branches start closed');
+  h.click(epic());
+  assert.equal(h.row('cart/s.us.md'), null, 'the row does not open the branch');
+  h.click(epic().querySelector('.sb-tree-chevron')!);
+  h.click(h.row('cart/s.us.md')!);
+  assert.deepEqual(h.calls, ['board cart/a.epic.md', 'open cart/s.us.md']);
 
-  const specsBtn = root.querySelector('.sb-fb-specs-btn')!;
-  mode.fire('click', { target: { closest: () => specsBtn } });
-  assert.equal(root.classes.has('is-specs'), true);
-  const epicRow = () => root.querySelector('[data-spec-key="a.epic.md"]')!;
-  assert.equal(root.querySelector('[data-spec-key="s.us.md"]'), null, 'branches start closed');
+  h.browser.setActivePath('cart/s.us.md');
+  assert.ok(h.row('cart/s.us.md')!.classes.has('active'));
+  h.browser.setBoardScope!('cart/a.epic.md');
+  assert.ok(epic().classes.has('active'), 'the item chosen on the board is marked');
 
-  click(epicRow());
-  assert.equal(root.querySelector('[data-spec-key="s.us.md"]'), null, 'the row does not open the branch');
-  click(epicRow().querySelector('.sb-tree-chevron')!);
-  const storyRow = root.querySelector('[data-spec-key="s.us.md"]')!;
-  click(storyRow);
-  assert.deepEqual(calls, ['mode specs', 'board a.epic.md', 'open s.us.md']);
+  // Keyboard: Left closes, Right opens, Enter opens the board.
+  h.specTree.fire('keydown', { key: 'ArrowLeft', target: epic() });
+  assert.equal(epic().getAttribute('aria-expanded'), 'false');
+  h.specTree.fire('keydown', { key: 'ArrowRight', target: epic() });
+  assert.equal(epic().getAttribute('aria-expanded'), 'true');
+  h.specTree.fire('keydown', { key: 'Enter', target: epic() });
+  assert.equal(h.calls.at(-1), 'board cart/a.epic.md');
+});
 
-  browser.setActivePath('s.us.md');
-  assert.ok(root.querySelector('[data-spec-key="s.us.md"]')!.classes.has('active'));
-  assert.ok(!epicRow().classes.has('active'));
+test('the section folds and keeps its saved fold and height', async () => {
+  const h = specsBrowser(specFiles, specTexts, { state: { specsOpen: false, specsHeight: 200 } });
+  await h.browser.reload();
+  await settle();
+  assert.equal(h.section.hidden, false);
+  assert.ok(h.section.classes.has('is-collapsed'));
+  assert.equal(h.section.querySelector('.sb-fb-specs-list')!.hidden, true);
+  const toggle = h.section.querySelector('.sb-fb-specs-toggle')!;
+  toggle.fire('click');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(h.state().specsOpen, true);
+  assert.equal(h.section.style.height, '200px');
+
+  const bar = h.section.querySelector('.sb-fb-specs-bar')!;
+  bar.fire('keydown', { key: 'ArrowUp' });
+  assert.equal(typeof h.state().specsHeight, 'number');
+  assert.notEqual(h.section.style.height, '');
+
+  const bad = specsBrowser(specFiles, specTexts, { state: { specsOpen: 'no', specsHeight: 'tall' } });
+  await bad.browser.reload();
+  await settle();
+  assert.equal(bad.section.classes.has('is-collapsed'), false, 'a value of the wrong type is ignored');
+});
+
+test('split view is not there while the section is open and returns when it folds', async () => {
+  const h = specsBrowser(specFiles, specTexts, { state: { specsOpen: false } });
+  await h.browser.reload();
+  await settle();
+  const split = h.root.querySelector('.sb-fb-split-pane')!;
+  h.browser.runMenuAction('splitFolder', 'cart');
+  assert.equal(split.hidden, false);
+  const toggle = h.section.querySelector('.sb-fb-specs-toggle')!;
+  toggle.fire('click');
+  assert.equal(split.hidden, true);
+  toggle.fire('click');
+  assert.equal(split.hidden, false, 'the split keeps its folder');
+  assert.ok(split.querySelector('[data-open-path="cart/s.us.md"]'));
+});
+
+test('a picked folder narrows the section; one click shows all specs; bookmark uses the folder', async () => {
+  const h = specsBrowser(specFiles, specTexts, { bookmarks: true });
+  await h.browser.reload();
+  await settle();
+  h.browser.openAsSpecs!('pay');
+  await settle();
+  const folder = h.section.querySelector('.sb-fb-specs-folder')!;
+  const all = h.section.querySelector('.sb-fb-specs-all')!;
+  assert.equal(folder.textContent, 'pay');
+  assert.ok(h.row('pay/b.epic.md'));
+  assert.equal(h.row('cart/a.epic.md'), null);
+  assert.deepEqual((h.state().specFolders as { roots: string[] }).roots, ['pay']);
+
+  h.section.querySelector('.sb-fb-specs-more')!.fire('click');
+  const menu = h.section.querySelector('.sb-fb-specs-menu')!;
+  const bookmark = menu.querySelector('[data-specs-action="bookmark"]')!;
+  menu.fire('click', { target: bookmark });
+  assert.deepEqual(h.bookmarked, [['pay', 'dir', true]]);
+
+  all.fire('click');
+  await settle();
+  assert.equal(all.hidden, true);
+  assert.ok(h.row('cart/a.epic.md'));
+});
+
+test('a saved folder comes back after a restart, and a missing one is removed', async () => {
+  const h = specsBrowser(specFiles, specTexts, { state: { specFolders: { roots: ['cart'] } } });
+  await h.browser.reload();
+  await settle();
+  assert.equal(h.section.querySelector('.sb-fb-specs-folder')!.textContent, 'cart');
+  assert.equal(h.row('pay/b.epic.md'), null);
+
+  const gone = specsBrowser(specFiles, specTexts, { state: { specFolders: { roots: ['old'] } } });
+  await gone.browser.reload();
+  await settle();
+  assert.deepEqual(gone.state().specFolders, { roots: [] });
+  assert.ok(gone.row('pay/b.epic.md'));
+});
+
+test('the section appears when the first spec is saved, and keeps the list during updates', async () => {
+  const texts: Record<string, string> = { 'a.epic.md': 'notes' };
+  const files: FileTreeNode[] = [{ kind: 'file', name: 'a.md', path: 'a.md' }];
+  const h = specsBrowser(() => [...files], texts);
+  await h.browser.reload();
+  await settle();
+  assert.equal(h.section.hidden, true);
+  files.push({ kind: 'file', name: 'b.epic.md', path: 'b.epic.md' });
+  texts['b.epic.md'] = '---\nid: EP-9\n---\n# New\n';
+  await h.browser.reload();
+  await settle();
+  assert.equal(h.section.hidden, false);
+  assert.equal(h.state().specsFound, true);
+  assert.equal(h.section.querySelector('.sb-fb-specs-status')!.hidden, true);
+});
+
+test('loading: a spinner only for a workspace that had specs; a failure offers Try again', async () => {
+  let fail = true;
+  let release = () => {};
+  const read = async (paths: string[]) => {
+    await new Promise<void>((resolve) => (release = resolve));
+    if (fail) throw new Error('no');
+    return paths.map((path) => ({ path, text: specTexts[path as keyof typeof specTexts] }));
+  };
+  const h = specsBrowser(specFiles, {}, { state: { specsFound: true }, read });
+  await h.browser.reload();
+  const status = h.section.querySelector('.sb-fb-specs-status')!;
+  assert.equal(h.section.hidden, false);
+  assert.match(status.innerHTML, /Looking for specs/);
+  assert.equal(status.getAttribute('role'), 'status');
+  await settle();
+  release();
+  await settle();
+  assert.match(status.innerHTML, /Try again/);
+  assert.doesNotMatch(status.innerHTML, /sb-search-spinner/);
+  fail = false;
+  status.fire('click', { target: status.querySelector('[data-specs-retry]')! });
+  await settle();
+  release();
+  await settle();
+  assert.equal(status.hidden, true);
+  assert.ok(h.row('cart/a.epic.md'));
+
+  const first = specsBrowser(specFiles, {}, { read });
+  await first.browser.reload();
+  assert.equal(first.section.hidden, true);
+  assert.equal(first.root.querySelector('.sb-fb-search-busy')!.hidden, false, 'the list shows its bar');
+  await settle();
+  release();
+  await settle();
+});
+
+test('a folder that is not read yet is read only when asked, then opened', async () => {
+  const listed: string[] = [];
+  const listDir = async (dir: string): Promise<FileTreeNode[]> => {
+    listed.push(dir);
+    return [{ kind: 'file', name: 'c.epic.md', path: `${dir}/c.epic.md` }];
+  };
+  const tree: FileTreeNode[] = [...specFiles, { kind: 'dir', name: '.plan', path: '.plan', lazy: true, children: [] }];
+  const h = specsBrowser(tree, { ...specTexts, '.plan/c.epic.md': '---\nid: EP-3\n---\n# Hidden\n' }, { listDir, nativeContextMenu: true });
+  await h.browser.reload();
+  await settle();
+  const filesTree = h.root.querySelector('.sb-tree')!;
+  const planRow = filesTree.querySelector('[data-toggle-dir=".plan"]')!;
+  filesTree.fire('mousedown', { button: 2, target: planRow });
+  assert.equal(JSON.parse((planRow.dataset as Record<string, string>).vscodeContext).specsMenu, 'look');
+  await settle();
+  assert.deepEqual(listed, [], 'a right-click reads nothing');
+  h.browser.runMenuAction('lookForSpecs', '.plan');
+  await settle();
+  assert.deepEqual(listed, ['.plan']);
+  assert.equal(h.section.querySelector('.sb-fb-specs-folder')!.textContent, '.plan');
+  assert.ok(h.row('.plan/c.epic.md'));
 });

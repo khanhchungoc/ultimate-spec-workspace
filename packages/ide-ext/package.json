@@ -168,6 +168,27 @@
         "title": "Bookmark"
       },
       {
+        "command": "baSpecBrowser.ctx.openAsSpecs",
+        "title": "Open as Specs"
+      },
+      {
+        "command": "baSpecBrowser.ctx.showAllSpecs",
+        "title": "Show All Specs"
+      },
+      {
+        "command": "baSpecBrowser.ctx.lookForSpecs",
+        "title": "Look for Specs"
+      },
+      {
+        "command": "baSpecBrowser.ctx.lookForSpecsAgain",
+        "title": "Look for Specs Again"
+      },
+      {
+        "command": "baSpecBrowser.ctx.lookingForSpecs",
+        "title": "Looking for Specs…",
+        "enablement": "false"
+      },
+      {
         "command": "baSpecBrowser.ctx.searchFolder",
         "title": "Search in This Folder"
       },
@@ -273,8 +294,33 @@
         },
         {
           "command": "baSpecBrowser.ctx.splitFolder",
-          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && canSplit",
           "group": "0_open@1"
+        },
+        {
+          "command": "baSpecBrowser.ctx.openAsSpecs",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'open'",
+          "group": "4_reveal@0"
+        },
+        {
+          "command": "baSpecBrowser.ctx.showAllSpecs",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'showAll'",
+          "group": "4_reveal@0"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookForSpecs",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'look'",
+          "group": "4_reveal@0"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookForSpecsAgain",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'failed'",
+          "group": "4_reveal@0"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookingForSpecs",
+          "when": "webviewId == 'baSpecBrowser.files' && webviewSection == 'row' && isDir && !multiSelect && specsMenu == 'looking'",
+          "group": "4_reveal@0"
         },
         {
           "command": "baSpecBrowser.ctx.searchFolder",
@@ -370,6 +416,26 @@
         },
         {
           "command": "baSpecBrowser.ctx.bookmark",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.openAsSpecs",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.showAllSpecs",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookForSpecs",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookForSpecsAgain",
+          "when": "false"
+        },
+        {
+          "command": "baSpecBrowser.ctx.lookingForSpecs",
           "when": "false"
         },
         {
