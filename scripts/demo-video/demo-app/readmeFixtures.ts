@@ -176,14 +176,37 @@ tags:
 
 # Profile Settings
 
+## Screen
+
+\`\`\`text
+┌────────────────────────────────────────────┐
+│  Profile settings                  [ X ]   │
+├────────────────────────────────────────────┤
+│  Name                                      │
+│  [ Linh Pham                          ]    │
+│                                            │
+│  Email                                     │
+│  [ linh@example.com                   ]    │
+│                                            │
+│  [x] Email me about new sign-ins           │
+│  [ ] Send me product news                  │
+│                                            │
+│                  [ Cancel ]  [ Save ]      │
+└────────────────────────────────────────────┘
+\`\`\`
+
 ## Acceptance criteria
 
 \`\`\`gherkin
-Feature: Change email address
-  Scenario: Customer changes their email
-    Given a logged-in customer
-    When they enter a new email address
-    Then a verification code is sent to the new address
+Scenario: Customer changes their email
+  Given a logged-in customer
+  When they enter a new email address
+  Then a verification code is sent to the new address
+
+Scenario: The new email is already used
+  Given a logged-in customer
+  When they enter an email that another account uses
+  Then the app shows "This email is already in use"
 \`\`\`
 `;
 

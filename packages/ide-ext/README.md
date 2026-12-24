@@ -12,7 +12,7 @@ Read, review and edit your specifications like a real document, with your AI ass
 
 Works in VS Code, Cursor, Kiro and Antigravity.
 
-![A quick tour of Ultimate Spec Explorer](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
+![A quick tour: notes pasted into an AI chat, AI edits marked in a spec, and a board of user stories](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/ultimate-spec-explorer-teaser.gif)
 
 ## Demos
 
@@ -32,96 +32,135 @@ Open one in your browser, with no install. Each demo is a small sample project. 
 
 ## Get started
 
-![Three numbered steps: click the Ultimate Spec Explorer button on the left, pick a spec, or search everything](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/01-get-started.png)
+![Click the highlighted Ultimate Spec Explorer icon in the left bar, pick a spec from the list, or search for one](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/01-get-started.gif)
 
 1. **Install** the extension from the Visual Studio Marketplace.
 2. **Open the folder** that holds your specifications.
-3. **Click the Ultimate Spec Explorer button** in the bar on the far left. Your specs appear in the **Spec Files** list.
+3. **Click the Ultimate Spec Explorer icon** in the bar on the far left. Your files appear in the list next to it.
 4. **Pick a spec**, or start from the **Home** page: your bookmarks, recent files and a search box.
 
-Markdown files open here automatically. To see the raw text, choose **Reopen Editor With… → Text Editor**.
+Markdown files open here automatically. To see the raw text, choose **⋯ → View raw**.
+
+## Open it from anywhere in VS Code
+
+![The three buttons that open Spec Explorer, highlighted one by one: the left bar, the bottom bar, and above an open file](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/01-open-anywhere.gif)
+
+| Button | Where it is | What it opens |
+|---|---|---|
+| **Ultimate Spec Explorer** icon | The bar on the far left | Your list of files |
+| **Spec Browser** button | The bar at the bottom | The file you have open, or the **Home** page if no file is open |
+| **Ultimate Spec Explorer** icon | The top right, when a file tab is open | The file in that tab |
+
+If Spec Explorer cannot show the open file, such as program code, the last two buttons open the **Home** page.
 
 ## Find any spec in seconds
 
-![Typing in the search box lists matching bookmarks, files and headings; the bookmark icon bookmarks a spec; bookmarks are grouped in folders](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/02-search-bookmarks.png)
+![Typing a word and pressing Enter opens a full page of matches; clicking one opens the spec at that place](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/02-search.gif)
 
-Type in the search box at the top. Results are grouped into bookmarks, files, headings and matching text across the whole folder.
+Type in the search box at the top and press **Enter**. The **search page** shows every match in the folder: bookmarks, folders, files, headings and text. Each text match names the heading it sits under, so you can tell results apart before you open them.
 
-By default the search reads specs and data files (Markdown, text, JSON, YAML, CSV and similar). Switch to **All files** under the results to include code too. To search inside one folder, right-click it in the file list and pick **Search in This Folder**, or use the small search button next to a folder in the results.
+The search reads specs and data files. Turn on **All files** to include code too. To search inside one folder, right-click it and pick **Search in This Folder**.
 
-Click the **bookmark icon** next to the search box to bookmark a spec, or a single section of it. Group bookmarks into folders, such as one per release.
+Click the **bookmark icon** in the search box to keep a spec, or a single section of it, close at hand. Group bookmarks into folders, such as one per release.
 
-## See exactly what your AI changed
+## Work with two folders side by side
 
-![A table with old values struck out in red, new values in green, and Accept / Reject on each changed row](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/03-review-changes.png)
+![Opening a folder in split view, dragging a spec into it, and updating the links to that spec](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/03-split-folders.gif)
 
-When an AI assistant or a teammate edits a spec, the changes are marked where they happened. Removed words are red, added words are green, and table cells show old → new.
+Right-click a folder and choose **Open in Split View**. The file list now shows two places at once, so you can compare them or drag specs from one to the other.
 
-- **Accept or reject** each change, or a whole file at once.
-- The **Changes** list shows every spec that changed since you last reviewed it, including files that were closed at the time. Files that arrive through Git (pull, merge, checkout, rebase) are not listed: only your own and your tools' edits are.
-- Your reading position stays put while the file updates.
+When you move or rename a spec, links to it from other specs are updated for you. You see which files will change before anything moves.
 
-## Compare with any earlier version
+## See your epics and stories on a board
 
-![An earlier version picked in History, with the words changed since then marked in the spec](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/04-history.png)
+![Switching the file list to Specs, opening an epic as a board, switching to the list view, and opening a story from its card](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/04-board.gif)
 
-Open **History** in the side panel and pick an earlier version. Its differences are marked in the spec, the same way as AI changes. Bring back old wording if you need it; it comes back as an unsaved edit you can check first.
+If your folder holds epics, features or user stories, a **Files / Specs** switch appears above the file list. **Specs** shows them as a tree, with how many stories are closed. Click an epic to see its stories in three columns: Open, In progress and Closed. Choose **List** to see the same stories as rows, with their status, priority and progress.
 
-History needs the folder to be in Git, which most teams already use.
+The board reads the Markdown files you already have. It never changes them. [Try it with sample specs](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 
 ## Give your AI precise feedback
 
-![Cite for Chat in three steps: select text, or click a table row, then paste into your AI chat with file, lines and notes](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/05-cite-for-chat.png)
+![Selecting text and a table row, adding a note to each, and pasting them into an AI chat](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/05-cite-for-chat.gif)
 
 Turn on **Cite for Chat**, then point at what needs work:
 
 - select a sentence,
 - click a table row,
 - drag a box over a picture or diagram,
-- or add a note to a whole file from the Spec Files list.
+- or add a note to a whole file or folder from the file list.
 
 Write a short note for each one. Everything is copied in one go. Paste it into your AI chat, and the AI gets the file name, the exact lines and your notes.
 
-## Discuss with reviewers
+## See exactly what your AI changed (Beta)
 
-![A comment on a sentence, with a reply and Reply / Resolve buttons in the side panel](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/06-comments.png)
+![Turning on change highlights in Settings, then an AI edit marked in a table and accepted](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/06-review-changes.gif)
 
-Comment on a sentence, a table row or a whole section. Reply, resolve, and see who wrote what once the file is saved to Git. Comments are stored inside the spec, so they travel with it.
+This is off until you turn it on: open **⋯ → Settings** and set **Outside change highlights** to **On**.
+
+From then on, when an AI assistant or a teammate edits a spec, the changes are marked where they happened. Removed words are red, added words are green, and table cells show old → new.
+
+- **Accept or reject** each change, or a whole file at once.
+- The **Changes** list in the corner shows every spec that changed since you last reviewed it. Files that arrive through Git, such as a pull, are not listed.
 
 ## Edit like a document
 
-![The column menu on a table: insert, freeze, copy as CSV or Markdown, open full screen](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/07-tables.png)
+![Typing in a table cell, opening the column menu, and showing the table full screen](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/07-tables.gif)
 
-Click anywhere and type. Add headings, lists, callouts, checkboxes, links and code from the toolbar.
+Click anywhere and type. Add headings, lists, callouts, checkboxes, links and code from the toolbar. Text, tables and pictures you paste from Word, Excel or a web page become clean Markdown.
 
 Tables work like a spreadsheet:
 
 - insert, move and resize rows and columns;
 - freeze the first columns while you scroll sideways;
-- paste straight from Excel;
+- copy as CSV or Markdown;
 - open a wide table full screen.
 
-Saving changes only the lines you edited, so reviewers see small, clean differences.
+Saving changes only the lines you edited, so reviewers see small, clean differences. If you discard your edits by mistake, **Undo** brings them back for a few seconds.
 
-## Diagrams in place
+### Acceptance criteria as a table
 
-![A sign-up flowchart typed as text in the spec and shown as a diagram, with a Present button](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/08-diagrams.png)
+![Given / When / Then steps in color, switched to a table with one row per scenario](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/08-acceptance-criteria.gif)
 
-Mermaid diagrams written in a spec show as pictures: flowcharts, sequence diagrams, data models, use cases, C4 and Gantt charts. Zoom, present full screen, or edit and save them back.
+Given / When / Then steps are colored so they are easy to read. Click **Table** to see one row per scenario, and edit it there. The file keeps its original format.
 
-HTML diagrams and pages show as they would in a browser. The bundled **Ultimate Diagram** skill helps your AI assistant draw them. Accept the offer on first launch, or run **Ultimate Spec Explorer: Install Ultimate Diagram Skill** later.
+## Diagrams and wireframes in place
+
+![A sign-up flowchart typed as text, shown as a diagram and opened full screen](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/09-diagrams.gif)
+
+Mermaid diagrams written in a spec show as pictures: flowcharts, sequence and state diagrams, data models, use cases, C4 and Gantt charts. Zoom, present full screen, or edit and save them back.
+
+![A screen drawn with text characters, shown as a hand-drawn sketch](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/10-wireframes.gif)
+
+Screens that your AI draws with text characters show as hand-drawn sketches. Click **ASCII** to see the text behind one.
+
+HTML diagrams and pages show as they would in a browser. The bundled **Ultimate Diagram** skill helps your AI assistant draw them. To add it, open the Command Palette and run **Ultimate Spec Explorer: Install Ultimate Diagram Skill**.
+
+## Discuss with reviewers
+
+![Replying to a comment on a sentence, then resolving it](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/11-comments.gif)
+
+Comment on a sentence, a table row or a whole section. Reply, resolve, and see who wrote what once the file is saved to Git. Comments are stored inside the spec, so they travel with it.
+
+## See the history of a spec
+
+![Picking a version under File info, History, with the words it changed marked in the spec](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/12-history.gif)
+
+Open the side panel and look under **File info → History**. Pick a version to see what it changed, marked in the spec. **Restore this version** brings the old text back as an unsaved edit you can check first.
+
+History needs the folder to be in Git, which most teams already use. If yours is not, right-click the folder and choose **Show More → Turn on Version History**.
+
+## Save and share your work with Git
+
+![The Changes tab lists three files; Commit & Push asks for a message and sends them](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/13-commit-and-push.gif)
+
+The **Changes** tab above the file list shows the files you have not committed yet. Click **Commit & Push**, check the message, and your changes go to your team. You can also discard changes you do not want.
 
 ## Follow links without losing your place
 
-![Clicking a link to another spec opens that section right under the link](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/09-linked-specs.png)
+![Clicking a link to another spec shows it over the page; closing it returns to the same place](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/14-linked-specs.gif)
 
-Click a link to another spec to open the linked section right under the link, or preview it in a small window. Open it in its own tab when you need more.
-
-![A web link from a table, a design board, previewed in a sheet over the spec, with Open in Tab](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/10-external-links.png)
-
-Web links in a table, such as a design board or a policy page, open in a sheet over your spec. Use **Open in Tab** to open the page in your browser. Some websites don't allow previews; open those in your browser instead.
-
-Reorganize freely: drag a spec into another folder, or rename it, in the **Spec Files** list. Links to it from other specs are updated for you, and you see which files will change before anything moves.
+Click a link to another spec to read it in a preview over your page. Close it to go on where you were, or choose **Open in Tab** when you need more. Web links open in your browser.
 
 ## Opens more than Markdown
 
@@ -131,9 +170,9 @@ Alongside specs, Ultimate Spec Explorer shows:
 - pictures and PDFs;
 - Excel sheets (`.xlsx`) and CSV / TSV files;
 - emails (`.eml`, `.msg`);
-- text, JSON and YAML files.
+- text, JSON, YAML and XML files.
 
-Anything else opens in the editor's usual viewer.
+Anything else opens in your editor's usual viewer.
 
 ## Two ways to use it
 
@@ -141,8 +180,9 @@ Anything else opens in the editor's usual viewer.
 |---|---|---|
 | **Best for** | Daily work beside your AI chat | A quick look without installing anything |
 | **Your files** | The folder open in your editor | A folder you pick in Chrome or Edge on a computer |
-| **Version history** | Yes | No |
+| **Board of epics and stories** | Yes | Yes |
 | **Move and rename files** | Yes, links update for you | Yes, links update for you |
+| **Version history, Commit & Push** | Yes | No |
 | **Privacy** | Files stay in your folder | Files stay on your computer; nothing is uploaded |
 
 To use the browser version, open the [web app](https://khanhchungoc.github.io/ultimate-spec-workspace/), choose your folder, and browse.

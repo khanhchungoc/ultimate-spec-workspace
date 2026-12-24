@@ -71,7 +71,8 @@ async function prepareScreensPng(): Promise<void> {
 }
 const pngReady = prepareScreensPng();
 
-let activePath = README_ACTIVE_PATH;
+// `?home` starts on the Home page, with no file open.
+let activePath = new URLSearchParams(location.search).has('home') ? '' : README_ACTIVE_PATH;
 let settings: UserSettings = {
   fontSize: 'medium',
   fontFamily: 'inter',
@@ -455,7 +456,26 @@ async function runFileOp(op: FileOp): Promise<FileOpResult> {
 const sidebarHost = document.getElementById('spec-sidebar-host')!;
 const editorHost = document.getElementById('spec-editor-host')!;
 
+// `?git`: three uncommitted files, for the Changes tab and Commit & Push.
+let gitChanges = ['specs/sign-up-and-login.md', 'specs/password-rules.md', 'specs/release-notes.md'].map((path) => ({
+  path,
+  status: 'modified' as const,
+  staged: false,
+}));
+const gitHost = new URLSearchParams(location.search).has('git')
+  ? {
+      getGitStatus: async () => gitChanges,
+      suggestCommitMessage: async () => ({ message: 'Lock accounts after 3 failed logins' }),
+      commitAndPush: async ({ message }: { message?: string } = {}) => {
+        gitChanges = [];
+        return { committed: true, pushed: true, message };
+      },
+      discardChanges: async () => ({ discarded: false, canceled: true }),
+    }
+  : {};
+
 mountFileBrowserView(sidebarHost, {
+  ...gitHost,
   listTree: () => adapter.listTree(),
   readFile: (p) => adapter.readFile(p),
   open: (p, headingSlug) => {
@@ -550,6 +570,11 @@ const cameraEvents: Array<{ t: number; x: number; y: number; zoom: number; label
 let cameraT0 = 0;
 
 const demoApi = {
+  openSpec: (p: string) => {
+    void adapter.openFile!(p);
+    switchFileListeners.forEach((cb) => cb(p, null));
+  },
+  rawSpec: (p: string) => files.get(p)?.content ?? '',
   getClipboard: () => lastClipboardText,
   startCameraLog: () => {
     cameraEvents.length = 0;
