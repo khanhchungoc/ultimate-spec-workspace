@@ -21,7 +21,7 @@ Show the initiatives, epics, features, and user stories of a repo on a board, as
 | Identity | The file path identifies an item, not its ID. Duplicate IDs are allowed. |
 | Sidebar | The file sidebar gets a **Specs** section below the files. It shows the hierarchy. The section also shows if there are no specs. |
 | Layout | The main area shows one item at a time. Each level has the same three tabs: Overview, Board, and List. The board never puts a box inside another box. |
-| Item view | A click on a title opens the file in the current Markdown viewer. There is no **View** button and no second viewer. |
+| Item view | A click on a title opens the file in the current Markdown viewer. A click on the rest of a card shows the spec in the preview sheet. There is no **View** button. |
 
 No sample repo has initiative or feature files. The rules for these two levels are assumptions.
 
@@ -88,13 +88,13 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **One button for all rows:** In the Board and List tabs, one button closes all rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.
 - **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
-- **Items without stories:** An initiative, epic, or feature without stories is a card in the column of its own status. The cards share one row, such as **Epics without stories**, which starts open and stands before the finished rows. If no item has stories, the cards show without a row. The card has the level icon. A click opens its file, or its board if the item is only a folder. The "2 items" button lists the items below it and the files in its folder. An item below it opens its own board. These cards count in the column titles, but not in the progress of the parents. The board of such an item, and the List tab, show "No stories yet" if there is nothing below it.
+- **Items without stories:** An initiative, epic, or feature without stories is a card in the column of its own status. The cards share one row, such as **Epics without stories**, which starts open and stands before the finished rows. If no item has stories, the cards show without a row. The card has the level icon. A click works as on a story card, but opens the board if the item is only a folder. The "2 items" button lists the items below it and the files in its folder. An item below it opens its own board. These cards count in the column titles, but not in the progress of the parents. The board of such an item, and the List tab, show "No stories yet" if there is nothing below it.
 - **List columns:** The state icon of a story is in the Status column. Rows have room for an arrow only if a row can open. If no row has progress or dependencies, the Progress column goes away and the names get its room.
 - **Names in the List tab:** A click on an initiative, epic, or feature opens its board. A click on a story opens its file.
 
 ### Tabs and the way back
 
-- A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
+- A click on a row, or on the title or ID of a card, opens in the same tab. A click on the rest of a card shows the preview sheet. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
 - A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder. On hover or keyboard focus, a card, a row, and the title of the board also show a copy button for the path. It turns into a check mark for a moment.
 - **Path bar:** A bar above each open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. It also shows while the Specs section is folded. If a file only has items inside it, the last entry is the file name, and the entries before it are the items above all of them. A file that is not a spec, or that is outside the picked folder, has no bar.
 - **Outline:** Dots beside the scroll bar of an open Markdown file show its headings (H1 to H4). Point at them to see the list, which covers the dots and shows the heading levels with an indent and text weight, and click a heading to go there. The sidebar and **File info** have no Outline.
@@ -137,7 +137,10 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - If the file is new or changed, the card has the same mark as the file list in its corner, and a border in the same color. The mark blinks while the file is still being written. In a Git repo, the mark stays until the commit. Outside Git, it goes when the user opens the file. Rows and the List view show the same mark for the file of the item, and a dot if something below it changed. The **Changes** view of the file list shows deleted files.
 - A deleted story stays on the board for five seconds, crossed out in red, and then fades out. It is in the counts until then. A click does nothing. A moved file is not deleted: it has the same file name, or the same ID and title, in another place.
 - **Visuals:** The words "3 visuals" show that the spec has wireframes, diagrams, or images. They are a small button with an icon. An icon alone did not say what it opens. The button has no box, because the card is a box already. A background shows only on hover. On a card, this button and the button for the folder items share one line below the ID. A click opens all of them in the preview sheet, each below its name. They are ASCII wireframes and Mermaid blocks in the text, and links to local HTML pages, diagram files, images, and Markdown files with ASCII wireframes. A link to another spec does not count, because that spec has its own visuals. The name is the link text, or the heading above a drawing in the text. If a linked file changed, the words have its change mark. The web version sees such a change only in a linked Markdown file. The List view and the box above the board show the same words. In an open file, the outline list shows a small diagram icon next to each heading that has a visual in its section.
-- A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
+- **Click on the title or the ID:** It opens the file in the Markdown viewer, in the same tab. Back returns to the same scroll position, search, and sort. On hover, only the words of the title or the ID get the link color and an underline. A tap on a touch screen does the same.
+- **Click on the rest of the card:** It shows the spec in the preview sheet, over the board. For an item inside a file, it shows only the section of that item. The empty space beside a short title and the change mark count as the rest of the card. The sheet counts as "opened" for the change mark.
+- **Open** in this sheet opens the file in the same tab, as the title does. Ctrl+click opens a new tab. Sheets from other places keep **Open in Tab**, which opens a new tab.
+- **Keyboard:** A card is one stop for the Tab key. Enter shows the sheet. Ctrl+Enter (Cmd+Enter on a Mac) opens the file in the same tab. Esc closes the sheet, and the focus returns to the card.
 
 ### Dependencies
 
@@ -151,7 +154,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Closed | Any | Nothing |
 
 - "Blocked by" is only a red stop sign and the IDs, such as "003". If two items of the level end the same, the ID has one more part here, such as "lib-003". The words are in the hint and for screen readers. If the pointer or the keyboard focus is on such an ID, the blocking card or row gets a red outline. If the card is not visible, its board row gets the outline.
-- Each ID in "Blocked by" and "Depends on" is a link that opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
+- Each ID in "Blocked by" and "Depends on" is a link. On a card, it shows that story in the preview sheet, and has a dotted underline. In the List tab, it opens that story file. Show all IDs. Cards and the Overview tab show only "Blocked by". The List tab shows both.
 - The link and the card are separate controls. Do not put one button inside another.
 - Read dependencies only from a clear field: `depends-on` or `blocked-by`, at the top level or under `metadata`.
 - Never guess a dependency from normal text, a RAID table, or a plain link. These sources also name APIs, screens, and external services.

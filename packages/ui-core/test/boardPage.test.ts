@@ -42,7 +42,7 @@ test('a card without a status is in Open, for stories and epics', () => {
   const html = render(data([epic, item('a.md', { status: '', parent: epic.key }), item('bare.md', { level: 'epic', title: 'Bare', status: '' })]));
   assert.equal(html.includes('data-bp-col="none"'), false);
   const open = html.split('data-bp-col="open"').slice(1).map((part) => part.split('</section>')[0]).join('');
-  assert.ok(open.includes('Title a.md') && open.includes('>Bare</button>'));
+  assert.ok(open.includes('Title a.md') && open.includes('>Bare</span></button>'));
 });
 
 test('a column shows 15 cards and names the next batch', () => {
@@ -208,8 +208,9 @@ test('board: an epic without stories is a card in the column of its own status',
   const html = render(d);
   const row = html.split('Epics without stories</span>')[1].split('class="sb-bp-row"')[0];
   const cell = (column: string) => row.split(`data-bp-col="${column}"`)[1].split('</section>')[0];
-  assert.ok(cell('open').includes('>Planned</button>') && cell('closed').includes('>Retired</button>'));
-  assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-open="${planned.key}"`), 'the card opens the file');
+  assert.ok(cell('open').includes('>Planned</span></button>') && cell('closed').includes('>Retired</span></button>'));
+  assert.ok(cell('open').includes(`class="sb-bp-cover" data-bp-peek="${planned.key}"`), 'the card shows the sheet');
+  assert.ok(cell('open').includes(`data-bp-open="${planned.key}">Planned</span>`), 'the title opens the file');
   assert.ok(cell('open').includes('data-spec-tone="epic"'), 'the icon tells it from a story');
   assert.ok(html.indexOf('Epics without stories') < html.indexOf('Book loans'), 'finished epics come later');
   assert.equal(count(html, '>Book loans</button>'), 1, 'an epic with stories is only a row');
@@ -222,14 +223,14 @@ test('board: an epic without stories is a card in the column of its own status',
   // An epic that is only a folder has no file, so its card opens its board.
   assert.ok(render(data([{ ...planned, path: null }])).includes(`class="sb-bp-cover" data-bp-scope="${planned.key}"`));
   assert.ok(render(d, { query: 'retired' }).includes('1 item found'));
-  assert.equal(render(d, { rows: { ':all:no-stories': false } }).includes('>Planned</button>'), false, 'the row can close');
+  assert.equal(render(d, { rows: { ':all:no-stories': false } }).includes('>Planned</span></button>'), false, 'the row can close');
 });
 
 test('board: epics without stories in the "No initiative" group also show', () => {
   const initiative = item('i.md', { level: 'initiative', title: 'Grow' });
   const loose = item('late.md', { level: 'epic', title: 'Later' });
   const html = render(data([initiative, { ...epic, parent: 'i.md' }, item('a.md', { parent: epic.key }), loose]));
-  assert.ok(html.includes('class="sb-bp-cover" data-bp-open="late.md"'));
+  assert.ok(html.includes('class="sb-bp-cover" data-bp-peek="late.md"'));
 });
 
 test('list: the status icon of a story is in the status column, and the arrow and progress columns need content', () => {
@@ -273,6 +274,20 @@ function fakeContainer() {
     listeners.get(event)!({ target: { value, getAttribute: () => field } });
   return { element, parts, listeners, click, type };
 }
+
+test('card: only the title and the ID open the full page, and a deleted story opens nothing', () => {
+  const blocker = item('b.md', { id: 'US-1', parent: epic.key });
+  const blocked = item('a.md', { id: 'US-2', parent: epic.key, status: 'In Progress', dependsOn: ['b.md'] });
+  const d = data([epic, blocker, blocked], epic.key);
+  const cardOf = (html: string, key: string) => html.split('<article').find((part) => part.includes(`data-bp-peek="${key}"`) && part.includes('sb-bp-cover'))!;
+  const card = render(d).split('<article').find((part) => part.includes('class="sb-bp-cover" data-bp-peek="a.md"'))!;
+  assert.equal(count(card, 'data-bp-open="a.md"'), 2, 'the title and the ID');
+  assert.match(card, /class="sb-bp-id" data-bp-open="a\.md"/);
+  assert.match(card, /class="sb-bp-ref" data-bp-peek="b\.md"/);
+  assert.match(render({ ...d, view: 'list' }), /class="sb-bp-ref" data-bp-open="b\.md"/, 'the list still opens the file');
+  const deleted = render({ ...d, changes: new Map([['b.md', { kind: 'deleted' as const, updating: false }]]) });
+  assert.equal(cardOf(deleted, 'b.md').includes('data-bp-open='), false);
+});
 
 test('controller: middle-click and Ctrl+click open a new tab, and a plain click does not', () => {
   const story = item('s1.md', { parent: epic.key });

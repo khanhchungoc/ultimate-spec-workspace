@@ -3,6 +3,7 @@ import {
   sliceMarkdownByHeading,
   type ParsedLocalLink,
 } from '../markdown/linkSlicer.ts';
+import { wantsNewTab } from './contextMenu.ts';
 import { iconSvg } from './icons.ts';
 import { escapeHtml, isSafeLocalFileUrl, renderCodeBlockHtml, sanitizeLinkHref } from '../markdown/renderer.ts';
 import { getFileExtension, isBinaryOrReferencePreview, isPlainTextFile, isSpecBrowserFile } from '../previews/previewTypes.ts';
@@ -31,6 +32,8 @@ export interface LinkPreviewCallbacks {
   copyToClipboard?: (text: string) => Promise<void> | void;
 }
 
+type OpenTarget = (path: string, headingSlug: string | null) => void;
+
 export interface LinkActionController {
   handleLinkClick: (anchor: HTMLAnchorElement, event: MouseEvent) => Promise<boolean>;
   /** Middle click on a local link opens its file in a new tab. Returns true when handled. */
@@ -42,8 +45,11 @@ export interface LinkActionController {
    * the sheet closes, if the page was drawn again in the meantime.
    */
   preview: (path: string, excerpt?: string, findOpener?: () => HTMLElement | null) => void;
-  /** Opens the sheet for a Markdown file, or for the section of one heading. */
-  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null) => void;
+  /**
+   * Opens the sheet for a Markdown file, or for the section of one heading. With `openHere`, the button in the
+   * header says "Open" and opens the file in the same tab. Ctrl+click and a middle-click still open a new tab.
+   */
+  previewSection: (path: string, headingSlug: string | null, findOpener?: () => HTMLElement | null, openHere?: OpenTarget) => void;
   /** `restoreFocus`: the user closed it and stays on the page. */
   closeAll: (restoreFocus?: boolean) => void;
 }
@@ -130,7 +136,7 @@ function sheetTitleHtml(parsed: ParsedLocalLink): string {
   return `${folder ? `<span class="sb-link-modal-folder">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file">${escapeHtml(file)}</span>`;
 }
 
-/** Bottom-sheet markup: title and Open in Tab share the header; the body scrolls. */
+/** Bottom-sheet markup: title and the open button share the header; the body scrolls. */
 function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: string, openLabel: string, withNav = false): string {
   const title = formatLinkTargetLabel(parsed);
   const nav = withNav
@@ -140,7 +146,7 @@ function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: strin
       <div class="sb-link-modal-header">
         ${nav}
         <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${sheetTitleHtml(parsed)}</button>
-        <button class="sb-btn" type="button" data-link-act="open-tab">${iconSvg('external', 14)}${openLabel}</button>
+        <button class="sb-btn" type="button" data-link-act="open-tab">${openLabel}</button>
         <button class="sb-btn sb-btn-icon sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview" title="Close">${iconSvg('close', 16)}</button>
       </div>
       <div class="${bodyClass}">${bodyHtml}</div>
@@ -168,6 +174,7 @@ export function createLinkActionController(
   let popoverPrevFocus: HTMLElement | null = null;
   let modalPrevFocus: HTMLElement | null = null;
   let findModalOpener: (() => HTMLElement | null) | undefined;
+  let modalOpenHere: OpenTarget | undefined;
   let modalReqId = 0;
   let currentModalParsed: ParsedLocalLink | null = null;
   let modalBodyCleanup: (() => void) | void;
@@ -257,6 +264,7 @@ export function createLinkActionController(
     currentModalParsed = null;
     const prevFocus = modalPrevFocus?.isConnected === false ? findModalOpener?.() ?? null : modalPrevFocus;
     findModalOpener = undefined;
+    modalOpenHere = undefined;
     if (restoreFocus) {
       modalPrevFocus = null;
     }
@@ -342,7 +350,7 @@ export function createLinkActionController(
         parsed,
         'sb-link-modal-body sb-doc',
         '<div class="sb-link-loading">Loading preview...</div>',
-        'Open in Tab',
+        modalOpenHere ? 'Open' : `${iconSvg('external', 14)}Open in Tab`,
         true
       );
 
@@ -400,11 +408,17 @@ export function createLinkActionController(
       closeBtn?.addEventListener('click', () => closeModal(true));
       modal.querySelector('[data-link-act="back"]')?.addEventListener('click', () => step(-1));
       modal.querySelector('[data-link-act="forward"]')?.addEventListener('click', () => step(1));
-      modal.querySelector('[data-link-act="open-tab"]')?.addEventListener('click', () => {
+      const openFull = (e: Event) => {
         const active = currentModalParsed;
+        const open = (!wantsNewTab(e as MouseEvent) && modalOpenHere) || callbacks.onOpenInTab;
         modalPrevFocus = null;
         closeModal(false, true);
-        if (active) callbacks.onOpenInTab(active.targetPath, active.headingSlug);
+        if (active) open(active.targetPath, active.headingSlug);
+      };
+      const openFullBtn = modal.querySelector('[data-link-act="open-tab"]');
+      openFullBtn?.addEventListener('click', openFull);
+      openFullBtn?.addEventListener('auxclick', (e) => {
+        if ((e as MouseEvent).button === 1) openFull(e);
       });
       let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
       modal.querySelector('[data-link-act="copy-path"]')?.addEventListener('click', () => {
@@ -774,8 +788,9 @@ export function createLinkActionController(
       findModalOpener = findOpener;
       void openModal({ rawHref: path, targetPath: path, headingSlug: null, isSameFile: false, isExternal: false, isMarkdown: excerpt !== undefined || /\.(md|markdown)$/i.test(path), excerpt });
     },
-    previewSection: (path, headingSlug, findOpener) => {
+    previewSection: (path, headingSlug, findOpener, openHere) => {
       findModalOpener = findOpener;
+      modalOpenHere = openHere;
       void openModal({ rawHref: path, targetPath: path, headingSlug, isSameFile: false, isExternal: false, isMarkdown: true });
     },
     closeAll,

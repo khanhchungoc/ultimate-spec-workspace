@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spec board: a click on a card now shows the story in a sheet over the board. A click on its title or ID, which get an underline when you point at them, opens the full page as before. A click on a "Blocked by" ID on a card shows the blocking story in the sheet.
+- An HTML page in the visuals sheet or inside a spec now shows on a white background and can run its own scripts, as in the full page view. Before, such a page could look empty in the dark theme.
 - Spec board: a card without a status is now in the **Open** column. Before, it was in **Uncategorized**.
 - Spec board: an initiative, epic or feature without stories now shows as a card in the column of its own status. Before, the board did not show it. The items below it and the files in its folder open inside the card.
 - Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.

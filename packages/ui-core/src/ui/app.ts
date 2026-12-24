@@ -1353,6 +1353,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const item = boardModel?.items.get(key);
             if (item?.path) linkController.previewSection(item.path, item.heading, () => docEl.querySelector(`[data-bp-preview="${CSS.escape(key)}"]`));
           },
+          peekSpec: (path, heading, findOpener) => {
+            // Same tab, so that Back returns to the board.
+            linkController.previewSection(path, heading, findOpener, (target, slug) => void loadFile(target, slug));
+            fileBrowser.markSeen(path);
+          },
           openScope: openBoardView,
           openFileInNewTab: adapter.openInNewTab ? (path, heading) => void adapter.openInNewTab!(path, heading) : undefined,
           openScopeInNewTab: openBoardInNewTab,
