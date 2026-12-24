@@ -388,7 +388,7 @@ test.describe('@web spec board', () => {
     });
     await allSpecs(page).click();
     await openEpic(page, 'Room booking');
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
     await card.getByRole('button', { name: /^Visuals/ }).click();
     await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
@@ -396,7 +396,8 @@ test.describe('@web spec board', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await card.locator('.sb-bp-full').click();
+    await card.locator('.sb-bp-cover').click();
+    await openFull(page);
     await page.locator('#sb-doc a', { hasText: 'the report' }).click();
     await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
     await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
