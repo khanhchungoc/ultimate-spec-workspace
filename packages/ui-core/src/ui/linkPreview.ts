@@ -356,7 +356,11 @@ export function createLinkActionController(
   function openFromSheet(event: MouseEvent, path: string, heading: string | null): void {
     const open = (!wantsNewTab(event) && modalOpenHere) || callbacks.onOpenInTab;
     modalPrevFocus = null;
+    const scroll = savedModalScroll;
     closeModal(false, true);
+    // The page saves its scroll position as it closes, for Back. So it must have the one from before the sheet.
+    savedModalScroll = scroll;
+    restoreModalScroll();
     open(path, heading);
   }
 

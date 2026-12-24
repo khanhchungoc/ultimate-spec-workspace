@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Spec board: a spec now always shows in the sheet over the board first, also from a title, an ID, a row of the list, and a "Depends on" ID. **Open** in the sheet opens the full page. Ctrl+click, a middle-click and Ctrl+Enter still open a new tab.
+- Spec board: in the list, a click on the empty space of a row now opens its item, and only the arrow opens and closes the row. Rows no longer have a **Visuals** button, so long names have more room. The status of a story is now a small dot, as in the sidebar.
+- Spec board: the sort order and **Columns** are now in a **(...)** menu.
+- The sheet at the bottom now grows to 95% of the window. After **Open** in the sheet, Back returns to the same scroll position.
 - Security: if a link puts the `assets` folder outside the workspace, the app now asks before it saves a pasted image there. It asks once per folder until you close the window.
 - Security: the app now asks before it opens an Office file that can contain macros (`.xlsm`) in its own app, also when a link with another name leads to that file.
 - Copying a folder no longer changes the original file behind a symbolic link in that folder. Before, the app updated the links inside that file, also when it was outside the workspace.

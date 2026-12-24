@@ -1370,7 +1370,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         docEl,
         data,
         {
-          openFile: openFromBoard,
           previewFile: (path) => {
             linkController.preview(path, undefined, () => docEl.querySelector(`[data-bp-file="${CSS.escape(path)}"]`));
             fileBrowser.markSeen(path);
@@ -1387,10 +1386,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               openFromBoard
             );
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
-          },
-          openPreview: (key) => {
-            const item = boardModel?.items.get(key);
-            if (item?.path) linkController.previewSection(item.path, item.heading, () => docEl.querySelector(`[data-bp-preview="${CSS.escape(key)}"]`));
           },
           peekSpec: (path, heading, findOpener) => {
             linkController.previewSection(path, heading, findOpener, openFromBoard);
@@ -1562,7 +1557,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     fileBrowser.setSpecState?.(settings);
     await refreshSpecs();
     // The board was drawn again, so the new button takes the focus.
-    docEl.querySelector<HTMLElement>('[data-bp-columns]')?.focus();
+    docEl.querySelector<HTMLElement>('[data-bp-options]')?.focus();
   }
 
   /** Narrows the sidebar and the board to this folder ('' for all specs). */

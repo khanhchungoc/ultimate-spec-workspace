@@ -15,8 +15,8 @@ test.describe('@web demo', () => {
     await page.locator('.sb-tree-item[data-spec-key=":all"]').click();
     await page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room Booking');
-    await page.locator('.sb-bp-full', { hasText: 'Check in to a booking' }).click();
-    await expect(page.locator('#sb-doc')).toContainText('Acceptance Criteria');
+    await page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Acceptance Criteria');
 
     await page.goto('/demo/#file=.agent-artifacts/requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
     await page.reload();
@@ -51,7 +51,7 @@ test.describe('@web framework demos', () => {
       const expand = page.getByRole('button', { name: 'Expand all', exact: true });
       if (await expand.count()) await expand.click();
       await page.locator('.sb-bp-list .sb-bp-name', { hasText: card }).first().click();
-      await expect(page.locator('#sb-doc')).toContainText(opens);
+      await expect(page.getByRole('dialog')).toContainText(opens);
       expect(errors).toEqual([]);
     });
   }

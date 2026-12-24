@@ -28,7 +28,8 @@
 .sb-bp .sb-bp-title:hover { color: var(--sb-link); }
 .sb-bp .sb-bp-h1 { display: flex; align-items: center; gap: var(--space-8); min-width: 0; font-size: inherit; font-weight: var(--weight-bold); overflow-wrap: anywhere; color: var(--sb-h1); }
 .sb-bp-level { display: inline-flex; }
-.sb-bp-h1 > .sb-bp-id { color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-regular); }
+.sb-bp-h1 .sb-bp-id { color: var(--sb-muted); font-size: var(--text-md); font-weight: var(--weight-regular); }
+.sb-bp-title > .sb-bp-id { margin-right: var(--space-4); }
 .sb-bp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-16); margin-bottom: var(--space-16); font-size: var(--text-md); color: var(--sb-muted); }
 .sb-bp-bar { display: flex; gap: var(--space-2); width: 140px; height: 8px; border-radius: var(--radius-sm); overflow: hidden; }
 .sb-bp-bar i { flex-basis: 0; background: currentColor; }
@@ -46,12 +47,12 @@
 .sb-bp-facts dt { flex: none; color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp .sb-bp-facts dd { min-width: 0; max-width: 32ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-bp-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-16); }
-.sb-bp-links { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: 0 calc(-1 * var(--space-6)) 0 auto; }
+.sb-bp-links { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: 0 0 0 auto; }
 /* Only the links: no box. */
 .sb-bp-about.is-bare .sb-bp-links { margin-left: calc(-1 * var(--space-6)); }
 .sb-bp-about.is-bare { margin: 0 0 var(--space-16); padding: 0; border: 0; cursor: default; }
 
-/* Search and sort */
+/* Search and options */
 .sb-bp-tools .sb-seg-btn { height: 28px; padding: 0 var(--space-10); font-size: var(--text-sm); }
 .sb-bp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); margin-bottom: var(--space-16); }
 .sb-bp-actions { display: inline-flex; margin-left: calc(-1 * var(--space-4)); }
@@ -60,8 +61,7 @@
 .sb-bp-find svg { position: absolute; left: var(--space-10); pointer-events: none; }
 .sb-bp input { box-sizing: border-box; min-height: 32px; font: inherit; font-size: var(--text-md); color: var(--sb-input-fg); background: var(--sb-input-bg); border: 1px solid var(--sb-input-border); border-radius: var(--radius-md); padding: 0 var(--space-8); }
 .sb-bp .sb-bp-find input { width: 100%; padding-left: var(--space-32); }
-.sb-bp-sort { display: inline-flex; align-items: center; gap: var(--space-8); margin-left: auto; font-size: var(--text-md); color: var(--sb-muted); }
-.sb-bp-tools > .sb-btn { height: 32px; border-radius: var(--radius-md); }
+.sb-bp-tools > .sb-btn { width: 32px; height: 32px; margin-left: auto; border-radius: var(--radius-md); }
 
 /* Columns */
 .sb-bp-cols { display: grid; grid-template-columns: repeat(var(--sb-bp-n), minmax(0, 1fr)); gap: var(--space-20); align-items: start; }
@@ -73,8 +73,8 @@
 .sb-bp-count { color: var(--sb-muted); font-weight: var(--weight-regular); }
 .sb-bp-col ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); }
 
-/* The whole list row opens and closes, so a double click must not select its text. */
-.sb-bp .sb-bp-list tbody tr:has(.sb-bp-twist:not(:disabled)) { cursor: pointer; user-select: none; }
+/* The whole list row opens its item, so a double click must not select its text. */
+.sb-bp .sb-bp-list tbody tr:has(button.sb-bp-name, .sb-bp-file) { cursor: pointer; user-select: none; }
 
 /* Story card: the title button stretches over the whole card. */
 .sb-bp-card { position: relative; min-width: 0; padding: var(--space-10) var(--space-12); border: 1px solid var(--sb-border); border-radius: var(--radius-md); background: var(--sb-bg); }
@@ -83,9 +83,9 @@
 .sb-bp-cover::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
 .sb-bp .sb-bp-cover:focus-visible { outline: 0; }
 .sb-bp .sb-bp-cover:focus-visible::after { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
-/* The title and the ID open the full page. They lie above the stretched button, so the rest of the card shows the sheet. */
+/* The title and the ID of a parent show its spec in the sheet. They lie above the stretched button, so the rest of the card opens its board. */
 .sb-bp-card .sb-bp-full { position: relative; z-index: 1; }
-.sb-bp-card span[data-bp-open]:hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
+.sb-bp-card :is(.sb-bp-full, .sb-bp-id[data-bp-peek]):hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
 /* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
 .sb-bp .sb-bp-copy { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--sb-muted); opacity: 0; }
 .sb-bp :is(.sb-bp-card, .sb-bp-h1, .sb-bp-list tr):hover .sb-bp-copy,
@@ -144,8 +144,6 @@
 .is-blocker { outline: 1.5px solid color-mix(in srgb, var(--sb-danger) 60%, transparent); outline-offset: -1px; }
 .sb-bp-check { color: var(--sb-spec-none); font-weight: var(--weight-medium); }
 .sb-bp .sb-bp-ref { display: inline; padding: var(--space-2) 0; text-decoration: underline; text-underline-offset: 3px; }
-/* On a card the ID shows the sheet. A full underline there means the full page. */
-.sb-bp .sb-bp-card .sb-bp-ref { text-decoration-style: dotted; }
 .sb-bp-stage { margin-left: auto; }
 .sb-bp-stage > span:first-child { display: inline-flex; align-items: center; gap: var(--space-2); }
 .sb-bp-stage i { width: 9px; height: 6px; border-radius: var(--radius-hair); background: var(--sb-border); }

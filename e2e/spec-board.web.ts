@@ -47,6 +47,20 @@ const allSpecs = (page: Page) => page.locator('.sb-tree-item[data-spec-key=":all
 /** The stories of an epic are cards on its own board. A press on its card, beside the title, opens that board. */
 const openEpic = (page: Page, title: string) => page.locator('.sb-bp-card', { hasText: title }).click({ position: { x: 4, y: 4 } });
 
+const optionsButton = (page: Page) => page.getByRole('button', { name: 'Sort and columns' });
+
+const sortBy = async (page: Page, name: string) => {
+  await optionsButton(page).click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+};
+
+/** A spec always shows in the sheet first. Its button opens the full page. */
+const openFull = async (page: Page) => {
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+};
+
 const scrollTop = (page: Page) =>
   page.evaluate(() => Math.max(window.scrollY, ...[...document.querySelectorAll('*')].filter((el) => el.contains(document.querySelector('.sb-bp'))).map((el) => el.scrollTop)));
 
@@ -74,11 +88,12 @@ test.describe('@web spec board', () => {
     await expect(rows).toHaveCount(32);
     await page.getByRole('button', { name: 'Expand all', exact: true }).click();
     await expect(rows).toHaveCount(42);
-    await page.getByLabel('Sort by').selectOption('title');
+    await sortBy(page, 'Title');
     await expect(rows.nth(1)).toContainText('Cancel a booking');
     await page.getByRole('searchbox', { name: 'Search epics and stories' }).fill('US-26');
     await expect(rows).toHaveCount(2);
     await rows.nth(1).locator('.sb-bp-name').click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story 26.');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(rows).toHaveCount(2);
@@ -97,8 +112,15 @@ test.describe('@web spec board', () => {
     await expect(reports.locator('.sb-bp-file').first()).toBeVisible();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    // The title opens the Markdown file, and the rest of the card opens the board.
+    // The title shows the spec in the sheet, and the rest of the card opens the board.
+    for (const part of ['.sb-bp-full', '.sb-bp-id']) {
+      await reports.locator(part).first().click();
+      await expect(page.getByRole('dialog')).toContainText('Reports and exports');
+      await page.keyboard.press('Escape');
+      await expect(reports.locator('.sb-bp-cover')).toBeFocused();
+    }
     await reports.locator('.sb-bp-full').click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Reports and exports');
     await page.keyboard.press('Alt+ArrowLeft');
     await reports.click({ position: { x: 4, y: 4 } });
@@ -125,12 +147,22 @@ test.describe('@web spec board', () => {
       },
       { folder: FOLDER, text: story(8, 'EP-2', 'Draft') }
     );
-    await page.getByLabel('Sort by').selectOption({ label: 'Last updated' });
+    await sortBy(page, 'Last updated');
     await expect(cards.first()).toContainText('Reports and exports');
     await page.getByRole('button', { name: 'List', exact: true }).click();
     const rows = page.locator('.sb-bp-list tbody tr');
-    await rows.first().locator('td').nth(1).click();
+    await page.getByRole('button', { name: 'Items in Reports and exports' }).click();
     await expect(rows.nth(1)).toContainText('US-8');
+    // The state is a dot, as in the sidebar. A row has no button for the visuals.
+    await expect(rows.nth(1).locator('.sb-bp-status svg')).toBeHidden();
+    await expect(page.locator('.sb-bp-list .sb-bp-visuals')).toHaveCount(0);
+    // The empty space of a row does what its name does.
+    await rows.nth(1).locator('td').nth(2).click();
+    await expect(page.getByRole('dialog')).toContainText('Body of story 8.');
+    await page.keyboard.press('Escape');
+    await expect(rows.nth(1).locator('.sb-bp-name')).toBeFocused();
+    await rows.first().locator('td').nth(1).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Reports and exports');
   });
 
   test('a story folder shows its files in the sidebar, on the card and in the list, and the columns can be resized', async ({ page, context }) => {
@@ -211,7 +243,7 @@ test.describe('@web spec board', () => {
       'user-stories/us-90.us.md': '---\nid: US-90\ntitle: Clean the rooms\nstatus: In Progress\ndepends-on: [US-1]\n---\n# Story 90\n',
     });
     await allSpecs(page).click();
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const blockedBy = (id: string) => page.locator('.sb-bp-blocked .sb-bp-ref', { hasText: new RegExp(`^${id}$`) });
     const booking = page.locator('.sb-bp-card', { hasText: 'Room booking' });
     // The stories inside an epic card do not show what blocks them.
@@ -260,59 +292,44 @@ test.describe('@web spec board', () => {
     await card.getByRole('button', { name: /^2 files/ }).click();
     await expect(card.locator('.sb-bp-file')).toHaveText(['map.html', 'notes.md']);
     await card.locator('.sb-bp-full').click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Text of parking.');
   });
 
-  test('a card shows the sheet, and its title or ID opens the full page', async ({ page, context }) => {
+  test('a story card shows the sheet from every part, and only the sheet or a new tab opens the full page', async ({ page, context }) => {
     await openFolder(page, SPECS);
     await allSpecs(page).click();
     await page.locator('.sb-bp-card', { hasText: 'Room booking' }).click({ position: { x: 4, y: 4 } });
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
-    const title = card.locator('.sb-bp-full');
+    const title = card.locator('.sb-bp-cover');
     const id = card.locator('.sb-bp-id');
     const sheet = page.getByRole('dialog');
     const doc = page.locator('#sb-doc');
-    const cards = page.locator('.sb-bp-card').first();
-    /** The empty space right of a short title. */
-    const beside = async () => {
-      const [outer, inner] = [(await card.boundingBox())!, (await title.boundingBox())!];
-      return { x: (inner.x + inner.width - outer.x + outer.width) / 2 - 16, y: inner.y - outer.y + inner.height / 2 };
-    };
-
-    // Only the title and the ID get an underline.
-    await card.hover({ position: await beside() });
-    await expect(title).toHaveCSS('text-decoration-line', 'none');
-    for (const part of [title, id]) {
-      await part.hover();
-      await expect(part).toHaveCSS('text-decoration-line', 'underline');
-    }
-
-    await card.click({ position: await beside() });
+    await card.click({ position: { x: 4, y: 4 } });
     await expect(sheet).toContainText('Body of story 2.');
     await expect(page.locator('.sb-bp')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     await expect(card.locator('.sb-bp-cover')).toBeFocused();
 
-    // Keyboard: Enter shows the sheet, and Ctrl+Enter opens the page.
+    // Keyboard: Enter shows the sheet, and Ctrl+Enter opens a new tab.
     await page.keyboard.press('Enter');
     await expect(sheet).toContainText('Body of story 2.');
     await sheet.getByRole('button', { name: 'Open', exact: true }).click();
     await expect(sheet).toHaveCount(0);
     await expect(doc).toContainText('Body of story 2.');
     await page.keyboard.press('Alt+ArrowLeft');
-    await card.locator('.sb-bp-cover').press('Control+Enter');
-    await expect(doc).toContainText('Body of story 2.');
-    expect(context.pages()).toHaveLength(1);
-    await page.keyboard.press('Alt+ArrowLeft');
+    const [byKey] = await Promise.all([context.waitForEvent('page'), title.press('Control+Enter')]);
+    await expect(byKey.locator('#sb-doc')).toContainText('Body of story 2.');
+    await byKey.close();
 
     for (const part of [title, id]) {
       await part.click();
-      await expect(doc).toContainText('Body of story 2.');
-      await expect(sheet).toHaveCount(0);
-      await page.keyboard.press('Alt+ArrowLeft');
-      await expect(cards).toBeVisible();
+      await expect(sheet).toContainText('Body of story 2.');
+      await expect(page.locator('.sb-bp')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(title).toBeFocused();
     }
 
     // The ID of a blocking story shows that story, and gets the focus back.
@@ -323,7 +340,7 @@ test.describe('@web spec board', () => {
     await expect(ref).toBeFocused();
 
     // Ctrl+click opens a new tab from anywhere on the card.
-    const [tab] = await Promise.all([context.waitForEvent('page'), card.click({ position: await beside(), modifiers: ['Control'] })]);
+    const [tab] = await Promise.all([context.waitForEvent('page'), card.click({ position: { x: 4, y: 4 }, modifiers: ['Control'] })]);
     await expect(tab.locator('#sb-doc')).toContainText('Body of story 2.');
     await tab.close();
     await expect(sheet).toHaveCount(0);
@@ -334,7 +351,7 @@ test.describe('@web spec board', () => {
     await allSpecs(page).click();
     await page.locator('.sb-bp-card', { hasText: 'Room booking' }).click({ position: { x: 4, y: 4 } });
     const row = page.locator('.sb-bp-results');
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const card = row.locator('[data-bp-col="open"] .sb-bp-cover', { hasText: 'See free rooms 1' }).first();
     await card.focus();
     await page.evaluate(
@@ -371,7 +388,7 @@ test.describe('@web spec board', () => {
     });
     await allSpecs(page).click();
     await openEpic(page, 'Room booking');
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
     await card.getByRole('button', { name: /^Visuals/ }).click();
     await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
@@ -379,7 +396,8 @@ test.describe('@web spec board', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await card.locator('.sb-bp-full').click();
+    await card.locator('.sb-bp-cover').click();
+    await openFull(page);
     await page.locator('#sb-doc a', { hasText: 'the report' }).click();
     await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
     await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
@@ -396,7 +414,7 @@ test.describe('@web spec board', () => {
     });
     await allSpecs(page).click();
     await openEpic(page, 'Room booking');
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const card = (title: string) => page.locator('.sb-bp-card', { hasText: title });
     await card('Cancel a booking 2').first().getByRole('button', { name: /^Visuals/ }).click();
     const sheet = page.getByRole('dialog');
@@ -441,7 +459,8 @@ test.describe('@web spec board', () => {
     await expect(deleted).toHaveCount(0, { timeout: 8_000 });
     await expect(page.locator('.sb-bp')).toContainText('of 29 closed');
 
-    await card('Cancel a booking 2').first().locator('.sb-bp-full').click();
+    await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Month page');
     // The styles of the start page do not reach the app: paragraphs have the text color.
     const colorOf = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
@@ -452,7 +471,8 @@ test.describe('@web spec board', () => {
     await expect(details).toHaveAttribute('open', '');
     await details.locator('summary').click();
     await page.keyboard.press('Alt+ArrowLeft');
-    await card('Cancel a booking 2').first().locator('.sb-bp-full').click();
+    await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
+    await openFull(page);
     await expect(details).toHaveCount(1);
     await expect(details).not.toHaveAttribute('open', '');
   });
@@ -465,7 +485,7 @@ test.describe('@web spec board', () => {
     // A name of an epic opens its board, as it does in the other views.
     await page.locator('.sb-bp-list').getByRole('button', { name: 'Room booking', exact: true }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
-    await page.getByLabel('Sort by').selectOption('id');
+    await sortBy(page, 'ID');
     const name = page.locator('.sb-bp-name').first();
 
     const middle = context.waitForEvent('page');
@@ -505,6 +525,7 @@ test.describe('@web spec board', () => {
 
     // The path bar has its own room, and leads to the boards above the story.
     await name.click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story 1.');
     const path = page.getByRole('navigation', { name: 'Spec path' });
     await expect(path.locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'Epic: Room booking', 'Story: See free rooms 1']);
@@ -558,8 +579,18 @@ test.describe('@web spec board', () => {
     await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
     await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
     const button = about.getByRole('button', { name: 'Read full spec' });
-    await button.click();
+    // The button keeps the same distance to the right edge of the box as to its bottom.
+    const [boxAbout, boxButton] = [(await about.boundingBox())!, (await button.boundingBox())!];
+    expect(boxAbout.x + boxAbout.width - boxButton.x - boxButton.width).toBeGreaterThanOrEqual(8);
     const sheet = page.getByRole('dialog');
+    // The ID and the title of the board do the same.
+    for (const part of ['.sb-bp-title .sb-bp-id', '.sb-bp-title']) {
+      await page.locator(part).click();
+      await expect(sheet).toContainText('Text of the story.');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.sb-bp-title')).toBeFocused();
+    }
+    await button.click();
     await expect(sheet).toContainText('Text of the story.');
     await expect(sheet).not.toContainText('Order food.');
     await page.keyboard.press('Escape');
@@ -855,13 +886,23 @@ test.describe('@web spec board', () => {
     await openEpic(page, 'Room booking');
     await expect(page.locator('[data-bp-col="none"]').first()).toBeAttached();
 
-    const button = page.getByRole('button', { name: 'Columns', exact: true });
+    const button = optionsButton(page);
+    const openColumns = async () => {
+      await button.click();
+      await page.getByRole('menuitem', { name: 'Columns…' }).click();
+    };
+    // A second press closes the menu.
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('menuitemradio', { name: 'Priority' })).toHaveAttribute('aria-checked', 'true');
+    await button.click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
     const dialog = page.getByRole('dialog', { name: 'Columns' });
     const waiting = dialog.locator('[data-status="waitingforbob"]');
     const inColumn = (column: string) => dialog.locator(`[data-column="${column}"] [data-status="waitingforbob"]`);
 
     // Cancel changes nothing.
-    await button.click();
+    await openColumns();
     await expect(waiting).toHaveText('Waiting for Bob (2)');
     // The page is longer than the screen, but the window is not.
     await page.setViewportSize({ width: 1280, height: 360 });
@@ -875,7 +916,7 @@ test.describe('@web spec board', () => {
     await expect(button).toBeFocused();
     await expect(page.locator('[data-bp-col="none"]').first()).toBeAttached();
 
-    await button.click();
+    await openColumns();
     await waiting.dragTo(dialog.locator('[data-column="closed"]'));
     await expect(inColumn('closed')).toBeVisible();
     await dialog.getByRole('button', { name: 'Save' }).click();
@@ -886,7 +927,7 @@ test.describe('@web spec board', () => {
     await page.reload();
     await allSpecs(page).click();
     await expect(epicRow).toHaveAttribute('title', /6 of 30 closed/);
-    await button.click();
+    await openColumns();
     await expect(inColumn('closed')).toBeVisible();
     await dialog.getByRole('button', { name: 'Reset to defaults' }).click();
     await expect(inColumn('none')).toBeVisible();
@@ -925,12 +966,13 @@ test.describe('@web spec board', () => {
     await page.locator('[data-bp-more="open"]').click();
     await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(19);
 
-    // A card opens its file. Back returns to the same place on the same board.
-    const last = page.locator('[data-bp-col="open"] .sb-bp-full').last();
+    // The sheet of a card opens its file. Back returns to the same place on the same board.
+    const last = page.locator('[data-bp-col="open"] .sb-bp-cover').last();
     await last.scrollIntoViewIfNeeded();
     const before = await scrollTop(page);
     expect(before).toBeGreaterThan(100);
     await last.click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story');
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('[data-bp-col="open"] .sb-bp-card')).toHaveCount(19);
@@ -966,7 +1008,8 @@ test.describe('@web spec board', () => {
     await page.getByRole('button', { name: 'Clear search' }).click();
 
     // With a file open, folding the section changes only the sidebar.
-    await page.locator('.sb-bp-full').first().click();
+    await page.locator('.sb-bp-cover').first().click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('Body of story');
     const fold = page.locator('.sb-fb-specs-toggle');
     await fold.click();
@@ -984,7 +1027,7 @@ test.describe('@web spec board', () => {
     const specs = page.locator('.sb-fb-specs');
     await specs.locator('[data-spec-key]', { hasText: 'All specs' }).click();
     await openEpic(page, 'Rooms');
-    const card = page.locator('.sb-bp-full', { hasText: 'See free rooms' });
+    const card = page.locator('.sb-bp-cover', { hasText: 'See free rooms' });
     const [tab] = await Promise.all([context.waitForEvent('page'), card.click({ button: 'middle' })]);
     await expect(tab.locator('#sb-doc h3', { hasText: 'See free rooms' })).toBeInViewport();
     await tab.close();
@@ -994,6 +1037,7 @@ test.describe('@web spec board', () => {
     await expect(page.getByRole('dialog')).not.toContainText('Pick a date');
     await page.keyboard.press('Escape');
     await card.click();
+    await openFull(page);
     await expect(page.locator('#sb-doc')).toContainText('The last story.');
     // Several stories share the file, so its name is last.
     await expect(page.getByRole('navigation', { name: 'Spec path' }).locator('.sb-breadcrumb-item')).toHaveText(['All specs', 'backlog.md']);
@@ -1137,7 +1181,7 @@ test.describe('@web spec board', () => {
     expect(tab.url()).toContain('see-free-rooms');
   });
 
-  test('the link preview sheet grows on the first scroll, up to the same gap as its sides', async ({ page }) => {
+  test('the link preview sheet grows on the first scroll, up to 95% of the window', async ({ page }) => {
     await page.setViewportSize({ width: 920, height: 1060 });
     const body = 'Sample text for the preview.\n\n'.repeat(80);
     await openFolder(page, { 'README.md': '# Main\n\n[the other spec](other.md)\n', 'other.md': `# Other spec\n\n${body}` });
@@ -1148,7 +1192,6 @@ test.describe('@web spec board', () => {
     await expect.poll(top).toBe(106);
     await sheet.locator('.sb-link-modal-body').hover();
     await page.mouse.wheel(0, 300);
-    await expect.poll(top).toBe(16);
-    expect(Math.round((await sheet.boundingBox())!.x)).toBe(16);
+    await expect.poll(top).toBe(53);
   });
 });

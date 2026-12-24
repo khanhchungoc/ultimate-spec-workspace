@@ -403,8 +403,8 @@ const CLIPS = {
       await s.say('Or read them as a list');
       await s.click(s.page.locator('[data-bp-view="list"]'), 2000);
       await s.click(s.page.locator('[data-bp-view="board"]'), 700);
-      await s.say('Click the title of a story to open its file');
-      await s.click(s.page.locator('.sb-bp-full', { hasText: 'Check in to a booking' }), 2400);
+      await s.say('Click a story to read it over the board');
+      await s.click(s.page.locator('.sb-bp-cover', { hasText: 'Check in to a booking' }), 2400);
     },
   },
   cite: {
