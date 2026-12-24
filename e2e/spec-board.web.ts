@@ -270,8 +270,46 @@ test.describe('@web spec board', () => {
     await expect(rail.locator('i')).toHaveCount(6);
     await expect(rail.locator('i').first()).toHaveClass(/is-current/);
     const text = page.locator('#sb-doc h1');
-    const before = (await text.boundingBox())!.x;
+    let before = 0;
+    // The rail stands between the text and the scroll bar, and the open list covers it.
+    const besideScrollbar = async () => {
+      const railBox = (await rail.boundingBox())!;
+      const barBox = (await page.locator('.sb-main-scrollbar').boundingBox())!;
+      return Math.round(barBox.x - (railBox.x + railBox.width));
+    };
+    await expect(page.locator('#sb-right-panel')).toBeVisible();
+    await expect.poll(besideScrollbar).toBe(2);
+    // The side panel can be made narrow, and the rail follows its edge.
+    const handle = (await page.locator('.sb-right-panel-resizer').boundingBox())!;
+    await page.mouse.move(handle.x + 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(1270, 400, { steps: 5 });
+    await page.mouse.up();
+    expect((await page.locator('#sb-right-panel').boundingBox())!.width).toBe(180);
+    await expect.poll(besideScrollbar).toBe(2);
+    // In a narrow window the panel covers the page, so the dots hide while it is open.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 800, height: size.height });
+    await expect(rail).toBeVisible();
+    await page.locator('#sb-right-panel-btn').click();
+    await expect(rail).toBeHidden();
+    await page.setViewportSize(size);
+    await expect(rail).toBeVisible();
+    await page.locator('#sb-right-panel-btn').click();
+    await expect(page.locator('#sb-right-panel')).toBeHidden();
+    await expect.poll(besideScrollbar).toBe(2);
+    before = (await text.boundingBox())!.x;
     await rail.hover();
+    await expect(rail).toHaveAttribute('aria-expanded', 'true');
+    const listBox = (await outline.locator('.sb-dots-panel').boundingBox())!;
+    const railBox = (await rail.boundingBox())!;
+    expect(listBox.x).toBeLessThan(railBox.x);
+    expect(listBox.y).toBeLessThanOrEqual(railBox.y);
+    expect(listBox.y + listBox.height).toBeGreaterThanOrEqual(railBox.y + railBox.height);
+    await expect.poll(async () => {
+      const box = (await outline.locator('.sb-dots-panel').boundingBox())!;
+      return Math.round(box.x + box.width - (railBox.x + railBox.width));
+    }).toBe(0);
     await expect(outline.getByRole('listitem')).toHaveText(['Guide', 'One', 'Deep', 'Deeper', 'Two', 'Three']);
     expect((await text.boundingBox())!.x).toBe(before);
     await expect(outline.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Has visuals' }) })).toHaveText(['Two']);
@@ -279,17 +317,38 @@ test.describe('@web spec board', () => {
     await expect(outline.locator('[aria-current="location"]')).toHaveText('Two');
     await expect(rail.locator('i.is-current')).toHaveCount(1);
     await expect(rail.locator('i').nth(4)).toHaveClass(/is-current/);
-    await page.mouse.move(900, 400);
+    await page.mouse.move(500, 400);
     await expect(rail).toHaveAttribute('aria-expanded', 'false');
 
     await rail.focus();
     await page.keyboard.press('Enter');
     await expect(rail).toHaveAttribute('aria-expanded', 'true');
-    await page.keyboard.press('ArrowDown');
     await expect(outline.getByRole('button', { name: 'Two' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(outline.getByRole('button', { name: 'Three' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(rail).toBeFocused();
     await expect(rail).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('outline of a long file: the list scrolls without a scroll bar and shows the current heading', async ({ page }) => {
+    const headings = Array.from({ length: 60 }, (_, i) => `${i ? ['##', '###', '####'][i % 3] : '#'} Heading ${i}`);
+    await openFolder(page, { 'long.md': headings.map((h) => `${h}\n\n${'Text.\n\n'.repeat(6)}`).join('') });
+    await page.locator('.sb-tree-item', { hasText: 'long.md' }).click();
+    const outline = page.getByRole('navigation', { name: 'Outline' });
+    const list = outline.getByRole('list');
+    await outline.locator('.sb-dots-rail').hover();
+    await expect(outline.getByRole('listitem')).toHaveCount(60);
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).scrollbarWidth)).toBe('none');
+    const panel = (await outline.locator('.sb-dots-panel').boundingBox())!;
+    expect(panel.y + panel.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    await page.mouse.wheel(0, 5000);
+    await outline.getByRole('button', { name: 'Heading 59' }).click();
+    await page.mouse.move(400, 400);
+    await expect(outline.locator('.sb-dots-rail')).toHaveAttribute('aria-expanded', 'false');
+    await list.evaluate((el) => { el.scrollTop = 0; });
+    await outline.locator('.sb-dots-rail').hover();
+    await expect(outline.locator('[aria-current="location"]')).toBeInViewport({ ratio: 1 });
   });
 
   test('a folder without specs: empty Specs section, no Board link, set up by hand', async ({ page }) => {

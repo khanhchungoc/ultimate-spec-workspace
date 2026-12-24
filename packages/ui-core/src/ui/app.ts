@@ -653,6 +653,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // In a narrow window the panel starts closed. Its state there is not saved, so it never changes the wide view.
   const narrowPanelMq = typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_PANEL_QUERY) : null;
   let narrowPanelOpen = false;
+  const RIGHT_PANEL_MIN_WIDTH = 180;
   let rightPanelWidth = 280;
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
@@ -2505,7 +2506,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   function applyRightPanelLayout() {
-    const clampedWidth = Math.max(200, Math.min(600, Math.round(rightPanelWidth)));
+    const clampedWidth = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(600, Math.round(rightPanelWidth)));
     rightPanelWidth = clampedWidth;
     rootEl.style.setProperty('--sb-right-panel-width', `${clampedWidth}px`);
     const visible = hasRightPanelContent && isRightPanelOpen();
@@ -2532,6 +2533,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       tabBtn.classList.toggle('is-active', isSelected);
       tabBtn.tabIndex = isSelected ? 0 : -1;
     });
+    // The outline dots stand at the edge of this panel.
+    scheduleStickyUpdate();
   }
 
   function setRightPanelOpen(open: boolean) {
@@ -2539,9 +2542,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = { ...settings, rightPanelCollapsed };
     applyRightPanelLayout();
     void adapter.saveSettings(settings);
-    if (open && rightPanelTab === 'comments') {
-      scheduleStickyUpdate();
-    }
   }
 
   function historyAvailable(): boolean {
@@ -2564,9 +2564,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     settings = { ...settings, rightPanelTab, rightPanelCollapsed };
     applyRightPanelLayout();
     void adapter.saveSettings(settings);
-    if (tab === 'comments' && isRightPanelOpen()) {
-      scheduleStickyUpdate();
-    }
   }
 
   function setDetailsCollapsed(collapsed: boolean) {
@@ -4384,8 +4381,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     renderSpecPath();
     const barBox = breadcrumbsEl.getBoundingClientRect();
     const stickyBottom = breadcrumbsEl.hidden ? toolbarBottom : barBox.bottom || toolbarBottom;
+    // In a narrow window the open side panel covers the page, so the dots would stand on the text.
+    const panelCoversPage = Boolean(narrowPanelMq?.matches) && !rightPanelEl.hidden;
     const showDots =
-      isMarkdownFile(activePath) && !isRawDocMode && !activePreviewHandle && !detectMergeConflict(currentText);
+      !panelCoversPage && isMarkdownFile(activePath) && !isRawDocMode && !activePreviewHandle && !detectMergeConflict(currentText);
     outlineDots.setEnabled(showDots);
     if (showDots) {
       const { activeThreshold } = computeHeadingJumpOffsets(
@@ -4410,7 +4409,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const layoutTop = Math.max(stickyBottom, 0);
       outlineDots.layout({
         top: layoutTop,
-        left: docEl.getBoundingClientRect().left,
+        right: rightPanelEl.hidden ? mainLayoutEl.getBoundingClientRect().right : rightPanelEl.getBoundingClientRect().left,
         height: Math.max(0, (isContainerScroller ? container.getBoundingClientRect().bottom : paneBottom) - layoutTop),
       });
       outlineDots.setPlace({ currentId: current?.id ?? '', visibleIds });
@@ -11840,7 +11839,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rightPanelEl.classList.add('is-resizing');
     const panelRight = rightPanelEl.getBoundingClientRect().right;
     const onMove = (ev: MouseEvent) => {
-      rightPanelWidth = Math.max(200, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
+      rightPanelWidth = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(Math.round(window.innerWidth * 0.55), Math.round(panelRight - ev.clientX)));
       applyRightPanelLayout();
     };
     const onUp = () => {
