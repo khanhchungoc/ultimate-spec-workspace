@@ -14,16 +14,17 @@
     @media (prefers-color-scheme: dark) { :root { --bg: #16181d; --fg: #e6e8eb; --muted: #9aa4af; --accent: #60a5fa; --card: #1f2229; --line: #353a44; } }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
     #app { height: 100%; }
+    /* The start page only: `:where(#start)` keeps these rules out of the app. */
     #start { min-height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
     .card { max-width: 460px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
-    h1 { font-size: 22px; margin: 0 0 8px; }
-    p { margin: 0 0 16px; color: var(--muted); }
+    :where(#start) h1 { font-size: 22px; margin: 0 0 8px; }
+    :where(#start) p { margin: 0 0 16px; color: var(--muted); }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    :where(#start) button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+    :where(#start) button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     #message:empty { display: none; }
     .demo { margin: 16px 0 0; }
-    a { color: var(--accent); }
+    :where(#start) a { color: var(--accent); }
     #message { margin: 16px 0 0; color: var(--fg); }
     [hidden] { display: none !important; }
   </style>

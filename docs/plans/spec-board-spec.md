@@ -106,6 +106,9 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
 - If parent clues disagree, the card shows **Check parent**. The hint explains which clue won and which clue disagreed.
 - If another story in the same epic has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- If the file is new or changed, the card has the same mark as the file list in its corner, and a border in the same color. The mark blinks while the file is still being written. In a Git repo, the mark stays until the commit. Outside Git, it goes when the user opens the file. Rows and the List view show the same mark for the file of the item, and a dot if something below it changed. The **Changes** view of the file list shows deleted files.
+- A deleted story stays on the board for five seconds, crossed out in red, and then fades out. It is in the counts until then. A click does nothing. A moved file is not deleted: it has the same file name, or the same ID and title, in another place.
+- **Visuals:** A picture icon with a count shows that the spec has wireframes, diagrams, or images. A click opens all of them in the preview sheet, each below its name. They are ASCII wireframes and Mermaid blocks in the text, and links to local HTML pages, diagram files, and images. The name is the link text, or the heading above a drawing in the text. If a linked file changed, the icon has its change mark. The web version does not see changes in linked files, because it checks only Markdown files. The List view and the page title of an item show the same icon. An open spec lists the same visuals at the top.
 - A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
 
 ### Dependencies

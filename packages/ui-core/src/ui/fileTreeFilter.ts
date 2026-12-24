@@ -1,5 +1,6 @@
-import type { FileTreeNode, GitChangeStatus, GitWorkingChange } from '../adapter.ts';
+import type { FileTreeNode, GitChangeStatus, GitSetupState, GitWorkingChange } from '../adapter.ts';
 import { basenameOf, fuzzyScore, matchTarget } from '../search.ts';
+import type { FileActivityState } from './fileActivity.ts';
 import type { FileMarkerKind } from './fileBrowserChrome.ts';
 
 export interface GitRepoChangeGroup {
@@ -68,6 +69,25 @@ export function gitStatusToMarkerKind(status: GitChangeStatus): FileMarkerKind {
   if (status === 'added' || status === 'untracked') return 'created';
   if (status === 'deleted') return 'deleted';
   return 'changed';
+}
+
+export interface FileChangeState {
+  kind: FileMarkerKind;
+  updating: boolean;
+}
+
+/** The mark of a file in the file list and on the board. Inside a Git repo, only Git decides what changed. */
+export function fileChangeState(
+  activity: FileActivityState | null,
+  gitChange: GitWorkingChange | undefined,
+  gitOwned: boolean
+): FileChangeState | null {
+  if (gitChange) return { kind: gitStatusToMarkerKind(gitChange.status), updating: activity?.updating ?? false };
+  return gitOwned && activity?.kind !== 'deleted' ? null : activity;
+}
+
+export function isInGitRepo(dirPath: string, setup: Pick<GitSetupState, 'gitInstalled' | 'trackedRoots'> | null): boolean {
+  return Boolean(setup?.gitInstalled) && setup!.trackedRoots.some((r) => r === '' || dirPath === r || dirPath.startsWith(`${r}/`));
 }
 
 const NAME_COLLATOR = new Intl.Collator();

@@ -8,6 +8,8 @@ export interface SpecSource {
   load(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]>;
   /** These files changed: read them again next time. Without paths, read everything again. */
   drop(paths?: readonly string[]): void;
+  /** The text of a file that `load` read. */
+  textOf(path: string): string | null;
 }
 
 export function createSpecSource(read: (paths: string[]) => Promise<SpecFile[]>): SpecSource {
@@ -56,6 +58,7 @@ export function createSpecSource(read: (paths: string[]) => Promise<SpecFile[]>)
       queue = next.catch(() => undefined);
       return next;
     },
+    textOf: (path) => texts.get(path) ?? null,
     drop(paths) {
       drops++;
       version++;
