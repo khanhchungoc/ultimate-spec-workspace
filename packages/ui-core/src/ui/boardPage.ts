@@ -4,6 +4,7 @@ import { statusTone } from '../markdown/renderer.ts';
 import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
+import { statusKey } from '../specStatus.ts';
 import type { SpecFact } from '../specSummary.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardCards, itemColumn, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
@@ -137,7 +138,7 @@ const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[
 const filesKey = (item: SpecItem): string => (item.level === 'story' ? item.key : `files ${item.key}`);
 
 /** A button with a count that opens a list inside a card or below the title. */
-const toggleHtml = (key: string, open: boolean, locked: boolean, icon: 'folder' | 'list-ul', text: string, hint: string, of: string): string =>
+const toggleHtml = (key: string, open: boolean, locked: boolean, icon: 'folder' | 'list-ul' | 'list-state', text: string, hint: string, of: string): string =>
   `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${open}"${locked ? ' disabled' : ''} title="${escapeHtml(hint)}">${iconSvg(icon, 14)}${text}${hidden(of)}${iconSvg('chevron-down', 14)}</button>`;
 
 const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -158,9 +159,10 @@ function itemsHtml(marks: BoardPageMarks, item: SpecItem, state: BoardPageState,
   const key = itemsKey(item);
   const matches = found ? below.filter((node) => found.has(node.key)) : [];
   const open = matches.length > 0 || state.expanded.includes(key);
-  const text = below.every((node) => node.item?.level === 'story') ? counted(below.length, 'story', 'stories') : counted(below.length, 'item', 'items');
+  const onlyStories = below.every((node) => node.item?.level === 'story');
+  const text = onlyStories ? counted(below.length, 'story', 'stories') : counted(below.length, 'item', 'items');
   return {
-    button: toggleHtml(key, open, matches.length > 0, 'list-ul', text, `Items in this ${item.level}`, ` in ${item.title}`),
+    button: toggleHtml(key, open, matches.length > 0, onlyStories ? 'list-state' : 'list-ul', text, `Items in this ${item.level}`, ` in ${item.title}`),
     list: open ? listOfParts((matches.length > 0 ? matches : below).map((node) => childHtml(marks, node))) : '',
   };
 }
@@ -184,8 +186,7 @@ function childHtml(marks: BoardPageMarks, node: SpecNode): string {
   const icon = item ? specIconHtml(specItemIcon(item, model?.statuses ?? {})) : '';
   const hint = isStory ? item.status || 'No status' : 'Open the board of this item';
   const button = `<button type="button" class="sb-bp-file" ${isStory ? 'data-bp-peek' : 'data-bp-scope'}="${escapeHtml(key)}" title="${escapeHtml(hint)}">${icon}<span>${escapeHtml(title)}</span></button>`;
-  const notes = item && model ? dependencyHtml(model, item, true) : '';
-  return button + changeHtml(marks, item, node, 'data-bp-peek') + notes;
+  return button + changeHtml(marks, item, node, 'data-bp-peek');
 }
 
 /** A file in the folder of an item. Folders inside it stand before the name, in gray. */
@@ -346,7 +347,9 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   const extras = buttons ? `<div class="sb-bp-extras">${buttons}</div>` : '';
 
   const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
-  if (column === null || (column === 'progress' && !stages && isStory)) {
+  // The column title already says "In progress". Only a more exact status, such as "Code Review", adds something.
+  const isExact = statusKey(item.status) !== statusKey(COLUMN_NAMES.progress);
+  if (column === null || (column === 'progress' && !stages && isStory && isExact)) {
     problems.push(`<span>${escapeHtml(item.status)}</span>`);
   }
 
