@@ -82,7 +82,8 @@ class MockEl {
   }
   querySelectorAll(sel: string): MockEl[] {
     const out: MockEl[] = [];
-    const match = (el: MockEl) => sel.startsWith('.') && el.classList.contains(sel.slice(1));
+    const act = /^\[data-link-act="(.+)"\]$/.exec(sel)?.[1];
+    const match = (el: MockEl) => (act ? el.getAttribute('data-link-act') === act : sel.startsWith('.') && el.classList.contains(sel.slice(1)));
     for (const c of this.children) {
       if (match(c)) out.push(c);
       out.push(...c.querySelectorAll(sel));
@@ -215,6 +216,26 @@ test('bare # link does not open the current file in a modal or new tab', async (
   assert.deepEqual(opened, []);
   assert.equal(controller.handleLinkAuxClick(anchor, fakeEvent(1)), false);
   assert.deepEqual(opened, []);
+});
+
+test('a sheet with openHere opens in the same tab, and Ctrl+click opens a new tab', () => {
+  const { root, controller, opened } = setupLink('other.md', 'spec.md');
+  const here: string[] = [];
+  const press = (event: object) => {
+    controller.previewSection('story.md', 'pick-a-date', undefined, (path, slug) => here.push(`${path}#${slug}`));
+    const modal = root.querySelector('.sb-link-modal')!;
+    assert.match(modal.innerHTML, /data-link-act="open-tab">Open</);
+    byAct(modal, 'open-tab')!.listeners.get('click')!.forEach((fn) => fn(event));
+    assert.equal(root.querySelector('.sb-link-modal'), null, 'the sheet closes');
+  };
+  press({ button: 0 });
+  assert.deepEqual([here, opened], [['story.md#pick-a-date'], []]);
+  press({ button: 0, ctrlKey: true });
+  assert.deepEqual([here.length, opened], [1, [{ relPath: 'story.md', headingSlug: 'pick-a-date' }]]);
+  // The next sheet from another place has its normal button again.
+  controller.preview('plan.md');
+  assert.match(root.querySelector('.sb-link-modal')!.innerHTML, /Open in Tab/);
+  controller.closeAll();
 });
 
 test('Escape gives the focus back, also if the page was drawn again while the sheet was open', () => {

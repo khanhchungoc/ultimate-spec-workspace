@@ -295,6 +295,22 @@ test('mountDiagramCard mounts sandboxed HTML iframe without allow-same-origin an
   assert.equal(hostMock.children.length, 0);
 });
 
+test('a plain HTML page in a card may run its own scripts under the host CSP, and has a white background', () => {
+  const doc = new MockDocument();
+  (doc as unknown as { querySelector: unknown }).querySelector = (sel: string) => (sel.startsWith('script') ? { nonce: 'abc123' } : null);
+  const host = doc.createElement('div') as unknown as HTMLElement;
+  const page = '<html><body><script>document.body.append("Sign in");</script></body></html>';
+  const handle = mountDiagramCard(host, { kind: 'html', source: 'embed', title: 'Page', path: 'page.html' }, page);
+  const iframe = handle.getIframe() as unknown as MockElement;
+  assert.ok(iframe.srcdoc.includes('<script nonce="abc123">document.body.append'));
+  assert.equal(iframe.getAttribute('sandbox')?.includes('allow-same-origin'), false);
+  assert.ok(iframe.className.includes('sb-diagram-page-iframe'));
+  // The file is read after the card shows, so an update must do the same.
+  handle.updateContent(page.replace('Sign in', 'Sign out'));
+  assert.ok(iframe.srcdoc.includes('<script nonce="abc123">document.body.append("Sign out")'));
+  handle.destroy();
+});
+
 test('mountDiagramCard sends unsupported Mermaid diagrams to the default Mermaid runtime', async () => {
   const doc = new MockDocument();
   const host = doc.createElement('div') as unknown as HTMLElement;

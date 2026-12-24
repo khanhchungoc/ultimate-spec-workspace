@@ -96,6 +96,9 @@
 .sb-bp-cover::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-md); }
 .sb-bp .sb-bp-cover:focus-visible { outline: 0; }
 .sb-bp .sb-bp-cover:focus-visible::after { outline: 2px solid var(--sb-focus); outline-offset: 1px; }
+/* The title and the ID open the full page. They lie above the stretched button, so the rest of the card shows the sheet. */
+.sb-bp-card .sb-bp-full { position: relative; z-index: 1; }
+.sb-bp-card span[data-bp-open]:hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
 /* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
 .sb-bp .sb-bp-copy { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--sb-muted); opacity: 0; }
 .sb-bp :is(.sb-bp-card, .sb-bp-row-head, .sb-bp-h1, .sb-bp-list tr):hover .sb-bp-copy,
@@ -152,6 +155,8 @@
 .is-blocker { outline: 1.5px solid color-mix(in srgb, var(--sb-danger) 60%, transparent); outline-offset: -1px; }
 .sb-bp-check { color: var(--sb-spec-none); font-weight: var(--weight-medium); }
 .sb-bp .sb-bp-ref { display: inline; padding: var(--space-2) 0; text-decoration: underline; text-underline-offset: 3px; }
+/* On a card the ID shows the sheet. A full underline there means the full page. */
+.sb-bp .sb-bp-card .sb-bp-ref { text-decoration-style: dotted; }
 .sb-bp-stage { margin-left: auto; }
 .sb-bp-stage > span:first-child { display: inline-flex; align-items: center; gap: var(--space-2); }
 .sb-bp-stage i { width: 9px; height: 6px; border-radius: var(--radius-hair); background: var(--sb-border); }

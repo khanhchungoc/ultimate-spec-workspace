@@ -5,10 +5,12 @@
 - Spec board: the status below the title is now a colored pill, as in the metadata of a file.
 - Spec board: a click anywhere on the summary of an initiative, epic or feature now opens the full spec. The box around it shows only on hover. The top of the board has more space, and the metadata has colons, such as "Author: Ann".
 - Spec board: the folder items of a card are now at the right end, and the visuals are to the left of them. They share a line with "Blocked by" or the ID if there is room.
+- Spec board: a click on a card now shows the story in a sheet over the board. A click on its title or ID, which get an underline when you point at them, opens the full page as before. A click on a "Blocked by" ID on a card shows the blocking story in the sheet.
+- An HTML page in the visuals sheet or inside a spec now shows on a white background and can run its own scripts, as in the full page view. Before, such a page could look empty in the dark theme.
 - Spec board: a card without a status is now in the **Open** column. Before, it was in **Uncategorized**.
 - Spec board: an initiative, epic or feature without stories now shows as a card in the column of its own status. Before, the board did not show it. The items below it and the files in its folder open inside the card.
 - Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.
-- Spec board: the visuals and the folder items of a card now have an icon and are together on their own line.
+- Spec board: the **Visuals** and **Files** buttons of a card now have an icon, have no number, and are together on their own line.
 - Spec board: the folder items of a card or an epic now show all files at once, without a **Show all** button.
 - Spec board: the board of an initiative, epic or feature now shows its path in the title line, such as **All specs › Epic › Feature**. Click a part to go back to it. The ID is now next to the title, and the folder items are next to the visuals.
 - Spec board: when you point at a card, a row or the title, a copy button shows. It copies the path from the workspace folder. The title no longer has an icon next to it, but changes color on hover to show that it opens the file.
@@ -22,7 +24,7 @@
 - Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
 - Specs sidebar: a click on an item now also goes into its folder in the file list above.
-- Spec board: a card now says "3 visuals" in words, in place of the picture icon. The number now includes linked Markdown files with ASCII wireframes. A click shows those wireframes in the preview sheet.
+- Spec board: a card now says **Visuals** in words, in place of the picture icon, also for linked Markdown files with ASCII wireframes. In the sheet, each visual now says if it is a linked file or a drawing in the story, and has a button that opens exactly that. Before, the only button opened the story.
 - Word files (`.docx`) now look like they do in Word: pages with their size and margins, headers, footers, page numbers, fonts, numbered lists, tables and pictures next to the text. Pictures from Visio and Excel (EMF and WMF), grouped pictures and text boxes now show. A chart or picture that has no preview shows a note in its place.
 - PDF preview: you can now select and copy text. A scanned PDF that holds only pictures has no text to select.
 - The side panel now touches the toolbar, the right edge and the bottom of the window. In a narrow window it starts closed, and Esc or a click on the page closes it. All buttons that are switched on have the same look.
