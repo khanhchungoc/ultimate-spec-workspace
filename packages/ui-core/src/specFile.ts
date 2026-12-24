@@ -406,6 +406,18 @@ function* bodyLines(body: string): Generator<{ raw: string; next: string; headin
   }
 }
 
+/** BMAD names each epic in an `Epic List`, and again above its stories. The list entry is not a second epic. */
+function withoutOverview(items: HeadingItem[], listed: ReadonlySet<HeadingItem>): HeadingItem[] {
+  const twice = new Set([...listed].filter((one) => items.some((other) => !listed.has(other) && other.level === one.level && other.id === one.id)));
+  if (twice.size === 0) return items;
+  const kept = items.filter((item) => !twice.has(item));
+  return kept.map((item) => {
+    let parent = item.parent;
+    while (parent !== null && twice.has(items[parent])) parent = items[parent].parent;
+    return { ...item, parent: parent === null ? null : kept.indexOf(items[parent]) };
+  });
+}
+
 function readOutline(body: string): Outline {
   const items: HeadingItem[] = [];
   if (!MAY_HAVE_ITEMS_RE.test(body)) return { items, storyFile: false };
@@ -421,6 +433,9 @@ function readOutline(body: string): Outline {
   let headings = 0;
   let titles = 0;
   let firstIsStory = false;
+  /** The depth of an `Epic List` heading, and the epics below it. */
+  let overview = 0;
+  const listed = new Set<HeadingItem>();
   const closeDirect = (): void => {
     if (!direct) return;
     direct.status = directLabels.status ?? '';
@@ -447,6 +462,8 @@ function readOutline(body: string): Outline {
         open.pop();
       }
       if (userStories && depth <= userStories) userStories = 0;
+      if (overview && depth <= overview) overview = 0;
+      if (/^epic list$/i.test(heading.text.replace(/[`*_]/g, '').trim())) overview = depth;
       if (/^user stories\b/i.test(heading.text.replace(/[`*_]/g, '').trim())) userStories = depth;
       if (ACCEPTANCE_RE.test(heading.text)) for (const { index } of open) items[index].clue = true;
       if (!found) continue;
@@ -455,6 +472,7 @@ function readOutline(body: string): Outline {
         ...found, status: '', kind: null, slug, row: '', parent, clue: found.priority !== '', epic: '', checked: 0, boxes: 0,
       };
       directLabels = {};
+      if (overview && direct.level === 'epic') listed.add(direct);
       open.push({ index: items.push(direct) - 1, depth, rank: rank! });
       continue;
     }
@@ -504,7 +522,7 @@ function readOutline(body: string): Outline {
     } else if (direct && line.startsWith('|')) readLabels(line, next, directLabels);
   }
   closeDirect();
-  return { items, storyFile: firstIsStory && titles === 1 };
+  return { items: withoutOverview(items, listed), storyFile: firstIsStory && titles === 1 };
 }
 
 export const outlineOf = (file: ParsedFile): Outline => (file.outline ??= readOutline(file.body));
