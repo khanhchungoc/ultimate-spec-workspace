@@ -1,3 +1,5 @@
+# Proposal
+
 ## Why
 
 A found room is of no use when a second person takes it.
@@ -7,6 +9,8 @@ A found room is of no use when a second person takes it.
 - Add booking with overlap protection.
 
 ## Capabilities
+
+### New Capabilities
 
 ### Modified Capabilities
 - `room-booking`: add booking

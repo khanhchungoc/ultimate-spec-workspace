@@ -6,7 +6,7 @@ This is sample content in the Kiro specs layout. It is an example, not an offici
 
 ## Try these steps
 
-1. Select **Specs** in the sidebar. Each spec folder is a feature, and each requirement is a card.
+1. Select **Specs** in the sidebar. Each spec folder is a feature, and each requirement is a card. A bugfix spec is one feature.
 2. Open the [booking requirements](.kiro/specs/room-booking/requirements.md).
 3. Tick a box in the [booking tasks](.kiro/specs/room-booking/tasks.md). The card state changes.
 4. Open the [booking design](.kiro/specs/room-booking/design.md) to see its diagram.
@@ -16,9 +16,11 @@ This is sample content in the Kiro specs layout. It is an example, not an offici
 | Folder or file | What it holds |
 |---|---|
 | `.kiro/steering/` | Product, technology and structure notes |
-| `.kiro/specs/<name>/` | `requirements.md`, `design.md` and `tasks.md` of one feature |
+| `.kiro/specs/<name>/` | `requirements.md` (or `bugfix.md`), `design.md` and `tasks.md` of one spec |
 
-A task with `_Requirements: 1.1_` belongs to requirement 1. The checked tasks give the card state.
+A task with `_Requirements: 1.1_` belongs to requirement 1. The checked tasks give the card state. An open optional task, `[ ]*`, does not count.
+
+The release reminder spec started from its design. The room approvals spec has only requirements.
 
 ## Learn more and use your own files
 

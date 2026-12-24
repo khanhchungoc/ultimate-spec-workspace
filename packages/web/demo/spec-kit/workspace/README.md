@@ -16,7 +16,7 @@ This is sample content in the GitHub Spec Kit layout. It is an example, not an o
 | Folder or file | What it holds |
 |---|---|
 | `.specify/memory/constitution.md` | Project rules |
-| `specs/001-room-booking/` | Spec, plan, tasks, research, data model and contracts of one feature |
+| `specs/001-room-booking/` | Spec, checklist, plan, tasks, research, data model and contracts of one feature |
 
 A task line with `[US1]` belongs to user story 1. The checked tasks give the story state.
 

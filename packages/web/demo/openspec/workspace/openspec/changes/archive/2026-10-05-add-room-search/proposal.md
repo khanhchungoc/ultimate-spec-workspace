@@ -1,3 +1,5 @@
+# Proposal
+
 ## Why
 
 Employees walk from floor to floor to find an empty room.
@@ -10,6 +12,8 @@ Employees walk from floor to floor to find an empty room.
 
 ### New Capabilities
 - `room-booking`: find a free room
+
+### Modified Capabilities
 
 ## Impact
 

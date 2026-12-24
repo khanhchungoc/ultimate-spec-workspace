@@ -1,12 +1,27 @@
 # No-show Release Design
 
 **Date:** 2026-12-02
-**Status:** Approved
 
-## Goal
+## Intent
 
-Free a room when nobody checks in.
+An empty booked room is a wasted room.
+
+## Goals
+
+- Free a room when nobody checks in.
+
+## Non-goals
+
+- Penalties for the owner.
+
+## Constraints
+
+- It needs the check-in of the earlier design.
 
 ## Approach
 
-A job runs each minute. It needs the check-in from the earlier design.
+A job runs each minute and releases bookings without a check-in.
+
+## Left to the builder
+
+- The text of the email.

@@ -8,7 +8,7 @@ This is sample content in the Superpowers layout. It is an example, not an offic
 
 1. Select **Specs** in the sidebar to open the board. A design and its plan make one card.
 2. Open the [check-in design](docs/superpowers/specs/2026-11-18-booking-check-in-design.md).
-3. Tick a step in the [check-in plan](docs/superpowers/plans/2026-11-19-booking-check-in.md). The card state changes.
+3. Tick a step in the [check-in plan](docs/superpowers/plans/2026-11-19-booking-check-in.md). The card changes to In Progress.
 4. Open the [booking design](docs/superpowers/specs/2026-10-20-room-booking-design.md) to see its diagram.
 
 ## Folder layout
@@ -18,7 +18,7 @@ This is sample content in the Superpowers layout. It is an example, not an offic
 | `docs/superpowers/specs/` | Design documents from brainstorming |
 | `docs/superpowers/plans/` | Implementation plans with checkbox steps |
 
-Superpowers has no epics, so the board shows no parents. The `Status:` line or the plan boxes give the state.
+Superpowers has no epics, so the board shows no parents. Superpowers does not write a status, and it usually leaves the plan boxes unticked. Thus a card stays open until a box is ticked.
 
 ## Learn more and use your own files
 

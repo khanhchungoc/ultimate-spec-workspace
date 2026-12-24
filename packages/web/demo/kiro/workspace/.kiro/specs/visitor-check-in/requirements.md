@@ -4,6 +4,10 @@
 
 Hosts register visitors. Visitors check in at a kiosk.
 
+## Glossary
+
+- **System**: the RoomFlow booking service.
+
 ## Requirements
 
 ### Requirement 1: Register a visitor

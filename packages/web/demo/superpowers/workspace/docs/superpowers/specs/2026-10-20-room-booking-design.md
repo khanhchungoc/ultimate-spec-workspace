@@ -1,13 +1,26 @@
 # Room Booking Design
 
 **Date:** 2026-10-20
-**Status:** Completed
 
-## Goal
+## Intent
 
-Employees book a free room without conflicts.
+A found room is of no use when a second person takes it.
 
-## Architecture
+## Goals
+
+- Book a free room without conflicts.
+
+## Non-goals
+
+- Repeat bookings.
+
+## Constraints
+
+- The database rejects overlaps.
+
+## Approach
+
+One endpoint inserts the booking. An overlap returns 409 with the next free time.
 
 ```mermaid
 sequenceDiagram
@@ -20,6 +33,6 @@ sequenceDiagram
   A-->>U: Result
 ```
 
-## Error handling
+## Left to the builder
 
-An overlap returns 409 with the next free time.
+- The text of the confirm dialog.
