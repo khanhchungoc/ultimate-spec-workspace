@@ -27,7 +27,7 @@ import {
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
-import { SAFE_EXTERNAL_EXTENSIONS, resolveSafeLocalFileUrl } from './externalFileUrl';
+import { checkExternalOpen, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { createMessageRetryQueue, safePostMessage } from './webviewPost';
@@ -306,6 +306,22 @@ async function allowLinkedWrite(
     );
     return choice === 'Save';
   });
+}
+
+/**
+ * Opens a file in its own app. Every file handed to the OS goes through here, so the rule stays in
+ * one place. Returns why it was not opened, or null (also when the user cancels).
+ */
+async function openInOwnApp(fsPath: string, opts?: { outsideWorkspace?: boolean }): Promise<string | null> {
+  const realPath = await fs.promises.realpath(fsPath).catch(() => fsPath);
+  const check = checkExternalOpen(fsPath, { realPath, ...opts });
+  if (!check.ok) return check.error;
+  if (check.question) {
+    const choice = await vscode.window.showWarningMessage(check.question, { modal: true, detail: realPath }, 'Open');
+    if (choice !== 'Open') return null;
+  }
+  const opened = await vscode.env.openExternal(vscode.Uri.file(fsPath));
+  return opened ? null : `Could not open file: ${fsPath}`;
 }
 
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
@@ -1896,16 +1912,11 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          const ext = path.extname(target.resolved).toLowerCase();
-          if (!SAFE_EXTERNAL_EXTENSIONS.has(ext)) {
-            reply(
-              false,
-              undefined,
-              `Blocked opening "${path.basename(target.resolved)}" externally: unsupported or unsafe file type (${ext || 'no extension'})`
-            );
+          const error = await openInOwnApp(target.resolved);
+          if (error) {
+            reply(false, undefined, error);
             break;
           }
-          await vscode.env.openExternal(vscode.Uri.file(target.resolved));
           reply(true);
           break;
         }
@@ -1930,22 +1941,12 @@ function bindSpecBrowserWebview(
               reply(false, undefined, errMsg);
               break;
             }
-            if (!isReallyInside(resolved.fsPath, workspaceRootPaths(fallbackRootDir))) {
-              const choice = await vscode.window.showWarningMessage(
-                `Open ${path.basename(resolved.fsPath)}? It is outside the workspace.`,
-                { modal: true, detail: resolved.fsPath },
-                'Open'
-              );
-              if (choice !== 'Open') {
-                reply(true);
-                break;
-              }
-            }
-            const opened = await vscode.env.openExternal(vscode.Uri.file(resolved.fsPath));
-            if (!opened) {
-              const errMsg = `Could not open file: ${resolved.fsPath}`;
-              void vscode.window.showWarningMessage(errMsg);
-              reply(false, undefined, errMsg);
+            const error = await openInOwnApp(resolved.fsPath, {
+              outsideWorkspace: !isReallyInside(resolved.fsPath, workspaceRootPaths(fallbackRootDir)),
+            });
+            if (error) {
+              void vscode.window.showWarningMessage(error);
+              reply(false, undefined, error);
               break;
             }
             reply(true);
