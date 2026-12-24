@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { buildDocx } from './docxFixture';
 
 const FOLDER = 'web-e2e';
 const FIXTURES: Record<string, string> = {
@@ -184,5 +185,58 @@ test.describe('@web web host', () => {
         return texts.find((text) => text !== null) ?? null;
       })
       .toBe('changed by script');
+  });
+
+  test('shows a Word file as pages, with its layout and pictures', async ({ page }) => {
+    const base64 = await buildDocx();
+    await page.evaluate(
+      async ({ folder, base64 }) => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        const writable = await (await dir.getFileHandle('srs.docx', { create: true })).createWritable();
+        await writable.write(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+        await writable.close();
+      },
+      { folder: FOLDER, base64 }
+    );
+    await openFile(page, 'srs.docx');
+
+    // The page break, saved twice as Word does, makes one new page. The landscape section makes one more.
+    const pages = page.locator('.sb-docx-preview section.docx');
+    await expect(pages).toHaveCount(3);
+    const ratio = async (index: number) => {
+      const box = (await pages.nth(index).boundingBox())!;
+      return box.width / box.height;
+    };
+    expect(await ratio(0)).toBeCloseTo(210 / 297, 1);
+    expect(await ratio(2)).toBeCloseTo(297 / 210, 1);
+
+    // Each page has the header, with its own number at the right margin.
+    for (const index of [0, 1, 2]) {
+      await expect(pages.nth(index).locator('header')).toHaveText(`SRSPage ${index + 1} of 3`);
+    }
+    const header = pages.nth(0).locator('header p');
+    const number = header.locator('span', { hasText: '3' }).last();
+    const [headerBox, numberBox] = [(await header.boundingBox())!, (await number.boundingBox())!];
+    expect(Math.abs(headerBox.x + headerBox.width - numberBox.x - numberBox.width)).toBeLessThan(4);
+
+    // PNG, EMF, the EMF of an embedded object, two pictures in a group, and a TIFF with a note.
+    const pictures = pages.nth(1).locator('img, image');
+    await expect(pictures).toHaveCount(6);
+    const sources = await pictures.evaluateAll((els) =>
+      els.map((el) => (el.getAttribute('src') ?? el.getAttribute('href') ?? '').split(/[;,]/)[0])
+    );
+    expect(sources.sort()).toEqual([
+      ...Array(3).fill('data:image/png'),
+      ...Array(3).fill('data:image/svg+xml'),
+    ]);
+    const broken = await pages
+      .locator('img')
+      .evaluateAll((els) => els.filter((el) => !(el as HTMLImageElement).naturalWidth).length);
+    expect(broken).toBe(0);
+    await expect(pages.nth(1).getByAltText('Picture without a preview')).toHaveCount(1);
+
+    // The file cannot run a script.
+    await expect(pages.nth(2).locator('a', { hasText: 'good' })).toHaveAttribute('href', 'https://example.com/');
+    await expect(pages.nth(2).locator('a', { hasText: 'bad' })).not.toHaveAttribute('href');
   });
 });
