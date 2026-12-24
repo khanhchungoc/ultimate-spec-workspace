@@ -363,6 +363,7 @@ function buildLazyMatcher(rootPath: string, ignoredDirs: Set<string> | null): La
   const rootUri = vscode.Uri.file(rootPath);
   const searchExclude = vscode.workspace.getConfiguration('search', rootUri).get<Record<string, unknown>>('exclude');
   return makeLazyDirMatcher({
+    rootPath,
     ignoredDirs,
     isSearchExcluded: makeExcludeMatcher(searchExclude, process.platform === 'win32'),
   });
