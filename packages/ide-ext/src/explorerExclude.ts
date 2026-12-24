@@ -118,6 +118,7 @@ export const KNOWN_SPEC_DIRS: readonly string[] = [
   'aidlc/spaces',
   'openspec',
   'agent-os/specs',
+  '.agent-os/specs',
   'conductor/tracks',
   'docs/superpowers',
   'specs',
