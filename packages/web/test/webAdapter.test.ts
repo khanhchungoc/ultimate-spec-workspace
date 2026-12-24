@@ -803,7 +803,8 @@ test('fileOp: copy, duplicate, clipboard/paste, and delete with confirmation', a
   // copyPath, copyText, reveal (no-op)
   await adapter.fileOp!({ op: 'copyPath', paths: ['docs/a.md'] });
   await adapter.fileOp!({ op: 'copyText', text: 'hello' });
-  assert.deepEqual(calls.copied, ['docs/a.md', 'hello']);
+  // The list's own copy comes first: it replaces files copied in the OS.
+  assert.deepEqual(calls.copied, ['docs/b.md', 'docs/a.md', 'hello']);
   assert.deepEqual(await adapter.fileOp!({ op: 'reveal', path: 'docs/a.md' }), { paths: [] });
 });
 

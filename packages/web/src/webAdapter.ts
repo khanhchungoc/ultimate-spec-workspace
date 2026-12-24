@@ -1337,6 +1337,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           }
           case 'clipboard':
             clipboard = { paths: op.paths.map(inside), cut: op.cut };
+            // Replaces files copied in the OS, so a paste takes whichever copy came last.
+            await env.copyText(clipboard.paths.join('\n')).catch(() => {});
             return { paths: [] };
           case 'paste': {
             assertWritable();

@@ -11,13 +11,13 @@ import {
 /**
  * File management for the shared file browser: multi-select, right-click
  * menu, keyboard shortcuts, drag and drop (inside the list and from the
- * computer), and renaming / creating in place. The host does the real work
+ * computer), paste of files copied on the computer, and renaming / creating in place. The host does the real work
  * (and asks before deleting or updating links); this is only the UI.
  */
 
 const DRAG_TYPE = 'application/x-spec-browser-paths';
 const AUTO_EXPAND_MS = 600;
-const DRAG_SCROLL_EDGE_PX = 36;
+const DRAG_SCROLL_EDGE_PX = 48;
 const DRAG_SCROLL_MAX_PX = 14;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i;
 
@@ -362,7 +362,7 @@ export interface SyncDropPayload {
 }
 
 /**
- * Snapshot all OS drop sources synchronously during the `drop` event before any
+ * Snapshot all OS file sources synchronously during the `drop` or `paste` event before any
  * `await`, because Chromium clears `DataTransferItemList` after dispatch.
  */
 export function collectDropPayload(dt: DataTransfer): SyncDropPayload {
@@ -751,7 +751,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     addFiles: (row: Row | null) => void run({ op: 'pickImport', targetDir: targetDirForPane(row) }),
     cut: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: true }),
     copy: (row: Row) => void fileOp({ op: 'clipboard', paths: pathsFor(row), cut: false }),
-    paste: (row: Row | null) => void run({ op: 'paste', targetDir: targetDirForPane(row) }),
+    paste: (row: Row | null) => pasteFromMenu(targetDirForPane(row)),
     duplicate: (row: Row) => void run({ op: 'duplicate', paths: pathsFor(row) }),
     copyPath: (row: Row) => void fileOp({ op: 'copyPath', paths: pathsFor(row) }),
     copyRelativePath: (row: Row) => copyRelative(pathsFor(row)),
@@ -1204,13 +1204,19 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     return Boolean(el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
   };
 
+  /** The row a key press acts on: the focused row, else the selection, else the open file. */
+  const keyRow = (target: EventTarget | null): Row | null => {
+    const active = ctx.activePath();
+    return (
+      rowOf(target) ??
+      (selection.size > 0 ? findRowByPath([...selection][0]) : null) ??
+      (active ? findRowByPath(active) : null)
+    );
+  };
+
   const handleTreeKeyDown = (e: KeyboardEvent) => {
     if (editing || e.isComposing || isEditableTarget(e.target) || !menuEl.hidden || inSpecs(e.target)) return;
-    const active = ctx.activePath();
-    const row =
-      rowOf(e.target) ??
-      (selection.size > 0 ? findRowByPath([...selection][0]) : null) ??
-      (active ? findRowByPath(active) : null);
+    const row = keyRow(e.target);
     const mod = isMac ? e.metaKey : e.ctrlKey;
     const key = e.key.toLowerCase();
     let handled = true;
@@ -1221,7 +1227,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       actions.delete(row);
     } else if (mod && !e.shiftKey && !e.altKey && key === 'c') actions.copy(row);
     else if (mod && !e.shiftKey && !e.altKey && key === 'x') actions.cut(row);
-    else if (mod && !e.shiftKey && !e.altKey && key === 'v') actions.paste(row);
+    // Ctrl/Cmd+V is left alone: only the `paste` event it leads to can read files copied on the computer.
     else if (mod && !e.shiftKey && !e.altKey && key === 'd') actions.duplicate(row);
     else handled = false;
     if (handled) {
@@ -1244,6 +1250,57 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       handleTreeKeyDown(e);
     });
   }
+
+  // ---- paste ------------------------------------------------------------------
+
+  /** Folder of a Paste picked in the menu, while the browser is asked for a `paste` event. */
+  let menuPasteDir: string | null = null;
+
+  function pasteFromMenu(dir: string) {
+    menuPasteDir = dir;
+    doc.defaultView?.focus?.();
+    doc.execCommand?.('paste');
+    if (menuPasteDir === null) return;
+    // Browser tabs refuse this: only items copied in the list can be pasted from the menu there.
+    menuPasteDir = null;
+    void run({ op: 'paste', targetDir: dir });
+  }
+
+  /** Folder a paste goes to, or null when the paste is not for the file list. */
+  function pasteDir(): string | null {
+    if (menuPasteDir !== null) return menuPasteDir;
+    const active = doc.activeElement;
+    if (editing || isEditableTarget(active) || !menuEl.hidden || inSpecs(active)) return null;
+    const onPage = !active || active === doc.body;
+    if (onPage ? !ctx.nativeContextMenu : !ctx.hostEl.contains(active)) return null;
+    const row = keyRow(active);
+    if (row) return targetDirOf(row);
+    return defaultDirFor(splitTreeEl?.contains(active) ? splitTreeEl : treeEl);
+  }
+
+  // Outside text fields, Chromium only runs a paste command when `beforepaste` is cancelled.
+  doc.addEventListener('beforepaste', (e) => {
+    if (pasteDir() !== null) e.preventDefault();
+  });
+  // Capture: the page's own paste handler (into the open document) must not run as well.
+  doc.addEventListener(
+    'paste',
+    (e) => {
+      const dir = pasteDir();
+      if (dir === null) return;
+      menuPasteDir = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const copied = e.clipboardData ? collectDropPayload(e.clipboardData) : null;
+      // Pictures and Office content also offer a loose image file: only real files have an entry.
+      if (copied && (copied.entries.length > 0 || copied.uris.length > 0)) {
+        void importPayload({ ...copied, plainFiles: [] }, dir);
+      } else {
+        void run({ op: 'paste', targetDir: dir });
+      }
+    },
+    true
+  );
 
   // ---- drag and drop ------------------------------------------------------------
 
@@ -1292,6 +1349,14 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
       dragScrollRaf = requestAnimationFrame(stepDragScroll);
     }
     return next;
+  }
+
+  /** Past the edge of the list (search row, split bar, sections below), it keeps scrolling. */
+  function scrollPastEdge(e: DragEvent) {
+    if (!isListDrag(e.dataTransfer) && !isFileDrag(e.dataTransfer)) return;
+    const rect = activeScrollEl.getBoundingClientRect();
+    if (e.clientY < rect.top || e.clientY > rect.bottom) updateDragScroll(e.clientY, activeScrollEl);
+    else stopDragScroll();
   }
 
   const defaultDirFor = (container: HTMLElement = treeEl) =>
@@ -1362,6 +1427,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     closeMenu();
     if (!selection.has(row.path)) select([row.path]);
     dragPaths = pathsFor(row);
+    activeScrollEl = container;
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(dragPaths));
     e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
     const root = ctx.getWorkspaceRoot?.() ?? '';
@@ -1435,6 +1501,35 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     }
   }
 
+  /** Copies files and folders from the computer (dropped or pasted) into a folder. */
+  async function importPayload({ entries, plainFiles, uris }: SyncDropPayload, dir: string): Promise<void> {
+    try {
+      if (entries.length > 0 || plainFiles.length > 0) {
+        const { files, dirs } = await resolveDroppedItems(entries, plainFiles);
+        if (files.length > 0 || dirs.length > 0) {
+          const payload = await Promise.all(
+            files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f.file) }))
+          );
+          const op: FileOp =
+            dirs.length > 0
+              ? { op: 'import', targetDir: dir, files: payload, dirs }
+              : { op: 'import', targetDir: dir, files: payload };
+          await run(op);
+          return;
+        }
+      }
+      if (uris.length > 0) {
+        await run({ op: 'importUris', targetDir: dir, uris });
+      }
+    } catch (err) {
+      if (uris.length > 0) {
+        await run({ op: 'importUris', targetDir: dir, uris });
+        return;
+      }
+      ctx.showNotice?.(err instanceof Error ? err.message : 'Could not import the files.');
+    }
+  }
+
   function handleDrop(e: DragEvent, externalOnly: boolean, container: HTMLElement = treeEl) {
     const dt = e.dataTransfer;
     if (!dt || inSpecs(e.target)) return;
@@ -1462,34 +1557,7 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
     if (isFileDrag(dt)) {
       e.preventDefault();
       e.stopPropagation();
-      const { entries, plainFiles, uris } = collectDropPayload(dt);
-      void (async () => {
-        try {
-          if (entries.length > 0 || plainFiles.length > 0) {
-            const { files, dirs } = await resolveDroppedItems(entries, plainFiles);
-            if (files.length > 0 || dirs.length > 0) {
-              const payload = await Promise.all(
-                files.map(async (f) => ({ name: f.name, base64: await fileToBase64(f.file) }))
-              );
-              const op: FileOp =
-                dirs.length > 0
-                  ? { op: 'import', targetDir: dir, files: payload, dirs }
-                  : { op: 'import', targetDir: dir, files: payload };
-              await run(op);
-              return;
-            }
-          }
-          if (uris.length > 0) {
-            await run({ op: 'importUris', targetDir: dir, uris });
-          }
-        } catch (err) {
-          if (uris.length > 0) {
-            await run({ op: 'importUris', targetDir: dir, uris });
-            return;
-          }
-          ctx.showNotice?.(err instanceof Error ? err.message : 'Could not import dropped items.');
-        }
-      })();
+      void importPayload(collectDropPayload(dt), dir);
     }
   }
 
@@ -1536,7 +1604,10 @@ export function attachFileManagement(ctx: FileManageContext): FileManageControll
 
   if (ctx.hostEl && ctx.hostEl !== treeEl) {
     ctx.hostEl.addEventListener('dragenter', (e) => handleDragEnter(e, true));
-    ctx.hostEl.addEventListener('dragover', (e) => handleDragOver(e, true));
+    ctx.hostEl.addEventListener('dragover', (e) => {
+      scrollPastEdge(e);
+      handleDragOver(e, true);
+    });
     ctx.hostEl.addEventListener('dragleave', (e) => {
       const related = e.relatedTarget as Node | null;
       if (!ctx.hostEl.contains(related)) {
