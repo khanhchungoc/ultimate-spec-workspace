@@ -3,6 +3,9 @@
  * hides exactly what VS Code's own Explorer hides.
  */
 
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 /** Converts a VS Code glob (`**`, `*`, `?`, `{a,b}`) to a whole-path regular expression. */
 export function globToRegExp(glob: string, ignoreCase = false): RegExp {
   let src = '';
@@ -104,6 +107,70 @@ export function parseIgnoredDirs(stdout: string): Set<string> {
   return dirs;
 }
 
+/** Spec folders (root-relative) that are read even when Git ignores them: some tools keep specs out of Git. */
+export const KNOWN_SPEC_DIRS: readonly string[] = [
+  '.planning',
+  '.kiro/specs',
+  '.claude/epics',
+  '.claude/specs',
+  '_bmad-output',
+  'aidlc-docs',
+  'aidlc/spaces',
+  'openspec',
+  'agent-os/specs',
+  'conductor/tracks',
+  'docs/superpowers',
+  'specs',
+  '.taskmaster',
+];
+
+/** An ignored spec folder with more files than this stays lazy. */
+export const MAX_IGNORED_SPEC_FILES = 2000;
+
+/**
+ * Counts the files the lists would read below `rootPath/relDir`, and stops at the first one over
+ * the limit. Null when the folder cannot be opened (most often: it does not exist).
+ */
+function fitsFileLimit(rootPath: string, relDir: string, isSkipped: (rel: string, name: string) => boolean): boolean | null {
+  let files = 0;
+  const seen = new Set<string>();
+  const pending = [relDir];
+  for (let i = 0; i < pending.length; i++) {
+    let dir: fs.Dir;
+    try {
+      const full = path.join(rootPath, pending[i]);
+      const real = fs.realpathSync(full); // symlinked folders are followed, but only once
+      if (seen.has(real)) continue;
+      seen.add(real);
+      dir = fs.opendirSync(full);
+    } catch {
+      if (i === 0) return null;
+      continue;
+    }
+    try {
+      for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
+        const rel = `${pending[i]}/${entry.name}`;
+        let isDir = entry.isDirectory();
+        if (entry.isSymbolicLink()) {
+          try {
+            isDir = fs.statSync(path.join(rootPath, rel)).isDirectory();
+          } catch {
+            continue; // broken link: not listed
+          }
+        }
+        if (isDir) {
+          if (!isSkipped(rel, entry.name)) pending.push(rel);
+        } else if (++files > MAX_IGNORED_SPEC_FILES) {
+          return false;
+        }
+      }
+    } finally {
+      dir.closeSync();
+    }
+  }
+  return true;
+}
+
 export interface LazyDirMatcher {
   /** True for a folder (root-relative path) the file lists show but read only when opened. */
   isLazyDir(relDir: string): boolean;
@@ -114,20 +181,45 @@ export interface LazyDirMatcher {
 /**
  * Which folders the file lists read only when opened, like VS Code's own search skips them:
  * folders Git ignores (`ignoredDirs`; null when not a Git folder: the fallback name list is used
- * instead) plus folders matched by `search.exclude`. Specs are kept in Git, so a folder Git
- * ignores holds generated or downloaded files, whatever its name.
+ * instead) plus folders matched by `search.exclude`. A folder Git ignores mostly holds generated
+ * or downloaded files, except for the `KNOWN_SPEC_DIRS`: those are read (up to the file limit),
+ * and so are their parents' own entries. All paths are relative to `rootPath`.
  */
 export function makeLazyDirMatcher(opts: {
+  rootPath: string;
   ignoredDirs: ReadonlySet<string> | null;
   isSearchExcluded: (relPath: string) => boolean;
 }): LazyDirMatcher {
-  const { ignoredDirs, isSearchExcluded } = opts;
+  const { rootPath, ignoredDirs, isSearchExcluded } = opts;
+  const isIgnored = (rel: string): boolean => {
+    const segments = rel.split('/');
+    return segments.some((_, i) => ignoredDirs!.has(segments.slice(0, i + 1).join('/')));
+  };
+  /** Counted once per matcher; a missing folder is not remembered, so a new one is seen at once. */
+  const fits = new Map<string, boolean>();
+  const isReadable = (specDir: string): boolean => {
+    if (isSearchExcluded(specDir)) return false;
+    let result = fits.get(specDir);
+    if (result === undefined) {
+      const counted = fitsFileLimit(rootPath, specDir, (rel, name) => isLazyDirName(name) || isSearchExcluded(rel));
+      if (counted === null) return false;
+      fits.set(specDir, (result = counted));
+    }
+    return result;
+  };
   const isLazyDir = (relDir: string): boolean => {
     const rel = relDir.replace(/\\/g, '/').replace(/\/+$/, '');
     if (!rel) return false;
     if (isSearchExcluded(rel)) return true;
-    if (ignoredDirs) return ignoredDirs.has(rel);
-    return isLazyDirName(rel.slice(rel.lastIndexOf('/') + 1));
+    const name = rel.slice(rel.lastIndexOf('/') + 1);
+    if (!ignoredDirs) return isLazyDirName(name);
+    const specDir = KNOWN_SPEC_DIRS.find((dir) => rel === dir || rel.startsWith(`${dir}/`));
+    if (specDir && isIgnored(specDir)) {
+      // Git does not report anything below an ignored folder, so the name list applies here.
+      return !isReadable(specDir) || (rel !== specDir && isLazyDirName(name));
+    }
+    if (!isIgnored(rel)) return false;
+    return !KNOWN_SPEC_DIRS.some((dir) => dir.startsWith(`${rel}/`) && isReadable(dir));
   };
   return {
     isLazyDir,
