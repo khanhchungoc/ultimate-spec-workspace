@@ -5,7 +5,7 @@ import { detectSpecs, type SpecFile } from '../src/specBoard.ts';
 import { createSpecSource } from '../src/specSource.ts';
 import {
   ALL_SPECS, BOARD_VIEW_PATH, NO_EPIC, NO_INITIATIVE, NO_PARENT,
-  ancestorsOf, boardRows, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, searchSpecs, shortenIds, sortSpecs, specFilePath,
+  ancestorsOf, boardCards, buildSpecModel, columnCounts, findDeletedSpecs, lastIdParts, searchSpecs, shortenIds, sortSpecs, specFilePath,
 } from '../src/specView.ts';
 import { buildSpecTree, isSpecPath, specFolders, specRowAttrs, specRowLeadHtml, specFiles, type SpecTreeNode } from '../src/ui/specTree.ts';
 
@@ -55,23 +55,16 @@ test('items that miss a level sit in a group of that level', () => {
   assert.deepEqual(m.nodes.get(NO_INITIATIVE)!.children.map((n) => n.key), [epic.path, NO_EPIC]);
 });
 
-test('board rows: one level below the open item, finished ones later, stories without a parent last', () => {
+test('board cards: what is directly below the open item, also what is in its groups', () => {
   const m = model(
     epic, file('epics/done/done.epic.md', { id: 'EP-0', type: 'epic', title: 'Done epic' }),
     file('features/f.feature.md', { id: 'FT-1', title: 'Calendar', 'epic-id': 'EP-1' }),
-    story(1, { 'epic-id': '', 'feature-id': 'FT-1' }), story(2), story(3, { 'epic-id': 'EP-0', status: 'Done' }), story(4, { 'epic-id': '' })
+    story(1, { 'epic-id': '', 'feature-id': 'FT-1' }), story(2), story(4, { 'epic-id': '' })
   );
-  const rows = (key: string) => titles(boardRows(m, m.nodes.get(key)!, 'id'));
-  assert.deepEqual(rows(ALL_SPECS), ['Booking', 'Done epic', 'No parent found']);
-  assert.deepEqual(rows(epic.path), ['Calendar', 'No feature']);
-  assert.deepEqual(rows('features/f.feature.md'), []);
-  assert.deepEqual(rows(NO_PARENT), []);
-  // Grandparents: only the highest level makes rows.
-  const top = model(file('i/a.initiative.md', { id: 'IN-1', title: 'Growth' }), file('e.epic.md', { id: 'EP-1', title: 'Booking', 'initiative-id': 'IN-1' }), story(1));
-  assert.deepEqual(titles(boardRows(top, top.all, 'id')), ['Growth']);
-  // Without any epic, the board stays flat.
-  const loose = model(story(1, { 'epic-id': '' }));
-  assert.deepEqual(boardRows(loose, loose.all, 'id'), []);
+  const cards = (key: string) => boardCards(m.nodes.get(key)!).map((card) => card.id);
+  assert.deepEqual(cards(ALL_SPECS), ['EP-0', 'EP-1', 'US-4']);
+  assert.deepEqual(cards(epic.path), ['FT-1', 'US-2']);
+  assert.deepEqual(cards('features/f.feature.md'), ['US-1']);
 });
 
 test('same IDs stay separate items that know each other', () => {
@@ -254,6 +247,6 @@ test('last updated: newest first, a parent counts what is below it, and unknown 
   const m = model(epic, other, story(1), story(2), story(3), story(4), story(5, { 'epic-id': 'EP-2' }));
   const times = new Map([['stories/s2.us.md', 10], ['stories/s3.us.md', 30], ['stories/s5.us.md', 40], ['epics/booking/booking.epic.md', 20]]);
   assert.deepEqual(sortSpecs(m, m.all.stories, 'updated', times).map((s) => s.id), ['US-5', 'US-3', 'US-2', 'US-1', 'US-4']);
-  assert.deepEqual(titles(boardRows(m, m.all, 'updated', times)), ['Reports', 'Booking']);
+  assert.deepEqual(sortSpecs(m, boardCards(m.all), 'updated', times).map((s) => s.title), ['Reports', 'Booking']);
   assert.deepEqual(sortSpecs(m, m.all.stories, 'updated').map((s) => s.id), ['US-1', 'US-2', 'US-3', 'US-4', 'US-5']);
 });

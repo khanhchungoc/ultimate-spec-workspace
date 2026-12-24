@@ -6,7 +6,7 @@ This is sample content in the Backlog.md layout. It is an example, not an offici
 
 ## Try these steps
 
-1. Select **Specs** in the sidebar. Milestones are epics, and tasks are cards.
+1. Select **Specs** in the sidebar. Milestones are epics, and each is a card. Its tasks are inside it.
 2. Open the task with subtasks [TASK-3](backlog/tasks/task-3%20-%20Check-in-and-release.md).
 3. Change the `status` of a [task](backlog/tasks/task-4%20-%20Cancel-or-change-a-booking.md) and look at the board.
 4. Open the [booking flow](backlog/docs/doc-1%20-%20Booking-flow.md) to see its diagram.

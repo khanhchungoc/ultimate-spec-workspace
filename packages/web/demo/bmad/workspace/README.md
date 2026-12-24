@@ -7,7 +7,7 @@ This is sample content in the BMAD Method layout. It is an example, not an offic
 ## Try these steps
 
 1. Select **Specs** in the sidebar, then select **Booking and Check-in** to open its board.
-2. Open the [story plan](_bmad-output/initiative-roomflow/tickets/epic-booking-and-check-in/tickets/tickets.toml). **Cancel or change a booking** is a card, although it has no file yet.
+2. Open the [story plan](_bmad-output/initiative-roomflow/tickets/epic-booking-and-check-in/tickets/tickets.toml). **Cancel or change a booking** is a story card on the board of its epic, although it has no file yet.
 3. Open the [result of check-in](_bmad-output/initiative-roomflow/tickets/epic-booking-and-check-in/tickets/story-check-in-result.md). Its `status` moves the story on the board.
 4. Open the [architecture](_bmad-output/initiative-roomflow/arch-spine-roomflow/arch-spine-roomflow.md) to see its diagram.
 

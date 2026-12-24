@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Spec board: each initiative, epic or feature is now one card in the column of its own status, also when it has stories. The board no longer has epic rows. A click on the card opens its board, and a click on the title opens its Markdown file. The card shows the closed stories, a list of its stories, and a list of its files, each with a count.
 - New file types open in the text editor of the spec browser, with colors: `.jsonl`, `.ndjson`, `.jsonc`, `.toml`, `.ini`, `.feature` and `.sql`. Text search finds them too.
 - File list: JSON, settings, log, Gherkin and SQL files now have their own icons.
 - The right-click menu of the VS Code Explorer now offers **Open with Ultimate Spec Browser** for every supported file type, such as HTML, PDF, Word, PowerPoint, Excel and CSV.
