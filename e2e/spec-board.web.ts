@@ -11,7 +11,7 @@ const SPECS: Record<string, string> = {
     Array.from({ length: 40 }, (_, i) => {
       const n = i + 1;
       const status = n <= 25 ? 'Draft' : n <= 32 ? 'In Progress' : n <= 38 ? 'Done' : 'Waiting for Bob';
-      const more = `priority: ${['High', 'Medium', 'Low'][n % 3]}\n${n === 26 ? 'depends-on: [US-1]\n' : ''}`;
+      const more = `priority: ${['High', 'Medium', 'Low'][n % 3]}\n${n === 26 ? 'depends-on: [US-1]\n' : n === 27 ? 'depends-on: [US-4]\n' : ''}`;
       return [`user-stories/us-${n}.us.md`, story(n, n % 4 ? 'EP-1' : 'EP-2', status, more)];
     })
   ),
@@ -49,7 +49,7 @@ test.describe('@web spec board', () => {
     await openFolder(page, SPECS);
     await page.getByRole('button', { name: 'Specs', exact: true }).click();
     // Cards stay inside their column.
-    const column = (await page.locator('[data-bp-col="open"]').boundingBox())!;
+    const column = (await page.locator('[data-bp-col="open"]').first().boundingBox())!;
     const card = (await page.locator('[data-bp-col="open"] .sb-bp-card').first().boundingBox())!;
     expect(card.width).toBeLessThanOrEqual(column.width + 1);
 
@@ -79,10 +79,16 @@ test.describe('@web spec board', () => {
     await page.getByRole('button', { name: 'Specs', exact: true }).click();
     await page.getByLabel('Sort by').selectOption('id');
     const blocker = page.locator('.sb-bp-card', { hasText: 'See free rooms 1' }).first();
-    await page.locator('.sb-bp-blocked .sb-bp-ref').hover();
+    const blockedBy = (id: string) => page.locator('.sb-bp-blocked .sb-bp-ref', { hasText: new RegExp(`^${id}$`) });
+    await blockedBy('US-1').hover();
     await expect(blocker).toHaveClass(/is-blocker/);
     await page.locator('.sb-bp h1').hover();
     await expect(page.locator('.is-blocker')).toHaveCount(0);
+    // The blocking card is in a closed row: the row is marked.
+    await page.getByRole('button', { name: 'Stories in Reports and exports' }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Stories in Reports and exports' })).toBeFocused();
+    await blockedBy('US-4').hover();
+    await expect(page.locator('.sb-bp-row-head.is-blocker')).toContainText('Reports and exports');
 
     const search = async (text: string, option: RegExp) => {
       await page.locator('.sb-addr-input').click();
@@ -107,6 +113,32 @@ test.describe('@web spec board', () => {
     // A folder that is no item shows in Files.
     await search('user-stories', /^Expand user-stories/);
     await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('rows per epic, and a background edit moves a card without losing the place', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await page.getByRole('button', { name: 'Specs', exact: true }).click();
+    const row = page.locator('.sb-bp-row', { hasText: 'Room booking' });
+    await expect(page.locator('.sb-bp-row')).toHaveCount(2);
+    await page.getByLabel('Sort by').selectOption('id');
+    const card = row.locator('[data-bp-col="open"] .sb-bp-cover', { hasText: 'See free rooms 1' }).first();
+    await card.focus();
+    await page.evaluate(
+      async ({ folder, text }) => {
+        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        const writable = await (await (await root.getDirectoryHandle('user-stories')).getFileHandle('us-1.us.md')).createWritable();
+        await writable.write(text);
+        await writable.close();
+      },
+      { folder: FOLDER, text: story(1, 'EP-1', 'Done') }
+    );
+    await expect(row.locator('.sb-bp-row-head')).toContainText('6 of 30 closed', { timeout: 20_000 });
+    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toHaveText('See free rooms 1');
+    await expect(row.locator('[data-bp-col="closed"] .sb-bp-cover').first()).toBeFocused();
+    // The title of a row opens the board of its epic, which has no rows.
+    await row.getByRole('button', { name: 'Room booking', exact: true }).click();
+    await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+    await expect(page.locator('.sb-bp-row')).toHaveCount(0);
   });
 
   test('a folder without specs has no Specs mode and no Board link', async ({ page }) => {
@@ -149,7 +181,7 @@ test.describe('@web spec board', () => {
     // Another item is another page in the history.
     await page.locator('.sb-bp-crumb', { hasText: 'All specs' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
-    await expect(page.locator('[data-bp-col="none"]')).toBeVisible();
+    await expect(page.locator('[data-bp-col="none"]').first()).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search ID or title' }).fill('US-26');
     await expect(page.locator('.sb-bp-card')).toHaveCount(1);
     await page.locator('.sb-bp-ref').click();

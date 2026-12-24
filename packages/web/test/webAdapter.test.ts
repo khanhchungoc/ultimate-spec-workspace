@@ -78,7 +78,10 @@ test('file list: folders first, sorted, build and hidden folders skipped', async
 test('read and save a file; outside paths are refused', async () => {
   const { adapter, store } = setup({ 'docs/a.md': '# A' });
   assert.equal(await adapter.readFile('docs/a.md'), '# A');
+  const rewritten: (string[] | undefined)[] = [];
+  adapter.onFilesRewritten!((paths) => rewritten.push(paths));
   await adapter.saveFile('docs/a.md', '# A2');
+  assert.deepEqual(rewritten, [['docs/a.md']], 'the spec board reads the saved file again');
   assert.equal(new TextDecoder().decode(await store.readBytes('docs/a.md')), '# A2');
   await assert.rejects(adapter.saveFile('../evil.md', 'x'), /outside/);
   await assert.rejects(adapter.readFile('missing.md'), /not found/i);
@@ -201,6 +204,17 @@ test('outside edits to a diagram of the open document resend the diagrams', asyn
   await store.writeBytes('docs/flow.html', enc.encode('v2-updated'));
   await adapter.checkForChanges();
   assert.deepEqual(events[0].htmlDiagrams, { 'flow.html': 'v2-updated' });
+});
+
+test('an edit right after the spec board read a file is noticed', async () => {
+  const { adapter, store } = setup({ 'a.md': 'old' });
+  const activity: string[] = [];
+  adapter.onFileActivity!((p) => activity.push(p));
+  await adapter.listTree();
+  await adapter.readMarkdownFiles!(['a.md']);
+  await store.writeBytes('a.md', enc.encode('new text'));
+  await adapter.checkForChanges(false);
+  assert.deepEqual(activity, ['a.md']);
 });
 
 test('new and deleted files refresh the file list', async () => {

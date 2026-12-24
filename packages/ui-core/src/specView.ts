@@ -43,7 +43,7 @@ export interface SpecModel {
   nodes: ReadonlyMap<string, SpecNode>;
   /** Item key to the ID that rows and cards show. */
   shortIds: ReadonlyMap<string, string>;
-  /** Item key to the other items of its level with the same ID. Only items that have some. */
+  /** Item key to the other items of its level with the same ID in the same epic. Only items that have some. */
   duplicates: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -74,14 +74,23 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   const shortIds = new Map<string, string>();
   const duplicates = new Map<string, string[]>();
 
+  /** Many repos number the stories of each epic from 001, so the same ID in another epic is normal. */
+  const epicOf = (item: SpecItem): string => {
+    let up = items.get(item.parent ?? '');
+    while (up && up.level !== 'epic') up = items.get(up.parent ?? '');
+    return up?.key ?? '';
+  };
+
   for (const level of SPEC_LEVELS) {
     const same = sorted.filter((item) => item.level === level);
     const short = shortenIds(same.map((item) => item.id));
     const byFullId = new Map<string, string[]>();
-    for (const { id, key } of same) if (id) byFullId.set(id, [...(byFullId.get(id) ?? []), key]);
-    for (const { id, key } of same) {
+    const idInEpic = (item: SpecItem): string => JSON.stringify([epicOf(item), item.id]);
+    for (const item of same) if (item.id) byFullId.set(idInEpic(item), [...(byFullId.get(idInEpic(item)) ?? []), item.key]);
+    for (const item of same) {
+      const { id, key } = item;
       shortIds.set(key, short.get(id) ?? '');
-      const others = byFullId.get(id)?.filter((other) => other !== key) ?? [];
+      const others = byFullId.get(idInEpic(item))?.filter((other) => other !== key) ?? [];
       if (others.length > 0) duplicates.set(key, others);
     }
   }
@@ -204,6 +213,25 @@ export function sortChildren(model: SpecModel, node: SpecNode, sort: SpecSort): 
       .map((item) => model.nodes.get(item.key)!),
     ...node.children.filter((child) => !child.item),
   ];
+}
+
+/**
+ * The rows of the board: what is directly below a node and holds stories. Finished items come after
+ * the others, and stories without a parent at this level come last. Empty: the board needs no rows.
+ */
+export function boardRows(model: SpecModel, node: SpecNode, sort: SpecSort): SpecNode[] {
+  const level = SPEC_LEVELS.find((l) => l !== 'story' && node.children.some((child) => child.item?.level === l));
+  if (!level && node.children.every((child) => child.item || child.key === NO_PARENT)) return [];
+  const below = sortChildren(model, node, sort).filter((child) => child.stories.length > 0);
+  const done = (row: SpecNode): boolean => row.closed === row.stories.length;
+  const items = below.filter((row) => row.item);
+  const rows = [...items.filter((row) => !done(row)), ...items.filter(done), ...below.filter((row) => !row.item)];
+  const stories = node.children.flatMap((child) => (child.item?.level === 'story' ? child.item : []));
+  if (stories.length > 0) {
+    const closed = columnCounts(model, stories).closed;
+    rows.push({ key: `${node.key}:loose`, item: null, title: `No ${level}`, parent: node.key, children: [], stories, closed });
+  }
+  return rows;
 }
 
 /** Every word of the query is in the ID or the title. */

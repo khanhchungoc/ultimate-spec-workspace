@@ -250,6 +250,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
   const switchFile = listeners<[string, string | null, { movedFrom: string }?]>();
   const themeChanged = listeners<['light' | 'dark']>();
   const treeChanged = listeners<[]>();
+  const rewritten = listeners<[string[]]>();
   const settingsChanged = listeners<[UserSettings]>();
   const accessHistoryChanged = listeners<[AccessHistoryEntry[]]>();
   env.onThemeChange((t) => themeChanged.emit(t));
@@ -455,6 +456,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     }
   }
 
+  const stampOf = (info: { modifiedAt: number; size: number }): string => `${info.modifiedAt}:${info.size}`;
+
   async function statClosedFiles(tree: Set<string>) {
     const paths = [...tree].filter((p) => isMarkdown(p) && p !== currentPath);
     for (const path of [...seen.keys()]) if (!paths.includes(path)) seen.delete(path);
@@ -469,7 +472,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
         seen.delete(path);
         continue;
       }
-      const stamp = `${info.modifiedAt}:${info.size}`;
+      const stamp = stampOf(info);
       const before = seen.get(path);
       seen.set(path, stamp);
       if (before !== undefined && before !== stamp) activity.emit(path, 'changed');
@@ -677,6 +680,8 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
           try {
             const info = await store.info(path);
             if (!info || info.size > MAX_MARKDOWN_BYTES) return null;
+            // What the spec board shows. Without it, an edit before the first sweep stays unnoticed.
+            if (!seen.has(path)) seen.set(path, stampOf(info));
             // Not `readText`: these files are not on screen, so they are not watched for changes.
             return { path: requested, text: decoder.decode(await store.readBytes(path)) };
           } catch {
@@ -718,6 +723,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
       const path = inside(rel);
       await store.writeBytes(path, encoder.encode(content));
       await remember(path);
+      rewritten.emit([path]);
     },
     async openFile(rel) {
       currentPath = rel ? inside(rel) : '';
@@ -1443,6 +1449,7 @@ export function createWebAdapter(store: FolderStore, env: WebHostEnv): WebAdapte
     onSwitchFile: switchFile.add,
     onThemeChanged: themeChanged.add,
     onTreeChanged: treeChanged.add,
+    onFilesRewritten: rewritten.add,
     onSettingsChanged: settingsChanged.add,
     onAccessHistoryChanged: accessHistoryChanged.add,
 

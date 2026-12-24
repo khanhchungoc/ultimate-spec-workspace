@@ -14,7 +14,7 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
 const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], ...state });
+  renderBoardPageHtml(d, { query: '', shown: {}, expanded: [], rows: {}, ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -72,16 +72,15 @@ test('stage word is the current stage; without stages the exact status shows', (
   assert.ok(render(data([item('a.md', { status: 'Doing' })])).includes('<span>Doing</span>'));
 });
 
-test('parent name hides when it is the scope; Check parent names both clues', () => {
+test('Check parent names both clues; a scope with only stories has no rows', () => {
   const other = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
   const story = item('a.md', {
     parent: epic.key, parentReason: 'field', conflict: { parent: other.key, reason: 'folder' },
   });
-  const all = render(data([epic, other, story]));
-  assert.ok(all.includes('class="sb-bp-parent"'));
+  const all = render(data([epic, other, story]), { rows: { [epic.key]: true } });
   assert.ok(all.includes('Kept &quot;Book loans&quot; from a parent field in the file. But the folder names &quot;Author events&quot;.'));
   const own = render(data([epic, other, story], epic.key));
-  assert.equal(own.includes('class="sb-bp-parent"'), false);
+  assert.equal(own.includes('sb-bp-row'), false);
   assert.ok(own.includes(`data-bp-scope="${ALL_SPECS}"`));
 });
 
@@ -107,6 +106,27 @@ test('empty, loading and unknown-scope states', () => {
   assert.ok(render(data([])).includes('No specs found'));
   assert.ok(render(data([epic], epic.key)).includes('No stories yet'));
   assert.ok(render(data([story], 'gone.md')).includes('<span>All specs</span>'));
+});
+
+test('board rows: one per parent, open if work is in progress, with a link to the board of the parent', () => {
+  const later = item('empty.md', { level: 'epic', id: 'EP-9', title: 'Later' });
+  const events = item('events/epic.md', { level: 'epic', id: 'EP-2', title: 'Author events' });
+  const d = data([
+    epic, later, events,
+    item('a.md', { parent: epic.key, status: 'Doing' }), item('b.md', { parent: epic.key }),
+    item('c.md', { parent: events.key }), item('loose.md'),
+  ]);
+  const html = render(d);
+  assert.equal(count(html, 'class="sb-bp-row"'), 3, 'an epic without stories has no row');
+  assert.ok(html.includes('Title a.md') && html.includes('Title b.md'));
+  assert.equal(html.includes('Title c.md'), false);
+  assert.ok(html.includes(`data-bp-scope="${events.key}"`));
+  assert.ok(html.indexOf('Author events') < html.indexOf('No parent found'));
+  assert.equal(html.includes('sb-bp-parent'), false);
+  // A search opens the rows it finds and hides the others.
+  const found = render(d, { query: 'c.md', rows: { [events.key]: false } });
+  assert.ok(found.includes('Title c.md'));
+  assert.equal(count(found, 'class="sb-bp-row"'), 1);
 });
 
 test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
@@ -161,7 +181,8 @@ function fakeContainer() {
 
 test('controller: search, open, more, sort, scope change', () => {
   const stories = Array.from({ length: 16 }, (_, i) => item(`s${i}.md`, { parent: epic.key }));
-  const d = data([epic, ...stories]);
+  const all = data([epic, ...stories]);
+  const d = { ...all, scope: epic.key };
   const dom = fakeContainer();
   const calls: string[] = [];
   const page = createBoardPage(dom.element as unknown as HTMLElement, d, {
@@ -189,15 +210,25 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], scrollTop: 40 });
-  page.update({ ...d, scope: epic.key });
-  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
+  page.update(all);
+  assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
+  // Board rows: a row without work in progress starts closed.
+  dom.type('input', 'query', '');
+  const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
+  assert.equal(cards(), 0);
+  dom.click({ 'data-bp-row': epic.key });
+  assert.equal(cards(), 5);
+  dom.click({ 'data-bp-more': `open ${epic.key}` });
+  assert.equal(cards(), 16);
+  dom.click({ 'data-bp-row': epic.key });
+  assert.equal(cards(), 0);
 
   dom.click({ 'data-bp-view': 'list' });
   dom.click({ 'data-bp-view': 'list' });
   assert.equal(calls.at(-1), 'view list');
   assert.equal(calls.filter((call) => call.startsWith('view')).length, 1);
-  page.update({ ...d, sort: 'title', view: 'list' });
+  page.update({ ...all, sort: 'title', view: 'list' });
   dom.type('input', 'query', '');
   const rows = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<tr');
   assert.equal(rows(), 2, 'the header and one closed epic');

@@ -78,6 +78,11 @@ export interface FileBrowserViewHost {
   onFileActivity(callback: (relativePath: string, kind?: FileActivityKind) => void): () => void;
   onFileActivityBatch?(callback: (events: FileActivityEvent[], changedDirs: string[]) => void): () => void;
   /**
+   * The app itself saved these files, in this view or another one, so they are no outside changes.
+   * Without paths, a whole folder changed and any file can have new text.
+   */
+  onFilesRewritten?(callback: (paths?: string[]) => void): () => void;
+  /**
    * Activity from before this view existed, oldest first: outside changes, and
    * files opened in the spec browser (`seen`). `ageMs` is how long ago.
    */
@@ -287,6 +292,7 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   } else {
     host.onFileActivity((path, kind) => browser.recordActivity(path, kind));
   }
+  host.onFilesRewritten?.((paths) => browser.noteRewrittenFiles?.(paths));
   host.onActiveFile((path) => browser.setActivePath(path));
   host.onReviewState?.(applyReviewState);
   host.onIndexingState?.((active) => browser.setIndexing?.(active));
