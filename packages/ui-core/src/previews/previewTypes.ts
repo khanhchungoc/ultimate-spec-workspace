@@ -77,8 +77,11 @@ export function classifyPreviewFile(relativePath: string): PreviewFileKind {
   return 'markdown';
 }
 
-/** Plain text files the spec browser shows read-only (colour-coded where it knows the format). */
-export const PLAIN_TEXT_EXTENSIONS = ['.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml'] as const;
+/** Plain text files the spec browser opens in its text editor (colour-coded where it knows the format). */
+export const PLAIN_TEXT_EXTENSIONS = [
+  '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml',
+  '.jsonl', '.ndjson', '.jsonc', '.toml', '.ini', '.feature', '.sql',
+] as const;
 
 /** Text files the spec browser renders itself (Markdown, Mermaid, HTML diagrams, plain text). */
 export const SPEC_TEXT_EXTENSIONS = ['.md', '.markdown', '.mmd', '.mermaid', '.html', ...PLAIN_TEXT_EXTENSIONS] as const;
@@ -89,7 +92,7 @@ export function isPlainTextFile(relativePath: string): boolean {
 
 /**
  * True for files the spec browser shows when picked in a file list. Anything
- * else (code, JSON, logs, Word / PDF...) opens in the editor's own viewer.
+ * else (code, archives...) opens in the editor's own viewer.
  * Links and embeds inside a spec are not affected.
  */
 export function isSpecBrowserFile(relativePath: string): boolean {

@@ -2,11 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TREE_SPACER_HTML,
+  getFileTreeIconName,
   getFileTreeIconTone,
   treeChevronHtml,
   treeFileIconHtml,
   treeIndentStep,
 } from '../src/ui/icons.ts';
+import {
+  DELIMITED_EXTENSIONS,
+  DOCX_EXTENSIONS,
+  EMAIL_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  PDF_EXTENSIONS,
+  PPTX_EXTENSIONS,
+  SPEC_TEXT_EXTENSIONS,
+  SPREADSHEET_EXTENSIONS,
+} from '../src/previews/previewTypes.ts';
+
+test('every supported file type has its own icon and colour, not the generic one', () => {
+  const all = [
+    ...SPEC_TEXT_EXTENSIONS, ...IMAGE_EXTENSIONS, ...SPREADSHEET_EXTENSIONS, ...DELIMITED_EXTENSIONS,
+    ...EMAIL_EXTENSIONS, ...PDF_EXTENSIONS, ...DOCX_EXTENSIONS, ...PPTX_EXTENSIONS,
+  ];
+  for (const ext of all) {
+    assert.notEqual(getFileTreeIconName(`x${ext}`), 'file', ext);
+    assert.notEqual(getFileTreeIconTone(`x${ext}`), 'other', ext);
+  }
+});
 
 test('getFileTreeIconTone groups extensions by type', () => {
   const cases: Record<string, string> = {

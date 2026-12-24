@@ -2,7 +2,7 @@
   "name": "ultimate-spec-browser",
   "displayName": "Ultimate Spec Explorer",
   "description": "AI-native Specification Browser & Editor for Business Analysts (VS Code, Cursor, Kiro, Antigravity).",
-  "version": "1.0.256",
+  "version": "1.1.0",
   "publisher": "KhanhChu",
   "license": "MIT",
   "repository": {
@@ -245,7 +245,7 @@
       "explorer/context": [
         {
           "command": "baSpecBrowser.open",
-          "when": "resourceExtname == .md || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico",
+          "when": "resourceExtname == .md || resourceExtname == .markdown || resourceExtname == .mmd || resourceExtname == .mermaid || resourceExtname == .html || resourceExtname == .txt || resourceExtname == .text || resourceExtname == .log || resourceExtname == .json || resourceExtname == .yaml || resourceExtname == .yml || resourceExtname == .xml || resourceExtname == .jsonl || resourceExtname == .ndjson || resourceExtname == .jsonc || resourceExtname == .toml || resourceExtname == .ini || resourceExtname == .feature || resourceExtname == .sql || resourceExtname == .png || resourceExtname == .jpg || resourceExtname == .jpeg || resourceExtname == .webp || resourceExtname == .gif || resourceExtname == .svg || resourceExtname == .avif || resourceExtname == .bmp || resourceExtname == .ico || resourceExtname == .eml || resourceExtname == .msg || resourceExtname == .pdf || resourceExtname == .docx || resourceExtname == .pptx || resourceExtname == .xlsx || resourceExtname == .csv || resourceExtname == .tsv",
           "group": "navigation"
         }
       ],

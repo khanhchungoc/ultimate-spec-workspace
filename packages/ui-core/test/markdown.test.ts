@@ -433,7 +433,7 @@ test('renderMarkdownDocument renders headings and hides comments/definitions ins
 
 test('renderInlineMarkdown preserves local file:/// document links instead of rewriting to #', () => {
   const fileHref =
-    'file:///C:/Users/demo/OneDrive%20-%20EXAMPLE/Shortcuts/Sample-Project%20-%20ONLINE%20BOOK%20SHOP%20-%20Implementation/Development/1%20Development%20plans/Baselined%20Documents/Dec2026%20copy%20of%20Sample_LightWeight_SRS%20For%20Online%20Book%20Shop_2026Aug.docx';
+    'file:///C:/Users/demo/Shared%20Files/Sample%20Docs/Sample%20Requirements%20v1.docx';
   const html = renderInlineMarkdown(`[Lightweight SRS (v0.1)](${fileHref})`);
   assert.equal(html, `<a href="${fileHref}" data-spec-link="true">Lightweight SRS (v0.1)</a>`);
 });

@@ -71,6 +71,13 @@ export const LOCAL_HISTORY_SPEC_EXTENSIONS = new Set([
   '.yaml',
   '.yml',
   '.xml',
+  '.jsonl',
+  '.ndjson',
+  '.jsonc',
+  '.toml',
+  '.ini',
+  '.feature',
+  '.sql',
 ]);
 
 export function isLocalHistorySpecFile(relativePath: string): boolean {

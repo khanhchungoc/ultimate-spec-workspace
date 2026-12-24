@@ -403,6 +403,10 @@ export function createLinkActionController(
       );
 
       backdrop.appendChild(modal);
+      // Scroll events do not bubble, so capture them. The sheet stays tall until it closes, so it cannot jump back and forth.
+      modal.addEventListener('scroll', (e) => {
+        if ((e.target as HTMLElement).scrollTop > 0) modal.classList.add('is-tall');
+      }, true);
       const modalHost =
         (explicitPrevFocus?.closest?.('dialog[open]') as HTMLElement | null) ?? getOverlayHost();
       modalHost.appendChild(backdrop);

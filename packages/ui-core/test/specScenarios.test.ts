@@ -321,7 +321,7 @@ const SPEC_KIT = {
 
 test('B1: Spec Kit: the spec is a feature, tasks.md gives the story statuses', () => {
   assert.deepEqual(inside(SPEC_KIT), [
-    'feature 001 "Albums" [Draft]', 'story US1 "Create" < 001 [Done]', 'story US2 "Share" < 001 [In Progress]', 'story US3 "Delete" < 001',
+    'feature 001 "Albums" [In Progress]', 'story US1 "Create" < 001 [Done]', 'story US2 "Share" < 001 [In Progress]', 'story US3 "Delete" < 001',
   ]);
   const story = detect(SPEC_KIT)['specs/001-albums/spec.md#user-story-1---create-priority-p1'];
   assert.equal(story.priority, 'P1');

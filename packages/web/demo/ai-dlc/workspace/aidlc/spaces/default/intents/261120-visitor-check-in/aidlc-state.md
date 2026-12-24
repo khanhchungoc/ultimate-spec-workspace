@@ -5,8 +5,14 @@
 - **Project Type**: Greenfield
 - **Scope**: feature
 
-## Stage Progress
+## Phase Progress
+<!-- Status values: Pending, Active, Verified, Skipped -->
 
+- **Inception**: Active
+- **Construction**: Pending
+
+## Stage Progress
+<!-- Checkbox states: [ ] not started, [-] in progress, [?] awaiting approval (gate open), [R] revising (user rejected gate), [x] completed, [S] skipped via --stage/--phase jump -->
 ### INCEPTION PHASE
 - [x] requirements-analysis — EXECUTE
 - [x] user-stories — EXECUTE

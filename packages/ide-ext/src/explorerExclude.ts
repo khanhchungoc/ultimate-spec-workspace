@@ -109,6 +109,8 @@ export function parseIgnoredDirs(stdout: string): Set<string> {
 
 /** Spec folders (root-relative) that are read even when Git ignores them: some tools keep specs out of Git. */
 export const KNOWN_SPEC_DIRS: readonly string[] = [
+  '.agent-artifacts',
+  '.workspace',
   '.planning',
   '.kiro/specs',
   '.claude/epics',
@@ -118,6 +120,7 @@ export const KNOWN_SPEC_DIRS: readonly string[] = [
   'aidlc/spaces',
   'openspec',
   'agent-os/specs',
+  '.agent-os/specs',
   'conductor/tracks',
   'docs/superpowers',
   'specs',

@@ -21,7 +21,7 @@ Open one in your browser, with no install. Each demo is a small sample project. 
 | Framework | Demo | What it shows |
 |---|---|---|
 | Specs folder (default) | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/) | Epics, user stories, wireframes and diagrams |
-| BMAD Method | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Epics and stories, with a story status from each file |
+| BMAD Method | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | BMAD 7 initiative, epics and stories, with planned stories from `tickets.toml` |
 | OpenSpec | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/openspec/) | Changes with tasks, and archived changes |
 | Spec Kit | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/spec-kit/) | Feature folders with user stories and tasks |
 | Kiro | [Open demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/kiro/) | Requirements, design and tasks in `.kiro/specs` |
@@ -171,9 +171,12 @@ Alongside specs, Ultimate Spec Explorer shows:
 - Mermaid files (`.mmd`, `.mermaid`) and HTML pages;
 - pictures and PDFs;
 - Word files (`.docx`), page by page, as in Word;
+- PowerPoint slides (`.pptx`);
 - Excel sheets (`.xlsx`) and CSV / TSV files;
 - emails (`.eml`, `.msg`);
-- text, JSON, YAML and XML files.
+- text, log, JSON, YAML, TOML, INI and XML files;
+- JSON Lines (`.jsonl`, `.ndjson`) and JSON with comments (`.jsonc`);
+- Gherkin tests (`.feature`) and SQL files.
 
 Anything else opens in your editor's usual viewer.
 

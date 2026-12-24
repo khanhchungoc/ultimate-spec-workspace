@@ -29,6 +29,11 @@ import { classHighlighter } from '@lezer/highlight';
 import { json } from '@codemirror/lang-json';
 import { yaml } from '@codemirror/lang-yaml';
 import { xml } from '@codemirror/lang-xml';
+import { gherkin } from '@codemirror/legacy-modes/mode/gherkin';
+import { json as jsonLines } from '@codemirror/legacy-modes/mode/javascript';
+import { properties } from '@codemirror/legacy-modes/mode/properties';
+import { standardSQL } from '@codemirror/legacy-modes/mode/sql';
+import { toml } from '@codemirror/legacy-modes/mode/toml';
 
 export interface CodeSelection {
   startLine: number; // 0-based, like review notes
@@ -148,8 +153,14 @@ const markdownStreamParser: StreamParser<MarkdownStreamState> = {
 
 const markdownStreamLanguage = StreamLanguage.define(markdownStreamParser);
 
-function languageFor(ext: string): Extension | LanguageSupport | null {
+export function languageFor(ext: string): Extension | LanguageSupport | null {
   if (ext === '.json') return json();
+  // The strict JSON grammar allows one value and no comments, so these use the line-by-line one.
+  if (ext === '.jsonl' || ext === '.ndjson' || ext === '.jsonc') return StreamLanguage.define(jsonLines);
+  if (ext === '.toml') return StreamLanguage.define(toml);
+  if (ext === '.ini') return StreamLanguage.define(properties);
+  if (ext === '.feature') return StreamLanguage.define(gherkin);
+  if (ext === '.sql') return StreamLanguage.define(standardSQL);
   if (ext === '.yaml' || ext === '.yml') return yaml();
   if (ext === '.xml') return xml();
   if (ext === '.md' || ext === '.markdown') return markdownStreamLanguage;

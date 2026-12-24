@@ -87,7 +87,7 @@ import {
   type WorkspaceRootDescriptor,
 } from './workspaceTreeIndex';
 import { createRequestAborts, searchWorkspaceText } from './searchText';
-import { readMarkdownFiles } from './readMarkdownFiles';
+import { isSpecInput, readMarkdownFiles } from './readMarkdownFiles';
 import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
 import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
@@ -138,7 +138,7 @@ function getCanSendToChat(): Promise<boolean> {
   return cachedCanSendToChatPromise;
 }
 
-const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml']);
+const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.markdown', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml', '.jsonl', '.ndjson', '.jsonc', '.toml', '.ini', '.feature', '.sql']);
 const PREVIEWABLE_EXTENSIONS = new Set([
   '.md',
   '.markdown',
@@ -152,6 +152,13 @@ const PREVIEWABLE_EXTENSIONS = new Set([
   '.yaml',
   '.yml',
   '.xml',
+  '.jsonl',
+  '.ndjson',
+  '.jsonc',
+  '.toml',
+  '.ini',
+  '.feature',
+  '.sql',
   '.png',
   '.jpg',
   '.jpeg',
@@ -4119,7 +4126,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (!rel || hasSkippedDirSegment(rel)) return;
     if (wasOwnChange(uri.fsPath) || (kind !== 'deleted' && wasRecentlySaved(uri.fsPath))) {
       // Not an outside change, but the spec board still needs the new text.
-      if (kind !== 'deleted' && rel.toLowerCase().endsWith('.md')) postFilesRewritten([rel]);
+      if (kind !== 'deleted' && isSpecInput(rel)) postFilesRewritten([rel]);
       return;
     }
     if (kind !== 'changed' && (await isFolderEventAsync(uri.fsPath, kind))) {

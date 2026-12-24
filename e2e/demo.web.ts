@@ -18,7 +18,7 @@ test.describe('@web demo', () => {
     await page.locator('.sb-bp-full', { hasText: 'Check in to a booking' }).click();
     await expect(page.locator('#sb-doc')).toContainText('Acceptance Criteria');
 
-    await page.goto('/demo/#file=requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
+    await page.goto('/demo/#file=.agent-artifacts/requirements/output/epic-01-room-booking/diagrams/book-a-room-flow.html');
     await page.reload();
     await expect(page.locator('#sb-doc iframe').first()).toBeVisible();
     expect(errors).toEqual([]);
@@ -27,11 +27,11 @@ test.describe('@web demo', () => {
 
 // One demo for each spec framework: its page, its README, its board and one card.
 const demos = [
-  { slug: 'bmad', card: 'Check in to a booking', opens: 'Tasks / Subtasks' },
+  { slug: 'bmad', card: 'Check in to a booking', opens: 'Verification' },
   { slug: 'openspec', card: 'Add booking check in', opens: 'What Changes' },
   { slug: 'spec-kit', card: 'Check in to a booking', opens: 'Acceptance Scenarios' },
   { slug: 'kiro', card: 'Release no-show rooms', opens: 'User Story' },
-  { slug: 'ai-dlc', card: 'Notify the host on arrival', opens: 'Acceptance criteria' },
+  { slug: 'ai-dlc', card: 'Notify the host on arrival', opens: 'Acceptance Criteria' },
   { slug: 'superpowers', card: 'Booking Check-in', opens: 'Goal' },
   { slug: 'gsd', card: 'Release rooms without a check-in', opens: 'Add the scheduled release job' },
   { slug: 'backlog-md', card: 'Release no-show rooms', opens: 'Acceptance Criteria' },

@@ -7,18 +7,20 @@ This is sample content in the BMAD Method layout. It is an example, not an offic
 ## Try these steps
 
 1. Select **Specs** in the sidebar, then select **Booking and Check-in** to open its board.
-2. Open the [epic breakdown](_bmad-output/planning-artifacts/epics.md). Each heading `Story 1.1` is a story card on the board of its epic.
-3. Open the story [1.3 Check in to a booking](_bmad-output/implementation-artifacts/1-3-check-in-to-a-booking.md) and tick a task.
-4. Open the [architecture](_bmad-output/planning-artifacts/architecture.md) to see its diagram.
+2. Open the [story plan](_bmad-output/initiative-roomflow/tickets/epic-booking-and-check-in/tickets/tickets.toml). **Cancel or change a booking** is a story card on the board of its epic, although it has no file yet.
+3. Open the [result of check-in](_bmad-output/initiative-roomflow/tickets/epic-booking-and-check-in/tickets/story-check-in-result.md). Its `status` moves the story on the board.
+4. Open the [architecture](_bmad-output/initiative-roomflow/arch-spine-roomflow/arch-spine-roomflow.md) to see its diagram.
 
 ## Folder layout
 
-| Folder or file | What it holds |
-|---|---|
-| `_bmad-output/planning-artifacts/` | Brief, PRD, architecture and epics |
-| `_bmad-output/implementation-artifacts/` | One file for each story that is in work, and `sprint-status.yaml` |
+This is the BMAD 7 layout. The app also reads BMAD 6 and BMAD 4 projects.
 
-The app does not read `sprint-status.yaml` yet. It reads the `Status:` line of each story file. A story without a file has no status, so it shows under **Open**.
+| Folder or file in `_bmad-output/` | What it holds |
+|---|---|
+| `initiative-roomflow/` | The initiative, its PRD, architecture and specs without a ticket |
+| `initiative-roomflow/tickets/` | `tickets.toml` with the epics, and one folder for each epic |
+| `epic-*/tickets/` | `tickets.toml` with the stories, story files and result files |
+| `backlog/` | Work without an epic |
 
 ## Learn more and use your own files
 

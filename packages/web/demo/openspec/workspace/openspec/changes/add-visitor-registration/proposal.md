@@ -1,3 +1,5 @@
+# Proposal
+
 ## Why
 
 Reception does not know who arrives today.
@@ -9,8 +11,10 @@ Reception does not know who arrives today.
 
 ## Capabilities
 
+### New Capabilities
+
 ### Modified Capabilities
-- `visitor-check-in`: add registration
+- `visitor-check-in`: confirm a saved visit to the host
 
 ## Impact
 

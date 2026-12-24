@@ -19,7 +19,7 @@ Mở ngay trên trình duyệt, không cần cài đặt. Mỗi demo là một d
 | Định dạng | Demo | Nội dung |
 |---|---|---|
 | Thư mục specs (mặc định) | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/) | Epic, user story, wireframe và sơ đồ |
-| BMAD Method | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Epic và story, trạng thái lấy từ từng file story |
+| BMAD Method | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/bmad/) | Initiative, epic và story của BMAD 7, gồm cả story đã lên kế hoạch trong `tickets.toml` |
 | OpenSpec | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/openspec/) | Các change kèm task, và change đã lưu trữ |
 | Spec Kit | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/spec-kit/) | Thư mục tính năng gồm user story và task |
 | Kiro | [Mở demo](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/kiro/) | Requirements, design và tasks trong `.kiro/specs` |
@@ -167,9 +167,12 @@ Ngoài đặc tả, Ultimate Spec Explorer còn hiển thị:
 - tệp Mermaid (`.mmd`, `.mermaid`) và trang HTML;
 - hình ảnh và PDF;
 - tệp Word (`.docx`), theo từng trang như trong Word;
+- slide PowerPoint (`.pptx`);
 - bảng tính Excel (`.xlsx`) và tệp CSV / TSV;
 - email (`.eml`, `.msg`);
-- tệp văn bản, JSON, YAML và XML.
+- tệp văn bản, log, JSON, YAML, TOML, INI và XML;
+- JSON Lines (`.jsonl`, `.ndjson`) và JSON có chú thích (`.jsonc`);
+- kiểm thử Gherkin (`.feature`) và tệp SQL.
 
 Các loại khác sẽ mở bằng trình xem thông thường của trình soạn thảo.
 
