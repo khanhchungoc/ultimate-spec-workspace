@@ -1,4 +1,16 @@
-/* Outline of the open document: dots beside the page scrollbar, and a list that slides out to the left over the text. */
+/* Outline of the open document: dots beside the page scrollbar. The open list covers the dots and the text to their left. */
+@property --sb-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --sb-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .sb-dots {
   position: fixed;
   top: var(--sb-dots-top, 44px);
@@ -30,8 +42,9 @@
   cursor: pointer;
 }
 
-.sb-dots-rail:hover,
-.sb-dots.is-open .sb-dots-rail { background: var(--sb-action-hover); }
+.sb-dots-rail:hover { background: var(--sb-action-hover); }
+/* Not "visibility": the button keeps the focus and the pointer. */
+.sb-dots.is-open .sb-dots-rail { opacity: 0; }
 .sb-dots-rail:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
 
 .sb-dots-rail > i {
@@ -60,16 +73,14 @@
 
 .sb-dots-panel {
   position: absolute;
-  right: 15px;
+  right: 0;
+  display: flex;
   box-sizing: border-box;
   width: max-content;
   min-width: 180px;
   max-width: min(320px, calc(var(--sb-dots-right, 100vw) - 48px));
   max-height: calc(100% - var(--space-16));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding: var(--space-4);
+  overflow: hidden;
   border: 1px solid var(--sb-popover-border);
   border-radius: var(--radius-md);
   background: var(--sb-pop-bg);
@@ -88,10 +99,39 @@
   transition-delay: 0s;
 }
 
-.sb-dots-panel ul { margin: 0; padding: 0; list-style: none; }
+.sb-dots-panel ul {
+  --sb-fade-size: 28px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: var(--sb-fade-size);
+}
+
+/* No scrollbar: rows fade out at an edge that has more headings. A browser without this keeps the thin scrollbar. */
+@supports (animation-timeline: scroll()) {
+  .sb-dots-panel ul {
+    scrollbar-width: none;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to bottom, black, transparent) 0 0 / 100% var(--sb-fade-start) no-repeat no-clip,
+      linear-gradient(to bottom, transparent, black) 0 100% / 100% var(--sb-fade-end) no-repeat no-clip;
+    animation: sb-dots-fade-start linear both, sb-dots-fade-end linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 var(--sb-fade-size), calc(100% - var(--sb-fade-size)) 100%;
+  }
+}
+
+@keyframes sb-dots-fade-start { to { --sb-fade-start: var(--sb-fade-size); } }
+@keyframes sb-dots-fade-end { from { --sb-fade-end: var(--sb-fade-size); } }
 
 .sb-dots-item {
   appearance: none;
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -110,6 +150,20 @@
   cursor: pointer;
 }
 
+/* The level of a heading: one line for each level above it, and stronger text for H1 and H2, like their bigger dots. */
+.sb-dots-item::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--space-8) + 3px);
+  width: calc(var(--sb-level) * var(--space-12));
+  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--sb-fg) 20%, transparent) 0 1px, transparent 1px var(--space-12));
+  pointer-events: none;
+}
+
+.sb-dots-item:is([data-depth="1"], [data-depth="2"]) { font-weight: var(--weight-semibold); }
+.sb-dots-item:is([data-depth="3"], [data-depth="4"]) { font-size: var(--text-xs); }
+
 .sb-dots-item > span:first-child {
   flex: 1;
   min-width: 0;
@@ -121,7 +175,7 @@
 .sb-dots-visual { display: flex; flex: none; color: var(--sb-muted); }
 
 .sb-dots-item.is-visible { color: var(--sb-fg); }
-.sb-dots-item.is-current { color: var(--sb-accent); font-weight: var(--weight-semibold); }
+.sb-dots-item.is-current { background: color-mix(in srgb, var(--sb-accent) 12%, transparent); color: var(--sb-accent); font-weight: var(--weight-semibold); }
 .sb-dots-item:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-dots-item:focus-visible { outline: 2px solid var(--sb-focus); outline-offset: -2px; }
 

@@ -88,7 +88,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - A click on a card, a row, or a title opens in the same tab. A middle-click, or Ctrl+click (Cmd+click on a Mac), opens a new tab. An item inside a file opens at its heading, in the same tab and in a new tab.
 - A right-click on a card or a row shows **Open in New Tab** and **Copy Path**. The path starts at the workspace folder.
 - **Path bar:** A bar above each open spec shows the items above it, such as "All specs / Room booking / Pick a date". A click opens the board of that item in the same tab. The bar has its own room and never covers text. It also shows while the Specs section is folded. If a file only has items inside it, the last entry is the file name, and the entries before it are the items above all of them. A file that is not a spec, or that is outside the picked folder, has no bar.
-- **Outline:** Dots beside the scroll bar of an open Markdown file show its headings (H1 to H4). Point at them to see the list, which opens to the left, and click a heading to go there. The sidebar and **File info** have no Outline.
+- **Outline:** Dots beside the scroll bar of an open Markdown file show its headings (H1 to H4). Point at them to see the list, which covers the dots and marks the heading levels with lines, and click a heading to go there. The sidebar and **File info** have no Outline.
 - **Mouse side buttons:** The back and forward buttons of a mouse do the same as Back and Forward in the toolbar.
 - **Browser button in VS Code:** The button at the top right of an editor opens the file in a new tab. If a spec tab already shows the file, VS Code goes to that tab.
 

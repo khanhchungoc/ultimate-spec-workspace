@@ -3,7 +3,7 @@ import { iconSvg } from './icons.ts';
 
 /**
  * Outline of the open document: one dot per heading beside the page scrollbar. The dots show the place in
- * the document. The list of headings slides out to the left over the text on hover, click or keyboard focus.
+ * the document. The list of headings covers the dots and the text to their left on hover, click or a key.
  */
 
 /** Deepest heading in the outline. */
@@ -139,6 +139,8 @@ export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void)
   railEl.addEventListener('pointerdown', (event) => { pressedWith = event.pointerType; });
   railEl.addEventListener('click', () => {
     setOpen(pressedWith === 'mouse' ? true : !open);
+    // The list covers the button, so a key press moves the focus to the list, where the user can see it.
+    if (open && !pressedWith) (panelEl.querySelector<HTMLElement>('.is-current') ?? panelEl.querySelector<HTMLElement>('[data-heading]'))?.focus();
     pressedWith = '';
   });
   panelEl.addEventListener('click', (event) => {
