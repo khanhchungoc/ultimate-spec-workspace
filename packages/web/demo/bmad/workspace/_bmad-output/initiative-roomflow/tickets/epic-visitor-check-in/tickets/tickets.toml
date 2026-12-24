@@ -1,0 +1,13 @@
+next_id = 3
+
+[[entry]]
+id = 1
+type = "story"
+title = "Register a visitor"
+description = "A host adds a visitor with a name and a day."
+
+[[entry]]
+id = 2
+type = "story"
+title = "Notify the host on arrival"
+after = [1]

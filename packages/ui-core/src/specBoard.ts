@@ -8,6 +8,7 @@ import {
   HEADING_ID_RE, LINK_RE, MARKDOWN_RE, SPEC_LEVELS, SUFFIX_RE, WORK_KINDS, checklistOf, factsOf, headingId, levelOfWord, nameId, outlineOf,
   own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
 } from './specFile.ts';
+import { applyBmad } from './specBmad.ts';
 import { readFrameworks } from './specFrameworks.ts';
 import { backlogDirs, closedIntents, isSpecSidecar, passedStories, type PassedStory } from './specSidecars.ts';
 import { statusKey, statusText } from './specStatus.ts';
@@ -1183,6 +1184,8 @@ export function* detectSpecsInSteps(
 
   addUnits(others, intentEpics, items, intentStories);
   mergeTwice(items);
+  // After the merge: an entry of `tickets.toml` has an ID that other folders use too.
+  applyBmad(items, others.filter(({ path }) => isKept(path, setup)), sidecars);
   closeIntents(closedIntents(sidecars), items);
   markPassed(passedStories(sidecars), items);
   const all = [...items.values()].sort((a, b) => rank(a.level) - rank(b.level) || a.key.localeCompare(b.key));

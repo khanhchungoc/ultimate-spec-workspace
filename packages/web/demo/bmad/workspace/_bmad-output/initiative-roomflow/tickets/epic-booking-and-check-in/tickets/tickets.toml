@@ -1,0 +1,37 @@
+# The stories of this epic, in build order.
+next_id = 6
+
+[[entry]]
+id = 1
+type = "story"
+title = "Search available rooms"
+covers = ["E01-REQ-01"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Book a room"
+covers = ["E01-REQ-02"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Check in to a booking"
+covers = ["E01-REQ-03"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Release no-show rooms"
+covers = ["E01-REQ-03"]
+after = [3]
+
+# A planned story: it has no file yet.
+[[entry]]
+id = 5
+type = "story"
+title = "Cancel or change a booking"
+description = "An employee moves or cancels a booking, and the room is free again."
+after = [2]
