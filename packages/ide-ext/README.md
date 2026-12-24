@@ -83,7 +83,7 @@ The board reads the Markdown files you already have. It never changes them. [Try
 
 ![Selecting text and a table row, adding a note to each, and pasting them into an AI chat](https://raw.githubusercontent.com/khanhchungoc/ultimate-spec-workspace/main/docs/media/readme/05-cite-for-chat.gif)
 
-Turn on **Cite for Chat**, then point at what needs work:
+Turn on **Cite to AI**, then point at what needs work:
 
 - select a sentence,
 - click a table row,

@@ -90,6 +90,69 @@ test.describe('@web web host', () => {
     expect(errors, `Unexpected page or console errors: ${errors.join('; ')}`).toEqual([]);
   });
 
+  test('Cite to AI shows on a file, but not on the home page', async ({ page }) => {
+    const cite = page.locator('#app #sb-review-btn');
+    await expect(page.locator('#app .sb-home')).toBeVisible();
+    await expect(cite).toBeHidden();
+    await page.keyboard.press('Control+Shift+Q');
+    await expect(page.locator('#app .sb-review-tray')).toHaveCount(0);
+    await openFile(page, 'rules.md');
+    await expect(cite).toBeVisible();
+    await expect(cite).toHaveText('Cite to AI');
+    await page.locator('#app #sb-nav-back').click();
+    await expect(page.locator('#app .sb-home')).toBeVisible();
+    await expect(cite).toBeHidden();
+  });
+
+  test('the open tabs list works with the keyboard only', async ({ page }) => {
+    for (const name of ['index.md', 'rules.md', 'page.html']) {
+      await openFile(page, name);
+      await expect(page).toHaveURL(new RegExp(name));
+    }
+    await openFile(page, 'rules.md');
+    const trigger = page.locator('#app #sb-open-tabs-btn');
+    const menu = page.getByRole('menu', { name: 'Open tabs' });
+    const tab = (name: string) => menu.locator('.sb-open-tab-row', { hasText: name }).locator('.sb-open-tab-btn');
+    const focusedRow = () => page.evaluate(() => document.activeElement?.closest('.sb-open-tab-row')?.textContent ?? '');
+
+    await trigger.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(tab('rules')).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Up and Down go from tab to tab, Right and Left to the close button and back.
+    await page.keyboard.press('Home');
+    const first = await focusedRow();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator(':focus')).toHaveAccessibleName(/^Close /);
+    await page.keyboard.press('ArrowLeft');
+    expect(await focusedRow()).toBe(first);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator(':focus')).toHaveClass(/sb-open-tab-btn/);
+    expect(await focusedRow()).not.toBe(first);
+
+    // Closing a tab keeps the focus in the list.
+    const count = await menu.locator('.sb-open-tab-row').count();
+    await tab('index').focus();
+    await page.keyboard.press('Delete');
+    await expect(menu.locator('.sb-open-tab-row')).toHaveCount(count - 1);
+    await expect(tab('index')).toHaveCount(0);
+    await expect(menu.locator('.sb-open-tab-btn:focus')).toHaveCount(1);
+
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Tab leaves the list and goes on in the toolbar.
+    await page.keyboard.press('Enter');
+    await expect(tab('rules')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(menu).toHaveCount(0);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.sb-toolbar')))).toBe(true);
+  });
+
   test('File info shows the file details without an Outline', async ({ page }) => {
     await openFile(page, 'rules.md');
     await expect(page.locator('#app #sb-rp-pane-outline .sb-info-card')).toBeVisible();

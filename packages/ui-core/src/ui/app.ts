@@ -738,7 +738,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         <span class="sb-toolbar-sep" id="sb-toolbar-edit-sep" aria-hidden="true" hidden></span>
         <div class="sb-toolbar-view-tools" id="sb-toolbar-view-tools">
           <button class="sb-btn" id="sb-open-source-btn" type="button" title="Open diagram source" hidden>Open Source</button>
-          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
+          <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite to AI: collect notes to paste into the AI chat (Ctrl+Shift+Q)" hidden>${iconSvg('cite', 16)}<span>Cite to AI</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
         <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="File info and comments panel" title="Show/hide file info and comments" hidden>${iconSvg('panel-right', 16)}</button>
@@ -3532,7 +3532,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
   }
 
-  /** Cite for Chat on a plain HTML page: turns a pick inside the page into a review note draft. */
+  /** Cite to AI on a plain HTML page: turns a pick inside the page into a review note draft. */
   function addReviewNoteFromHtmlPick(pick: HtmlReviewPick) {
     if (!reviewMode || !activePath) return;
     let { startLine, endLine } = pick;
@@ -3558,7 +3558,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openReviewComposerFor(draft, pick.rect);
   }
 
-  /** Cite for Chat on a text file: a selection of lines becomes a review note draft. */
+  /** Cite to AI on a text file: a selection of lines becomes a review note draft. */
   function addReviewNoteFromCodeSelection(sel: { startLine: number; endLine: number; text: string; rect: AnchorRect }) {
     if (!reviewMode || !activePath) return;
     openReviewComposerFor(
@@ -3791,6 +3791,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const fromBoard = activePath === BOARD_VIEW_PATH ? boardScope : undefined;
     activePath = relPath;
+    // The home page has nothing to cite. A review that is already on keeps its Exit button in the notes panel.
+    reviewBtnEl.hidden = !relPath;
     // After the path changed: saving a setting draws the board again while it is the open page.
     if (relPath !== BOARD_VIEW_PATH) destroyBoardPage();
     // Now, so that the bar does not move the page after its scroll place is set.
@@ -10995,10 +10997,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rootEl.classList.toggle('sb-review-mode', on);
     reviewBtnEl.setAttribute('aria-pressed', String(on));
     const reviewLabelEl = reviewBtnEl.querySelector('span');
-    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit citing' : 'Cite for Chat';
+    if (reviewLabelEl) reviewLabelEl.textContent = on ? 'Exit citing' : 'Cite to AI';
     reviewBtnEl.title = on
       ? 'Exit citing and clear notes'
-      : 'Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
+      : 'Cite to AI: collect notes to paste into the AI chat (Ctrl+Shift+Q)';
     activeHtmlPage?.setReviewMode(on);
     activePreviewHandle?.setReviewMode?.(on);
     if (on) {
@@ -11009,7 +11011,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       reviewSnipSeq = restored?.snipSeq ?? 0;
       if (restored) reviewNotes = restored.notes;
       reviewTray = createReviewTray(document, {
-        onCopyAll: () => copyReviewNotes(`Cite for Chat (${reviewNotes.length})`),
+        onCopyAll: () => copyReviewNotes(`Cite to AI (${reviewNotes.length})`),
         onExit: () => setReviewMode(false),
         onRemove: (id) => commitReviewNotes(reviewNotes.filter((n) => n.id !== id)),
         onCopyImage: (id) => void copyReviewSnipImage(id),
@@ -14092,7 +14094,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         addReviewNoteFromSelection();
       } else if (window.getSelection()?.toString().trim()) {
         performQuote(null);
-      } else {
+      } else if (activePath) {
         setReviewMode(true);
       }
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') {

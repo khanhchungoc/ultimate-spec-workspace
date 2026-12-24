@@ -603,6 +603,30 @@ test.describe('@web spec board', () => {
     await expect.poll(listHeight).toBeLessThan(1);
     await specs.getByRole('button', { name: 'Show files' }).click();
     await expect.poll(listHeight).toBeGreaterThan(100);
+
+    // The button shows only while the pointer or the keyboard is in the section.
+    const full = specs.locator('.sb-fb-specs-full');
+    await expect(full).toHaveCSS('opacity', '1');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(900, 300);
+    await expect(full).toHaveCSS('opacity', '0');
+    await specs.hover();
+    await expect(full).toHaveCSS('opacity', '1');
+
+    // The tabs of a Git workspace stay above the section. This host has no Git, so show them here.
+    await full.click();
+    await page.locator('#app .sb-fb-view-tabs').evaluate((el) => (el.hidden = false));
+    const tabs = (await page.locator('#app .sb-fb-view-tabs').boundingBox())!;
+    expect(tabs.y + tabs.height).toBeLessThanOrEqual((await filesBar.boundingBox())!.y);
+
+    // Folded from full, a click on the empty part of the title row opens it at half.
+    await specs.locator('.sb-fb-specs-toggle').click();
+    await expect(allSpecs(page)).toBeHidden();
+    const head = (await specs.locator('.sb-fb-specs-head').boundingBox())!;
+    await page.mouse.click(head.x + head.width / 2, head.y + head.height / 2);
+    await expect(allSpecs(page)).toBeVisible();
+    await expect(filesBar).toBeHidden();
+    await expect.poll(listHeight).toBeGreaterThan(100);
     expect(errors).toEqual([]);
   });
 

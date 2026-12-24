@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The **Cite for Chat** button is now called **Cite to AI**. The home page no longer shows it, because there is nothing to cite there.
+- Specs sidebar: the **All / Changes** tabs stay visible when the specs fill the sidebar, and a click on one brings the files back. The arrow always opens the section at half of the height. A click on the empty part of the title row also opens or folds it. The button that fills the sidebar is smaller and shows when you point at the section.
+- Open tabs list: you can now close a tab with the keyboard. Press Delete, or press the right arrow to reach the close button. The focus stays in the list after a tab closes. The down arrow now starts at the current tab, and the name of the current tab is easier to read.
 - Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
 - Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.

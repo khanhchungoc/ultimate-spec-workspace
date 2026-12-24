@@ -90,6 +90,7 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     `<div class="sb-tree-scrollbar" aria-hidden="true" hidden><div class="sb-tree-scrollbar-thumb"></div></div></div>`;
   const q = <T extends HTMLElement>(selector: string) => el.querySelector(selector) as T;
   const barEl = q('.sb-fb-specs-bar');
+  const headEl = q('.sb-fb-specs-head');
   const toggleEl = q<HTMLButtonElement>('.sb-fb-specs-toggle');
   const chevronEl = q('.sb-fb-specs-chevron');
   const folderEl = q('.sb-fb-specs-folder');
@@ -157,7 +158,7 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     if (fullEl.title !== label) {
       fullEl.title = label;
       fullEl.setAttribute('aria-label', label);
-      fullEl.innerHTML = iconSvg(isFull() ? 'minimize' : 'maximize', 13);
+      fullEl.innerHTML = iconSvg(isFull() ? 'minimize' : 'maximize', 11);
     }
     statusEl.hidden = !open || view.status === null;
     const name = view.folder.split('/').pop() ?? '';
@@ -191,10 +192,19 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
   }
 
   fullEl.addEventListener('click', () => setFull(!isFull()));
-  toggleEl.addEventListener('click', () => {
+  /** Folds the section, or opens it at half of the room, also if it filled the sidebar before. */
+  function toggleOpen() {
+    const opens = !open && view.hasSpecs;
+    if (opens) setHeight(Math.round(host.available() / 2) || undefined);
     setOpen(!open);
-    host.save({ specsOpen: open });
+    host.save(opens ? { specsOpen: open, specsHeight: height } : { specsOpen: open });
     host.layout();
+  }
+
+  toggleEl.addEventListener('click', toggleOpen);
+  // The empty part of the title row does the same. The keyboard has the title button.
+  headEl.addEventListener('click', (e) => {
+    if (e.target === headEl || e.target === folderEl) toggleOpen();
   });
   allEl.addEventListener('click', () => host.showAll());
   statusEl.addEventListener('click', (e) => {

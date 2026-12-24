@@ -452,7 +452,7 @@ test('folder rows include quick-copy Markdown link button with folder tooltip an
   const dirRow = treeEl.querySelector('[data-toggle-dir="docs"]')!;
   const copyBtn = dirRow.querySelector('[data-copy-md-path="docs"]')!;
   assert.ok(copyBtn);
-  assert.equal(copyBtn.attrs.get('title'), 'Cite for Chat: copy a Markdown link to this folder');
+  assert.equal(copyBtn.attrs.get('title'), 'Cite to AI: copy a Markdown link to this folder');
 
   treeEl.fire('click', { target: copyBtn, stopPropagation() {} });
   assert.deepEqual(copied, ['[docs](docs)']);

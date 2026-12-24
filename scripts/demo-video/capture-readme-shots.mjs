@@ -351,7 +351,7 @@ const SHOTS = {
     await shot(page, '04-history', clip);
   },
 
-  // 5. Cite for Chat: notes on text and a table row, pasted and sent to the AI chat.
+  // 5. Cite to AI: notes on text and a table row, pasted and sent to the AI chat.
   async cite(page) {
     await page.click('#sb-right-panel-btn');
     await page.waitForTimeout(400);

@@ -1828,7 +1828,18 @@ test('the section folds and keeps its saved fold and height', async () => {
   toggle.fire('click');
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(h.state().specsOpen, true);
-  assert.equal(h.section.style.height, '200px');
+  const half = h.section.style.height;
+  assert.notEqual(half, '200px', 'opens at half of the room, not at the saved height');
+  assert.equal(`${h.state().specsHeight}px`, half);
+
+  // The empty part of the title row folds and opens it too, but a button in the row does not.
+  const head = h.section.querySelector('.sb-fb-specs-head')!;
+  head.fire('click', { target: head });
+  assert.equal(h.state().specsOpen, false);
+  head.fire('click', { target: toggle });
+  assert.equal(h.state().specsOpen, false);
+  head.fire('click', { target: head });
+  assert.equal(h.state().specsOpen, true);
 
   const bar = h.section.querySelector('.sb-fb-specs-bar')!;
   bar.fire('keydown', { key: 'ArrowUp' });
@@ -2047,5 +2058,16 @@ test('the section can take all of the list, saves that as "full", and stays full
   // A folded section gives the room back to the files.
   button.fire('click');
   h.section.querySelector('.sb-fb-specs-toggle')!.fire('click');
+  assert.equal(filesBar.hidden, true);
+  // It opens at half of the room, not full again.
+  h.section.querySelector('.sb-fb-specs-toggle')!.fire('click');
+  assert.equal(filesBar.hidden, true);
+  assert.equal(height(), half);
+  assert.equal(h.state().specsHeight, half);
+
+  // All and Changes bring the files back.
+  button.fire('click');
+  assert.equal(filesBar.hidden, false);
+  h.root.querySelector('.sb-fb-all-btn')!.fire('click');
   assert.equal(filesBar.hidden, true);
 });

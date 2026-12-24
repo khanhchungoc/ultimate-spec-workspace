@@ -329,7 +329,7 @@ try {
   // CITE FOR CHAT: point at text and a table row, paste into the AI chat
   // ---------------------------------------------------------------------------
   logBeat('cite');
-  await caption(page, 'Cite for Chat', 'Point at what needs work, add a note, paste it into your AI chat');
+  await caption(page, 'Cite to AI', 'Point at what needs work, add a note, paste it into your AI chat');
   await clickLocator(page, page.locator('#sb-review-btn'), 600, null, 1.6);
   const coords = await page.evaluate(() => {
     const li = Array.from(document.querySelectorAll('#sb-doc li')).find((x) => x.textContent?.includes('US-02'));

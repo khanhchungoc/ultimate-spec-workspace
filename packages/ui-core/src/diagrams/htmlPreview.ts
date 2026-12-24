@@ -1,5 +1,5 @@
 /**
- * Plain (non-diagram) HTML page preview with Cite for Chat support.
+ * Plain (non-diagram) HTML page preview with Cite to AI support.
  *
  * The file text is never modified: a preview copy is built with source-line
  * markers, rewritten local asset addresses and two injected helper scripts, then
