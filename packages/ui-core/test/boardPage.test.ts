@@ -7,7 +7,7 @@ import type { BoardPageData, BoardPageState } from '../src/ui/boardPage.ts';
 
 function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
   return {
-    key, path: key, level: 'story', id: key.replace(/\W/g, ''), title: `Title ${key}`, status: 'To Do', priority: '',
+    key, path: key, heading: null, level: 'story', id: key.replace(/\W/g, ''), title: `Title ${key}`, status: 'To Do', priority: '',
     kind: null, parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null, ...extra,
   };
 }
@@ -283,4 +283,28 @@ test('a work item shows its type as an escaped word on the card and in the list'
     assert.ok(html.includes('<span class="sb-sr-only">Type: </span>Bug</span>'));
   }
   assert.equal(render(data([item('a.md', { kind: '<b>' })])).includes('<b>'), false);
+});
+
+test('items inside a file: the heading opens, only the top item shows a change, visuals are per item', () => {
+  const file = item('b.md', { level: 'epic', id: 'EP-9' });
+  const part = item('b.md#story-11', { path: 'b.md', heading: 'story-11', parent: 'b.md' });
+  const visual = { name: 'Flow', path: null, line: 1, shown: true, source: '' };
+  const d: BoardPageData = {
+    ...data([file, part]),
+    changes: new Map([['b.md', { kind: 'changed', updating: false }]]),
+    visuals: new Map([[part.key, [visual]]]),
+  };
+  const html = render(d, { rows: { [file.key]: true } });
+  assert.equal(count(html, 'title="Updated"'), 1, 'only the file item shows the mark');
+  assert.equal(html.includes('class="sb-bp-card" data-kind'), false);
+  assert.ok(html.includes(`data-bp-visuals="${part.key}"`));
+  const dom = fakeContainer();
+  const calls: unknown[][] = [];
+  createBoardPage(dom.element as unknown as HTMLElement, d, {
+    openFile: (path, heading) => calls.push([path, heading]),
+    openVisuals: () => {}, openScope: () => {}, onSortChange: () => {}, onViewChange: () => {},
+  }, { scrollTop: 0 });
+  dom.click({ 'data-bp-open': part.key });
+  dom.click({ 'data-bp-open': file.key });
+  assert.deepEqual(calls, [['b.md', 'story-11'], ['b.md', null]]);
 });

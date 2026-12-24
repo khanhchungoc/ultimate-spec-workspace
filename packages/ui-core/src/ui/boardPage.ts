@@ -16,6 +16,7 @@ type ColumnKey = BoardColumn | 'none';
 export interface BoardPageState { query: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; scrollTop?: number }
 /** What the cards and rows show about files, by path. */
 export interface BoardPageMarks {
+  model?: SpecModel | null;
   /** Files that are new or changed. The marks are the same as in the file list. A deleted story stays for a moment. */
   changes?: ReadonlyMap<string, FileChangeState>;
   /** Wireframes, diagrams and images of each spec. */
@@ -32,9 +33,10 @@ export interface BoardPageData extends BoardPageMarks {
   view: SpecView;
 }
 export interface BoardPageHost {
-  openFile(path: string): void;
+  /** `heading` is the anchor of an item inside the file, or null. */
+  openFile(path: string, heading: string | null): void;
   /** Shows the wireframes, diagrams and images of a spec over the board. */
-  openVisuals(path: string): void;
+  openVisuals(key: string): void;
   /** Shows another item's board. */
   openScope(scope: string): void;
   onSortChange(sort: SpecSort): void;
@@ -52,6 +54,7 @@ const VIEWS = { board: { name: 'Board', icon: 'blocks' }, list: { name: 'List', 
 const PRIORITY_NAMES = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 const CLUES: Record<ParentReason, string> = {
   setup: 'your folder setup',
+  heading: 'the heading above it',
   field: 'a parent field in the file',
   label: 'a link labelled "Parent"',
   link: 'a link between the files',
@@ -72,13 +75,16 @@ function scopeNode(model: SpecModel, scope: string): SpecNode {
   return model.nodes.get(scope) ?? model.all;
 }
 
-const changeOf = (marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined =>
-  item?.path ? marks.changes?.get(item.path) : undefined;
+/** A deleted file takes all its items. Another change shows on the file's top item only. */
+function changeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
+  const change = item?.path ? marks.changes?.get(item.path) : undefined;
+  return change && (change.kind === 'deleted' || !marks.model?.unmarked.has(item!.key)) ? change : undefined;
+}
 
 /** The change of a file that the spec links to. A drawing in the text belongs to the spec itself. */
 function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChangeState | undefined {
   if (!item?.path || !marks.changes?.size) return undefined;
-  for (const { path } of marks.visuals?.get(item.path) ?? []) {
+  for (const { path } of marks.visuals?.get(item.key) ?? []) {
     const change = path ? marks.changes.get(path) : undefined;
     if (change) return change;
   }
@@ -89,11 +95,11 @@ const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
   node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
 
 function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
-  const visuals = item?.path ? marks.visuals?.get(item.path) : undefined;
+  const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
   const label = `Show ${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}: ${visuals.map((v) => v.name).join(', ')}`;
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.path!)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
 }
 
 /** The mark of the item's own file, then a dot if something below it changed. */
@@ -159,7 +165,7 @@ function idHtml(model: SpecModel, item: SpecItem): string {
   const twins = model.duplicates.get(item.key);
   const id = shortId ? `<span class="sb-bp-id" title="${escapeHtml(item.id)}">${escapeHtml(shortId)}</span>` : '';
   if (!twins) return id;
-  const folders = [...new Set(twins.map((k) => parentDir(k) || 'the workspace root'))];
+  const folders = [...new Set(twins.map((k) => parentDir(model.items.get(k)?.path ?? k) || 'the workspace root'))];
   return id + mark(iconSvg('copy', 14), `Same ID in ${folders.join(', ')}`, 'sb-bp-dup');
 }
 
@@ -448,10 +454,10 @@ export function createBoardPage(
     const rowKey = el.getAttribute('data-bp-row');
     const expand = el.getAttribute('data-bp-expand');
     if (open !== null) {
-      const path = current.model?.items.get(open)?.path;
-      if (!path || current.changes?.get(path)?.kind === 'deleted') return;
+      const item = current.model?.items.get(open);
+      if (!item?.path || current.changes?.get(item.path)?.kind === 'deleted') return;
       changed(); // Saves the scroll position for Back.
-      host.openFile(path);
+      host.openFile(item.path, item.heading);
     } else if (visuals !== null) {
       host.openVisuals(visuals);
     } else if (scope !== null) {

@@ -2,7 +2,7 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
-**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has newer decisions for items inside one file, the sidebar switch, the Outline, and the folder menu. They are not built yet.
+**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has newer decisions for the sidebar switch, the Outline, and the folder menu. Items inside one file are built. The rules are in [Items inside one file](#items-inside-one-file).
 
 ## Goal
 
@@ -320,6 +320,54 @@ Ignore letter case, spaces, hyphens, underscores, emoji, and text in brackets at
 - Put all other statuses, and stories without a status, in **Uncategorized**.
 - The progress count shows closed stories, such as "2 of 5 closed". It includes cancelled stories.
 - Signed-off means that the requirement is agreed, not that the work is delivered. For that reason, it is in Open.
+
+### Items inside one file
+
+A heading or a table row can be an item. The item opens its file at the heading.
+
+| Heading | Level |
+|---|---|
+| `Epic 1: Title` | Epic |
+| `Feature 1: Title` | Feature |
+| `Story 1.1: Title`, `User Story 1 - Title` | Story |
+| `US-001: Title`, `US-CAT-001: Title`, `US1.1: Title` | Story |
+| `Requirement 1: Title` | Story, only in `requirements.md` next to `design.md` or `tasks.md` |
+
+- A `Story` heading needs a number or an ID. Without `:` or a dash, the title must start with a capital letter.
+- A table row is a story only below a `User Stories` heading. The table needs an ID column and a title column. A row with a link to a Markdown file is not a story.
+- Headings in code blocks, comments, and quotes are not items. A heading with a placeholder title or a link to a file is not an item.
+
+**Which files can hold items.** A story file never holds items. A file holds items only if one of these is true:
+
+1. The file is an initiative, epic, or feature. Only lower levels count.
+2. The name is `stories`, `epics`, `features`, `initiatives`, `user-stories`, `backlog`, `requirements`, `spec`, or `prd`. A name that starts with `prd-` or `epic-1`, or ends with `-backlog`, `-stories`, `-epics`, or `-prd`, also counts.
+3. The file is directly in a folder with a level name, or in `backlog`, `requirements`, or `prd`.
+4. Two or more item headings each have acceptance criteria, "As a … I want …", a status, or a priority.
+
+These files hold no items:
+
+- A retrospective.
+- A file next to the file that it describes, such as `x-plan.md` next to `x.md`.
+- A file with a type that is not a level, if its name does not match rule 2.
+- A file in `guides`, `tutorials`, `how-to`, `retrospectives`, `reports`, `reviews`, `plans`, `research`, or `examples`, or with a name such as `README`, a guide, a plan, a report, a review, or a status file. This does not apply to a file that an ID or a type makes an item.
+- `x.md` next to a folder `x/` which has items. It is the whole text that was split into that folder.
+
+**Parent and the file itself.**
+
+- The parent is the heading above with a higher level. If there is none, the parent is the file, if it is an item. If not, the `Epic:` label, the folder, and the number rules apply.
+- `spec.md`, `requirements.md`, and `prd-*.md` become a feature if they hold only stories. The title is the first `#` heading without a prefix such as `Feature Specification:`, or else the folder name. The ID comes from the folder name, such as `001-login`.
+- In `intents/<date>-<name>/` (AI-DLC v2), the intent folder is an epic. A unit in `unit-of-work.md` is a feature if `unit-of-work-story-map.md` gives it a story. A story with several units stays with the epic.
+
+**Status.** Use the first source that exists: the label below the heading, then `tasks.md` of the same folder, then the checkboxes below the heading. In `tasks.md`, `[US1]` is for user story 1, and `_Requirements: 1.2_` is for requirement 1. Only stories get a status from checkboxes.
+
+**One story in two places.** A heading and a file with the same level and ID become one card. The epic must be the same, or the file has no known epic. The file gives the title, status, and click target. The heading gives the parent if the file has none. If more than one file or heading fits, both stay.
+
+**In the app.**
+
+- Only the top item of a file shows the change mark.
+- A card shows only the visuals below its own heading. A table row shows none.
+- A removed heading goes away at once. A renamed heading is a new item, so a selection of it goes back to **All specs**.
+- Two equal headings in one file give two cards. Both open the first heading.
 
 ## Evidence from real specs
 

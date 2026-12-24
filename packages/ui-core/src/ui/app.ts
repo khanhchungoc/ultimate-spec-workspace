@@ -214,6 +214,7 @@ import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
+import { headingSections } from '../specFile.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
@@ -1255,10 +1256,11 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         data,
         {
           // Same tab, so that Back returns to the board.
-          openFile: (path) => void loadFile(path),
-          openVisuals: (path) => {
-            const visuals = boardVisuals.get(path);
-            if (!visuals) return;
+          openFile: (path, heading) => void loadFile(path, heading),
+          openVisuals: (key) => {
+            const visuals = boardVisuals.get(key);
+            const path = boardModel?.items.get(key)?.path;
+            if (!visuals || !path) return;
             linkController.preview(path, visualsMarkdown(visuals));
             for (const visual of visuals) if (visual.path) fileBrowser.markSeen(visual.path);
           },
@@ -1317,9 +1319,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     boardDeleted = gone;
     if (items !== boardItems) {
       const visuals = new Map<string, SpecVisual[]>();
-      for (const { path } of items) {
-        const found = path ? findSpecVisuals(specSource.textOf(path) ?? '', path) : [];
-        if (found.length > 0) visuals.set(path!, found);
+      /** Items inside one file share its sections. */
+      const sections = new Map<string, Map<string, string>>();
+      for (const { key, path, heading, row } of items) {
+        // A table row has no section of its own.
+        if (!path || row) continue;
+        let text = specSource.textOf(path) ?? '';
+        if (heading !== null) {
+          let found = sections.get(path);
+          if (!found) sections.set(path, (found = headingSections(text)));
+          text = found.get(heading) ?? '';
+        }
+        const found = findSpecVisuals(text, path);
+        if (found.length > 0) visuals.set(key, found);
       }
       boardVisuals = visuals;
     }

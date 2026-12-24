@@ -4,7 +4,7 @@
  */
 import { extractAtxHeadings } from './markdown/headings.ts';
 import { parseFrontmatterLineMeta, readFrontmatter, splitInlineList, unquoteYamlScalar } from './markdown/frontmatter.ts';
-import { parseLocalMarkdownLink } from './markdown/linkSlicer.ts';
+import { parseLocalMarkdownLink, slugifyHeading } from './markdown/linkSlicer.ts';
 import { baseName } from './ui/fileManage.ts';
 
 /** Highest first. An item's parent is always from an earlier level. */
@@ -101,6 +101,8 @@ export interface ParsedFile {
   body: string;
   /** Filled when first needed. */
   facts?: BodyFacts;
+  outline?: Outline;
+  tasks?: TaskRefs;
 }
 
 /** Parsed files by path, so an unchanged file is not parsed again. */
@@ -291,4 +293,300 @@ export function headingId(file: ParsedFile): IdClue | null {
   if (!MAY_HAVE_HEADING_ID_RE.test(file.body)) return null;
   const match = HEADING_ID_RE.exec(factsOf(file).h1);
   return match ? { level: LEVEL_BY_WORD[words(match[1])], number: match[2] } : null;
+}
+
+// Items inside one file: headings and table rows.
+
+export const WORK_KINDS: ReadonlySet<string> = new Set(['bug', 'defect', 'spike', 'task', 'chore', 'enabler']);
+
+export interface HeadingItem {
+  level: SpecLevel;
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  kind: string | null;
+  /** The anchor that the viewer uses. For a table row, the heading above it. */
+  slug: string;
+  /** A table row has its ID here, so that its key is unique. */
+  row: string;
+  /** Index of the heading item above with a higher level. */
+  parent: number | null;
+  /** `Requirement N` counts only in some folders. */
+  requirement: boolean;
+  /** Something below the heading also shows a work item. */
+  clue: boolean;
+  /** The `Epic:` label below the heading. */
+  epic: string;
+  checked: number;
+  boxes: number;
+}
+
+export interface Outline {
+  items: HeadingItem[];
+  /** The only `#` heading names a story, so the file is that story. */
+  storyFile: boolean;
+}
+
+/** A quick test, so that most files are not read line by line. */
+const MAY_HAVE_ITEMS_RE = /^ {0,3}#{1,6}[ \t]+[^\n]{0,12}?(?:epic|feature|story|requirement|US[-\d])|^ {0,3}#{1,6}[ \t]+[^\n]{0,12}?user stories/im;
+const LEVEL_HEADING_RE = /^(epic|feature|user story|story)[ \t]+((?:[a-z]{1,8}-){0,3}\d+(?:\.\d+)*)(?![\w])(.*)$/i;
+const US_HEADING_RE = /^(US(?:-[A-Z]{1,8}){0,2}-\d+(?:\.\d+)*|US\d+(?:\.\d+)*)[ \t]*(?::|–|—| - )[ \t]*(.+)$/;
+const REQUIREMENT_RE = /^requirement[ \t]+(\d+(?:\.\d+)*)(?![\w.])(.*)$/i;
+/** Without `:` or a dash, these words start a text about an item, not its title. */
+const ABOUT_RE = /^(tasks?|context|notes|details|summary|overview|implementation|acceptance|progress|review|retrospective|status|is|and|or|to|of)\b/i;
+const SEPARATOR_RE = /^[ \t]*(?:[:–—]|-(?=\s)|\.(?=\s))[ \t]*/;
+const ACCEPTANCE_RE = /^[#>*_\s]{0,10}acceptance (criteria|scenarios)\b/i;
+const KIND_RE = /^(?:[-*+] +)?(?:\*\*)?type(?:\*\*)? ?:(?:\*\*)? *([a-z]+)\b/i;
+const PRIORITY_IN_TITLE_RE = /[([]\s*priority\s*:\s*([^)\]]{1,20})[)\]]/i;
+const ROW_ID_RE = /^(?=.{0,30}\d)[a-z0-9][\w.-]{0,30}$/i;
+
+/** The level, ID and title that a heading names, or null for a normal heading. */
+function headingItem(text: string): Pick<HeadingItem, 'level' | 'id' | 'title' | 'priority' | 'requirement'> | null {
+  let name = text.replace(/\*\*|__|~~|`/g, '').replace(/^[\p{Extended_Pictographic}\uFE0F\s*]+/u, '');
+  // A heading that is a link only points to an item in another file.
+  if (/^\[[^\]]*\]\([^)]*\)\s*$/.test(name) || /\]\([^)]*\.(md|markdown)(#[^)]*)?\)/i.test(name)) return null;
+  const priority = PRIORITY_IN_TITLE_RE.exec(name)?.[1].trim() ?? '';
+  name = name.replace(PRIORITY_IN_TITLE_RE, '').replace(/[\p{Extended_Pictographic}\uFE0F]\s*(MVP)?\s*$/u, '').trim();
+  let level: SpecLevel = 'story';
+  let id = '';
+  let title = '';
+  let requirement = false;
+  const us = US_HEADING_RE.exec(name);
+  const named = us ? null : LEVEL_HEADING_RE.exec(name);
+  const required = us || named ? null : REQUIREMENT_RE.exec(name);
+  if (us) [, id, title] = us;
+  else if (named) {
+    const word = named[1].toLowerCase();
+    level = LEVEL_BY_WORD[word];
+    id = word === 'user story' && /^\d/.test(named[2]) ? `US${named[2]}` : named[2];
+    const separator = SEPARATOR_RE.exec(named[3]);
+    title = named[3].slice(separator?.[0].length ?? 0).trim();
+    if (!separator && (!/^\s+\p{Lu}/u.test(named[3]) || ABOUT_RE.test(title))) return null;
+  } else if (required) {
+    // Kiro writes `### Requirement 1` with no title.
+    id = required[1];
+    title = required[2].replace(SEPARATOR_RE, '').trim() || name;
+    requirement = true;
+  } else return null;
+  title = title.trim();
+  if (!realValue(title) || /\{\{|^\[[^\]]*\]/.test(title)) return null;
+  return { level, id, title, priority: realValue(priority) ? priority : '', requirement };
+}
+
+interface Open {
+  index: number;
+  depth: number;
+  rank: number;
+}
+
+const cellsOf = (line: string): string[] => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+const isRule = (line: string): boolean => /^\s*\|?[ :|-]+\|?\s*$/.test(line) && line.includes('-');
+const plainCell = (cell: string): string => cell.replace(/\*\*|__|`/g, '').trim();
+
+/** The lines of the body outside code blocks, with the heading of each line. */
+function* bodyLines(body: string): Generator<{ raw: string; next: string; heading?: { depth: number; text: string } }> {
+  let fence = '';
+  const lines = stripComments(body).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+    if (mark) {
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = '';
+    } else if (!fence && raw.length <= MAX_LINE) {
+      yield { raw, next: lines[i + 1] ?? '', heading: raw.includes('#') ? extractAtxHeadings(raw)[0] : undefined };
+    }
+  }
+}
+
+function readOutline(body: string): Outline {
+  const items: HeadingItem[] = [];
+  if (!MAY_HAVE_ITEMS_RE.test(body)) return { items, storyFile: false };
+  /** Item headings whose section includes the current line. */
+  const open: Open[] = [];
+  /** The item of the latest heading, until the next heading. */
+  let direct: HeadingItem | null = null;
+  let directLabels: BodyFacts['labels'] = {};
+  let slug = '';
+  let userStories = 0;
+  let table: { id: number; title: number; status: number; priority: number } | null = null;
+  let previous = '';
+  let headings = 0;
+  let titles = 0;
+  let firstIsStory = false;
+  const closeDirect = (): void => {
+    if (!direct) return;
+    direct.status = directLabels.status ?? '';
+    direct.priority = directLabels.priority ?? direct.priority;
+    direct.epic = directLabels.epic ?? '';
+    if (direct.status || directLabels.priority) direct.clue = true;
+    direct = null;
+  };
+  for (const { raw, next, heading } of bodyLines(body)) {
+    const line = raw.trim();
+    if (heading) {
+      closeDirect();
+      table = null;
+      const { depth } = heading;
+      const found = headingItem(heading.text);
+      slug = slugifyHeading(heading.text);
+      if (depth === 1) titles++;
+      if (headings++ === 0) firstIsStory = depth === 1 && found?.level === 'story';
+      const rank = found ? SPEC_LEVELS.indexOf(found.level) : null;
+      // A heading ends the sections at its depth, except an item of a lower level: `## Story` after `## Epic`.
+      while (open.length > 0) {
+        const top = open[open.length - 1];
+        if (!(top.depth > depth || (top.depth === depth && (rank === null || rank <= top.rank)) || (rank !== null && rank <= top.rank))) break;
+        open.pop();
+      }
+      if (userStories && depth <= userStories) userStories = 0;
+      if (/^user stories\b/i.test(heading.text.replace(/[`*_]/g, '').trim())) userStories = depth;
+      if (ACCEPTANCE_RE.test(heading.text)) for (const { index } of open) items[index].clue = true;
+      if (!found) continue;
+      const parent = open.length > 0 ? open[open.length - 1].index : null;
+      direct = {
+        ...found, status: '', kind: null, slug, row: '', parent, clue: found.priority !== '', epic: '', checked: 0, boxes: 0,
+      };
+      directLabels = {};
+      open.push({ index: items.push(direct) - 1, depth, rank: rank! });
+      continue;
+    }
+    if (!line) continue;
+    if (line.startsWith('|')) {
+      if (userStories) {
+        if (isRule(next)) {
+          const names = cellsOf(line).map((cell) => plainCell(cell).toLowerCase());
+          const column = (re: RegExp): number => names.findIndex((name) => re.test(name));
+          const id = column(/^(id|story id|us id|story #|#|key)$/);
+          const title = column(/^(title|story|user story|name|summary|description)$/);
+          table = id >= 0 && title >= 0 ? { id, title, status: column(/^status$/), priority: column(/^priority$/) } : null;
+        } else if (table && !isRule(line)) {
+          const cells = cellsOf(line);
+          const at = (column: number): string => (column < 0 ? '' : plainCell(cells[column] ?? ''));
+          const id = at(table.id);
+          const title = at(table.title);
+          // A row with a link to a file points to a story in that file.
+          if (ROW_ID_RE.test(id) && realValue(title) && !/\.(md|markdown)\b/i.test(line)) {
+            const parent = open.length > 0 ? open[open.length - 1].index : null;
+            const value = (column: number): string => (realValue(at(column)) ? at(column) : '');
+            items.push({
+              level: 'story', id, title, status: value(table.status), priority: value(table.priority), kind: null, slug,
+              row: id, parent, requirement: false, clue: table.status >= 0 || table.priority >= 0, epic: '', checked: 0, boxes: 0,
+            });
+          }
+        }
+      }
+    } else table = null;
+    if (open.length === 0) continue;
+    if (ACCEPTANCE_RE.test(line)) for (const { index } of open) items[index].clue = true;
+    if (/want/i.test(line) && AS_A_RE.test(`${previous} ${line}`.replace(/[*_]/g, ''))) {
+      for (const { index } of open) items[index].clue = true;
+    }
+    previous = line;
+    const box = raw.includes('[') ? BOX_RE.exec(raw) : null;
+    if (box) {
+      for (const { index } of open) {
+        items[index].boxes++;
+        if (box[1] !== ' ') items[index].checked++;
+      }
+    }
+    if (direct && !/^( {4}|\t)/.test(raw) && line.includes(':')) {
+      readLabels(line, next, directLabels);
+      const kind = KIND_RE.exec(line)?.[1].toLowerCase();
+      if (kind && WORK_KINDS.has(kind) && direct.level === 'story') direct.kind = kind;
+    } else if (direct && line.startsWith('|')) readLabels(line, next, directLabels);
+  }
+  closeDirect();
+  return { items, storyFile: firstIsStory && titles === 1 };
+}
+
+export const outlineOf = (file: ParsedFile): Outline => (file.outline ??= readOutline(file.body));
+
+export interface Boxes {
+  checked: number;
+  boxes: number;
+}
+
+export interface TaskRefs {
+  /** Checkboxes by story number (`[US1]`, Spec Kit) and by requirement number (`_Requirements: 1.2_`, Kiro). */
+  story: Map<number, Boxes>;
+  requirement: Map<number, Boxes>;
+}
+
+const TASK_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX~-])\]/;
+
+function readTasks(body: string): TaskRefs {
+  const refs: TaskRefs = { story: new Map(), requirement: new Map() };
+  let box: { state: string; story: Set<number>; requirement: Set<number> } | null = null;
+  const end = (): void => {
+    if (!box) return;
+    for (const kind of ['story', 'requirement'] as const) {
+      for (const number of box[kind]) {
+        const found = refs[kind].get(number) ?? { checked: 0, boxes: 0 };
+        found.boxes++;
+        if (box.state === 'x' || box.state === 'X') found.checked++;
+        // Started tasks make the story "some done".
+        else if (box.state !== ' ') found.checked += 0.5;
+        refs[kind].set(number, found);
+      }
+    }
+    box = null;
+  };
+  for (const { raw, heading } of bodyLines(body)) {
+    const task = TASK_RE.exec(raw);
+    if (task || heading) end();
+    if (task) box = { state: task[1], story: new Set(), requirement: new Set() };
+    if (!box) continue;
+    if (raw.includes('[US')) for (const match of raw.matchAll(/\[US(\d+)\]/g)) box.story.add(Number(match[1]));
+    const list = /requirements?\s*:(.*)/i.exec(raw)?.[1];
+    if (list) for (const match of list.matchAll(/(?<![\w.])(\d+)(?:\.\d+)*/g)) box.requirement.add(Number(match[1]));
+  }
+  end();
+  return refs;
+}
+
+export const tasksOf = (file: ParsedFile): TaskRefs => (file.tasks ??= readTasks(file.body));
+
+/** AI-DLC: the rows of a table as cells, with the slug of the heading above. */
+export function tableRows(body: string): { slug: string; cells: string[] }[] {
+  const rows: { slug: string; cells: string[] }[] = [];
+  let slug = '';
+  for (const { raw, next, heading } of bodyLines(body)) {
+    if (heading) slug = slugifyHeading(heading.text);
+    else if (raw.trim().startsWith('|') && !isRule(raw) && !isRule(next)) rows.push({ slug, cells: cellsOf(raw).map(plainCell) });
+  }
+  return rows;
+}
+
+/** The text below each heading, by its anchor. The first heading of equal anchors wins, as in the viewer. */
+export function headingSections(markdown: string): Map<string, string> {
+  const lines = markdown.split(/\r?\n/);
+  const sections = new Map<string, string>();
+  const open: { slug: string; depth: number; from: number }[] = [];
+  const close = (depth: number, to: number): void => {
+    while (open.length > 0 && open[open.length - 1].depth >= depth) {
+      const { slug, from } = open.pop()!;
+      sections.set(slug, lines.slice(from, to).join('\n'));
+    }
+  };
+  let fence = '';
+  const seen = new Set<string>();
+  for (let i = 0; i < lines.length; i++) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i])?.[1];
+    if (mark) {
+      if (!fence) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = '';
+    }
+    if (fence || mark || !lines[i].includes('#')) continue;
+    const heading = extractAtxHeadings(lines[i])[0];
+    if (!heading) continue;
+    close(heading.depth, i);
+    const slug = slugifyHeading(heading.text);
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    open.push({ slug, depth: heading.depth, from: i });
+  }
+  close(1, lines.length);
+  return sections;
 }

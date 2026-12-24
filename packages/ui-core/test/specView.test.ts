@@ -173,3 +173,38 @@ test('deleted specs: only files that are gone, and not files that moved', () => 
   assert.deepEqual(titles(early), ['Story 1', 'Story 2', 'Story 3']);
   assert.deepEqual(titles(findDeletedSpecs([...detectSpecs([epic]), ...early], now, files)), ['Story 1']);
 });
+
+const backlog = (body: string): SpecFile => ({ path: 'docs/epics/x.md', text: `# Epic 1: X\n${body}` });
+const STORIES = '## Story 1.1: A\n## Story 1.2: B\n';
+
+test('items inside a file: one change mark, on the top item; no duplicate IDs across files', () => {
+  const m = model(backlog(STORIES));
+  assert.deepEqual([...m.unmarked].sort(), ['docs/epics/x.md#story-11-a', 'docs/epics/x.md#story-12-b']);
+  // Without a file item, the first item of the highest level has it.
+  const two = model({ path: 'docs/backlog.md', text: '## Story 2.1: B\n## Story 1.1: A\n' });
+  assert.deepEqual([...two.unmarked], ['docs/backlog.md#story-11-a']);
+  const spec = (n: number): SpecFile => ({ path: `specs/00${n}-a/spec.md`, text: '### User Story 1 - A\n' });
+  assert.equal(model(spec(1), spec(2)).duplicates.size, 0);
+  assert.equal(model(backlog('## Story 1.1: A\n## Story 1.1: B\n')).duplicates.size, 2);
+});
+
+test('a renamed or removed heading does not fade; a deleted file does', () => {
+  const before = detectSpecs([backlog(STORIES)]);
+  const renamed = detectSpecs([backlog('## Story 1.1: Renamed\n## Story 1.2: B\n')]);
+  assert.deepEqual(findDeletedSpecs(before, renamed, new Set(['docs/epics/x.md'])), []);
+  assert.equal(findDeletedSpecs(before, [], new Set()).length, 3);
+  // A renamed heading is a new key, so its old scope is gone and the board shows all specs.
+  assert.equal(buildSpecModel(renamed).nodes.has('docs/epics/x.md#story-11-a'), false);
+});
+
+test('tree rows of items inside a file open the file at the heading; folders and icons use the path', () => {
+  const found = detectSpecs([backlog(STORIES)]);
+  const [all] = buildSpecTree(buildSpecModel(found));
+  const [top] = buildSpecTree(buildSpecModel(found)).slice(1);
+  const row = (top.children as typeof all[])[0];
+  assert.deepEqual([row.spec.target, row.spec.heading], [{ path: 'docs/epics/x.md', isDir: false }, 'story-11-a']);
+  assert.ok(specRowAttrs(row.spec).includes('data-spec-path="docs/epics/x.md" data-spec-heading="story-11-a"'));
+  assert.equal(specIconLevels(found).get('docs/epics/x.md'), 'epic');
+  assert.equal(specIconLevels(found).size, 2);
+  assert.deepEqual([...specFolders(found).keys()], []);
+});
