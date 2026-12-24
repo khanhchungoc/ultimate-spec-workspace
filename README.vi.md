@@ -71,9 +71,9 @@ Khi bạn di chuyển hoặc đổi tên một đặc tả, các liên kết đ�
 
 ## Xem epic và story trên một bảng
 
-![Chuyển danh sách tệp sang Specs, mở một epic dưới dạng bảng, chuyển sang dạng danh sách và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
+![Mở một epic từ mục Specs dưới dạng bảng, chuyển sang dạng danh sách và mở một story từ thẻ của nó](docs/media/readme/04-board.gif)
 
-Nếu thư mục của bạn có epic, feature hoặc user story, nút chuyển **Files / Specs** sẽ xuất hiện phía trên danh sách tệp. **Specs** hiển thị chúng dưới dạng cây, kèm số story đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
+Nếu thư mục của bạn có epic, feature hoặc user story, mục **Specs** bên dưới danh sách tệp sẽ hiển thị chúng dưới dạng cây. Trỏ vào một epic để xem bao nhiêu story của nó đã đóng. Nhấn vào một epic để xem các story trong ba cột: Open, In progress và Closed. Chọn **List** để xem các story đó theo hàng, kèm trạng thái, độ ưu tiên và tiến độ.
 
 Bảng đọc các tệp Markdown bạn đã có và không bao giờ thay đổi chúng. [Dùng thử với đặc tả mẫu](https://khanhchungoc.github.io/ultimate-spec-workspace/demo/).
 

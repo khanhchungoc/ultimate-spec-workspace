@@ -395,8 +395,8 @@ const CLIPS = {
     size: WIDE,
     url: WEB_DEMO,
     async play(s) {
-      await s.say('Switch the file list to Specs');
-      await s.click(s.page.getByRole('button', { name: 'Specs', exact: true }), 1500);
+      await s.say('The Specs section lists your epics and stories');
+      await s.hover('.sb-fb-specs-toggle', 1500);
       s.mark();
       await s.say('See every epic and story by status');
       await s.click(s.page.locator('.sb-tree-item[data-spec-key]', { hasText: 'Room Booking' }).locator('.sb-tree-item-label'), 2600);
