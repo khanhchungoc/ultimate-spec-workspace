@@ -7,6 +7,7 @@
 - Spec board: the folder items of a card or an epic now show all files at once, without a **Show all** button.
 - Spec board: the board of an initiative, epic or feature now shows its path in the title line, such as **All specs › Epic › Feature**. Click a part to go back to it. The ID is now next to the title, and the folder items are next to the visuals.
 - Spec board: when you point at a card, a row or the title, a copy button shows. It copies the path from the workspace folder. The title no longer has an icon next to it, but changes color on hover to show that it opens the file.
+- Spec board: all arrows now show the hand cursor, and the arrow of a row has no background on hover.
 - The **Cite for Chat** button is now called **Cite to AI**. The home page no longer shows it, because there is nothing to cite there.
 - Specs sidebar: the **All / Changes** tabs stay visible when the specs fill the sidebar, and a click on one brings the files back. The arrow always opens the section at half of the height. A click on the empty part of the title row also opens or folds it. The button that fills the sidebar is smaller and shows when you point at the section.
 - Open tabs list: you can now close a tab with the keyboard. Press Delete, or press the right arrow to reach the close button. The focus stays in the list after a tab closes. The down arrow now starts at the current tab, and the name of the current tab is easier to read.

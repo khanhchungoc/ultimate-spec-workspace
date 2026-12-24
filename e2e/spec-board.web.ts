@@ -88,6 +88,8 @@ test.describe('@web spec board', () => {
     const arrow = page.getByRole('button', { name: 'Stories in Reports and exports' });
     await expect(arrow).toHaveAttribute('aria-expanded', 'true');
     const head = heads.filter({ hasText: 'Reports and exports' });
+    // The hand shows on the arrow itself, not only around it.
+    await expect(arrow.locator('svg')).toHaveCSS('cursor', 'pointer');
     const middle = async () => ({ x: (await head.boundingBox())!.width * 0.6, y: 20 });
     await head.click({ position: await middle() });
     await expect(arrow).toHaveAttribute('aria-expanded', 'false');
