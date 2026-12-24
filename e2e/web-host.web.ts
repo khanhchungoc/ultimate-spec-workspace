@@ -11,7 +11,20 @@ const FIXTURES: Record<string, string> = {
   'form.pdf':
     '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
     '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF',
+  'text.pdf': textPdf(0),
+  'rotated.pdf': textPdf(90),
 };
+
+/** A one-page PDF with two lines of text. */
+function textPdf(rotate: number): string {
+  const content = 'BT /F1 20 Tf 20 60 Td (Hello PDF text) Tj 0 -30 Td (Second line) Tj ET';
+  return (
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n' +
+    `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Rotate ${rotate}/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
+    `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj\n` +
+    '5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Size 6/Root 1 0 R>>\n%%EOF'
+  );
+}
 
 /** Fills a private browser folder (OPFS) and hands it to the app in place of the folder picker. */
 async function openFolder(page: Page): Promise<void> {
@@ -172,6 +185,49 @@ test.describe('@web web host', () => {
     const docWidth = (await page.locator('#app #sb-doc').boundingBox())!.width;
     expect((await canvas.boundingBox())!.width).toBeCloseTo(docWidth, 0);
     expect(workerUrls.filter((url) => url.startsWith('blob:'))).toHaveLength(1);
+  });
+
+  test('selects and copies PDF text that stays over the drawing when the panel changes width', async ({ page }) => {
+    await openFile(page, 'text.pdf');
+    const canvas = page.locator('#app .sb-pdf-canvas');
+    const line = page.locator('#app .textLayer span', { hasText: 'Hello PDF text' });
+    // The first line starts at 20 of 200 points from the left; its baseline is 40 of 100 points from the top.
+    const expectOverDrawing = async () => {
+      await expect
+        .poll(async () => {
+          const [c, l] = [(await canvas.boundingBox())!, (await line.boundingBox())!];
+          const left = Math.abs((l.x - c.x) / c.width - 0.1);
+          const baselineInside = l.y < c.y + c.height * 0.4 && l.y + l.height > c.y + c.height * 0.38;
+          return left < 0.01 && baselineInside && Math.abs(l.height / c.height - 0.2) < 0.03;
+        })
+        .toBe(true);
+    };
+    await expectOverDrawing();
+    await page.setViewportSize({ width: 800, height: 720 });
+    await expectOverDrawing();
+
+    const box = (await line.boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => getSelection()!.toString())).toBe('Hello PDF text');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('Control+c');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Hello PDF text');
+  });
+
+  test('puts the text of a rotated PDF page over its drawing', async ({ page }) => {
+    await openFile(page, 'rotated.pdf');
+    const line = page.locator('#app .textLayer span', { hasText: 'Hello PDF text' });
+    await expect(line).toBeVisible();
+    const c = (await page.locator('#app .sb-pdf-canvas').boundingBox())!;
+    const l = (await line.boundingBox())!;
+    // Turned a quarter clockwise, the text runs down from 20 of 200 points, 60 of 100 points from the left.
+    expect(l.height).toBeGreaterThan(l.width);
+    expect((l.y - c.y) / c.height).toBeCloseTo(0.1, 1);
+    expect(l.x).toBeLessThan(c.x + c.width * 0.62);
+    expect(l.x + l.width).toBeGreaterThan(c.x + c.width * 0.6);
   });
 
   test('runs an HTML page’s own script in the preview', async ({ page }) => {

@@ -8,6 +8,7 @@
 - Specs sidebar: a click on an item now also goes into its folder in the file list above.
 - Spec board: a card now says "3 visuals" in words, in place of the picture icon. The number now includes linked Markdown files with ASCII wireframes. A click shows those wireframes in the preview sheet.
 - Word files (`.docx`) now look like they do in Word: pages with their size and margins, headers, footers, page numbers, fonts, numbered lists, tables and pictures next to the text. Pictures from Visio and Excel (EMF and WMF), grouped pictures and text boxes now show. A chart or picture that has no preview shows a note in its place.
+- PDF preview: you can now select and copy text. A scanned PDF that holds only pictures has no text to select.
 - The side panel now touches the toolbar, the right edge and the bottom of the window. In a narrow window it starts closed, and Esc or a click on the page closes it. All buttons that are switched on have the same look.
 - Sidebar: the file list has normal file and folder icons again. Only the Specs section shows the icons of epics, features and stories. The icon of an epic is a lightning bolt.
 - Text inside custom tags is now readable. Plan files from tools such as GSD wrap their text in tags like `<objective>` and `<task type="auto">`, and before, only the front matter showed. The tag name shows as a quiet label. A click on the text opens its source, so the tags stay as they are. HTML comments, scripts, styles and embedded frames stay hidden.
