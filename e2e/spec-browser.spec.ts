@@ -625,6 +625,39 @@ test.describe('Ultimate Spec Browser E2E', () => {
     await expect(page.locator(`${HOST_SELECTOR} .sb-bp-card`, { hasText: 'US-3' }).locator('.sb-bp-visuals .sb-tree-change')).toHaveAttribute('title', 'Updated');
   });
 
+  test('@viewer the board shows saved specs before it reads the files, then adds the visuals', async ({ page }) => {
+    await page.route('**/demoMain.ts*', async (route) => {
+      const response = await route.fetch();
+      const setup = `
+        const path = 'stories/us-1.us.md';
+        const story = { key: path, path, heading: null, level: 'story', kind: null, id: 'US-1', title: 'Saved story', status: 'Draft', priority: '', parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null };
+        files.set(path, { modifiedAt: '2026-12-01T00:00:00Z', content: '---\\nid: US-1\\nstatus: Draft\\n---\\n# Saved story\\n\\n[Screen](../pages/screen.html)' });
+        const host = window.__HOST__ = { reads: 0, refreshed: 0, openBoard: [] };
+        const mayRead = new Promise((resolve) => { host.allowReads = resolve; });
+        adapter.readMarkdownFiles = async (paths) => { host.reads++; await mayRead; return paths.map((path) => ({ path, text: files.get(path)?.content ?? '' })); };
+        adapter.savedSpecs = { load: async () => ({ items: [story], clues: [], unread: [] }), save: async () => {} };
+        adapter.refreshFiles = async () => { host.refreshed++; };
+        adapter.onOpenBoard = (cb) => host.openBoard.push(cb);
+        mountSpecBrowser(editorHost, adapter);`;
+      const body = (await response.text()).replace('mountSpecBrowser(editorHost, adapter);', () => setup);
+      await route.fulfill({ response, body });
+    });
+    type Host = { reads: number; refreshed: number; allowReads(): void; openBoard: ((scope: string) => void)[] };
+    const host = <T>(run: (h: Host) => T) => page.evaluate(`(${run})(window.__HOST__)`) as Promise<T>;
+    await page.goto('/');
+    await expect(page.locator(`${HOST_SELECTOR} .sb-doc h1`).first()).toBeVisible();
+    expect(await host((h) => h.reads), 'an open file needs only the saved specs').toBe(0);
+    await host((h) => h.openBoard.forEach((cb) => cb('')));
+    const card = page.locator(`${HOST_SELECTOR} .sb-bp-card`);
+    await expect(card).toContainText('Saved story');
+    await expect(card.locator('.sb-bp-visuals')).toHaveCount(0);
+    await host((h) => h.allowReads());
+    await expect(card.locator('.sb-bp-visuals')).toHaveCount(1);
+    await page.locator('#sb-settings-btn').click();
+    await page.locator('#sb-nav-reload').click();
+    await expect.poll(() => host((h) => h.refreshed), { message: 'Reload reads the real files' }).toBe(1);
+  });
+
   test('@viewer @editor a JSON file changed on disk during unsaved edits asks what to keep', async ({ page }) => {
     const jsonPath = 'specs/global.json';
     const original = '{\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "d": 4\n}\n';
