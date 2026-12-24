@@ -193,8 +193,11 @@
 .sb-bp-line > .sb-bp-bar { align-items: stretch; flex: 0 1 100px; gap: var(--space-2); }
 .sb-bp-line > .sb-bp-stage { margin-left: 0; }
 
-@container (max-width: 720px) {
+@container (max-width: 560px) {
   .sb-bp-cols { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 720px) {
   .sb-bp-find { order: 1; flex-basis: 100%; }
   .sb-bp-wide,
   .sb-bp-edge { display: none; }
