@@ -279,13 +279,13 @@ test.describe('@web spec board', () => {
     const about = page.locator('.sb-bp-about');
     await page.locator('[data-spec-key="epics/room-booking/room-booking.epic.md"]').click();
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
-    // Only a heading below the fields, so there is an icon but no summary.
+    // Only a heading below the fields, so there is a button but no summary.
     await expect(about.locator('.sb-bp-summary')).toHaveCount(0);
     await expect(about).toHaveCount(1);
 
     await page.locator('[data-spec-key]', { hasText: 'Parking' }).first().click();
     await expect(about.locator('.sb-bp-summary')).toHaveText('Drivers find a free space.');
-    const button = page.getByRole('button', { name: 'Show the text of Parking' });
+    const button = about.getByRole('button', { name: 'Read full spec' });
     await button.click();
     const sheet = page.getByRole('dialog');
     await expect(sheet).toContainText('Text of the story.');
@@ -410,7 +410,8 @@ test.describe('@web spec board', () => {
     await outline.getByRole('button', { name: 'Heading 59' }).click();
     await page.mouse.move(400, 400);
     await expect(outline.locator('.sb-dots-rail')).toHaveAttribute('aria-expanded', 'false');
-    await list.evaluate((el) => { el.scrollTop = 0; });
+    // The list is hidden now, so a search by role needs to include hidden elements.
+    await outline.getByRole('list', { includeHidden: true }).evaluate((el) => { el.scrollTop = 0; });
     await outline.locator('.sb-dots-rail').hover();
     await expect(outline.locator('[aria-current="location"]')).toBeInViewport({ ratio: 1 });
   });

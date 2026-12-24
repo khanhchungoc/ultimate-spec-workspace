@@ -218,7 +218,7 @@ import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading 
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
-import { specSummary } from '../specSummary.ts';
+import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
 import { ALL_SPECS, BOARD_VIEW_PATH, buildSpecModel, findDeletedSpecs, specFilePath, type SpecModel } from '../specView.ts';
 import { specFolders } from './specTree.ts';
@@ -1247,8 +1247,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     return boardChanges;
   }
 
-  /** The summary of the item on the board. Null for a group, a folder, a table row, or an item without text. */
-  function boardAbout(): { summary: string } | null {
+  /** The summary and metadata of the item on the board. Null for a group, a folder, a table row, or an item without text. */
+  function boardAbout(): { summary: string; facts: SpecFact[] } | null {
     const item = boardModel?.items.get(boardScope);
     if (!item?.path || item.row || boardDeleted.includes(item)) return null;
     const text = specSource?.textOf(item.path) ?? '';
@@ -1259,7 +1259,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     for (const other of boardModel!.items.values()) {
       if (other.path === item.path && other !== item && other.heading !== null && !other.row) inside.add(other.heading);
     }
-    return { summary: specSummary(own, inside) };
+    // The fields of a file are about the whole file, not about an item inside it.
+    return { summary: specSummary(own, inside), facts: item.heading === null ? specFacts(own) : [] };
   }
 
   function renderBoardView() {

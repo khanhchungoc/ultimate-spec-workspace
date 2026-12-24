@@ -5,8 +5,8 @@ import { slugifyHeading } from './markdown/linkSlicer.ts';
 import { plainText } from './markdown/specVisuals.ts';
 import { Fields, realValue, stripComments } from './specFile.ts';
 
-/** The page shows two lines, so more text only costs screen reader time. */
-const MAX_LENGTH = 400;
+/** The page shows three lines, so more text only costs screen reader time. */
+const MAX_LENGTH = 500;
 /** "Overview", "1. Epic goal" and the like. */
 const PURPOSE_RE = /^(?:[\d.]+\s+)?(?:(?:epic|feature|initiative|executive|product|project|business)\s+)?(?:summary|overview|introduction|description|goals?|objectives?|purpose)$/i;
 /** `**Status**: Draft`, `**Goal:** Text` or `Milestone: Text`. */
@@ -102,4 +102,30 @@ export function specSummary(markdown: string, inside: ReadonlySet<string> = new 
   }
   end();
   return cut(purpose || first);
+}
+
+export interface SpecFact {
+  name: string;
+  value: string;
+}
+
+/** The fields worth a place above the board, by the first name that has a value. The page already shows ID, status and priority. */
+const FACTS: readonly [name: string, ...keys: string[]][] = [
+  ['Owner', 'owner', 'assignee', 'assignees'],
+  ['Author', 'author', 'createdby'],
+  ['Due', 'duedate', 'due', 'targetdate', 'deadline'],
+  ['Milestone', 'milestone', 'release', 'sprint', 'iteration'],
+  ['Points', 'storypoints', 'points', 'estimate'],
+  ['Approval', 'approvalstatus', 'clientapprovalstatus', 'approval'],
+  ['Updated', 'updatedat', 'updated', 'updateddate', 'lastupdated', 'modified', 'timestamp'],
+  ['Tags', 'tags', 'labels'],
+];
+
+/** The metadata of a file that helps to know what it is about. A time shows only its date. */
+export function specFacts(markdown: string): SpecFact[] {
+  const fields = new Fields(markdown);
+  return FACTS.flatMap(([name, ...keys]) => {
+    const value = fields.list(...keys).join(', ').replace(/^(\d{4}-\d\d-\d\d)[T ][\d:.]+.*$/, '$1');
+    return value ? [{ name, value }] : [];
+  });
 }

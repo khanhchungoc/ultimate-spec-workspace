@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { specSummary } from '../src/specSummary.ts';
+import { specFacts, specSummary } from '../src/specSummary.ts';
 
 test('a field wins, then a section or label about the purpose, then the first paragraph', () => {
   const body = '# Rooms\n\nFirst text.\n\n## 1. Epic Goal\n\nBook a **room**\nin [one step](a.md).\n';
@@ -32,5 +32,11 @@ test('the text of a story inside the file is not the summary of its epic', () =>
 
 test('a long text is cut between words', () => {
   const text = specSummary(`# A\n\n${'word '.repeat(200)}\n`);
-  assert.ok(text.length <= 401 && text.endsWith('word…'));
+  assert.ok(text.length <= 501 && text.endsWith('word…'));
+});
+
+test('facts come from known fields, also below `metadata`, and leave out empty ones', () => {
+  const text = '---\ncreated-by: "BA Agent"\nupdated-at: "2026-12-15T06:33:03Z"\ntags: [BA, mobile]\ncustom: x\nmetadata:\n  due-date: "N/A"\n  story-points: 3\n---\n# A\n';
+  assert.deepEqual(specFacts(text).map(({ name, value }) => `${name}: ${value}`), ['Author: BA Agent', 'Points: 3', 'Updated: 2026-12-15', 'Tags: BA, mobile']);
+  assert.deepEqual(specFacts('# A\n'), []);
 });

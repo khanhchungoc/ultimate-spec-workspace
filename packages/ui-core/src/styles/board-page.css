@@ -32,13 +32,17 @@
 /* Open is lighter in bars than its icon. */
 .sb-bp-bar i.sb-bp-open { background: color-mix(in srgb, var(--sb-spec-open) 40%, var(--sb-bg)); }
 
-/* What the item is about: two lines at most. A click shows the whole text. */
-.sb-bp .sb-bp-about { position: relative; display: inline-flex; align-items: flex-end; gap: var(--space-8); max-width: 100%; padding: var(--space-2) var(--space-6); border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1.5; }
-.sb-bp .sb-bp-head > .sb-bp-about { margin: 0 calc(-1 * var(--space-6)) var(--space-12); }
-.sb-bp .sb-bp-about:hover { background: var(--sb-action-hover); }
-.sb-bp-about > svg { margin-bottom: 0.15em; color: var(--sb-muted); }
-.sb-bp-about:hover > svg { color: var(--sb-link); }
-.sb-bp-summary { min-width: 0; max-width: 80ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* What the item is about: three lines of summary, a line of metadata and a line of buttons. */
+.sb-bp-about { display: grid; gap: var(--space-8); margin-bottom: var(--space-16); padding: var(--space-10) var(--space-12); border: 1px solid var(--sb-border); border-radius: var(--radius-md); background: var(--sb-surface); color: var(--sb-surface-fg); font-size: var(--text-md); line-height: 1.5; }
+.sb-bp-summary { max-width: 90ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.sb-bp .sb-bp-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-16); margin: 0; font-size: var(--text-sm); }
+.sb-bp-facts > div { display: flex; gap: var(--space-6); min-width: 0; }
+.sb-bp-facts dt { flex: none; color: var(--sb-muted); font-weight: var(--weight-regular); }
+.sb-bp .sb-bp-facts dd { min-width: 0; max-width: 32ch; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-bp-about-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+/* Only the buttons: no box. */
+.sb-bp-about.is-bare { padding: 0; border: 0; background: none; }
+.sb-bp-show > .sb-tree-change { margin: 0; padding: 0; }
 
 /* Search and sort */
 .sb-bp-tools .sb-seg-btn { height: 28px; padding: 0 var(--space-10); font-size: var(--text-sm); }
@@ -93,7 +97,7 @@
 .sb-bp-item:has(> .sb-bp-change > [data-kind="deleted"]) > .sb-bp-name { text-decoration: line-through; }
 .sb-bp.is-clearing .sb-bp-card[data-kind="deleted"] { opacity: 0; }
 /* Wireframes, diagrams and images of the spec. */
-.sb-bp .sb-bp-visuals { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin: calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); }
+.sb-bp .sb-bp-visuals { display: inline-flex; flex: none; align-items: center; gap: var(--space-4); margin: calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm); color: var(--sb-muted); font-size: var(--text-sm); white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
 .sb-bp .sb-bp-visuals:hover { background: var(--sb-action-hover); color: var(--sb-link); }
 .sb-bp-visuals > .sb-tree-change { margin: 0; padding: 0; }
 .sb-bp-meta,
@@ -161,7 +165,7 @@
 
 @media (pointer: coarse) {
   .sb-bp input { min-height: 44px; font-size: var(--text-xl); }
-  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-bp-about, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
+  .sb-bp :is(.sb-bp-crumb, .sb-bp-title, .sb-bp-more, .sb-bp-twist, .sb-bp-name, .sb-bp-visuals, .sb-btn, .sb-seg-btn, .sb-bp-cover) { min-height: 44px; min-width: 44px; }
   .sb-bp .sb-bp-ref { display: inline-block; min-height: 44px; min-width: 44px; }
 }
 

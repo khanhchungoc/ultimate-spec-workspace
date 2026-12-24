@@ -3,6 +3,7 @@ import { escapeHtml } from '../markdown/escapeHtml.ts';
 import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
+import type { SpecFact } from '../specSummary.ts';
 import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
 import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecView } from '../specView.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
@@ -33,7 +34,7 @@ export interface BoardPageData extends BoardPageMarks {
   sort: SpecSort;
   view: SpecView;
   /** What the item of this board is about. Null if it has no text of its own. It changes only with the model or the scope. */
-  about?: { summary: string } | null;
+  about?: { summary: string; facts: readonly SpecFact[] } | null;
 }
 export interface BoardPageHost {
   /** `heading` is the anchor of an item inside the file, or null. */
@@ -107,12 +108,14 @@ function visualChangeOf(marks: BoardPageMarks, item: SpecItem | null): FileChang
 const hasChangeBelow = (marks: BoardPageMarks, node: SpecNode): boolean =>
   node.children.some((child) => changeOf(marks, child.item) || visualChangeOf(marks, child.item) || hasChangeBelow(marks, child));
 
-function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
+/** Underlined words on a card or row, a normal button above the board. */
+function visualsHtml(marks: BoardPageMarks, item: SpecItem | null, asButton = false): string {
   const visuals = item ? marks.visuals?.get(item.key) : undefined;
   if (!visuals?.length) return '';
-  const label = `Show ${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}: ${visuals.map((v) => v.name).join(', ')}`;
+  const count = `${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}`;
+  const label = `Show ${count}: ${visuals.map((v) => v.name).join(', ')}`;
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('image', 14)}<span aria-hidden="true">${visuals.length}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="${asButton ? 'sb-btn sb-bp-show' : 'sb-bp-visuals'}${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}"><span aria-hidden="true">${asButton ? `Show ${count}` : count}</span>${hidden(label)}${change.html}</button>`;
 }
 
 /** The mark of the item's own file, then a dot if something below it changed. */
@@ -134,12 +137,19 @@ function progressHtml(model: SpecModel, node: SpecNode): string {
   return `<span class="sb-bp-bar" aria-hidden="true">${parts}</span><span>${node.closed} of ${node.stories.length} closed</span>`;
 }
 
-/** The summary, at most two lines. It is a button that shows the whole text. Without a summary, only the icon. */
-function aboutHtml(node: SpecNode, about: BoardPageData['about']): string {
-  if (!about || !node.item) return '';
-  const label = `Show the text of ${node.title}`;
-  const text = about.summary ? `<span class="sb-bp-summary">${escapeHtml(about.summary)}</span>` : '';
-  return `<button type="button" class="sb-bp-about" data-bp-preview="${escapeHtml(node.item.key)}" title="${escapeHtml(label)}">${text}${iconSvg('eye', 16)}${hidden(text ? ` ${label}` : label)}</button>`;
+/** What the item is about, in five rows at most: the summary, its metadata, and buttons for the whole text and the visuals. */
+function aboutHtml(node: SpecNode, marks: BoardPageMarks, about: BoardPageData['about']): string {
+  const { item } = node;
+  if (!about || !item) return '';
+  const summary = about.summary ? `<p class="sb-bp-summary">${escapeHtml(about.summary)}</p>` : '';
+  const facts = about.facts
+    .map(({ name, value }) => `<div title="${escapeHtml(`${name}: ${value}`)}"><dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .join('');
+  return (
+    `<div class="sb-bp-about${summary || facts ? '' : ' is-bare'}">${summary}${facts ? `<dl class="sb-bp-facts">${facts}</dl>` : ''}` +
+    `<div class="sb-bp-about-actions"><button type="button" class="sb-btn" data-bp-preview="${escapeHtml(item.key)}">Read full spec</button>` +
+    `${visualsHtml(marks, item, true)}</div></div>`
+  );
 }
 
 function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks, about: BoardPageData['about']): string {
@@ -158,7 +168,7 @@ function headHtml(model: SpecModel, node: SpecNode, marks: BoardPageMarks, about
   const sub = [item?.id, item?.status].filter(Boolean).map((text) => `<span>${escapeHtml(text!)}</span>`).join('');
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(marks, item)}</h1><div class="sb-bp-sub">${sub}${urgent}${progressHtml(model, node)}${visualsHtml(marks, item)}${about?.summary ? '' : aboutHtml(node, about)}</div>${about?.summary ? aboutHtml(node, about) : ''}`;
+  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(marks, item)}</h1><div class="sb-bp-sub">${sub}${urgent}${progressHtml(model, node)}${about ? '' : visualsHtml(marks, item)}</div>${aboutHtml(node, marks, about)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */

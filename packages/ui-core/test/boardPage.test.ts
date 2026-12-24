@@ -367,14 +367,16 @@ test('items inside a file: the heading opens, only the top item shows a change, 
   assert.deepEqual(calls, [['b.md', 'story-11'], ['b.md', null]]);
 });
 
-test('the header shows the summary and the priority of a parent', () => {
+test('the header shows the summary, metadata, visuals and priority of a parent', () => {
   const d = data([{ ...epic, priority: 'High' }, item('a.md', { parent: epic.key })], epic.key);
-  const html = render({ ...d, about: { summary: 'Rooms <b>fast</b>' } });
-  assert.ok(html.includes('<span class="sb-bp-summary">Rooms &lt;b&gt;fast&lt;/b&gt;</span>'));
+  const html = render({ ...d, about: { summary: 'Rooms <b>fast</b>', facts: [{ name: 'Owner', value: '<i>Ann' }] }, visuals: new Map([[epic.key, [{ name: 'Flow', line: 1, path: null, shown: true, source: '' }]]]) });
+  assert.ok(html.includes('<p class="sb-bp-summary">Rooms &lt;b&gt;fast&lt;/b&gt;</p>'));
   assert.ok(html.includes(`data-bp-preview="${epic.key}"`));
+  assert.ok(html.includes('<dt>Owner</dt><dd>&lt;i&gt;Ann</dd>'));
+  assert.equal(count(html, `data-bp-visuals="${epic.key}"`), 1, 'the visuals are only in the box');
   assert.ok(html.split('</header>')[0].includes('High</span>'));
-  const bare = render({ ...d, about: { summary: '' } });
-  assert.ok(bare.includes('data-bp-preview') && !bare.includes('sb-bp-summary'), 'text without a summary has only the icon');
+  const bare = render({ ...d, about: { summary: '', facts: [] } });
+  assert.ok(bare.includes('data-bp-preview') && !bare.includes('sb-bp-summary'), 'text without a summary has only the button');
   assert.equal(render(d).includes('sb-bp-about'), false);
-  assert.equal(render({ ...d, scope: ALL_SPECS, about: { summary: 'x' } }).includes('sb-bp-about'), false);
+  assert.equal(render({ ...d, scope: ALL_SPECS, about: { summary: 'x', facts: [] } }).includes('sb-bp-about'), false);
 });

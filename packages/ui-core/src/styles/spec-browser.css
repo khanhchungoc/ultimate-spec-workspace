@@ -2087,7 +2087,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: none;
 }
 
-:is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals).is-updating .sb-tree-change {
+:is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals, .sb-bp-show).is-updating .sb-tree-change {
   animation: sbActivityBlink 1.2s ease-in-out infinite;
 }
 
@@ -2109,7 +2109,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 /* Live activity always animates, even with reduced motion: it signals
    work in progress (product decision). Overrides the global reduced-motion rule. */
 @media (prefers-reduced-motion: reduce) {
-  .sb-root :is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals).is-updating .sb-tree-change {
+  .sb-root :is(.sb-tree-item, .sb-bp-change, .sb-bp-visuals, .sb-bp-show).is-updating .sb-tree-change {
     animation: sbActivityBlink 1.2s ease-in-out infinite !important;
   }
 
