@@ -71,7 +71,7 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 - **Names:** product "Ultimate Spec Explorer", ids of commands and settings `baSpecBrowser.*`, package scope `@ba-spec-browser`, CSS prefix `sb-`. Old docs say "BA Spec Browser".
 - **CSS:** use the tokens and the shared classes (`.sb-menu`, `.sb-select`, `.sb-seg`, `.sb-btn`, `.sb-icon-btn` for small icon buttons, `.sb-truncate` for cut text, `.sb-dialog`, `.sb-page*` for full pages) before you add new ones. `--vscode-*` only in `core/styles/tokens/vscode-bridge.css`. `packages/ui-core/test/designTokens.test.ts` guards most of this. Import a new CSS file in `core/index.ts`. The order there matters: a later file wins.
   - `core/styles/app/`: the main app, one file per feature (`toolbar`, `file-tree`, `document`, `tables`, `comments`, `dialogs`, ...). To find a rule, Grep the class in `core/styles`.
-  - `core/styles/*.css`: `components.css` (shared classes), `page.css` (frame of the full pages), and one file for each other view (`home`, `search`, `board-page`, ...).
+  - `core/styles/*.css`: `components.css` (shared classes), `page.css` (frame of the full pages), and one file for each other view (`search-page`, `board-page`, `story-map`, ...).
 - **Shared UI code:** build a dialog with `createDialog` (`core/ui/dialogShell.ts`: focus, Tab, Escape, backdrop). For a small menu use `placeBelow`, `moveMenuFocus` and `watchPopup` (`core/ui/popup.ts`). Pop-ups with other opening or placing rules (settings, table menus, link preview) keep their own code.
 - **Docs:** `docs/plans/*` are design records: check the Status line first, some are not built. `project-summary.md` has table rows of up to 4 KB: search it, do not read it whole.
 
