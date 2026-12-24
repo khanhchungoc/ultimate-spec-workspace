@@ -119,6 +119,7 @@ import { createJumpPillController, diffActionButtonsHtml, pickNextDiffIndex, ren
 import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
+import { showSpecColumns } from './specColumns.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
 import type { HistoryPanel } from './historyPanel.ts';
 import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
@@ -216,7 +217,7 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
-import type { SpecItem } from '../specBoard.ts';
+import { mergeStatuses, statusRows, type SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
 import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
@@ -1185,7 +1186,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   // ---- Spec board -----------------------------------------------------------------
 
   /** Shared by the file drawer and the board page. */
-  const specSource = adapter.readMarkdownFiles ? createSpecSource((paths) => adapter.readMarkdownFiles!(paths)) : null;
+  const specSource = adapter.readMarkdownFiles ? createSpecSource((paths) => adapter.readMarkdownFiles!(paths), { saved: adapter.savedSpecs }) : null;
   let activeBoardPage: BoardPageController | null = null;
   let boardScope = ALL_SPECS;
   /** Search, cards shown and scroll position, for Back. */
@@ -1198,6 +1199,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   /** The same change marks as in the file list, by path. A new map only if a mark changed. */
   let boardChanges: ReadonlyMap<string, FileChangeState> = new Map();
   let boardVisuals: ReadonlyMap<string, readonly SpecVisual[]> = new Map();
+  /** The items that `boardVisuals` was made of. */
+  let boardVisualsOf: readonly SpecItem[] | null = null;
+  /** Specs changed while this tab was hidden. */
+  let specsStale = false;
   /** The files in the folders of stories, and what they were made of. */
   let boardFiles: SpecFiles = new Map();
   let boardFilesOf: readonly unknown[] = [];
@@ -1377,6 +1382,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             void refreshBoardTimes();
           },
           onViewChange: (specView) => saveSpecSetting({ specView }),
+          openColumns: () => void openColumns(),
           onWidthsChange: saveBoardWidths,
         },
         savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
@@ -1418,6 +1424,47 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeHomePage?.update(buildHomePageData());
   }
 
+  /** What the card of each item can show. It needs the texts of the files. */
+  function findBoardVisuals(items: readonly SpecItem[]): Map<string, SpecVisual[]> {
+    const visuals = new Map<string, SpecVisual[]>();
+    /** Items inside one file share its sections. */
+    const sections = new Map<string, Map<string, string>>();
+    /** The wireframes of linked Markdown files. Another spec shows its own on its own card. */
+    const wireframes = new Map<string, string>(items.map(({ path }) => [path ?? '', '']));
+    const linkedWireframes = (path: string): string => {
+      let found = wireframes.get(path);
+      if (found === undefined) wireframes.set(path, (found = wireframesMarkdown(specSource!.textOf(path) ?? '', path)));
+      return found;
+    };
+    for (const { key, path, heading, row } of items) {
+      // A table row has no section of its own.
+      if (!path || row) continue;
+      let text = specSource!.textOf(path) ?? '';
+      if (heading !== null) {
+        let found = sections.get(path);
+        if (!found) sections.set(path, (found = headingSections(text)));
+        text = found.get(heading) ?? '';
+      }
+      const found = findSpecVisuals(text, path, linkedWireframes);
+      if (found.length > 0) visuals.set(key, found);
+    }
+    return visuals;
+  }
+
+  function setBoardVisuals(items: readonly SpecItem[]) {
+    boardVisuals = findBoardVisuals(items);
+    boardVisualsOf = items;
+  }
+
+  async function readBoardTexts(items: readonly SpecItem[], seq: number) {
+    if (activePath !== BOARD_VIEW_PATH || boardVisualsOf === items) return;
+    // Without the texts, the board works as before, only without visuals and summary.
+    await specSource!.readTexts().catch(() => undefined);
+    if (seq !== boardSeq || !specSource!.hasTexts()) return;
+    setBoardVisuals(items);
+    if (activePath === BOARD_VIEW_PATH) renderBoardView();
+  }
+
   async function refreshSpecs() {
     // Before the first file list, an empty result would look like "the item on the board is gone".
     if (!specSource || treeStale || !lastTreeFetchMs || !showsSpecs()) return;
@@ -1440,6 +1487,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (items === boardItems && statuses === boardStatuses) {
       // A file that is no spec can still be in the folder of a story.
       if (activePath === BOARD_VIEW_PATH && boardFilesOf[1] !== knownFiles) renderBoardView();
+      void readBoardTexts(items, seq);
       return;
     }
     const known = new Set(knownFiles);
@@ -1447,31 +1495,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const gone = findDeletedSpecs([...(boardItems ?? []), ...boardDeleted], items, known);
     if (gone.some((item) => !boardDeleted.includes(item))) scheduleDeletedOut();
     boardDeleted = gone;
-    if (items !== boardItems) {
-      const visuals = new Map<string, SpecVisual[]>();
-      /** Items inside one file share its sections. */
-      const sections = new Map<string, Map<string, string>>();
-      /** The wireframes of linked Markdown files. Another spec shows its own on its own card. */
-      const wireframes = new Map<string, string>(items.map(({ path }) => [path ?? '', '']));
-      const linkedWireframes = (path: string): string => {
-        let found = wireframes.get(path);
-        if (found === undefined) wireframes.set(path, (found = wireframesMarkdown(specSource.textOf(path) ?? '', path)));
-        return found;
-      };
-      for (const { key, path, heading, row } of items) {
-        // A table row has no section of its own.
-        if (!path || row) continue;
-        let text = specSource.textOf(path) ?? '';
-        if (heading !== null) {
-          let found = sections.get(path);
-          if (!found) sections.set(path, (found = headingSections(text)));
-          text = found.get(heading) ?? '';
-        }
-        const found = findSpecVisuals(text, path, linkedWireframes);
-        if (found.length > 0) visuals.set(key, found);
-      }
-      boardVisuals = visuals;
-    }
+    // Saved specs come without texts: the board shows first, and gets the visuals and summary after that.
+    if (items !== boardItems && specSource.hasTexts()) setBoardVisuals(items);
     boardItems = items;
     boardStatuses = statuses;
     setBoardModel([...items, ...boardDeleted]);
@@ -1481,6 +1506,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (activePath === BOARD_VIEW_PATH) renderBoardView();
     scheduleStickyUpdate();
     updateNavUi();
+    void readBoardTexts(items, seq);
   }
 
   /** The Markdown files of the workspace, plus those of a picked folder that is not read yet. */
@@ -1492,6 +1518,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       for (const path of collectTreeFilePaths(inside)) if (isMarkdownFile(path)) paths.push(path);
     }
     return [...new Set(paths)].sort();
+  }
+
+  /** Asks which column each status belongs to. The choice counts for the whole workspace, so a picked folder does not narrow the list. */
+  async function openColumns() {
+    if (!specSource) return;
+    let items: SpecItem[];
+    try {
+      items = await specSource.load(await boardPaths(), { ...settings.specFolders, roots: [] });
+    } catch {
+      flashStatus('Could not read the specs');
+      return;
+    }
+    const answer = await showSpecColumns(rootEl, statusRows(items, settings.specStatuses));
+    if (!answer) return;
+    saveSpecSetting({ specStatuses: mergeStatuses(settings.specStatuses, answer.columns, answer.reset) });
+    fileBrowser.setSpecState?.(settings);
+    await refreshSpecs();
+    // The board was drawn again, so the new button takes the focus.
+    docEl.querySelector<HTMLElement>('[data-bp-columns]')?.focus();
   }
 
   /** Narrows the sidebar and the board to this folder ('' for all specs). */
@@ -1548,7 +1593,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (boardTimer) clearTimeout(boardTimer);
     boardTimer = setTimeout(() => {
       boardTimer = null;
-      void refreshSpecs();
+      // Many hidden tabs must not all read the files again after one change.
+      if (isPageHidden()) specsStale = true;
+      else void refreshSpecs();
     }, 300);
   }
 
@@ -11459,6 +11506,17 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     openHistoryEntry(() => navHistory.forward());
   }
 
+  /** Reads the file list and the specs from the disk again. */
+  async function refreshFiles() {
+    if (adapter.refreshFiles) {
+      // The host then reports that everything changed, to this page too.
+      await adapter.refreshFiles().catch(() => undefined);
+      return;
+    }
+    specSource?.drop();
+    await fileBrowser.reload();
+  }
+
   async function reloadCurrentPage() {
     if (hasUnsavedEdits()) {
       const ok = window.confirm('Reload page and discard unsaved changes?');
@@ -11473,14 +11531,13 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     isDirty = false;
     updateSaveUi();
-    if (activePath === BOARD_VIEW_PATH || !activePath) specSource?.drop();
     if (activePath) {
       diagramPark.evict(activePath);
       destroyAllDiagrams();
-      await Promise.all([fileBrowser.reload(), loadFile(activePath, undefined, { recordHistory: false })]);
+      await Promise.all([refreshFiles(), loadFile(activePath, undefined, { recordHistory: false })]);
       flashStatus('Reloaded');
     } else {
-      await fileBrowser.reload();
+      await refreshFiles();
       activeHomePage?.update(buildHomePageData());
     }
   }
@@ -14726,6 +14783,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
   function catchUpAfterHidden() {
     if (changesStartRequested && !changesStarted) scheduleChangesStart();
+    if (specsStale) {
+      specsStale = false;
+      void refreshSpecs();
+    }
     // Back in view: the watcher may have missed events (a big git checkout), so re-read the file list.
     if (hostFileList && (treeStale || Date.now() - lastTreeFetchMs > 30_000)) {
       void refreshWorkspaceTree().catch(() => {});

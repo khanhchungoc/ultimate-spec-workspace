@@ -82,7 +82,7 @@ export function mergeLevels(
  * Folders with a guess or a choice come first.
  */
 export function levelRows(
-  files: readonly ParsedFile[],
+  files: readonly { path: string }[],
   weak: readonly WeakFile[],
   items: readonly SpecItem[],
   setup: SpecFolderSetup,

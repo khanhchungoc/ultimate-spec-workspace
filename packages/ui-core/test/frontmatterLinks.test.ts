@@ -6,7 +6,9 @@ import {
   priorityTone,
   renderFrontmatterValueHtml,
   statusTone,
+  STATUS_TONES,
 } from '../src/markdown/renderer.ts';
+import { columnOf } from '../src/specBoard.ts';
 
 const FILES = [
   'specs/us-01-sign-up.md',
@@ -133,6 +135,17 @@ test('status colours only a fixed list, matching the whole value', () => {
   for (const v of ['Draft', 'on_hold', 'To Do', 'Backlog', 'Planned', 'Needs Review', 'Changes Requested']) assert.equal(statusTone(v), 'waiting', v);
   for (const v of ['Blocked', 'Failed', 'Rejected', 'At Risk', 'Overdue']) assert.equal(statusTone(v), 'blocked', v);
   for (const v of ['Not blocked', "Won't Fix", 'Wontfix', 'Abandoned', 'Deprecated', 'Archived', 'Superseded']) assert.equal(statusTone(v), 'neutral', v);
+});
+
+test('each word with a colour has a column, except two that do not say if work started', () => {
+  const missing = Object.keys(STATUS_TONES).filter((word) => columnOf(word) === null);
+  assert.deepEqual(missing.sort(), ['error', 'overdue']);
+});
+
+test('the colour and the column compare a status in the same way', () => {
+  assert.equal(statusTone('✅ Done (2026-01-01)'), 'done');
+  assert.equal(columnOf('✅ Done (2026-01-01)'), 'closed');
+  assert.equal(statusTone('constructor'), 'neutral');
 });
 
 test('inline lists keep commas inside quotes', () => {

@@ -10,7 +10,7 @@ function sourceOf(files: Record<string, string>) {
   const source = createSpecSource(async (paths) => {
     reads.push(paths);
     return paths.map((path) => ({ path, text: files[path] }));
-  }, parsed);
+  }, { parsed });
   return { files, reads, parsed, source };
 }
 
@@ -37,6 +37,82 @@ test('after one change, only that file is read and parsed again', async () => {
   assert.deepEqual(paths.filter((path) => parsed.get(path) !== same.get(path)), []);
   await source.load(['a/epics/one.md']);
   assert.deepEqual([...parsed.keys()], ['a/epics/one.md']);
+});
+
+/** Two sources over the same files, as two pages of one window. The store checks the stamps as the extension host does. */
+function sharedStore() {
+  const files: Record<string, string> = epicAndStory();
+  const paths = Object.keys(files);
+  const reads: string[] = [];
+  let kept: { setup: string; files: [string, string | null][]; found: string } | null = null;
+  const page = () =>
+    createSpecSource(
+      async (asked) => {
+        reads.push(...asked);
+        return asked.map((path) => ({ path, text: files[path], stamp: files[path] }));
+      },
+      {
+        saved: {
+          load: async (setup, asked) =>
+            kept?.setup === setup && kept.files.length === asked.length && kept.files.every(([path, stamp], i) => path === asked[i] && files[path] === stamp)
+              ? JSON.parse(kept.found)
+              : null,
+          save: async (setup, stamps, found) => void (kept = { setup, files: stamps, found: JSON.stringify(found) }),
+        },
+      }
+    );
+  return { files, paths, reads, page };
+}
+
+test('a second page gets the saved specs and reads no file until it needs the texts', async () => {
+  const { paths, reads, page } = sharedStore();
+  const first = page();
+  const items = await first.load(paths);
+  reads.length = 0;
+  const second = page();
+  assert.deepEqual(await second.load(paths), items);
+  assert.deepEqual([second.files(), second.clues()], [first.files(), first.clues()]);
+  assert.equal(second.hasTexts(), false);
+  assert.deepEqual(reads, []);
+
+  assert.deepEqual(await second.preview({ levels: { a: 'ignore' } }), await first.preview({ levels: { a: 'ignore' } }));
+  await second.readTexts();
+  assert.equal(second.textOf(paths[0]), first.textOf(paths[0]));
+  assert.deepEqual(reads, paths);
+  // The texts do not make the specs new, so nothing is drawn again.
+  const same = await second.load(paths);
+  assert.equal(await second.load(paths), same);
+  assert.deepEqual(reads, paths);
+});
+
+test('saved specs are not used after a change, for other files, or for another setup', async () => {
+  const { files, paths, reads, page } = sharedStore();
+  await page().load(paths);
+  files[paths[1]] = files[paths[1]].replace('Two', 'Changed');
+  reads.length = 0;
+  const changed = page();
+  assert.equal((await changed.load(paths)).find((item) => item.path === paths[1])?.title, 'Changed');
+  assert.deepEqual(reads, paths);
+
+  // The page that shows saved specs hears about a change.
+  const shown = page();
+  await shown.load(paths);
+  files[paths[1]] = files[paths[1]].replace('Changed', 'Again');
+  shown.drop([paths[1]]);
+  assert.equal((await shown.load(paths)).find((item) => item.path === paths[1])?.title, 'Again');
+
+  reads.length = 0;
+  assert.equal((await page().load([paths[0]])).length, 1);
+  await page().load(paths, { levels: { a: 'ignore' } });
+  assert.deepEqual(reads, [paths[0], ...paths]);
+});
+
+test('a store that fails does not stop the search for specs', async () => {
+  const { files } = sourceOf(epicAndStory());
+  const paths = Object.keys(files) as (keyof typeof files)[];
+  const fail = async () => Promise.reject(new Error('disk'));
+  const source = createSpecSource(async (asked) => asked.map((path) => ({ path, text: files[path as keyof typeof files] })), { saved: { load: fail, save: fail } });
+  assert.equal((await source.load(paths)).length, 2);
 });
 
 test('picking other folders reads and detects nothing', async () => {

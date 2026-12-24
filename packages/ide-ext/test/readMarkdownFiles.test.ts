@@ -34,8 +34,9 @@ test('reads Markdown files and leaves out what cannot be returned', async () => 
       ['a.md', 'missing.md', 'b.MARKDOWN', 'c.txt', 'big.md', 'full.md', 'dir.md', '../x.md', path.join(ws.base, 'x.md')],
       ws.resolve
     );
-    assert.deepEqual(files.map((f) => f.path), ['a.md', 'b.MARKDOWN', 'full.md']);
+    assert.deepEqual(files.map((f) => f.path), ['a.md', 'b.MARKDOWN', 'big.md', 'full.md']);
     assert.equal(files[0].text, '# A');
+    assert.equal(files[2].text, null, 'too large: no text');
   } finally {
     ws.cleanup();
   }

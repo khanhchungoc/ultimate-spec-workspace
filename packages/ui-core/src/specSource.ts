@@ -1,7 +1,7 @@
 import {
   detectSpecsInSteps, parseSpecs, underRoots, type SpecCache, type SpecFile, type SpecFolderSetup, type SpecItem,
 } from './specBoard.ts';
-import type { ParsedFile } from './specFile.ts';
+import { findClues, type WeakFile } from './specClues.ts';
 
 /** Files per request, so one answer never gets huge. */
 const BATCH = 200;
@@ -10,38 +10,71 @@ const AHEAD = 3;
 /** Milliseconds of detection before the page gets a turn. */
 const SLICE = 25;
 
+/** A file as the host read it. `stamp` tells the host later whether the file changed. */
+export interface ReadSpecFile {
+  path: string;
+  /** Null: the file is there, but the host does not read it. */
+  text: string | null;
+  stamp?: string;
+}
+
+/** All that a page needs to show the specs without the text of the files. */
+export interface FoundSpecs {
+  items: SpecItem[];
+  clues: WeakFile[];
+  /** Files without a text. */
+  unread: string[];
+}
+
+/** Keeps the specs that a page found, for other pages and for the next start. */
+export interface SavedSpecStore {
+  /** The specs of exactly these files, or nothing if one of the files changed since. */
+  load(setup: string, paths: string[]): Promise<FoundSpecs | null | undefined>;
+  save(setup: string, files: [path: string, stamp: string | null][], found: FoundSpecs): Promise<unknown>;
+}
+
 export interface SpecSource {
-  /** Finds the specs among these Markdown files. Reads only files that are new or were dropped. */
+  /** Finds the specs among these Markdown files. Reads only files that are new or were dropped, or none if the specs were saved. */
   load(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]>;
   /** These files changed: read them again next time. Without paths, read everything again. */
   drop(paths?: readonly string[]): void;
-  /** The text of a file that `load` read. */
+  /** Saved specs come without texts. This reads the texts of the last `load` that are missing. */
+  readTexts(): Promise<void>;
+  /** False: `textOf` needs `readTexts` first. */
+  hasTexts(): boolean;
+  /** The text of a file that was read. */
   textOf(path: string): string | null;
-  /** The files of the last `load`, parsed. */
-  files(): ParsedFile[];
-  /** The items those files would give with another folder setup. It reads and keeps nothing. */
+  /** The files of the last `load` that the host can read. */
+  files(): { path: string }[];
+  /** Files of the last `load` that look like a spec in a single way. */
+  clues(): WeakFile[];
+  /** The items those files would give with another folder setup. */
   preview(setup: SpecFolderSetup): Promise<SpecItem[]>;
 }
 
 export function createSpecSource(
-  read: (paths: string[]) => Promise<SpecFile[]>,
-  /** What was parsed from each file. It outlives `drop`, so the same text is not parsed again. */
-  parsed: SpecCache = new Map()
+  read: (paths: string[]) => Promise<ReadSpecFile[]>,
+  {
+    /** What was parsed from each file. It outlives `drop`, so the same text is not parsed again. */
+    parsed = new Map(),
+    saved,
+  }: { parsed?: SpecCache; saved?: SavedSpecStore } = {}
 ): SpecSource {
   /** Null: the host could not give this file, so do not ask again until it changes. */
   const texts = new Map<string, string | null>();
+  const stamps = new Map<string, string>();
   /** Counts drops, so an answer that was already on its way does not bring back old text. */
   const dropped = new Map<string, number>();
   let drops = 0;
   let droppedAll = 0;
-  /** Changes with every text read or dropped, so an old answer is not reused. */
+  /** Changes with every drop, so an old answer is not reused. */
   let version = 0;
 
   /**
    * The last answer. The sidebar and the page ask for the same specs one after the other.
-   * `all` ignores the picked folders, so picking another one needs no new detection.
+   * `found` ignores the picked folders, so picking another one needs no new detection.
    */
-  let last: { key: string; all: SpecItem[]; roots: string; items: SpecItem[] } | null = null;
+  let last: { key: string; found: FoundSpecs; roots: string; items: SpecItem[] } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
   /** The files of the last `load`. */
@@ -68,13 +101,9 @@ export function createSpecSource(
     return step.value;
   }
 
-  async function detect(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
-    const wanted = new Set(paths);
-    loaded = [...wanted];
-    for (const path of texts.keys()) if (!wanted.has(path)) texts.delete(path);
-    for (const path of parsed.keys()) if (!wanted.has(path)) parsed.delete(path);
-    const missing = [...wanted].filter((path) => !texts.has(path));
-    const reads: { batch: string[]; asked: number; answer: Promise<SpecFile[]> }[] = [];
+  async function readMissing(): Promise<void> {
+    const missing = loaded.filter((path) => !texts.has(path));
+    const reads: { batch: string[]; asked: number; answer: Promise<ReadSpecFile[]> }[] = [];
     let next = 0;
     const readNext = (): void => {
       if (next >= missing.length) return;
@@ -87,32 +116,54 @@ export function createSpecSource(
     for (let i = 0; i < AHEAD; i++) readNext();
     for (let one = reads.shift(); one; one = reads.shift()) {
       const { batch, asked, answer } = one;
-      const found = new Map((await answer).map((file) => [file.path, file.text]));
+      const found = new Map((await answer).map((file) => [file.path, file]));
       readNext();
       const fresh: SpecFile[] = [];
       for (const path of batch) {
         if (droppedAll > asked || (dropped.get(path) ?? 0) > asked) continue;
-        const text = found.get(path) ?? null;
+        const file = found.get(path);
+        const text = file?.text ?? null;
+        const stamp = file?.stamp;
         texts.set(path, text);
-        version++;
+        if (stamp === undefined) stamps.delete(path);
+        else stamps.set(path, stamp);
         if (text === null) parsed.delete(path);
         else fresh.push({ path, text });
       }
       // Parse each batch at once: the page can respond while the next one is read.
       parseSpecs(fresh, parsed);
     }
-    const key = JSON.stringify([version, setup?.levels ?? null, setup?.parents ?? null, paths]);
+  }
+
+  async function detect(paths: readonly string[], setup?: SpecFolderSetup): Promise<SpecItem[]> {
+    const wanted = new Set(paths);
+    loaded = [...wanted];
+    for (const known of [texts, stamps, parsed]) for (const path of known.keys()) if (!wanted.has(path)) known.delete(path);
+    // From before the reads: a drop on the way makes the next `load` look again.
+    const from = version;
+    const rules = JSON.stringify([setup?.levels ?? null, setup?.parents ?? null]);
+    const key = JSON.stringify([from, rules, paths]);
     const roots = JSON.stringify(setup?.roots ?? []);
     if (last?.key !== key) {
-      const all = await find(filesOf(wanted), setup);
-      last = { key, all, roots, items: underRoots(all, setup?.roots) };
+      // With texts at hand, reading the few that changed is faster than asking about all files.
+      let found = saved && texts.size === 0 && loaded.length > 0 ? await saved.load(rules, [...loaded]).catch(() => null) : null;
+      if (!found) {
+        await readMissing();
+        const items = await find(filesOf(loaded), setup);
+        const clues = findClues(parseSpecs(filesOf(loaded), parsed), items, setup);
+        found = { items, clues, unread: loaded.filter((path) => typeof texts.get(path) !== 'string') };
+        if (saved && version === from) {
+          void saved.save(rules, loaded.map((path) => [path, stamps.get(path) ?? null]), found).catch(() => undefined);
+        }
+      }
+      last = { key, found, roots, items: underRoots(found.items, setup?.roots) };
     } else if (last.roots !== roots) {
-      last = { ...last, roots, items: underRoots(last.all, setup?.roots) };
+      last = { ...last, roots, items: underRoots(last.found.items, setup?.roots) };
     }
     return last.items;
   }
 
-  const inTurn = (run: () => Promise<SpecItem[]>): Promise<SpecItem[]> => {
+  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
     const next = queue.then(run);
     queue = next.catch(() => undefined);
     return next;
@@ -120,8 +171,18 @@ export function createSpecSource(
 
   return {
     load: (paths, setup) => inTurn(() => detect(paths, setup)),
-    files: () => parseSpecs(filesOf(loaded), parsed),
-    preview: (setup) => inTurn(() => find(filesOf(loaded), setup)),
+    readTexts: () => inTurn(readMissing),
+    hasTexts: () => loaded.every((path) => texts.has(path)),
+    files: () => {
+      const unread = new Set(last?.found.unread);
+      return loaded.filter((path) => !unread.has(path)).map((path) => ({ path }));
+    },
+    clues: () => last?.found.clues ?? [],
+    preview: (setup) =>
+      inTurn(async () => {
+        await readMissing();
+        return find(filesOf(loaded), setup);
+      }),
     textOf: (path) => texts.get(path) ?? null,
     drop(paths) {
       drops++;

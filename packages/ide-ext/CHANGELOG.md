@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Specs now show faster after a window reload and in a new tab. The specs that were found are saved, without the text of your files. They are shown only if no Markdown file looks changed, and a background check compares them with the real files after each start.
+- **Reload** in the **(...)** menu of a page and **Refresh** in the **(...)** menu of the sidebar now always scan the folders and read the files again, for all open tabs.
 - Spec board: the status below the title is now a colored pill, as in the metadata of a file.
 - Spec board: a click anywhere on the summary of an initiative, epic or feature now opens the full spec. The box around it shows only on hover. The top of the board has more space, and the metadata has colons, such as "Author: Ann".
 - Spec board: the folder items of a card are now at the right end, and the visuals are to the left of them. They share a line with "Blocked by" or the ID if there is room.

@@ -30,8 +30,7 @@ import {
 import { createFileBrowser, type FileBrowserController, type FileOpenOptions, type FileMenuAction } from './fileBrowser.ts';
 export type { FileMenuAction };
 import type { FileActivityKind } from './fileActivity.ts';
-import type { SpecFile } from '../specBoard.ts';
-import { createSpecSource } from '../specSource.ts';
+import { createSpecSource, type ReadSpecFile, type SavedSpecStore } from '../specSource.ts';
 import { applyRootTheme } from './rootTheme.ts';
 
 /** What a host (the VS Code sidebar view) provides to the standalone file browser. */
@@ -40,7 +39,10 @@ export interface FileBrowserViewHost {
   /** One level of a lazy (dependency / build) folder. */
   listDir?(relativePath: string): Promise<FileTreeNode[]>;
   /** With `openBoard`, turns on the Specs section of the list. */
-  readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
+  readMarkdownFiles?(relativePaths: string[]): Promise<ReadSpecFile[]>;
+  savedSpecs?: SavedSpecStore;
+  /** Scans the folders and reads the files again, also what the host keeps. All pages then hear that everything changed. */
+  refreshFiles?(): Promise<void>;
   /** Show the board of an item in the spec browser. */
   openBoard?(scope: string): void;
   /** Open the file in the spec browser (optionally at a heading). */
@@ -160,11 +162,12 @@ export function mountFileBrowserView(container: HTMLElement, host: FileBrowserVi
   const browser = createFileBrowser(document, {
     getWorkspaceRoot: () => workspaceRoot,
     listTree: () => host.listTree(),
+    refreshFiles: host.refreshFiles ? () => host.refreshFiles!() : undefined,
     listDir: host.listDir ? (path) => host.listDir!(path) : undefined,
     specs:
       host.readMarkdownFiles && host.openBoard
         ? {
-            source: createSpecSource((paths) => host.readMarkdownFiles!(paths)),
+            source: createSpecSource((paths) => host.readMarkdownFiles!(paths), { saved: host.savedSpecs }),
             openBoard: (scope) => host.openBoard!(scope),
             save: (patch) => updateSettings(patch),
           }

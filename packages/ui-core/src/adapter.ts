@@ -1,7 +1,8 @@
 import type { AccessHistoryEntry } from './accessHistory.ts';
 import type { Bookmark, BookmarkFolder } from './bookmarks.ts';
 import type { TextHit } from './search.ts';
-import type { SpecFile, SpecFolderSetup, StatusSetup } from './specBoard.ts';
+import type { SpecFolderSetup, StatusSetup } from './specBoard.ts';
+import type { ReadSpecFile, SavedSpecStore } from './specSource.ts';
 import type { SpecSort, SpecView } from './specView.ts';
 
 export interface FileTreeNode {
@@ -342,9 +343,13 @@ export interface StorageAdapter {
   readFile(relativePath: string): Promise<string>;
   /**
    * Text of several Markdown files in one call, for the spec board. Files that are missing,
-   * unreadable, too large, not Markdown or outside the workspace are left out.
+   * unreadable, too large, not Markdown or outside the workspace are left out or have no text.
    */
-  readMarkdownFiles?(relativePaths: string[]): Promise<SpecFile[]>;
+  readMarkdownFiles?(relativePaths: string[]): Promise<ReadSpecFile[]>;
+  /** Hosts that keep the found specs, so that a new page need not read all Markdown files. */
+  savedSpecs?: SavedSpecStore;
+  /** Scans the folders and reads the files again, also what the host keeps. All pages then hear that everything changed. */
+  refreshFiles?(): Promise<void>;
   readTextFile?(relativePath: string, docRelativePath?: string): Promise<string>;
   readBinary?(relativePath: string, docRelativePath?: string): Promise<Uint8Array>;
   getAssetUrl?(relativePath: string, docRelativePath?: string): Promise<string>;
