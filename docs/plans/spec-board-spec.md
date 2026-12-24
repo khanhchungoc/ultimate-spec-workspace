@@ -207,7 +207,7 @@ On the board, a result opens like this. In all other cases, the search does not 
 - **Columns** opens a window with Open, In progress, and Closed, and an **Uncategorized** area above them.
 - The user drags a status to another column. There are no menus or move buttons.
 - For keyboard use, the arrow keys move the selected status. For touch use, the user taps a status and then taps a column. The window needs no extra controls for this.
-- The board always shows the three columns, also when they are empty. A hidden column could hide specs from view.
+- The board always shows the three columns, also when they are empty. A hidden column could hide specs from view. In a narrow pane, where the columns stack, an epic lists only its columns with stories, so no story is hidden.
 - **Reset to defaults** puts all statuses back into the default columns.
 - **Uncategorized** appears on the board only if a story needs it. New statuses go there, unless the default grouping knows them.
 - The setup is personal and applies to one workspace. It changes the board only, not the files.

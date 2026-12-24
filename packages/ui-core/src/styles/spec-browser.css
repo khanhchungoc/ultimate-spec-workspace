@@ -8205,6 +8205,11 @@ tr.sb-comment-hover > th {
   animation: sbDialogFade var(--dur-fast) var(--curve-out);
 }
 
+/* A window over the page centres on the screen. The page itself can be much longer. */
+.sb-root > .sb-dialog-backdrop {
+  position: fixed;
+}
+
 @keyframes sbDialogFade {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -8502,6 +8507,13 @@ button.sb-levels-arrow:focus-visible {
   background: var(--sb-action-hover);
   outline: 2px solid var(--sb-focus);
   outline-offset: -2px;
+}
+
+/* A selected status waits for a click on another column. */
+.sb-columns-areas:has([aria-pressed='true']) > .sb-columns-col:not(:has([aria-pressed='true'])) {
+  border-style: dashed;
+  border-color: var(--sb-accent);
+  cursor: pointer;
 }
 
 .sb-columns-title {

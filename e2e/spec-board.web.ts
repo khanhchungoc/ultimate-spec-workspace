@@ -824,6 +824,10 @@ test.describe('@web spec board', () => {
     // Cancel changes nothing.
     await button.click();
     await expect(waiting).toHaveText('Waiting for Bob (2)');
+    // The page is longer than the screen, but the window is not.
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await expect(dialog.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await waiting.focus();
     await page.keyboard.press('ArrowRight');
     await expect(inColumn('open')).toBeFocused();
