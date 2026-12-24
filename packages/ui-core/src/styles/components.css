@@ -2,21 +2,49 @@
  * Shared controls. Every menu, dropdown list and view switch uses these classes, so the look
  * lives in one place. The feature files only add position and size.
  *
- *   .sb-menu        surface of a menu or a dropdown list
+ *   .sb-menu        a menu or a dropdown list
  *   .sb-menu-item   one row; states: hover, focus, [aria-expanded], [aria-pressed], .is-danger, :disabled
  *   .sb-menu-sep    line between groups
  *   .sb-select      a <select> with the same list
  *   .sb-seg         switch between views, made of .sb-seg-btn
  */
 
-.sb-menu {
-  box-sizing: border-box;
-  padding: var(--space-4);
+/*
+ * Surface of everything that floats over the page: menus, dialogs, sheets, trays and bars.
+ * A new popup joins this list. Its feature file adds only position and size.
+ */
+.sb-menu,
+.sb-dots-panel,
+.sb-actionbar-hint,
+.sb-actionbar,
+.sb-jump-pill,
+.sb-floating-bar,
+.sb-find-bar,
+.sb-link-popover,
+.sb-link-modal,
+.sb-dialog,
+.sb-table-spotlight-toolbar,
+.sb-review-tray,
+.sb-review-composer,
+.sb-changes-panel,
+.sb-changes-toast {
   border: 1px solid var(--sb-popover-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--sb-pop-bg);
   box-shadow: var(--sb-pop-shadow);
   color: var(--sb-fg);
+}
+
+/* Small lists and hints have tighter corners than panels. */
+.sb-menu,
+.sb-dots-panel,
+.sb-actionbar-hint {
+  border-radius: var(--radius-md);
+}
+
+.sb-menu {
+  box-sizing: border-box;
+  padding: var(--space-4);
   font-family: var(--sb-font-ui);
   font-weight: var(--weight-regular);
 }
