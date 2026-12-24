@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixture';
 
 const FOLDER = 'web-e2e-specs';
 const story = (n: number, epic: string, status: string, more = '') =>
@@ -377,6 +378,28 @@ test.describe('@web spec board', () => {
     // The epic card shows the new count.
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp-card', { hasText: 'Room booking' })).toContainText('6 of 30 closed');
+  });
+
+  test('an HTML page shows its local files in the visuals sheet and in the preview of a link', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      ...ASSET_PAGE,
+      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\nSee [the report](../pages/report.html).\n`,
+    });
+    await allSpecs(page).click();
+    await openEpic(page, 'Room booking');
+    await page.getByLabel('Sort by').selectOption('id');
+    const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
+    await card.getByRole('button', { name: /^Visuals/ }).click();
+    await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await card.locator('.sb-bp-full').click();
+    await page.locator('#sb-doc a', { hasText: 'the report' }).click();
+    await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
   });
 
   test('visuals open over the board, a deleted story fades away, and a moved one does not show as deleted', async ({ page }) => {
@@ -912,9 +935,13 @@ test.describe('@web spec board', () => {
   });
 
   test('sidebar, board, search, and Back', async ({ page }) => {
-    await openFolder(page, SPECS);
+    await openFolder(page, {
+      ...SPECS,
+      // Without an epic it has its own card, which shows what blocks it.
+      'user-stories/us-90.us.md': '---\nid: US-90\ntitle: Clean the rooms\nstatus: In Progress\ndepends-on: [US-1]\n---\n# Story 90\n',
+    });
     const homeBoard = page.getByRole('button', { name: 'Open board' });
-    await expect(page.locator('.sb-home')).toContainText('2 epics, 40 stories');
+    await expect(page.locator('.sb-home')).toContainText('2 epics, 41 stories');
     await homeBoard.click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await page.keyboard.press('Alt+ArrowLeft');
@@ -965,7 +992,7 @@ test.describe('@web spec board', () => {
     // Another item is another page in the history.
     await page.locator('.sb-bp-crumb', { hasText: 'All specs' }).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
-    await page.getByRole('searchbox', { name: 'Search epics and stories' }).fill('US-26');
+    await page.getByRole('searchbox', { name: 'Search epics and stories' }).fill('US-90');
     await expect(page.locator('.sb-bp-card')).toHaveCount(1);
     await page.locator('.sb-bp-ref').click();
     await expect(page.getByRole('dialog')).toContainText('Body of story 1.');
@@ -975,6 +1002,9 @@ test.describe('@web spec board', () => {
     await expect(page.locator('.sb-bp-card')).toHaveCount(1);
     await page.keyboard.press('Alt+ArrowLeft');
     await expect(page.locator('.sb-bp h1')).toContainText('Room booking');
+
+    // The search stays, and it finds nothing in this epic.
+    await page.getByRole('button', { name: 'Clear search' }).click();
 
     // With a file open, folding the section changes only the sidebar.
     await page.locator('.sb-bp-cover').first().click();

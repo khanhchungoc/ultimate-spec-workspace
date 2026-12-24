@@ -37,7 +37,8 @@ export function collectLinkingFiles(
 /**
  * Recursively collects linking files under the given files or directories.
  * Ensures files inside moved folders are scanned even if the folder was lazy or
- * excluded from the cached workspace tree.
+ * excluded from the cached workspace tree. Symbolic links are left out, also as a root: their
+ * files are kept somewhere else, maybe outside the workspace.
  */
 export async function listLinkingFilesUnder(
   roots: readonly string[],
@@ -49,7 +50,7 @@ export async function listLinkingFilesUnder(
     if (isCancelled?.()) return;
     let st: fs.Stats;
     try {
-      st = await fs.promises.stat(target);
+      st = await fs.promises.lstat(target);
     } catch {
       return;
     }

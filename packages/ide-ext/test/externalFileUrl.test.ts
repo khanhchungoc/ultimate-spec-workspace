@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSafeLocalFileUrl } from '../src/externalFileUrl.ts';
+import * as fs from 'node:fs';
+import {
+  checkExternalOpen,
+  MACRO_EXTENSIONS,
+  resolveSafeLocalFileUrl,
+  SAFE_EXTERNAL_EXTENSIONS,
+} from '../src/externalFileUrl.ts';
 
 test('resolveSafeLocalFileUrl resolves local Windows and POSIX document URIs', () => {
   const winHref =
@@ -60,4 +66,45 @@ test('resolveSafeLocalFileUrl blocks macro-enabled Office files', () => {
     assert.equal(resolveSafeLocalFileUrl(`file:///C:/docs/a.${ext}`, 'win32').ok, false, ext);
   }
   assert.equal(resolveSafeLocalFileUrl('file:///C:/docs/a.xlsx', 'win32').ok, true);
+});
+
+test('checkExternalOpen asks before a file that can contain macros, in any letter case', () => {
+  for (const name of ['budget.xlsm', 'BUDGET.XLSM', 'budget.v2.XlSm']) {
+    const res = checkExternalOpen(`/ws/${name}`);
+    assert.ok(res.ok && res.question, name);
+    assert.ok(res.question.startsWith(`Open ${name}? It can contain macros`), res.question);
+  }
+  const safe = [...SAFE_EXTERNAL_EXTENSIONS].filter((ext) => !MACRO_EXTENSIONS.has(ext));
+  for (const ext of [...safe, '.PDF']) {
+    assert.deepEqual(checkExternalOpen(`/ws/a${ext}`), { ok: true, question: null }, ext);
+  }
+});
+
+test('checkExternalOpen looks behind a link, and names every reason to ask', () => {
+  const linked = checkExternalOpen('/ws/budget.xlsx', { realPath: '/ws/hidden/macros.XLSM' });
+  assert.match((linked.ok && linked.question) || '', /^Open budget\.xlsx\? It can contain macros/);
+
+  assert.deepEqual(checkExternalOpen('/other/a.pdf', { outsideWorkspace: true }), {
+    ok: true,
+    question: 'Open a.pdf? It is outside the workspace.',
+  });
+  const both = checkExternalOpen('/other/a.xlsm', { outsideWorkspace: true });
+  assert.match((both.ok && both.question) || '', /macros.*outside the workspace/);
+});
+
+test('checkExternalOpen refuses types that are not documents', () => {
+  for (const name of ['run.exe', 'run.PS1', 'noext', 'a.xlsm.lnk', 'a.docm']) {
+    const res = checkExternalOpen(`/ws/${name}`);
+    assert.equal(res.ok, false, name);
+    if (!res.ok) assert.match(res.error, /Blocked opening/);
+  }
+});
+
+test('files reach the OS from one place only, so checkExternalOpen is never skipped', () => {
+  const dir = new URL('../src/', import.meta.url);
+  const calls = fs
+    .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.ts'))
+    .flatMap((name) => fs.readFileSync(new URL(name, dir), 'utf8').match(/openExternal\(\s*vscode\.Uri\.file\b/g) ?? []);
+  assert.equal(calls.length, 1);
 });

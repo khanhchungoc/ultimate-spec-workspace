@@ -26,6 +26,8 @@ export interface DiagramMountCallbacks {
   onCopyText?: (text: string) => Promise<void> | void;
   onDirtyChange?: (dirty: boolean) => void;
   onEditSource?: () => void;
+  /** Puts the local files of a plain HTML page into its preview copy (`embedPageAssets`). Without it they do not show. */
+  embedAssets?: (html: string, pagePath: string) => Promise<string>;
   theme?: 'light' | 'dark';
   standalone?: boolean;
 }
@@ -719,13 +721,23 @@ function mountHtmlDiagram(
   iframe.setAttribute('sandbox', 'allow-scripts allow-downloads');
   iframe.setAttribute('allow', 'clipboard-write');
   const frame = connectPreviewFrame(doc, iframe, () => bridge.onLoad());
-  frame.set(prepareDiagramSrcdoc(
-    initialContent ?? '',
-    doc,
-    null,
-    !callbacks.standalone,
-    true
-  ));
+  let showSeq = 0;
+  const show = (html: string) => {
+    const seq = ++showSeq;
+    const set = (text: string) => frame.set(prepareDiagramSrcdoc(text, doc, null, !callbacks.standalone, true));
+    const { embedAssets } = currentCallbacks;
+    // A diagram is one file; only a plain page can have others.
+    if (!html || !embedAssets || !descriptor.path || isUltimateDiagramHtml(html)) {
+      set(html);
+      return;
+    }
+    void embedAssets(html, descriptor.path)
+      .catch(() => html)
+      .then((full) => {
+        if (seq === showSeq) set(full);
+      });
+  };
+  show(source);
   if (!callbacks.standalone) hideUntilReady(iframe);
 
   const fsCtrl = callbacks.standalone ? null : mountFullscreenControl(doc, card, false);
@@ -811,13 +823,7 @@ function mountHtmlDiagram(
         iframe.style.height = '';
       }
       if (!callbacks.standalone) hideUntilReady(iframe);
-      frame.set(prepareDiagramSrcdoc(
-        nextContent,
-        doc,
-        null,
-        !callbacks.standalone,
-        true
-      ));
+      show(nextContent);
     },
     updateCallbacks(nextCallbacks: DiagramMountCallbacks) {
       currentCallbacks = nextCallbacks;
@@ -829,6 +835,7 @@ function mountHtmlDiagram(
       return iframe;
     },
     destroy() {
+      showSeq++;
       interaction.destroy();
       fsCtrl?.destroy();
       win?.removeEventListener('message', onMessage);

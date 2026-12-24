@@ -2,7 +2,7 @@
  * Plain (non-diagram) HTML page preview with Cite to AI support.
  *
  * The file text is never modified: a preview copy is built with source-line
- * markers, rewritten local asset addresses and two injected helper scripts, then
+ * markers, its local files put in, and two injected helper scripts, then
  * shown in a sandboxed frame (`allow-scripts` only, so the page cannot reach the
  * host, the user's files or cookies).
  *
@@ -31,12 +31,8 @@ export interface HtmlReviewMark {
 export interface HtmlPageOptions {
   path: string;
   html: string;
-  /**
-   * Receives the address exactly as written in the page (`./a.png`, `../x.css`),
-   * without `?query#hash`, relative to the page. The caller resolves it against
-   * the page path. null = leave the address unchanged.
-   */
-  resolveAsset?: (relPath: string) => Promise<string | null>;
+  /** Puts the page's local files into the preview copy (`embedPageAssets`). Without it they do not show. */
+  embedAssets?: (html: string) => Promise<string>;
   openInTextEditorLabel: string;
   sourceMode: 'external' | 'inline';
   renderSourceHtml: (text: string) => string;
@@ -229,12 +225,14 @@ function isRelativeUrl(u: string): boolean {
 }
 
 function cssUrlSpans(text: string, base: number, out: UrlSpan[]): void {
-  const re = /url\(\s*(["']?)(.*?)\1\s*\)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    if (!isRelativeUrl(m[2])) continue;
-    const start = base + m.index + m[0].indexOf(m[2], 4);
-    out.push({ start, end: start + m[2].length, url: m[2] });
+  // `url(a.png)`, and `@import "a.css"` without `url()`.
+  for (const re of [/url\(\s*(["']?)(.*?)\1\s*\)/gi, /@import\s+(["'])(.*?)\1/gi]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      if (!isRelativeUrl(m[2])) continue;
+      const start = base + m.index + m[0].indexOf(m[2], 4);
+      out.push({ start, end: start + m[2].length, url: m[2] });
+    }
   }
 }
 
@@ -279,16 +277,19 @@ function collectUrlSpans(html: string): UrlSpan[] {
 }
 
 function encodeForContext(u: string): string {
-  return u.replace(/["'<>()\s,]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+  // The comma of a `data:` address is part of its syntax.
+  const unsafe = u.startsWith('data:') ? /["'<>()\s]/g : /["'<>()\s,]/g;
+  return u.replace(unsafe, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }
 
-/** Rewrites relative asset addresses (never `<a href>`) using `resolve`; the input text is not changed. */
-export async function rewriteLocalAssetUrls(
-  html: string,
-  resolve: (relPath: string) => Promise<string | null>
-): Promise<string> {
-  const spans = collectUrlSpans(html);
-  if (!spans.length) return html;
+type ResolveUrl = (relPath: string) => Promise<string | null>;
+/** Characters that may still be added. Addresses that do not fit stay as written. */
+export interface TextBudget {
+  left: number;
+}
+
+async function replaceSpans(text: string, spans: UrlSpan[], resolve: ResolveUrl, budget?: TextBudget): Promise<string> {
+  if (!spans.length) return text;
   const cache = new Map<string, Promise<string | null>>();
   const lookup = (url: string): Promise<string | null> => {
     let p = cache.get(url);
@@ -302,22 +303,46 @@ export async function rewriteLocalAssetUrls(
         /* keep as written */
       }
       p = resolve(path)
-        .then((r) => (r == null ? null : /[?#]/.test(r) ? r : r + suffix))
+        .then((r) => {
+          if (r == null || /[?#]/.test(r)) return r;
+          // A query would become part of the content of a `data:` address.
+          return r + (r.startsWith('data:') ? suffix.replace(/^\?[^#]*/, '') : suffix);
+        })
         .catch(() => null);
       cache.set(url, p);
     }
     return p;
   };
   const results = await Promise.all(spans.map((s) => lookup(s.url)));
+  const edits = spans.map((s, idx) => ({ ...s, to: results[idx] })).sort((x, y) => x.start - y.start);
   let out = '';
   let last = 0;
-  spans.forEach((s, idx) => {
-    const r = results[idx];
-    if (r == null) return;
-    out += html.slice(last, s.start) + encodeForContext(r);
-    last = s.end;
-  });
-  return out + html.slice(last);
+  for (const e of edits) {
+    if (e.to == null) continue;
+    const to = encodeForContext(e.to);
+    if (budget) {
+      if (to.length > budget.left) continue;
+      budget.left -= to.length;
+    }
+    out += text.slice(last, e.start) + to;
+    last = e.end;
+  }
+  return out + text.slice(last);
+}
+
+/**
+ * Rewrites relative asset addresses (never `<a href>`) using `resolve`; the input text is not changed.
+ * `resolve` gets the address as written, without `?query#hash`. null = leave the address unchanged.
+ */
+export async function rewriteLocalAssetUrls(html: string, resolve: ResolveUrl, budget?: TextBudget): Promise<string> {
+  return replaceSpans(html, collectUrlSpans(html), resolve, budget);
+}
+
+/** The same for the text of a style sheet: `url(...)` and `@import`. */
+export async function rewriteCssUrls(css: string, resolve: ResolveUrl, budget?: TextBudget): Promise<string> {
+  const spans: UrlSpan[] = [];
+  cssUrlSpans(css, 0, spans);
+  return replaceSpans(css, spans, resolve, budget);
 }
 
 /* ------------------------------------------------------------------ */
@@ -450,8 +475,12 @@ else if(d.type==='sb-page-scroll-get'){post({type:'sb-page-scroll',x:scrollX,y:s
 else if(d.type==='sb-page-scroll-set'){scrollTo(+d.x||0,+d.y||0);}});
 })();</script>`;
 
+/**
+ * No network. `data:` is for the page's own files, which `embedPageAssets` puts into the preview copy.
+ * `preview-frame.html` of the web app and the page of the VS Code host must allow the same.
+ */
 export const SANDBOX_CSP_META =
-  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:;">`;
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline' data:; script-src 'unsafe-inline' data:; font-src data:;">`;
 
 /** Injects a strict sandbox CSP `<meta>` into the first real `<head>`, `<html>`, or `<!doctype>` (ignoring comments and attributes). */
 export function injectSandboxCsp(html: string): string {
@@ -853,8 +882,8 @@ export function mountHtmlPage(container: HTMLElement, opts: HtmlPageOptions): Ht
     source = html;
     updateSourceView();
     let processed = addSourceLineMarkers(html);
-    if (opts.resolveAsset) {
-      processed = await rewriteLocalAssetUrls(processed, opts.resolveAsset);
+    if (opts.embedAssets) {
+      processed = await opts.embedAssets(processed);
       if (token !== renderToken) return;
     }
     loaded = false;

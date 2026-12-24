@@ -38,6 +38,35 @@ test('collectLinkingFiles filters to linking extensions and deduplicates across 
   assert.deepEqual(winResult, ['C:\\Repo\\Docs\\Spec.md', 'C:\\Repo\\Docs\\Other.html']);
 });
 
+test('listLinkingFilesUnder leaves out what symbolic links lead to', async (t) => {
+  const dir = makeTempDir();
+  try {
+    const shared = path.join(dir, 'elsewhere');
+    const copy = path.join(dir, 'copy');
+    fs.mkdirSync(shared);
+    fs.mkdirSync(copy);
+    fs.writeFileSync(path.join(shared, 'rules.md'), '[Index](../index.md)', 'utf8');
+    const own = path.join(copy, 'own.md');
+    fs.writeFileSync(own, '# Own', 'utf8');
+    fs.symlinkSync(shared, path.join(copy, 'shared'), 'junction');
+
+    assert.deepEqual(await listLinkingFilesUnder([copy], isLinking), [own]);
+    assert.deepEqual(await listLinkingFilesUnder([path.join(copy, 'shared')], isLinking), []);
+
+    const fileLink = path.join(copy, 'rules.md');
+    try {
+      fs.symlinkSync(path.join(shared, 'rules.md'), fileLink, 'file');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EPERM') throw err;
+      t.diagnostic('links to files need Developer Mode on Windows: that part is skipped');
+      return;
+    }
+    assert.deepEqual(await listLinkingFilesUnder([copy, fileLink], isLinking), [own]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('listLinkingFilesUnder walks nested folders and respects cancellation', async () => {
   const dir = makeTempDir();
   try {

@@ -1,0 +1,11 @@
+# Hides generated or bulky files from ripgrep-based search (agents' Grep, VS Code search): one hit
+# in them can print hundreds of KB. To search them: `rg --no-ignore`. Reading by path still works.
+# The biggest ones have their own `.ignore` beside them, because some tools do not read this file
+# when the search starts in a subfolder:
+#   packages/ui-core/src/diagrams/ultimateDiagram/.ignore, packages/web/.ignore
+# Patterns start with `**/` on purpose: rooted ones fail when the search starts in a subfolder.
+
+# Generated copy of the root README.md
+**/ide-ext/README.md
+
+package-lock.json

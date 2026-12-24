@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { buildDocx } from './docxFixture';
+import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixture';
 
 const FOLDER = 'web-e2e';
 const FIXTURES: Record<string, string> = {
@@ -304,6 +305,29 @@ test.describe('@web web host', () => {
         return texts.find((text) => text !== null) ?? null;
       })
       .toBe('changed by script');
+  });
+
+  test('an HTML page shows its local styles, pictures and scripts', async ({ page }) => {
+    await page.evaluate(
+      async ({ folder, files }) => {
+        const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        for (const [path, text] of Object.entries(files)) {
+          const parts = path.split('/');
+          let dir = root;
+          for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create: true });
+          const writable = await (await dir.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
+          await writable.write(text);
+          await writable.close();
+        }
+      },
+      { folder: FOLDER, files: { ...ASSET_PAGE, 'specs/story.md': '# Story\n\n![Report](../pages/report.html)\n' } }
+    );
+    await openFile(page, 'pages/report.html');
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
+    // The same page inside a spec in another folder.
+    await openFile(page, 'specs/story.md');
+    await expect(page.locator('#sb-doc .sb-diagram-page-iframe')).toBeVisible();
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
   });
 
   test('shows a Word file as pages, with its layout and pictures', async ({ page }) => {
