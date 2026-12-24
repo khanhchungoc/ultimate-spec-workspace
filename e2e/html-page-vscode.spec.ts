@@ -27,10 +27,17 @@ test('an HTML page shows its local files under the rules of the VS Code page', a
   const doc = { querySelector: () => ({ nonce: NONCE, getAttribute: () => NONCE }) } as unknown as Document;
   const srcdoc = prepareSandboxedSrcdoc(html, { doc, allowScripts: true });
 
-  await page.setContent(
-    `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${vscodePolicy()}"></head>` +
-      '<body><iframe sandbox="allow-scripts"></iframe></body></html>'
+  // Needs a real address: Google Chrome crashes when a frame of a blank page gets its content.
+  const address = 'https://vscode-page.example/';
+  await page.route(address, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body:
+        `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${vscodePolicy()}"></head>` +
+        '<body><iframe sandbox="allow-scripts"></iframe></body></html>',
+    })
   );
+  await page.goto(address);
   await page.locator('iframe').evaluate((frame, text) => void ((frame as HTMLIFrameElement).srcdoc = text), srcdoc);
   await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
 });
