@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Spec board: a card without a status is now in the **Open** column. Before, it was in **Uncategorized**.
+- Spec board: an initiative, epic or feature without stories now shows as a card in the column of its own status. Before, the board did not show it. The items below it and the files in its folder open inside the card.
 - Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.
 - Spec board: the visuals and the folder items of a card now have an icon and are together on their own line.
 - Spec board: the folder items of a card or an epic now show all files at once, without a **Show all** button.

@@ -88,7 +88,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 - **One button for all rows:** In the Board and List tabs, one button closes all rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.
 - **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
-- Epics without stories stay in the sidebar and show "No stories yet".
+- **Items without stories:** An initiative, epic, or feature without stories is a card in the column of its own status. The cards share one row, such as **Epics without stories**, which starts open and stands before the finished rows. If no item has stories, the cards show without a row. The card has the level icon. A click opens its file, or its board if the item is only a folder. The "2 items" button lists the items below it and the files in its folder. An item below it opens its own board. These cards count in the column titles, but not in the progress of the parents. The board of such an item, and the List tab, show "No stories yet" if there is nothing below it.
 - **List columns:** The state icon of a story is in the Status column. Rows have room for an arrow only if a row can open. If no row has progress or dependencies, the Progress column goes away and the names get its room.
 - **Names in the List tab:** A click on an initiative, epic, or feature opens its board. A click on a story opens its file.
 
@@ -119,7 +119,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 | Is there a problem? | A red stop sign for "Blocked by", an amber triangle for **Check parent** | Cards, the List tab, and Overview rows |
 | How urgent is it? | An orange double arrow for High, yellow lines for Medium, a light blue arrow for Low. A card shows only the icon. The List tab also shows the word. | Cards and the List tab |
 
-- A card does not repeat its state, because the column title shows it. A card has no story icon, because each card is a story.
+- A card does not repeat its state, because the column title shows it. A story card has no level icon. Only a card of an item without stories has one.
 - Color has a fixed meaning. Blue also marks the selected tab, the selected item, and links.
 - Do not use color as the only sign. Each priority and state has its own shape. In the sidebar, the state icon of a story has a text label for screen readers and a hint on hover.
 - Each tab has a small gray icon. It becomes blue when the tab is selected.
@@ -344,7 +344,8 @@ Ignore letter case, spaces, hyphens, underscores, emoji, and text in brackets at
 | In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT, WIP, Built, Verified |
 | Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete, Complete, Accepted, Shipped, Archived, Superseded, Dropped |
 
-- Put all other statuses, and stories without a status, in **Uncategorized**.
+- Put a card without a status in **Open**. The List tab shows "No status" for such a story. The story map on Home still shows it as "Other", because it claims nothing about a missing status.
+- Put all other statuses in **Uncategorized**.
 - The progress count shows closed stories, such as "2 of 5 closed". It includes cancelled stories.
 - Signed-off means that the requirement is agreed, not that the work is delivered. For that reason, it is in Open.
 

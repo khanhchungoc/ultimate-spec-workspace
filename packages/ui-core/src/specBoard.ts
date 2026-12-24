@@ -710,7 +710,7 @@ export function* detectSpecsInSteps(
   const parsed = parseSpecs(files, cache);
   // A level that the user chose for a folder wins over the framework rules. One for the top-level files does not.
   const free = parsed.filter(({ path }) => isKeptFolder(path, setup) && !foldersUp(parentDir(path)).some((dir) => dir !== '' && own(setup.levels, dir)));
-  const framework = yield* readFrameworks(free, (status) => columnOf(status));
+  const framework = yield* readFrameworks(free, (status) => (status.trim() ? columnOf(status) : null));
   const others = framework.claimed.size === 0 ? parsed : parsed.filter(({ path }) => !framework.claimed.has(path));
   const { levels, byName, mains } = yield* findLevels(others, setup);
   yield;
@@ -1076,8 +1076,9 @@ const DEFAULT_COLUMN = new Map(
 /** The user's own grouping: status key to column, or null for Uncategorized. */
 export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
 
-/** Null means Uncategorized. A status the user never moved follows the default groups. */
+/** Null means Uncategorized. A status the user never moved follows the default groups. Without a status, no work has started, so the column is Open. */
 export function columnOf(status: string, setup: StatusSetup = {}): BoardColumn | null {
+  if (!status.trim()) return 'open';
   const key = statusKey(status);
   return Object.hasOwn(setup, key) ? setup[key] : (DEFAULT_COLUMN.get(key) ?? null);
 }

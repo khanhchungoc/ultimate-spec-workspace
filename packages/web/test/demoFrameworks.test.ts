@@ -16,11 +16,11 @@ const read = (file: string) => fs.readFileSync(path.resolve(web, file), 'utf8');
  */
 const EXPECTED: Record<string, { levels: number[]; columns: number[]; orphans: number }> = {
   //                     epic feature story        open progress closed none
-  bmad: { levels: [2, 0, 7], columns: [1, 1, 2, 3], orphans: 2 },
+  bmad: { levels: [2, 0, 7], columns: [4, 1, 2, 0], orphans: 2 },
   openspec: { levels: [0, 0, 6], columns: [2, 2, 2, 0], orphans: 6 },
-  'spec-kit': { levels: [0, 3, 9], columns: [3, 2, 2, 2], orphans: 3 },
+  'spec-kit': { levels: [0, 3, 9], columns: [5, 2, 2, 0], orphans: 3 },
   kiro: { levels: [0, 2, 6], columns: [2, 2, 2, 0], orphans: 2 },
-  'ai-dlc': { levels: [2, 5, 7], columns: [0, 0, 0, 7], orphans: 2 },
+  'ai-dlc': { levels: [2, 5, 7], columns: [7, 0, 0, 0], orphans: 2 },
   superpowers: { levels: [0, 0, 5], columns: [2, 1, 2, 0], orphans: 5 },
   gsd: { levels: [0, 4, 8], columns: [3, 0, 5, 0], orphans: 4 },
   'backlog-md': { levels: [2, 1, 8], columns: [4, 2, 2, 0], orphans: 2 },
