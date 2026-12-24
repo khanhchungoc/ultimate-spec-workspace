@@ -71,6 +71,17 @@ test('same IDs stay separate items that know each other', () => {
   assert.equal(m.all.stories.length, 2);
 });
 
+test('the same ID counts as a duplicate only inside one epic, also below its features', () => {
+  const at = (path: string, more: Record<string, string>) => file(path, { id: '001', title: path, ...more });
+  const m = model(
+    epic, file('epics/lib/lib.epic.md', { id: 'EP-2', type: 'epic', title: 'Library' }),
+    file('features/f.feature.md', { id: 'FT-1', title: 'Calendar', 'epic-id': 'EP-1' }),
+    at('stories/a.us.md', { 'epic-id': 'EP-1' }), at('stories/b.us.md', { 'feature-id': 'FT-1' }), at('stories/c.us.md', { 'epic-id': 'EP-2' })
+  );
+  assert.deepEqual(m.duplicates.get('stories/a.us.md'), ['stories/b.us.md']);
+  assert.equal(m.duplicates.has('stories/c.us.md'), false);
+});
+
 test('sorts by priority with the ID as second rule, and searches ID and title', () => {
   const m = model(epic, story(10, { priority: 'Low' }), story(2), story(3, { priority: 'High' }), story(1, { priority: 'High' }));
   assert.deepEqual(sortSpecs(m, m.all.stories, 'priority').map((s) => s.id), ['US-1', 'US-3', 'US-10', 'US-2']);

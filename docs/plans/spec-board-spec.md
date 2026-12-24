@@ -105,7 +105,7 @@ Each icon answers one question. If an icon only repeats what the user already kn
 - An icon without a word has a hint on hover and a text label for screen readers.
 - Show the exact status only if it is uncategorized, or if the story is in progress and has no delivery stage. The List tab always shows the exact status.
 - If parent clues disagree, the card shows **Check parent**. The hint explains which clue won and which clue disagreed.
-- If another story has the same ID, a small copy icon is next to the ID. The hint names the other folder.
+- If another story in the same epic has the same ID, a small copy icon is next to the ID. The hint names the other folder.
 - A click on the card opens the file in the Markdown viewer. Back returns to the same scroll position, search, and sort.
 
 ### Dependencies

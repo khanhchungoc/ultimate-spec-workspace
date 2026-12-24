@@ -43,7 +43,7 @@ export interface SpecModel {
   nodes: ReadonlyMap<string, SpecNode>;
   /** Item key to the ID that rows and cards show. */
   shortIds: ReadonlyMap<string, string>;
-  /** Item key to the other items of its level with the same ID. Only items that have some. */
+  /** Item key to the other items of its level with the same ID in the same epic. Only items that have some. */
   duplicates: ReadonlyMap<string, readonly string[]>;
 }
 
@@ -74,14 +74,23 @@ export function buildSpecModel(found: readonly SpecItem[], statuses: StatusSetup
   const shortIds = new Map<string, string>();
   const duplicates = new Map<string, string[]>();
 
+  /** Many repos number the stories of each epic from 001, so the same ID in another epic is normal. */
+  const epicOf = (item: SpecItem): string => {
+    let up = items.get(item.parent ?? '');
+    while (up && up.level !== 'epic') up = items.get(up.parent ?? '');
+    return up?.key ?? '';
+  };
+
   for (const level of SPEC_LEVELS) {
     const same = sorted.filter((item) => item.level === level);
     const short = shortenIds(same.map((item) => item.id));
     const byFullId = new Map<string, string[]>();
-    for (const { id, key } of same) if (id) byFullId.set(id, [...(byFullId.get(id) ?? []), key]);
-    for (const { id, key } of same) {
+    const idInEpic = (item: SpecItem): string => JSON.stringify([epicOf(item), item.id]);
+    for (const item of same) if (item.id) byFullId.set(idInEpic(item), [...(byFullId.get(idInEpic(item)) ?? []), item.key]);
+    for (const item of same) {
+      const { id, key } = item;
       shortIds.set(key, short.get(id) ?? '');
-      const others = byFullId.get(id)?.filter((other) => other !== key) ?? [];
+      const others = byFullId.get(idInEpic(item))?.filter((other) => other !== key) ?? [];
       if (others.length > 0) duplicates.set(key, others);
     }
   }
