@@ -57,6 +57,7 @@ const CLUES: Record<ParentReason, string> = {
   link: 'a link between the files',
   folder: 'the folder',
   title: 'the epic title field',
+  number: 'the number in the ID',
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
@@ -162,6 +163,12 @@ function idHtml(model: SpecModel, item: SpecItem): string {
   return id + mark(iconSvg('copy', 14), `Same ID in ${folders.join(', ')}`, 'sb-bp-dup');
 }
 
+/** The type of work, such as "Bug". A normal item shows nothing. */
+const kindHtml = (item: SpecItem): string =>
+  item.kind
+    ? `<span class="sb-bp-kind">${hidden('Type: ')}${escapeHtml(item.kind[0].toUpperCase() + item.kind.slice(1))}</span>`
+    : '';
+
 /** A stop sign with the IDs that block the story, or the quiet "Depends on" of a story that has not started. */
 function dependencyHtml(model: SpecModel, item: SpecItem, showWaiting: boolean): string {
   const open = openDependencies(item, model.items, model.statuses);
@@ -191,6 +198,7 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks): stri
   const priority = priorityOf(item);
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item));
+  meta.push(kindHtml(item));
   meta.push(visualsHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
 
@@ -241,7 +249,7 @@ function listHtml(model: SpecModel, scope: SpecNode, sort: SpecSort, state: Boar
     const progress = isStory ? (stages ? stageHtml(stages) : '') : progressHtml(model, node) || '<span>No stories yet</span>';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
       `<td>${item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : ''}</td>` +
       `<td class="sb-bp-wide">${priority ? `<span class="sb-bp-line"><span class="sb-bp-mark sb-bp-${priority}">${iconSvg(`priority-${priority}`, 14)}</span>${PRIORITY_NAMES[priority]}</span>` : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +

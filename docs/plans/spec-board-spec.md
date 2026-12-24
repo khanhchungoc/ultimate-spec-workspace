@@ -2,7 +2,7 @@
 
 Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
-**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has newer decisions for detection, the sidebar switch, the Outline, and the folder menu. They are not built yet.
+**Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has newer decisions for items inside one file, the sidebar switch, the Outline, and the folder menu. They are not built yet.
 
 ## Goal
 
@@ -183,54 +183,139 @@ While the sidebar shows Specs, or on the board, a result opens like this. In all
 
 ## Detection rules
 
+A false card is worse than a missed card. The user's folder setup wins over all rules.
+
+### Fields
+
+- Field names ignore letter case, spaces, `-`, and `_`. So `epic_id`, `epicId`, and `epic-id` are the same.
+- A field can be at the top level or under `metadata`.
+- The first name in each row wins.
+
+| Field | Also accept |
+|---|---|
+| `type` | `issue_type`, `work_item_type`, `kind` |
+| `id` | `key` |
+| `title` | The first `#` heading, then `summary`, then `name` |
+| `parent` | `parent_id`, `parent_key`, `parent_task_id` |
+| `epic-id` | `epic_key`, `epic_link`, and `epic` with an ID or path. The same applies to `feature` and `initiative`. |
+| `depends-on` | `dependencies`, `after`, and also `blocked-by` |
+
+- `kind` counts only if its value is a level or a work type.
+
+### Text labels
+
+- The board reads these labels in normal text: Status, Priority, Epic, Feature, Initiative, Parent.
+- Accept `Status: Done`, `**Status:** Done`, `- **Status**: Done`, and a two-column table row. One line can hold several labels with `|` between them.
+- Read labels only above the first `##` heading. One exception: the first line below a `## Status` or `## Priority` heading.
+- Never read labels in code blocks or comments.
+- Front matter wins over text.
+- Never read dependencies from normal text.
+
+### Values that are not values
+
+`[...]`, `{{...}}`, `{...}`, `<...>`, a list of choices such as `Draft | Approved | Done`, `N/A`, `None`, and `TBD` count as empty.
+
+### Skipped files
+
+- A file with a name that ends in `template`.
+- The folders `templates`, `.github`, `.specify`, `.kiro/settings`, `.kiro/steering`, `_bmad`, and `.bmad-core`.
+- The folders `commands`, `skills`, `agents`, `rules`, `prompts`, and `hooks` inside a hidden folder.
+
 ### Step 1: Find the level of each file
 
 The first match wins.
 
 1. The user's folder setup.
-2. The `type` field. Ignore letter case. The value must equal `initiative`, `epic`, `feature`, `story`, or `user story`, with an optional `requirement` prefix. A value such as `story/progress` is not a story.
+2. The `type` field. The value is `initiative`, `epic`, `feature`, `story`, or `user story`, with an optional `requirement` prefix. `program` is an initiative. `capability` is a feature. Any other value means that the file is not a card, unless it is a work type.
 3. The file name ending: `.initiative.md`, `.epic.md`, `.feature.md`, or `.us.md`.
-4. The folder name in the plural form: `initiatives`, `epics`, `features`, `stories`, or `user-stories`. Use this rule only for a file directly in that folder, or for a file with the same name as its own folder. Never use it for `index.md` or `README.md`, or for a file whose `type` names something else. A singular name such as `rules/epic` often holds texts about epics, so it does not count.
+4. An ID in the file name or in the first heading, with a second clue.
+5. The folder name in the plural form: `initiatives`, `epics`, `features`, `stories`, or `user-stories`. Use this rule for a file directly in that folder, or for the main file of a folder in it. A singular name such as `rules/epic` does not count.
 
-A file that matches no rule is not a card. A file with a name that ends in `template` is never a card.
+**IDs:** A file name can start with `INIT-`, `EP-`, `EPIC-`, `FT-`, `FEAT-`, `FEATURE-`, `US-`, or `STORY-` and a number. A first heading can be `Epic 1 Foundation` or `Story 1.1: Setup`.
 
-**Folders without a main file:** A folder directly inside `features` is a feature even without its own Markdown file, if it contains stories. The folder name is its title, and its title has no link. Example: `epics/room-booking/features/booking-calendar/` has two story files but no file about the feature itself. The board then shows a feature named "booking-calendar" with two stories. The same rule applies to a folder that the user sets as an initiative, epic, or feature folder.
+**Second clues:** A status, priority, parent, or ID field. An "Acceptance criteria" heading. The text "As a … I want …". A file name and a first heading with the same number. Another file in the same folder with such an ID.
+
+**Main file of a folder:** The first file that exists wins.
+
+1. The file with the name of the folder.
+2. The file with the name of the level, such as `epic.md`.
+3. `index.md`.
+4. `README.md`.
+
+Rules 2 to 4 apply only to a folder directly inside a level folder. An `index.md` or `README.md` counts only with a second clue, or with lower items in its folder. `epics/README.md` itself is not an epic.
+
+**Status folders:** A folder such as `stories/done/` does not hide the level folder above it.
+
+**Numbered files:** A file such as `001.md`, next to the main file of an epic or feature, is a story if it has a status.
+
+**Folders without a main file:** A folder directly inside `features` is a feature if it contains stories. The folder name is its title, and its title has no link.
+
+### Work types
+
+- `bug`, `defect`, `spike`, `task`, `chore`, and `enabler` are cards at the story level. The card and the List view show the type. These items count in the progress.
+- They count only if the repo also has an initiative, epic, feature, or story.
+- `type: feature` is not a level if the folder also has a `bug`, `chore`, `enhancement`, or `refactor` type, and no story.
+
+### Fewer false cards
+
+These rules do not apply to a level that the user set.
+
+- A file directly in `features` needs a second clue, an ID, a link to an epic, or stories. Stories count if they are in the folder with the same name, or if they name the file as their feature.
+- A file with a name that starts with `stories`, `epics`, `features`, `user-stories`, or `personas` is not a story.
+- A file next to a story is not a card if its name is the story name plus `-plan`, `-design`, `-research`, `-result`, `-review`, `-analysis`, `-notes`, `-tasks`, `-progress`, or `-retrospective`.
+
+### ID and title
+
+- The ID comes from the `id` field, then the file name, then the first heading.
+- A main file with a general name, such as `epic.md`, takes the ID from the folder name. It takes the title from the folder name if it has no other title.
+- The title drops the level and number. `Story 1.1: Setup` becomes "Setup" with the ID `1.1`.
 
 ### Step 2: Find the parent of each item
 
 A parent can be any higher level. A story can belong to a feature, an epic, or an initiative. The first rule that gives exactly one answer wins.
 
 1. The parent that the user selected for the folder.
-2. A parent field: `parent`, `feature-id`, `epic-id`, or `initiative-id`. Read it at the top level or under `metadata`. The value can be an ID or a file path.
+2. A parent field or text label. The value can be an ID, a file path, or the name of the parent's file or folder.
 3. A labelled link. In a child, the link row or line contains "Parent" and a level name, such as "Parent epic". In a parent, the link is under a heading such as "User Stories", "Features", or "Epics".
 4. The only item of the nearest higher level that the child links to.
 5. The nearest parent folder that contains exactly one higher-level main file.
-6. The `epic` field, if it equals the title of exactly one epic.
+6. The `epic` field or label, if it equals the title of exactly one epic.
+7. The number. Story `1.2` belongs to epic `1`, if the nearest folders have exactly one epic `1`. This rule applies only if no other rule gives an answer.
 
 More rules:
 
-- If the clues name two items in the same chain, such as a feature and its epic, use the lower one. This is not a conflict. The clues can come from different rules. For example, a story with an `epic-id` in a feature folder belongs to the feature.
+- If the clues name two items in the same chain, such as a feature and its epic, use the lower one. This is not a conflict.
 - The parent that the user selected is final. It shows no conflict.
 - If a lower rule gives a different single answer, keep the winner and show **Check parent**.
 - Never use plain text mentions of an ID. Never use an unlabelled link from a parent down to a child.
 
 ### Duplicate IDs
 
-- Show every file as its own item, even if IDs repeat. The BA Agents layout numbers stories `001`, `002`, and so on inside each epic folder, so repeats are normal.
+- Show every file as its own item, even if IDs repeat.
 - Links and folders point to one exact file, so duplicates do not affect them.
 - If a field contains an ID that several files use, choose the file that shares the deepest common folder with the current file.
 - If two files are equally near, do not guess. Continue with the next rule.
 - Use the same nearest-folder rule for `depends-on`.
 
+### Status
+
+Use the first source that exists.
+
+1. Front matter.
+2. Text label.
+3. A BMAD result file: `<story>-result.md`, then `<story>-plan.md`. It must have a `ticket` field.
+4. A status folder, such as `stories/done/`.
+5. For stories only, the checkboxes in the file. None checked is To Do. Some checked is In Progress. All checked is Done.
+
 ### Step 3: Group statuses into columns
 
-Ignore letter case, spaces, hyphens, and underscores when you compare statuses. The default groups are:
+Ignore letter case, spaces, hyphens, underscores, emoji, and text in brackets at the end. `✅ Done (2026-01-01)` is Done. The default groups are:
 
 | Column | Statuses |
 |---|---|
-| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned |
-| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT |
-| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete |
+| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned, Ready for Dev, Pending, Not Started |
+| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT, WIP, Built, Verified |
+| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete, Complete, Accepted, Shipped, Archived, Superseded, Dropped |
 
 - Put all other statuses, and stories without a status, in **Uncategorized**.
 - The progress count shows closed stories, such as "2 of 5 closed". It includes cancelled stories.

@@ -8,7 +8,7 @@ import type { BoardPageData, BoardPageState } from '../src/ui/boardPage.ts';
 function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
   return {
     key, path: key, level: 'story', id: key.replace(/\W/g, ''), title: `Title ${key}`, status: 'To Do', priority: '',
-    parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null, ...extra,
+    kind: null, parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null, ...extra,
   };
 }
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
@@ -274,4 +274,13 @@ test('controller: search, open, more, sort, scope change', () => {
   page.destroy();
   assert.equal(dom.listeners.size, 0);
   assert.equal(dom.element.innerHTML, '');
+});
+
+test('a work item shows its type as an escaped word on the card and in the list', () => {
+  const d = data([item('a.md', { kind: 'bug' }), item('b.md')]);
+  for (const html of [render(d), render({ ...d, view: 'list' }, { expanded: [':no-parent'] })]) {
+    assert.equal(count(html, 'class="sb-bp-kind"'), 1);
+    assert.ok(html.includes('<span class="sb-sr-only">Type: </span>Bug</span>'));
+  }
+  assert.equal(render(data([item('a.md', { kind: '<b>' })])).includes('<b>'), false);
 });
