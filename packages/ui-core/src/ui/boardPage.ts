@@ -4,8 +4,8 @@ import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
 import type { SpecFact } from '../specSummary.ts';
-import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, hasParents, matchParents, matchesSpec, priorityOf, sortChildren, sortSpecs } from '../specView.ts';
-import type { ParentMatch, PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
+import { ALL_SPECS, SPEC_SORTS, SPEC_VIEWS, ancestorsOf, columnCounts, boardRows, priorityOf, searchSpecs, sortChildren, sortSpecs } from '../specView.ts';
+import type { PriorityLevel, SpecModel, SpecNode, SpecSort, SpecTimes, SpecView } from '../specView.ts';
 import { contextMenuPoint, openContextMenu, wantsNewTab, type ContextMenuItem } from './contextMenu.ts';
 import { changeMarkerHtml } from './fileBrowserChrome.ts';
 import { parentDir } from './fileManage.ts';
@@ -15,10 +15,8 @@ import { attachColumnResize } from './listColumns.ts';
 import { specIconHtml, specItemIcon, type SpecFiles } from './specTree.ts';
 
 type ColumnKey = BoardColumn | 'none';
-/** The text fields above the board, by their name in the page state. */
-type TextField = 'query' | 'parents';
 
-export interface BoardPageState { query: string; /** Words in the ID or title of an initiative, epic or feature */ parents: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the stories that show their files */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; /** What was open in each view before all rows closed */ before: Readonly<Partial<Record<SpecView, readonly string[]>>>; scrollTop?: number }
+export interface BoardPageState { query: string; /** Cards shown per column, by the key of `cellKey` */ shown: Readonly<Record<string, number>>; /** Keys of the open rows in the list, and of the stories that show their files */ expanded: readonly string[]; /** Board rows that the user opened or closed */ rows: Readonly<Record<string, boolean>>; /** What was open in each view before all rows closed */ before: Readonly<Partial<Record<SpecView, readonly string[]>>>; scrollTop?: number }
 /** What the cards and rows show about files, by path. */
 export interface BoardPageMarks {
   model?: SpecModel | null;
@@ -71,8 +69,6 @@ export interface BoardPageController { update(data: BoardPageData): void; getSta
 const PAGE = 15;
 /** Cards shown first per column of a board row, so many rows fit. */
 const ROW_PAGE = 5;
-/** Files shown first for each item. */
-const FILE_PAGE = 5;
 const COLUMN_NAMES: Record<ColumnKey, string> = { open: 'Open', progress: 'In progress', closed: 'Closed', none: 'Uncategorized' };
 const SORT_NAMES: Record<SpecSort, string> = { priority: 'Priority', id: 'ID', title: 'Title', updated: 'Last updated', blocked: 'Blocked first' };
 const VIEWS = { board: { name: 'Board', icon: 'blocks' }, list: { name: 'List', icon: 'list-ul' } } as const;
@@ -89,7 +85,7 @@ const CLUES: Record<ParentReason, string> = {
 };
 
 /** What names a button on the page, to find it again after the page is drawn again. */
-const FOCUS_KEYS = ['data-bp-open', 'data-bp-visuals', 'data-bp-preview', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-all-files', 'data-bp-col-edge'] as const;
+const FOCUS_KEYS = ['data-bp-copy', 'data-bp-open', 'data-bp-visuals', 'data-bp-preview', 'data-bp-scope', 'data-bp-row', 'data-bp-toggle', 'data-bp-more', 'data-bp-expand', 'data-bp-file', 'data-bp-col-edge'] as const;
 
 const hidden = (text: string): string => `<span class="sb-sr-only">${escapeHtml(text)}</span>`;
 /** An icon without a word: a hint on hover and a label for screen readers. */
@@ -129,7 +125,7 @@ function visualsHtml(marks: BoardPageMarks, item: SpecItem | null): string {
   const count = `${visuals.length} ${visuals.length === 1 ? 'visual' : 'visuals'}`;
   const label = `Show ${count}: ${visuals.map((v) => v.name).join(', ')}`;
   const change = changeMarkerHtml(false, visualChangeOf(marks, item) ?? null);
-  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}"><span aria-hidden="true">${count}</span>${hidden(label)}${change.html}</button>`;
+  return `<button type="button" class="sb-bp-visuals${change.cls}" data-bp-visuals="${escapeHtml(item!.key)}" title="${escapeHtml(label)}">${iconSvg('diagram', 14)}<span aria-hidden="true">${count}</span>${hidden(label)}${change.html}</button>`;
 }
 
 const filesOf = (marks: BoardPageMarks, item: SpecItem | null): readonly string[] => (item && marks.files?.get(item.key)?.files) || [];
@@ -142,26 +138,18 @@ function filesButtonHtml(marks: BoardPageMarks, item: SpecItem | null, state: Bo
   if (count === 0) return '';
   const key = filesKey(item!);
   const text = `${count} ${count === 1 ? 'item' : 'items'}`;
-  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Items in the folder of this ${item!.level}">${text}${hidden(` in the folder of ${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
+  return `<button type="button" class="sb-bp-visuals sb-bp-files-toggle" data-bp-toggle="${escapeHtml(key)}" aria-expanded="${state.expanded.includes(key)}" title="Items in the folder of this ${item!.level}">${iconSvg('folder', 14)}${text}${hidden(` in the folder of ${item!.title}`)}${iconSvg('chevron-down', 14)}</button>`;
 }
 
-/** The first files of an item, and a button for the rest. One file more is no reason for a button. */
-function fileParts(marks: BoardPageMarks, item: SpecItem, state: BoardPageState): string[] {
+/** The files of an item, without those that belong to its stories. */
+function fileParts(marks: BoardPageMarks, item: SpecItem): string[] {
   const { folder, files } = marks.files!.get(item.key)!;
-  const key = filesKey(item);
-  const all = state.shown[`files ${key}`] !== undefined;
-  const long = files.length > FILE_PAGE + 1;
-  const parts = (long && !all ? files.slice(0, FILE_PAGE) : files).map((path) => fileHtml(folder, path));
-  if (long) {
-    const label = all ? 'Show fewer' : `Show all ${files.length}`;
-    parts.push(`<button type="button" class="sb-bp-more" data-bp-all-files="${escapeHtml(key)}">${label}${hidden(` files of ${item.title}`)}</button>`);
-  }
-  return parts;
+  return files.map((path) => fileHtml(folder, path));
 }
 
 function filesHtml(marks: BoardPageMarks, item: SpecItem | null, state: BoardPageState): string {
   if (!item || filesOf(marks, item).length === 0 || !state.expanded.includes(filesKey(item))) return '';
-  const parts = fileParts(marks, item, state);
+  const parts = fileParts(marks, item);
   return `<ul class="sb-bp-files">${parts.map((part) => `<li>${part}</li>`).join('')}</ul>`;
 }
 
@@ -182,6 +170,13 @@ function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNod
   return `<span class="sb-bp-change${own.cls}"${item?.path ? ` data-bp-open="${escapeHtml(item.key)}"` : ''}>${own.html}${below.html}</span>`;
 }
 
+/** Shows on hover and on keyboard focus. The path starts at the workspace folder; an item without a file has the path of its folder. */
+function copyHtml(item: SpecItem | null): string {
+  if (!item) return '';
+  const path = escapeHtml(item.path ?? item.key);
+  return `<button type="button" class="sb-bp-copy" data-bp-copy="${path}" title="Copy path: ${path}" aria-label="Copy path of ${escapeHtml(item.title)}">${iconSvg('copy', 14)}</button>`;
+}
+
 function progressHtml(model: SpecModel, node: SpecNode): string {
   if (node.stories.length === 0) return '';
   const counts = columnCounts(model, node.stories);
@@ -192,8 +187,8 @@ function progressHtml(model: SpecModel, node: SpecNode): string {
   return `<span class="sb-bp-bar" aria-hidden="true">${parts}</span><span>${node.closed} of ${node.stories.length} closed</span>`;
 }
 
-/** What the item is about, in four rows at most: the summary, then its metadata with links to the whole text and the visuals. */
-function aboutHtml(node: SpecNode, marks: BoardPageMarks, about: BoardPageData['about']): string {
+/** What the item is about, in four rows at most: the summary, then its metadata with links to the whole text, the visuals and the files. Open files are below. */
+function aboutHtml(node: SpecNode, marks: BoardPageMarks, state: BoardPageState, about: BoardPageData['about']): string {
   const { item } = node;
   if (!about || !item) return '';
   const summary = about.summary ? `<p class="sb-bp-summary">${escapeHtml(about.summary)}</p>` : '';
@@ -203,7 +198,7 @@ function aboutHtml(node: SpecNode, marks: BoardPageMarks, about: BoardPageData['
   return (
     `<div class="sb-bp-about${summary || facts ? '' : ' is-bare'}">${summary}<div class="sb-bp-foot">${facts ? `<dl class="sb-bp-facts">${facts}</dl>` : ''}` +
     `<div class="sb-bp-links"><button type="button" class="sb-bp-read" data-bp-preview="${escapeHtml(item.key)}">Read full spec</button>` +
-    `${visualsHtml(marks, item)}</div></div></div>`
+    `${visualsHtml(marks, item)}${filesButtonHtml(marks, item, state)}</div></div>${filesHtml(marks, item, state)}</div>`
   );
 }
 
@@ -212,18 +207,20 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: 
   let crumbs = '';
   if (node.key !== ALL_SPECS) {
     crumbs = [model.all, ...ancestorsOf(model, node.key)]
-      .map((n) => `<li><button type="button" class="sb-bp-crumb" data-bp-scope="${escapeHtml(n.key)}">${escapeHtml(n.title)}</button></li>`)
+      .map((n) => `<li><button type="button" class="sb-bp-crumb" data-bp-scope="${escapeHtml(n.key)}" title="${escapeHtml(n.title)}">${escapeHtml(n.title)}</button>${iconSvg('chevron-right', 16)}</li>`)
       .join('');
     crumbs = `<nav aria-label="Path"><ul class="sb-bp-path">${crumbs}</ul></nav>`;
   }
   const icon = item ? `<span class="sb-bp-level" data-spec-tone="${item.level}">${iconSvg(`spec-${item.level}`, 22)}${hidden(item.level)}</span>` : '';
   const title = item?.path
-    ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file"><span>${escapeHtml(node.title)}</span>${iconSvg('external', 16)}</button>`
+    ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file">${escapeHtml(node.title)}</button>`
     : `<span>${escapeHtml(node.title)}</span>`;
-  const sub = [item?.id, item?.status].filter(Boolean).map((text) => `<span>${escapeHtml(text!)}</span>`).join('');
+  const id = item?.id ? `<span class="sb-bp-id">${escapeHtml(item.id)}</span>` : '';
+  const status = item?.status ? `<span>${escapeHtml(item.status)}</span>` : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
-  return `${crumbs}<h1 class="sb-bp-h1">${icon}${title}${changeHtml(data, item)}</h1><div class="sb-bp-sub">${sub}${urgent}${progressHtml(model, node)}${data.about ? '' : visualsHtml(data, item)}${filesButtonHtml(data, item, state)}</div>${filesHtml(data, item, state)}${aboutHtml(node, data, data.about)}`;
+  const about = aboutHtml(node, data, state, data.about);
+  return `<div class="sb-bp-trail">${crumbs}<h1 class="sb-bp-h1">${icon}${id}${title}${copyHtml(item)}${changeHtml(data, item)}</h1></div><div class="sb-bp-sub">${status}${urgent}${progressHtml(model, node)}${about ? '' : visualsHtml(data, item) + filesButtonHtml(data, item, state)}</div>${about || filesHtml(data, item, state)}`;
 }
 
 /** The last stage with a value, or the next one if that stage is done. */
@@ -293,9 +290,8 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   if (priority) meta.push(mark(iconSvg(`priority-${priority}`, 14), `${PRIORITY_NAMES[priority]} priority`, `sb-bp-${priority}`));
   meta.push(idHtml(model, item));
   meta.push(kindHtml(item));
-  meta.push(visualsHtml(marks, item));
   if (stages) meta.push(stageHtml(stages));
-  meta.push(filesButtonHtml(marks, item, state));
+  const extras = visualsHtml(marks, item) + filesButtonHtml(marks, item, state);
 
   const problems = [dependencyHtml(model, item, false), conflictHtml(model, item)].filter(Boolean);
   if (column === null || (column === 'progress' && !stages)) {
@@ -305,24 +301,20 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   // The lines sit above the stretched title button so that hints work; they open the same file.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
-    `<button type="button" class="sb-bp-cover" data-bp-open="${key}">${escapeHtml(item.title)}</button>${changeHtml(marks, item)}` +
+    `<button type="button" class="sb-bp-cover" data-bp-open="${key}">${escapeHtml(item.title)}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item)}` +
     `<div class="sb-bp-meta" data-bp-open="${key}">${meta.join('')}</div>` +
     (problems.length ? `<div class="sb-bp-problems" data-bp-open="${key}">${problems.join('')}</div>` : '') +
+    (extras ? `<div class="sb-bp-extras" data-bp-open="${key}">${extras}</div>` : '') +
     filesHtml(marks, item, state) +
     `</article></li>`
   );
 }
 
-function matching(node: SpecNode, query: string, parents: ParentMatch | null): SpecItem[] {
-  return node.stories.filter((story) => (!parents || parents.shown.has(story.key)) && matchesSpec(story, query));
-}
+const matching = (node: SpecNode, shown: ReadonlySet<string> | null): readonly SpecItem[] =>
+  shown ? node.stories.filter((story) => shown.has(story.key)) : node.stories;
 
-/** The rows of the board that the filter keeps. */
-function rowsOf({ model, scope, sort, times }: BoardPageData, parents: ParentMatch | null): SpecNode[] {
-  if (!model) return [];
-  const rows = boardRows(model, scopeNode(model, scope), sort, times);
-  return parents ? rows.filter((row) => parents.shown.has(row.key)) : rows;
-}
+const rowsOf = ({ model, scope, sort, times }: BoardPageData): SpecNode[] =>
+  model ? boardRows(model, scopeNode(model, scope), sort, times) : [];
 
 /** Keys of the rows that open, at any depth. */
 const branchKeys = (node: SpecNode): string[] =>
@@ -332,11 +324,9 @@ const branchKeys = (node: SpecNode): string[] =>
 const leavesWithFiles = (marks: BoardPageMarks, node: SpecNode): string[] =>
   node.children.flatMap((child) => (child.children.length > 0 ? leavesWithFiles(marks, child) : filesOf(marks, child.item).length > 0 ? [child.key] : []));
 
-/** A search shows the stories it finds with everything above them, all open. */
-function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state: BoardPageState, parents: ParentMatch | null): string {
+/** A search shows the items it finds with everything above and below them, all open. */
+function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state: BoardPageState, shown: ReadonlySet<string> | null): string {
   const marks: BoardPageMarks = data;
-  const searching = state.query.trim() !== '';
-  const found = new Set(matching(scope, state.query, parents));
   const expanded = new Set(state.expanded);
   // Room for the arrow only if a row can open.
   const spacer = branchKeys(scope).length > 0 || leavesWithFiles(marks, scope).length > 0 ? TREE_SPACER_HTML : '';
@@ -344,12 +334,10 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
   const row = (node: SpecNode, depth: number): string => {
     const { item } = node;
     const isStory = item?.level === 'story';
-    if (parents && !parents.shown.has(node.key)) return '';
-    if (searching && !(isStory ? found.has(item) : node.stories.some((s) => found.has(s)))) return '';
+    if (shown && !shown.has(node.key)) return '';
     const key = escapeHtml(node.key);
     const branch = node.children.length > 0;
-    // Rows on the way to a match stay open.
-    const locked = branch && (searching || !!parents?.way.has(node.key));
+    const locked = branch && shown !== null;
     // The files would only hide the match.
     const files = locked ? [] : filesOf(marks, item);
     const open = (branch || files.length > 0) && (locked || expanded.has(node.key));
@@ -370,12 +358,12 @@ function listHtml(model: SpecModel, scope: SpecNode, data: BoardPageData, state:
     const status = item ? escapeHtml(item.status || (isStory ? 'No status' : '')) : '';
     return (
       `<tr${isStory ? '' : ' class="sb-bp-branch"'}>` +
-      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
+      `<td><div class="sb-bp-item" style="--sb-depth:${depth}">${twist}${item ? (isStory ? '' : icon) + idHtml(model, item) : ''}${name}${item ? kindHtml(item) : ''}${copyHtml(item)}${visualsHtml(marks, item)}${changeHtml(marks, item, node)}</div></td>` +
       `<td>${isStory ? `<span class="sb-bp-line sb-bp-status">${icon}<span>${status}</span></span>` : status}</td>` +
       `<td class="sb-bp-wide">${priority ? priorityHtml(priority) : ''}</td>` +
       `<td class="sb-bp-wide"><div class="sb-bp-line">${progress}${notes}</div></td>` +
       `</tr>` +
-      (open ? rows(node, depth + 1) + (files.length > 0 ? fileParts(marks, item!, state) : []).map((part) => `<tr class="sb-bp-file-row"><td><div class="sb-bp-item" style="--sb-depth:${depth}">${part}</div></td><td></td><td class="sb-bp-wide"></td><td class="sb-bp-wide"></td></tr>`).join('') : '')
+      (open ? rows(node, depth + 1) + (files.length > 0 ? fileParts(marks, item!) : []).map((part) => `<tr class="sb-bp-file-row"><td><div class="sb-bp-item" style="--sb-depth:${depth}">${part}</div></td><td></td><td class="sb-bp-wide"></td><td class="sb-bp-wide"></td></tr>`).join('') : '')
     );
   };
   const rows = (node: SpecNode, depth: number): string =>
@@ -423,8 +411,8 @@ const isRowOpen = (model: SpecModel, rows: readonly SpecNode[], row: SpecNode, s
   state.rows[row.key] ?? (inProgress(model, row) || (row === rows[0] && !rows.some((one) => inProgress(model, one))));
 
 /** A search shows only the rows with a match, all open. */
-function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks, parents: ParentMatch | null): string {
-  const locked = state.query.trim() !== '' || !!parents?.way.has(row.key);
+function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
+  const locked = state.query.trim() !== '';
   const inRow = new Set(row.stories);
   const stories = found.filter((story) => inRow.has(story));
   if (stories.length === 0) return '';
@@ -438,7 +426,7 @@ function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly
   return (
     `<section class="sb-bp-row"><div class="sb-bp-row-head">` +
     `<button type="button" class="sb-bp-twist" data-bp-row="${key}" aria-expanded="${open}" aria-label="Stories in ${title}"${locked ? ' disabled' : ''}>${treeChevronHtml(open)}</button>` +
-    `<h2>${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${changeHtml(marks, item, row)}</h2>` +
+    `<h2>${item ? specIconHtml(specItemIcon(item, model.statuses)) + idHtml(model, item) : ''}${name}${copyHtml(item)}${changeHtml(marks, item, row)}</h2>` +
     `<div class="sb-bp-line">${progressHtml(model, row)}${filesButtonHtml(marks, item, state)}</div></div>` +
     filesHtml(marks, item, state) +
     (open ? `<div class="sb-bp-cols">${columnsHtml(model, columns, stories, state, marks, row)}</div>` : '') +
@@ -455,27 +443,25 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   const node = scopeNode(model, data.scope);
   const isList = data.view === 'list';
   if (node.stories.length === 0 && !(isList && node.children.length > 0)) return `<p class="sb-bp-empty">No stories yet</p>`;
-  const parents = matchParents(model, node, state.parents);
-  const clearFilter = parents ? `<button type="button" class="sb-btn" data-bp-clear="parents">Clear filter</button>` : '';
-  if (parents?.shown.size === 0) return `<p class="sb-bp-empty">No epic or feature matches this filter.</p>${clearFilter}`;
-  const found = sortSpecs(model, matching(node, state.query, parents), data.sort, data.times);
-  if (found.length === 0 && state.query.trim()) {
+  const shown = searchSpecs(node, state.query);
+  const found = sortSpecs(model, matching(node, shown), data.sort, data.times);
+  // Only the list can show an epic without stories.
+  if (shown && (isList ? shown.size : found.length) === 0) {
     const all = node.key === ALL_SPECS ? '' : `<button type="button" class="sb-btn" data-bp-all>Search all specs</button>`;
-    return `<p class="sb-bp-empty">No stories match this search.</p><button type="button" class="sb-btn" data-bp-clear="query">Clear search</button>${clearFilter}${all}`;
+    return `<p class="sb-bp-empty">No stories match this search.</p><button type="button" class="sb-btn" data-bp-clear>Clear search</button>${all}`;
   }
-  if (isList) return listHtml(model, node, data, state, parents);
-  if (found.length === 0) return `<p class="sb-bp-empty">No stories yet</p>${clearFilter}`;
+  if (isList) return listHtml(model, node, data, state, shown);
   const columns: ColumnKey[] = [...BOARD_COLUMNS];
   // Decided by the whole scope, so a search does not move the columns.
   if (columnCounts(model, node.stories).none > 0) columns.push('none');
   const style = `style="--sb-bp-n:${columns.length}"`;
-  const rows = rowsOf(data, parents);
+  const rows = rowsOf(data);
   if (rows.length === 0) return `<div class="sb-bp-cols" ${style}>${columnsHtml(model, columns, found, state, data)}</div>`;
   const counts = columnCounts(model, found);
   const titles = columns.map((column) => `<h2>${columnTitle(column, counts[column])}</h2>`).join('');
   return (
     `<div class="sb-bp-rows" ${style}><div class="sb-bp-cols sb-bp-heads">${titles}</div>` +
-    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data, parents)).join('')}</div>`
+    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data)).join('')}</div>`
   );
 }
 
@@ -486,15 +472,12 @@ function openableOf(data: BoardPageData, state: BoardPageState): Openable {
   const none: Openable = { keys: [], open: [] };
   if (!data.model || state.query.trim()) return none;
   const node = scopeNode(data.model, data.scope);
-  const parents = matchParents(data.model, node, state.parents);
-  const isFree = (key: string): boolean => !parents || (parents.shown.has(key) && !parents.way.has(key));
   if (data.view === 'board') {
-    const rows = rowsOf(data, parents);
-    const free = rows.filter((row) => isFree(row.key));
-    return { keys: free.map((row) => row.key), open: free.filter((row) => isRowOpen(data.model!, rows, row, state)).map((row) => row.key) };
+    const rows = rowsOf(data);
+    return { keys: rows.map((row) => row.key), open: rows.filter((row) => isRowOpen(data.model!, rows, row, state)).map((row) => row.key) };
   }
-  const withFiles = leavesWithFiles(data, node).filter(isFree);
-  const branches = branchKeys(node).filter(isFree);
+  const withFiles = leavesWithFiles(data, node);
+  const branches = branchKeys(node);
   // "Expand all" stops at the stories, unless there are only stories.
   const keys = branches.length > 0 ? branches : withFiles;
   const all = new Set([...branches, ...withFiles]);
@@ -529,29 +512,27 @@ function expandHtml(data: BoardPageData, state: BoardPageState): string {
 
 const hasTools = ({ model, scope }: BoardPageData): boolean => !!model && scopeNode(model, scope).children.length > 0;
 
-const hasFilter = ({ model, scope }: BoardPageData): boolean => !!model && hasParents(scopeNode(model, scope));
-
 function countText(data: BoardPageData, state: BoardPageState): string {
   if (!data.model) return '';
   const node = scopeNode(data.model, data.scope);
-  const parents = matchParents(data.model, node, state.parents);
-  if (!parents && !state.query.trim()) return '';
-  const n = matching(node, state.query, parents).length;
+  const shown = searchSpecs(node, state.query);
+  if (!shown) return '';
+  const n = matching(node, shown).length;
   return `${n} ${n === 1 ? 'story' : 'stories'} found`;
 }
+
+/** One field for all levels, so the words can name an epic, a story or both. */
+const SEARCH_LABEL = 'Search epics and stories by ID or title';
 
 function toolsHtml(data: BoardPageData, state: BoardPageState): string {
   const options = SPEC_SORTS.filter((s) => s !== 'updated' || data.times).map((s) => `<option value="${s}"${s === data.sort ? ' selected' : ''}>${SORT_NAMES[s]}</option>`).join('');
   const views = SPEC_VIEWS.map((v) =>
     `<button type="button" class="sb-seg-btn" data-bp-view="${v}" aria-pressed="${v === data.view}">${iconSvg(VIEWS[v].icon, 14)}${VIEWS[v].name}</button>`).join('');
-  const field = (name: TextField, icon: 'search' | 'filter', label: string): string =>
-    `<label class="sb-bp-find">${iconSvg(icon, 14)}${hidden(label)}<input type="search" data-bp-input="${name}" placeholder="${label}" value="${escapeHtml(state[name])}" autocomplete="off"></label>`;
   return (
     `<div class="sb-bp-tools">` +
     `<div class="sb-seg" role="group" aria-label="View">${views}</div>` +
     `<span class="sb-bp-actions">${expandHtml(data, state)}</span>` +
-    field('query', 'search', 'Search ID or title') +
-    (hasFilter(data) ? field('parents', 'filter', 'Filter by epic or feature') : '') +
+    `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden(SEARCH_LABEL)}<input type="search" data-bp-input="query" placeholder="${SEARCH_LABEL}" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
     `<label class="sb-bp-sort">Sort by <select class="sb-select" data-bp-input="sort">${options}</select></label>` +
     `<p class="sb-sr-only sb-bp-live" aria-live="polite">${countText(data, state)}</p>` +
     `</div>`
@@ -577,13 +558,12 @@ export function createBoardPage(
   scroller: { scrollTop: number } = container
 ): BoardPageController {
   let current = data;
-  const state: BoardPageState = { query: initial?.query ?? '', parents: initial?.parents ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [], rows: { ...initial?.rows }, before: { ...initial?.before } };
+  const state: BoardPageState = { query: initial?.query ?? '', shown: { ...initial?.shown }, expanded: initial?.expanded ?? [], rows: { ...initial?.rows }, before: { ...initial?.before } };
   // Restored once there is content to scroll.
   let pendingScroll = initial?.scrollTop;
 
   const getState = (): BoardPageState => ({
     query: state.query,
-    parents: state.parents,
     shown: { ...state.shown },
     expanded: state.expanded,
     rows: { ...state.rows },
@@ -623,9 +603,9 @@ export function createBoardPage(
     [...container.querySelectorAll<HTMLElement>(`[${attribute}]`)].find((el) => el.getAttribute(attribute) === value)?.focus();
   };
   const rowsNow = (): SpecNode[] =>
-    current.model && current.view === 'board' ? rowsOf(current, matchParents(current.model, scopeNode(current.model, current.scope), state.parents)) : [];
-  const setText = (field: TextField, text: string): void => {
-    state[field] = text;
+    current.view === 'board' ? rowsOf(current) : [];
+  const setQuery = (text: string): void => {
+    state.query = text;
     renderResults();
     changed();
   };
@@ -680,7 +660,7 @@ export function createBoardPage(
     if (newTab) return newTab();
     const hit = event.target as Element;
     // A press on the empty space of a parent row counts for its arrow.
-    const el = hit.closest('[data-bp-open],[data-bp-file],[data-bp-all-files],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
+    const el = hit.closest('[data-bp-copy],[data-bp-open],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
       hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
@@ -692,18 +672,19 @@ export function createBoardPage(
     const toggle = el.getAttribute('data-bp-toggle');
     const rowKey = el.getAttribute('data-bp-row');
     const expand = el.getAttribute('data-bp-expand');
-    const clear = el.getAttribute('data-bp-clear') as TextField | null;
+    const clear = el.getAttribute('data-bp-clear');
     const file = el.getAttribute('data-bp-file');
-    const allFiles = el.getAttribute('data-bp-all-files');
-    if (file !== null) {
+    const copy = el.getAttribute('data-bp-copy');
+    if (copy !== null) {
+      host.copyPath?.(copy);
+      el.innerHTML = iconSvg('check', 14);
+      el.classList.add('is-copied');
+      setTimeout(() => {
+        el.innerHTML = iconSvg('copy', 14);
+        el.classList.remove('is-copied');
+      }, 1500);
+    } else if (file !== null) {
       host.previewFile(file);
-    } else if (allFiles !== null) {
-      const { [`files ${allFiles}`]: shown, ...others } = state.shown;
-      state.shown = shown === undefined ? { ...others, [`files ${allFiles}`]: 1 } : others;
-      renderHead();
-      renderResults();
-      refocus('data-bp-all-files', allFiles);
-      changed();
     } else if (open !== null) {
       const item = current.model?.items.get(open);
       if (!item?.path || current.changes?.get(item.path)?.kind === 'deleted') return;
@@ -756,9 +737,9 @@ export function createBoardPage(
         ?.querySelectorAll<HTMLElement>('.sb-bp-cover')[before]?.focus();
       changed();
     } else if (clear !== null) {
-      const input = part(`[data-bp-input="${clear}"]`) as HTMLInputElement | null;
+      const input = part('[data-bp-input="query"]') as HTMLInputElement | null;
       if (input) input.value = '';
-      setText(clear, '');
+      setQuery('');
       input?.focus();
     } else {
       host.openScope(ALL_SPECS);
@@ -778,8 +759,7 @@ export function createBoardPage(
   };
   const onInput = (event: Event): void => {
     const input = event.target as HTMLInputElement;
-    const field = input.getAttribute('data-bp-input');
-    if ((field === 'query' || field === 'parents') && input.value !== state[field]) setText(field, input.value);
+    if (input.getAttribute('data-bp-input') === 'query' && input.value !== state.query) setQuery(input.value);
   };
   const onChange = (event: Event): void => {
     const select = event.target as HTMLSelectElement;
@@ -813,7 +793,7 @@ export function createBoardPage(
       const focus = focused && container.contains(focused) ? FOCUS_KEYS.find((name) => focused.hasAttribute(name)) : undefined;
       const sameScope = next.scope === current.scope;
       if (sameScope && next.model === current.model && next.sort === current.sort && next.times === current.times && next.view === current.view && next.changes === current.changes && next.visuals === current.visuals && next.files === current.files && next.widths === current.widths && next.failed === current.failed) return;
-      const keepTools = sameScope && hasTools(current) && hasTools(next) && hasFilter(current) === hasFilter(next);
+      const keepTools = sameScope && hasTools(current) && hasTools(next);
       const scrollTop = scroller.scrollTop;
       current = next;
       if (!sameScope) state.shown = {};

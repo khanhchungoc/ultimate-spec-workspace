@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Spec board: one search box now finds epics, features and stories. It replaces the separate filter box. You can mix words, such as a word from the epic and a word from the story.
+- Spec board: the visuals and the folder items of a card now have an icon and are together on their own line.
+- Spec board: the folder items of a card or an epic now show all files at once, without a **Show all** button.
+- Spec board: the board of an initiative, epic or feature now shows its path in the title line, such as **All specs › Epic › Feature**. Click a part to go back to it. The ID is now next to the title, and the folder items are next to the visuals.
+- Spec board: when you point at a card, a row or the title, a copy button shows. It copies the path from the workspace folder. The title no longer has an icon next to it, but changes color on hover to show that it opens the file.
 - Esc in the preview sheet now returns the keyboard focus to the button or link that opened it.
 - Spec board: the board of an initiative, epic or feature now has a box with a short summary, metadata such as the owner and tags, and links to read the full spec or show its visuals over the board.
 - The path above an open spec now shows an icon for the level of each item: initiative, epic, feature or story.
