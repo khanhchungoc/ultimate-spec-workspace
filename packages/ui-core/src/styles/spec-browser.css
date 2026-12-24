@@ -360,18 +360,6 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   background: var(--sb-accent-hover);
 }
 
-/* Single "on" style for every toggle button (VS Code input-option toggle). */
-.sb-btn.active,
-.sb-btn[aria-pressed="true"] {
-  background: var(--sb-toggle-bg);
-  border-color: var(--sb-toggle-border);
-  color: var(--sb-toggle-fg);
-}
-
-.sb-btn.active:hover:not(:disabled),
-.sb-btn[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--sb-toggle-bg);
-}
 
 /* Toolbar / panel actions: VS Code title-bar style, transparent until hovered. */
 .sb-toolbar .sb-btn:not(.primary),
@@ -391,13 +379,28 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   color: var(--sb-fg);
 }
 
-.sb-toolbar .sb-btn[aria-pressed="true"],
-.sb-toolbar .sb-btn[aria-expanded="true"],
-.sb-toolbar .sb-btn.active,
-.sb-btn-icon[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  border-color: var(--sb-fg);
+/* A button with its menu open looks hovered, not switched on. */
+.sb-toolbar .sb-btn[aria-expanded="true"] {
+  background: var(--sb-action-hover);
   color: var(--sb-fg);
+}
+
+/* Single "on" style for every toggle button. The outline is only for keyboard focus. */
+.sb-btn.sb-btn.active,
+.sb-btn.sb-btn[aria-pressed="true"] {
+  background: var(--sb-on-bg);
+  border-color: var(--sb-on-border);
+  color: var(--sb-fg);
+}
+
+.sb-btn.sb-btn.active:hover:not(:disabled),
+.sb-btn.sb-btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--sb-on-bg-hover);
+}
+
+/* The panel half of the icon is solid while the panel is open. */
+.sb-btn[aria-pressed="true"] .sb-panel-fill {
+  fill: currentColor;
 }
 
 /* Active Citation mode uses the solid accent fill; idle state stays quiet. */
@@ -420,23 +423,16 @@ body:has(.sb-root:not(.sb-file-browser-view)),
   margin-left: calc(var(--space-2) - 6px);
 }
 
-.sb-toolbar .sb-btn[aria-pressed="true"]:hover:not(:disabled),
-.sb-toolbar .sb-btn[aria-expanded="true"]:hover:not(:disabled),
-.sb-toolbar .sb-btn.active:hover:not(:disabled),
-.sb-btn-icon[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sb-accent) 22%, transparent);
-}
-
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active),
-.sb-jira-panel-header .sb-btn:not(.primary),
-.sb-review-tray .sb-btn:not(.primary) {
+.sb-jira-panel-header .sb-btn:not(.primary):not([aria-pressed="true"]),
+.sb-review-tray .sb-btn:not(.primary):not([aria-pressed="true"]) {
   background: transparent;
   border-color: transparent;
 }
 
 .sb-settings-pop .sb-btn:not(.primary):not([aria-pressed="true"]):not(.active):hover:not(:disabled),
-.sb-jira-panel-header .sb-btn:not(.primary):hover:not(:disabled),
-.sb-review-tray .sb-btn:not(.primary):hover:not(:disabled) {
+.sb-jira-panel-header .sb-btn:not(.primary):not([aria-pressed="true"]):hover:not(:disabled),
+.sb-review-tray .sb-btn:not(.primary):not([aria-pressed="true"]):hover:not(:disabled) {
   background: var(--sb-action-hover);
   border-color: transparent;
 }
@@ -876,11 +872,6 @@ body:has(.sb-root:not(.sb-file-browser-view)),
 
 .sb-root.sb-drawer-pinned .sb-main-layout {
   margin-left: var(--sb-drawer-width, 280px);
-  max-width: none;
-}
-
-.sb-root.sb-content-full .sb-main-layout {
-  max-width: none;
 }
 
 .sb-root.sb-content-full .sb-doc {
@@ -980,11 +971,6 @@ body:has(.sb-root:not(.sb-file-browser-view)),
 .sb-drawer-header-actions .sb-btn:disabled {
   opacity: 0.4;
   cursor: default;
-}
-
-.sb-drawer-header-actions .sb-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
 }
 
 /* VS Code sidebar view: the view title is already shown above, so drop ours and
@@ -2903,7 +2889,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   align-items: flex-start;
   justify-content: center;
   gap: 0;
-  max-width: var(--sb-layout-max-width);
   min-width: 0;
   box-sizing: border-box;
   margin: 0 auto;
@@ -2914,7 +2899,8 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   flex: 1 1 0;
   min-width: 0;
   max-width: var(--sb-doc-max-width);
-  margin: 0;
+  /* The page is centred in the space the side panel leaves free. */
+  margin: 0 auto;
   padding: var(--sb-doc-pad-top) var(--sb-doc-pad-right) var(--sb-doc-pad-bottom) var(--sb-doc-pad-left);
 }
 
@@ -2922,11 +2908,14 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   width: var(--sb-right-panel-width, 280px);
   flex: 0 0 var(--sb-right-panel-width, 280px);
   position: sticky;
-  top: 60px;
-  height: calc(100vh - 76px);
+  /* Docked: touches the toolbar, the right edge and the bottom, on the toolbar's surface. */
+  top: var(--sb-toolbar-height);
+  height: calc(100vh - var(--sb-toolbar-height));
   overflow: hidden;
-  padding: var(--space-20) var(--space-8) var(--space-16) 0;
+  padding: 0 var(--space-12);
   box-sizing: border-box;
+  background: var(--sb-bar-bg);
+  border-left: 1px solid var(--sb-border);
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
@@ -2938,7 +2927,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-right-panel-resizer {
   position: absolute;
-  left: -3px;
+  left: 0;
   top: 0;
   bottom: 0;
   width: 6px;
@@ -2962,8 +2951,8 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: 0;
-  background: var(--sb-bg);
+  margin: 0 calc(-1 * var(--space-12));
+  padding: var(--space-4) var(--space-4) 0;
   border-bottom: 1px solid var(--sb-border);
 }
 
@@ -2978,7 +2967,7 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 .sb-right-panel-tab {
   appearance: none;
   border: none;
-  border-bottom: 1px solid transparent;
+  border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   background: transparent;
   color: var(--sb-muted);
@@ -3064,9 +3053,16 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   display: none;
 }
 
-.sb-heading-breadcrumbs:not([hidden]) + .sb-main-layout .sb-right-panel {
-  top: 82px;
-  height: calc(100vh - 98px);
+/* The heading bar ends where the docked side panel starts. */
+@media (min-width: 961px) {
+  .sb-heading-breadcrumbs:has(+ .sb-main-layout > .sb-right-panel:not([hidden])) {
+    margin-right: var(--sb-right-panel-width, 280px);
+  }
+}
+
+/* The page scrollbar stays at the page's visible edge, not on top of the side panel. */
+.sb-main-layout:has(> .sb-right-panel:not([hidden])) ~ .sb-main-scrollbar {
+  margin-right: min(var(--sb-right-panel-width, 280px), 85vw);
 }
 
 /* Details + File metadata: two flat collapsible sections, no card around them. */
@@ -3098,10 +3094,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 
 .sb-jira-panel-header .sb-jira-raw-btn {
   margin-left: auto;
-}
-.sb-jira-panel-header .sb-jira-raw-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  color: var(--sb-accent);
 }
 
 .sb-jira-panel-body {
@@ -3425,18 +3417,15 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   }
 }
 
-/* Narrow window: an open side panel floats over the page's right edge instead of squeezing the text. */
+/* Narrow window (same width as NARROW_PANEL_QUERY in app.ts): an open side panel covers the page's
+   right edge instead of squeezing the text. The negative margin gives its width back to the page. */
 @media (max-width: 960px) {
   .sb-right-panel {
-    position: fixed;
-    top: 60px;
-    right: 0;
-    width: min(280px, 85vw);
+    --sb-overlay-width: min(var(--sb-right-panel-width, 280px), 85vw);
+    width: var(--sb-overlay-width);
     flex: none;
+    margin-left: calc(-1 * var(--sb-overlay-width));
     z-index: calc(var(--sb-z-sticky) - 2);
-    padding: var(--space-20) var(--space-12) var(--space-16);
-    background: var(--sb-bg);
-    border-left: 1px solid var(--sb-border);
     box-shadow: var(--sb-shadow-lg);
   }
 }
@@ -6967,8 +6956,8 @@ tr.sb-diff-row-modified > :first-child {
 
 .sb-left-tab[aria-expanded="true"] .sb-left-tab-grip,
 .sb-left-tab:active .sb-left-tab-grip {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  border-color: var(--sb-fg);
+  background: var(--sb-on-bg);
+  border-color: var(--sb-on-border);
   color: var(--sb-fg);
 }
 
@@ -7208,8 +7197,8 @@ tr.sb-diff-row-modified > :first-child {
 }
 
 .sb-actionbar .sb-actionbar-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sb-accent) 16%, transparent);
-  border-color: var(--sb-fg);
+  background: var(--sb-on-bg);
+  border-color: var(--sb-on-border);
   color: var(--sb-fg);
 }
 
@@ -7718,6 +7707,7 @@ tr.sb-diff-row-modified > :first-child {
     border: 1px solid CanvasText;
   }
 
+  .sb-btn.sb-btn[aria-pressed="true"],
   .sb-actionbar-btn[aria-pressed="true"] {
     background: Highlight;
     color: HighlightText;
@@ -8788,11 +8778,22 @@ tr.sb-comment-hover > th {
 }
 
 .sb-history-meta-author {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
   white-space: nowrap;
   min-width: 0;
   flex: 1 1 auto;
+}
+
+/* A long author name is cut first; the date always stays readable. */
+.sb-history-meta-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.sb-history-meta-when {
+  flex: none;
+  white-space: pre;
 }
 
 .sb-history-meta-right {

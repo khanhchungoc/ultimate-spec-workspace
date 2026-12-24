@@ -151,8 +151,8 @@ export function renderHistoryHtml(
         badgeHtml +
         `</span>` +
         `<span class="sb-history-meta">` +
-        `<span class="sb-history-meta-author">${escapeHtml(snap.source === 'save' ? 'Local save' : 'External')} · ` +
-        `<time datetime="${escapeHtml(snap.savedAt)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(snap.savedAt, now))}</time></span>` +
+        `<span class="sb-history-meta-author"><span class="sb-history-meta-name">${escapeHtml(snap.source === 'save' ? 'Local save' : 'External')}</span>` +
+        `<span class="sb-history-meta-when"> · <time datetime="${escapeHtml(snap.savedAt)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(snap.savedAt, now))}</time></span></span>` +
         `</span>` +
         `</button></li>`
     );
@@ -181,8 +181,8 @@ export function renderHistoryHtml(
         badgeHtml +
         `</span>` +
         `<span class="sb-history-meta">` +
-        `<span class="sb-history-meta-author">${escapeHtml(c.authorName)}${uncertainHtml} · ` +
-        `<time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time></span>` +
+        `<span class="sb-history-meta-author"><span class="sb-history-meta-name">${escapeHtml(c.authorName)}</span>${uncertainHtml}` +
+        `<span class="sb-history-meta-when"> · <time datetime="${escapeHtml(c.authorDate)}" title="${escapeHtml(fullDate)}">${escapeHtml(formatRelativeDate(c.authorDate, now))}</time></span></span>` +
         `<span class="sb-history-meta-right">` +
         `<code class="sb-history-hash">${escapeHtml(c.shortHash)}</code>` +
         syncHtml +

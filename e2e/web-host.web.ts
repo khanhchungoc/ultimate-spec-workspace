@@ -107,6 +107,52 @@ test.describe('@web web host', () => {
     await expect(page.locator('#app .sb-fb-outline')).toHaveCount(0);
   });
 
+  test('the side panel is docked when wide, and covers the page until dismissed when narrow', async ({ page }) => {
+    await openFile(page, 'rules.md');
+    const panel = page.locator('#app #sb-right-panel');
+    const button = page.locator('#app #sb-right-panel-btn');
+    const doc = page.locator('#app #sb-doc');
+    const box = async (target: typeof panel) => (await target.boundingBox())!;
+    const pageWidth = () => page.evaluate(() => document.documentElement.clientWidth);
+
+    // Wide, also on a large screen: no gap at the toolbar, the right edge or the bottom, and no covered text.
+    for (const width of [1280, 1920]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expect(panel).toBeVisible();
+      const [p, bar, d] = [await box(panel), await box(page.locator('#app .sb-toolbar')), await box(doc)];
+      expect(Math.abs(p.y - (bar.y + bar.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(p.y + p.height - 720)).toBeLessThanOrEqual(1);
+      expect(Math.abs(p.x + p.width - (await pageWidth()))).toBeLessThanOrEqual(1);
+      expect(d.x + d.width).toBeLessThanOrEqual(p.x + 1);
+    }
+
+    // Narrow: starts closed, and opening it does not squeeze the page.
+    await page.setViewportSize({ width: 800, height: 720 });
+    await expect(panel).toBeHidden();
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    const closedWidth = (await box(doc)).width;
+    await button.click();
+    await expect(panel).toBeVisible();
+    expect((await box(doc)).width).toBe(closedWidth);
+    const p = await box(panel);
+    expect(Math.abs(p.x + p.width - (await pageWidth()))).toBeLessThanOrEqual(1);
+
+    // A press inside keeps it open. Esc closes it and returns the focus. A press on the page closes it.
+    await panel.getByRole('tab', { name: 'Comments' }).click();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await expect(panel).toBeVisible();
+    await doc.click({ position: { x: 60, y: 400 } });
+    await expect(panel).toBeHidden();
+
+    // Closing it in the narrow view did not close it in the wide view.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(panel).toBeVisible();
+  });
+
   test('opens a folder and renders a spec', async ({ page }) => {
     await openFile(page, 'index.md');
     await expect(page.locator('#app .sb-doc h1')).toContainText('Index');

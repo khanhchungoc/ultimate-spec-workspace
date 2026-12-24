@@ -40,11 +40,6 @@
   outline-offset: 2px;
 }
 
-.sb-html-page-btn.is-active,
-.sb-html-page-btn[aria-pressed='true'] {
-  border-color: var(--sb-accent);
-}
-
 .sb-html-page-stage {
   position: relative;
   flex: 1 1 auto;

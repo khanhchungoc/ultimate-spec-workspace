@@ -144,7 +144,7 @@ test('renderHistoryHtml renders scope bar, scoped empty message, and authorUncer
     null,
     Date.parse('2026-01-02T00:00:00Z')
   );
-  assert.ok(uncertainHtml.includes('Ana<span class="sb-author-uncertain"'));
+  assert.ok(uncertainHtml.includes('Ana</span><span class="sb-author-uncertain"'));
   assert.ok(uncertainHtml.includes('title="Squashed commit with multiple authors"'));
   assert.ok(uncertainHtml.includes('aria-label="Squashed commit with multiple authors"'));
   assert.ok(uncertainHtml.includes('tabindex="0"'));

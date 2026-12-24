@@ -521,6 +521,9 @@ export function computeSaveUiState(input: {
   };
 }
 
+/** Below this width the side panel covers the page; the same width is in spec-browser.css. */
+const NARROW_PANEL_QUERY = '(max-width: 960px)';
+
 type RightPanelTab = NonNullable<UserSettings['rightPanelTab']>;
 
 export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter): void {
@@ -648,6 +651,9 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   let drawerWidth = 280;
   let contentWidth: 'centered' | 'full' = 'full';
   let rightPanelCollapsed = false;
+  // In a narrow window the panel starts closed. Its state there is not saved, so it never changes the wide view.
+  const narrowPanelMq = typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_PANEL_QUERY) : null;
+  let narrowPanelOpen = false;
   let rightPanelWidth = 280;
   let rightPanelTab: RightPanelTab = 'outline';
   /** Version History: the older version the document is compared with (null = normal view). */
@@ -742,7 +748,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           <button class="sb-btn sb-review-cta" id="sb-review-btn" type="button" aria-pressed="false" title="Cite for Chat: collect notes to paste into the AI chat (Ctrl+Shift+Q)">${iconSvg('cite', 16)}<span>Cite for Chat</span></button>
         </div>
         <button class="sb-btn sb-btn-icon" id="sb-settings-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="sb-settings-pop" aria-label="More options" title="More options">${iconSvg('more', 16)}</button>
-        <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="Outline and comments panel" title="Show/hide outline and comments panel" hidden>${iconSvg('panel-right', 16)}</button>
+        <button class="sb-btn sb-btn-icon" id="sb-right-panel-btn" type="button" aria-pressed="true" aria-controls="sb-right-panel" aria-label="File info and comments panel" title="Show/hide file info and comments" hidden>${iconSvg('panel-right', 16)}</button>
       </div>
       <div class="sb-toast-stack" id="sb-toast-stack">
         <span class="sb-file-activity sb-toast-pill" id="sb-file-activity" role="status" title="This file is being changed outside the browser" hidden>Updating<span class="sb-file-activity-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>
@@ -882,7 +888,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       </nav>
       <div class="sb-main-layout" id="sb-main-layout">
         <div class="sb-doc" id="sb-doc"></div>
-        <aside class="sb-right-panel" id="sb-right-panel" aria-label="Document details, outline, and comments" hidden></aside>
+        <aside class="sb-right-panel" id="sb-right-panel" aria-label="File info and comments" hidden></aside>
       </div>
       <div class="sb-main-scrollbar sb-overlay-scrollbar" aria-hidden="true" hidden><div class="sb-main-scrollbar-thumb sb-overlay-scrollbar-thumb"></div></div>
     </div>
@@ -2480,11 +2486,21 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     );
   }
 
+  function isRightPanelOpen(): boolean {
+    return narrowPanelMq?.matches ? narrowPanelOpen : !rightPanelCollapsed;
+  }
+
+  /** Changes the state only; the caller applies the layout and saves the settings. */
+  function markRightPanelOpen(open: boolean) {
+    if (narrowPanelMq?.matches) narrowPanelOpen = open;
+    else rightPanelCollapsed = !open;
+  }
+
   function applyRightPanelLayout() {
     const clampedWidth = Math.max(200, Math.min(600, Math.round(rightPanelWidth)));
     rightPanelWidth = clampedWidth;
     rootEl.style.setProperty('--sb-right-panel-width', `${clampedWidth}px`);
-    const visible = hasRightPanelContent && !rightPanelCollapsed;
+    const visible = hasRightPanelContent && isRightPanelOpen();
     rightPanelEl.hidden = !visible;
     rightPanelBtnEl.hidden = !hasRightPanelContent;
     rightPanelBtnEl.setAttribute('aria-pressed', String(visible));
@@ -2510,12 +2526,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     });
   }
 
-  function setRightPanelCollapsed(collapsed: boolean) {
-    rightPanelCollapsed = collapsed;
+  function setRightPanelOpen(open: boolean) {
+    markRightPanelOpen(open);
     settings = { ...settings, rightPanelCollapsed };
     applyRightPanelLayout();
     void adapter.saveSettings(settings);
-    if (!collapsed && rightPanelTab === 'comments') {
+    if (open && rightPanelTab === 'comments') {
       scheduleStickyUpdate();
     }
   }
@@ -2535,12 +2551,12 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (tab === 'outline' && rightPanelTab !== 'outline') historyPanel?.reload();
     rightPanelTab = tab;
     if (ensureOpen) {
-      rightPanelCollapsed = false;
+      markRightPanelOpen(true);
     }
     settings = { ...settings, rightPanelTab, rightPanelCollapsed };
     applyRightPanelLayout();
     void adapter.saveSettings(settings);
-    if (tab === 'comments' && !rightPanelCollapsed) {
+    if (tab === 'comments' && isRightPanelOpen()) {
       scheduleStickyUpdate();
     }
   }
@@ -4447,7 +4463,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       updateTableStickyIn(activeSpotlight.handle.bodyEl, bodyRect.top, bodyRect.bottom);
     }
 
-    if (hasRightPanelContent && !rightPanelCollapsed && rightPanelTab === 'comments' && activeCommentsHostEl) {
+    if (hasRightPanelContent && isRightPanelOpen() && rightPanelTab === 'comments' && activeCommentsHostEl) {
       // The comments pane is the scroll container (the panel itself no longer scrolls).
       commentsController.syncScrollWithPage(activeCommentsHostEl, stickyTopY);
     }
@@ -7697,7 +7713,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     recomputeDiffs();
     updateSaveUi();
     rightPanelTab = 'comments';
-    rightPanelCollapsed = false;
+    markRightPanelOpen(true);
     settings = { ...settings, rightPanelTab, rightPanelCollapsed };
     void adapter.saveSettings(settings);
     renderDocument();
@@ -11830,8 +11846,26 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   });
 
   rightPanelBtnEl.addEventListener('click', () => {
-    setRightPanelCollapsed(!rightPanelCollapsed);
+    const open = !isRightPanelOpen();
+    setRightPanelOpen(open);
+    if (open && narrowPanelMq?.matches) {
+      rightPanelEl.querySelector<HTMLElement>('[data-rp-tab].is-active')?.focus({ preventScroll: true });
+    }
   });
+  narrowPanelMq?.addEventListener('change', () => {
+    narrowPanelOpen = false;
+    applyRightPanelLayout();
+  });
+  // A press on the page closes the panel that covers it. "pointerdown" and not "click", so a text
+  // selection or a resize that starts in the panel and ends on the page does not close it.
+  mainLayoutEl.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!narrowPanelMq?.matches || !narrowPanelOpen || rightPanelEl.contains(e.target as Node)) return;
+      setRightPanelOpen(false);
+    },
+    true
+  );
 
   rightPanelEl.addEventListener('mousedown', (e) => {
     if (!(e.target instanceof Element) || !e.target.closest('.sb-right-panel-resizer')) return;
@@ -12808,7 +12842,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
       activeSelectionHistory = { startLine, endLine, label };
       const path = activePath;
-      if (rightPanelCollapsed) setRightPanelCollapsed(false);
+      if (!isRightPanelOpen()) setRightPanelOpen(true);
       panelHistoryOpen = true;
       setRightPanelTab('outline');
       void (async () => {
@@ -14101,6 +14135,19 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         return;
       }
       const escTarget = e.target as HTMLElement | null;
+      if (
+        narrowPanelMq?.matches &&
+        narrowPanelOpen &&
+        !rightPanelEl.hidden &&
+        !activeEditor &&
+        !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')
+      ) {
+        setRightPanelOpen(false);
+        rightPanelBtnEl.focus();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (compareSession && !activeEditor && !escTarget?.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) {
         exitCompare();
         e.preventDefault();
