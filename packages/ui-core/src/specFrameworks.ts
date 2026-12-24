@@ -21,6 +21,10 @@ interface ItemRule {
   closed?: string;
   /** A file in the same folder whose checkboxes give the status. */
   tasks?: string;
+  /** Instead of `tasks`: the `tasks.md` files of the `item` folder give the status, counted by this task line. */
+  taskLine?: RegExp;
+  /** The file only stands for its `item` folder: its text gives no title or status. A lower number wins. */
+  stand?: 1 | 2;
   /** `<name>-<done>.md` in the same folder means Done. Without it, the item is `open`. */
   done?: string;
   open?: string;
@@ -54,12 +58,20 @@ interface Framework {
 
 const DATE_RE = /^\d{4}-\d\d-\d\d(-\d{4})?-/;
 
+/** OpenSpec: the folder of one change. A change does not need a proposal. */
+const CHANGE = '^(?<item>changes\\/(?:(?<closed>archive)\\/)?(?!archive\\/|\\.)(?<name>[^/]+))\\/';
+/** The task line of OpenSpec (`src/utils/task-progress.ts`): any marker of one character, and only `x` is done. */
+const OPENSPEC_TASK_RE = /^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(?:\s*([^\]\s]?)\s*\](?![([])|\s+\])/;
+const change = (file: string, stand?: 1 | 2): ItemRule => ({
+  path: new RegExp(`${CHANGE}${file}\\.md$`, 'i'), strip: DATE_RE, taskLine: OPENSPEC_TASK_RE, closed: 'Archived', stand,
+});
+
 export const FRAMEWORKS: readonly Framework[] = [
   {
     // OpenSpec
     root: 'openspec',
     silent: /^/,
-    rules: [{ path: /^changes\/(?:(?<closed>archive)\/)?(?<name>[^/]+)\/proposal\.md$/i, strip: DATE_RE, tasks: 'tasks', closed: 'Archived' }],
+    rules: [change('proposal'), change('(?:design|tasks)', 1), change('(?:specs\\/.+|(?:.+\\/)?tasks|[^/]+)', 2)],
   },
   {
     // Superpowers
@@ -146,6 +158,8 @@ interface Hit {
   root: string;
   groups: Record<string, string | undefined>;
   plans: ParsedFile[];
+  /** The task files of the `item` folder. */
+  taskFiles?: ParsedFile[];
 }
 
 /** `add-dark_mode` is "Add dark mode". */
@@ -185,6 +199,7 @@ function taggedLine(body: string, tag: string): string {
 }
 
 function titleOf({ file, rule }: Hit, name: string): string {
+  if (rule.stand) return readable(name);
   const field = titleField(file);
   if (field) return field;
   if (rule.tag) {
@@ -202,7 +217,7 @@ const labelOf = (file: ParsedFile): string => file.fields.text('status') || fact
 
 function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Column): string {
   const { file, rule, groups, plans } = hit;
-  let label = labelOf(file) || plans.map(labelOf).find(Boolean) || '';
+  let label = rule.stand ? '' : labelOf(file) || plans.map(labelOf).find(Boolean) || '';
   if (rule.firstWord) label = FIRST_WORD_RE.exec(label)?.[1] ?? label;
   const group = column(label);
   const folder = parentDir(file.path);
@@ -216,6 +231,14 @@ function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Col
     const found = checklistOf(list);
     count.checked += found.checked;
     count.boxes += found.boxes;
+  }
+  for (const list of hit.taskFiles ?? []) {
+    for (const line of list.body.split('\n')) {
+      const marker = rule.taskLine!.exec(line);
+      if (!marker) continue;
+      count.boxes++;
+      if (marker[1]?.toLowerCase() === 'x') count.checked++;
+    }
   }
   // Checked work says more than "Approved". Without any, the written status stays.
   if (count.checked > 0) return CHECKBOXES[count.checked === count.boxes ? 'all' : 'some'];
@@ -244,6 +267,25 @@ function joinPlans(hits: Hit[]): Hit[] {
     spec?.plans.push(hit.file);
     return !spec;
   });
+}
+
+/** A rule with an `item` group gives one card for each such folder, and collects its task files. */
+function onePerFolder(hits: Hit[]): Hit[] {
+  const folders = new Map<string, Hit[]>();
+  for (const hit of hits) {
+    if (!hit.groups.item) continue;
+    const key = `${hit.root}/${hit.groups.item}`;
+    const list = folders.get(key);
+    if (list) list.push(hit);
+    else folders.set(key, [hit]);
+  }
+  const kept = new Set<Hit>();
+  for (const list of folders.values()) {
+    const [first] = list.sort((a, b) => (a.rule.stand ?? 0) - (b.rule.stand ?? 0) || a.file.path.localeCompare(b.file.path));
+    first.taskFiles = list.map((hit) => hit.file).filter((file) => stemOf(file.path).toLowerCase() === 'tasks');
+    kept.add(first);
+  }
+  return hits.filter((hit) => !hit.groups.item || kept.has(hit));
 }
 
 /** `BACK-007.1`, `task-7.1` and `7.1` are one task. */
@@ -332,7 +374,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       break;
     }
   }
-  hits = hits.filter((hit) => !hit.rule.secondary || found.has(hit.root));
+  hits = onePerFolder(hits.filter((hit) => !hit.rule.secondary || found.has(hit.root)));
   for (const hit of hits) claimed.add(hit.file.path);
   for (const { file, framework, root, rest } of inside) {
     if (framework.silent?.test(rest) || (found.has(root) && framework.silentIfFound?.test(rest))) claimed.add(file.path);
@@ -351,7 +393,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
     // The name of a folder item is the folder, else the file.
     const raw = named.name ?? stemOf(file.path);
     const name = rule.strip ? raw.replace(rule.strip, '') : raw;
-    const type = words(file.fields.text('type'));
+    const type = rule.stand ? '' : words(file.fields.text('type'));
     const item: FrameworkItem = {
       key: file.path,
       path: file.path,
@@ -360,7 +402,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       id: rule.id ? file.fields.text('id') : rule.numbered ? raw : '',
       title: titleOf(hit, name),
       status: statusOf(hit, byPath, column),
-      priority: file.fields.text('priority') || factsOf(file).labels.priority || '',
+      priority: rule.stand ? '' : file.fields.text('priority') || factsOf(file).labels.priority || '',
       name,
       parent: null,
       parentReason: null,

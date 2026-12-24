@@ -5,7 +5,7 @@
  */
 import { frontmatterCandidatePaths } from './markdown/frontmatterLinks.ts';
 import {
-  HEADING_ID_RE, LINK_RE, MARKDOWN_RE, SPEC_LEVELS, SUFFIX_RE, WORK_KINDS, factsOf, headingId, levelOfWord, nameId, outlineOf,
+  HEADING_ID_RE, LINK_RE, MARKDOWN_RE, SPEC_LEVELS, SUFFIX_RE, WORK_KINDS, checklistOf, factsOf, headingId, levelOfWord, nameId, outlineOf,
   own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
 } from './specFile.ts';
 import { readFrameworks } from './specFrameworks.ts';
@@ -552,7 +552,7 @@ const checkboxStatus = ({ checked, boxes }: Boxes): string =>
   CHECKBOX_STATUS[checked === 0 ? 'none' : checked === boxes ? 'all' : 'some'];
 
 /** The label below the heading, then the task list of the folder, then the checkboxes below the heading. */
-function headingStatus(item: HeadingItem, folder: string, byName: ByName): string {
+function headingStatus(item: HeadingItem, folder: string, byName: ByName, specKit: boolean): string {
   if (item.status || item.level !== 'story') return item.status;
   const file = byName.get(nameKey(folder, 'tasks'));
   if (file) {
@@ -560,12 +560,36 @@ function headingStatus(item: HeadingItem, folder: string, byName: ByName): strin
     const story = /^US(\d+)$/.exec(item.id)?.[1];
     const found = item.requirement ? tasks.requirement.get(parseInt(item.id, 10)) : story ? tasks.story.get(Number(story)) : undefined;
     if (found) return checkboxStatus(found);
+    // Spec Kit tasks without any `[US1]` tag speak for every story of the folder.
+    if (specKit && story && tasks.story.size === 0 && checklistOf(file).boxes > 0) return checkboxStatus(checklistOf(file));
   }
   return item.boxes > 0 ? checkboxStatus(item) : '';
 }
 
 /** Files whose stories make the file a feature: Spec Kit, Kiro and Ralph. */
 const FEATURE_DOC_RE = /^(spec|requirements)$|^prd[-_ ]/i;
+/** Spec Kit: `specs/<feature>/spec.md`, or one with its usual heading, next to a plan or a task list. */
+function isSpecKit(file: ParsedFile, byName: ByName): boolean {
+  const folder = parentDir(file.path);
+  return (
+    stemOf(file.path).toLowerCase() === 'spec' &&
+    (byName.has(nameKey(folder, 'plan')) || byName.has(nameKey(folder, 'tasks'))) &&
+    (/(^|\/)specs\/[^/]+\/[^/]+$/i.test(file.path) || /^feature spec/i.test(factsOf(file).h1))
+  );
+}
+
+/** Spec Kit never updates `Status: Draft`, so the work of an open feature says more. */
+function specKitStatus(feature: SpecItem, stories: readonly SpecItem[], tasks: ParsedFile | undefined): string {
+  if (columnOf(feature.status) !== 'open') return feature.status;
+  if (stories.length === 0) {
+    const count = tasks && checklistOf(tasks);
+    return count && count.checked > 0 ? checkboxStatus(count) : feature.status;
+  }
+  const columns = stories.map((story) => columnOf(story.status));
+  if (columns.every((column) => column === 'closed')) return 'Done';
+  return columns.some((column) => column === 'closed' || column === 'progress') ? 'In Progress' : feature.status;
+}
+
 const TITLE_PREFIX_RE =
   /^(feature specification|feature spec|specification|product requirements( document)?|requirements( document)?|prd|spec)\b\s*[:–—-]?\s*/i;
 
@@ -744,6 +768,14 @@ export function* detectSpecsInSteps(
     if (level || !FEATURE_DOC_RE.test(stemOf(path)) || found.some((item) => item.level !== 'story')) continue;
     items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
   }
+  // A Spec Kit spec is a feature also without a user story.
+  const specKit = others.filter((file) => isKept(file.path, setup) && !typeOf(file) && isSpecKit(file, byName));
+  const held = new Set(holders.map((holder) => holder.file.path));
+  for (const file of specKit) {
+    const { path } = file;
+    if (items.has(path) || held.has(path)) continue;
+    items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
+  }
 
   /** The `Epic:` label of items inside files. */
   const epicLabels = new Map<string, string>();
@@ -755,6 +787,7 @@ export function* detectSpecsInSteps(
   for (const { file, items: found } of holders) {
     const { path } = file;
     const folder = parentDir(path);
+    const speckit = isSpecKit(file, byName);
     const intent = found.some((item) => item.level === 'story') ? INTENT_RE.exec(path) : null;
     /** The epic of the intent folder, made when its first item needs it. */
     const intentEpic = (): SpecItem => {
@@ -784,7 +817,7 @@ export function* detectSpecsInSteps(
       if (parent === null && intent && rank(one.level) > rank('epic')) [parent, reason] = [intentEpic().key, 'folder'];
       const item: SpecItem = {
         key, path, heading: one.slug, at, row: one.row !== '', level: one.level, kind: one.kind, id: one.id, title: one.title,
-        status: headingStatus(one, folder, byName), priority: one.priority, parent, parentReason: reason, conflict: null,
+        status: headingStatus(one, folder, byName, speckit), priority: one.priority, parent, parentReason: reason, conflict: null,
         dependsOn: [], stages: null,
       };
       items.set(key, item);
@@ -796,6 +829,14 @@ export function* detectSpecsInSteps(
       }
       if (++made % STEP === 0) yield;
     }
+  }
+
+  for (const { path } of specKit) {
+    const feature = items.get(path);
+    // A level from the file name or folder keeps its own status.
+    if (feature?.level !== 'feature' || levels.has(path)) continue;
+    const stories = [...items.values()].filter((item) => item.parent === path && item.level === 'story');
+    feature.status = specKitStatus(feature, stories, byName.get(nameKey(parentDir(path), 'tasks')));
   }
 
   const byId = new Map<string, SameId>();

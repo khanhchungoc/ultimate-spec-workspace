@@ -51,8 +51,8 @@ describe('OpenSpec (B9)', () => {
     assert.ok(items.some((item) => item.level === 'epic'));
   });
 
-  it('needs the main file', () => {
-    assert.deepEqual(run({ 'openspec/changes/x/tasks.md': '- [ ] a\n' }), []);
+  it('needs a file in a change folder', () => {
+    assert.deepEqual(run({ 'openspec/changes/tasks.md': '- [ ] a\n', 'openspec/specs/cart/spec.md': '# Cart\n' }), []);
   });
 });
 
