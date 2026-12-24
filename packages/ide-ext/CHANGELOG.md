@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Sidebar: files and specs now show together. A **Specs** section below the files replaces the **Files / Specs** switch. You can fold it, and drag it up to the full height. In a folder without specs, **Set up specs…** lets you say which folders hold epics, features, or stories.
+- Folder menu: **Open as Specs** shows only the specs of that folder, in the sidebar and on the board. If the app is not sure, it asks what each folder holds. **Change levels…** corrects a wrong result. You can bookmark a folder as specs.
+- Outline: it moved from the file sidebar to the top of **File info** in the right panel.
+- Spec board: it now finds stories and epics inside one file, such as a Spec Kit spec or a BMAD epics file. It also finds OpenSpec, Superpowers, Agent OS, Conductor, GSD, and Backlog.md items, and bugs, spikes, and tasks with a type label.
+- Spec board: large repos load faster. In VS Code, the board also reads known spec folders that Git ignores, such as `_bmad-output` and `.planning`.
+- Spec board: a file in a `features` folder that has only a title and normal text is no longer a card. To bring it back, use **Open as Specs…** or **Change levels…**.
+- Split view: a folder split is not available while the Specs section is open and has specs.
+- Demos: the web app has a sample project for BMAD, OpenSpec, Spec Kit, Kiro, AI-DLC, Superpowers, GSD, and Backlog.md. The links are in the README.
 - Spec board: new and changed specs now have the same marks as in the file list, on cards, rows, and in the List view. A dot on an epic shows that something below it changed, so you also see it when the row is closed. A deleted story stays for five seconds, crossed out in red, and then fades away. A moved file does not show as deleted.
 - Spec board: a picture icon with a count shows which specs have wireframes, diagrams or images. A click shows them all in one preview, without opening the spec. This includes ASCII wireframes and Mermaid diagrams in the text, and linked HTML pages, diagram files and images. If a linked wireframe changes, the icon shows it in VS Code.
 - An open spec lists its wireframes, diagrams and images by name at the top. A click previews a linked file, or goes to the place in the text.
