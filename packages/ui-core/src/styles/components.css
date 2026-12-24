@@ -306,7 +306,7 @@
   display: none;
 }
 
-.sb-icon-btn:hover {
+.sb-icon-btn:where(:not(:disabled)):hover {
   background: var(--sb-action-hover);
   color: var(--sb-fg);
 }

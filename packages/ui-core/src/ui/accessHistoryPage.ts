@@ -8,6 +8,7 @@ import {
 } from '../accessHistory.ts';
 import { escapeHtml } from '../markdown/renderer.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { watchPopup } from './popup.ts';
 
 export interface AccessHistoryPageData {
   entries: readonly AccessHistoryEntry[];
@@ -229,7 +230,7 @@ export function mountAccessHistoryPage(
   let visibleLimit = ACCESS_HISTORY_PAGE_SIZE;
   let editedOnly = false;
   let clearMenuOpen = false;
-  let docListenersAttached = false;
+  let stopWatching: (() => void) | null = null;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   container.innerHTML = renderAccessHistoryPageHtml(currentData, {
@@ -273,51 +274,22 @@ export function mountAccessHistoryPage(
     if (open && currentData.entries.length === 0) return;
     clearMenuOpen = open;
     syncControls();
-    if (open && !docListenersAttached) {
-      doc.addEventListener('pointerdown', onDocPointerDown, true);
-      doc.addEventListener('keydown', onDocKeyDown);
-      docListenersAttached = true;
-    } else if (!open && docListenersAttached) {
-      doc.removeEventListener('pointerdown', onDocPointerDown, true);
-      doc.removeEventListener('keydown', onDocKeyDown);
-      docListenersAttached = false;
+    if (open) {
+      stopWatching ??= watchPopup({
+        doc,
+        inside: [clearWrap],
+        close: (toButton) => setClearMenuOpen(false, toButton),
+        items: () => Array.from(clearMenu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
+      });
+    } else {
+      stopWatching?.();
+      stopWatching = null;
     }
     if (open) {
       clearMenu?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus?.();
     } else if (restoreFocus) {
       clearBtn?.focus?.();
     }
-  }
-
-  function onDocPointerDown(e: Event): void {
-    const target = e.target as Node | null;
-    if (target && clearWrap?.contains?.(target)) return;
-    setClearMenuOpen(false);
-  }
-
-  function onDocKeyDown(e: KeyboardEvent): void {
-    if (!clearMenuOpen) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setClearMenuOpen(false, true);
-      return;
-    }
-    if (e.key === 'Tab') {
-      setClearMenuOpen(false);
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || !clearMenu) return;
-    const options = Array.from(clearMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-    if (options.length === 0) return;
-    e.preventDefault();
-    const activeIdx = options.indexOf(doc.activeElement as HTMLButtonElement);
-    let nextIdx = 0;
-    if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = options.length - 1;
-    else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % options.length;
-    else nextIdx = activeIdx <= 0 ? options.length - 1 : activeIdx - 1;
-    options[nextIdx]?.focus?.();
   }
 
   function onInput(e: Event): void {

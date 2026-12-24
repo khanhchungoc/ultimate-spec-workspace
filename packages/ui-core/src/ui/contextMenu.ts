@@ -1,4 +1,5 @@
 import { iconSvg, type IconName } from './icons.ts';
+import { moveMenuFocus } from './popup.ts';
 
 export interface ContextMenuItem {
   label: string;
@@ -48,11 +49,8 @@ export function openContextMenu(doc: Document, at: { x: number; y: number }, ite
   menu.addEventListener('contextmenu', (event) => event.preventDefault());
   menu.addEventListener('keydown', (event) => {
     const buttons = [...menu.querySelectorAll('button')];
-    const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      buttons[(index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
+    if (moveMenuFocus(event, buttons, buttons.indexOf(doc.activeElement as HTMLButtonElement))) return;
+    if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
       event.stopPropagation();
       close();

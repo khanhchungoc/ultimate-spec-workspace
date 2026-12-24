@@ -4,6 +4,7 @@
  */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { iconSvg } from './icons.ts';
+import { moveMenuFocus } from './popup.ts';
 import { attachOverlayScrollbar, type OverlayScrollbarHandle } from './overlayScrollbar.ts';
 import { attachPaneResize, clampPaneHeight, paneLimits } from './paneResize.ts';
 
@@ -240,11 +241,8 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
   });
   menuEl.addEventListener('keydown', (e) => {
     const buttons = Array.from(menuEl.querySelectorAll('button'));
-    const i = buttons.indexOf(doc.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-    } else if (e.key === 'Escape' || e.key === 'Tab') {
+    if (moveMenuFocus(e, buttons, buttons.indexOf(doc.activeElement as HTMLButtonElement))) return;
+    if (e.key === 'Escape' || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
       closeMenu();

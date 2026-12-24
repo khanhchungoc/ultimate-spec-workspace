@@ -1,6 +1,7 @@
 import type { OpenTabItem } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { placeBelow, watchPopup } from './popup.ts';
 
 export interface OpenTabsMenuOptions {
   getTabs: () => OpenTabItem[] | Promise<OpenTabItem[]>;
@@ -24,7 +25,6 @@ export function formatOpenTabCountBadge(count: number): { text: string; label: s
   return { text: '', label: 'Open tabs' };
 }
 
-const VIEWPORT_MARGIN = 8;
 
 function homeIconSvg(size = 14): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
@@ -107,32 +107,7 @@ export function attachOpenTabsMenu(
 
   function positionMenu(menu: HTMLElement): void {
     if (supportsAnchorPos && supportsPopover) return;
-    const anchorRect = btn.getBoundingClientRect?.() ?? {
-      left: 0,
-      right: 0,
-      top: 0,
-      bottom: 0,
-      width: 0,
-      height: 0,
-    };
-    const viewW = win?.innerWidth ?? 1024;
-    const viewH = win?.innerHeight ?? 768;
-    const menuRect = menu.getBoundingClientRect?.() ?? { width: 280, height: 180 };
-    const menuW = menuRect.width || 280;
-    const menuH = menuRect.height || 180;
-
-    // Right-align under the toolbar button, clamped inside viewport.
-    const desiredLeft = anchorRect.right - menuW;
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(desiredLeft, viewW - VIEWPORT_MARGIN - menuW));
-    let top = anchorRect.bottom + 4;
-    if (top + menuH > viewH - VIEWPORT_MARGIN) {
-      const above = anchorRect.top - 4 - menuH;
-      if (above >= VIEWPORT_MARGIN) top = above;
-      else top = Math.max(VIEWPORT_MARGIN, viewH - VIEWPORT_MARGIN - menuH);
-    }
-
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
+    placeBelow(menu, btn, 'right', { width: 280, height: 180 });
   }
 
   function close(restoreFocus = false): void {
@@ -323,51 +298,17 @@ export function attachOpenTabsMenu(
       if (tabId) void opts.onSwitchTab(tabId);
     };
 
-    const onDocPointerDown = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || btn.contains?.(target))) return;
-      close(false);
-    };
-
-    const onDocFocusIn = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || target === btn)) return;
-      close(false);
-    };
-
-    const onDocKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
-        return;
-      }
-      if (e.key === 'Tab') {
-        close(false);
-        return;
-      }
-      // The trigger already handled this key press (it opened or entered the menu).
-      if (e.defaultPrevented) return;
-      const row = (doc.activeElement as HTMLElement | null)?.closest<HTMLElement>('.sb-open-tab-row');
-      if (row && menu.contains(row) && ['ArrowRight', 'ArrowLeft', 'Delete'].includes(e.key)) {
-        e.preventDefault();
-        const closeBtn = row.querySelector<HTMLButtonElement>('.sb-open-tab-close');
-        if (e.key === 'Delete') closeBtn?.click();
-        else if (e.key === 'ArrowRight') closeBtn?.focus();
-        else row.querySelector<HTMLButtonElement>('.sb-open-tab-btn')?.focus();
-        return;
-      }
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-      const items = getFocusableItems(menu);
-      if (items.length === 0) return;
+    /** Right and Left move between a tab and its close button, Delete closes the tab. */
+    const focusedRow = () => (doc.activeElement as HTMLElement | null)?.closest<HTMLElement>('.sb-open-tab-row') ?? null;
+    const onRowKey = (e: KeyboardEvent): boolean => {
+      const row = focusedRow();
+      if (!row || !menu.contains(row) || !['ArrowRight', 'ArrowLeft', 'Delete'].includes(e.key)) return false;
       e.preventDefault();
-      const activeIdx = items.findIndex((el) => row?.contains(el));
-      let nextIdx = 0;
-      if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = items.length - 1;
-      else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
-      else nextIdx = activeIdx <= 0 ? items.length - 1 : activeIdx - 1;
-      items[nextIdx]?.focus?.();
+      const closeBtn = row.querySelector<HTMLButtonElement>('.sb-open-tab-close');
+      if (e.key === 'Delete') closeBtn?.click();
+      else if (e.key === 'ArrowRight') closeBtn?.focus();
+      else row.querySelector<HTMLButtonElement>('.sb-open-tab-btn')?.focus();
+      return true;
     };
 
     const onToggle = (e: Event): void => {
@@ -377,24 +318,22 @@ export function attachOpenTabsMenu(
       }
     };
 
-    const onWindowBlur = (): void => {
-      close(false);
-    };
-
     menu.addEventListener('click', onMenuClick);
     menu.addEventListener('toggle', onToggle);
-    doc.addEventListener('pointerdown', onDocPointerDown, true);
-    doc.addEventListener('focusin', onDocFocusIn);
-    doc.addEventListener('keydown', onDocKeyDown);
-    win?.addEventListener('blur', onWindowBlur);
+    const stopWatching = watchPopup({
+      doc,
+      inside: [menu, btn],
+      close,
+      items: () => getFocusableItems(menu),
+      current: (items) => items.findIndex((el) => focusedRow()?.contains(el)),
+      onKey: onRowKey,
+      closeOnLeave: true,
+    });
 
     openMenuCleanup = () => {
       menu.removeEventListener('click', onMenuClick);
       menu.removeEventListener('toggle', onToggle);
-      doc.removeEventListener('pointerdown', onDocPointerDown, true);
-      doc.removeEventListener('focusin', onDocFocusIn);
-      doc.removeEventListener('keydown', onDocKeyDown);
-      win?.removeEventListener('blur', onWindowBlur);
+      stopWatching();
     };
   }
 

@@ -3,6 +3,7 @@ import { escapeHtml } from '../markdown/renderer.ts';
 import { SEARCH_VIEW_PATH } from '../search.ts';
 import { BOARD_VIEW_PATH } from '../specView.ts';
 import { getFileTreeIconName, getFileTreeIconTone, iconSvg } from './icons.ts';
+import { placeBelow, watchPopup } from './popup.ts';
 import type { NavigationEntry } from './navigationHistory.ts';
 
 export interface NavHistoryMenuItem {
@@ -26,7 +27,6 @@ export interface NavHistoryMenuHandle {
 
 const LONG_PRESS_MS = 350;
 const MAX_MENU_ITEMS = 15;
-const VIEWPORT_MARGIN = 8;
 
 function homeIconSvg(size = 14): string {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="sb-icon"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>`;
@@ -148,33 +148,6 @@ export function attachNavHistoryMenu(
     scheduleSuppressReset();
   }
 
-  function positionMenu(menu: HTMLElement): void {
-    const anchorRect = btn.getBoundingClientRect?.() ?? {
-      left: 0,
-      right: 0,
-      top: 0,
-      bottom: 0,
-      width: 0,
-      height: 0,
-    };
-    const viewW = win?.innerWidth ?? 1024;
-    const viewH = win?.innerHeight ?? 768;
-    const menuRect = menu.getBoundingClientRect?.() ?? { width: 260, height: 200 };
-    const menuW = menuRect.width || 260;
-    const menuH = menuRect.height || 200;
-
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(anchorRect.left, viewW - VIEWPORT_MARGIN - menuW));
-    let top = anchorRect.bottom + 4;
-    if (top + menuH > viewH - VIEWPORT_MARGIN) {
-      const above = anchorRect.top - 4 - menuH;
-      if (above >= VIEWPORT_MARGIN) top = above;
-      else top = Math.max(VIEWPORT_MARGIN, viewH - VIEWPORT_MARGIN - menuH);
-    }
-
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
-  }
-
   function close(restoreFocus = false): void {
     if (!activeMenu) return;
     openMenuCleanup?.();
@@ -213,7 +186,7 @@ export function attachNavHistoryMenu(
     hostEl?.appendChild?.(menu);
     activeMenu = menu;
     btn.setAttribute('aria-expanded', 'true');
-    positionMenu(menu);
+    placeBelow(menu, btn, 'left', { width: 260, height: 200 });
 
     const onMenuClick = (e: Event): void => {
       const target = e.target as HTMLElement | null;
@@ -233,59 +206,14 @@ export function attachNavHistoryMenu(
       if (Number.isInteger(idx)) opts.onJump(idx);
     };
 
-    const onDocPointerDown = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || btn.contains?.(target))) return;
-      close(false);
-    };
-
-    const onDocFocusIn = (e: Event): void => {
-      const target = e.target as Node | null;
-      if (target && (menu.contains?.(target) || target === btn)) return;
-      close(false);
-    };
-
-    const onDocKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
-        return;
-      }
-      if (e.key === 'Tab') {
-        close(false);
-        return;
-      }
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-      const menuButtons = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-      if (menuButtons.length === 0) return;
-      e.preventDefault();
-      const activeIdx = menuButtons.indexOf(doc.activeElement as HTMLButtonElement);
-      let nextIdx = 0;
-      if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = menuButtons.length - 1;
-      else if (e.key === 'ArrowDown') nextIdx = activeIdx < 0 ? 0 : (activeIdx + 1) % menuButtons.length;
-      else nextIdx = activeIdx <= 0 ? menuButtons.length - 1 : activeIdx - 1;
-      menuButtons[nextIdx]?.focus?.();
-    };
-
-    const onWindowBlur = (): void => {
-      close(false);
-    };
-
     menu.addEventListener('click', onMenuClick);
-    doc.addEventListener('pointerdown', onDocPointerDown, true);
-    doc.addEventListener('focusin', onDocFocusIn);
-    doc.addEventListener('keydown', onDocKeyDown);
-    win?.addEventListener('blur', onWindowBlur);
-
-    openMenuCleanup = () => {
-      menu.removeEventListener('click', onMenuClick);
-      doc.removeEventListener('pointerdown', onDocPointerDown, true);
-      doc.removeEventListener('focusin', onDocFocusIn);
-      doc.removeEventListener('keydown', onDocKeyDown);
-      win?.removeEventListener('blur', onWindowBlur);
-    };
+    openMenuCleanup = watchPopup({
+      doc,
+      inside: [menu, btn],
+      close,
+      items: () => Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')),
+      closeOnLeave: true,
+    });
   }
 
   function onContextMenu(e: Event): void {
