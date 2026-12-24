@@ -56,7 +56,7 @@ export function renderOpenTabRowHtml(tab: OpenTabItem, canClose: boolean): strin
   const activeClass = tab.active ? ' is-active' : '';
   const currentAttr = tab.active ? ' aria-current="true"' : '';
   const closeHtml = canClose && tab.canClose !== false
-    ? `<button type="button" role="menuitem" tabindex="-1" class="sb-open-tab-close" data-tab-close="${escapeHtml(tab.id)}" aria-label="Close ${escapeHtml(label)}" title="Close tab (Delete)">${iconSvg('close', 12)}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="sb-open-tab-close sb-icon-btn is-lg" data-tab-close="${escapeHtml(tab.id)}" aria-label="Close ${escapeHtml(label)}" title="Close tab (Delete)">${iconSvg('close', 12)}</button>`
     : '';
 
   return (

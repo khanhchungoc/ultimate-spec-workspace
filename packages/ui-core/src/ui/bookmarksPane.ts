@@ -213,9 +213,9 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
       const actionsHtml = isEditing
         ? ''
         : `<span class="sb-bm-actions">` +
-          `<button type="button" class="sb-bm-action-btn" data-bm-action="add-subfolder" data-folder-id="${escapeHtml(folder.id)}" title="New subfolder" aria-label="New subfolder">${iconSvg('plus', 12)}</button>` +
-          `<button type="button" class="sb-bm-action-btn" data-bm-action="rename-folder" data-folder-id="${escapeHtml(folder.id)}" title="Rename folder" aria-label="Rename folder">${iconSvg('edit', 12)}</button>` +
-          `<button type="button" class="sb-bm-action-btn" data-bm-action="delete-folder" data-folder-id="${escapeHtml(folder.id)}" title="Delete folder" aria-label="Delete folder">${iconSvg('trash', 12)}</button>` +
+          `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="add-subfolder" data-folder-id="${escapeHtml(folder.id)}" title="New subfolder" aria-label="New subfolder">${iconSvg('plus', 12)}</button>` +
+          `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="rename-folder" data-folder-id="${escapeHtml(folder.id)}" title="Rename folder" aria-label="Rename folder">${iconSvg('edit', 12)}</button>` +
+          `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="delete-folder" data-folder-id="${escapeHtml(folder.id)}" title="Delete folder" aria-label="Delete folder">${iconSvg('trash', 12)}</button>` +
           `</span>`;
 
       let childrenHtml = '';
@@ -265,8 +265,8 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
         const actionsHtml = isEditing
           ? ''
           : `<span class="sb-bm-actions">` +
-            `<button type="button" class="sb-bm-action-btn" data-bm-action="rename-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Rename bookmark" aria-label="Rename bookmark">${iconSvg('edit', 12)}</button>` +
-            `<button type="button" class="sb-bm-action-btn" data-bm-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
+            `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="rename-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Rename bookmark" aria-label="Rename bookmark">${iconSvg('edit', 12)}</button>` +
+            `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
             `</span>`;
         parts.push(
           `<li class="sb-bm-li" role="treeitem" aria-expanded="${isExpanded}">` +
@@ -297,8 +297,8 @@ function renderNodes(nodes: readonly BookmarkTreeNode[], opts: RenderBookmarkTre
       const actionsHtml = isEditing
         ? ''
         : `<span class="sb-bm-actions">` +
-          `<button type="button" class="sb-bm-action-btn" data-bm-action="rename-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Rename bookmark" aria-label="Rename bookmark">${iconSvg('edit', 12)}</button>` +
-          `<button type="button" class="sb-bm-action-btn" data-bm-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
+          `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="rename-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Rename bookmark" aria-label="Rename bookmark">${iconSvg('edit', 12)}</button>` +
+          `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-bm-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>` +
           `</span>`;
 
       parts.push(
@@ -340,7 +340,7 @@ export function createBookmarksPane(doc: Document, host: BookmarksPaneHost): Boo
         <span class="sb-fb-bookmarks-chevron" aria-hidden="true">${iconSvg('chevron-right', 14)}</span>
         <span class="sb-fb-bookmarks-title">Bookmarks</span>
       </button>
-      <button type="button" class="sb-fb-bookmarks-add" data-bm-action="new-folder" title="New bookmark folder" aria-label="New bookmark folder">${iconSvg('plus', 14)}</button>
+      <button type="button" class="sb-fb-bookmarks-add sb-icon-btn" data-bm-action="new-folder" title="New bookmark folder" aria-label="New bookmark folder">${iconSvg('plus', 14)}</button>
     </div>
     <div class="sb-fb-bookmarks-confirm" hidden></div>
     <div class="sb-fb-bookmarks-body"></div>`;

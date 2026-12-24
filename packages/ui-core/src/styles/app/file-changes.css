@@ -46,17 +46,8 @@
 }
 
 .sb-tree-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
   height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--sb-fg);
-  cursor: pointer;
 }
 
 .sb-tree-copy-btn:hover {
@@ -358,17 +349,8 @@
 }
 
 .sb-tree-discard-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
   height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--sb-fg);
-  cursor: pointer;
 }
 
 .sb-tree-discard-btn:hover {

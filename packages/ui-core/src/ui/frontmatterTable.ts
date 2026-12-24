@@ -237,7 +237,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     const wrap = document.createElement('div');
     wrap.className = 'sb-fm-value-wrap';
     const picker = document.createElement('span');
-    picker.className = 'sb-fm-icon-btn sb-fm-date-picker';
+    picker.className = 'sb-fm-icon-btn sb-icon-btn sb-fm-date-picker';
     const label = date.input === 'date' ? 'Pick a date' : 'Pick a date and time';
     const icon = document.createElement('span');
     icon.className = 'sb-fm-date-icon';
@@ -274,7 +274,7 @@ export function createFrontmatterTable(opts: FrontmatterTableOptions): HTMLEleme
     wrap.className = 'sb-fm-value-wrap';
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'sb-fm-icon-btn';
+    btn.className = 'sb-fm-icon-btn sb-icon-btn';
     btn.title = 'Edit value';
     btn.setAttribute('aria-label', `Edit ${entry.key} value`);
     btn.innerHTML = iconSvg('edit', 14);

@@ -439,7 +439,6 @@ test('sidebar hides folder change dot when expanded and shows mtime pill at rest
   assert.match(css, /\.sb-tree-hover-actions\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0;[^}]*pointer-events:\s*none;/);
   assert.match(css, /\.sb-tree-item:hover \.sb-tree-hover-actions[\s\S]*?opacity:\s*1;[^}]*pointer-events:\s*auto;/);
   assert.doesNotMatch(css, /\.sb-tree-item:focus-within \.sb-tree-hover-actions/);
-  assert.match(css, /\.sb-tree-discard-btn\s*\{[^}]*display:\s*inline-flex;/);
   assert.match(css, /\.sb-tree-item\.is-symlink:not\(\.active\)\s*\{[^}]*color:\s*var\(--sb-muted\);/);
   assert.match(css, /\.sb-tree-item\.is-symlink \.sb-tree-file-icon\s*\{/);
   assert.match(css, /\.sb-tree-symlink-icon\s*\{/);

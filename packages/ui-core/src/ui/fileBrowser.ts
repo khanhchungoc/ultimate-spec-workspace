@@ -311,7 +311,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     <div class="sb-fb-filter" hidden>
       <span class="sb-fb-filter-icon" aria-hidden="true">${iconSvg('search', 14)}</span>
       <input class="sb-drawer-search" type="text" placeholder="Filter files" aria-label="Filter files" aria-describedby="${filterNoteId}" autocomplete="off" spellcheck="false" />
-      <button class="sb-fb-filter-clear" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
+      <button class="sb-fb-filter-clear sb-icon-btn is-sm" type="button" aria-label="Clear filter" title="Clear filter" hidden>${iconSvg('close', 12)}</button>
     </div>
     <div id="${filterNoteId}" class="sb-fb-filter-note" role="status" aria-live="polite" hidden></div>
     <div class="sb-tree-wrap">
@@ -1499,14 +1499,14 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     if (!review.active || !host.onAddFileNote) return '';
     // Mouse affordance only; keyboard users press N on the focused row.
     const target = isDir ? 'folder' : 'file';
-    return `<button class="sb-tree-note-btn" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this ${target}">${iconSvg('comment', 12)}</button>`;
+    return `<button class="sb-tree-note-btn sb-icon-btn is-sm" type="button" tabindex="-1" aria-hidden="true" data-add-file-note="${escapeHtml(path)}" title="Add a note on this ${target}">${iconSvg('comment', 12)}</button>`;
   }
 
   function copyPathBtnHtml(path: string, isDir = false): string {
     // Review mode has its own row button (add a note); one button per row is enough.
     if (review.active) return '';
     const target = isDir ? 'folder' : 'file';
-    return `<button class="sb-tree-copy-btn" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite to AI: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
+    return `<button class="sb-tree-copy-btn sb-icon-btn is-sm" type="button" tabindex="-1" aria-hidden="true" data-copy-md-path="${escapeHtml(path)}" title="Cite to AI: copy a Markdown link to this ${target}">${iconSvg('cite', 12)}</button>`;
   }
 
   function discardBtnHtml(path: string, isDir = false): string {
@@ -1514,7 +1514,7 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const hasChange = isDir ? gitDirSet.has(path) : gitChangesMap.has(path);
     if (!hasChange) return '';
     const target = isDir ? 'folder' : 'file';
-    return `<button class="sb-tree-discard-btn" type="button" tabindex="-1" aria-hidden="true" data-discard-path="${escapeHtml(path)}" title="Discard changes in this ${target}" aria-label="Discard changes in this ${target}">${iconSvg('undo', 12)}</button>`;
+    return `<button class="sb-tree-discard-btn sb-icon-btn is-sm" type="button" tabindex="-1" aria-hidden="true" data-discard-path="${escapeHtml(path)}" title="Discard changes in this ${target}" aria-label="Discard changes in this ${target}">${iconSvg('undo', 12)}</button>`;
   }
 
   /** Selection and drag attributes for a file or folder row (file management only). */
@@ -2342,11 +2342,11 @@ export function createFileBrowser(doc: Document, host: FileBrowserHost): FileBro
     const homeBtnHtml = showHome
       ? `<button type="button" class="sb-fb-drill-crumb sb-fb-drill-home" data-drill-nav="" data-drill-drop-dir="" aria-label="Workspace root" title="Workspace root">${iconSvg('home', 13)}</button>`
       : '';
-    const backBtnHtml = `<button type="button" class="sb-fb-drill-back" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>`;
+    const backBtnHtml = `<button type="button" class="sb-fb-drill-back sb-icon-btn is-sm" data-drill-back="1" aria-label="Back to previous folder" title="Back"${canGoBack ? '' : ' disabled'}>${iconSvg('arrow-left', 13)}</button>`;
     const navLabel = isSplitPane ? 'Split folder path' : 'Folder path';
     const expandedAttr = isSplitPane ? ` aria-expanded="${String(!splitCollapsed)}" title="Click empty space or double-click header to collapse/expand"` : '';
     const closeBtnHtml = isSplitPane
-      ? `<button type="button" class="sb-fb-split-close" data-split-close="1" aria-label="Close split folder" title="Close split folder">${iconSvg('close', 13)}</button>`
+      ? `<button type="button" class="sb-fb-split-close sb-icon-btn is-sm" data-split-close="1" aria-label="Close split folder" title="Close split folder">${iconSvg('close', 13)}</button>`
       : '';
 
     const renderCrumb = (item: { name: string; path: string; isLast: boolean; title?: string }, extraClass = '') =>

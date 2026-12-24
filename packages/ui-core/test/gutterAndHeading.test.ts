@@ -79,7 +79,7 @@ test('renderBlockHtml renders heading copy-link button with slugified data-headi
   assert.ok(html.includes('<h2 class="spec-h2">Auth &amp; Token Flow</h2>'));
   assert.ok(
     html.includes(
-      '</h2><button class="sb-heading-copy-btn" type="button" data-heading-slug="auth--token-flow" aria-label="Copy link to section" title="Copy link to section">'
+      '</h2><button class="sb-heading-copy-btn sb-icon-btn" type="button" data-heading-slug="auth--token-flow" aria-label="Copy link to section" title="Copy link to section">'
     )
   );
   assert.ok(html.includes('<svg'));

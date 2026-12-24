@@ -304,25 +304,6 @@
 .sb-fm-table .sb-fm-add-btn:focus-visible { color: var(--sb-fg); }
 .sb-fm-table .sb-fm-value-wrap { position: relative; display: flex; align-items: center; gap: var(--space-4); }
 .sb-fm-table .sb-fm-value-wrap .sb-fm-crud-value { flex: 0 1 auto; }
-.sb-fm-table .sb-fm-icon-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-.sb-fm-table .sb-fm-icon-btn:hover,
-.sb-fm-table .sb-fm-icon-btn:focus-visible {
-  color: var(--sb-fg);
-  background: var(--sb-action-hover);
-}
 /* The native date field lies invisibly over the calendar icon: clicking the icon is clicking the field. */
 .sb-fm-table .sb-fm-date-picker { position: relative; opacity: 0; }
 .sb-fm-table tr:hover .sb-fm-date-picker,
@@ -500,18 +481,6 @@
 }
 
 .sb-file-meta-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  flex-shrink: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
   opacity: 0;
   transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
 }
@@ -520,11 +489,6 @@
 .sb-file-meta-copy-btn:focus-visible,
 .sb-file-meta-copy-btn.is-copied {
   opacity: 1;
-}
-
-.sb-file-meta-copy-btn:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
 }
 
 .sb-file-meta-copy-btn.is-copied {

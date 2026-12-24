@@ -213,7 +213,7 @@ function changeHtml(marks: BoardPageMarks, item: SpecItem | null, node?: SpecNod
 function copyHtml(item: SpecItem | null): string {
   if (!item) return '';
   const path = escapeHtml(item.path ?? item.key);
-  return `<button type="button" class="sb-bp-copy" data-bp-copy="${path}" title="Copy path: ${path}" aria-label="Copy path of ${escapeHtml(item.title)}">${iconSvg('copy', 14)}</button>`;
+  return `<button type="button" class="sb-bp-copy sb-icon-btn is-lg" data-bp-copy="${path}" title="Copy path: ${path}" aria-label="Copy path of ${escapeHtml(item.title)}">${iconSvg('copy', 14)}</button>`;
 }
 
 /** The bar with the stories per column, and the count of closed stories. */

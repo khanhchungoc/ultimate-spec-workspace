@@ -214,18 +214,6 @@ a[data-spec-link]:focus-visible,
 
 .sb-heading-copy-btn {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-  flex-shrink: 0;
   opacity: 0;
   transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
 }
@@ -248,11 +236,6 @@ a[data-spec-link]:focus-visible,
   }
 }
 
-.sb-heading-copy-btn:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
 .sb-heading-copy-btn.is-copied {
   opacity: 1;
   color: var(--sb-accent);
@@ -263,18 +246,6 @@ a[data-spec-link]:focus-visible,
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
   font-size: var(--text-xs);
   z-index: 4;
   opacity: 0;
@@ -305,7 +276,6 @@ a[data-spec-link]:focus-visible,
 
 .sb-collapse-btn:hover {
   background: var(--sb-raised);
-  color: var(--sb-fg);
 }
 
 .sb-collapse-btn:focus-visible {

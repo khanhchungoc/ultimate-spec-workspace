@@ -509,29 +509,10 @@
 }
 
 .sb-open-tab-close {
-  appearance: none;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
   margin-right: 2px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-open-tab-close:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
 }
 
 .sb-open-tab-close:focus-visible {
-  outline: 2px solid var(--sb-focus);
   outline-offset: -2px;
 }
 

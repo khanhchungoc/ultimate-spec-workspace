@@ -87,11 +87,10 @@
 .sb-bp-card .sb-bp-full { position: relative; z-index: 1; }
 .sb-bp-card span[data-bp-open]:hover { color: var(--sb-link); text-decoration: underline; text-underline-offset: 3px; }
 /* Copies the path. Its room is always there, so nothing moves on hover. On a card it lies over the end of the title. */
-.sb-bp .sb-bp-copy { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); color: var(--sb-muted); opacity: 0; }
+.sb-bp .sb-bp-copy { opacity: 0; }
 .sb-bp :is(.sb-bp-card, .sb-bp-h1, .sb-bp-list tr):hover .sb-bp-copy,
 .sb-bp .sb-bp-copy:is(:focus-visible, .is-copied) { opacity: 1; }
 .sb-bp-copy > .sb-icon { width: 14px; height: 14px; }
-.sb-bp .sb-bp-copy:hover { background: var(--sb-action-hover); color: var(--sb-fg); }
 .sb-bp .sb-bp-copy.is-copied { color: var(--sb-spec-closed); }
 .sb-bp .sb-bp-card > .sb-bp-copy { position: absolute; top: var(--space-8); right: var(--space-6); z-index: 1; background: var(--sb-bg); }
 .sb-bp .sb-bp-card[data-kind] > .sb-bp-copy { right: 28px; }

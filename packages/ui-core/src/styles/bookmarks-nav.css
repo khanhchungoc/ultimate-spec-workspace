@@ -131,36 +131,9 @@
 }
 
 .sb-addr-clear {
-  appearance: none;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
   font-family: var(--sb-font-ui);
   font-size: var(--text-lg-plus);
   line-height: var(--leading-none);
-  cursor: pointer;
-}
-
-.sb-addr-clear[hidden] {
-  display: none;
-}
-
-.sb-addr-clear:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
-.sb-addr-clear:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -1px;
 }
 
 .sb-addr-hint-slot {
@@ -180,37 +153,8 @@
   display: none;
 }
 
-.sb-addr-copy {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-addr-copy[hidden] {
-  display: none;
-}
-
-.sb-addr-copy:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
 .sb-addr-copy[data-copied="true"] {
   color: var(--sb-accent);
-}
-
-.sb-addr-copy:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -1px;
 }
 
 @media (hover: hover) {
@@ -248,42 +192,12 @@
   display: none;
 }
 
-.sb-addr-bookmark {
-  appearance: none;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-addr-bookmark[hidden] {
-  display: none;
-}
-
-.sb-addr-bookmark:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
 .sb-addr-bookmark.is-bookmarked {
   color: var(--sb-alert-warning);
 }
 
 .sb-addr-bookmark.is-bookmarked svg {
   fill: currentColor;
-}
-
-.sb-addr-bookmark:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -1px;
 }
 
 .sb-addr-field {
@@ -535,31 +449,10 @@
 }
 
 .sb-addr-folder-toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 18px;
   height: 18px;
   margin-left: -3px;
   margin-right: -2px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-addr-folder-toggle:hover,
-.sb-addr-folder-toggle:focus-visible {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
-.sb-addr-folder-toggle:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -1px;
 }
 
 .sb-addr-tree-row {
@@ -617,30 +510,7 @@
 }
 
 .sb-addr-folder-search {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
   margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-addr-folder-search:hover,
-.sb-addr-folder-search:focus-visible {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
-.sb-addr-folder-search:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: -1px;
 }
 
 .sb-addr-more {
@@ -837,27 +707,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.sb-fb-bookmarks-add {
-  appearance: none;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-fb-bookmarks-add:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
-}
-
 .sb-fb-bookmarks-body {
   flex: 1;
   min-height: 0;
@@ -1020,26 +869,6 @@
 .sb-bm-row:hover .sb-bm-actions,
 .sb-bm-row:focus-within .sb-bm-actions {
   display: inline-flex;
-}
-
-.sb-bm-action-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-bm-action-btn:hover {
-  background: var(--sb-action-hover);
-  color: var(--sb-fg);
 }
 
 .sb-bm-inline-input {

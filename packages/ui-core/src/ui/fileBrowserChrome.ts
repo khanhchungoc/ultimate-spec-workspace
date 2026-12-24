@@ -56,7 +56,7 @@ export function reviewCountPillHtml(n: number): string {
  */
 export function groupNoteSlot(inner: string): string {
   if (!inner.includes('sb-tree-note-btn')) return inner;
-  const btn = /<button class="sb-tree-note-btn"[\s\S]*?<\/button>/.exec(inner);
+  const btn = /<button class="sb-tree-note-btn[ "][\s\S]*?<\/button>/.exec(inner);
   if (!btn) return inner;
   const count = /<span class="sb-tree-note-count"[^>]*>\d+<\/span>/.exec(inner);
   const rest = inner.replace(btn[0], '').replace(count?.[0] ?? '', '');

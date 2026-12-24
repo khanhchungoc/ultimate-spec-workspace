@@ -126,10 +126,10 @@ function renderHomeTreeNodes(
       const detail = bookmarkDetailText(bm, res);
       const titleAttr = missing ? ' title="Not in this workspace"' : ` title="${escapeHtml(detail)}"`;
       const searchBtn = opts.showFolderSearch && bm.kind === 'dir' && res.status === 'ok'
-        ? `<button type="button" class="sb-bm-action-btn" data-home-action="search-folder" data-folder-path="${escapeHtml(res.relPath)}" title="Search in this folder" aria-label="Search in ${escapeHtml(bm.label)}">${iconSvg('search', 12)}</button>`
+        ? `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-home-action="search-folder" data-folder-path="${escapeHtml(res.relPath)}" title="Search in this folder" aria-label="Search in ${escapeHtml(bm.label)}">${iconSvg('search', 12)}</button>`
         : '';
       const removeBtn = opts.showBookmarkActions
-        ? `<button type="button" class="sb-bm-action-btn" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>`
+        ? `<button type="button" class="sb-bm-action-btn sb-icon-btn is-sm" data-home-action="remove-bookmark" data-bookmark-id="${escapeHtml(bm.id)}" title="Remove bookmark" aria-label="Remove bookmark">${iconSvg('trash', 12)}</button>`
         : '';
       const actions = searchBtn || removeBtn ? `<span class="sb-home-row-actions">${searchBtn}${removeBtn}</span>` : '';
 

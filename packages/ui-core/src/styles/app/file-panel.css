@@ -290,26 +290,10 @@
 .sb-fb-filter-clear {
   position: absolute;
   right: 3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--sb-muted);
-  cursor: pointer;
-}
-
-.sb-fb-filter-clear[hidden] {
-  display: none;
 }
 
 .sb-fb-filter-clear:hover {
   background: var(--sb-hover);
-  color: var(--sb-fg);
 }
 
 .sb-fb-filter-clear:active {
@@ -317,7 +301,6 @@
 }
 
 .sb-fb-filter-clear:focus-visible {
-  outline: 2px solid var(--sb-focus);
   outline-offset: 0;
 }
 

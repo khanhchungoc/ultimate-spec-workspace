@@ -140,11 +140,11 @@ function renderFilterTabsHtml(
 }
 
 function renderCopyBtnHtml(path: string, label: string): string {
-  return `<button type="button" class="sb-sp-icon-btn" data-copy-path="${escapeHtml(path)}" title="Copy path" aria-label="Copy path for ${escapeHtml(label)}">${iconSvg('copy', 13)}</button>`;
+  return `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-copy-path="${escapeHtml(path)}" title="Copy path" aria-label="Copy path for ${escapeHtml(label)}">${iconSvg('copy', 13)}</button>`;
 }
 
 function renderFolderSearchBtnHtml(path: string, label: string): string {
-  return `<button type="button" class="sb-sp-icon-btn" data-folder-path="${escapeHtml(path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(label)}">${iconSvg('search', 13)}</button>`;
+  return `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-folder-path="${escapeHtml(path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(label)}">${iconSvg('search', 13)}</button>`;
 }
 
 function renderSummaryHtml(
@@ -276,7 +276,7 @@ function renderTextFileGroupsHtml(
     const actions =
       `<span class="sb-sp-row-actions">` +
       `${renderCopyBtnHtml(fileGroup.path, fileGroup.label)}` +
-      `<button type="button" class="sb-sp-icon-btn" data-open-text-file="${escapeHtml(fileGroup.path)}" title="Open file" aria-label="Open ${escapeHtml(fileGroup.label)}">${iconSvg('external', 13)}</button>` +
+      `<button type="button" class="sb-sp-icon-btn sb-icon-btn is-lg" data-open-text-file="${escapeHtml(fileGroup.path)}" title="Open file" aria-label="Open ${escapeHtml(fileGroup.label)}">${iconSvg('external', 13)}</button>` +
       `</span>`;
 
     let hitsHtml = '';
@@ -547,7 +547,7 @@ export function mountSearchPage(
     `<label for="${inputId}" class="visually-hidden">Search folders, files, bookmarks, or text</label>` +
     `<span class="sb-sp-search-icon" aria-hidden="true">${iconSvg('search', 16)}</span>` +
     `<input id="${inputId}" type="search" class="sb-sp-input" placeholder="Search folders, files, bookmarks, or text…" autocomplete="off" spellcheck="false" />` +
-    `<button type="button" class="sb-sp-clear" data-sp-clear aria-label="Clear search" title="Clear" hidden>×</button>` +
+    `<button type="button" class="sb-sp-clear sb-icon-btn is-lg" data-sp-clear aria-label="Clear search" title="Clear" hidden>×</button>` +
     `</div>` +
     `<div class="sb-sp-scope-slot"></div>` +
     `</div>` +

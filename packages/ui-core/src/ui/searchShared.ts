@@ -45,7 +45,7 @@ export function itemIconHtml(item: SuggestItem, expanded = false, size = 14): st
 
 export function folderToggleBtnHtml(expandKey: string, dirPath: string, label: string, expanded: boolean): string {
   const action = expanded ? 'Collapse' : 'Expand';
-  return `<button type="button" class="sb-addr-folder-toggle" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
+  return `<button type="button" class="sb-addr-folder-toggle sb-icon-btn is-sm" data-toggle-dir-key="${escapeHtml(expandKey)}" data-toggle-dir-path="${escapeHtml(dirPath)}" aria-expanded="${expanded}" aria-label="${action} ${escapeHtml(label)}" title="${action} folder">${treeChevronHtml(expanded)}</button>`;
 }
 
 /** Options enabling inline folder expansion inside search results. */

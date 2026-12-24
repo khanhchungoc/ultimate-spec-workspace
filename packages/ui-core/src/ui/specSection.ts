@@ -80,9 +80,9 @@ export function createSpecSection(doc: Document, host: SpecSectionHost): SpecSec
     `<div class="sb-fb-specs-head">` +
     `<button type="button" class="sb-fb-specs-toggle" aria-expanded="true"><span class="sb-fb-specs-chevron" aria-hidden="true"></span><span class="sb-fb-specs-title">Specs</span></button>` +
     `<span class="sb-fb-specs-folder"></span>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-all" title="Show all specs" aria-label="Show all specs" hidden>${iconSvg('close', 13)}</button>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-full"></button>` +
-    `<button type="button" class="sb-fb-specs-btn sb-fb-specs-more" title="Specs actions" aria-label="Specs actions" aria-haspopup="menu" aria-expanded="false">${iconSvg('more', 13)}</button>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn sb-fb-specs-all" title="Show all specs" aria-label="Show all specs" hidden>${iconSvg('close', 13)}</button>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn is-sm sb-fb-specs-full"></button>` +
+    `<button type="button" class="sb-fb-specs-btn sb-icon-btn sb-fb-specs-more" title="Specs actions" aria-label="Specs actions" aria-haspopup="menu" aria-expanded="false">${iconSvg('more', 13)}</button>` +
     `<div class="sb-menu sb-fb-specs-menu" role="menu" hidden></div>` +
     `</div>` +
     `<div class="sb-fb-specs-status" role="status"></div>` +

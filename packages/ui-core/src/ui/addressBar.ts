@@ -216,7 +216,7 @@ export function renderSuggestionsHtml(
             const toggleHtml = folderToggleBtnHtml(row.expandKey, row.path, row.label, row.expanded);
             const iconHtml = `<span class="sb-addr-item-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(row.expanded ? 'folder-open' : 'folder', 14)}</span>`;
             const searchBtn = opts.folderSearch
-              ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(row.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(row.label)}">${iconSvg('search', 12)}</button>`
+              ? `<button type="button" class="sb-addr-folder-search sb-icon-btn is-sm" data-folder-path="${escapeHtml(row.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(row.label)}">${iconSvg('search', 12)}</button>`
               : '';
             const emptyHtml = row.expanded && opts.folderBrowse
               ? renderFolderStatusHtml(row.path, row.depth + 1, opts.folderBrowse)
@@ -269,7 +269,7 @@ export function renderSuggestionsHtml(
             `<span class="sb-addr-item-label">${highlightHtml(item.label, query)}</span>` +
             (detailHtml ? `<span class="sb-addr-item-detail">${detailHtml}</span>` : '') +
             (opts.folderSearch && item.kind === 'dir' && !item.missing
-              ? `<button type="button" class="sb-addr-folder-search" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
+              ? `<button type="button" class="sb-addr-folder-search sb-icon-btn is-sm" data-folder-path="${escapeHtml(item.path)}" title="Search in this folder" aria-label="Search in ${escapeHtml(item.label)}">${iconSvg('search', 12)}</button>`
               : '') +
             `</div>${emptyHtml}`
           );
@@ -331,10 +331,10 @@ export function createAddressBar(doc: Document, host: AddressBarHost): AddressBa
     `<input type="text" class="sb-addr-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listboxId}" aria-label="Address bar and search" placeholder="Search files, bookmarks, or enter a path… (Ctrl+L)" autocomplete="off" spellcheck="false" />` +
     `<span class="sb-addr-hint-slot">` +
     `<kbd class="sb-addr-shortcut" aria-hidden="true">Ctrl+L</kbd>` +
-    `<button type="button" class="sb-addr-copy" aria-label="Copy address" title="Copy address" hidden>${iconSvg('copy', 14)}</button>` +
+    `<button type="button" class="sb-addr-copy sb-icon-btn is-lg" aria-label="Copy address" title="Copy address" hidden>${iconSvg('copy', 14)}</button>` +
     `</span>` +
-    `<button type="button" class="sb-addr-clear" aria-label="Clear search" title="Clear" hidden>×</button>` +
-    `<button type="button" class="sb-addr-bookmark" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
+    `<button type="button" class="sb-addr-clear sb-icon-btn" aria-label="Clear search" title="Clear" hidden>×</button>` +
+    `<button type="button" class="sb-addr-bookmark sb-icon-btn" aria-pressed="false" title="Bookmark this page" aria-label="Bookmark this page" hidden>${iconSvg('bookmark', 16)}</button>` +
     `<div id="${listboxId}" class="sb-menu sb-addr-dropdown" role="listbox" aria-label="Suggestions" hidden></div>` +
     `</div>`;
 
