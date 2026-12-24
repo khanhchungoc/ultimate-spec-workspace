@@ -60,10 +60,10 @@ export function showGitSetupDialog(
     section.appendChild(heading);
 
     const list = doc.createElement('div');
-    list.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:160px;overflow-y:auto;';
+    list.className = 'sb-dialog-options';
     for (const f of folders) {
       const label = doc.createElement('label');
-      label.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;';
+      label.className = 'sb-dialog-check';
       const input = doc.createElement('input');
       input.type = 'checkbox';
       input.checked = folders.length === 1 || !isLikelyMediaFolder(f.name);
@@ -78,8 +78,7 @@ export function showGitSetupDialog(
   }
 
   const dontAskWrap = doc.createElement('label');
-  dontAskWrap.style.cssText =
-    'display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sb-muted);margin-top:10px;cursor:pointer;';
+  dontAskWrap.className = 'sb-dialog-check is-quiet';
   const dontAskInput = doc.createElement('input');
   dontAskInput.type = 'checkbox';
   const dontAskText = doc.createElement('span');
@@ -91,11 +90,11 @@ export function showGitSetupDialog(
   actions.className = 'sb-dialog-actions';
   const cancelBtn = doc.createElement('button');
   cancelBtn.type = 'button';
-  cancelBtn.className = 'sb-dialog-btn';
+  cancelBtn.className = 'sb-dialog-btn is-secondary';
   cancelBtn.textContent = 'Not now';
   const okBtn = doc.createElement('button');
   okBtn.type = 'button';
-  okBtn.className = 'sb-dialog-btn primary';
+  okBtn.className = 'sb-dialog-btn is-primary';
   okBtn.textContent = 'Turn on Version History';
   actions.append(cancelBtn, okBtn);
   box.appendChild(actions);

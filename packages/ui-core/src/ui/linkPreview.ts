@@ -122,17 +122,26 @@ async function mountLinkPreviewBody(
   bodyEl.innerHTML = renderCodeBlockHtml(rawText, ext);
 }
 
+/** Title of the sheet: the folder is quiet and gets shorter first, so the file name stays readable. */
+function sheetTitleHtml(parsed: ParsedLocalLink): string {
+  const cut = parsed.targetPath.lastIndexOf('/') + 1;
+  const folder = parsed.targetPath.slice(0, cut);
+  const file = formatLinkTargetLabel(parsed).slice(cut);
+  return `${folder ? `<span class="sb-link-modal-folder">${escapeHtml(folder)}</span>` : ''}<span class="sb-link-modal-file">${escapeHtml(file)}</span>`;
+}
+
 /** Bottom-sheet markup: title and Open in Tab share the header; the body scrolls. */
-function sheetMarkup(title: string, bodyClass: string, bodyHtml: string, openLabel: string, withNav = false): string {
+function sheetMarkup(parsed: ParsedLocalLink, bodyClass: string, bodyHtml: string, openLabel: string, withNav = false): string {
+  const title = formatLinkTargetLabel(parsed);
   const nav = withNav
     ? `<span class="sb-link-modal-nav" role="group" aria-label="Preview history"><button class="sb-btn sb-btn-icon" type="button" data-link-act="back" aria-label="Back" title="Back" disabled>${iconSvg('arrow-left', 16)}</button><button class="sb-btn sb-btn-icon" type="button" data-link-act="forward" aria-label="Forward" title="Forward" disabled>${iconSvg('arrow-right', 16)}</button></span>`
     : '';
   return `
       <div class="sb-link-modal-header">
         ${nav}
-        <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${escapeHtml(title)}</button>
-        <button class="sb-btn primary" type="button" data-link-act="open-tab">${openLabel}</button>
-        <button class="sb-btn sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview">${iconSvg('close', 16)}</button>
+        <button class="sb-link-modal-title" type="button" data-link-act="copy-path" title="${escapeHtml(title)}" aria-label="Copy path: ${escapeHtml(title)}">${sheetTitleHtml(parsed)}</button>
+        <button class="sb-btn" type="button" data-link-act="open-tab">${iconSvg('external', 14)}${openLabel}</button>
+        <button class="sb-btn sb-btn-icon sb-link-modal-close" type="button" data-link-act="close" aria-label="Close preview" title="Close">${iconSvg('close', 16)}</button>
       </div>
       <div class="${bodyClass}">${bodyHtml}</div>
     `;
@@ -330,7 +339,7 @@ export function createLinkActionController(
       modal.setAttribute('data-read-only', 'true');
 
       modal.innerHTML = sheetMarkup(
-        targetLabel,
+        parsed,
         'sb-link-modal-body sb-doc',
         '<div class="sb-link-loading">Loading preview...</div>',
         'Open in Tab',
@@ -444,7 +453,7 @@ export function createLinkActionController(
       modal.setAttribute('aria-label', targetLabel);
       const titleEl = modal.querySelector('.sb-link-modal-title') as HTMLElement | null;
       if (titleEl) {
-        titleEl.textContent = targetLabel;
+        titleEl.innerHTML = sheetTitleHtml(parsed);
         titleEl.title = targetLabel;
         titleEl.setAttribute('aria-label', `Copy path: ${targetLabel}`);
         titleEl.removeAttribute?.('data-copied');
@@ -472,7 +481,7 @@ export function createLinkActionController(
     } catch (err) {
       if (reqId !== modalReqId) return;
       const msg = err instanceof Error ? err.message : String(err);
-      bodyEl.innerHTML = `<div class="sb-link-error" style="color:var(--vscode-errorForeground,#ef4444);font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
+      bodyEl.innerHTML = `<div class="sb-link-error">Failed to load preview: ${escapeHtml(msg)}</div>`;
     }
   }
 
@@ -532,7 +541,7 @@ export function createLinkActionController(
     } catch (err) {
       if (!accordion.isConnected) return;
       const msg = err instanceof Error ? err.message : String(err);
-      bodyEl.innerHTML = `<div class="sb-link-error" style="color:var(--vscode-errorForeground,#ef4444);font-size:13px;">Failed to load preview: ${escapeHtml(msg)}</div>`;
+      bodyEl.innerHTML = `<div class="sb-link-error">Failed to load preview: ${escapeHtml(msg)}</div>`;
     }
   }
 
