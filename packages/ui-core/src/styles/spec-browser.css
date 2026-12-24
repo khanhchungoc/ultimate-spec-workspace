@@ -5391,12 +5391,12 @@ th:focus-within .sb-col-handle-btn,
   min-height: 320px;
 }
 
-.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview)) {
+.sb-main-layout:has(> .sb-doc > :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview)) {
   max-width: none;
   padding-right: 0;
 }
 
-.sb-doc:has(> :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview)) {
+.sb-doc:has(> :is(.sb-standalone-html-host, .sb-standalone-diagram-host, .sb-image-preview, .sb-pdf-preview, .sb-docx-preview)) {
   max-width: none;
   width: 100%;
   margin: 0;
@@ -6474,29 +6474,10 @@ tr.sb-diff-row-modified > :first-child {
   height: auto;
 }
 
-  .sb-office-content,
   .sb-pptx-slides {
     max-width: 900px;
     margin: var(--space-16) auto;
     padding: 0 var(--space-16) var(--space-24);
-  }
-
-  .sb-office-content {
-    color: var(--sb-fg);
-    background: var(--sb-bg);
-    line-height: 1.55;
-  }
-
-  .sb-office-content table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
-  .sb-office-content th,
-  .sb-office-content td {
-    padding: var(--space-8);
-    border: 1px solid var(--sb-border);
-    text-align: left;
   }
 
   .sb-office-block {
