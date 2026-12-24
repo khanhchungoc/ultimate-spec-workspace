@@ -221,10 +221,22 @@ export function ancestorsOf(model: SpecModel, key: string): SpecNode[] {
   return out;
 }
 
+/**
+ * The column of a card. A story has the column of its status. A parent has the column that is further ahead: that of
+ * its own status, or that of its stories. Its stories are closed if all are closed, and in progress if one has started.
+ */
+export function itemColumn(model: SpecModel, item: SpecItem): BoardColumn | null {
+  const own = columnOf(item.status, model.statuses);
+  if (item.level === 'story') return own;
+  const columns = (model.nodes.get(item.key)?.stories ?? []).map((story) => columnOf(story.status, model.statuses));
+  if (own === 'closed' || (columns.length > 0 && columns.every((column) => column === 'closed'))) return 'closed';
+  return [own, ...columns].some((column) => column === 'closed' || column === 'progress') ? 'progress' : 'open';
+}
+
 /** Stories per column; `none` is Uncategorized. */
 export function columnCounts(model: SpecModel, stories: readonly SpecItem[]): Record<BoardColumn | 'none', number> {
   const counts = { open: 0, progress: 0, closed: 0, none: 0 };
-  for (const story of stories) counts[columnOf(story.status, model.statuses) ?? 'none']++;
+  for (const story of stories) counts[itemColumn(model, story) ?? 'none']++;
   return counts;
 }
 

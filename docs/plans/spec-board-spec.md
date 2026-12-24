@@ -83,7 +83,8 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 | Board | One set of columns with one card for each item directly below the selected item |
 | List | The children of the selected item as rows. Each row opens in place to show the next level, down to the stories. The borders between the columns can be moved with the pointer or the arrow keys, and a double click resets them. The widths are saved. It uses the same **No initiative** and **No epic** groups as the sidebar, so all epics align. |
 
-- **Board cards:** The cards are the items directly below the selected item: initiatives, epics, features, and stories without a parent at this level. A card is in the column of its own status. The board has no rows.
+- **Board cards:** The cards are the items directly below the selected item: initiatives, epics, features, and stories without a parent at this level. The board has no rows.
+- **Column of a parent:** The first rule that matches decides. If the status of the parent is closed, or all stories below it are closed, it is in Closed. If the status of the parent is in progress, or one story is in progress or closed, it is in In progress. Else, it is in Open.
 - **Parent cards:** A card of an initiative, epic, or feature shows the closed stories, such as "2 of 5 closed". A click on the card opens its board. A click on its title or ID opens its Markdown file.
 - **Items inside a card:** A button with a count, such as **8 stories** or **3 items**, opens the list of the items directly below. A story in the list shows its state and opens in the preview sheet. Another item opens its board.
 - **One button for all lists:** In the Board and List tabs, one button closes all open lists and rows, then opens those that were open before, then opens all. In the List tab, it stops at the stories, so it does not open their files.

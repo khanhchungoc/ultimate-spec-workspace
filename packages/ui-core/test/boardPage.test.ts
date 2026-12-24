@@ -169,6 +169,25 @@ test('board: an epic is one card in the column of its own status, and its storie
   assert.equal(count(open, '<article'), 2, 'a story inside is not a card');
 });
 
+test('board: a parent is in the column that is further ahead, its own status or its stories', () => {
+  const column = (status: string, ...stories: string[]) => {
+    const html = render(data([{ ...epic, status }, ...stories.map((one, i) => item(`s${i}.md`, { parent: epic.key, status: one }))]));
+    return ['open', 'progress', 'closed'].find((one) => html.split(`data-bp-col="${one}"`)[1].split('</section>')[0].includes('>Book loans</span>'));
+  };
+  assert.equal(column('Published'), 'open');
+  assert.equal(column('Published', 'To Do'), 'open');
+  assert.equal(column('Published', 'To Do', 'In Progress'), 'progress');
+  assert.equal(column('Published', 'To Do', 'Done'), 'progress');
+  assert.equal(column('Published', 'Done', 'Resolved'), 'closed');
+  assert.equal(column('Done', 'To Do'), 'closed');
+  assert.equal(column('deprecated'), 'closed');
+  assert.equal(column('In Progress'), 'progress');
+  assert.equal(column('In Progress', 'To Do'), 'progress');
+  assert.equal(column('In Progress', 'Done'), 'closed');
+  assert.equal(column('Waiting for Bob', 'To Do'), 'open');
+  assert.equal(column('', 'Done'), 'closed');
+});
+
 test('board: a search opens the cards with a match and shows only the matching stories', () => {
   const second = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Second' });
   const d = data([epic, second, item('a.md', { parent: epic.key }), item('b.md', { parent: epic.key }), item('c.md', { parent: second.key })]);
