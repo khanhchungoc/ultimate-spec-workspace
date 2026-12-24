@@ -49,7 +49,7 @@ test('mapRows: the latest change of an epic or of anything below it comes first'
 test('a missing and an unknown status look the same, the tip tells them apart, and the map claims nothing without any status', () => {
   const mixed = map([item('E', 'epic'), item('a', 'story', 'E', 'Done'), item('b', 'story', 'E'), item('c', 'story', 'E', 'Waiting for Bob')], changed('b'));
   const html = storyMapHtml(mixed);
-  assert.equal(specFactsText(mixed.specs), '1 epic, 3 stories, 1 closed');
+  assert.equal(specFactsText(mixed.specs), '1 epic, 3 stories');
   assert.match(html, /1 of 3 closed/);
   for (const text of ['Closed 1', 'Other 2', 'Changed 1']) assert.ok(html.includes(text), text);
   assert.match(html, /aria-label="b, No status, changed"/);

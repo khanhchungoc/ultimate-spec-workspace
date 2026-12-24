@@ -48,18 +48,13 @@ function sheetSvg(state: StoryState, changed: boolean, small: boolean): string {
   );
 }
 
-/** Such as "2 epics, 7 stories, 2 closed". Nothing about closed stories if no story has a status. */
+/** The size of the project, such as "2 epics, 7 stories". The legend of the map counts the statuses. */
 export function specFactsText(specs: SpecModel): string {
   const items = [...specs.items.values()];
-  const { stories, closed } = specs.all;
-  const hasStatus = stories.some((story) => storyState(specs, story) !== 'other');
-  return [
-    ...SPEC_LEVELS.flatMap((level) => {
-      const n = items.filter((item) => item.level === level).length;
-      return n > 0 || level === 'story' ? [count(n, level)] : [];
-    }),
-    ...(hasStatus ? [`${closed} closed`] : []),
-  ].join(', ');
+  return SPEC_LEVELS.flatMap((level) => {
+    const n = items.filter((item) => item.level === level).length;
+    return n > 0 || level === 'story' ? [count(n, level)] : [];
+  }).join(', ');
 }
 
 /** `allRows` shows every row, not only the first ones. */

@@ -658,7 +658,7 @@ test.describe('@web spec board', () => {
   test('sidebar, board, search, and Back', async ({ page }) => {
     await openFolder(page, SPECS);
     const homeBoard = page.getByRole('button', { name: 'Open board' });
-    await expect(page.locator('.sb-home')).toContainText('2 epics, 40 stories, 6 closed');
+    await expect(page.locator('.sb-home')).toContainText('2 epics, 40 stories');
     await homeBoard.click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await page.keyboard.press('Alt+ArrowLeft');
