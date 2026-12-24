@@ -300,12 +300,14 @@ function columnsHtml(model: SpecModel, columns: readonly ColumnKey[], stories: r
   }).join('');
 }
 
-/** Rows with work in progress start open. */
-const isRowOpen = (model: SpecModel, row: SpecNode, state: BoardPageState): boolean =>
-  state.rows[row.key] ?? columnCounts(model, row.stories).progress > 0;
+const inProgress = (model: SpecModel, row: SpecNode): boolean => columnCounts(model, row.stories).progress > 0;
+
+/** Rows with work in progress start open. Without any, the first row does, so that the board shows some cards. */
+const isRowOpen = (model: SpecModel, rows: readonly SpecNode[], row: SpecNode, state: BoardPageState): boolean =>
+  state.rows[row.key] ?? (inProgress(model, row) || (row === rows[0] && !rows.some((one) => inProgress(model, one))));
 
 /** A search shows only the rows with a match, all open. */
-function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
+function rowHtml(model: SpecModel, columns: readonly ColumnKey[], rows: readonly SpecNode[], row: SpecNode, found: readonly SpecItem[], state: BoardPageState, marks: BoardPageMarks): string {
   const searching = state.query.trim() !== '';
   const inRow = new Set(row.stories);
   const stories = found.filter((story) => inRow.has(story));
@@ -313,7 +315,7 @@ function rowHtml(model: SpecModel, columns: readonly ColumnKey[], row: SpecNode,
   const { item } = row;
   const key = escapeHtml(row.key);
   const title = escapeHtml(row.title);
-  const open = searching || isRowOpen(model, row, state);
+  const open = searching || isRowOpen(model, rows, row, state);
   const name = model.nodes.has(row.key)
     ? `<button type="button" class="sb-bp-name" data-bp-scope="${key}" title="Open the board of this item">${title}</button>`
     : `<span class="sb-bp-name">${title}</span>`;
@@ -352,7 +354,7 @@ function resultsHtml(data: BoardPageData, state: BoardPageState): string {
   const titles = columns.map((column) => `<h2>${columnTitle(column, counts[column])}</h2>`).join('');
   return (
     `<div class="sb-bp-rows" ${style}><div class="sb-bp-cols sb-bp-heads">${titles}</div>` +
-    `${rows.map((row) => rowHtml(model, columns, row, found, state, data)).join('')}</div>`
+    `${rows.map((row) => rowHtml(model, columns, rows, row, found, state, data)).join('')}</div>`
   );
 }
 
@@ -474,9 +476,10 @@ export function createBoardPage(
       refocus('data-bp-toggle', toggle);
       changed();
     } else if (rowKey !== null) {
-      const row = rowsNow().find((r) => r.key === rowKey);
+      const rows = rowsNow();
+      const row = rows.find((r) => r.key === rowKey);
       if (!row) return;
-      state.rows = { ...state.rows, [rowKey]: !isRowOpen(current.model!, row, state) };
+      state.rows = { ...state.rows, [rowKey]: !isRowOpen(current.model!, rows, row, state) };
       renderResults();
       refocus('data-bp-row', rowKey);
       changed();

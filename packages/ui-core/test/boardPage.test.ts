@@ -158,6 +158,15 @@ test('board rows: one per parent, open if work is in progress, with a link to th
   assert.equal(count(found, 'class="sb-bp-row"'), 1);
 });
 
+test('board rows: without work in progress, the first row starts open, and the user can close it', () => {
+  const second = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Second' });
+  const d = data([epic, second, item('a.md', { parent: epic.key }), item('b.md', { parent: second.key })]);
+  const html = render(d);
+  assert.ok(html.includes('Title a.md'));
+  assert.equal(html.includes('Title b.md'), false);
+  assert.equal(render(d, { rows: { [epic.key]: false } }).includes('Title a.md'), false);
+});
+
 test('list: closed at first, opens in place, and a search opens the way to its stories', () => {
   const started = item('a.md', { parent: epic.key, status: 'Doing', priority: 'High', dependsOn: ['b.md'] });
   const later = item('b.md', { parent: epic.key, dependsOn: ['c.md'] });
@@ -243,12 +252,13 @@ test('controller: search, open, more, sort, scope change', () => {
   assert.deepEqual(page.getState(), { query: 'Title', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
   page.update(all);
   assert.deepEqual(page.getState(), { query: 'Title', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
-  // Board rows: a row without work in progress starts closed.
+  // Board rows: the first row starts open if no row has work in progress.
   dom.type('input', 'query', '');
   const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
+  assert.equal(cards(), 5);
+  dom.click({ 'data-bp-row': epic.key });
   assert.equal(cards(), 0);
   dom.click({ 'data-bp-row': epic.key });
-  assert.equal(cards(), 5);
   dom.click({ 'data-bp-more': `open ${epic.key}` });
   assert.equal(cards(), 16);
   dom.click({ 'data-bp-row': epic.key });

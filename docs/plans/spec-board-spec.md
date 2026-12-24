@@ -77,7 +77,7 @@ CAUTION: Do not add drag-to-change-status without a new review. Many stories lin
 
 - **Board rows:** The rows are always the level directly below the selected item: initiatives, then epics, then features. There are no rows inside rows. An item with only stories has no rows. Stories without a parent at that level are in one last row, such as **No feature**. Cards do not name their parent.
 - **Row title:** It shows the icon, the ID, the title, and the progress. A click on the title opens the board of that item. The arrow opens or closes the row.
-- **First state:** Only rows with a story in progress start open. Finished rows come after the others. A search opens the rows with a match and hides the others.
+- **First state:** Only rows with a story in progress start open. If there is none, the first row starts open. Finished rows come after the others. A search opens the rows with a match and hides the others.
 - **Look:** Rows have no box and no background. A thin line separates them, so cards are never boxes inside a box.
 - Epics without stories stay in the sidebar and show "No stories yet".
 
