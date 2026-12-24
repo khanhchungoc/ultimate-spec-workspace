@@ -43,6 +43,8 @@ const PAGE_CSS = `
 .docx-wrapper .docx-tab:is([data-leader="underscore"], [data-leader="heavy"]) { border-bottom: 1px solid; }
 :where(p[style*="--number-font"])::before { font: var(--number-font); color: var(--number-color); }
 .docx-wrapper p[style*="--hang"]::before { display: inline-block; box-sizing: border-box; min-width: var(--hang); text-indent: 0; }
+::highlight(sb-find) { background-color: var(--sb-find-highlight); }
+::highlight(sb-find-current) { background-color: var(--sb-find-match); }
 .docx-wrapper foreignObject { box-sizing: border-box; padding: 3.6pt 7.2pt; }
 `;
 
