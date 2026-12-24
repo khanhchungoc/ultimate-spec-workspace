@@ -182,6 +182,19 @@ Ignore an emoji, and text in brackets at the end. `✅ Done (2026-01-01)` is Don
 
 **CAUTION:** The new rule for `features/` can remove cards that users see today. A feature file with only a title and normal text is no longer a card. In phase 4, the user can bring it back with **Open as Specs**.
 
+### 2.8 Folders that Git ignores
+
+Today, the VS Code file list does not read a folder that Git ignores until the user opens it. This keeps folders such as `node_modules` and build output fast. The code assumes that specs are always kept in Git. That is not always true: GSD has a setting that keeps `.planning/` out of Git.
+
+- Always read these folders, even if Git ignores them: `.planning`, `.kiro/specs`, `.claude/epics`, `.claude/specs`, `_bmad-output`, `aidlc-docs`, `aidlc/spaces`, `openspec`, `agent-os/specs`, `conductor/tracks`, `docs/superpowers`, `specs`, and `.taskmaster`.
+- If Git ignores the parent, such as `.claude`, read only the spec folder inside it.
+- Inside these folders, still skip `node_modules`, `dist`, and the other names on the current skip list.
+- A folder that the user excluded in the VS Code search settings stays closed.
+- Read at most 2,000 files in each ignored spec folder. If there are more, leave the folder closed, as today.
+- Changes in these folders update the board, as in all other folders.
+- The change is in one place: `makeLazyDirMatcher` in `ide-ext/src/explorerExclude.ts`. The file list and the change watcher both use it. The web app does not use Git ignore rules, so it needs no change.
+- **Tests:** An ignored `.planning` folder is read. An ignored `dist` folder is not. With an ignored `.claude`, only its spec folder is read. An excluded folder stays closed.
+
 ### Code
 
 - `specBoard.ts`: rules, `kind` on `SpecItem`, and a new parent reason `number`.
@@ -288,6 +301,7 @@ When detection ends, the app saves a summary for each folder: clear, weak, or no
 | No clues | No option |
 | Detection is running | A gray row with a small spinner: **Looking for specs…** |
 | Detection failed | **Look for Specs Again** |
+| The folder is not read yet, because Git ignores it | **Look for Specs**. A click reads the folder and shows the loading state. The right-click alone reads nothing. |
 
 - The loading row keeps its place. When detection ends, it changes to the correct option in the open menu. If the folder has no clues, it changes to a gray **No specs found**, so the menu does not jump under the pointer.
 - The spinner has a text label for screen readers. It does not move if the user turned off animations.
@@ -379,7 +393,7 @@ One small table describes the frameworks. No framework gets its own code.
 | Users lose cards that they see today | Compare the demo workspace and a real repo before and after phase 2. Name the `features/` change in the release notes. |
 | Users miss the Outline | The short outline in the document stays. Check narrow panes. |
 | More rules make detection slower | Run the speed test in each phase. |
-| Folders that Git ignores are not read, so their specs are missing | Not solved in this plan. GSD and BMAD output can be affected. We read this in the code and did not test it. |
+| An ignored spec folder with an unusual name is not found automatically | The user can right-click it and select **Look for Specs** (phase 4). |
 | VS Code runs detection two times: in the sidebar and in the page | Not solved in this plan. Phase 1 makes each run shorter. |
 
 ## Checks for each phase
