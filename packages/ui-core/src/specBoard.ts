@@ -90,6 +90,11 @@ export const ABOUT_FOLDER_RE = /(^|\/)(guides?|tutorials|how-to|retrospectives|r
 /** Folders of the tools themselves: their templates, commands and skills are not specs. */
 const TOOL_PATH_RE = /(^|\/)(templates|\.github|\.specify|_bmad|\.bmad-core|\.kiro\/(settings|steering))\/|(^|\/)\.[^/]+\/([^/]+\/)*(commands|skills|agents|rules|prompts|hooks)\//i;
 
+/** CCPM moves finished epics here, `.archived/` before version 2. */
+const CCPM_ARCHIVE_RE = /(^|\/)\.claude\/epics\/\.?archived$/i;
+/** CCPM writes the level before each title: `Epic: x`, `Task: y`. */
+const CCPM_PATH_RE = /(^|\/)\.claude\/epics\//i;
+
 const rank = (level: SpecLevel): number => SPEC_LEVELS.indexOf(level);
 /** Only plural names group items: `epics/` holds epics, but `rules/epic/` holds texts about epics. */
 export const folderLevel = (folder: string): SpecLevel | undefined =>
@@ -166,7 +171,7 @@ function findMainFiles(files: readonly ParsedFile[], byName: ByName, setup: Spec
   for (const folder of new Set(files.map((file) => parentDir(file.path)))) {
     if (!folder) continue;
     const above = parentDir(folder);
-    const group = own(setup.levels, above) ?? folderLevel(above);
+    const group = own(setup.levels, above) ?? folderLevel(CCPM_ARCHIVE_RE.test(above) ? parentDir(above) : above);
     // A general name, such as `index.md`, counts only directly inside a level folder.
     const names = group && group !== 'ignore' && !isStatusFolder(folder) ? [group, 'index', 'readme'] : [];
     for (const name of [baseName(folder), ...names]) {
@@ -412,6 +417,7 @@ function describe(file: ParsedFile, level: SpecLevel, main: boolean, byName: ByN
   // `Story 1.1: Setup` is "Setup".
   const prefix = HEADING_ID_RE.exec(title);
   if (prefix && levelOfWord(prefix[1]) === level) title = title.slice(prefix[0].length).replace(/^[\s:.–—-]+/, '') || title;
+  if (CCPM_PATH_RE.test(path)) title = title.replace(/^(epic|task):\s*/i, '') || title;
 
   let status = statusFieldOf(file);
   for (const ending of status ? [] : ['result', 'plan']) {
@@ -421,6 +427,7 @@ function describe(file: ParsedFile, level: SpecLevel, main: boolean, byName: ByN
     if (status) break;
   }
   const statusFolder = main ? parentDir(folder) : folder;
+  if (main && CCPM_ARCHIVE_RE.test(statusFolder) && columnOf(status) !== 'closed') status = 'Archived';
   if (!status && isStatusFolder(statusFolder)) status = baseName(statusFolder);
   if (!status && level === 'story' && boxes > 0) {
     status = CHECKBOX_STATUS[checked === 0 ? 'none' : checked === boxes ? 'all' : 'some'];

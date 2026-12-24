@@ -29,6 +29,10 @@ interface ItemRule {
   /** The title is the first line below this tag, or else this word and the last number of the name. */
   tag?: string;
   numbered?: string;
+  /** Group 1 is the title, for a file that writes it below the first heading. */
+  titleLine?: RegExp;
+  /** A written status wins over checkboxes. */
+  written?: boolean;
   /** The status is its first known word, such as `Approved (by Sam)`. */
   firstWord?: boolean;
   takesPlans?: boolean;
@@ -50,9 +54,16 @@ interface Framework {
   silentIfFound?: RegExp;
   /** The other files next to an item file belong to the item. */
   ownFolder?: boolean;
+  /** A file below the folder that lists item folders with a mark, `[x]` or `[~]`. */
+  registry?: string;
 }
 
 const DATE_RE = /^\d{4}-\d\d-\d\d(-\d{4})?-/;
+/** 1.x and 2.x write `spec.md` and `tasks.md`, 3.x writes `plan.md`. */
+const AGENT_OS_RULES: readonly ItemRule[] = [
+  { path: /^(?<name>[^/]+)\/plan\.md$/i, strip: DATE_RE },
+  { path: /^(?<name>[^/]+)\/spec\.md$/i, strip: DATE_RE, tasks: 'tasks' },
+];
 
 export const FRAMEWORKS: readonly Framework[] = [
   {
@@ -77,12 +88,24 @@ export const FRAMEWORKS: readonly Framework[] = [
     // Agent OS
     root: 'agent-os/specs',
     ownFolder: true,
-    rules: [{ path: /^(?<name>[^/]+)\/plan\.md$/i, strip: DATE_RE }],
+    rules: AGENT_OS_RULES,
+  },
+  {
+    // Agent OS 1.x
+    root: '.agent-os/specs',
+    ownFolder: true,
+    rules: AGENT_OS_RULES,
+  },
+  {
+    // Task Master
+    root: '.taskmaster/tasks',
+    rules: [{ path: /^(?<name>task_0*(?<id>\d+)(_[^/]+)?)\.md$/i, titleLine: /^\*\*Title:\*\*[ \t]*(.+)$/m, written: true }],
   },
   {
     // Conductor
     root: 'conductor',
     ownFolder: true,
+    registry: 'tracks.md',
     rules: [{ path: /^(?:tracks|(?<closed>archive))\/(?<name>[^/]+)\/spec\.md$/i, strip: /[-_]\d{8}$/, tasks: 'plan', closed: 'Archived' }],
   },
   {
@@ -156,7 +179,7 @@ const readable = (name: string): string => {
 const TITLE_PREFIX_RE = /^(change proposal|change|proposal|design|specification|spec|track spec(ification)?|track|plan)\s*[:—–-]\s*/i;
 const TITLE_SUFFIX_RE = /(\s*[:—–-]\s*(design( spec| doc| document)?|spec(ification)?|implementation plan|plan)|\s+(design spec|design document|design doc|implementation plan))$/i;
 /** Headings that name the kind of file, not the spec. */
-const GENERAL_TITLE_RE = /^(change )?(proposal|design|spec|specification|plan|why|overview|summary)$/i;
+const GENERAL_TITLE_RE = /^(change )?(proposal|design|spec|specification|spec requirements document|plan|why|overview|summary)$/i;
 const FIRST_WORD_RE = /^(approved|draft|proposed|implemented|superseded|completed?|done|in progress)\b/i;
 const CHECKBOXES = { none: 'To Do', some: 'In Progress', all: 'Done' } as const;
 
@@ -187,6 +210,8 @@ function taggedLine(body: string, tag: string): string {
 function titleOf({ file, rule }: Hit, name: string): string {
   const field = titleField(file);
   if (field) return field;
+  const written = rule.titleLine?.exec(file.body)?.[1].replace(/[*`]/g, '').trim();
+  if (written && realValue(written)) return written;
   if (rule.tag) {
     const line = taggedLine(file.body, rule.tag);
     if (line) return line;
@@ -208,7 +233,7 @@ function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Col
   const folder = parentDir(file.path);
   if (rule.done && byPath.has(`${folder}/${groups.name}-${rule.done}.md`.toLowerCase())) return group === 'closed' ? label : 'Done';
   if (groups.closed && rule.closed) return group === 'closed' ? label : rule.closed;
-  if (group === 'progress' || group === 'closed') return label;
+  if (group === 'progress' || group === 'closed' || (rule.written && group)) return label;
   const lists = rule.joins ? [file] : plans;
   const tasks = rule.tasks ? byPath.get(`${folder}/${rule.tasks}.md`.toLowerCase()) : undefined;
   const count: Boxes = { checked: 0, boxes: 0 };
@@ -220,6 +245,21 @@ function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Col
   // Checked work says more than "Approved". Without any, the written status stays.
   if (count.checked > 0) return CHECKBOXES[count.checked === count.boxes ? 'all' : 'some'];
   return label || (count.boxes > 0 ? CHECKBOXES.none : (rule.open ?? ''));
+}
+
+/** `- [~] **Track: x**`, or the old `## [~] Track: x`. */
+const ENTRY_RE = /^(?:[-*+]|##)[ \t]*\[([ x~])\][ \t]*(?:\*\*)?Track:/i;
+
+/** The mark of each item folder in a registry, on the line of the entry or in a link below it. */
+function readRegistry(body: string, root: string, marks: Map<string, string>): void {
+  let mark = '';
+  for (const line of body.split('\n')) {
+    mark = ENTRY_RE.exec(line)?.[1].toLowerCase() ?? mark;
+    const folder = mark && /\btracks\/([^/\s)\]]+)/.exec(line)?.[1];
+    if (!folder) continue;
+    marks.set(`${root}/tracks/${folder}`.toLowerCase(), mark);
+    mark = '';
+  }
 }
 
 const dayOf = (name: string): number => Date.parse(name.slice(0, 10)) / 86_400_000;
@@ -343,6 +383,12 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
     }
   }
 
+  /** Item folder to its mark in the registry. */
+  const marks = new Map<string, string>();
+  for (const { file, framework, root, rest } of inside) {
+    if (framework.registry === rest.toLowerCase()) readRegistry(file.body, root, marks);
+  }
+
   const groups = new Map<string, FrameworkItem>();
   const made: { hit: Hit; item: FrameworkItem }[] = [];
   for (const hit of joinPlans(hits)) {
@@ -357,7 +403,7 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       path: file.path,
       level: rule.level ?? 'story',
       kind: rule.level ? null : WORK_KINDS.has(type) ? type : null,
-      id: rule.id ? file.fields.text('id') : rule.numbered ? raw : '',
+      id: named.id ?? (rule.id ? file.fields.text('id') : rule.numbered ? raw : ''),
       title: titleOf(hit, name),
       status: statusOf(hit, byPath, column),
       priority: file.fields.text('priority') || factsOf(file).labels.priority || '',
@@ -366,6 +412,9 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
       parentReason: null,
       fixed: rule.tree === true || rule.level !== undefined,
     };
+    const mark = marks.get(parentDir(file.path).toLowerCase());
+    if (mark === '~') item.status = 'In Progress';
+    else if (mark === 'x' && column(item.status) !== 'closed') item.status = 'Done';
     if (rule.groupLevel) {
       const folder = parentDir(file.path);
       let group = groups.get(folder);
