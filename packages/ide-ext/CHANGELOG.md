@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Text inside custom tags is now readable. Plan files from tools such as GSD wrap their text in tags like `<objective>` and `<task type="auto">`, and before, only the front matter showed. The tag name shows as a quiet label. A click on the text opens its source, so the tags stay as they are. HTML comments, scripts, styles and embedded frames stay hidden.
 - The back and forward buttons on a mouse now work in every spec tab, on the board, and in the preview sheet.
 - The spec browser button at the top right of an editor now opens the file in a new tab. Before, it could replace the file in another spec tab. If a spec tab already shows the file, you go to that tab.
 - Spec board: a middle-click or Ctrl+click (Cmd+click on a Mac) opens a card, row or epic in a new tab. A right-click shows **Open in New Tab** and **Copy Path**. A click on a story in the sidebar opens it in the tab of the board, if there is one, so Back returns to the board.

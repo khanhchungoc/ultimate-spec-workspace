@@ -4036,6 +4036,29 @@ a[data-spec-link]:focus-visible,
   color: var(--sb-muted);
 }
 
+/* Text inside custom tags such as `<objective>`: a quiet label with the tag name, then the text. */
+.spec-tag-label::before {
+  content: attr(data-tag);
+  font-family: var(--sb-font-mono);
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+}
+
+.spec-tag + .spec-tag { margin-top: var(--space-4); }
+.spec-tag .spec-tag { padding-left: var(--space-12); }
+
+.spec-tag-short {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-8);
+}
+
+.spec-tag-body { min-width: 0; }
+.spec-tag-short > .spec-tag-body { flex: 1 1 0; }
+.spec-tag-body > :first-child { margin-top: 0; }
+.spec-tag-body > :last-child { margin-bottom: 0; }
+
 .spec-frontmatter {
   background: var(--sb-surface);
   border: 1px solid var(--sb-border);
