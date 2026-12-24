@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { columnOf, commonFolder, detectSpecs, openDependencies, type SpecFolderSetup, type SpecItem } from '../src/specBoard.ts';
+import { columnOf, commonFolder, detectSpecs, mergeStatuses, openDependencies, statusRows, type SpecFolderSetup, type SpecItem, type StatusSetup } from '../src/specBoard.ts';
 
 /** `front` holds the YAML lines, without the `---` markers. */
 const md = (front: string, body = ''): string => `${front ? `---\n${front}\n---\n` : ''}${body}`;
@@ -311,4 +311,41 @@ test('files that are empty, broken or not Markdown do not stop the scan', () => 
   assert.deepEqual(levelsOf({ 'epics/a.md': '---\ntype: epic\nno end', 'epics/b.md': '\uFEFF---\r\ntype: epic\r\n---\r\n', 'epics/c.png': 'x', 'epics/d.md': '' }), {
     'epics/a.md': 'epic', 'epics/b.md': 'epic', 'epics/d.md': 'epic',
   });
+});
+
+const withStatus = (...statuses: string[]): SpecItem[] => statuses.map((status) => ({ status }) as SpecItem);
+
+test('the status list joins spellings, counts items and shows the saved column', () => {
+  const rows = statusRows(withStatus('to-do', '✅ To Do (2026-01-01)', 'To Do', 'Step 10', 'step 9', '', '  ', 'QA'), { qa: null });
+  assert.deepEqual(rows, [
+    { key: 'qa', label: 'QA', count: 1, column: null, fallback: 'progress' },
+    { key: 'step9', label: 'step 9', count: 1, column: null, fallback: null },
+    { key: 'step10', label: 'Step 10', count: 1, column: null, fallback: null },
+    { key: 'todo', label: 'To Do', count: 3, column: 'open', fallback: 'open' },
+  ]);
+  // On a tie, the first spelling stays.
+  assert.equal(statusRows(withStatus('to-do', 'To Do'))[0].label, 'to-do');
+  assert.equal(statusRows(withStatus('✅'))[0].label, '✅');
+});
+
+test('only choices that differ from the default are saved', () => {
+  const saved: StatusSetup = { gone: 'closed', qa: null, done: 'open' };
+  assert.deepEqual(mergeStatuses(saved, { done: 'closed', todo: 'open', odd: null, merged: 'closed' }), {
+    gone: 'closed', qa: null, merged: 'closed',
+  });
+  assert.deepEqual(mergeStatuses(undefined, { done: null }), { done: null });
+  assert.deepEqual(mergeStatuses(saved, {}, true), {});
+  assert.deepEqual(mergeStatuses(saved, { qa: 'closed' }, true), { qa: 'closed' });
+});
+
+test('wrong saved values are ignored', () => {
+  const wrong = { done: 'finished', qa: 7, blocked: undefined } as unknown as StatusSetup;
+  assert.deepEqual([columnOf('Done', wrong), columnOf('QA', wrong), columnOf('Blocked', wrong)], ['closed', 'progress', 'progress']);
+  assert.deepEqual(mergeStatuses(wrong, {}), {});
+  assert.equal(columnOf('constructor'), null);
+  for (const corrupt of [null, 'x', 3, ['open']] as unknown as StatusSetup[]) {
+    assert.equal(columnOf('Done', corrupt), 'closed');
+    assert.equal(statusRows(withStatus('Done'), corrupt)[0].column, 'closed');
+    assert.deepEqual(mergeStatuses(corrupt, corrupt), {});
+  }
 });

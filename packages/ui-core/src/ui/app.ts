@@ -119,6 +119,7 @@ import { createJumpPillController, diffActionButtonsHtml, pickNextDiffIndex, ren
 import { createDiffOverview } from '../diff/diffOverview.ts';
 import { diffBaseText, editKeepsReviewInSync, type CompareSession } from '../diff/compareSession.ts';
 import { showConfirmDialog } from './confirmDialog.ts';
+import { showSpecColumns } from './specColumns.ts';
 import { createChangesController, type ChangesController } from './changesController.ts';
 import type { HistoryPanel } from './historyPanel.ts';
 import { findBrokenLocalLinkTarget, parseLocalMarkdownLink, resolveWorkspaceFallbackPath, slugifyHeading } from '../markdown/linkSlicer.ts';
@@ -216,7 +217,7 @@ import { createNavigationHistory, type NavigationEntry } from './navigationHisto
 import { wantsNewTab } from './contextMenu.ts';
 import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
-import type { SpecItem } from '../specBoard.ts';
+import { mergeStatuses, statusRows, type SpecItem } from '../specBoard.ts';
 import { headingSections } from '../specFile.ts';
 import { specFacts, specSummary, type SpecFact } from '../specSummary.ts';
 import { createSpecSource } from '../specSource.ts';
@@ -1377,6 +1378,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             void refreshBoardTimes();
           },
           onViewChange: (specView) => saveSpecSetting({ specView }),
+          openColumns: () => void openColumns(),
           onWidthsChange: saveBoardWidths,
         },
         savedBoard?.scope === boardScope ? savedBoard.state : { scrollTop: 0 },
@@ -1492,6 +1494,25 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       for (const path of collectTreeFilePaths(inside)) if (isMarkdownFile(path)) paths.push(path);
     }
     return [...new Set(paths)].sort();
+  }
+
+  /** Asks which column each status belongs to. The choice counts for the whole workspace, so a picked folder does not narrow the list. */
+  async function openColumns() {
+    if (!specSource) return;
+    let items: SpecItem[];
+    try {
+      items = await specSource.load(await boardPaths(), { ...settings.specFolders, roots: [] });
+    } catch {
+      flashStatus('Could not read the specs');
+      return;
+    }
+    const answer = await showSpecColumns(rootEl, statusRows(items, settings.specStatuses));
+    if (!answer) return;
+    saveSpecSetting({ specStatuses: mergeStatuses(settings.specStatuses, answer.columns, answer.reset) });
+    fileBrowser.setSpecState?.(settings);
+    await refreshSpecs();
+    // The board was drawn again, so the new button takes the focus.
+    docEl.querySelector<HTMLElement>('[data-bp-columns]')?.focus();
   }
 
   /** Narrows the sidebar and the board to this folder ('' for all specs). */
