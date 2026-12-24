@@ -1,4 +1,5 @@
 import { escapeHtml } from '../markdown/escapeHtml.ts';
+import { iconSvg } from './icons.ts';
 
 /**
  * Outline of the open document: one dot per heading at the left edge. The dots show the place in
@@ -14,11 +15,14 @@ const DOT_PITCH = 14;
 const DOT_PITCH_MIN = 9;
 const OPEN_DELAY_MS = 80;
 const CLOSE_DELAY_MS = 220;
+const VISUAL_ICON = `<span class="sb-dots-visual" role="img" aria-label="Has visuals" title="This section has a wireframe, diagram or image">${iconSvg('image', 14)}</span>`;
 
 export interface OutlineHeading {
   id: string;
   depth: number;
   title: string;
+  /** The section has a wireframe, diagram or image. */
+  hasVisual?: boolean;
 }
 
 /** The headings on screen, and the heading of the section at the top of the screen. */
@@ -26,6 +30,13 @@ export interface OutlinePlace {
   currentId: string;
   /** Block IDs of the headings that are on screen now. */
   visibleIds: ReadonlySet<string>;
+}
+
+/** Marks the heading above each visual. A visual below a heading that is too deep marks the last heading in the outline before it. */
+export function markVisuals(headings: readonly (OutlineHeading & { line: number })[], visualLines: readonly number[]): OutlineHeading[] {
+  const list = headings.filter((h) => h.depth <= OUTLINE_MAX_DEPTH);
+  const marked = new Set(visualLines.map((line) => list.filter((h) => h.line <= line).at(-1)?.id));
+  return list.map(({ id, depth, title }) => ({ id, depth, title, hasVisual: marked.has(id) }));
 }
 
 /** The headings that get a dot in a rail of this height, and the room for each dot. */
@@ -172,7 +183,7 @@ export function createOutlineDots(el: HTMLElement, onOpen: (id: string) => void)
       headings = list;
       const top = Math.min(...headings.map((h) => h.depth));
       panelEl.innerHTML = `<ul>${headings
-        .map((h) => `<li><button type="button" class="sb-dots-item" data-heading="${escapeHtml(h.id)}" data-depth="${h.depth}" style="--sb-level:${h.depth - top}" title="${escapeHtml(h.title)}">${escapeHtml(h.title)}</button></li>`)
+        .map((h) => `<li><button type="button" class="sb-dots-item" data-heading="${escapeHtml(h.id)}" data-depth="${h.depth}" style="--sb-level:${h.depth - top}" title="${escapeHtml(h.title)}"><span>${escapeHtml(h.title)}</span>${h.hasVisual ? VISUAL_ICON : ''}</button></li>`)
         .join('')}</ul>`;
       syncShown();
       drawDots();

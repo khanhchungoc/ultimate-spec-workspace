@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dotFor, planDots, type OutlineHeading } from '../src/ui/outlineDots.ts';
+import { dotFor, markVisuals, planDots, type OutlineHeading } from '../src/ui/outlineDots.ts';
 
 const h = (id: string, depth: number): OutlineHeading => ({ id, depth, title: id });
 const doc = [h('a', 1), h('b', 2), h('b1', 3), h('b2', 4), h('c', 2), h('c1', 3)];
@@ -25,4 +25,14 @@ test('a heading without a dot counts for the shown heading before it', () => {
   assert.equal(dotFor(doc, shown, 'c'), 'c');
   assert.equal(dotFor(doc, shown, 'gone'), '');
   assert.equal(dotFor([h('x', 3), h('a', 1)], [h('a', 1)], 'x'), '', 'no shown heading before it');
+});
+
+test('a visual marks the heading above it', () => {
+  const at = (id: string, depth: number, line: number) => ({ ...h(id, depth), line });
+  const marked = (lines: number[]) =>
+    markVisuals([at('a', 1, 5), at('b', 2, 10), at('b1', 4, 20), at('deep', 5, 30), at('c', 2, 40)], lines).filter((x) => x.hasVisual).map((x) => x.id);
+  assert.deepEqual(marked([12, 14]), ['b']);
+  assert.deepEqual(marked([10, 41]), ['b', 'c'], 'an image in the heading line itself counts');
+  assert.deepEqual(marked([33]), ['b1'], 'H5 is not in the outline');
+  assert.deepEqual(marked([2]), [], 'a visual above the first heading');
 });

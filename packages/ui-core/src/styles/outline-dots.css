@@ -91,7 +91,9 @@
 
 .sb-dots-item {
   appearance: none;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   box-sizing: border-box;
   width: 100%;
   padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--sb-level) * var(--space-12));
@@ -104,11 +106,18 @@
   font-size: var(--text-sm);
   line-height: 1.4;
   text-align: left;
+  cursor: pointer;
+}
+
+.sb-dots-item > span:first-child {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 }
+
+.sb-dots-visual { display: flex; flex: none; color: var(--sb-muted); }
 
 .sb-dots-item.is-visible { color: var(--sb-fg); }
 .sb-dots-item.is-current { color: var(--sb-accent); font-weight: var(--weight-semibold); }

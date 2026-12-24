@@ -1651,46 +1651,6 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   stroke-width: 2;
 }
 
-/* Names of the wireframes, diagrams and images of the open spec. */
-.sb-visuals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4) var(--space-12);
-  padding: var(--space-6) var(--space-4);
-  font-size: var(--text-md);
-  color: var(--sb-muted);
-}
-
-.sb-visuals > svg {
-  flex: none;
-  margin-right: calc(-1 * var(--space-6));
-}
-
-.sb-visuals button {
-  padding: var(--space-2) 0;
-  border: 0;
-  background: none;
-  color: var(--sb-link);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sb-visuals button:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.sb-visuals button:focus-visible {
-  outline: 2px solid var(--sb-focus);
-  outline-offset: 1px;
-}
-
-@media (pointer: coarse) {
-  .sb-visuals button { min-height: 44px; }
-}
-
 /* File list change markers: a small coloured letter, as in VS Code's
    source control (A added, M modified, D deleted). Folders get a dot.
    The marker gently pulses while the file is still being written. */

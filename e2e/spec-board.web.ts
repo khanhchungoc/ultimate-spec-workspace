@@ -189,15 +189,20 @@ test.describe('@web spec board', () => {
     await expect(deleted).toHaveCount(0, { timeout: 8_000 });
     await expect(page.locator('.sb-bp')).toContainText('of 39 closed');
 
-    // The open spec names its visuals.
     await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
-    const bar = page.getByRole('navigation', { name: 'Visuals' });
-    await expect(bar.getByRole('button')).toHaveText(['Booking screen', 'Month page']);
+    await expect(page.locator('#sb-doc')).toContainText('Month page');
     // The styles of the start page do not reach the app: paragraphs have the text color.
     const colorOf = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
     expect(await colorOf('#app .sb-doc p')).toBe(await colorOf('#app .sb-doc'));
-    await bar.getByRole('button', { name: 'Month page' }).click();
-    await expect(sheet.frameLocator('iframe').locator('h1')).toHaveText('Month page');
+
+    // A closed Details section stays closed after the file opens again.
+    const details = page.locator('.sb-doc-details-panel');
+    await expect(details).toHaveAttribute('open', '');
+    await details.locator('summary').click();
+    await page.keyboard.press('Alt+ArrowLeft');
+    await card('Cancel a booking 2').first().locator('.sb-bp-cover').click();
+    await expect(details).toHaveCount(1);
+    await expect(details).not.toHaveAttribute('open', '');
   });
 
   test('new tabs, the right-click menu, and the path above an open spec', async ({ page, context }) => {
@@ -250,7 +255,7 @@ test.describe('@web spec board', () => {
 
   test('outline dots: the place on screen, the list over the text, and the keyboard', async ({ page }) => {
     const filler = 'Text.\n\n'.repeat(12);
-    await openFolder(page, { 'guide.md': ['# Guide', '## One', '### Deep', '#### Deeper', '##### Too deep', '## Two', '## Three'].map((h) => `${h}\n\n${filler}`).join('') });
+    await openFolder(page, { 'guide.md': ['# Guide', '## One', '### Deep', '#### Deeper', '##### Too deep', '## Two', '## Three'].map((h) => `${h}\n\n${h === '## Two' ? '```mermaid\nflowchart LR\n  A --> B\n```\n\n' : ''}${filler}`).join('') });
     await page.locator('.sb-tree-item', { hasText: 'guide.md' }).click();
     const outline = page.getByRole('navigation', { name: 'Outline' });
     const rail = outline.locator('.sb-dots-rail');
@@ -261,6 +266,7 @@ test.describe('@web spec board', () => {
     await rail.hover();
     await expect(outline.getByRole('listitem')).toHaveText(['Guide', 'One', 'Deep', 'Deeper', 'Two', 'Three']);
     expect((await text.boundingBox())!.x).toBe(before);
+    await expect(outline.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Has visuals' }) })).toHaveText(['Two']);
     await outline.getByRole('button', { name: 'Two' }).click();
     await expect(outline.locator('[aria-current="location"]')).toHaveText('Two');
     await expect(rail.locator('i.is-current')).toHaveCount(1);

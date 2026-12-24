@@ -213,7 +213,7 @@ import { createDocumentHistory, type HistoryPushOptions } from './documentHistor
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import { wantsNewTab } from './contextMenu.ts';
-import { OUTLINE_MAX_DEPTH, createOutlineDots, type OutlineHeading } from './outlineDots.ts';
+import { OUTLINE_MAX_DEPTH, createOutlineDots, markVisuals, type OutlineHeading } from './outlineDots.ts';
 import { createBoardPage, type BoardPageController, type BoardPageState } from './boardPage.ts';
 import type { SpecItem } from '../specBoard.ts';
 import { createSpecSource } from '../specSource.ts';
@@ -9093,7 +9093,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     };
 
     let jiraFrontmatter: { block: SpecBlock; blockIdx: number } | null = null;
-    const outlineHeadings: OutlineHeading[] = [];
+    const outlineHeadings: (OutlineHeading & { line: number })[] = [];
     renderedBlocks = blocks;
     const reusableBlockPool = new Map<string, HTMLElement[]>();
     if (sameFile) {
@@ -9127,7 +9127,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
           tmp.innerHTML = renderInlineMarkdown(rawTitle);
           const title = (tmp.textContent ?? rawTitle).trim();
           if (title) {
-            outlineHeadings.push({ id: block.id, depth, title });
+            outlineHeadings.push({ id: block.id, depth, title, line: block.startLine });
           }
         }
       }
@@ -9857,7 +9857,8 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     pushRemoved(removedAtEnd);
 
-    outlineDots.setHeadings(outlineHeadings);
+    const visualLines = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath).map((v) => v.line) : [];
+    outlineDots.setHeadings(markVisuals(outlineHeadings, visualLines));
     reconcileContainerChildren(docEl, oldChildren, nextChildren, () => {
       for (const move of pendingDiagramMoves) {
         moveElementPreservingState(move.wrapper, move.card, move.beforeNode);
@@ -9960,7 +9961,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     card.style.background = 'transparent';
     const fmEntries = jiraFrontmatter.block ? parseYamlFrontmatter(jiraFrontmatter.block.value ?? '').entries : [];
     const hasFrontmatter = Boolean(jiraFrontmatter.block);
-    card.open = fmEntries.length > 0;
+    card.open = fmEntries.length > 0 && !detailsCollapsed;
     card.setAttribute('aria-label', 'Document details');
     let detailsLastOpen = card.open;
     card.addEventListener('toggle', () => {
@@ -10128,7 +10129,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     rawBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       if (!jiraFrontmatter.block) return;
-      card.open = true;
+      setDetailsCollapsed(false);
       setRawFrontmatter(!rawFrontmatter);
       renderDocument();
     });
@@ -10166,41 +10167,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     hostEl.hidden = false;
     hostEl.appendChild(createDetailsAccordion(jiraFrontmatter ?? { block: null, blockIdx: -1 }));
-    const visuals = isMarkdownFile(activePath) ? findSpecVisuals(currentText, activePath) : [];
-    if (visuals.length > 0) hostEl.appendChild(createVisualsBar(visuals));
-  }
-
-  /** The wireframes, diagrams and images of the open spec, by name. */
-  function createVisualsBar(visuals: readonly SpecVisual[]): HTMLElement {
-    const FIRST = 6;
-    const bar = document.createElement('nav');
-    bar.className = 'sb-visuals';
-    bar.setAttribute('aria-label', 'Visuals');
-    bar.innerHTML = `${iconSvg('image', 14)}<span>Visuals</span>`;
-    const addButton = (text: string, title: string, run: () => void) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = text;
-      button.title = title;
-      button.addEventListener('click', run);
-      bar.appendChild(button);
-      return button;
-    };
-    const addVisual = ({ name, line, path, shown }: SpecVisual) =>
-      addButton(name, shown ? 'Go to this place in the spec' : `Preview ${path}`, () => {
-        if (shown) return scrollToLine(line);
-        linkController.preview(path!);
-        fileBrowser.markSeen(path!);
-      });
-    visuals.slice(0, FIRST).forEach(addVisual);
-    if (visuals.length > FIRST) {
-      const more = addButton(`${visuals.length - FIRST} more`, 'Show all visuals', () => {
-        const [next] = visuals.slice(FIRST).map(addVisual);
-        more.remove();
-        next.focus();
-      });
-    }
-    return bar;
   }
 
   async function loadReviewedCopy(relPath: string): Promise<string | null> {
