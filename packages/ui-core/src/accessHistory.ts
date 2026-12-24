@@ -1,18 +1,9 @@
-import { normalizePath } from './bookmarks.ts';
+import { normalizeRelPath, type AccessHistoryEntry } from '../../shared/src/accessHistory.ts';
 import { SEARCH_VIEW_PATH } from './search.ts';
 import { BOARD_VIEW_PATH } from './specView.ts';
 
-export interface AccessHistoryEntry {
-  id: string;
-  /** Workspace-relative path, normalized with forward slashes, no leading slash. */
-  path: string;
-  /** Optional heading slug visited (e.g. 'validation-rules'). */
-  headingSlug?: string | null;
-  /** Epoch ms of the visit. */
-  visitedAt: number;
-  /** True when the user saved edits to this file during this visit. */
-  edited?: boolean;
-}
+export { followMovesInAccessHistory } from '../../shared/src/accessHistory.ts';
+export type { AccessHistoryEntry };
 
 export type ClearHistoryRange = 'hour' | 'today' | 'all';
 
@@ -45,10 +36,6 @@ const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
 });
 
 let idSeq = 0;
-
-function normalizeRelPath(p: string): string {
-  return normalizePath(p).replace(/^\/+/, '');
-}
 
 /** The History, Search and Board pages: they have a path, but there is no file behind it. */
 export function isSpecialView(path: string): boolean {
@@ -244,23 +231,6 @@ export function formatVisitTime(timestamp: number): string {
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return '';
   return TIME_FORMATTER.format(d);
-}
-
-/** Rewrite entry paths after file/folder moves. Returns `null` if no entry changed. */
-export function followMovesInAccessHistory(
-  entries: readonly AccessHistoryEntry[],
-  rewriter: (relPath: string) => string | null,
-): AccessHistoryEntry[] | null {
-  let changed = false;
-  const next = entries.map((entry) => {
-    const moved = rewriter(entry.path);
-    if (moved === null) return entry;
-    const normalized = normalizeRelPath(moved);
-    if (!normalized || normalized === entry.path) return entry;
-    changed = true;
-    return { ...entry, path: normalized };
-  });
-  return changed ? next : null;
 }
 
 /** Derive deduplicated recent file paths (newest first), capped at `limit` (default 20). */

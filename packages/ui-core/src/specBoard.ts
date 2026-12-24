@@ -15,18 +15,12 @@ import { statusKey, statusText } from './specStatus.ts';
 import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
 import { baseName, parentDir } from './ui/fileManage.ts';
+import { BOARD_COLUMNS, type BoardColumn, type SpecFolderSetup, type StatusSetup } from '../../shared/src/specs.ts';
 
 export { SPEC_LEVELS, parseSpecs };
 export type { SpecCache, SpecFile, SpecLevel };
-
-/** The user's own corrections. Every key is a folder path. */
-export interface SpecFolderSetup {
-  /** Folders the board shows. Empty or missing means everything. */
-  roots?: readonly string[];
-  levels?: Readonly<Record<string, SpecLevel | 'ignore'>>;
-  /** Folder to the key of the parent item. */
-  parents?: Readonly<Record<string, string>>;
-}
+export { BOARD_COLUMNS };
+export type { BoardColumn, SpecFolderSetup, StatusSetup };
 
 /** Why an item has its parent. */
 export type ParentReason = 'setup' | 'heading' | 'field' | 'label' | 'link' | 'folder' | 'title' | 'number';
@@ -1225,9 +1219,6 @@ export function commonFolder(items: readonly SpecItem[]): string {
   return foldersUp(parentDir(paths[0])).find((folder) => paths.every((path) => isUnder(path, folder))) ?? '';
 }
 
-export const BOARD_COLUMNS = ['open', 'progress', 'closed'] as const;
-export type BoardColumn = (typeof BOARD_COLUMNS)[number];
-
 const DEFAULT_STATUSES: Readonly<Record<BoardColumn, readonly string[]>> = {
   open: [
     'Draft', 'Drafted', 'Refinement', 'Analysis', 'Proposed', 'Idea', 'Quality Gate Checked', 'To Do', 'New', 'Open',
@@ -1263,9 +1254,6 @@ const byKey = (statuses: typeof DEFAULT_STATUSES): [string, BoardColumn][] =>
   BOARD_COLUMNS.flatMap((column) => statuses[column].map((status): [string, BoardColumn] => [statusKey(status), column]));
 const FOLDER_STATUSES = new Set(byKey(DEFAULT_STATUSES).map(([key]) => key));
 const DEFAULT_COLUMN = new Map([...byKey(DEFAULT_STATUSES), ...byKey(MORE_STATUSES)]);
-
-/** The user's own grouping: status key to column, or null for Uncategorized. */
-export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
 
 /** A saved setting can be corrupt, so nothing in it is trusted. */
 const isSetup = (setup: unknown): setup is StatusSetup => typeof setup === 'object' && setup !== null && !Array.isArray(setup);

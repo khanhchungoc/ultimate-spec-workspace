@@ -46,11 +46,10 @@ function posixBasename(p: string): string {
 }
 
 function posixRelative(from: string, to: string): string {
-  const fromNorm = posixNormalize(from);
-  const toNorm = posixNormalize(to);
-  if (fromNorm === toNorm) return '';
-  const fromParts = fromNorm === '/' ? [] : fromNorm.replace(/^\/+/, '').split('/').filter(Boolean);
-  const toParts = toNorm === '/' ? [] : toNorm.replace(/^\/+/, '').split('/').filter(Boolean);
+  // '.' is the place itself, not a folder with that name.
+  const partsOf = (p: string) => posixNormalize(p).split('/').filter((seg) => seg && seg !== '.');
+  const fromParts = partsOf(from);
+  const toParts = partsOf(to);
   let i = 0;
   while (i < fromParts.length && i < toParts.length && fromParts[i] === toParts[i]) i++;
   const ups = Array(fromParts.length - i).fill('..');

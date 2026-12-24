@@ -91,3 +91,16 @@ test('front matter paths of a moved file are re-based, CRLF kept; no block means
   assert.equal(out, '---\r\nup: ../../spec.md\r\n---\r\n');
   assert.equal(rewriteLinks('up: ../spec.md\n', '/w/docs/b.md', '/w/deep/x/b.md', mover, opts), null);
 });
+
+test('a link that climbs above the drive stays as it is', () => {
+  const mover = makeMover([{ from: 'C:/w/docs/b.md', to: 'C:/w/docs/x.md' }], true);
+  const all = { root: 'C:/w', exists: () => true };
+  assert.equal(rewriteLinks('[up](../../..)', 'C:/w/docs/a.md', 'C:/w/docs/a.md', mover, all), null);
+});
+
+test('a folder link keeps its slash at the end', () => {
+  const folders = { root: '/w', exists: (p: string) => p === '/w/docs' };
+  const mover = makeMover([{ from: '/w/docs', to: '/w/old/docs' }]);
+  assert.equal(rewriteLinks('[d](./docs/)', '/w/spec.md', '/w/spec.md', mover, folders), '[d](./old/docs/)');
+  assert.equal(rewriteLinks('[d](docs/)', '/w/a.md', '/w/x/a.md', makeMover([{ from: '/w/a.md', to: '/w/x/a.md' }]), folders), '[d](../docs/)');
+});

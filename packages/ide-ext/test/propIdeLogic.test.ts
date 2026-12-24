@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { forAllSync, type Rng } from '../../ui-core/test/helpers/propTest.ts';
-import { makeMover, rewriteLinks } from '../src/linkRewrite.ts';
-import { scanForLinks } from '../src/linkScan.ts';
+import { makeMover, rewriteLinks } from '../../shared/src/linkRewrite.ts';
+import { scanForLinks } from '../../shared/src/linkScan.ts';
 import { followMovesInBookmarks } from '../src/bookmarkMoves.ts';
 import { parseGitStatusPorcelain, mapRepoChangesToWorkspaceRoot } from '../src/gitStatus.ts';
 import { MACRO_EXTENSIONS, resolveSafeLocalFileUrl, SAFE_EXTERNAL_EXTENSIONS } from '../src/externalFileUrl.ts';

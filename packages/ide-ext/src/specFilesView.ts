@@ -1,6 +1,7 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
-import type { ConfirmDialogRequest, ConfirmFn, FileOp, FileOpResult } from './fileOps';
+import type { ConfirmDialogRequest, FileOp, FileOpResult } from '../../shared/src/adapterTypes.ts';
+import type { ConfirmFn } from './fileOps';
 import type { MarkdownFileRead } from './readMarkdownFiles';
 import type { SavedSpecs } from './savedSpecs';
 import { safePostMessage } from './webviewPost';

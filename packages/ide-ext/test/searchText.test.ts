@@ -3,18 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import {
-  MAX_SEARCH_FILE_BYTES,
-  MAX_SEARCH_FILES,
-  SPEC_SEARCH_EXTENSIONS,
-  searchWorkspaceText,
-} from '../src/searchText.ts';
-import { createRequestAborts } from '../src/searchText.ts';
-import {
-  MAX_SEARCH_FILE_BYTES as UI_CORE_MAX_BYTES,
-  MAX_SEARCH_FILES as UI_CORE_MAX_FILES,
-  SPEC_SEARCH_EXTENSIONS as UI_CORE_SPEC,
-} from '../../ui-core/src/search.ts';
+import { createRequestAborts, searchWorkspaceText } from '../src/searchText.ts';
 
 async function withTempWorkspace(fn: (root: string) => Promise<void> | void): Promise<void> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-spec-search-'));
@@ -24,12 +13,6 @@ async function withTempWorkspace(fn: (root: string) => Promise<void> | void): Pr
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
-
-test('spec extension list and caps stay in exact sync with ui-core SSOT', () => {
-  assert.deepEqual([...SPEC_SEARCH_EXTENSIONS].sort(), [...UI_CORE_SPEC].sort());
-  assert.equal(MAX_SEARCH_FILES, UI_CORE_MAX_FILES);
-  assert.equal(MAX_SEARCH_FILE_BYTES, UI_CORE_MAX_BYTES);
-});
 
 test('scope and folder filters work; spec scope includes csv', async () => {
   await withTempWorkspace(async (root) => {

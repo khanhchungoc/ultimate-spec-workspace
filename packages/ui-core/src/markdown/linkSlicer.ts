@@ -1,3 +1,7 @@
+import { slugifyHeading } from '../../../shared/src/markdownText.ts';
+
+export { slugifyHeading };
+
 export interface ParsedLocalLink {
   rawHref: string;
   targetPath: string;
@@ -45,21 +49,6 @@ function resolvePosixSegments(baseSegments: string[], relSegments: string[]): st
     stack.push(segment);
   }
   return stack;
-}
-
-/**
- * Convert a Markdown heading string into a GitHub-style anchor slug.
- */
-export function slugifyHeading(text: string): string {
-  return text
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<\/?u>/gi, '')
-    .replace(/\*\*|\*|`/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9_-]/g, '')
-    .replace(/^-+|-+$/g, '');
 }
 
 /**

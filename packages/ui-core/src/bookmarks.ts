@@ -1,32 +1,8 @@
-/** Where inside a file a bookmark points. All parts optional: no anchor means the top of the file. */
-export interface BookmarkAnchor {
-  headingSlug?: string;
-  /** Position among the document's blocks; fallback when `textHint` no longer matches. */
-  blockIndex?: number;
-  /** Start of the block's text, used to find the block again after edits. */
-  textHint?: string;
-}
+import { normalizePath } from '../../shared/src/paths.ts';
+import type { Bookmark, BookmarkAnchor, BookmarkFolder } from '../../shared/src/bookmarks.ts';
 
-export interface Bookmark {
-  id: string;
-  /** Full path: host root + '/' + workspace-relative path. Normalised to forward slashes, no trailing slash. */
-  absPath: string;
-  kind: 'file' | 'dir';
-  anchor?: BookmarkAnchor;
-  /** A folder bookmark that opens the folder as specs. Only the value true counts. */
-  specs?: boolean;
-  label: string;
-  /** Parent folder id; undefined/empty means root. */
-  parentId?: string;
-  createdAt: number;
-}
-
-export interface BookmarkFolder {
-  id: string;
-  name: string;
-  parentId?: string;
-  createdAt: number;
-}
+export { normalizePath };
+export type { Bookmark, BookmarkAnchor, BookmarkFolder };
 
 export type DeleteFolderMode = 'move-up' | 'delete-all';
 
@@ -39,11 +15,6 @@ export type BookmarkResolution =
   | { status: 'missing' };
 
 export const TEXT_HINT_LENGTH = 60;
-
-export function normalizePath(p: string): string {
-  const s = p.replace(/\\/g, '/').replace(/\/+/g, '/');
-  return s.length > 1 ? s.replace(/\/$/, '') : s;
-}
 
 /** Join a host root and a workspace-relative path ('' is the root itself). */
 export function toAbsPath(root: string, relPath: string): string {

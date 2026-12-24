@@ -1,5 +1,10 @@
 import type { Bookmark } from './bookmarks.ts';
-import { slugifyHeading } from './markdown/linkSlicer.ts';
+import { slugifyHeading, stripSimpleMarkdown } from '../../shared/src/markdownText.ts';
+import type { TextHit } from '../../shared/src/search.ts';
+
+export { isSpecSearchFile, MAX_SEARCH_FILE_BYTES, MAX_SEARCH_FILES, SPEC_SEARCH_EXTENSIONS } from '../../shared/src/search.ts';
+export { stripSimpleMarkdown };
+export type { TextHit };
 
 /**
  * Single source of truth for code file extensions excluded from address-bar suggestions
@@ -89,14 +94,6 @@ export interface SearchMatchRange {
   end: number;
 }
 
-export interface TextHit {
-  path: string;
-  line: number;
-  snippet: string;
-  headingSlug?: string;
-  headingTrail?: string[];
-}
-
 export function isWorkbookFile(path: string): boolean {
   return /\.xlsx$/i.test(path);
 }
@@ -105,21 +102,6 @@ export function isWorkbookFile(path: string): boolean {
 function textHitId(hit: TextHit): string {
   const id = `text:${hit.path}:${hit.line}`;
   return isWorkbookFile(hit.path) ? `${id}:${hit.headingSlug ?? ''}` : id;
-}
-
-/** Strip simple inline Markdown formatting for readable heading trails. */
-export function stripSimpleMarkdown(text: string): string {
-  return text
-    .replace(/!?\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<\/?u>/gi, '')
-    .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/(^|\W)__([^_]+)__(?=$|\W)/g, '$1$2')
-    .replace(/(^|\W)_([^_]+)_(?=$|\W)/g, '$1$2')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 /** Return every case-insensitive literal occurrence in `text`. */
@@ -177,39 +159,12 @@ export function isWithinSearchPath(path: string, withinPath?: string): boolean {
   return candidate === parent || candidate.startsWith(`${parent}/`);
 }
 
-/**
- * Single source of truth for the "Spec" search scope: readable specification and data files.
- * Full scope searches every non-binary file. `ide-ext` keeps a mirrored copy (it cannot import
- * from `ui-core/src`), verified in `packages/ide-ext/test/searchText.test.ts`.
- */
-export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
-  '.md', '.markdown', '.mmd', '.mermaid', '.puml', '.plantuml',
-  '.html', '.htm',
-  '.txt', '.text', '.log', '.rst', '.adoc',
-  '.json', '.jsonl', '.ndjson', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
-  '.feature', '.sql',
-  '.csv', '.tsv',
-  '.eml',
-]);
-
-/** Most files one text search reads before stopping, in both hosts. */
-export const MAX_SEARCH_FILES = 10_000;
-/** Largest single file read by a text search (larger files are skipped). */
-export const MAX_SEARCH_FILE_BYTES = 10 * 1024 * 1024;
 /** Virtual route path for the full-screen Search page inside the main reading area. */
 export const SEARCH_VIEW_PATH = '__sb_search__';
 /** Maximum text hits requested by the full-screen Search page. */
 export const FULL_SEARCH_TEXT_LIMIT = 200;
 /** Default text hits shown per file before expanding. */
 export const TEXT_GROUP_COLLAPSED_LIMIT = 3;
-
-/** True when `filePath` has an extension in `SPEC_SEARCH_EXTENSIONS`. */
-export function isSpecSearchFile(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
-  const dot = base.lastIndexOf('.');
-  return dot > 0 && SPEC_SEARCH_EXTENSIONS.has(base.slice(dot).toLowerCase());
-}
 
 /** Spec scope hides source-code files from file-name suggestions; Full scope shows everything. */
 export function isSearchableInScope(path: string, scope: SearchScope = 'spec'): boolean {

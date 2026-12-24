@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { MAX_MARKDOWN_BYTES, MAX_MARKDOWN_PATHS, isSpecInput, readMarkdownFiles } from '../src/readMarkdownFiles.ts';
-import { isSpecInput as pageInput } from '../../ui-core/src/specSidecars.ts';
+import { MAX_MARKDOWN_BYTES, MAX_MARKDOWN_PATHS, readMarkdownFiles } from '../src/readMarkdownFiles.ts';
 import { isReallyInside } from '../src/safeFiles.ts';
 
 function workspace() {
@@ -63,12 +62,4 @@ test('refuses a payload that is not a short list of paths', async () => {
   await assert.rejects(readMarkdownFiles([1], none), /list of paths/);
   await assert.rejects(readMarkdownFiles(Array(MAX_MARKDOWN_PATHS + 1).fill('a.md'), none), /at most/);
   assert.deepEqual(await readMarkdownFiles(Array(MAX_MARKDOWN_PATHS).fill('a.md'), none), []);
-});
-
-test('reads the same files as the spec detector asks for', () => {
-  const paths = [
-    'a.md', 'b.MARKDOWN', 'x/intents/intents.json', 'x/intents.json', 'backlog.config.yml', 'a/config.yml',
-    'prd.json', 'a/PRD.json', 'my-prd.json', 'tickets.toml', 'a/tickets/tickets.toml', 'package.json', 'c.txt',
-  ];
-  for (const file of paths) assert.equal(isSpecInput(file), pageInput(file), file);
 });

@@ -6,70 +6,15 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-
-export type AuthorUncertaintyReason =
-  | 'squashed-multi-author'
-  | 'different-committer'
-  | 'merge-commit'
-  | 'unknown-or-bot';
-
-export interface AuthorUncertainty {
-  reason: AuthorUncertaintyReason;
-  details: string;
-}
-
-export interface GitCommitInfo {
-  hash: string;
-  shortHash: string;
-  subject: string;
-  authorName: string;
-  /** ISO 8601. */
-  authorDate: string;
-  authorUncertainty?: AuthorUncertainty;
-  /** True when reachable from the upstream remote branch, false when local-only/unpushed. */
-  remoteSynced?: boolean;
-}
-
-export interface GitSelectionCommitInfo extends GitCommitInfo {
-  sliceText: string;
-}
-
-export type GitLogResult =
-  | {
-      status: 'ok';
-      commits: GitCommitInfo[];
-      /** The file on disk differs from the last commit. */
-      changedSinceHead: boolean;
-      hasMore: boolean;
-    }
-  | { status: 'not-repo' }
-  | { status: 'no-git' };
-
-export type GitSelectionLogResult =
-  | {
-      status: 'ok';
-      commits: GitSelectionCommitInfo[];
-      changedSinceHead: boolean;
-      hasMore: boolean;
-    }
-  | { status: 'not-repo' }
-  | { status: 'no-git' };
+import type {
+  AuthorUncertainty, CommentOrigin, GitCommitInfo, GitLogResult, GitSelectionCommitInfo, GitSelectionLogResult,
+} from '../../shared/src/adapterTypes.ts';
+import { COMMENT_ID_RE } from '../../shared/src/comments.ts';
 
 export interface ParsedLogEntry extends GitCommitInfo {
   /** Repo-root-relative path of the file in this commit (changes across renames). */
   pathAtCommit: string;
 }
-
-export type CommentOrigin =
-  | {
-      status: 'committed';
-      authorName: string;
-      authorDate: string;
-      verified: boolean;
-      authorUncertainty?: AuthorUncertainty;
-    }
-  | { status: 'draft'; authorName?: string }
-  | { status: 'unavailable' };
 
 const RECORD = '\x1e';
 const FIELD = '\x1f';
@@ -93,7 +38,6 @@ const MAX_BUFFER = 20 * 1024 * 1024;
 export const PAGE_SIZE = 50;
 /** Deepest history the tab pages into (each page re-reads from the newest commit). */
 const MAX_COMMITS = 1000;
-const COMMENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,79}$/;
 const STANDARD_WEB_UI_COMMITTERS = new Set(['github', 'gitlab', 'azure devops']);
 const SQUASHED_COMMIT_RE = /^Squashed commit of the following:/m;
 

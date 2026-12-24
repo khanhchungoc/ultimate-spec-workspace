@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { makeMover, rewriteLinks, type Move } from './linkRewrite';
-import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES } from './linkScan';
+import type { ConfirmDialogRequest, FileOp, FileOpResult } from '../../shared/src/adapterTypes.ts';
+import { makeMover, rewriteLinks, type Move } from '../../shared/src/linkRewrite.ts';
+import { createLinkScanner, isBinaryExtension, looksBinary, MAX_SCAN_BYTES } from '../../shared/src/linkScan.ts';
 import {
   collectLinkingFiles,
   decodeUtf8Exact,
@@ -23,35 +24,7 @@ import { moveWithRollback, safeWriteFile } from './safeFiles';
  *
  * Paths from the webview are workspace-relative ('' = the workspace root).
  */
-export type FileOp =
-  | { op: 'rename'; path: string; newName: string }
-  | { op: 'move'; paths: string[]; targetDir: string }
-  | { op: 'copy'; paths: string[]; targetDir: string }
-  | { op: 'duplicate'; paths: string[] }
-  | { op: 'clipboard'; paths: string[]; cut: boolean }
-  | { op: 'paste'; targetDir: string }
-  | { op: 'delete'; paths: string[] }
-  | { op: 'newFile'; dir: string; name: string }
-  | { op: 'newFolder'; dir: string; name: string }
-  | { op: 'import'; targetDir: string; files: { name: string; base64: string }[]; dirs?: string[] }
-  | { op: 'importUris'; targetDir: string; uris: string[] }
-  | { op: 'pickImport'; targetDir: string }
-  | { op: 'copyPath'; paths: string[] }
-  | { op: 'copyText'; text: string }
-  | { op: 'reveal'; path: string }
-  | { op: 'openWith'; path: string };
 
-/** Paths (workspace-relative) of what the operation created or moved to. */
-export interface FileOpResult {
-  paths: string[];
-}
-
-export interface ConfirmDialogRequest {
-  title: string;
-  message: string;
-  sections?: { heading: string; items: string[] }[];
-  buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[];
-}
 /** Resolves to the chosen button id, or null when cancelled (Esc / Cancel / closed). The UI always adds its own Cancel button. */
 export type ConfirmFn = (req: ConfirmDialogRequest) => Promise<string | null>;
 

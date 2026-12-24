@@ -4,7 +4,8 @@
  * Plain Node only (no `vscode` import) so it can be unit-tested.
  */
 import type { ReviewedCopyStore } from './reviewedCopies';
-import type { ReviewedScanResult, ScanFile } from './reviewedScan';
+import type { ReviewedScanResult } from '../../shared/src/adapterTypes.ts';
+import type { ScanFile } from './reviewedScan';
 
 export type ReviewedScanFn = (
   store: ReviewedCopyStore,

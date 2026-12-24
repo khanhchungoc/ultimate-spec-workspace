@@ -3,13 +3,20 @@ import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { followMovesInAccessHistory, type AccessHistoryEntry } from '../../shared/src/accessHistory.ts';
+import type {
+  FileOp, FileTreeNode, GitWorkingChange, ReviewedScanResult, ReviewSyncState, UndoHistorySnapshot, UndoHistoryWindow,
+} from '../../shared/src/adapterTypes.ts';
+import { PREVIEWABLE_EXTENSIONS, SPEC_TEXT_EXTENSIONS } from '../../shared/src/fileTypes.ts';
+import { makeMover } from '../../shared/src/linkRewrite.ts';
+import { BOARD_VIEW_PATH, isSpecInput } from '../../shared/src/specs.ts';
 import { workspaceName } from './workspaceName';
 import { execFile } from 'child_process';
 import { confirmInVsCodeModal, registerSpecFilesView, type SpecFilesView } from './specFilesView';
 import { isSupportedChatHost, sendToChat } from './chatBridge';
 import { createExternalChangeTracker, isChatEditingDiffScheme } from './chatDiffIntercept';
 import { createSourceControlRedirectTracker, isGitUriScheme, resolveGitUriTargetPath } from './sourceControlRedirect';
-import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn, type FileOp } from './fileOps';
+import { createFileOps, MAX_IMPORT_BYTES, type ConfirmFn } from './fileOps';
 import { createSpecTabRegistry, isFocusableTabInput, selectReusablePanel } from './tabRegistry';
 import {
   createInsideCheck,
@@ -26,7 +33,7 @@ import {
 } from './safeFiles';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
-import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
+import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type WalkSpecTreeOptions } from './specTree';
 import { checkExternalOpen, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
@@ -45,15 +52,12 @@ import {
   setGitIdentity,
   stageCommitAndPush,
   suggestCommitMessage,
-  type GitWorkingChange,
 } from './gitStatus';
 import { createReviewedCopyStore, DEFAULT_MAX_BYTES, type ReviewedCopyStore } from './reviewedCopies';
 import { createReviewSnipStore, MAX_SNIP_BYTES, type ReviewSnipStore } from './reviewSnips';
 import {
   createUndoHistoryStore,
-  type UndoHistorySnapshot,
   type UndoHistoryStore,
-  type UndoHistoryWindow,
 } from './undoHistoryStore';
 import {
   createLocalHistoryStore,
@@ -62,7 +66,7 @@ import {
   type LocalHistoryStore,
 } from './localHistoryStore';
 import { rebaselineAfterGitMove } from './gitSync';
-import type { ReviewedScanResult, ScanFile } from './reviewedScan';
+import type { ScanFile } from './reviewedScan';
 import { createReviewedScanCache } from './reviewedScanCache';
 import {
   createTreeCache,
@@ -88,9 +92,8 @@ import {
   type WorkspaceRootDescriptor,
 } from './workspaceTreeIndex';
 import { createRequestAborts, searchWorkspaceText } from './searchText';
-import { isSpecInput, readMarkdownFiles } from './readMarkdownFiles';
+import { readMarkdownFiles } from './readMarkdownFiles';
 import { createSavedSpecs, type SavedSpecs } from './savedSpecs';
-import { makeMover } from './linkRewrite';
 import { followMovesInBookmarks } from './bookmarkMoves';
 import {
   ALL_SKILL_RUNTIMES,
@@ -139,45 +142,8 @@ function getCanSendToChat(): Promise<boolean> {
   return cachedCanSendToChatPromise;
 }
 
-const TEXT_SPEC_EXTENSIONS = new Set(['.md', '.markdown', '.mmd', '.mermaid', '.html', '.txt', '.text', '.log', '.json', '.yaml', '.yml', '.xml', '.jsonl', '.ndjson', '.jsonc', '.toml', '.ini', '.feature', '.sql']);
-const PREVIEWABLE_EXTENSIONS = new Set([
-  '.md',
-  '.markdown',
-  '.mmd',
-  '.mermaid',
-  '.html',
-  '.txt',
-  '.text',
-  '.log',
-  '.json',
-  '.yaml',
-  '.yml',
-  '.xml',
-  '.jsonl',
-  '.ndjson',
-  '.jsonc',
-  '.toml',
-  '.ini',
-  '.feature',
-  '.sql',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-  '.svg',
-  '.avif',
-  '.bmp',
-  '.ico',
-  '.eml',
-  '.msg',
-  '.pdf',
-  '.docx',
-  '.pptx',
-  '.xlsx',
-  '.csv',
-  '.tsv',
-]);
+const TEXT_SPEC_EXTENSION_SET: ReadonlySet<string> = new Set(SPEC_TEXT_EXTENSIONS);
+const PREVIEWABLE_EXTENSION_SET: ReadonlySet<string> = new Set(PREVIEWABLE_EXTENSIONS);
 /** File lists show every file, so every change is watched (skipped folders are filtered out). */
 const WATCH_GLOB = '**/*';
 
@@ -255,7 +221,7 @@ function normalizeSlashes(p: string): string {
 }
 
 function isPreviewableSpecFile(fileName: string): boolean {
-  return PREVIEWABLE_EXTENSIONS.has(path.extname(fileName).toLowerCase());
+  return PREVIEWABLE_EXTENSION_SET.has(path.extname(fileName).toLowerCase());
 }
 
 function getActiveEditorFileUri(): vscode.Uri | undefined {
@@ -1073,7 +1039,6 @@ function movedTo(absPath: string, moves: { from: string; to: string }[]): string
  * opened from the sidebar, links or Explorer load inside it instead of a new
  * tab. When the owner exits or closes, the previous review panel takes over.
  */
-type ReviewSyncState = { active: boolean; counts: Record<string, number> };
 const REVIEW_INACTIVE: ReviewSyncState = { active: false, counts: {} };
 const reviewSessions = new Map<vscode.WebviewPanel, ReviewSyncState>();
 /** Review panels, least to most recently used; the last one is the owner. */
@@ -1247,14 +1212,6 @@ async function saveUserSettings(
 
 const ACCESS_HISTORY_KEY = 'baSpecBrowser.accessHistory';
 
-export interface AccessHistoryEntry {
-  id: string;
-  path: string;
-  headingSlug?: string | null;
-  visitedAt: number;
-  edited?: boolean;
-}
-
 function isAccessHistoryEntry(value: unknown): value is AccessHistoryEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Record<string, unknown>;
@@ -1287,22 +1244,6 @@ async function saveAccessHistory(
   const valid = Array.isArray(entries) ? entries.filter(isAccessHistoryEntry) : [];
   await context.workspaceState.update(ACCESS_HISTORY_KEY, valid);
   broadcastAccessHistoryChanged(valid, excludeWebview);
-}
-
-function followMovesInAccessHistory(
-  entries: AccessHistoryEntry[],
-  mover: ReturnType<typeof makeMover>
-): AccessHistoryEntry[] | null {
-  if (!Array.isArray(entries) || entries.length === 0) return null;
-  let changed = false;
-  const next = entries.map((entry) => {
-    const normalized = normalizeSlashes(entry.path);
-    const to = mover(normalized);
-    if (!to || to === entry.path) return entry;
-    changed = true;
-    return { ...entry, path: to };
-  });
-  return changed ? next : null;
 }
 
 function openOrRevealPanel(
@@ -1637,7 +1578,7 @@ function bindSpecBrowserWebview(
         const ext = path.extname(target.resolved).toLowerCase();
         try {
           if (isActiveFileWatchEvent(ev, currentRelPath, winCase)) {
-            if (!TEXT_SPEC_EXTENSIONS.has(ext)) {
+            if (!TEXT_SPEC_EXTENSION_SET.has(ext)) {
               postToSpec(webviewPanel, {
                 type: 'externalChange',
                 path: currentRelPath,
@@ -3001,8 +2942,6 @@ let boardPanel: vscode.WebviewPanel | undefined;
 const shownBoards = new WeakMap<vscode.WebviewPanel, string>();
 /** Tabs that took the place of a tab with a board, and that board: Back opens it. */
 const backBoards = new WeakMap<vscode.WebviewPanel, string>();
-/** Mirrors `BOARD_VIEW_PATH` in `packages/ui-core/src/specView.ts`. */
-const BOARD_VIEW_PATH = '__sb_board__';
 /** Folder for a "Search in This Folder" request that arrived before the panel's page loaded. */
 let pendingSearchFolder: string | null = null;
 /** Board item the sidebar asked for before a page could take it. */

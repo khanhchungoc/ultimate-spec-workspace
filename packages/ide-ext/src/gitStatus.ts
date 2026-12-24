@@ -2,20 +2,11 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import type { GitChangeStatus, GitWorkingChange } from '../../shared/src/adapterTypes.ts';
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 15_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
-
-export type GitChangeStatus = 'modified' | 'added' | 'deleted' | 'untracked' | 'conflicted';
-
-export interface GitWorkingChange {
-  path: string;
-  status: GitChangeStatus;
-  staged: boolean;
-  repoRoot?: string;
-  repoName?: string;
-}
 
 const CONFLICT_CODES = new Set(['UU', 'AA', 'DD', 'AU', 'UA', 'DU', 'UD']);
 

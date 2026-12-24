@@ -38,8 +38,16 @@ test('e2e file change runs full E2E suite without unnecessary workspace unit tes
 
 test('--all runs all unit workspaces and full E2E suite', () => {
   const plan = planScopedTests([], { all: true });
-  assert.deepEqual(plan.unitWorkspaces, ['packages/ui-core', 'packages/ide-ext', 'packages/web']);
+  assert.deepEqual(plan.unitWorkspaces, ['packages/shared', 'packages/ui-core', 'packages/ide-ext', 'packages/web']);
   assert.equal(plan.e2eGrep, '__ALL__');
+});
+
+test('shared code runs every package and all E2E, its tests run alone', () => {
+  const plan = planScopedTests(['packages/shared/src/linkScan.ts']);
+  assert.deepEqual(plan.unitWorkspaces, ['packages/shared', 'packages/ui-core', 'packages/ide-ext', 'packages/web']);
+  assert.equal(plan.e2eGrep, '__ALL__');
+  assert.equal(plan.webE2e, true);
+  assert.deepEqual(planScopedTests(['packages/shared/test/linkScan.test.ts']).unitWorkspaces, ['packages/shared']);
 });
 
 test('ui-core package.json runs dependents and all E2E', () => {

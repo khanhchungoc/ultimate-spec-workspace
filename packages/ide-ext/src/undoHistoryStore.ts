@@ -1,18 +1,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-
-export interface UndoHistorySnapshot {
-  entries: string[];
-  index: number;
-}
-
-export interface UndoHistoryWindow {
-  entries: string[];
-  startIndex: number;
-  index: number;
-  total: number;
-}
+import type { UndoHistorySnapshot, UndoHistoryWindow } from '../../shared/src/adapterTypes.ts';
 
 export interface UndoHistoryStore {
   load(key: string): Promise<UndoHistorySnapshot | null>;

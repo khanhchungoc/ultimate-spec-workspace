@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import type { ConfirmDialogRequest } from './fileOps';
+import type { ConfirmDialogRequest } from '../../shared/src/adapterTypes.ts';
 
 /**
  * Shows a confirm dialog inside a webview (the spec browser or the sidebar)

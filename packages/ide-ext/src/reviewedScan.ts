@@ -2,6 +2,7 @@
  * Folder scan: compare each Markdown file with its reviewed copy so files never opened
  * in the spec browser still show what changed. Plain Node only (unit-testable).
  */
+import type { ReviewedScanResult } from '../../shared/src/adapterTypes.ts';
 import type { ReviewedCopyStore } from './reviewedCopies';
 
 export interface ScanFile {
@@ -12,12 +13,6 @@ export interface ScanFile {
   /** File mtime in milliseconds (from stat); enables skipping unchanged reads on repeat scans. */
   mtimeMs?: number;
   read(): Promise<string>;
-}
-
-export interface ReviewedScanResult {
-  changed: string[];
-  deleted: string[];
-  untracked: number;
 }
 
 export interface FullReviewedScanState {
