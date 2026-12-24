@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Security: if a link puts the `assets` folder outside the workspace, the app now asks before it saves a pasted image there. It asks once per folder until you close the window.
+- Security: the app now asks before it opens an Office file that can contain macros (`.xlsm`) in its own app, also when a link with another name leads to that file.
 - Spec board: the column of an initiative, epic or feature now comes from its own status and its stories: **Closed** if its status is closed or all its stories are closed, **In progress** if its status is in progress or one story has started, and else **Open**.
 - Spec board: each initiative, epic or feature is now one card, also when it has stories. The board no longer has epic rows. A click on the card opens its board, and a click on the title opens its Markdown file. The card shows the closed stories, a list of its stories, and a list of its files, each with a count.
 - New file types open in the text editor of the spec browser, with colors: `.jsonl`, `.ndjson`, `.jsonc`, `.toml`, `.ini`, `.feature` and `.sql`. Text search finds them too.

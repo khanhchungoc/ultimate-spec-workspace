@@ -1,0 +1,3 @@
+# Hidden from search, see the .ignore in the repo root.
+# Generated diagram pages in the demo workspaces
+demo/**/diagrams/*.html

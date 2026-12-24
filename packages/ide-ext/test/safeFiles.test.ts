@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -14,6 +14,7 @@ import {
   moveWithRollback,
   outsideLinkTarget,
   safeWriteFile,
+  writeNewFile,
 } from '../src/safeFiles.ts';
 
 const tempDir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'safe-files-test-')));
@@ -87,6 +88,113 @@ test('safeWriteFile replaces and creates files, writes through links and leaves 
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+/** A workspace with a document folder, a folder outside it, and the question asked before a write. */
+function pasteWorkspace(t: TestContext, answer = true) {
+  const base = tempDir();
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, 'ws');
+  const outside = path.join(base, 'outside');
+  const docDir = path.join(root, 'specs');
+  fs.mkdirSync(docDir, { recursive: true });
+  fs.mkdirSync(outside);
+  const approve = createWriteApprovals();
+  const asked: string[] = [];
+  const paste = (dir: string, name: string, text = 'new', beforeWrite?: (target: string) => void) =>
+    writeNewFile(dir, name, Buffer.from(text), {
+      allowFolder: async () => {
+        const real = outsideLinkTarget(dir, [root]);
+        if (!real) return true;
+        return approve(dir, async () => {
+          asked.push(real);
+          return answer;
+        });
+      },
+      beforeWrite,
+    });
+  return { root, outside, docDir, assets: path.join(docDir, 'assets'), asked, paste };
+}
+
+test('writeNewFile asks once per folder when the folder itself is a link out of the workspace', async (t) => {
+  const { outside, assets, asked, paste } = pasteWorkspace(t);
+  fs.symlinkSync(outside, assets, 'junction');
+  assert.equal(await paste(assets, 'a.png'), path.join(assets, 'a.png'));
+  assert.equal(await paste(assets, 'b.png'), path.join(assets, 'b.png'));
+  assert.deepEqual(asked, [outside]);
+  assert.deepEqual(fs.readdirSync(outside).sort(), ['a.png', 'b.png']);
+});
+
+test('writeNewFile asks when a parent folder is a link out of the workspace, also for a folder not yet created', async (t) => {
+  const { root, outside, asked, paste } = pasteWorkspace(t);
+  fs.symlinkSync(outside, path.join(root, 'linked'), 'junction');
+  assert.ok(await paste(path.join(root, 'linked', 'assets'), 'a.png'));
+  assert.deepEqual(asked, [path.join(outside, 'assets')]);
+});
+
+test('writeNewFile creates nothing when the question is refused, and asks again next time', async (t) => {
+  const { root, outside, assets, asked, paste } = pasteWorkspace(t, false);
+  fs.symlinkSync(outside, path.join(root, 'linked'), 'junction');
+  fs.symlinkSync(path.join(outside, 'missing'), assets, 'junction');
+  assert.equal(await paste(path.join(root, 'linked', 'assets'), 'a.png'), null);
+  assert.equal(await paste(assets, 'a.png'), null);
+  assert.equal(await paste(assets, 'b.png'), null);
+  assert.equal(asked.length, 3);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test('writeNewFile does not ask for a plain folder or a link that stays in the workspace', async (t) => {
+  const { root, docDir, assets, asked, paste } = pasteWorkspace(t);
+  const shared = path.join(root, 'shared');
+  fs.mkdirSync(shared);
+  fs.symlinkSync(shared, assets, 'junction');
+  assert.ok(await paste(assets, 'a.png'));
+  assert.ok(await paste(path.join(docDir, 'new', 'assets'), 'b.png'));
+  assert.deepEqual(asked, []);
+  assert.deepEqual(fs.readdirSync(shared), ['a.png']);
+});
+
+test('writeNewFile goes on to the next free name, also when the name is taken at the last moment', async (t) => {
+  const { assets, paste } = pasteWorkspace(t);
+  assert.equal(await paste(assets, 'a.png', 'first'), path.join(assets, 'a.png'));
+  assert.equal(await paste(assets, 'a.png', 'second'), path.join(assets, 'a-2.png'));
+  let raced = false;
+  const third = await paste(assets, 'a.png', 'third', (target) => {
+    if (!raced) fs.writeFileSync(target, 'other program');
+    raced = true;
+  });
+  assert.equal(third, path.join(assets, 'a-4.png'));
+  const texts = ['a.png', 'a-2.png', 'a-3.png', 'a-4.png'].map((n) => fs.readFileSync(path.join(assets, n), 'utf8'));
+  assert.deepEqual(texts, ['first', 'second', 'other program', 'third']);
+});
+
+test('writeNewFile gives up after a limited number of taken names', async (t) => {
+  const { assets, paste } = pasteWorkspace(t);
+  let tries = 0;
+  await assert.rejects(
+    paste(assets, 'a.png', 'new', (target) => {
+      tries++;
+      fs.writeFileSync(target, '');
+    }),
+    /Too many files/
+  );
+  assert.equal(tries, 1000);
+});
+
+test('writeNewFile never follows a link to a missing file', async (t) => {
+  const { outside, assets, paste } = pasteWorkspace(t);
+  fs.mkdirSync(assets);
+  const missing = path.join(outside, 'missing.png');
+  try {
+    fs.symlinkSync(missing, path.join(assets, 'a.png'), 'file');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'EPERM' && code !== 'EACCES') throw err;
+    return t.skip('links to files are not allowed here');
+  }
+  assert.equal(await paste(assets, 'a.png'), path.join(assets, 'a-2.png'));
+  assert.equal(fs.existsSync(missing), false);
+  assert.equal(fs.lstatSync(path.join(assets, 'a.png')).isSymbolicLink(), true);
 });
 
 test('temp write names are recognised so the file lists can leave them out', () => {

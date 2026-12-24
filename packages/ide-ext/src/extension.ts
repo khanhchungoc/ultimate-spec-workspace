@@ -22,11 +22,12 @@ import {
   listFilesSync,
   outsideLinkTarget,
   safeWriteFile,
+  writeNewFile,
 } from './safeFiles';
 import { confirmInWebview, settleConfirm, cancelConfirms } from './webviewConfirm';
 import { GIT_IGNORED_DIRS_ARGS, makeExcludeMatcher, makeLazyDirMatcher, parseIgnoredDirs, type LazyDirMatcher } from './explorerExclude';
 import { externalFileToken, isInsideRoot, resolveExternalAssetPath, resolveExternalFilePath, removableRootIndex, statAsync, uniqueFolderPrefixes, walkSpecTree as walkSpecTreeCore, type FileTreeNode, type WalkSpecTreeOptions } from './specTree';
-import { SAFE_EXTERNAL_EXTENSIONS, resolveSafeLocalFileUrl } from './externalFileUrl';
+import { checkExternalOpen, resolveSafeLocalFileUrl } from './externalFileUrl';
 import { createBreadcrumbToggle, type SavedBreadcrumb } from './breadcrumbToggle';
 import { currentSyntaxCss, invalidateSyntaxCssCache } from './syntaxThemeLoader';
 import { createMessageRetryQueue, safePostMessage } from './webviewPost';
@@ -283,18 +284,44 @@ function readWorkspaceMarkdown(relPaths: unknown, fallbackRootDir: string) {
 
 const approveLinkedWrite = createWriteApprovals();
 
-/** A save through a link that leads out of the workspace is confirmed once per file per session. */
-async function allowLinkedWrite(target: string, fallbackRootDir: string): Promise<boolean> {
+/**
+ * A save through a link that leads out of the workspace is confirmed once per file per session.
+ * For new files `target` is their folder, so the question does not come back for each file.
+ */
+async function allowLinkedWrite(
+  target: string,
+  fallbackRootDir: string,
+  kind: 'file' | 'folder' = 'file'
+): Promise<boolean> {
   const real = outsideLinkTarget(target, workspaceRootPaths(fallbackRootDir));
   if (!real) return true;
+  const name = path.basename(target);
   return approveLinkedWrite(normalizeFsKey(target), async () => {
     const choice = await vscode.window.showWarningMessage(
-      `${path.basename(target)} is a link to a file outside the workspace. Save to that file?`,
+      kind === 'folder'
+        ? `A link puts the "${name}" folder of this document outside the workspace. Save pasted images there?`
+        : `${name} is a link to a file outside the workspace. Save to that file?`,
       { modal: true, detail: real },
       'Save'
     );
     return choice === 'Save';
   });
+}
+
+/**
+ * Opens a file in its own app. Every file handed to the OS goes through here, so the rule stays in
+ * one place. Returns why it was not opened, or null (also when the user cancels).
+ */
+async function openInOwnApp(fsPath: string, opts?: { outsideWorkspace?: boolean }): Promise<string | null> {
+  const realPath = await fs.promises.realpath(fsPath).catch(() => fsPath);
+  const check = checkExternalOpen(fsPath, { realPath, ...opts });
+  if (!check.ok) return check.error;
+  if (check.question) {
+    const choice = await vscode.window.showWarningMessage(check.question, { modal: true, detail: realPath }, 'Open');
+    if (choice !== 'Open') return null;
+  }
+  const opened = await vscode.env.openExternal(vscode.Uri.file(fsPath));
+  return opened ? null : `Could not open file: ${fsPath}`;
 }
 
 const SAFE_PASTED_ASSET_EXTENSIONS = new Set([
@@ -1885,16 +1912,11 @@ function bindSpecBrowserWebview(
             reply(false, undefined, `File not found: ${rel}`);
             break;
           }
-          const ext = path.extname(target.resolved).toLowerCase();
-          if (!SAFE_EXTERNAL_EXTENSIONS.has(ext)) {
-            reply(
-              false,
-              undefined,
-              `Blocked opening "${path.basename(target.resolved)}" externally: unsupported or unsafe file type (${ext || 'no extension'})`
-            );
+          const error = await openInOwnApp(target.resolved);
+          if (error) {
+            reply(false, undefined, error);
             break;
           }
-          await vscode.env.openExternal(vscode.Uri.file(target.resolved));
           reply(true);
           break;
         }
@@ -1919,22 +1941,12 @@ function bindSpecBrowserWebview(
               reply(false, undefined, errMsg);
               break;
             }
-            if (!isReallyInside(resolved.fsPath, workspaceRootPaths(fallbackRootDir))) {
-              const choice = await vscode.window.showWarningMessage(
-                `Open ${path.basename(resolved.fsPath)}? It is outside the workspace.`,
-                { modal: true, detail: resolved.fsPath },
-                'Open'
-              );
-              if (choice !== 'Open') {
-                reply(true);
-                break;
-              }
-            }
-            const opened = await vscode.env.openExternal(vscode.Uri.file(resolved.fsPath));
-            if (!opened) {
-              const errMsg = `Could not open file: ${resolved.fsPath}`;
-              void vscode.window.showWarningMessage(errMsg);
-              reply(false, undefined, errMsg);
+            const error = await openInOwnApp(resolved.fsPath, {
+              outsideWorkspace: !isReallyInside(resolved.fsPath, workspaceRootPaths(fallbackRootDir)),
+            });
+            if (error) {
+              void vscode.window.showWarningMessage(error);
+              reply(false, undefined, error);
               break;
             }
             reply(true);
@@ -2277,23 +2289,15 @@ function bindSpecBrowserWebview(
             reply(false, undefined, 'Blocked save to protected or outside-workspace path');
             break;
           }
-          await fs.promises.mkdir(assetsDir, { recursive: true });
-          const dotIdx = safeName.lastIndexOf('.');
-          const stem = dotIdx > 0 ? safeName.slice(0, dotIdx) : safeName;
-          const ext = dotIdx > 0 ? safeName.slice(dotIdx) : '';
-          let finalName = safeName;
-          let targetPath = path.resolve(assetsDir, finalName);
-          for (let i = 2; await statAsync(targetPath); i++) {
-            finalName = `${stem}-${i}${ext}`;
-            targetPath = path.resolve(assetsDir, finalName);
-          }
-          if (!isInsideRoot(targetPath, docTarget.rootDir) || isProtectedConfigPath(targetPath, docTarget.rootDir)) {
-            reply(false, undefined, 'Blocked save to protected or outside-workspace path');
+          const saved = await writeNewFile(assetsDir, safeName, bytes, {
+            allowFolder: () => allowLinkedWrite(assetsDir, docTarget.rootDir, 'folder'),
+            beforeWrite: markRecentlySaved,
+          });
+          if (!saved) {
+            reply(false, undefined, 'The "assets" folder is outside the workspace');
             break;
           }
-          markRecentlySaved(targetPath);
-          await fs.promises.writeFile(targetPath, bytes);
-          reply(true, `assets/${finalName}`);
+          reply(true, `assets/${path.basename(saved)}`);
           break;
         }
         case 'clearReviewSnips': {
