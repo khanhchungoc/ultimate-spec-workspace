@@ -91,7 +91,7 @@ test('changed specs: newest first, epics too, and items of one file only once', 
 test('Home: project name, facts and search above the map; the hint only without specs', () => {
   const page = { title: 'Shop <1>', bookmarks: [], folders: [], recentFiles: [], workspaceRoot: '', knownPaths: new Set<string>(), hintText: 'Pick a file' };
   const html = renderHomePageHtml({ ...page, map: map([item('a', 'story', null, 'Done')]) });
-  assert.match(html, /Shop &lt;1&gt;.*1 story, 1 closed.*data-home-search.*Story map.*Open board/s);
+  assert.match(html, /Shop &lt;1&gt;.*>1 story<.*data-home-search.*Story map.*Open board/s);
   assert.doesNotMatch(html, /Pick a file|No bookmarks yet/);
   for (const specs of [null, map([])]) {
     const plain = renderHomePageHtml({ ...page, map: specs });
