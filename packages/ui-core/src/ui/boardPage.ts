@@ -1,5 +1,6 @@
 /** The Board and List views of the read-only spec board. Every title, ID, status and path is untrusted text. */
 import { escapeHtml } from '../markdown/escapeHtml.ts';
+import { statusTone } from '../markdown/renderer.ts';
 import type { SpecVisual } from '../markdown/specVisuals.ts';
 import { BOARD_COLUMNS, columnOf, openDependencies } from '../specBoard.ts';
 import type { BoardColumn, DeliveryStage, ParentReason, SpecItem } from '../specBoard.ts';
@@ -204,7 +205,7 @@ function aboutHtml(node: SpecNode, marks: BoardPageMarks, state: BoardPageState,
   if (!about || !item) return '';
   const summary = about.summary ? `<p class="sb-bp-summary">${escapeHtml(about.summary)}</p>` : '';
   const facts = about.facts
-    .map(({ name, value }) => `<div title="${escapeHtml(`${name}: ${value}`)}"><dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .map(({ name, value }) => `<div title="${escapeHtml(`${name}: ${value}`)}"><dt>${escapeHtml(name)}:</dt><dd>${escapeHtml(value)}</dd></div>`)
     .join('');
   return (
     `<div class="sb-bp-about${summary || facts ? '' : ' is-bare'}">${summary}<div class="sb-bp-foot">${facts ? `<dl class="sb-bp-facts">${facts}</dl>` : ''}` +
@@ -227,7 +228,8 @@ function headHtml(model: SpecModel, node: SpecNode, data: BoardPageData, state: 
     ? `<button type="button" class="sb-bp-title" data-bp-open="${escapeHtml(item.key)}" title="Open the Markdown file">${escapeHtml(node.title)}</button>`
     : `<span>${escapeHtml(node.title)}</span>`;
   const id = item?.id ? `<span class="sb-bp-id">${escapeHtml(item.id)}</span>` : '';
-  const status = item?.status ? `<span>${escapeHtml(item.status)}</span>` : '';
+  // The same pill as in the metadata of a file.
+  const status = item?.status ? `<span class="spec-frontmatter-status" data-status="${statusTone(item.status)}">${escapeHtml(item.status)}</span>` : '';
   const priority = item && priorityOf(item);
   const urgent = priority ? priorityHtml(priority) : '';
   const about = aboutHtml(node, data, state, data.about);
@@ -311,20 +313,24 @@ function cardHtml(model: SpecModel, item: SpecItem, marks: BoardPageMarks, state
   meta.push(idHtml(model, item, opensPage));
   meta.push(kindHtml(item));
   if (stages) meta.push(stageHtml(stages));
-  const extras = visualsHtml(marks, item) + filesButtonHtml(marks, item, state, node?.children);
+  const buttons = visualsHtml(marks, item) + filesButtonHtml(marks, item, state, node?.children);
+  const extras = buttons ? `<div class="sb-bp-extras">${buttons}</div>` : '';
 
   const problems = [dependencyHtml(model, item, true), conflictHtml(model, item)].filter(Boolean);
   if (column === null || (column === 'progress' && !stages)) {
     problems.push(`<span>${escapeHtml(item.status)}</span>`);
   }
 
+  // Without a stage or a problem, the end of the ID line is free.
+  const isShort = !stages && problems.length === 0;
+  if (isShort) meta.push(extras);
+
   // The lines sit above the stretched title button so that hints work; they do the same as the card.
   return (
     `<li><article class="sb-bp-card"${change ? ` data-kind="${change.kind}"` : ''}>` +
     `<button type="button" class="sb-bp-cover" ${target}${opensPage ? ' aria-haspopup="dialog"' : ''}>${title}</button>${change?.kind === 'deleted' ? '' : copyHtml(item)}${changeHtml(marks, item, node, 'data-bp-peek')}` +
     `<div class="sb-bp-meta" ${target}>${meta.join('')}</div>` +
-    (problems.length ? `<div class="sb-bp-problems" ${target}>${problems.join('')}</div>` : '') +
-    (extras ? `<div class="sb-bp-extras" ${target}>${extras}</div>` : '') +
+    (!isShort && (problems.length || extras) ? `<div class="sb-bp-problems" ${target}>${problems.join('')}${extras}</div>` : '') +
     filesHtml(marks, item, state, node?.children) +
     `</article></li>`
   );
@@ -721,9 +727,12 @@ export function createBoardPage(
     const newTab = wantsNewTab(event) ? targetOf(event)?.open : null;
     if (newTab) return newTab();
     const hit = event.target as Element;
+    // A press on the summary box counts for its link, but not after the user selected text or beside a file in the list.
+    const box = hit.closest('.sb-bp-files') || container.ownerDocument.getSelection?.()?.isCollapsed === false ? null : hit.closest('.sb-bp-about:not(.is-bare)');
     // A press on the empty space of a parent row counts for its arrow.
     const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-open],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
-      hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)');
+      hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)') ??
+      box?.querySelector<HTMLElement>('.sb-bp-read');
     if (!el) return;
     const open = el.getAttribute('data-bp-open');
     const peek = el.getAttribute('data-bp-peek');

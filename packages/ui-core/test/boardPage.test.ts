@@ -432,13 +432,26 @@ test('the header shows the summary, metadata, visuals and priority of a parent',
   const html = render({ ...d, about: { summary: 'Rooms <b>fast</b>', facts: [{ name: 'Owner', value: '<i>Ann' }] }, visuals: new Map([[epic.key, [{ name: 'Flow', line: 1, path: null, shown: true, source: '' }]]]) });
   assert.ok(html.includes('<p class="sb-bp-summary">Rooms &lt;b&gt;fast&lt;/b&gt;</p>'));
   assert.ok(html.includes(`data-bp-preview="${epic.key}"`));
-  assert.ok(html.includes('<dt>Owner</dt><dd>&lt;i&gt;Ann</dd>'));
+  assert.ok(html.includes('<dt>Owner:</dt><dd>&lt;i&gt;Ann</dd>'));
   assert.equal(count(html, `data-bp-visuals="${epic.key}"`), 1, 'the visuals are only in the box');
   assert.ok(html.split('</header>')[0].includes('High</span>'));
+  assert.ok(html.includes('<span class="spec-frontmatter-status" data-status="waiting">To Do</span>'), 'the status is the pill of the metadata');
   const bare = render({ ...d, about: { summary: '', facts: [] } });
   assert.ok(bare.includes('data-bp-preview') && !bare.includes('sb-bp-summary'), 'text without a summary has only the link');
   assert.equal(render(d).includes('sb-bp-about'), false);
   assert.equal(render({ ...d, scope: ALL_SPECS, about: { summary: 'x', facts: [] } }).includes('sb-bp-about'), false);
+});
+
+test('the buttons of a card are on the line of a problem, below a stage, or else on the ID line', () => {
+  const stages: SpecItem['stages'] = [{ name: 'Dev', value: 'Doing', state: 'doing' }];
+  const line = (extra: Partial<SpecItem>) => {
+    const d = data([item('a/a.md', extra), item('b.md')]);
+    const html = render({ ...d, files: new Map([['a/a.md', { folder: 'a', files: ['a/x.txt'] }]]) });
+    return html.split('sb-bp-extras')[0].match(/.*class="(sb-bp-(?:meta|problems))"/s)![1];
+  };
+  assert.equal(line({}), 'sb-bp-meta');
+  assert.equal(line({ status: 'Doing', stages }), 'sb-bp-problems');
+  assert.equal(line({ status: 'Doing', stages, dependsOn: ['b.md'] }), 'sb-bp-problems');
 });
 
 test('one search finds epics, features and stories, also with words from both', () => {

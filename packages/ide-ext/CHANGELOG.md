@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Spec board: the status below the title is now a colored pill, as in the metadata of a file.
+- Spec board: a click anywhere on the summary of an initiative, epic or feature now opens the full spec. The box around it shows only on hover. The top of the board has more space, and the metadata has colons, such as "Author: Ann".
+- Spec board: the folder items of a card are now at the right end, and the visuals are to the left of them. They share a line with "Blocked by" or the ID if there is room.
 - Spec board: a click on a card now shows the story in a sheet over the board. A click on its title or ID, which get an underline when you point at them, opens the full page as before. A click on a "Blocked by" ID on a card shows the blocking story in the sheet.
 - An HTML page in the visuals sheet or inside a spec now shows on a white background and can run its own scripts, as in the full page view. Before, such a page could look empty in the dark theme.
 - Spec board: a card without a status is now in the **Open** column. Before, it was in **Uncategorized**.

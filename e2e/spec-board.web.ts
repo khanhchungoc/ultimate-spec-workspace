@@ -527,6 +527,23 @@ test.describe('@web spec board', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     await expect(button).toBeFocused();
+    // A click on the text opens it too, but a selection of the text does not. The box shows only on hover.
+    const summary = about.locator('.sb-bp-summary');
+    await page.mouse.move(0, 0);
+    await expect(about).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await summary.hover();
+    await expect(about).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const text = (await summary.boundingBox())!;
+    await page.mouse.move(text.x + 2, text.y + text.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(text.x + 90, text.y + text.height / 2, { steps: 5 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => String(getSelection()))).not.toBe('');
+    await expect(sheet).toHaveCount(0);
+    await summary.click({ position: { x: 150, y: 8 } });
+    await expect(sheet).toContainText('Text of the story.');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp h1')).toContainText('All specs');
     await expect(about).toHaveCount(0);
