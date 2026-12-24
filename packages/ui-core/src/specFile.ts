@@ -521,6 +521,8 @@ export interface TaskRefs {
 }
 
 const TASK_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX~-])\]/;
+/** Kiro marks an optional task `[ ]*`. An open one is not work that is left. */
+const OPTIONAL_OPEN_RE = /\[ \]\*\s/;
 
 function readTasks(body: string): TaskRefs {
   const refs: TaskRefs = { story: new Map(), requirement: new Map() };
@@ -542,7 +544,7 @@ function readTasks(body: string): TaskRefs {
   for (const { raw, heading } of bodyLines(body)) {
     const task = TASK_RE.exec(raw);
     if (task || heading) end();
-    if (task) box = { state: task[1], story: new Set(), requirement: new Set() };
+    if (task && !OPTIONAL_OPEN_RE.test(raw)) box = { state: task[1], story: new Set(), requirement: new Set() };
     if (!box) continue;
     if (raw.includes('[US')) for (const match of raw.matchAll(/\[US(\d+)\]/g)) box.story.add(Number(match[1]));
     const list = /requirements?\s*:(.*)/i.exec(raw)?.[1];
@@ -559,7 +561,7 @@ function readChecklist(body: string): Boxes {
   const count = { checked: 0, boxes: 0 };
   for (const { raw } of bodyLines(body)) {
     const state = TASK_RE.exec(raw)?.[1];
-    if (state === undefined) continue;
+    if (state === undefined || OPTIONAL_OPEN_RE.test(raw)) continue;
     count.boxes++;
     if (state !== ' ') count.checked += state === 'x' || state === 'X' ? 1 : 0.5;
   }

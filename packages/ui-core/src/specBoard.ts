@@ -614,6 +614,37 @@ function aboutFeatureDoc(file: ParsedFile): About {
   };
 }
 
+/** The files of one Kiro spec folder. The first one that is there stands for the folder. */
+const KIRO_SPEC_RE = /(^|\/)\.kiro\/specs\/([^/]+\/)+(bugfix|requirements|design|tasks)\.md$/i;
+const KIRO_ORDER = ['bugfix', 'requirements', 'design', 'tasks'];
+
+/** A Kiro folder with no card yet, such as a bugfix or a spec that has only its design, is one feature. */
+function addKiroSpecs(files: readonly ParsedFile[], items: Map<string, SpecItem>, setup: SpecFolderSetup): void {
+  const folders = new Map<string, ParsedFile[]>();
+  for (const file of files) {
+    if (!KIRO_SPEC_RE.test(file.path) || !isKept(file.path, setup)) continue;
+    const folder = parentDir(file.path);
+    const list = folders.get(folder);
+    if (list) list.push(file);
+    else folders.set(folder, [file]);
+  }
+  const order = (file: ParsedFile): number => KIRO_ORDER.indexOf(stemOf(file.path).toLowerCase());
+  for (const [folder, list] of folders) {
+    if (list.some(({ path }) => items.has(path))) continue;
+    const main = list.sort((a, b) => order(a) - order(b))[0];
+    const about = aboutFeatureDoc(main);
+    // The first heading of the other files names the kind of file, not the spec.
+    if (stemOf(main.path).toLowerCase() !== 'requirements') about.title = main.fields.text('title') || baseName(folder);
+    const tasks = list.find((file) => stemOf(file.path).toLowerCase() === 'tasks');
+    const boxes = tasks && checklistOf(tasks);
+    if (boxes && boxes.boxes > 0 && (boxes.checked > 0 || !about.status)) about.status = checkboxStatus(boxes);
+    items.set(main.path, {
+      key: main.path, path: main.path, heading: null, level: 'feature', kind: null, ...about,
+      parent: null, parentReason: null, conflict: null, dependsOn: [], stages: null,
+    });
+  }
+}
+
 /** AI-DLC v2 keeps each piece of work in `intents/<date>-<name>/`. That folder is an epic. */
 const INTENT_RE = /^(.*?(?:^|\/)intents\/([^/]+))\//;
 const intentTitle = (name: string): string => name.replace(/^(\d{6}|\d{8}|\d{4}-\d\d-\d\d)-/, '');
@@ -783,6 +814,7 @@ export function* detectSpecsInSteps(
     if (items.has(path) || held.has(path)) continue;
     items.set(path, { key: path, path, level: 'feature', kind: null, ...aboutFeatureDoc(file), ...blank, dependsOn: [] });
   }
+  addKiroSpecs(others, items, setup);
 
   /** The `Epic:` label of items inside files. */
   const epicLabels = new Map<string, string>();

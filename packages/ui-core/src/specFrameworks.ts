@@ -43,6 +43,10 @@ interface ItemRule {
   takesPlans?: boolean;
   /** The checkboxes of a plan with the same date and topic (`joins`) belong to the item. */
   joins?: boolean;
+  /** Boxes with no tick give no status: the method does not tick them. */
+  unticked?: boolean;
+  /** The text must match too. */
+  content?: (body: string) => boolean;
   /** Fields that name the parent task and the milestone. An item with sub-items is a feature. */
   tree?: boolean;
   /** Only shown if the folder has another item. */
@@ -63,8 +67,14 @@ interface Framework {
   registry?: string;
   /** A file that lists phases. A phase without items is a card of its own. */
   roadmap?: RegExp;
+  /** A copy of the folder in a Git worktree gives no card. */
+  noCopies?: boolean;
 }
 
+const COPY_RE = /(^|\/)(\.claude\/)?\.?worktrees\//i;
+/** The header of a Superpowers plan, above the first section or code block. */
+const isSuperpowersPlan = (body: string): boolean =>
+  /^>.*REQUIRED SUB-SKILL.*superpowers:/m.test(body.split(/^(?:```|~~~|## )/m)[0]);
 const DATE_RE = /^\d{4}-\d\d-\d\d(-\d{4})?-/;
 /** 1.x and 2.x write `spec.md` and `tasks.md`, 3.x writes `plan.md`. */
 const AGENT_OS_RULES: readonly ItemRule[] = [
@@ -90,13 +100,26 @@ export const FRAMEWORKS: readonly Framework[] = [
   {
     // Superpowers
     root: 'docs/superpowers',
+    noCopies: true,
     silent: /^(specs|plans)\//i,
     rules: [
       {
         path: /^specs\/(?![^/]*-(results|report|review|notes)\.md$)(?<name>\d{4}-\d\d-\d\d-[^/]+)\.md$/i,
-        strip: /^\d{4}-\d\d-\d\d-|-design$/gi, suffix: /\s+design$/i, firstWord: true, takesPlans: true,
+        strip: /^\d{4}-\d\d-\d\d-|-design$/gi, suffix: /\s+design$/i, firstWord: true, takesPlans: true, unticked: true,
       },
-      { path: /^plans\/(?<name>\d{4}-\d\d-\d\d-[^/]+)\.md$/i, strip: /^\d{4}-\d\d-\d\d-|-(implementation-plan|implementation|plan)$/gi, joins: true, firstWord: true },
+      { path: /^plans\/(?<name>\d{4}-\d\d-\d\d-[^/]+)\.md$/i, strip: /^\d{4}-\d\d-\d\d-|-(implementation-plan|implementation|plan)$/gi, joins: true, firstWord: true, unticked: true },
+    ],
+  },
+  {
+    // Superpowers before version 5. Other tools use this folder too, so the plan header decides.
+    root: 'docs/plans',
+    noCopies: true,
+    rules: [
+      {
+        path: /^(?<name>\d{4}-\d\d-\d\d-[^/]+)\.md$/i,
+        strip: /^\d{4}-\d\d-\d\d-|-(implementation-plan|implementation|plan)$/gi, joins: true, firstWord: true, unticked: true,
+        content: isSuperpowersPlan,
+      },
     ],
   },
   {
@@ -292,7 +315,7 @@ function statusOf(hit: Hit, byPath: ReadonlyMap<string, ParsedFile>, column: Col
   }
   // Checked work says more than "Approved". Without any, the written status stays.
   if (count.checked > 0) return CHECKBOXES[count.checked === count.boxes ? 'all' : 'some'];
-  return label || (count.boxes > 0 ? CHECKBOXES.none : (rule.open ?? ''));
+  return label || (count.boxes > 0 && !rule.unticked ? CHECKBOXES.none : (rule.open ?? ''));
 }
 
 /** `- [~] **Track: x**`, or the old `## [~] Track: x`. */
@@ -364,7 +387,11 @@ function roadmapCards(file: ParsedFile, groups: ReadonlyMap<string, FrameworkIte
 
 const dayOf = (name: string): number => Date.parse(name.slice(0, 10)) / 86_400_000;
 
-/** Gives each plan to the spec with the same date and topic. A topic that only one spec has also counts, close in date. */
+/** The file name in the `**Spec:**` line of a plan. */
+const namedSpec = (file: ParsedFile): string =>
+  /^\*\*Spec:?\*\*:?.*?([^\s/\\`'"()<>[\]]+\.md)\b/im.exec(file.body)?.[1].toLowerCase() ?? '';
+
+/** Gives each plan to the spec that it names, else to the one with the same date and topic. A topic that only one spec has also counts, close in date. */
 function joinPlans(hits: Hit[]): Hit[] {
   if (!hits.some((hit) => hit.rule.joins)) return hits;
   const topic = (hit: Hit): string => `${hit.root}/${hit.groups.name!.replace(hit.rule.strip!, '').toLowerCase()}`;
@@ -377,6 +404,14 @@ function joinPlans(hits: Hit[]): Hit[] {
   }
   return hits.filter((hit) => {
     if (!hit.rule.joins) return true;
+    const name = namedSpec(hit.file);
+    const named = name
+      ? hits.find((spec) => spec.rule.takesPlans && spec.root === hit.root && spec.file.path.toLowerCase().endsWith(`/${name}`))
+      : undefined;
+    if (named) {
+      named.plans.push(hit.file);
+      return false;
+    }
     const specs = byTopic.get(topic(hit)) ?? [];
     const date = hit.groups.name!.slice(0, 10);
     const same = specs.find((spec) => spec.groups.name!.startsWith(date));
@@ -483,9 +518,10 @@ export function* readFrameworks(files: readonly ParsedFile[], column: Column): G
   let read = 0;
   for (const { file, framework, root, rest } of inside) {
     if (++read % STEP === 0) yield;
+    if (framework.noCopies && COPY_RE.test(file.path)) continue;
     for (const rule of framework.rules) {
       const match = rule.path.exec(rest);
-      if (!match || (rule.id && !rule.id.test(file.fields.text('id')))) continue;
+      if (!match || (rule.id && !rule.id.test(file.fields.text('id'))) || (rule.content && !rule.content(file.body))) continue;
       hits.push({ file, rule, root, groups: match.groups ?? {}, plans: [] });
       if (!rule.secondary) found.add(root);
       // A nested plan also owns the files of its phase folder.
