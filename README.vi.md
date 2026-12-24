@@ -167,9 +167,12 @@ Ngoài đặc tả, Ultimate Spec Explorer còn hiển thị:
 - tệp Mermaid (`.mmd`, `.mermaid`) và trang HTML;
 - hình ảnh và PDF;
 - tệp Word (`.docx`), theo từng trang như trong Word;
+- slide PowerPoint (`.pptx`);
 - bảng tính Excel (`.xlsx`) và tệp CSV / TSV;
 - email (`.eml`, `.msg`);
-- tệp văn bản, JSON, YAML và XML.
+- tệp văn bản, log, JSON, YAML, TOML, INI và XML;
+- JSON Lines (`.jsonl`, `.ndjson`) và JSON có chú thích (`.jsonc`);
+- kiểm thử Gherkin (`.feature`) và tệp SQL.
 
 Các loại khác sẽ mở bằng trình xem thông thường của trình soạn thảo.
 

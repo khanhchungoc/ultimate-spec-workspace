@@ -66,7 +66,8 @@ export const SPEC_SEARCH_EXTENSIONS: ReadonlySet<string> = new Set([
   '.md', '.markdown', '.mmd', '.mermaid', '.puml', '.plantuml',
   '.html', '.htm',
   '.txt', '.text', '.log', '.rst', '.adoc',
-  '.json', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
+  '.json', '.jsonl', '.ndjson', '.jsonc', '.yaml', '.yml', '.toml', '.ini', '.xml',
+  '.feature', '.sql',
   '.csv', '.tsv',
   '.eml',
 ]);
