@@ -96,6 +96,8 @@ import {
   type HtmlReviewMark,
   type HtmlReviewPick,
 } from '../diagrams/htmlPreview.ts';
+import { embedPageAssets } from '../diagrams/pageAssets.ts';
+import { bytesToBase64 } from '../base64.ts';
 import type { CodeFileView } from './codeFileView.ts';
 import { isGherkinBlock } from '../markdown/gherkin.ts';
 import {
@@ -3730,9 +3732,14 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeHtmlPage = mountHtmlPage(host, {
       path: relPath,
       html: currentText,
-      resolveAsset: adapter.getAssetUrl
-        ? (rel) => adapter.getAssetUrl!(rel, relPath).catch(() => null)
-        : undefined,
+      embedAssets:
+        adapter.readBinary && adapter.getFileInfo
+          ? (html) =>
+              embedPageAssets(html, {
+                size: async (rel) => (await adapter.getFileInfo!(rel, relPath)).size,
+                read: (rel) => adapter.readBinary!(rel, relPath),
+              })
+          : undefined,
       openInTextEditorLabel: inline ? 'View source' : 'Open in VS Code',
       sourceMode: inline ? 'inline' : 'external',
       renderSourceHtml: (text) => renderCodeBlockHtml(text, 'html'),
@@ -7458,15 +7465,6 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   const MAX_PASTED_IMAGE_BYTES = 50 * 1024 * 1024;
   const WARN_PASTED_IMAGE_BYTES = 10 * 1024 * 1024;
 
-  function uint8ToBase64(bytes: Uint8Array): string {
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-    return btoa(binary);
-  }
-
   function formatPastedImageFileName(image: ClipboardImagePayload): string {
     const extByMime: Record<string, string> = {
       'image/png': 'png',
@@ -7510,7 +7508,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
     const fileName = formatPastedImageFileName(image);
     try {
-      const relPath = await adapter.savePastedAsset(activePath, fileName, uint8ToBase64(image.bytes));
+      const relPath = await adapter.savePastedAsset(activePath, fileName, bytesToBase64(image.bytes));
       const safeAlt = (alt || 'image').replace(/[\[\]]/g, '').trim() || 'image';
       return `![${safeAlt}](${relPath})`;
     } catch (err) {
@@ -11349,12 +11347,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
   }
 
   async function blobToBase64(blob: Blob): Promise<string> {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(bin);
+    return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
   }
 
   async function copyReviewSnipImage(id: string) {

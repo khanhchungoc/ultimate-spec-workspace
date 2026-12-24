@@ -4605,6 +4605,7 @@ const UNLOADED_TAB_HTML =
   '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\';" />' +
   '<style>html,body{background:var(--vscode-editor-background);margin:0;}</style></head><body></body></html>';
 
+/** The preview frames inside this page get its security policy too: `style-src data:` is for the styles of HTML pages. */
 function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const v = String(Date.now());
   const jsUri = `${webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'ui-core.js'))}?v=${v}`;
@@ -4615,7 +4616,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline' data:; script-src ${webview.cspSource} 'nonce-${nonce}'; worker-src ${webview.cspSource} blob:; img-src ${webview.cspSource} data: blob:; frame-src 'self' data: blob:; font-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; connect-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ultimate Spec Explorer</title>
   <style>html,body{background:var(--vscode-editor-background);margin:0;}</style>
