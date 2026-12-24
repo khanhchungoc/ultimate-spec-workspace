@@ -131,13 +131,12 @@
 
 .sb-dots-item {
   appearance: none;
-  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-8);
   box-sizing: border-box;
   width: 100%;
-  padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--sb-level) * var(--space-12));
+  padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--sb-level) * var(--space-8));
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -150,17 +149,7 @@
   cursor: pointer;
 }
 
-/* The level of a heading: one line for each level above it, and stronger text for H1 and H2, like their bigger dots. */
-.sb-dots-item::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: calc(var(--space-8) + 3px);
-  width: calc(var(--sb-level) * var(--space-12));
-  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--sb-fg) 20%, transparent) 0 1px, transparent 1px var(--space-12));
-  pointer-events: none;
-}
-
+/* The level of a heading: a small indent, and stronger text for H1 and H2, like their bigger dots. */
 .sb-dots-item:is([data-depth="1"], [data-depth="2"]) { font-weight: var(--weight-semibold); }
 .sb-dots-item:is([data-depth="3"], [data-depth="4"]) { font-size: var(--text-xs); }
 
