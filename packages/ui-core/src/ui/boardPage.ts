@@ -63,6 +63,8 @@ export interface BoardPageHost {
   copyPath?(path: string): void;
   onSortChange(sort: SpecSort): void;
   onViewChange(view: SpecView): void;
+  /** Opens the window that groups statuses into columns. */
+  openColumns?(): void;
   /** Undefined: back to the first widths. */
   onWidthsChange?(widths: number[] | undefined): void;
   onStateChange?(state: BoardPageState): void;
@@ -567,6 +569,7 @@ function toolsHtml(data: BoardPageData, state: BoardPageState): string {
     `<span class="sb-bp-actions">${expandHtml(data, state)}</span>` +
     `<label class="sb-bp-find">${iconSvg('search', 14)}${hidden(SEARCH_LABEL)}<input type="search" data-bp-input="query" placeholder="${SEARCH_LABEL}" value="${escapeHtml(state.query)}" autocomplete="off"></label>` +
     `<label class="sb-bp-sort">Sort by <select class="sb-select" data-bp-input="sort">${options}</select></label>` +
+    `<button type="button" class="sb-btn" data-bp-columns aria-haspopup="dialog" title="Choose the column of each status">Columns</button>` +
     `<p class="sb-sr-only sb-bp-live" aria-live="polite">${countText(data, state)}</p>` +
     `</div>`
   );
@@ -730,7 +733,7 @@ export function createBoardPage(
     // A press on the summary box counts for its link, but not after the user selected text or beside a file in the list.
     const box = hit.closest('.sb-bp-files') || container.ownerDocument.getSelection?.()?.isCollapsed === false ? null : hit.closest('.sb-bp-about:not(.is-bare)');
     // A press on the empty space of a parent row counts for its arrow.
-    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-open],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand]') ??
+    const el = hit.closest<HTMLElement>('[data-bp-copy],[data-bp-open],[data-bp-peek],[data-bp-file],[data-bp-visuals],[data-bp-preview],[data-bp-scope],[data-bp-more],[data-bp-clear],[data-bp-all],[data-bp-view],[data-bp-toggle],[data-bp-row],[data-bp-expand],[data-bp-columns]') ??
       hit.closest('.sb-bp-row-head, .sb-bp-list tbody tr')?.querySelector('.sb-bp-twist:not(:disabled)') ??
       box?.querySelector<HTMLElement>('.sb-bp-read');
     if (!el) return;
@@ -768,6 +771,8 @@ export function createBoardPage(
       host.openPreview?.(preview);
     } else if (scope !== null) {
       host.openScope(scope);
+    } else if (el.getAttribute('data-bp-columns') !== null) {
+      host.openColumns?.();
     } else if (view) {
       if (view === current.view) return;
       current = { ...current, view };

@@ -1,6 +1,6 @@
 # Spec Board: initiatives, epics, features, and stories on one board
 
-Status: approved. Build steps 1 to 3 and the List view are done. The Overview tab, the folder picker, and the column setup are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
+Status: approved. Build steps 1 to 3 and the List view are done. The column setup is also done. The Overview tab and the folder picker are not built yet, so the page has a switch with **Board** (first open) and **List**. The last view is saved for each workspace. Mockup: [spec-board-mockup.html](spec-board-mockup.html)
 
 **Planned changes:** [spec-board-detection-plan.md](spec-board-detection-plan.md) has the decisions behind this design.
 
@@ -207,7 +207,8 @@ On the board, a result opens like this. In all other cases, the search does not 
 - **Columns** opens a window with Open, In progress, and Closed, and an **Uncategorized** area above them.
 - The user drags a status to another column. There are no menus or move buttons.
 - For keyboard use, the arrow keys move the selected status. For touch use, the user taps a status and then taps a column. The window needs no extra controls for this.
-- If a column has no statuses, the board hides it. If it has statuses but no stories in the selected item, the board shows it empty.
+- The board always shows the three columns, also when they are empty. A hidden column could hide specs from view.
+- **Reset to defaults** puts all statuses back into the default columns.
 - **Uncategorized** appears on the board only if a story needs it. New statuses go there, unless the default grouping knows them.
 - The setup is personal and applies to one workspace. It changes the board only, not the files.
 
@@ -343,9 +344,9 @@ Ignore letter case, spaces, hyphens, underscores, emoji, and text in brackets at
 
 | Column | Statuses |
 |---|---|
-| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned, Ready for Dev, Pending, Not Started |
-| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT, WIP, Built, Verified |
-| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete, Complete, Accepted, Shipped, Archived, Superseded, Dropped |
+| Open | Draft, Drafted, Refinement, Analysis, Proposed, Idea, Quality Gate Checked, To Do, New, Open, Backlog, Ready, Published, Approved, Signed-off, Selected for Development, Planned, Ready for Dev, Pending, Not Started, Drafting, Outline, Sketch, Discovery, Exploring, Waiting, RFC, Scheduled, Queued, Upcoming, Deferred, Postponed, On Ice, Icebox, Triage, Needs Triage, Needs Info, Awaiting Approval, Needs Approval, Triaged, Assigned, Reopened, Signed, Final, Finalized, Ratified, Adopted, Greenlit |
+| In progress | In Progress, Active, Doing, Started, Initiated, Committed, In Development, Implemented, Blocked, On Hold, In Review, Review, Code Review, Pending Code Review, Ready for QA, Ready for Test, In QA, Testing, In Test, UAT, WIP, Built, Verified, Progress, Working, Developing, Implementing, In Dev, Under Review, Reviewing, Peer Review, QA Review, Design Review, Ready for Review, Needs Review, Pending Review, Awaiting Review, Needs Changes, Changes Requested, Test, In Testing, QA, Validating, Verifying, Staging, Canary, Rolling Out, Hold, Paused, Snoozed, Fixed, Merged, Passed, Certified, Failed, Broken, Stalled, Stuck, At Risk |
+| Closed | Done, Resolved, Closed, Completed, Released, Deployed, Cancelled, Deprecated, Removed, Rejected, Won't Do, Duplicate, Obsolete, Complete, Accepted, Shipped, Archived, Superseded, Dropped, Live, GA, Launched, Delivered, Declined |
 
 - Put a card without a status in **Open**. The List tab shows "No status" for such a story. The story map on Home still shows it as "Other", because it claims nothing about a missing status.
 - Put all other statuses in **Uncategorized**.

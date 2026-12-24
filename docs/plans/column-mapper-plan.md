@@ -1,6 +1,6 @@
 # Plan: Column mapper (choose the column of each status)
 
-Status: **Proposed** (2026-12-24). Not started.
+Status: **Implemented** (2026-12-24).
 Related: [spec-board-spec.md](spec-board-spec.md) (Group statuses), [spec-board-mockup.html](spec-board-mockup.html) (working mockup, **Columns** button), [status-columns-from-colours-plan.md](status-columns-from-colours-plan.md) (better defaults).
 
 ## 1. Goal
@@ -9,15 +9,15 @@ A team can use status words that the app does not know, or can disagree with a d
 
 This plan builds the window that `spec-board-spec.md` already approves. It does not need the plan for better defaults. If both are approved, build the defaults first, because fewer statuses then need a manual move.
 
-## 2. What exists
+## 2. Parts
 
 | Part | State |
 |---|---|
 | Setting `specStatuses`, saved for each workspace in VS Code and in the browser | Done |
 | Board, List, sidebar icons, progress counts, "Blocked by", and story map use the setting | Done |
 | Refresh after the setting changes | Done |
-| Window to change the setting | **Missing** |
-| Check of the saved values | **Missing** |
+| Window to change the setting | Done |
+| Check of the saved values | Done |
 
 ## 3. User experience
 
@@ -65,7 +65,6 @@ Items without a status stay in Open. The window does not list them.
 - A mapping shared with the team through a file in the repo.
 - A different mapping for each epic or folder.
 
-## 8. Decision for the user
+## 8. Decision
 
-**Empty columns:** `spec-board-spec.md` says that the board hides a column without statuses. The app shows all three columns today.
-Recommendation: keep all three visible, because a fixed layout is easier to read. If you agree, change that line in the spec in step 4.
+**Empty columns (2026-12-24):** The board always shows all three columns. A hidden column could hide specs from view, which is dangerous. The window also lists the statuses of all specs, even if the board shows only one folder.

@@ -809,6 +809,48 @@ test.describe('@web spec board', () => {
     expect(errors).toEqual([]);
   });
 
+  test('Columns: move a status by drag, save it, keep it after a reload, and reset it', async ({ page }) => {
+    await openFolder(page, SPECS);
+    await allSpecs(page).click();
+    const epicRow = page.locator('.sb-tree-item[data-spec-key="epics/room-booking/room-booking.epic.md"]');
+    await expect(epicRow).toHaveAttribute('title', /5 of 30 closed/);
+    await expect(page.locator('[data-bp-col="none"]').first()).toBeAttached();
+
+    const button = page.getByRole('button', { name: 'Columns', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Columns' });
+    const waiting = dialog.locator('[data-status="waitingforbob"]');
+    const inColumn = (column: string) => dialog.locator(`[data-column="${column}"] [data-status="waitingforbob"]`);
+
+    // Cancel changes nothing.
+    await button.click();
+    await expect(waiting).toHaveText('Waiting for Bob (2)');
+    await waiting.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(inColumn('open')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(page.locator('[data-bp-col="none"]').first()).toBeAttached();
+
+    await button.click();
+    await waiting.dragTo(dialog.locator('[data-column="closed"]'));
+    await expect(inColumn('closed')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('[data-bp-col="none"]')).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(epicRow).toHaveAttribute('title', /6 of 30 closed/);
+
+    await page.reload();
+    await allSpecs(page).click();
+    await expect(epicRow).toHaveAttribute('title', /6 of 30 closed/);
+    await button.click();
+    await expect(inColumn('closed')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Reset to defaults' }).click();
+    await expect(inColumn('none')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(epicRow).toHaveAttribute('title', /5 of 30 closed/);
+  });
+
   test('sidebar, board, search, and Back', async ({ page }) => {
     await openFolder(page, SPECS);
     const homeBoard = page.getByRole('button', { name: 'Open board' });

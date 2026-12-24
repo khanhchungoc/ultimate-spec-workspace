@@ -8465,6 +8465,126 @@ button.sb-levels-arrow:focus-visible {
   cursor: default;
 }
 
+/* Window that asks for the column of each status: the columns scroll, the buttons stay. */
+.sb-columns {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: 100%;
+  container: sb-columns / inline-size;
+}
+
+.sb-columns > .sb-dialog-hint {
+  margin: var(--space-4) 0 0;
+}
+
+.sb-columns-areas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--space-8);
+  min-height: 0;
+  margin-top: var(--space-8);
+  overflow: auto;
+}
+
+.sb-columns-col {
+  padding: var(--space-8);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-sm);
+}
+
+.sb-columns-col[data-column='none'] {
+  grid-column: 1 / -1;
+}
+
+.sb-columns-col[data-over='true'] {
+  background: var(--sb-action-hover);
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -2px;
+}
+
+.sb-columns-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.sb-columns-title [data-spec-tone] {
+  display: inline-flex;
+}
+
+.sb-columns-col > .sb-dialog-hint {
+  margin: 0;
+}
+
+.sb-columns-col > .sb-dialog-hint[hidden] {
+  display: none;
+}
+
+.sb-columns-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sb-columns-col[data-column='none'] > .sb-columns-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.sb-columns-status {
+  min-width: 0;
+  min-height: 28px;
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--sb-accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-secondary-bg);
+  color: var(--sb-secondary-fg);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: grab;
+}
+
+.sb-columns-status:hover {
+  background: var(--sb-secondary-hover);
+}
+
+.sb-columns-status[aria-pressed='true'] {
+  border-color: var(--sb-accent);
+  background: var(--sb-on-bg);
+  color: var(--sb-fg);
+  box-shadow: inset 0 0 0 1px var(--sb-accent);
+}
+
+.sb-columns-status:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .sb-columns-status[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+.sb-columns-reset {
+  margin-right: auto;
+}
+
+/* In a narrow sidebar, the columns stack. */
+@container sb-columns (max-width: 420px) {
+  .sb-columns-areas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sb-dialog-options {
   display: flex;
   flex-direction: column;

@@ -133,6 +133,19 @@ test('checkboxes give a status only to a story without one', () => {
   assert.equal(statusOf('- [x] a', 'epics/a.md'), '');
 });
 
+test('a written "Merged" wins over checked task boxes of a framework', () => {
+  const proposal = 'openspec/changes/add-cart/proposal.md';
+  const items = detect({ [proposal]: '# Add a cart\nStatus: Merged\n', 'openspec/changes/add-cart/tasks.md': '- [x] a\n- [x] b\n' });
+  assert.equal(items[proposal].status, 'Merged');
+  assert.equal(columnOf(items[proposal].status), 'progress');
+});
+
+test('a folder with the name of a newer status word is still an item', () => {
+  const items = detect({ 'features/discovery/index.md': '---\nid: FT-1\n---\n# Discovery\n', 'features/done/old.md': '---\nid: FT-2\n---\n# Old\n' });
+  assert.equal(items['features/discovery/index.md']?.level, 'feature');
+  assert.equal(items['features/done/old.md'].status, 'done');
+});
+
 test('emoji and text in brackets at the end do not change a status', () => {
   assert.equal(columnOf('✅ Done (2026-01-01)'), 'closed');
   assert.equal(columnOf('ready-for-dev'), 'open');

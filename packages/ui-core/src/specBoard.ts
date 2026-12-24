@@ -9,6 +9,7 @@ import {
   own, parseSpecs, realValue, stemOf, tableRows, tasksOf, words,
 } from './specFile.ts';
 import { readFrameworks } from './specFrameworks.ts';
+import { statusKey, statusText } from './specStatus.ts';
 import type { FrameworkItem } from './specFrameworks.ts';
 import type { BodyLink, Boxes, HeadingItem, Label, ParsedFile, SpecCache, SpecFile, SpecLevel } from './specFile.ts';
 import { baseName, parentDir } from './ui/fileManage.ts';
@@ -104,7 +105,7 @@ function foldersUp(folder: string): string[] {
 
 /** A folder such as `stories/done/` gives a status to its files. */
 const isStatusFolder = (folder: string): boolean =>
-  DEFAULT_COLUMN.has(statusKey(baseName(folder))) && folderLevel(parentDir(folder)) !== undefined;
+  FOLDER_STATUSES.has(statusKey(baseName(folder))) && folderLevel(parentDir(folder)) !== undefined;
 
 /** The type field of a file. `kind` has other meanings too, so it counts only with a known value. */
 export function typeOf(file: ParsedFile): string {
@@ -1045,14 +1046,6 @@ export function commonFolder(items: readonly SpecItem[]): string {
 export const BOARD_COLUMNS = ['open', 'progress', 'closed'] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 
-/** `To Do`, `to-do` and `TODO` are the same status. */
-export function statusKey(status: string): string {
-  // `✅ Done (2026-01-01)` is `done`.
-  const text = status.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').trim();
-  const open = /[)\]]$/.test(text) ? Math.max(text.lastIndexOf('('), text.lastIndexOf('[')) : -1;
-  return (open > 0 ? text.slice(0, open) : text).toLowerCase().replace(/[\s_'’-]+/g, '');
-}
-
 const DEFAULT_STATUSES: Readonly<Record<BoardColumn, readonly string[]>> = {
   open: [
     'Draft', 'Drafted', 'Refinement', 'Analysis', 'Proposed', 'Idea', 'Quality Gate Checked', 'To Do', 'New', 'Open',
@@ -1069,18 +1062,73 @@ const DEFAULT_STATUSES: Readonly<Record<BoardColumn, readonly string[]>> = {
     'Rejected', "Won't Do", 'Duplicate', 'Obsolete', 'Complete', 'Accepted', 'Shipped', 'Archived', 'Superseded', 'Dropped',
   ],
 };
-const DEFAULT_COLUMN = new Map(
-  BOARD_COLUMNS.flatMap((column) => DEFAULT_STATUSES[column].map((status) => [statusKey(status), column] as const))
-);
+/** These count as a status only inside a file. As a folder name, such as `features/discovery/`, they can be the name of an item. */
+const MORE_STATUSES: Readonly<Record<BoardColumn, readonly string[]>> = {
+  open: [
+    'Drafting', 'Outline', 'Sketch', 'Discovery', 'Exploring', 'Waiting', 'RFC', 'Scheduled', 'Queued', 'Upcoming',
+    'Deferred', 'Postponed', 'On Ice', 'Icebox', 'Triage', 'Needs Triage', 'Needs Info', 'Awaiting Approval',
+    'Needs Approval', 'Triaged', 'Assigned', 'Reopened', 'Signed', 'Final', 'Finalized', 'Ratified', 'Adopted', 'Greenlit',
+  ],
+  progress: [
+    'Progress', 'Working', 'Developing', 'Implementing', 'In Dev', 'Under Review', 'Reviewing', 'Peer Review', 'QA Review',
+    'Design Review', 'Ready for Review', 'Needs Review', 'Pending Review', 'Awaiting Review', 'Needs Changes',
+    'Changes Requested', 'Test', 'In Testing', 'QA', 'Validating', 'Verifying', 'Staging', 'Canary', 'Rolling Out',
+    'Hold', 'Paused', 'Snoozed', 'Fixed', 'Merged', 'Passed', 'Certified', 'Failed', 'Broken', 'Stalled', 'Stuck', 'At Risk',
+  ],
+  closed: ['Live', 'GA', 'Launched', 'Delivered', 'Declined'],
+};
+const byKey = (statuses: typeof DEFAULT_STATUSES): [string, BoardColumn][] =>
+  BOARD_COLUMNS.flatMap((column) => statuses[column].map((status): [string, BoardColumn] => [statusKey(status), column]));
+const FOLDER_STATUSES = new Set(byKey(DEFAULT_STATUSES).map(([key]) => key));
+const DEFAULT_COLUMN = new Map([...byKey(DEFAULT_STATUSES), ...byKey(MORE_STATUSES)]);
 
 /** The user's own grouping: status key to column, or null for Uncategorized. */
 export type StatusSetup = Readonly<Record<string, BoardColumn | null>>;
 
+/** A saved setting can be corrupt, so nothing in it is trusted. */
+const isSetup = (setup: unknown): setup is StatusSetup => typeof setup === 'object' && setup !== null && !Array.isArray(setup);
+const isColumn = (value: unknown): value is BoardColumn | null => value === null || BOARD_COLUMNS.includes(value as BoardColumn);
+
+function columnOfKey(key: string, setup: StatusSetup): BoardColumn | null {
+  const saved = isSetup(setup) && Object.hasOwn(setup, key) ? setup[key] : undefined;
+  return isColumn(saved) ? saved : (DEFAULT_COLUMN.get(key) ?? null);
+}
+
 /** Null means Uncategorized. A status the user never moved follows the default groups. Without a status, no work has started, so the column is Open. */
 export function columnOf(status: string, setup: StatusSetup = {}): BoardColumn | null {
-  if (!status.trim()) return 'open';
-  const key = statusKey(status);
-  return Object.hasOwn(setup, key) ? setup[key] : (DEFAULT_COLUMN.get(key) ?? null);
+  return status.trim() ? columnOfKey(statusKey(status), setup) : 'open';
+}
+
+/** One status of the workspace, for the window that groups statuses. */
+export interface StatusRow { key: string; label: string; count: number; column: BoardColumn | null; /** The column without the user's own choice. */ fallback: BoardColumn | null }
+
+export function statusRows(items: Iterable<SpecItem>, setup: StatusSetup = {}): StatusRow[] {
+  /** Status key to each spelling and its number of items. */
+  const found = new Map<string, Map<string, number>>();
+  for (const { status } of items) {
+    if (!status.trim()) continue;
+    const key = statusKey(status);
+    const label = statusText(status) || status.trim();
+    let labels = found.get(key);
+    if (!labels) found.set(key, (labels = new Map()));
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+  }
+  return Array.from(found, ([key, labels]) => ({
+    key,
+    // The most frequent spelling. On a tie, the first one.
+    label: [...labels].reduce((best, next) => (next[1] > best[1] ? next : best))[0],
+    count: [...labels.values()].reduce((sum, count) => sum + count, 0),
+    column: columnOfKey(key, setup),
+    fallback: columnOfKey(key, {}),
+  })).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
+}
+
+/** The smallest setting for these choices. */
+export function mergeStatuses(saved: StatusSetup | undefined, choices: StatusSetup, reset = false): StatusSetup {
+  const all = { ...(!reset && isSetup(saved) ? saved : {}), ...(isSetup(choices) ? choices : {}) };
+  return Object.fromEntries(
+    Object.entries(all).filter(([key, column]) => isColumn(column) && column !== (DEFAULT_COLUMN.get(key) ?? null))
+  );
 }
 
 /**

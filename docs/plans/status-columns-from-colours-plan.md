@@ -1,6 +1,6 @@
 # Plan: Better default columns from the status colours
 
-Status: **Proposed** (2026-12-24). Not started.
+Status: **Implemented** (2026-12-24). Section 1 describes the app before this change.
 Related: [spec-board-spec.md](spec-board-spec.md) (Step 3: Group statuses into columns), [column-mapper-plan.md](column-mapper-plan.md) (the window to change columns).
 
 ## 1. Result of the check
@@ -57,13 +57,14 @@ No word moves from its present column. The colours stay the same.
 
 - **Blocked marks:** A story in In progress shows "Blocked by" if its dependency is open. Some stories that leave Uncategorized can now show this mark. A dependency in Closed no longer blocks.
 - **Progress counts and the story map on Home:** Both use the same columns, so their numbers can change.
-- **Spec frameworks:** For framework files such as Spec Kit, checked task boxes set the status, unless the written status is already In progress or Closed. A file with `Merged` and all boxes checked shows as Done today. With the new words, it shows as In progress, because the written status then wins. Add a test for this case.
+- **Spec frameworks:** For framework files such as OpenSpec, checked task boxes set the status, unless the written status is already In progress or Closed. A file with `Merged` and all boxes checked shows as Done today. With the new words, it shows as In progress, because the written status then wins. Add a test for this case.
+- **Status folders:** A folder such as `stories/done/` gives its files a status. The new words do not do this. Otherwise a feature in `features/discovery/index.md` would disappear from the board.
 - **Saved choices:** A saved choice in `specStatuses` still wins over the default.
 
 ## 4. Steps
 
 1. Move `statusKey` to the shared file, and use it for the board and the colours.
-2. Add the words to `DEFAULT_STATUSES`.
+2. Add the words to a second list, `MORE_STATUSES`, which the folder rule does not use.
 3. Update the default groups in `spec-board-spec.md`.
 
 ## 5. Tests
