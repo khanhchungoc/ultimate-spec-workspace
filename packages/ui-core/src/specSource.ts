@@ -5,6 +5,8 @@ import type { ParsedFile } from './specFile.ts';
 
 /** Files per request, so one answer never gets huge. */
 const BATCH = 200;
+/** Requests at the same time: the next files are read while the page parses the last ones. */
+const AHEAD = 3;
 /** Milliseconds of detection before the page gets a turn. */
 const SLICE = 25;
 
@@ -72,10 +74,21 @@ export function createSpecSource(
     for (const path of texts.keys()) if (!wanted.has(path)) texts.delete(path);
     for (const path of parsed.keys()) if (!wanted.has(path)) parsed.delete(path);
     const missing = [...wanted].filter((path) => !texts.has(path));
-    for (let i = 0; i < missing.length; i += BATCH) {
-      const batch = missing.slice(i, i + BATCH);
-      const asked = drops;
-      const found = new Map((await read(batch)).map((file) => [file.path, file.text]));
+    const reads: { batch: string[]; asked: number; answer: Promise<SpecFile[]> }[] = [];
+    let next = 0;
+    const readNext = (): void => {
+      if (next >= missing.length) return;
+      const batch = missing.slice(next, (next += BATCH));
+      const answer = read(batch);
+      // An error is for the `await` below, also if an earlier request fails first.
+      answer.catch(() => undefined);
+      reads.push({ batch, asked: drops, answer });
+    };
+    for (let i = 0; i < AHEAD; i++) readNext();
+    for (let one = reads.shift(); one; one = reads.shift()) {
+      const { batch, asked, answer } = one;
+      const found = new Map((await answer).map((file) => [file.path, file.text]));
+      readNext();
       const fresh: SpecFile[] = [];
       for (const path of batch) {
         if (droppedAll > asked || (dropped.get(path) ?? 0) > asked) continue;

@@ -1744,7 +1744,7 @@ test('a workspace without specs shows the section, open and content-high, with S
   assert.equal(h.section.classes.has('is-collapsed'), false);
   const status = h.section.querySelector('.sb-fb-specs-status')!;
   assert.match(status.innerHTML, /No specs found.*Set up specs…/);
-  for (const part of ['.sb-fb-specs-bar', '.sb-fb-specs-list', '.sb-fb-specs-find']) {
+  for (const part of ['.sb-fb-specs-bar', '.sb-fb-specs-list', '.sb-fb-specs-full']) {
     assert.equal(h.section.querySelector(part)!.hidden, true, part);
   }
   assert.ok(!h.section.style.height, 'only as high as its content');
@@ -1781,9 +1781,13 @@ test('the section is open below the files; a row opens a board, the arrow a bran
   assert.equal(h.row('cart/s.us.md'), null, 'branches start closed');
   h.click(epic());
   assert.equal(h.row('cart/s.us.md'), null, 'the row does not open the branch');
+  h.click(epic().querySelector('.sb-tree-type-icon')!);
+  assert.ok(h.row('cart/s.us.md'), 'the icon opens the branch');
+  h.click(epic());
+  h.click(epic().querySelector('.sb-tree-chevron')!);
   h.click(epic().querySelector('.sb-tree-chevron')!);
   h.click(h.row('cart/s.us.md')!);
-  assert.deepEqual(h.calls, ['board cart/a.epic.md', 'open cart/s.us.md in board tab']);
+  assert.deepEqual(h.calls, ['board cart/a.epic.md', 'board cart/a.epic.md', 'open cart/s.us.md in board tab']);
 
   h.browser.setActivePath('cart/s.us.md');
   assert.ok(h.row('cart/s.us.md')!.classes.has('active'));
@@ -2009,25 +2013,39 @@ test('the section can take all of the list, saves that as "full", and stays full
   const half = height();
   const bar = h.section.querySelector('.sb-fb-specs-bar')!;
   assert.equal(root.classes.has('is-list-squeezed'), false);
+  const filesBar = h.root.querySelector('.sb-fb-files-bar')!;
+  const button = h.section.querySelector('.sb-fb-specs-full')!;
+  assert.equal(filesBar.hidden, true);
+  // Dragged over the whole list: the same as the button.
   for (let i = 0; i < 40; i++) bar.fire('keydown', { key: 'ArrowUp' });
-  const full = height();
-  assert.equal(bar.getAttribute('aria-valuemax'), String(full));
-  assert.equal(bar.getAttribute('aria-valuenow'), String(full));
-  assert.ok(full > half);
   assert.equal(h.state().specsHeight, 100_000);
-  assert.ok(root.classes.has('is-list-squeezed'));
+  assert.ok(root.classes.has('is-files-folded'));
+  assert.equal(filesBar.hidden, false);
+  assert.equal(bar.hidden, true);
+  assert.equal(button.title, 'Show files');
 
   const again = specsBrowser(specFiles, specTexts, { state: h.state() });
-  (again.root as unknown as { clientHeight: number }).clientHeight = root.clientHeight + 300;
   await again.browser.reload();
   await settle();
-  assert.equal(parseInt(again.section.style.height, 10), full + 300);
+  assert.equal(again.root.querySelector('.sb-fb-files-bar')!.hidden, false, 'stays after a restart');
 
-  // One step down leaves a row, and that height is kept as a number.
+  filesBar.fire('click');
+  assert.equal(filesBar.hidden, true);
+  assert.equal(root.classes.has('is-files-folded'), false);
+  assert.ok(height() > 0 && height() < 100_000);
+
+  // The button returns to the height from before.
   bar.fire('keydown', { key: 'ArrowDown' });
-  assert.equal(height(), full - 24);
-  assert.equal(h.state().specsHeight, full - 24);
-  assert.equal(root.classes.has('is-list-squeezed'), false);
+  const own = height();
+  assert.ok(own <= half);
+  button.fire('click');
+  assert.equal(filesBar.hidden, false);
+  button.fire('click');
+  assert.equal(height(), own);
+  assert.equal(h.state().specsHeight, own);
+
+  // A folded section gives the room back to the files.
+  button.fire('click');
   h.section.querySelector('.sb-fb-specs-toggle')!.fire('click');
-  assert.equal(root.classes.has('is-list-squeezed'), false);
+  assert.equal(filesBar.hidden, true);
 });

@@ -6,8 +6,8 @@
 import type { FileTreeNode } from '../adapter.ts';
 import { escapeHtml } from '../markdown/escapeHtml.ts';
 import { columnOf, folderLevel, type SpecItem, type SpecLevel, type StatusSetup } from '../specBoard.ts';
-import { ALL_SPECS, matchesSpec, type SpecModel, type SpecNode } from '../specView.ts';
-import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, type IconName } from './icons.ts';
+import { ALL_SPECS, type SpecModel, type SpecNode } from '../specView.ts';
+import { TREE_ICON, TREE_SPACER_HTML, iconSvg, treeChevronHtml, treeFileIconHtml, type IconName } from './icons.ts';
 import { baseName, parentDir } from './fileManage.ts';
 
 export interface SpecRow {
@@ -23,6 +23,8 @@ export interface SpecRow {
   icon: { name: IconName; tone: string; label: string };
   /** Hint: the full ID, the status, and how many stories below are closed. */
   title: string;
+  /** A file or folder that belongs to a story. It is no spec itself. */
+  file?: true;
 }
 
 export type SpecTreeNode = FileTreeNode & { spec: SpecRow };
@@ -45,16 +47,43 @@ const levelIcon = (level: SpecLevel): SpecRow['icon'] => ({ name: `spec-${level}
 export const specItemIcon = (item: SpecItem, statuses: StatusSetup): SpecRow['icon'] =>
   item.level === 'story' ? STATES[columnOf(item.status, statuses) ?? 'none'] : levelIcon(item.level);
 
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare;
+
+/** The files of a story as rows, folders first. `files` are all below `folder`. */
+function fileRows(folder: string, files: readonly string[], parentPath: string): SpecTreeNode[] {
+  const inside = new Map<string, string[]>();
+  for (const file of files) {
+    const [name, ...rest] = file.slice(folder.length + 1).split('/');
+    if (!inside.has(name)) inside.set(name, []);
+    if (rest.length > 0) inside.get(name)!.push(file);
+  }
+  const isDir = (name: string): boolean => inside.get(name)!.length > 0;
+  return [...inside.keys()]
+    .sort((a, b) => Number(isDir(b)) - Number(isDir(a)) || byName(a, b))
+    .map((name) => {
+      const target = { path: `${folder}/${name}`, isDir: isDir(name) };
+      const path = `${parentPath}/${encodeURIComponent(name)}`;
+      return {
+        name,
+        path,
+        kind: target.isDir ? 'dir' : 'file',
+        ...(target.isDir ? { children: fileRows(target.path, inside.get(name)!, path) } : {}),
+        spec: { key: target.path, level: null, id: '', target, heading: null, icon: { name: 'files', tone: 'group', label: '' }, title: target.path, file: true },
+      };
+    });
+}
+
 /**
  * A row's path is the path of its parent row plus its own part. Opening, closing, the filter and
  * the saved open folders then work as they do for folders.
  */
-export function buildSpecTree(model: SpecModel): SpecTreeNode[] {
+export function buildSpecTree(model: SpecModel, files: StoryFiles = new Map()): SpecTreeNode[] {
   const row = (node: SpecNode, parentPath: string): SpecTreeNode => {
     const { item } = node;
     const path = `${parentPath}/${encodeURIComponent(node.key)}`;
     const isStory = item?.level === 'story';
-    const children = node.key === ALL_SPECS ? [] : node.children.map((child) => row(child, path));
+    const own = files.get(node.key);
+    const children = node.key === ALL_SPECS ? [] : [...node.children.map((child) => row(child, path)), ...(own ? fileRows(own.folder, own.files, path) : [])];
     return {
       name: node.title,
       path,
@@ -89,14 +118,6 @@ export function findSpecRows(nodes: readonly SpecTreeNode[], matches: (row: Spec
   ]);
 }
 
-/** Filter score for a spec row: it matches by ID and title, not by its path. */
-export function specFilterScore(model: SpecModel, query: string): (node: FileTreeNode) => number | null {
-  return (node) => {
-    const item = model.items.get((node as SpecTreeNode).spec.key);
-    return item && matchesSpec(item, query) ? 1 : null;
-  };
-}
-
 export function specIconHtml(icon: SpecRow['icon']): string {
   const label = icon.label ? `<span class="sb-sr-only">${icon.label}: </span>` : '';
   return `<span class="sb-tree-type-icon sb-tree-spec-icon" data-spec-tone="${icon.tone}" aria-hidden="true">${iconSvg(icon.name, TREE_ICON)}</span>${label}`;
@@ -105,7 +126,12 @@ export function specIconHtml(icon: SpecRow['icon']): string {
 /** What stands before the title: the arrow, the icon and the ID. */
 export function specRowLeadHtml(spec: SpecRow, expanded: boolean | null): string {
   const id = spec.id ? `<span class="sb-tree-spec-id">${escapeHtml(spec.id)}</span>` : '';
-  return `${expanded === null ? TREE_SPACER_HTML : treeChevronHtml(expanded)}${specIconHtml(spec.icon)}${id}`;
+  const icon = !spec.file || !spec.target
+    ? specIconHtml(spec.icon)
+    : spec.target.isDir
+      ? `<span class="sb-tree-type-icon sb-tree-folder-icon" aria-hidden="true">${iconSvg(expanded ? 'folder-open' : 'folder', TREE_ICON)}</span>`
+      : treeFileIconHtml(spec.target.path);
+  return `${expanded === null ? TREE_SPACER_HTML : treeChevronHtml(expanded)}${icon}${id}`;
 }
 
 export function specRowAttrs(spec: SpecRow): string {
@@ -113,7 +139,7 @@ export function specRowAttrs(spec: SpecRow): string {
     ? ` data-spec-path="${escapeHtml(spec.target.path)}"${spec.target.isDir ? ' data-spec-dir="1"' : ''}`
     : '';
   const heading = spec.heading ? ` data-spec-heading="${escapeHtml(spec.heading)}"` : '';
-  return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${target}${heading}`;
+  return ` data-spec-key="${escapeHtml(spec.key)}"${spec.level === 'story' ? ' data-spec-story="1"' : ''}${spec.file ? ' data-spec-file="1"' : ''}${target}${heading}`;
 }
 
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -136,4 +162,38 @@ export function specFolders(items: Iterable<SpecItem>): Map<string, SpecItem> {
     if (named && folderLevel(folder) === undefined && !folders.has(folder)) folders.set(folder, item);
   }
   return folders;
+}
+
+/** The other files in the own folder of a story, by the key of the story. */
+export type StoryFiles = ReadonlyMap<string, { folder: string; files: string[] }>;
+
+/**
+ * Finds what belongs to each story that is a folder: its files and those of its subfolders, without the story
+ * itself and other specs. A folder with another spec directly in it is a group, not the folder of one story.
+ */
+export function storyFiles(items: readonly SpecItem[], paths: Iterable<string>): StoryFiles {
+  const specs = new Set(items.flatMap((item) => item.path ?? []));
+  const specsIn = new Map<string, number>();
+  for (const path of specs) specsIn.set(parentDir(path), (specsIn.get(parentDir(path)) ?? 0) + 1);
+  const storyOf = new Map<string, string>();
+  for (const [folder, item] of specFolders(items)) {
+    if (item.level === 'story' && (specsIn.get(folder) ?? 0) <= (item.path ? 1 : 0)) storyOf.set(folder, item.key);
+  }
+  const found = new Map<string, { folder: string; files: string[] }>();
+  if (storyOf.size === 0) return found;
+  for (const path of paths) {
+    if (specs.has(path)) continue;
+    for (let folder = parentDir(path); folder; folder = parentDir(folder)) {
+      const key = storyOf.get(folder);
+      if (key === undefined) continue;
+      // Hidden files, such as `.DS_Store`.
+      if (path.slice(folder.length).includes('/.')) break;
+      const own = found.get(key);
+      if (own) own.files.push(path);
+      else found.set(key, { folder, files: [path] });
+      break;
+    }
+  }
+  for (const own of found.values()) own.files.sort(byName);
+  return found;
 }

@@ -14,7 +14,7 @@ function item(key: string, extra: Partial<SpecItem> = {}): SpecItem {
 const epic = item('loans/epic.md', { level: 'epic', id: 'EP-1', title: 'Book loans' });
 const data = (items: SpecItem[], scope = ALL_SPECS): BoardPageData => ({ model: buildSpecModel(items), scope, sort: 'id', view: 'board' });
 const render = (d: BoardPageData, state: Partial<BoardPageState> = {}): string =>
-  renderBoardPageHtml(d, { query: '', parents: '', shown: {}, expanded: [], rows: {}, ...state });
+  renderBoardPageHtml(d, { query: '', parents: '', shown: {}, expanded: [], rows: {}, before: {}, ...state });
 const count = (html: string, part: string): number => html.split(part).length - 1;
 
 test('hostile text is escaped in content and attributes', () => {
@@ -297,9 +297,9 @@ test('controller: search, open, more, sort, scope change', () => {
 
   dom.type('input', 'query', 'Title');
   page.update({ ...d, sort: 'title' });
-  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: { open: 30 }, expanded: [], rows: {}, scrollTop: 40 });
+  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: { open: 30 }, expanded: [], rows: {}, before: {}, scrollTop: 40 });
   page.update(all);
-  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: {}, expanded: [], rows: {}, scrollTop: 0 });
+  assert.deepEqual(page.getState(), { query: 'Title', parents: '', shown: {}, expanded: [], rows: {}, before: {}, scrollTop: 0 });
   // Board rows: the first row starts open if no row has work in progress.
   dom.type('input', 'query', '');
   const cards = () => count(dom.parts.get('.sb-bp-results')!.innerHTML, '<article');
@@ -324,9 +324,9 @@ test('controller: search, open, more, sort, scope change', () => {
   assert.equal(rows(), 18);
   dom.click({ 'data-bp-toggle': epic.key });
   assert.equal(rows(), 2);
-  dom.click({ 'data-bp-expand': 'all' });
+  dom.click({ 'data-bp-expand': '' });
   assert.deepEqual(page.getState().expanded, [epic.key]);
-  dom.click({ 'data-bp-expand': 'none' });
+  dom.click({ 'data-bp-expand': '' });
   assert.equal(rows(), 2);
 
   page.destroy();
@@ -400,4 +400,46 @@ test('the sort by last update shows only if the times can be read', () => {
   const d = data([epic, item('a.md', { parent: epic.key })]);
   assert.equal(render(d).includes('Last updated'), false);
   assert.ok(render({ ...d, times: new Map() }).includes('Last updated'));
+});
+
+test('one button: collapse all, back to what was open, then expand all, in both views', () => {
+  const two = item('two/epic.md', { level: 'epic', id: 'EP-2', title: 'Two' });
+  const d = data([epic, two, item('a.md', { parent: epic.key }), item('b.md', { parent: two.key })]);
+  for (const view of ['board', 'list'] as const) {
+    const dom = fakeContainer();
+    const page = createBoardPage(dom.element as unknown as HTMLElement, { ...d, view }, { openFile() {}, openVisuals() {}, openScope() {}, onSortChange() {}, onViewChange() {} }, { expanded: [epic.key], rows: { [epic.key]: true, [two.key]: false } });
+    const open = () => {
+      const state = page.getState();
+      return view === 'list' ? [...state.expanded] : Object.keys(state.rows).filter((key) => state.rows[key]);
+    };
+    const label = () => /title="([^"]*)"/.exec(dom.parts.get('.sb-bp-actions')!.innerHTML)?.[1];
+    const press = () => dom.click({ 'data-bp-expand': '' });
+    press();
+    assert.deepEqual(open(), [], view);
+    assert.equal(label(), 'Expand the rows that were open before');
+    press();
+    assert.deepEqual(open(), [epic.key], view);
+    assert.equal(label(), 'Expand all');
+    press();
+    assert.deepEqual(open(), [epic.key, two.key], view);
+    assert.equal(label(), 'Collapse all');
+    press();
+    press();
+    assert.deepEqual(open(), [epic.key], `${view}: a full list does not replace the earlier choice`);
+    page.destroy();
+  }
+});
+
+test('a story that is a folder shows its files on the card and as rows in the list, and they are no stories', () => {
+  const files = new Map([['s/s.md', { folder: 's', files: ['s/plan.md', 's/<b>/x.md'] }]]);
+  const d: BoardPageData = { ...data([item('s/s.md'), item('b.md')]), files };
+  const closed = render(d);
+  assert.equal(count(closed, 'data-bp-file='), 0);
+  assert.ok(closed.includes('Show 2 files in the folder of this story'));
+  const open = render(d, { expanded: ['s/s.md'] });
+  assert.ok(open.includes('data-bp-file="s/plan.md"'));
+  assert.ok(open.includes('<span class="sb-bp-dir">&lt;b&gt;/</span>x.md'));
+  const list = render({ ...d, view: 'list' }, { expanded: [':no-parent', 's/s.md'] });
+  assert.equal(count(list, 'sb-bp-file-row'), 2);
+  assert.equal(list.includes('<b>/'), false);
 });
