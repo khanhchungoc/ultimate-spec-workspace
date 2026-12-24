@@ -47,14 +47,14 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
 | Export and import HTML | `core/export/htmlExporter.ts`, `exportViewerScript.ts`, `htmlCommentImport.ts`; `app.ts`: `handleExportHtml` |
 | Settings | `UserSettings` in `core/adapter.ts`; `app.ts`: `applySettings`, `setSettingsOpen`; `ext/extension.ts`: `readSettings`, `saveUserSettings` |
 | Markdown parse, render | `core/markdown/parser.ts` (`parseSpecBlocks`), `renderer.ts` (`renderBlockHtml`); `app.ts`: `renderDocumentCore` |
-| Design tokens, shared UI | `core/styles/tokens/`, `core/styles/components.css`; `core/ui/icons.ts`, `confirmDialog.ts`, `contextMenu.ts` |
+| Design tokens, shared UI | `core/styles/tokens/`, `core/styles/components.css`; `core/ui/icons.ts`, `dialogShell.ts` (all dialogs), `popup.ts` (small menus), `confirmDialog.ts`, `contextMenu.ts` |
 | Host file operations | `ext/fileOps.ts`, `linkRewrite.ts`, `safeFiles.ts`, `specTree.ts` (path guards) |
 | Git status, commit, discard | `ext/gitStatus.ts`, `gitSync.ts`; `extension.ts`: `commitAndPushWorkspace`, `discardChangesWorkspace`; `core/ui/commitDialog.ts` |
 | Web host | `web/webAdapter.ts` (`createWebAdapter`), `folderStore.ts`, `browserPage.ts`, `web/demos/` |
 | Host and webview messages | `ext/extension.ts`: `bindSpecBrowserWebview`, `getWebviewHtml`, `postToSpec`; sidebar: `ext/specFilesView.ts` |
 
 ## Traps
-- **Very large files: never read them whole.** `core/ui/app.ts` (15,000 lines, about 157k tokens) is almost all one closure, `mountSpecBrowser`. Its inner functions have a 2-space indent: Grep `^  (async )?function name`, then Read only that range. Same for `core/styles/spec-browser.css`, `ext/extension.ts` and `core/ui/fileBrowser.ts`.
+- **Very large files: never read them whole.** `core/ui/app.ts` (15,000 lines, about 157k tokens) is almost all one closure, `mountSpecBrowser`. Its inner functions have a 2-space indent: Grep `^  (async )?function name`, then Read only that range. Same for `ext/extension.ts` and `core/ui/fileBrowser.ts`.
 - **Search:** `.ignore` files hide generated files from ripgrep. In Claude's Grep tool, a `glob` that matches a hidden file shows it again, so use `type: ts` or `glob: *.css`, not `glob: *.js` or `*.html`.
 - **`ext/` cannot import from `core/`** (CommonJS build with `rootDir: src`; only its tests can), so it holds copies. Change both sides together:
   - `linkScan.ts`, `linkRewrite.ts`: `ext/` and `core/markdown/` (no test compares them).
@@ -69,7 +69,10 @@ A bare file name is in the same folder as the path before it. `app.ts` is always
   - `documentHistory`: undo steps in memory; `undoHistoryStore`: the same steps on disk.
   - `historyPanel`: the Version History tab; `gitHistory`: its commits; `localHistoryStore`: its saves without a commit.
 - **Names:** product "Ultimate Spec Explorer", ids of commands and settings `baSpecBrowser.*`, package scope `@ba-spec-browser`, CSS prefix `sb-`. Old docs say "BA Spec Browser".
-- **CSS:** use the tokens and the shared classes (`.sb-menu`, `.sb-select`, `.sb-seg`, `.sb-btn`, `.sb-dialog`) before you add new ones. `--vscode-*` only in `core/styles/tokens/vscode-bridge.css`. `packages/ui-core/test/designTokens.test.ts` guards most of this. Import a new CSS file in `core/index.ts`.
+- **CSS:** use the tokens and the shared classes (`.sb-menu`, `.sb-select`, `.sb-seg`, `.sb-btn`, `.sb-icon-btn` for small icon buttons, `.sb-truncate` for cut text, `.sb-dialog`, `.sb-page*` for full pages) before you add new ones. `--vscode-*` only in `core/styles/tokens/vscode-bridge.css`. `packages/ui-core/test/designTokens.test.ts` guards most of this. Import a new CSS file in `core/index.ts`. The order there matters: a later file wins.
+  - `core/styles/app/`: the main app, one file per feature (`toolbar`, `file-tree`, `document`, `tables`, `comments`, `dialogs`, ...). To find a rule, Grep the class in `core/styles`.
+  - `core/styles/*.css`: `components.css` (shared classes), `page.css` (frame of the full pages), and one file for each other view (`home`, `search`, `board-page`, ...).
+- **Shared UI code:** build a dialog with `createDialog` (`core/ui/dialogShell.ts`: focus, Tab, Escape, backdrop). For a small menu use `placeBelow`, `moveMenuFocus` and `watchPopup` (`core/ui/popup.ts`). Pop-ups with other opening or placing rules (settings, table menus, link preview) keep their own code.
 - **Docs:** `docs/plans/*` are design records: check the Status line first, some are not built. `project-summary.md` has table rows of up to 4 KB: search it, do not read it whole.
 
 ## CodeGraph
