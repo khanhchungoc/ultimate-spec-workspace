@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixture';
 
 const FOLDER = 'web-e2e-specs';
 const story = (n: number, epic: string, status: string, more = '') =>
@@ -354,6 +355,28 @@ test.describe('@web spec board', () => {
     // The epic card shows the new count.
     await allSpecs(page).click();
     await expect(page.locator('.sb-bp-card', { hasText: 'Room booking' })).toContainText('6 of 30 closed');
+  });
+
+  test('an HTML page shows its local files in the visuals sheet and in the preview of a link', async ({ page }) => {
+    await openFolder(page, {
+      ...SPECS,
+      ...ASSET_PAGE,
+      'user-stories/us-2.us.md': `${story(2, 'EP-1', 'Draft')}\nSee [the report](../pages/report.html).\n`,
+    });
+    await allSpecs(page).click();
+    await openEpic(page, 'Room booking');
+    await page.getByLabel('Sort by').selectOption('id');
+    const card = page.locator('.sb-bp-card', { hasText: 'Cancel a booking 2' }).first();
+    await card.getByRole('button', { name: /^Visuals/ }).click();
+    await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await card.locator('.sb-bp-full').click();
+    await page.locator('#sb-doc a', { hasText: 'the report' }).click();
+    await expect(page.getByRole('dialog').locator('iframe')).toHaveCount(1);
+    await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
   });
 
   test('visuals open over the board, a deleted story fades away, and a moved one does not show as deleted', async ({ page }) => {

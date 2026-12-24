@@ -3298,8 +3298,10 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       const text = adapter.readTextFile
         ? await adapter.readTextFile(relPath, activePath)
         : await adapter.readFile(relPath);
+      const embedAssets = embedAssetsFor(relPath);
       const handle = mountDiagramCard(bodyEl, descriptor, text, {
         theme: resolveEffectiveTheme(),
+        embedAssets: embedAssets && ((html) => embedAssets(html)),
         onOpenSource: (p) => void adapter.openSourceFile?.(p, activePath),
         onDownloadFile: adapter.saveExportedFile
           ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
@@ -3323,6 +3325,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const initialContent = descriptor.source === 'fence' ? descriptor.code : undefined;
         const handle = mountDiagramCard(placeholders[idx], descriptor, initialContent, {
           theme: resolveEffectiveTheme(),
+          embedAssets: embedAssetsFor(basePath),
           onOpenSource: (p) => void adapter.openSourceFile?.(p, basePath),
           onDownloadFile: adapter.saveExportedFile
             ? (filename, dataUrl) => adapter.saveExportedFile!(filename, dataUrl)
@@ -3724,6 +3727,16 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     void refreshCodeBaseline(relPath);
   }
 
+  /** Puts the local files of an HTML page into its preview copy. `docPath`: the page, or the document that shows it. */
+  function embedAssetsFor(docPath: string): ((html: string, pagePath?: string) => Promise<string>) | undefined {
+    if (!adapter.readBinary || !adapter.getFileInfo) return undefined;
+    const reader = {
+      size: async (rel: string) => (await adapter.getFileInfo!(rel, docPath)).size,
+      read: (rel: string) => adapter.readBinary!(rel, docPath),
+    };
+    return (html, pagePath) => embedPageAssets(html, reader, pagePath);
+  }
+
   function mountStandaloneHtmlPage(relPath: string) {
     const host = document.createElement('div');
     host.className = 'sb-standalone-html-host';
@@ -3732,14 +3745,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     activeHtmlPage = mountHtmlPage(host, {
       path: relPath,
       html: currentText,
-      embedAssets:
-        adapter.readBinary && adapter.getFileInfo
-          ? (html) =>
-              embedPageAssets(html, {
-                size: async (rel) => (await adapter.getFileInfo!(rel, relPath)).size,
-                read: (rel) => adapter.readBinary!(rel, relPath),
-              })
-          : undefined,
+      embedAssets: embedAssetsFor(relPath),
       openInTextEditorLabel: inline ? 'View source' : 'Open in VS Code',
       sourceMode: inline ? 'inline' : 'external',
       renderSourceHtml: (text) => renderCodeBlockHtml(text, 'html'),
@@ -9543,6 +9549,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
         const cacheKey = makeKey(initialContent, theme);
         const callbacks: DiagramMountCallbacks = {
           theme,
+          embedAssets: embedAssetsFor(activePath),
           onOpenSource: (relPath) => void adapter.openSourceFile?.(relPath, activePath),
           onSaveHtmlDiagram: (relPath, html) => adapter.saveHtmlDiagram(activePath, relPath, html),
           onDownloadFile: adapter.saveExportedFile

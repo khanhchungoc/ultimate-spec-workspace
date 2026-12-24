@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 /** An HTML page with local files next to it and in another folder. */
 export const ASSET_PAGE: Record<string, string> = {
   'pages/report.html':
@@ -11,7 +13,7 @@ export const ASSET_PAGE: Record<string, string> = {
 };
 
 /** Runs inside a frame: what the page could load, or null when the frame does not show it (yet). */
-export function assetPageState() {
+function assetPageState() {
   const title = document.querySelector('h1');
   const logo = document.querySelector('img');
   if (!title || !logo) return null;
@@ -21,6 +23,12 @@ export function assetPageState() {
     background: getComputedStyle(document.body).backgroundImage.startsWith('url("data:image/svg+xml;'),
     script: document.getElementById('out')!.textContent,
   };
+}
+
+/** What each frame that shows the page could load. */
+export async function assetPageStates(page: Page) {
+  const states = await Promise.all(page.frames().slice(1).map((frame) => frame.evaluate(assetPageState).catch(() => null)));
+  return states.filter((state) => state !== null);
 }
 
 export const ASSET_PAGE_LOADED = {

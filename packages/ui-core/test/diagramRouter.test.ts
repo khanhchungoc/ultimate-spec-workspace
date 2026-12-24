@@ -1046,6 +1046,45 @@ test('buildUltimateDiagramHtml preserves distinct titles and themes across layou
   assert.ok(!second.html.includes('Flow One'));
 });
 
+test('a plain HTML page in a card gets its local files, a diagram does not, and only the last content shows', async () => {
+  const doc = new MockDocument();
+  const calls: string[] = [];
+  const waiting: Array<() => void> = [];
+  const embedAssets = (html: string, pagePath: string) => {
+    calls.push(pagePath);
+    return new Promise<string>((resolve) => waiting.push(() => resolve(html.replace('a.png', 'data:x'))));
+  };
+  const flush = async () => {
+    waiting.splice(0).reverse().forEach((done) => done());
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  const mount = (html: string) =>
+    mountDiagramCard(
+      doc.createElement('div') as unknown as HTMLElement,
+      { kind: 'html', source: 'embed', title: 'Page', path: '../pages/a.html' },
+      html,
+      { embedAssets }
+    );
+
+  const page = mount('<p>one</p><img src="a.png">');
+  const frame = page.getIframe() as unknown as MockElement;
+  page.updateContent('<p>two</p><img src="a.png">');
+  await flush();
+  assert.deepEqual(calls, ['../pages/a.html', '../pages/a.html']);
+  assert.ok(frame.srcdoc.includes('<p>two</p><img src="data:x">'));
+
+  page.updateContent('<p>three</p>');
+  page.destroy();
+  await flush();
+  assert.equal(frame.srcdoc, '');
+
+  calls.length = 0;
+  const diagram = mount('<script type="application/json" id="diagram-data">{}</script><button id="btn-save"></button><img src="a.png">');
+  assert.ok((diagram.getIframe() as unknown as MockElement).srcdoc.includes('src="a.png"'));
+  assert.deepEqual(calls, []);
+  diagram.destroy();
+});
+
 test('standalone HTML diagrams skip hideUntilReady while embedded HTML diagrams hide iframe on mount and updateContent', () => {
   const doc = new MockDocument();
 

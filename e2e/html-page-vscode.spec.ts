@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { embedPageAssets } from '../packages/ui-core/src/diagrams/pageAssets.ts';
 import { prepareSandboxedSrcdoc } from '../packages/ui-core/src/diagrams/htmlPreview.ts';
-import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageState } from './htmlPageFixture';
+import { ASSET_PAGE, ASSET_PAGE_LOADED, assetPageStates } from './htmlPageFixture';
 
 const NONCE = 'dGVzdA==';
 
@@ -32,5 +32,5 @@ test('an HTML page shows its local files under the rules of the VS Code page', a
       '<body><iframe sandbox="allow-scripts"></iframe></body></html>'
   );
   await page.locator('iframe').evaluate((frame, text) => void ((frame as HTMLIFrameElement).srcdoc = text), srcdoc);
-  await expect.poll(() => page.frames().at(-1)!.evaluate(assetPageState).catch(() => null)).toEqual(ASSET_PAGE_LOADED);
+  await expect.poll(() => assetPageStates(page)).toEqual([ASSET_PAGE_LOADED]);
 });

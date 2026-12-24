@@ -48,6 +48,13 @@ test('embedPageAssets: files of a style sheet are found next to that sheet', asy
   assert.ok(inside(css, 'text/css').includes(`url("${data('font/woff2', 'FONT')}")`));
 });
 
+test('embedPageAssets: a page inside another document finds its files from its own folder', async () => {
+  const reader = readerOf({ '../assets/site.css': 'body{background:url(img/a.png)}', '../assets/img/a.png': 'PNG', '../pages/b.js': 'B' });
+  const out = await embedPageAssets('<link href="../assets/site.css"><script src="b.js"></script>', reader, '../pages/report.html');
+  assert.ok(inside(out, 'text/css').includes(data('image/png', 'PNG')));
+  assert.ok(out.includes(data('text/javascript', 'B')));
+});
+
 test('embedPageAssets: style sheets that import each other end', async () => {
   const reader = readerOf({ 'a.css': '@import "b.css";', 'b.css': '@import "a.css";' });
   const out = await embedPageAssets('<link href="a.css"><link href="b.css">', reader);

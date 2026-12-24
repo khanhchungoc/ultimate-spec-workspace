@@ -6,7 +6,7 @@
 import { bytesToBase64 } from '../base64.ts';
 import { rewriteCssUrls, rewriteLocalAssetUrls } from './htmlPreview.ts';
 
-/** Reads the workspace files of one page. Paths are as written in the page, relative to it. */
+/** Reads the workspace files of one page. Paths are relative to the document that `pagePath` is relative to. */
 export interface PageAssetReader {
   size(relPath: string): Promise<number>;
   read(relPath: string): Promise<Uint8Array>;
@@ -48,7 +48,7 @@ const ASSET_TYPES: Record<string, string> = {
   vtt: 'text/vtt',
 };
 
-/** `rel` as written in the file `from`, made relative to the page. */
+/** `rel` as written in the file `from`, made relative to where `from` is relative to. */
 function joinFrom(from: string, rel: string): string {
   if (rel.startsWith('/')) return rel;
   const parts = from.split('/').slice(0, -1).filter((p) => p !== '.');
@@ -59,8 +59,11 @@ function joinFrom(from: string, rel: string): string {
   return parts.join('/');
 }
 
-/** Returns `html` with its local files inside it. A file that is missing or too large keeps its address. */
-export async function embedPageAssets(html: string, reader: PageAssetReader): Promise<string> {
+/**
+ * Returns `html` with its local files inside it. A file that is missing or too large keeps its address.
+ * `pagePath` is the address of a page inside another document; leave it out when paths are relative to the page.
+ */
+export async function embedPageAssets(html: string, reader: PageAssetReader, pagePath = ''): Promise<string> {
   const budget = { left: MAX_PAGE_ASSET_CHARS };
   let bytesLeft = MAX_PAGE_ASSET_BYTES;
   const files = new Map<string, Promise<Uint8Array | null>>();
@@ -93,5 +96,5 @@ export async function embedPageAssets(html: string, reader: PageAssetReader): Pr
     return `data:${type};base64,${bytesToBase64(bytes)}`;
   };
 
-  return rewriteLocalAssetUrls(html, (rel) => embed(joinFrom('', rel), []), budget);
+  return rewriteLocalAssetUrls(html, (rel) => embed(joinFrom(pagePath, rel), []), budget);
 }
