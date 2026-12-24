@@ -1,0 +1,5 @@
+project_name: "RoomFlow"
+default_status: "To Do"
+statuses: ["To Do", "In Progress", "Blocked", "Done"]
+task_prefix: "task"
+date_format: yyyy-mm-dd

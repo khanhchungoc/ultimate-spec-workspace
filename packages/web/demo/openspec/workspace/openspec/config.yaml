@@ -1,0 +1,4 @@
+schema: spec-driven
+context: |
+  RoomFlow books meeting rooms. TypeScript web app, one API, PostgreSQL.
+  Store all times in UTC.
