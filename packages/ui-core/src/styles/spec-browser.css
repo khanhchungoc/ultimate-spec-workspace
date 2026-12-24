@@ -2182,13 +2182,14 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
 }
 .sb-tree-dir[data-spec-key][aria-expanded="true"] :is([data-spec-tone="initiative"], [data-spec-tone="epic"], [data-spec-tone="feature"]) path:not([fill="none"]) { fill-opacity: 0.25; }
 
-/* The state of a story is a small dot here, so that a long list stays calm. The board keeps its icons.
+/* The state of a story is a small dot in the sidebar, in the List view and inside a card, so that a long list
+   stays calm. The titles of the board columns keep their icons.
    The hint of the row and the hidden label give the state in words. */
-.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"]) > svg {
+:is(.sb-fb-spec-tree, .sb-bp-status, .sb-bp-files) :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"]) > svg {
   display: none;
 }
 
-.sb-fb-spec-tree :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"])::before {
+:is(.sb-fb-spec-tree, .sb-bp-status, .sb-bp-files) :is([data-spec-tone="open"], [data-spec-tone="progress"], [data-spec-tone="closed"], [data-spec-tone="none"])::before {
   content: '';
   box-sizing: border-box;
   width: 8px;
@@ -2197,11 +2198,11 @@ html:hover:not(:has(.sb-right-panel:hover, .sb-drawer:hover, .sb-file-browser-vi
   border-radius: 50%;
 }
 
-.sb-fb-spec-tree [data-spec-tone="open"]::before {
+:is(.sb-fb-spec-tree, .sb-bp-status, .sb-bp-files) [data-spec-tone="open"]::before {
   border-width: 1.5px;
 }
 
-.sb-fb-spec-tree [data-spec-tone="closed"] {
+:is(.sb-fb-spec-tree, .sb-bp-status, .sb-bp-files) [data-spec-tone="closed"] {
   color: color-mix(in srgb, var(--sb-spec-closed) 80%, var(--sb-bg));
 }
 
@@ -5154,10 +5155,10 @@ th:focus-within .sb-col-handle-btn,
   transition: transform var(--dur-layout) var(--curve-out), height var(--dur-layout) var(--curve-out), max-height var(--dur-layout) var(--curve-out);
 }
 
-/* After the first scroll the sheet grows, so the gap above it matches the 16px gap at its sides. */
+/* After the first scroll the sheet grows. The page behind it stays visible, so that it still reads as a sheet. */
 .sb-link-modal.is-tall {
-  height: calc(100vh - 16px);
-  max-height: calc(100vh - 16px);
+  height: 95vh;
+  max-height: 95vh;
 }
 
 .sb-link-modal-backdrop.is-open .sb-link-modal {

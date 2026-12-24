@@ -3,14 +3,25 @@ import { iconSvg, type IconName } from './icons.ts';
 export interface ContextMenuItem {
   label: string;
   icon: IconName;
+  /** One choice of several. The icon shows only on the chosen one. */
+  checked?: boolean;
   run(): void;
 }
+/** An item, the title of the items after it, or a line between two groups. */
+export type ContextMenuEntry = ContextMenuItem | { heading: string } | 'separator';
 
 let closeOpenMenu: (() => void) | null = null;
 
-/** A small right-click menu on the page. Escape and Tab give the focus back to `opener`. */
-export function openContextMenu(doc: Document, at: { x: number; y: number }, items: readonly ContextMenuItem[], opener: HTMLElement): void {
+const isMenuButton = (el: HTMLElement): boolean => el.getAttribute('aria-haspopup') === 'menu';
+
+/**
+ * A small menu on the page, for a right-click or for a menu button. Escape and Tab give the focus back to `opener`.
+ * A second press on a menu button closes its menu. With `alignEnd`, `at.x` is the right edge of the menu.
+ */
+export function openContextMenu(doc: Document, at: { x: number; y: number; alignEnd?: boolean }, items: readonly ContextMenuEntry[], opener: HTMLElement): void {
+  const isSecondPress = isMenuButton(opener) && opener.getAttribute('aria-expanded') === 'true';
   closeOpenMenu?.();
+  if (isSecondPress) return;
   if (items.length === 0) return;
   const view = doc.defaultView!;
   const menu = doc.createElement('div');
@@ -20,19 +31,38 @@ export function openContextMenu(doc: Document, at: { x: number; y: number }, ite
     if (closeOpenMenu !== close) return;
     closeOpenMenu = null;
     menu.remove();
+    if (isMenuButton(opener)) opener.setAttribute('aria-expanded', 'false');
     doc.removeEventListener('pointerdown', onOutside, true);
     doc.removeEventListener('scroll', close, true);
     view.removeEventListener('blur', close);
     view.removeEventListener('resize', close);
   };
   const onOutside = (event: Event) => {
-    if (!menu.contains(event.target as Node)) close();
+    const target = event.target as Node;
+    // The menu button closes its menu with its own click.
+    if (!menu.contains(target) && !(isMenuButton(opener) && opener.contains(target))) close();
   };
   for (const item of items) {
+    if (item === 'separator') {
+      const line = doc.createElement('div');
+      line.className = 'sb-menu-sep';
+      line.setAttribute('role', 'separator');
+      menu.append(line);
+      continue;
+    }
+    if ('heading' in item) {
+      const heading = doc.createElement('div');
+      heading.className = 'sb-page-menu-heading';
+      heading.setAttribute('role', 'presentation');
+      heading.textContent = item.heading;
+      menu.append(heading);
+      continue;
+    }
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'sb-menu-item';
-    button.setAttribute('role', 'menuitem');
+    button.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio');
+    if (item.checked !== undefined) button.setAttribute('aria-checked', String(item.checked));
     button.tabIndex = -1;
     button.innerHTML = iconSvg(item.icon, 14);
     const label = doc.createElement('span');
@@ -62,9 +92,11 @@ export function openContextMenu(doc: Document, at: { x: number; y: number }, ite
   // Inside the root, so the theme and the font size apply.
   (opener.closest('.sb-root') ?? doc.body).append(menu);
   const edge = 8;
-  menu.style.left = `${Math.max(edge, Math.min(at.x, view.innerWidth - menu.offsetWidth - edge))}px`;
+  const left = at.alignEnd ? at.x - menu.offsetWidth : at.x;
+  menu.style.left = `${Math.max(edge, Math.min(left, view.innerWidth - menu.offsetWidth - edge))}px`;
   menu.style.top = `${Math.max(edge, Math.min(at.y, view.innerHeight - menu.offsetHeight - edge))}px`;
   closeOpenMenu = close;
+  if (isMenuButton(opener)) opener.setAttribute('aria-expanded', 'true');
   doc.addEventListener('pointerdown', onOutside, true);
   doc.addEventListener('scroll', close, true);
   view.addEventListener('blur', close);
