@@ -1,0 +1,539 @@
+/* Tables (View & Edit Parity + Zero-Footprint Handles) */
+
+/* Table lines and header rows are stronger than the page's general borders, so they stay visible on light themes. */
+.spec-table-wrap,
+.sb-edit-table,
+.sb-table-grid-wrap {
+  --sb-table-line: color-mix(in srgb, var(--sb-fg) 24%, var(--sb-bg));
+  --sb-table-head: color-mix(in srgb, var(--sb-fg) 9%, var(--sb-bg));
+}
+
+.spec-table-wrap {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--sb-table-line);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  margin: var(--space-6) 0;
+  background: var(--sb-bg);
+}
+
+.sb-table-sticky-scroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  overflow-x: auto;
+  overflow-y: hidden;
+  height: 14px;
+  margin-top: -14px;
+  background: linear-gradient(transparent, var(--sb-bg) 35%);
+}
+
+.sb-table-sticky-scroll[hidden] {
+  display: none;
+}
+
+.sb-table-sticky-scroll-inner {
+  height: 1px;
+}
+
+.spec-table-wrap table,
+.sb-edit-table {
+  /* Separate (not collapsed) borders: frozen columns keep their borders and leave no see-through gaps. */
+  border-collapse: separate;
+  border-spacing: 0;
+  width: auto;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-block[data-block-type="table"] {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.sb-table-spotlight-btn {
+  position: absolute;
+  top: -26px !important;
+  right: 0 !important;
+  left: auto !important;
+  z-index: 19;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--sb-border);
+  box-shadow: var(--sb-shadow-sm);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
+}
+
+.sb-block[data-block-type="table"]:hover .sb-table-spotlight-btn,
+.sb-block[data-block-type="table"]:focus-within .sb-table-spotlight-btn,
+.sb-table-spotlight-btn:focus-visible {
+  opacity: 1;
+}
+
+.sb-btn-icon.sb-table-spotlight-btn {
+  background: linear-gradient(var(--sb-surface), var(--sb-surface)) var(--sb-bg);
+}
+
+.sb-btn-icon.sb-table-spotlight-btn:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-raised), var(--sb-raised)) var(--sb-bg);
+}
+
+.sb-block.sb-editing[data-block-type="table"] .sb-table-spotlight-btn {
+  display: none;
+}
+
+@media (hover: none) {
+  .sb-table-spotlight-btn {
+    opacity: 1;
+  }
+}
+
+.sb-table-spotlight-dialog {
+  /* Frameless full-width overlay: only the table and its floating close button appear over the backdrop. */
+  width: 96vw;
+  height: fit-content;
+  max-width: 96vw;
+  max-height: 94vh;
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sb-fg);
+  box-shadow: none;
+  overflow: visible;
+}
+
+.sb-table-spotlight-dialog[open] {
+  display: flex;
+}
+
+.sb-table-spotlight-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.sb-table-spotlight-dialog::backdrop {
+  background: var(--sb-overlay-strong);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.sb-table-spotlight-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 94vh;
+  min-height: 0;
+  gap: var(--space-8);
+  background: transparent;
+}
+
+.sb-table-spotlight-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  pointer-events: none;
+}
+
+.sb-table-spotlight-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6, 6px);
+  padding: var(--space-4) var(--space-8);
+  pointer-events: auto;
+}
+
+.sb-table-spotlight-toolbar[hidden] {
+  display: none;
+}
+
+.sb-table-spotlight-close {
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+/* This button floats alone over the backdrop, so it keeps a solid popup surface. */
+.sb-btn-icon.sb-table-spotlight-close {
+  background: var(--sb-pop-bg);
+  border-color: var(--sb-popover-border);
+  box-shadow: var(--sb-pop-shadow);
+}
+
+.sb-btn-icon.sb-table-spotlight-close:hover:not(:disabled) {
+  background: linear-gradient(var(--sb-action-hover), var(--sb-action-hover)) var(--sb-pop-bg);
+}
+
+.sb-table-spotlight-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 0 var(--space-4) 32px;
+  background: transparent;
+}
+
+.sb-spotlight-table-block {
+  margin: 0;
+  padding: 0;
+}
+
+.sb-table-spotlight-body .spec-table-wrap,
+.sb-table-spotlight-body .sb-edit-table-wrap {
+  width: 100%;
+  margin: 0;
+  box-shadow: var(--sb-pop-shadow);
+}
+
+.sb-table-spotlight-body .spec-table-wrap table,
+.sb-table-spotlight-body .sb-edit-table {
+  min-width: 100%;
+}
+
+.spec-table-wrap th,
+.spec-table-wrap td,
+.sb-edit-table th,
+.sb-edit-table td {
+  border-bottom: 1px solid var(--sb-table-line);
+  border-right: 1px solid var(--sb-table-line);
+  padding: var(--space-6) var(--space-10);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  text-align: left;
+  background: var(--sb-bg);
+  vertical-align: top;
+  position: relative;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.spec-table-wrap th,
+.sb-edit-table th {
+  background: var(--sb-table-head);
+  font-weight: 600;
+  color: var(--sb-fg);
+}
+
+.spec-table-wrap tr:last-child td,
+.sb-edit-table tr:last-child td {
+  border-bottom: none;
+}
+
+.spec-table-wrap th:last-child,
+.spec-table-wrap td:last-child,
+.sb-edit-table th:last-child,
+.sb-edit-table td:last-child {
+  border-right: none;
+}
+
+.spec-table-wrap .freeze-col,
+.sb-edit-table .freeze-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+/* The frozen-column shadow only shows once the table has been scrolled sideways. */
+.spec-table-wrap.is-scrolled-x .freeze-col,
+.sb-table-grid-wrap.is-scrolled-x .freeze-col {
+  box-shadow: var(--sb-shadow-col);
+}
+
+.spec-table-wrap th.freeze-col,
+.sb-edit-table th.freeze-col {
+  z-index: 3;
+  background: var(--sb-table-head);
+}
+
+.spec-table-wrap thead {
+  position: relative;
+  z-index: 4;
+}
+
+.spec-table-wrap thead.is-stuck th {
+  box-shadow: inset 0 -1px 0 var(--sb-table-line), var(--sb-shadow-sm);
+}
+
+.sb-cell-sticky-inner {
+  display: block;
+  will-change: transform;
+}
+
+.spec-table-wrap.is-scrolled-x thead.is-stuck th.freeze-col {
+  box-shadow: var(--sb-shadow-col), inset 0 -1px 0 var(--sb-table-line), var(--sb-shadow-sm);
+}
+
+.sb-table-grid-wrap {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--sb-table-line);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+
+.sb-cell-editable {
+  min-height: 1.5em;
+  padding: 0;
+  margin: 0;
+  outline: none;
+}
+
+/* Select-then-edit: the selected cell gets an outline on the td; editing adds a light fill.
+   The inner editable never draws its own box. */
+.sb-edit-table td.sb-cell-active,
+.sb-edit-table th.sb-cell-active {
+  box-shadow: inset 0 0 0 2px var(--sb-accent);
+}
+
+.sb-edit-table td.sb-cell-editing {
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-bg));
+}
+
+.sb-edit-table th.sb-cell-editing {
+  background: color-mix(in srgb, var(--sb-accent) 6%, var(--sb-surface));
+}
+
+.sb-edit-table td.sb-table-cell-selected {
+  background: color-mix(in srgb, var(--sb-accent) 16%, var(--sb-bg));
+}
+
+.sb-edit-table th.sb-table-cell-selected {
+  background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-surface));
+}
+
+.sb-edit-table td.sb-table-cell-selected:not(.sb-cell-active),
+.sb-edit-table th.sb-table-cell-selected:not(.sb-cell-active) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-accent) 45%, transparent);
+}
+
+.sb-edit-table .sb-cell-editable {
+  cursor: default;
+}
+
+.sb-edit-table .sb-cell-editing .sb-cell-editable {
+  cursor: text;
+}
+
+/* Faint row tint on hover (read and edit); opaque so frozen cells stay solid. */
+.spec-table-wrap :where(tbody tr:hover) > td,
+.sb-edit-table :where(tbody tr:hover) > td {
+  background: color-mix(in srgb, var(--sb-fg) 4%, var(--sb-bg));
+}
+
+.sb-row-handle-btn,
+.sb-col-handle-btn {
+  position: absolute;
+  z-index: 20;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--sb-border);
+  background: var(--sb-surface);
+  color: var(--sb-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--sb-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--curve-out), background-color var(--dur-fast) var(--curve-out);
+}
+
+.sb-row-handle-btn {
+  width: 22px;
+  height: 22px;
+  top: 4px;
+  left: -28px;
+}
+
+/* Bridges the small gap to the table so the pointer never leaves the button's area on the way in. */
+.sb-row-handle-btn::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: 0;
+  right: -10px;
+}
+
+.sb-col-handle-btn {
+  width: 24px;
+  height: 22px;
+  top: 4px;
+  left: 50%;
+}
+
+.sb-col-handle-btn::before {
+  content: '';
+  position: absolute;
+  inset: -3px -2px;
+}
+
+tr:hover .sb-row-handle-btn,
+tr:focus-within .sb-row-handle-btn,
+th:hover .sb-col-handle-btn,
+th:focus-within .sb-col-handle-btn,
+.sb-row-handle-btn.visible,
+.sb-col-handle-btn.visible,
+.sb-row-handle-btn:focus-visible,
+.sb-col-handle-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb-row-handle-btn:hover,
+.sb-col-handle-btn:hover {
+  background: var(--sb-raised);
+  color: var(--sb-fg);
+}
+
+.sb-row-handle-btn:focus-visible,
+.sb-col-handle-btn:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
+.sb-block[data-block-type="table"] > .sb-block-gutter {
+  left: calc(-1 * var(--sb-gutter-width));
+  top: -24px;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  padding: 0 0 var(--space-6) 0;
+  flex-direction: row;
+  align-items: center;
+}
+
+.sb-block[data-block-type="table"] > .sb-block-gutter .sb-section-tab::before,
+.sb-block[data-block-type="table"] > .sb-block-gutter .sb-section-add-btn::before {
+  top: -4px;
+  right: -2px;
+  bottom: -8px;
+  left: -2px;
+}
+
+.sb-block[data-block-type="table"]:hover > .sb-block-gutter,
+.sb-block[data-block-type="table"] > .sb-block-gutter:hover,
+.sb-block[data-block-type="table"] > .sb-block-gutter:focus-within,
+.sb-block[data-block-type="table"] > .sb-block-gutter:has([aria-expanded="true"]),
+.sb-block[data-block-type="table"].sb-editing:hover > .sb-block-gutter,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:hover,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:focus-within,
+.sb-block[data-block-type="table"].sb-editing > .sb-block-gutter:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The selected-cell outline already shows keyboard focus inside the grid. */
+.sb-table-grid-wrap:focus-visible:has(.sb-cell-active) {
+  outline: none;
+}
+
+.spec-table-wrap th.sb-table-col-selected,
+.sb-edit-table th.sb-table-col-selected,
+.spec-table-wrap tr.sb-table-row-selected > th,
+.sb-edit-table tr.sb-table-row-selected > th {
+  background: color-mix(in srgb, var(--sb-accent) 18%, var(--sb-surface));
+}
+
+.spec-table-wrap td.sb-table-col-selected,
+.sb-edit-table td.sb-table-col-selected,
+.spec-table-wrap tr.sb-table-row-selected > td,
+.sb-edit-table tr.sb-table-row-selected > td {
+  background: color-mix(in srgb, var(--sb-accent) 12%, var(--sb-bg));
+}
+
+.sb-table-drop-line {
+  position: absolute;
+  pointer-events: none;
+  z-index: 25;
+  background: var(--sb-accent);
+  border-radius: 2px;
+}
+
+.sb-table-drop-line[data-axis="row"] {
+  height: 3px;
+}
+
+.sb-table-drop-line[data-axis="col"] {
+  width: 3px;
+}
+
+.sb-table-row-dragging,
+.sb-table-col-dragging {
+  opacity: 0.55;
+}
+
+.sb-table-ctx-menu {
+  position: absolute;
+  z-index: var(--sb-z-menu);
+  min-width: 180px;
+}
+
+.spec-table-wrap ul,
+.spec-table-wrap ol,
+.sb-cell-editable ul,
+.sb-cell-editable ol {
+  margin: var(--space-2) 0;
+  padding-left: 18px;
+}
+
+/* Any cell can resize its column: the grab strip sits on the cell's right border. */
+:where(.spec-table-wrap, .sb-edit-table) td {
+  position: relative;
+}
+
+.sb-col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 5;
+}
+
+/* Keep the last column's resize grab inside the table so it never creates a 4px horizontal scrollbar. */
+.spec-table-wrap th:last-child .sb-col-resize-handle,
+.sb-edit-table th:last-child .sb-col-resize-handle {
+  right: 0;
+  width: 5px;
+}
+
+/* While a column's border is hovered or dragged, the whole column line lights up. */
+.sb-col-edge-hot {
+  box-shadow: inset -2px 0 0 var(--sb-accent);
+}
+.spec-table-wrap,
+.sb-table-grid-wrap {
+  position: relative;
+}
+.sb-col-edge-guide {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  background: var(--sb-accent);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Drag & Drop and Empty States */
+
+.sb-drop-zone {
+  border: 2px dashed var(--sb-accent);
+  border-radius: var(--radius-md);
+  background: var(--sb-hover);
+  padding: var(--space-12);
+  text-align: center;
+  color: var(--sb-muted);
+}

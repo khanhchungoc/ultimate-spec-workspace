@@ -129,7 +129,7 @@ export function splitTokensIntoLines(
   }));
 }
 
-/** One block-level line. Changed lines carry the margin-bar classes (see spec-browser.css). */
+/** One block-level line. Changed lines carry the margin-bar classes (see styles/app/diffs.css). */
 function diffLineHtml(innerHtml: string, kind: DiffLineKind, isCode: boolean): string {
   const cls = kind === 'same' ? 'sb-diff-line' : `sb-diff-line is-changed is-${kind}`;
   // Empty lines still need height: <br> in prose, a preserved newline in <pre>.

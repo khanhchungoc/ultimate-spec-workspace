@@ -24,7 +24,7 @@ test('bookmarksPane change runs ui-core unit tests and @bookmarks E2E tag', () =
 test('multiple ui-core areas combine E2E tags cleanly', () => {
   const plan = planScopedTests([
     'packages/ui-core/src/ui/addressBar.ts',
-    'packages/ui-core/src/styles/spec-browser.css',
+    'packages/ui-core/src/styles/app/toolbar.css',
   ]);
   assert.deepEqual(plan.unitWorkspaces, ['packages/ui-core', 'packages/web', 'packages/ide-ext']);
   assert.equal(plan.e2eGrep, '@layout|@search');

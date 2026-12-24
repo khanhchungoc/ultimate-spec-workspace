@@ -1,0 +1,451 @@
+/* Document Typography & Links */
+.sb-doc {
+  max-width: var(--sb-doc-max-width);
+  margin: 0 auto;
+  padding: var(--sb-doc-pad-top) var(--sb-doc-pad-right) var(--sb-doc-pad-bottom) var(--sb-doc-pad-left);
+  /* Like Word: the text cursor shows anywhere over the page, not only over letters. */
+  cursor: text;
+}
+
+.sb-doc.sb-doc-markdown {
+  min-height: calc(100vh - 120px);
+}
+
+/* Controls, pictures and the file panels inside the page keep their normal cursor. */
+.sb-doc :where(.sb-doc-top-accordions, button, [role="button"], select, summary, input:not([type="text"]):not([type="search"]), img, svg, canvas, iframe, video, hr, [contenteditable="false"]) {
+  cursor: default;
+}
+
+.sb-doc :where(a[href], button:not(:disabled), [role="button"], summary, select, input[type="checkbox"], input[type="radio"]) {
+  cursor: pointer;
+}
+
+a[data-spec-link],
+.sb-doc a {
+  color: var(--sb-link);
+  text-underline-offset: 2px;
+}
+
+a[data-spec-link]:hover,
+.sb-doc a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a[data-spec-link]:focus-visible,
+.sb-doc a:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.sb-doc a.sb-link-broken {
+  color: var(--sb-remove);
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+}
+
+.sb-doc hr {
+  border: none;
+  border-top: 1px solid var(--sb-border);
+  margin: var(--space-20) 0;
+}
+
+.sb-doc code,
+.sb-table-spotlight-body code {
+  font-family: var(--sb-font-mono);
+  font-size: 0.9em;
+  padding: 1px var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--sb-code-bg);
+  color: var(--sb-code-fg);
+}
+
+.sb-doc pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  border-radius: 0;
+}
+
+.sb-doc blockquote {
+  margin: var(--space-4) 0;
+  padding: 0 var(--space-12);
+  border-left: 3px solid var(--sb-quote-border);
+  color: var(--sb-secondary);
+}
+
+.sb-doc p {
+  margin: 0 0 var(--space-8);
+}
+
+.sb-doc p:last-child {
+  margin-bottom: 0;
+}
+
+.sb-doc ul,
+.sb-doc ol {
+  margin: var(--space-4) 0;
+  padding-left: 22px;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) li > :is(ul, ol) {
+  margin: var(--space-2) 0;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) ul {
+  list-style-type: disc;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) ul {
+  list-style-type: circle;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: square;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: disc;
+}
+
+:is(.sb-doc, .spec-table-wrap, .sb-cell-editable) ol {
+  list-style-type: decimal;
+}
+
+/* Coloured bullets and numbers help the eye find where each item starts. */
+.sb-doc li::marker {
+  color: color-mix(in srgb, var(--sb-heading-hue) 70%, var(--sb-muted));
+}
+
+.sb-doc ol > li::marker {
+  font-weight: 600;
+}
+
+/* Neutral Editorial Headings (H1-H6) */
+.spec-h1,
+.spec-h2,
+.spec-h3,
+.spec-h4,
+.spec-h5,
+.spec-h6 {
+  margin: 0;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.spec-h1 {
+  font-size: 1.75em;
+  font-weight: 600;
+  color: var(--sb-h1);
+  text-align: center;
+}
+
+.spec-h2 {
+  font-size: 1.375em;
+  font-weight: 600;
+  color: var(--sb-h2);
+}
+
+.spec-h3 {
+  font-size: 1.125em;
+  font-weight: 600;
+  color: var(--sb-h3);
+}
+
+.spec-h4 {
+  font-size: 1.04em;
+  font-weight: 700;
+  color: var(--sb-h4);
+}
+
+.spec-h5 {
+  font-size: 0.925em;
+  font-weight: 600;
+  color: var(--sb-h5);
+}
+
+.spec-h6 {
+  font-size: 0.875em;
+  font-weight: 600;
+  color: var(--sb-h6);
+}
+
+.sb-heading-row {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+/* Jump offset comes only from :root scroll-padding-top (HEADING_JUMP_OFFSET); a per-heading
+   scroll-margin-top here would stack on top of it and push jumped-to headings too low. */
+
+.sb-heading-row > h1,
+.sb-heading-row > h2,
+.sb-heading-row > h3,
+.sb-heading-row > h4,
+.sb-heading-row > h5,
+.sb-heading-row > h6 {
+  flex: 0 1 auto;
+  margin: 0;
+  min-width: 0;
+}
+
+.sb-heading-row > .spec-h1 {
+  max-width: 50vw;
+  margin-inline: auto;
+  padding-block: var(--space-16);
+}
+
+.sb-heading-row > .spec-h1 + .sb-heading-copy-btn {
+  position: absolute;
+  right: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.sb-heading-row > .spec-h1 + .sb-heading-copy-btn::before {
+  top: -3px;
+  right: -2px;
+  bottom: -3px;
+  left: -4px;
+}
+
+.sb-heading-copy-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
+}
+
+.sb-heading-copy-btn::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+.sb-heading-row:hover .sb-heading-copy-btn,
+.sb-heading-copy-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .sb-heading-copy-btn {
+    opacity: 0.7;
+    pointer-events: auto;
+  }
+}
+
+.sb-heading-copy-btn:hover {
+  background: var(--sb-action-hover);
+  color: var(--sb-fg);
+}
+
+.sb-heading-copy-btn.is-copied {
+  opacity: 1;
+  color: var(--sb-accent);
+}
+
+.sb-collapse-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity var(--dur-fast) var(--curve-out), background var(--dur-fast) var(--curve-out), color var(--dur-fast) var(--curve-out);
+}
+
+.sb-collapse-btn::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+}
+
+.sb-block:hover .sb-collapse-btn,
+.sb-collapse-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .sb-collapse-btn {
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+}
+
+.sb-collapse-btn:hover {
+  background: var(--sb-raised);
+  color: var(--sb-fg);
+}
+
+.sb-collapse-btn:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+}
+
+.sb-section-hidden {
+  display: none;
+}
+
+/* VS Code already shows the file path in its tab and breadcrumbs. */
+.sb-host-shows-path :is(.sb-filepath, .sb-filepath-sep) {
+  display: none;
+}
+
+/* Blocks inside an open accordion sit a touch in from both sides (more per nesting level). */
+.sb-block.sb-details-inner {
+  padding-left: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+  padding-right: calc(var(--space-8) + var(--sb-details-depth, 1) * var(--space-16));
+}
+
+/* Hover outline drawn from the accordion's title row down to its last block. */
+.sb-details-outline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+/* `<details>` accordion written in the Markdown: a toggle row with a turning chevron. */
+.spec-details-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  margin-left: calc(-1 * var(--space-4));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  font: inherit;
+  font-size: 0.93em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.spec-details-rename {
+  min-width: 16em;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--sb-accent);
+  border-radius: var(--radius-sm);
+  background: var(--sb-bg);
+  color: var(--sb-fg);
+  font: inherit;
+  font-size: 0.93em;
+}
+
+.spec-details-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: 0 var(--space-4) 0 var(--space-2);
+  border-right: 1.5px solid var(--sb-muted);
+  border-bottom: 1.5px solid var(--sb-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-micro) var(--curve-out);
+}
+
+.spec-details-toggle[aria-expanded="true"]::before,
+.spec-details[open] > .spec-details-toggle::before {
+  transform: rotate(45deg);
+}
+
+/* Native accordion in read-only previews: same look as the document's toggle row. */
+.spec-details > summary.spec-details-toggle {
+  list-style: none;
+}
+
+.spec-details > summary.spec-details-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.spec-details > .sb-block {
+  padding-left: calc(var(--space-8) + var(--space-16));
+  padding-right: calc(var(--space-8) + var(--space-16));
+}
+
+.spec-details-toggle:hover {
+  background: var(--sb-hover);
+  color: var(--sb-fg);
+}
+
+.spec-details-toggle:focus-visible {
+  outline: 1px solid var(--sb-accent);
+  outline-offset: 1px;
+}
+
+.spec-alert {
+  --sb-alert-color: var(--sb-alert-note);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-12);
+  align-items: start;
+  padding: var(--space-12) var(--space-16) var(--space-12) var(--space-12);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--sb-alert-color) 11%, transparent);
+}
+
+.spec-alert-tip { --sb-alert-color: var(--sb-alert-tip); }
+.spec-alert-important { --sb-alert-color: var(--sb-alert-important); }
+.spec-alert-warning { --sb-alert-color: var(--sb-alert-warning); }
+.spec-alert-caution { --sb-alert-color: var(--sb-alert-caution); }
+
+.spec-alert-title {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
+  color: var(--sb-alert-color);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.spec-alert-icon {
+  display: inline-flex;
+}
+
+/* The type is shown by colour + icon (Jira-style panel); the word stays for screen readers. */
+.spec-alert-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.spec-alert-body {
+  min-width: 0;
+}

@@ -1,4 +1,4 @@
-/* Spec board page. The shared change mark in spec-browser.css has the only animation. */
+/* Spec board page. The shared change mark in app/file-changes.css has the only animation. */
 
 .sb-bp {
   --sb-bp-n: 3; /* columns; set again on the page */

@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readAppCss } from './helpers/appCss.ts';
 
-const cssPath = resolve(import.meta.dirname, '../src/styles/spec-browser.css');
-const css = readFileSync(cssPath, 'utf8');
+const css = readAppCss();
 
 test('file browser sidebar, spec viewer tab, and right outline sidebar hide scrollbars unless hovered', () => {
   assert.match(

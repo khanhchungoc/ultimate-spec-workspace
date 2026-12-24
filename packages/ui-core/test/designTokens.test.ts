@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyRootTheme, resolveEffectiveContrast } from '../src/ui/rootTheme.ts';
+import { readAppCss } from './helpers/appCss.ts';
 
 const STYLES_DIR = fileURLToPath(new URL('../src/styles/', import.meta.url));
 
@@ -144,7 +145,7 @@ test('every dialog button is primary or secondary', () => {
 
 test('Markdown viewer uses compact horizontal side padding tokens and unified block gutter width', () => {
   const layoutCss = readFileSync(join(STYLES_DIR, 'tokens/layout.css'), 'utf8');
-  const specCss = readFileSync(join(STYLES_DIR, 'spec-browser.css'), 'utf8');
+  const specCss = readAppCss();
 
   assert.match(layoutCss, /--sb-gutter-width:\s*20px;/);
   assert.match(layoutCss, /--sb-doc-pad-right:\s*29px;/);

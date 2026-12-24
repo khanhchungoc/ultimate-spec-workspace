@@ -1,0 +1,231 @@
+/* Link Popovers, Accordions & Modal */
+.sb-link-popover {
+  position: fixed;
+  z-index: var(--sb-z-popover);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  flex-wrap: wrap;
+  max-width: min(460px, calc(100vw - 16px));
+  padding: var(--space-8);
+}
+
+.sb-link-popover input {
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--sb-input-border);
+  border-radius: var(--radius-sm);
+  background: var(--sb-input-bg);
+  color: var(--sb-input-fg);
+  font-size: var(--text-sm);
+  min-width: 120px;
+  flex: 1;
+}
+
+.sb-link-popover .sb-link-url {
+  flex: 2 1 320px;
+  min-width: min(320px, 60vw);
+}
+
+.sb-link-popover .sb-link-apply,
+.sb-link-popover .sb-link-cancel {
+  width: 28px;
+  padding-inline: 0;
+}
+
+.sb-link-popover input:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: -1px;
+}
+
+.sb-link-action-popover {
+  position: fixed;
+  z-index: calc(var(--sb-z-popover) + 10);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.sb-link-accordion {
+  margin: var(--space-8) 0 14px;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-lg);
+  background: var(--sb-surface);
+  overflow: hidden;
+}
+
+/* Link preview: bottom sheet that slides up with a fading backdrop, read-only, content styled like the main document. */
+.sb-link-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--sb-z-modal);
+  background: var(--sb-overlay);
+  opacity: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: opacity var(--dur-base) var(--curve-out);
+}
+
+.sb-link-modal-backdrop.is-open {
+  opacity: 1;
+}
+
+.sb-link-modal {
+  box-sizing: border-box;
+  width: min(1100px, calc(100vw - 32px));
+  height: 90vh;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  /* The body shows a document, so it has the page colour. */
+  background: var(--sb-bg);
+  border-bottom: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  overflow: hidden;
+  transform: translateY(100%);
+  transition: transform var(--dur-layout) var(--curve-out), height var(--dur-layout) var(--curve-out), max-height var(--dur-layout) var(--curve-out);
+}
+
+/* After the first scroll the sheet grows, so the gap above it matches the 16px gap at its sides. */
+.sb-link-modal.is-tall {
+  height: calc(100vh - 16px);
+  max-height: calc(100vh - 16px);
+}
+
+.sb-link-modal-backdrop.is-open .sb-link-modal {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-link-modal-backdrop { transition-duration: 0.08s; }
+  .sb-link-modal { transform: none; transition: none; }
+}
+
+/* Header of a sheet and of the image viewer: the same bar as the page toolbar. */
+.sb-link-modal-header,
+.sb-lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  box-sizing: border-box;
+  min-height: var(--sb-toolbar-height);
+  padding: var(--space-4) var(--space-12);
+  background: var(--sb-bar-bg);
+  border-bottom: 1px solid var(--sb-bar-edge);
+  color: var(--sb-fg);
+}
+
+.sb-link-modal-nav { display: inline-flex; gap: var(--space-2); flex-shrink: 0; }
+
+.sb-link-modal-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sb-link-modal-folder,
+.sb-link-modal-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrow header the folder gets shorter first, so the file name stays readable. */
+.sb-link-modal-folder {
+  flex: 0 1000 auto;
+  color: var(--sb-muted);
+}
+
+.sb-link-modal-file {
+  flex: 0 1 auto;
+  font-weight: var(--weight-semibold);
+}
+
+.sb-link-modal-title:hover > span {
+  text-decoration: underline;
+}
+
+.sb-link-modal-title:focus-visible {
+  outline: 2px solid var(--sb-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sb-link-modal-title[data-copied="true"] > span {
+  color: var(--sb-accent);
+}
+
+.sb-link-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-20);
+  color: var(--sb-fg);
+}
+
+/* Same typography as the document, without the page-level frame. */
+.sb-link-modal-body.sb-doc {
+  max-width: none;
+  margin: 0;
+}
+
+/* The name of a visual, where it is from, and the button that opens it. */
+.sb-visual-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  margin: var(--space-24) 0 var(--space-8);
+}
+
+.sb-visual-head:first-child {
+  margin-top: 0;
+}
+
+.sb-link-modal-body .sb-visual-head > h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-visual-from {
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+}
+
+.sb-link-modal-body .spec-task-check {
+  pointer-events: none;
+}
+
+.sb-link-modal-body:has(> .sb-image-preview) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sb-link-modal-body > .sb-image-preview {
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.sb-link-loading {
+  color: var(--sb-muted);
+  font-size: var(--text-sm);
+}
+
+.sb-link-error {
+  color: var(--sb-danger);
+  font-size: var(--text-md);
+}

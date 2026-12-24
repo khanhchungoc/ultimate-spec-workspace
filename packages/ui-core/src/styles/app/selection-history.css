@@ -1,0 +1,43 @@
+/* Selection History scope bar & unclear-author disclaimer */
+.sb-history-scope-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-8);
+  margin-bottom: var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--sb-raised);
+  font-size: var(--text-sm);
+}
+
+.sb-history-scope-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-history-whole-file-btn {
+  flex-shrink: 0;
+}
+
+.sb-author-uncertain {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: var(--space-4);
+  color: var(--sb-muted);
+  cursor: help;
+}
+
+.sb-author-uncertain:hover,
+.sb-author-uncertain:focus-visible {
+  color: var(--sb-fg, inherit);
+}
+
+.sb-html-drop-active {
+  outline: 2px dashed var(--sb-accent);
+  outline-offset: -6px;
+  background: color-mix(in srgb, var(--sb-accent) 6%, transparent);
+}

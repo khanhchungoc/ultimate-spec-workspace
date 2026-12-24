@@ -1,0 +1,362 @@
+/* Visual Diffs: no box. The word highlights carry the change; a margin bar
+   marks the block (same spot as the edit bar, so text never moves). */
+.sb-block.sb-diff-block::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: var(--radius-hair);
+  background: var(--sb-comment-hi);
+  pointer-events: none;
+}
+
+.sb-block.sb-diff-block:has(> .sb-diff-added)::before {
+  background: var(--sb-add);
+}
+
+.sb-block.sb-diff-removed::before {
+  background: var(--sb-remove);
+}
+
+/* Line-level bars: blocks with marked lines or table rows drop the whole-block bar
+   (diagram diffs and other bodies without line marks keep it). */
+.sb-block.sb-diff-block:has(.sb-diff-line, tr[class*="sb-diff-row-"])::before {
+  display: none;
+}
+
+.sb-diff-line {
+  display: block;
+}
+
+/* Each changed line draws its own bar at the block's bar position (left: -6px of .sb-block).
+   The line is not positioned, so the bar's containing block stays .sb-block (a line inside a
+   blockquote or a scrolling <pre> neither shifts the bar nor clips it). Its vertical extent
+   comes from CSS anchor positioning against the line itself, so a wrapped line gets a bar for
+   its full height. Without anchor support the bar falls back to the line's own box
+   (full height, but x follows the line's indent). */
+.sb-diff-line.is-changed {
+  anchor-name: --sb-diff-line;
+  anchor-scope: --sb-diff-line;
+}
+
+.sb-diff-line.is-changed::before {
+  content: "";
+  position: absolute;
+  position-anchor: --sb-diff-line;
+  top: anchor(top);
+  bottom: anchor(bottom);
+  left: -6px;
+  width: 2px;
+  border-radius: var(--radius-hair);
+  background: var(--sb-comment-hi);
+  pointer-events: none;
+}
+
+@supports not (anchor-name: --a) {
+  .sb-diff-line.is-changed {
+    position: relative;
+  }
+
+  .sb-diff-line.is-changed::before {
+    top: 0;
+    bottom: 0;
+    left: -6px;
+  }
+}
+
+.sb-diff-line.is-add::before {
+  background: var(--sb-add);
+}
+
+.sb-diff-line.is-del::before {
+  background: var(--sb-remove);
+}
+
+.sb-diff-line.is-mod::before {
+  background: var(--sb-comment-hi);
+}
+
+/* Code blocks: tint changed lines across the row and keep monospace alignment crisp. */
+.spec-code .sb-diff-line.is-add {
+  background: color-mix(in srgb, var(--sb-add) 11%, transparent);
+}
+
+.spec-code .sb-diff-line.is-del {
+  background: color-mix(in srgb, var(--sb-remove) 11%, transparent);
+}
+
+.spec-code .sb-diff-line.is-mod {
+  background: color-mix(in srgb, var(--sb-comment-hi) 9%, transparent);
+}
+
+.spec-code .sb-diff-add,
+.spec-code .sb-diff-del {
+  padding: 0;
+}
+
+/* Changed table rows: bar on the row's left edge, inside the scrolling table wrap
+   (an outside bar would be clipped by its overflow). Inset shadow adds no layout. */
+tr.sb-diff-row-added > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-add);
+}
+
+tr.sb-diff-row-removed > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-remove);
+}
+
+tr.sb-diff-row-modified > :first-child {
+  box-shadow: inset 2px 0 0 var(--sb-comment-hi);
+}
+
+/* Accept / Reject float over the block's top-right corner, on hover or focus only. */
+.sb-block.sb-diff-block > .sb-diff-header,
+.sb-block.sb-diff-block > .sb-diff-block > .sb-diff-header {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2);
+  font-size: var(--text-xs);
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--sb-shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--curve-out);
+}
+
+.sb-block.sb-diff-block:hover .sb-diff-header,
+.sb-block.sb-diff-block:focus-within .sb-diff-header {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sb-diff-header .sb-diff-badge {
+  margin-left: var(--space-4);
+}
+
+.sb-diff-accept.sb-diff-mini-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-add) 14%, transparent);
+  color: var(--sb-add);
+}
+
+.sb-diff-status,
+.sb-diff-badge {
+  padding: var(--space-2, 2px) var(--space-8, 8px);
+  border-radius: var(--radius-2xl, 12px);
+  font-weight: 600;
+  background: var(--sb-status-unsaved-bg);
+  color: var(--sb-status-unsaved-fg);
+  transition: background-color var(--dur-base, 180ms) var(--curve-inout, ease),
+              color var(--dur-base, 180ms) var(--curve-inout, ease);
+}
+
+.sb-diff-add {
+  background: color-mix(in srgb, var(--sb-add) 20%, transparent);
+  color: inherit;
+  text-decoration: none;
+  padding: 0 var(--space-2);
+  border-radius: 2px;
+}
+
+.sb-diff-del {
+  background: color-mix(in srgb, var(--sb-remove) 18%, transparent);
+  color: inherit;
+  text-decoration: line-through;
+  padding: 0 var(--space-2);
+  border-radius: 2px;
+}
+
+.sb-diff-row-added {
+  background: color-mix(in srgb, var(--sb-add) 12%, transparent);
+}
+
+.sb-diff-row-removed {
+  background: color-mix(in srgb, var(--sb-remove) 12%, transparent);
+}
+
+.sb-diff-row-modified {
+  background: color-mix(in srgb, var(--sb-comment-hi) 10%, transparent);
+}
+
+.sb-diff-col-added {
+  background: color-mix(in srgb, var(--sb-add) 10%, transparent);
+}
+
+.sb-diff-col-removed {
+  background: color-mix(in srgb, var(--sb-remove) 10%, transparent);
+}
+
+/* New files (no prior version): keep only the green bar on the left, without highlighting every line or row green. */
+.sb-diff-new-file .sb-diff-add {
+  background: transparent;
+  padding: 0;
+}
+
+.sb-diff-new-file .spec-code .sb-diff-line.is-add,
+.sb-diff-new-file .sb-diff-row-added,
+.sb-diff-new-file .sb-diff-col-added {
+  background: transparent;
+}
+
+.sb-diff-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-left: auto;
+}
+
+.sb-diff-row-actions {
+  white-space: nowrap;
+  width: 64px;
+  text-align: right;
+}
+
+.sb-diff-row-actions-col {
+  width: 64px;
+}
+
+.sb-diff-row-actions .sb-btn + .sb-btn {
+  margin-left: var(--space-4);
+}
+
+.sb-btn-icon {
+  width: 26px;
+  padding: 0;
+}
+
+.sb-diff-mini-btn {
+  width: 24px;
+  height: 24px;
+}
+
+/* Doubled classes keep these above the generic .sb-btn hover rules. */
+.sb-diff-reject.sb-diff-mini-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-danger) 12%, transparent);
+  color: var(--sb-danger);
+}
+
+.sb-jump-count {
+  padding: 0 var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--sb-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Bottom-left Compare bar (matches .sb-actionbar floating surface tokens). */
+.sb-jump-pill {
+  position: sticky;
+  bottom: var(--space-16);
+  left: 0;
+  right: 0;
+  z-index: var(--sb-z-popover);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-16));
+  margin: 0 var(--space-16) var(--space-16) calc(var(--space-16) + var(--sb-changes-left-offset, 0px));
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-10);
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-xs);
+}
+
+.sb-root.sb-drawer-pinned:not(.sb-docked) .sb-jump-pill {
+  margin-left: calc(var(--sb-drawer-width, 280px) + var(--space-16));
+  max-width: calc(100% - var(--sb-drawer-width, 280px) - 2 * var(--space-16));
+}
+
+.sb-jump-pill .sb-btn:not(.primary) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sb-fg);
+}
+
+.sb-jump-pill .sb-btn:not(.primary):hover:not(:disabled) {
+  background: var(--sb-action-hover);
+  border-color: transparent;
+}
+
+.sb-jump-compare-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  font-weight: 600;
+  color: var(--sb-fg);
+  white-space: nowrap;
+}
+
+.sb-jump-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round);
+  background: var(--sb-accent);
+  flex: none;
+}
+
+.sb-jump-compare-label {
+  font-family: var(--sb-font-ui);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--sb-fg);
+}
+
+.sb-jump-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--sb-border);
+  margin: 0 var(--space-2);
+  flex: none;
+}
+
+.sb-jump-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sb-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sb-jump-link:hover,
+.sb-jump-link:focus-visible {
+  color: var(--sb-fg);
+  background: var(--sb-action-hover);
+}
+
+.sb-jump-link[data-jump-act="accept-all"]:hover,
+.sb-jump-link[data-jump-act="accept-all"]:focus-visible {
+  color: var(--sb-add);
+}
+
+.sb-jump-link[data-jump-act="reject-all"]:hover,
+.sb-jump-link[data-jump-act="reject-all"]:focus-visible {
+  color: var(--sb-danger);
+}
+
+.sb-jump-exit {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: var(--space-4) var(--space-8);
+}
+
+.sb-jump-pill .sb-jump-exit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sb-accent) 14%, transparent);
+  color: var(--sb-accent);
+}
