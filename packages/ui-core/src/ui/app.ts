@@ -213,6 +213,7 @@ import {
   createLeftTabButton,
 } from './leftMoveTab.ts';
 import { createDocumentHistory, type HistoryPushOptions } from './documentHistory.ts';
+import { lazyModule } from './lazyModule.ts';
 import { createLinkActionController } from './linkPreview.ts';
 import { createNavigationHistory, type NavigationEntry } from './navigationHistory.ts';
 import { wantsNewTab } from './contextMenu.ts';
@@ -339,95 +340,12 @@ import {
 } from './crossBlockSelection.ts';
 
 type ClipboardToMarkdownModule = typeof import('../markdown/clipboardToMarkdown.ts');
-type BlockEditorModule = typeof import('./blockEditor.ts');
-type TableEditorModule = typeof import('./tableEditor.ts');
-type TableSpotlightModule = typeof import('./tableSpotlight.ts');
-type HistoryPanelModule = typeof import('./historyPanel.ts');
 
-let clipboardToMarkdownPromise: Promise<ClipboardToMarkdownModule> | null = null;
-let clipboardToMarkdownMod: ClipboardToMarkdownModule | null = null;
-function loadClipboardToMarkdown(): Promise<ClipboardToMarkdownModule> {
-  if (!clipboardToMarkdownPromise) {
-    clipboardToMarkdownPromise = import('../markdown/clipboardToMarkdown.ts')
-      .then((mod) => {
-        clipboardToMarkdownMod = mod;
-        return mod;
-      })
-      .catch((err) => {
-        clipboardToMarkdownPromise = null;
-        throw err;
-      });
-  }
-  return clipboardToMarkdownPromise;
-}
-
-let blockEditorPromise: Promise<BlockEditorModule> | null = null;
-let blockEditorMod: BlockEditorModule | null = null;
-function loadBlockEditor(): Promise<BlockEditorModule> {
-  if (!blockEditorPromise) {
-    blockEditorPromise = import('./blockEditor.ts')
-      .then((mod) => {
-        blockEditorMod = mod;
-        return mod;
-      })
-      .catch((err) => {
-        blockEditorPromise = null;
-        throw err;
-      });
-  }
-  return blockEditorPromise;
-}
-
-let tableEditorPromise: Promise<TableEditorModule> | null = null;
-let tableEditorMod: TableEditorModule | null = null;
-function loadTableEditor(): Promise<TableEditorModule> {
-  if (!tableEditorPromise) {
-    tableEditorPromise = import('./tableEditor.ts')
-      .then((mod) => {
-        tableEditorMod = mod;
-        return mod;
-      })
-      .catch((err) => {
-        tableEditorPromise = null;
-        throw err;
-      });
-  }
-  return tableEditorPromise;
-}
-
-let tableSpotlightPromise: Promise<TableSpotlightModule> | null = null;
-let tableSpotlightMod: TableSpotlightModule | null = null;
-function loadTableSpotlight(): Promise<TableSpotlightModule> {
-  if (!tableSpotlightPromise) {
-    tableSpotlightPromise = import('./tableSpotlight.ts')
-      .then((mod) => {
-        tableSpotlightMod = mod;
-        return mod;
-      })
-      .catch((err) => {
-        tableSpotlightPromise = null;
-        throw err;
-      });
-  }
-  return tableSpotlightPromise;
-}
-
-let historyPanelPromise: Promise<HistoryPanelModule> | null = null;
-let historyPanelMod: HistoryPanelModule | null = null;
-function loadHistoryPanel(): Promise<HistoryPanelModule> {
-  if (!historyPanelPromise) {
-    historyPanelPromise = import('./historyPanel.ts')
-      .then((mod) => {
-        historyPanelMod = mod;
-        return mod;
-      })
-      .catch((err) => {
-        historyPanelPromise = null;
-        throw err;
-      });
-  }
-  return historyPanelPromise;
-}
+const clipboardToMarkdownModule = lazyModule(() => import('../markdown/clipboardToMarkdown.ts'));
+const blockEditorModule = lazyModule(() => import('./blockEditor.ts'));
+const tableEditorModule = lazyModule(() => import('./tableEditor.ts'));
+const tableSpotlightModule = lazyModule(() => import('./tableSpotlight.ts'));
+const historyPanelModule = lazyModule(() => import('./historyPanel.ts'));
 
 /** Captures clipboard image File objects synchronously before an async module load clears DataTransfer. */
 function snapshotClipboardImageFiles(dt: DataTransfer | null | undefined): File[] {
@@ -6025,7 +5943,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const block = blocks[blockIdx];
     if (!block?.table) return;
     const loadSeq = activeLoadSeq;
-    const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
+    const { openTableSpotlightDialog } = tableSpotlightModule.loaded ?? (await tableSpotlightModule.load());
     if (loadSeq !== activeLoadSeq) return;
     if (session.activeEditor) {
       session.activeEditor.handle.commit();
@@ -6138,7 +6056,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     opts: { isSpotlight?: boolean; containerWidth?: number; toolbarHost?: HTMLElement } = {}
   ) {
     if (!block.table) return;
-    void loadTableEditor();
+    void tableEditorModule.load();
     if (!opts.isSpotlight) {
       hasDocTablesToFit = true;
       tablesSizedForWidth = getHostInnerWidth(docEl);
@@ -7652,22 +7570,22 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (!plainTextOnly && hasClipboardImages(dt)) {
         e.preventDefault();
         const imageFiles = snapshotClipboardImageFiles(dt);
-        void loadClipboardToMarkdown().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
+        void clipboardToMarkdownModule.load().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
           const images = await extractClipboardImages({ files: imageFiles } as unknown as DataTransfer);
           applyDraftResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly }));
         });
         return;
       }
       if (!html && !text) return;
-      if (clipboardToMarkdownMod) {
-        const result = clipboardToMarkdownMod.convertClipboardToMarkdown({ html, text, plainTextOnly });
+      if (clipboardToMarkdownModule.loaded) {
+        const result = clipboardToMarkdownModule.loaded.convertClipboardToMarkdown({ html, text, plainTextOnly });
         if (result.kind === 'empty') return;
         e.preventDefault();
         applyDraftResult(result);
         return;
       }
       e.preventDefault();
-      void loadClipboardToMarkdown().then(({ convertClipboardToMarkdown }) => {
+      void clipboardToMarkdownModule.load().then(({ convertClipboardToMarkdown }) => {
         const result = convertClipboardToMarkdown({ html, text, plainTextOnly });
         if (result.kind === 'empty') return;
         applyDraftResult(result);
@@ -8189,7 +8107,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (session.activeEditor?.el === blockEl) return;
     const loadSeq = activeLoadSeq;
     if (block.type === 'table') {
-      const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+      const { mountTableEditor } = tableEditorModule.loaded ?? (await tableEditorModule.load());
       if (loadSeq !== activeLoadSeq || !blockEl.isConnected || session.compareSession?.isCommitCompare || session.activeEditor?.el === blockEl) {
         return;
       }
@@ -8335,7 +8253,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     const { mountVisualBlockEditor, stripSlashQueryAtCaret, isCalloutTrailingLineEmpty } =
-      blockEditorMod ?? (await loadBlockEditor());
+      blockEditorModule.loaded ?? (await blockEditorModule.load());
     if (loadSeq !== activeLoadSeq || !blockEl.isConnected || session.compareSession?.isCommitCompare || session.activeEditor?.el === blockEl) {
       return;
     }
@@ -9702,7 +9620,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
             const nested = parsedGh.nestedById.get(nestedId);
             if (!nested) return;
             const loadSeq = activeLoadSeq;
-            const { openTableSpotlightDialog } = tableSpotlightMod ?? (await loadTableSpotlight());
+            const { openTableSpotlightDialog } = tableSpotlightModule.loaded ?? (await tableSpotlightModule.load());
             if (loadSeq !== activeLoadSeq) return;
             if (session.activeEditor) session.activeEditor.handle.commit();
             if (activeSpotlight?.handle.isOpen()) activeSpotlight.handle.close();
@@ -9792,7 +9710,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
                 const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: ev.clientX, y: ev.clientY } : undefined;
                 const clickLoadSeq = activeLoadSeq;
                 void (async () => {
-                  const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+                  const { mountTableEditor } = tableEditorModule.loaded ?? (await tableEditorModule.load());
                   if (clickLoadSeq !== activeLoadSeq || !tableHost.isConnected || session.activeEditor?.el === tableHost) return;
                   session.editingBlockId = curBlock.id;
                   session.activeEditorDirty = false;
@@ -9916,7 +9834,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
               const initialCell = cellEl ? { row: rowIdx, col: cellEl.cellIndex, x: e.clientX, y: e.clientY } : undefined;
               const clickLoadSeq = activeLoadSeq;
               void (async () => {
-                const { mountTableEditor } = tableEditorMod ?? (await loadTableEditor());
+                const { mountTableEditor } = tableEditorModule.loaded ?? (await tableEditorModule.load());
                 if (clickLoadSeq !== activeLoadSeq || !wrapper.isConnected || session.activeEditor?.el === wrapper) return;
                 session.editingBlockId = block.id;
                 session.activeEditorDirty = false;
@@ -10480,7 +10398,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       if (shouldLoad) historyPanel.ensureLoaded();
       return historyPanel;
     }
-    const mod = historyPanelMod ?? (await loadHistoryPanel());
+    const mod = historyPanelModule.loaded ?? (await historyPanelModule.load());
     if (path !== session.activePath || !adapter.git) return null;
     if (historyPanel && historyPanelPath === path) {
       if (historyPanelHostEl && historyPanelHostEl.isConnected && historyPanel.el.parentElement !== historyPanelHostEl) {
@@ -10615,7 +10533,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       }
     }
     if (seq !== compareSeq || path !== session.activePath) return;
-    const { describeCommit } = historyPanelMod ?? (await loadHistoryPanel());
+    const { describeCommit } = historyPanelModule.loaded ?? (await historyPanelModule.load());
     if (seq !== compareSeq || path !== session.activePath) return;
     settleActiveEditor();
     clearFlashTimer();
@@ -12813,7 +12731,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     const editableEl = await ensureSelectionEditableEl();
     if (!editableEl) return;
     if (fmt === 'link') {
-      const { openLinkPopover } = blockEditorMod ?? (await loadBlockEditor());
+      const { openLinkPopover } = blockEditorModule.loaded ?? (await blockEditorModule.load());
       if (!editableEl.isConnected) return;
       openLinkPopover(triggerBtn, editableEl, actionBar.element, () => {
         editableEl?.dispatchEvent(new Event('input', { bubbles: true }));
@@ -12830,7 +12748,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       document.execCommand(fmt === 'ul' ? 'insertUnorderedList' : 'insertOrderedList', false);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
     } else {
-      const { applyInlineFormat } = blockEditorMod ?? (await loadBlockEditor());
+      const { applyInlineFormat } = blockEditorModule.loaded ?? (await blockEditorModule.load());
       if (!editableEl.isConnected) return;
       applyInlineFormat(editableEl, fmt);
       editableEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -13005,7 +12923,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
       panelHistoryOpen = true;
       setRightPanelTab('outline');
       void (async () => {
-        const mod = historyPanelMod ?? (await loadHistoryPanel());
+        const mod = historyPanelModule.loaded ?? (await historyPanelModule.load());
         const panel = await ensureHistoryPanelForActiveFile(false);
         if (!panel || path !== session.activePath) return;
         panel.loadSelection(
@@ -14075,7 +13993,7 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     if (!plainTextOnly && hasClipboardImages(dt)) {
       e.preventDefault();
       const imageFiles = snapshotClipboardImageFiles(dt);
-      void loadClipboardToMarkdown().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
+      void clipboardToMarkdownModule.load().then(async ({ convertClipboardToMarkdown, extractClipboardImages }) => {
         const images = await extractClipboardImages({ files: imageFiles } as unknown as DataTransfer);
         applyDocPasteResult(convertClipboardToMarkdown({ html, text, images, plainTextOnly, selectedText }));
       });
@@ -14083,15 +14001,15 @@ export function mountSpecBrowser(container: HTMLElement, adapter: StorageAdapter
     }
 
     if (!html && !text) return;
-    if (clipboardToMarkdownMod) {
-      const result = clipboardToMarkdownMod.convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
+    if (clipboardToMarkdownModule.loaded) {
+      const result = clipboardToMarkdownModule.loaded.convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
       if (result.kind === 'empty') return;
       e.preventDefault();
       applyDocPasteResult(result);
       return;
     }
     e.preventDefault();
-    void loadClipboardToMarkdown().then(({ convertClipboardToMarkdown }) => {
+    void clipboardToMarkdownModule.load().then(({ convertClipboardToMarkdown }) => {
       const result = convertClipboardToMarkdown({ html, text, plainTextOnly, selectedText });
       if (result.kind === 'empty') return;
       applyDocPasteResult(result);
